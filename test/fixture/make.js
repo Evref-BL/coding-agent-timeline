@@ -25,7 +25,31 @@ export function makeFixture(root) {
   fs.mkdirSync(path.join(work, "lab", ".pharo-agent"));
   fs.writeFileSync(path.join(work, "lab", ".pharo-agent", "config.json"), JSON.stringify({ defaultImage: "lab-dev" }));
   transcripts(config, work, home, sha);
+  pharoTools(config, home);
   return env;
+}
+
+/** The pharo-agent plugin as Claude Code installed it, and the debug log of
+ * the lab's image: an entry from before session C, one from it, a notice. */
+function pharoTools(config, home) {
+  const install = path.join(config, "plugins", "cache", "evref-bl", "pharo-agent", "1.8.0");
+  fs.mkdirSync(install, { recursive: true });
+  fs.writeFileSync(path.join(install, ".mcp.json"), JSON.stringify({ mcpServers: { pharo: { command: "npx",
+    args: ["--yes", "@evref-bl/plexus@1.8.0", "mcp", "--project-env", "CLAUDE_PROJECT_DIR"] } } }));
+  fs.writeFileSync(path.join(config, "plugins", "installed_plugins.json"), JSON.stringify({ version: 2, plugins: {
+    "pharo-agent@evref-bl": [{ scope: "user", installPath: install, version: "1.8.0",
+      installedAt: "2026-10-01T08:00:00.000Z", lastUpdated: "2026-11-03T14:20:00.000Z" }] } }));
+  const image = path.join(home, ".plexus", "profiles", "images", "lab-lab-dev");
+  fs.mkdirSync(image, { recursive: true });
+  const entry = (error, at, frames) => ["THERE_BE_DRAGONS_HERE", error, at, "",
+    "VM: Mac OS - arm64 - 1000 - CoInterpreter", "", "Image: Pharo-14.0.0+build.793 (64 Bit)", "", ...frames, ""].join("\n");
+  fs.writeFileSync(path.join(image, "PharoDebug.log"), [
+    entry("Error: an older error", "2 November 2026 9:00:00.5 am", ["UndefinedObject>>DoIt"]),
+    "===============================================================================\nNotice: a notice\n" +
+      "===============================================================================\n",
+    entry("MessageNotUnderstood: Parser>>tokens", "3 November 2026 3:02:01.25 pm",
+      ["Parser(Object)>>doesNotUnderstand: #tokens", "\tReceiver: a Parser", "Parser>>parse", "\tReceiver: a Parser"]),
+  ].join(""));
 }
 
 function repositories(work, env) {

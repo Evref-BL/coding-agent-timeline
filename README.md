@@ -73,7 +73,10 @@ calls create, run and send work to, each drawn in a group of its own. The page
 has no plugin code: it draws what the data says.
 
 - **pharo**: the calls to Pharo's tools as a kind, and the Pharo images they
-  made and ran. It also adds Smalltalk's exceptions to the failure classes.
+  made and ran. It also adds Smalltalk's exceptions to the failure classes. In
+  a report, it adds the versions of the pharo-agent plugin and PLexus, each
+  image's Pharo and MCP versions as PLexus lists them, and the entries of its
+  debug log dated within the session.
 
 `plugins/pharo.js` says what a plugin can bring.
 
@@ -120,8 +123,9 @@ npx @evref-bl/coding-agent-timeline report --session latest --from 14:05 --to 14
 
 `--from` and `--to` keep what ran between them, and `--keep` names the parts
 to keep beside the calls: `prompts`, `answers`, `titles`, `branches`,
-`details`, `fails`, `depth` (each call's arguments and answer), `all` or
-`none`.
+`details`, `fails`, `depth` (each call's arguments and answer), `logs` (the
+logs plugins find, such as an image's debug log), `all` or `none`. The facts
+a report finds on the machine, such as versions, are always in it.
 
 ## More
 

@@ -303,10 +303,73 @@
       0
      ]
     }
+   ],
+   "evidence": [
+    {
+     "title": "Versions",
+     "facts": [
+      [
+       "pharo-agent plugin",
+       "1.8.0, updated 2026-11-03 14:20 UTC, after the session started"
+      ],
+      [
+       "PLexus",
+       "1.8.0"
+      ]
+     ]
+    },
+    {
+     "title": "Image lab-dev",
+     "facts": [
+      [
+       "Pharo",
+       "Pharo 14.0 - 64bit (stable)"
+      ],
+      [
+       "MCP",
+       "4.10.0"
+      ],
+      [
+       "Now",
+       "stopped"
+      ],
+      [
+       "Last used",
+       "2026-11-03 14:31 UTC"
+      ],
+      [
+       "Debug log",
+       "1 entry during the session"
+      ]
+     ]
+    },
+    {
+     "title": "Image lab-dev: PharoDebug.log",
+     "text": "MessageNotUnderstood: Parser>>tokens\n3 November 2026 3:02:01.25 pm\n\nVM: Mac OS - arm64 - 1000 - CoInterpreter\n\nImage: Pharo-14.0.0+build.793 (64 Bit)\n\nParser(Object)>>doesNotUnderstand: #tokens\n\tReceiver: a Parser\nParser>>parse\n\tReceiver: a Parser"
+    }
    ]
   }
  },
  "report": 1,
+ "evidence": [
+  {
+   "title": "This machine",
+   "facts": [
+    [
+     "System",
+     "…"
+    ],
+    [
+     "Processor",
+     "…"
+    ],
+    [
+     "Agent",
+     "Claude Code 2.1.0 (claude-desktop)"
+    ]
+   ]
+  }
+ ],
  "span": [
   -60,
   1980

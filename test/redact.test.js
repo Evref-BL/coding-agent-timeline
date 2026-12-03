@@ -23,6 +23,7 @@ test("the user's names and the machine's are blanked where they stand alone", ()
   assert.equal(r("github.com/jane-doe janedoe Jane_Doe"), "github.com/[redacted user] [redacted user] [redacted user]");
   assert.equal(r("jdoes jdoe-x x.jdoe jdoe.txt runner"), "jdoes jdoe-x x.jdoe jdoe.txt runner");
   assert.equal(r("JDOE-MBP.local"), "[redacted host]");
+  assert.equal(redactor({ host: "Mac.lan" })("VM: Mac OS - arm64"), "VM: Mac OS - arm64", "a machine named for its kind");
   assert.equal(r.count, 7);
 });
 

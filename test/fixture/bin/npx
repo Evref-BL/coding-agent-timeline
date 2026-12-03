@@ -1,0 +1,21 @@
+#!/usr/bin/env node
+// npx, running only PLexus's image list, which answers the lab's images on
+// the fixture's machine.
+const fs = require("node:fs");
+const path = require("node:path");
+const args = process.argv.slice(2);
+if (process.env.FIXTURE_LOG) fs.appendFileSync(process.env.FIXTURE_LOG, JSON.stringify(["npx", ...args]) + "\n");
+const at = args.findIndex((a) => a.startsWith("@evref-bl/plexus"));
+if (at < 0 || args.slice(at + 1).join(" ") !== "image list --project .") {
+  process.stderr.write(`npx: the fixture runs only PLexus's image list, not ${args.join(" ")}\n`);
+  process.exit(1);
+}
+const images = path.join(process.env.HOME, ".plexus", "profiles", "images");
+process.stdout.write(JSON.stringify([
+  { name: "lab-dev", path: path.join(images, "lab-lab-dev", "lab-lab-dev.image"), state: "stopped", running: false, pids: [],
+    template: "Pharo 14.0 - 64bit (stable)", pharoVersion: "14.0", mcp: { source: "pin", version: "4.10.0" },
+    lastUsed: "2026-11-03T14:31:00.000Z" },
+  { name: "lab-old", path: path.join(images, "lab-lab-old", "lab-lab-old.image"), state: "stopped", running: false, pids: [],
+    template: "Moose Suite 13 (stable)", pharoVersion: "13.0", mcp: { source: "script", script: "/tmp/load.st" },
+    lastUsed: "2026-10-01T10:00:00.000Z" },
+], null, 2) + "\n");

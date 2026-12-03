@@ -48,6 +48,8 @@ function stable(text) {
   const data = JSON.parse(text);
   delete data.built;
   delete data.id; // a report's, made at random
+  // A report's facts about the machine building it.
+  for (const x of data.evidence ?? []) if (x.title === "This machine") x.facts = x.facts.map(([l, v]) => [l, l === "Agent" ? v : "…"]);
   return JSON.stringify(data, null, 1) + "\n";
 }
 
@@ -262,20 +264,38 @@ test("--keep leaves the other parts out of a report, and the page says which", (
     return [reportData(r, "report-cccc3333.html"), r.log];
   };
   const [some, log] = keep("details, FAILS");
-  assert.deepEqual(some.left, ["prompts", "answers", "titles", "branches", "depth"]);
+  assert.deepEqual(some.left, ["prompts", "answers", "titles", "branches", "depth", "logs"]);
   assert.deepEqual(some.prompts.map((p) => [p.x, p.a, p.br]), [["", undefined, ""]]);
   assert.deepEqual(some.sessions.map((s) => s.title), ["Session cccc3333"]);
   assert.equal(some.depth, undefined);
   assert.equal(some.details[1], "lab-dev");
   assert.equal(some.failMsgs[0], "Error: MessageNotUnderstood: Parser>>tokens");
-  assert.match(log, /^kept: the calls, details, fails; left out: prompts, answers, titles, branches, depth$/m);
+  assert.match(log, /^kept: the calls, details, fails; left out: prompts, answers, titles, branches, depth, logs$/m);
   const [none] = keep("none");
-  assert.deepEqual(none.left, ["prompts", "answers", "titles", "branches", "details", "fails", "depth"]);
+  assert.deepEqual(none.left, ["prompts", "answers", "titles", "branches", "details", "fails", "depth", "logs"]);
   assert.ok([...none.details, ...none.failPats, ...none.failMsgs].every((x) => x === ""));
   assert.equal(none.calls.length, some.calls.length);
   const [all] = keep("all");
   assert.deepEqual(all.left, []);
   assert.equal(all.depth.args.length, all.calls.length / 8);
+});
+
+test("a report holds what the Pharo plugin finds on the machine, its logs only when kept", () => {
+  const calls = path.join(tmp, "npx-calls.jsonl");
+  const report = (keep) => {
+    const r = run(["report", "--session", "cccc", "--plugin", "pharo", "--keep", keep], { config: null, env: { FIXTURE_LOG: calls } });
+    assert.equal(r.status, 0, r.log);
+    return reportData(r, "report-cccc3333.html");
+  };
+  const titles = (data) => data.plugins.pharo.evidence.map((x) => x.title);
+  const facts = report("details");
+  assert.deepEqual(titles(facts), ["Versions", "Image lab-dev"]);
+  assert.deepEqual(facts.evidence.map((x) => x.title), ["This machine"]);
+  assert.ok(facts.left.includes("logs"));
+  assert.deepEqual(titles(report("logs")), ["Versions", "Image lab-dev", "Image lab-dev: PharoDebug.log"]);
+  // PLexus as the plugin pins it, from npx's cache when it has it.
+  assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l)).at(-1),
+    ["npx", "--yes", "--prefer-offline", "@evref-bl/plexus@1.8.0", "image", "list", "--project", "."]);
 });
 
 test("a report blanks secrets and emails, and writes the home folder ~", () => {
@@ -311,7 +331,7 @@ test("what report says when it cannot build", async (t) => {
     [["report", "--session", "cccc", "--from", "15:33"], 1, "session cccc3333 holds no prompt or call between 15:33 and its end"],
     [["report", "--keep", "details"], 2, "coding-agent-timeline: --keep needs --session, which names the session to report; --help says more"],
     [["report", "--session", "cccc", "--keep", "secrets"], 2,
-      'coding-agent-timeline: --keep takes prompts, answers, titles, branches, details, fails, depth, all or none, not "secrets"; --help says more'],
+      'coding-agent-timeline: --keep takes prompts, answers, titles, branches, details, fails, depth, logs, all or none, not "secrets"; --help says more'],
     [["--keep", "all"], 2, "coding-agent-timeline: --keep is not an option of the timeline; report takes it; --help says more"],
   ];
   for (const [args, status, said] of cases) {

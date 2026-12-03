@@ -25,7 +25,8 @@ options:
   -h, --help    show this help
 
 report builds the page of one session, with each call's arguments and answer,
-as report-<id>.html in the current folder. The home folder reads ~ in it, and
+and what its plugins find on this machine, such as versions and logs, as
+report-<id>.html in the current folder. The home folder reads ~ in it, and
 strings shaped like secrets, emails, your name and the machine's are blanked,
 as a best effort. Its export, in the page, saves what you tick of it as a
 report to share; without --keep, the page holds the session's prompts and
@@ -44,6 +45,8 @@ answers too: keep it on this machine.
                   details   each call's command or path
                   fails     each failed call's message
                   depth     each call's arguments and answer
+                  logs      the logs plugins find, such as an image's
+                            debug log during the session
                 or all, or none
   --plugin NAME a plugin to build in, such as pharo; may be given again
                 (default: config.json's \`plugins\`, if the folder has one)

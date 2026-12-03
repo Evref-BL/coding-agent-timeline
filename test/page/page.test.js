@@ -192,6 +192,9 @@ test("a report opens on its session, and its call shows its arguments and answer
     const opened = await view();
     assert.deepEqual(opened.range, ["2026-11-03T14:59", "2026-11-03T15:33"]);
     assert.match(opened.sub, / · a session's report$/);
+    assert.match(opened.panel, /This machine\n[^]*Agent\nClaude Code 2\.1\.0 \(claude-desktop\)/i);
+    assert.match(opened.panel, /Pharo · Versions\n[^]*pharo-agent plugin\n1\.8\.0, updated/i);
+    assert.match(opened.panel, /Pharo · Image lab-dev: PharoDebug\.log\nMessageNotUnderstood: Parser>>tokens/i);
     const at = (await tooltips()).find((h) => h.t.includes("method_compile"));
     assert.ok(at, "no call's tooltip names method_compile");
     await page.mouse.click(at.x, at.y);
@@ -203,7 +206,7 @@ test("a report opens on its session, and its call shows its arguments and answer
     await page.click("#expBtn");
     const keep = await page.locator("#expPop [data-keep]").evaluateAll((boxes) => boxes.map((b) => [b.dataset.keep, b.checked]));
     assert.deepEqual(keep, [["prompts", false], ["answers", false], ["titles", false], ["branches", false], ["details", true],
-      ["fails", true], ["depth", false]]);
+      ["fails", true], ["depth", false], ["logs", false]]);
     assert.match(await page.locator("#expPop .warn").innerText(),
       /^A report is made to be public, .* 1 string shaped like a secret, an email or a name is blanked: a best effort/);
     const [plain, file, name] = await saveExport("report-export.html");
@@ -213,7 +216,9 @@ test("a report opens on its session, and its call shows its arguments and answer
     assert.equal("depth" in plain, false);
     assert.deepEqual(plain.prompts.map((p) => [p.x, p.a, p.br]), [["", undefined, ""]]);
     assert.deepEqual(plain.sessions.map((s) => s.title), ["Session cccc3333"]);
-    assert.deepEqual(plain.left, ["prompts", "answers", "titles", "branches", "depth"]);
+    assert.deepEqual(plain.left, ["prompts", "answers", "titles", "branches", "depth", "logs"]);
+    assert.deepEqual(plain.plugins.pharo.evidence.map((x) => x.title), ["Versions", "Image lab-dev"]);
+    assert.deepEqual(plain.evidence, data.evidence);
     assert.ok(plain.details.includes("rm -rf build"));
 
     // Ticked, a call's arguments and answer go with the calls in range.
@@ -226,13 +231,16 @@ test("a report opens on its session, and its call shows its arguments and answer
     const [deep] = await saveExport("report-export-deep.html");
     assert.deepEqual(deep.depth.args, data.depth.args.slice(1, 6));
     assert.deepEqual(deep.depth.answers, data.depth.answers.slice(1, 6));
-    assert.deepEqual(deep.left, ["prompts", "answers", "titles", "branches"]);
+    assert.deepEqual(deep.left, ["prompts", "answers", "titles", "branches", "logs"]);
     assert.deepEqual(errors, []);
 
     const shared = await open(file);
     try {
       assert.match((await view(shared)).sub,
-        / · a session's report, without prompt text, agent answers, session titles, branch names, each call's arguments and answer$/);
+        / · a session's report, without prompt text, agent answers, session titles, branch names, each call's arguments and answer, logs from this machine$/);
+      // It opens on the call picked when it was saved.
+      await shared.locator("#panel").getByText("Close", { exact: true }).click();
+      assert.match((await view(shared)).panel, /Logs\n+The logs from the machine are left out of this report\./i);
     } finally {
       await shared.close();
     }
