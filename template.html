@@ -384,6 +384,7 @@ const EXPORT_KEEP = { prompts: "Prompt text", answers: "Agent answers", titles: 
 
 // ---- Formatting -----------------------------------------------------------
 const dfFull = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const dfFullSec = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const dfDay = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
 const dfTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 const dfSec = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -488,6 +489,11 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { re
 
 // ---- Controls -------------------------------------------------------------
 const $ = id => document.getElementById(id);
+// A pop-up opens leftwards from its button, rightwards where that would leave the screen.
+function placePop(pop) {
+  pop.style.left = pop.style.right = "";
+  if (!pop.hidden && pop.getBoundingClientRect().left < 8) { pop.style.left = "0"; pop.style.right = "auto"; }
+}
 $("sub").textContent = [[S.length, "sessions"], [P.filter(p => p.k < 3).length, "prompts"], [N, "tool calls"],
   [D.commits.length, "commits"], [D.prs.length, "PRs"], [D.releases.length, "releases"]].map(([n, w]) => `${n.toLocaleString()} ${w}`).join(" · ") +
   (D.built ? ` · built ${new Date(D.built).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "") +
@@ -497,8 +503,8 @@ const projSel = $("project");
 projSel.innerHTML = `<option value="-1">All projects</option>` +
   D.projects.map((p, i) => [p, i]).sort((x, y) => x[0].localeCompare(y[0])).map(([p, i]) => `<option value="${i}">${esc(p)}</option>`).join("");
 projSel.onchange = () => { state.project = +projSel.value; refilter(); };
-function refilter() { buildRunning(); buildPrSteps(); buildOverview(); relayout(); }
-$("side").onchange = e => { state.side = e.target.checked; drawAll(); };
+function refilter() { buildRunning(); buildPrSteps(); buildOverview(); relayout(); renderPanel(); }
+$("side").onchange = e => { state.side = e.target.checked; drawAll(); renderPanel(); };
 $("notes").onchange = e => { state.notes = e.target.checked; drawAll(); };
 let qTimer;
 function renderScope() {
@@ -522,7 +528,7 @@ function setScope() {
   if (state.q) { drawAll(); renderPanel(); }
 }
 $("scopeBtn").onclick = () => {
-  const open = $("scopePop").hidden; $("scopePop").hidden = !open; $("scopeBtn").setAttribute("aria-expanded", String(open));
+  const open = $("scopePop").hidden; $("scopePop").hidden = !open; placePop($("scopePop")); $("scopeBtn").setAttribute("aria-expanded", String(open));
 };
 renderScope();
 $("q").oninput = e => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value.trim().toLowerCase(); drawAll(); renderPanel(); }, 150); };
@@ -709,7 +715,7 @@ function renderOrder() {
   $("ordReset").onclick = () => { order = {}; storeOrder(); relayout(); };
 }
 $("ordBtn").onclick = () => {
-  const open = $("ordPop").hidden; $("ordPop").hidden = !open; $("ordBtn").setAttribute("aria-expanded", String(open));
+  const open = $("ordPop").hidden; $("ordPop").hidden = !open; placePop($("ordPop")); $("ordBtn").setAttribute("aria-expanded", String(open));
   if (open) renderOrder();
 };
 storeOrder();
@@ -914,9 +920,9 @@ const repoCommits = L => L.repos ? L.repos.flatMap(r => commitsBy[r] || []).sort
 const repoRels = L => L.repos ? L.repos.flatMap(r => relBy[r] || []) : relBy[L.r] || [];
 function drawSteps(steps, top, bottom, color, alpha, what) {
   const k0 = Math.max(0, lowerBound(steps, view.a, r => r[0]) - 1);
-  let max = 1;
+  let max = stepAt(steps, view.a);
   for (let k = k0; k < steps.length && steps[k][0] <= view.b; k++) max = Math.max(max, steps[k][1]);
-  const scale = (bottom - top - 4) / max;
+  const scale = (bottom - top - 4) / Math.max(1, max);
   ctx.beginPath(); ctx.moveTo(GUTTER, bottom);
   let n = stepAt(steps, view.a); ctx.lineTo(GUTTER, bottom - n * scale);
   for (let k = k0; k < steps.length && steps[k][0] <= view.b; k++) {
@@ -926,7 +932,7 @@ function drawSteps(steps, top, bottom, color, alpha, what) {
   ctx.lineTo(W, bottom - n * scale); ctx.lineTo(W, bottom); ctx.closePath();
   ctx.fillStyle = color; ctx.globalAlpha = alpha; ctx.fill(); ctx.globalAlpha = 1;
   ctx.fillStyle = colors["ink-2"]; ctx.font = "10.5px system-ui, sans-serif"; ctx.textBaseline = "top";
-  ctx.textAlign = "right"; ctx.fillText(`${what}: max ${max}`, W - 8, top + 1); ctx.textAlign = "left";
+  ctx.textAlign = "right"; ctx.fillText(max ? `${what}: max ${max}` : `no ${what}`, W - 8, top + 1); ctx.textAlign = "left";
 }
 function drawRunning(L, y) {
   const t = RT[L.rt];
@@ -1255,10 +1261,15 @@ tl.addEventListener("pointerup", e => {
   if (was && was.moved) { relayout(); return; }
   click(e);
 });
+// A pointer the browser takes back ends a drag where it is.
+tl.addEventListener("pointercancel", () => {
+  if (laneDrag) { laneDrag = null; tl.classList.remove("drag"); draw(); }
+  if (drag) { drag = null; tl.classList.remove("drag"); relayout(); }
+});
 tl.addEventListener("pointerleave", () => { if (!drag && !laneDrag) { state.hover = null; state.gut = -1; hideTip(); draw(); } });
 tl.addEventListener("dblclick", e => zoomAt(tOf(e.offsetX), 0.4));
 document.addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || document.querySelector(".expView")) return;
   if (e.key === "Escape") { state.sel = -1; state.pick = null; drawAll(); renderPanel(); }
   if ((state.pick || state.sel >= 0) && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
     (state.pick ? stepPick : stepPrompt)(e.key === "ArrowLeft" ? -1 : 1); e.preventDefault();
@@ -1306,7 +1317,10 @@ function hit(e) {
     let best = null, bd = tol;
     if (dy < CROW) {
       for (const i of repoCommits(L)) { const d = Math.abs(D.commits[i][0] - t); if (d < bd) { bd = d; best = { kind: "commit", i }; } }
-      for (const i of repoRels(L)) { const d = Math.abs(D.releases[i].t - t); if (d < bd * 1.5 && dy < 15) { bd = d; best = { kind: "release", i }; } }
+      // A release's diamond is bigger than a commit's tick: it wins a little farther.
+      let rel = -1, rd = Infinity;
+      if (dy < 15) for (const i of repoRels(L)) { const d = Math.abs(D.releases[i].t - t); if (d < rd) { rd = d; rel = i; } }
+      if (rel >= 0 && rd < bd * 1.5) return { kind: "release", i: rel };
       if (best) return best;
     }
     if (L.repos && state.sel >= 0 && dy >= L.h - 9) {
@@ -1347,7 +1361,7 @@ function callHtml(i) {
     return m < 0 ? "" : ` · ${esc(t.one)} ${esc(t.items[m].n)}${how ? ` (${esc(how)})` : ""}`; }).join("");
   return `<b>${esc(D.tools[cT[i]])}</b> <span class="k">· ${esc(KINDS[cK[i]].n)}${f & 1 ? " · subagent" : ""}</span>` +
     (D.details[cDe[i]] ? `<div class="mono">${esc(D.details[cDe[i]])}</div>` : "") +
-    `<div class="k">${dfFull.format(dateOf(cS[i]))}:${String(dateOf(cS[i]).getSeconds()).padStart(2, "0")} · ${f & 4 ? "no result" : fmtDur(cD[i])}${items}</div>` +
+    `<div class="k">${dfFullSec.format(dateOf(cS[i]))} · ${f & 4 ? "no result" : fmtDur(cD[i])}${items}</div>` +
     (f & 2 ? `<div style="color:var(--critical)">✕ ${cFail[i] >= 0 ? esc(FC[fCls[cFail[i]]]) : "Error"}</div>` +
       (cFail[i] >= 0 ? `<div class="mono">${esc(FMSG[fMsg[cFail[i]]].replace(/^<tool_use_error>/, ""))}</div>` : "") : "") +
     `<div class="k">${esc(sessionName(cSe[i]))}</div>`;
@@ -1428,7 +1442,7 @@ function stepPrompt(d) {
 
 // ---- Panel ----------------------------------------------------------------
 const panel = $("panel");
-const shutSecs = new Set((() => { try { return JSON.parse(localStorage.getItem("usage-timeline.shut") || "[]"); } catch { return []; } })());
+const shutSecs = new Set((() => { try { const v = JSON.parse(localStorage.getItem("usage-timeline.shut") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } })());
 // Some text on either side of where a search found it.
 function around(text, q, n = 70) {
   const at = text.toLowerCase().indexOf(q), a = Math.max(0, at - n), b = Math.min(text.length, at + q.length + n);
@@ -1601,7 +1615,7 @@ function pickExtent(q) {
   if (q.k === "pr") { const p = D.prs[q.i]; return [p.a, p.m ?? p.c ?? nowRel]; }
   if (q.k === "call") return [cS[q.i], cS[q.i] + cD[q.i]];
   if (q.k === "session") return [S[q.i].a, S[q.i].b];
-  const im = RT[q.rt].items[q.i]; return [im.c, im.d ?? im.l ?? im.c];
+  const im = RT[q.rt].items[q.i]; return im.c == null ? [null, null] : [im.c, im.d ?? im.l ?? im.c];
 }
 // zoom: true brings it to the middle of the view, "out" only when it is out
 // of view.
@@ -1609,7 +1623,10 @@ function pick(k, i, zoom, rt) {
   state.pick = rt != null ? { k, rt, i } : { k, i };
   state.sel = pickTurn(state.pick);
   const [a, b] = pickExtent(state.pick);
-  if (zoom === true || (zoom === "out" && (b < view.a || a > view.b))) {
+  if (a != null && (zoom === true || (zoom === "out" && (b < view.a || a > view.b)))) {
+    // Its group opens, so that its lane is there to scroll to.
+    const group = k === "commit" || k === "pr" || k === "release" ? "repos" : k === "item" ? RT[rt].key : "sessions";
+    if (!state.open[group]) state.open[group] = true;
     const span = k === "call" ? Math.max(120, (b - a) * 4) : Math.max(3600, (b - a) * 1.2), c = (a + b) / 2;
     setView(c - span / 2, c + span / 2);
     const q = state.pick, r = k === "commit" ? D.commits[i][1] : k === "pr" ? prRepo[i] : k === "release" ? repoOf(D.releases[i].r) : -1;
@@ -1632,8 +1649,8 @@ function pickSiblings(q) {
 const PICK_STEPS = { commit: "this repository's commits", pr: "this repository's pull requests", release: "this repository's releases",
   call: "this turn's calls", session: "the sessions shown, by start" };
 function stepPick(d) {
-  const q = state.pick, list = pickSiblings(q), j = list.indexOf(q.i) + d;
-  if (j >= 0 && j < list.length) pick(q.k, list[j], "out", q.rt);
+  const q = state.pick, list = pickSiblings(q), at = list.indexOf(q.i), j = at + d;
+  if (at >= 0 && j >= 0 && j < list.length) pick(q.k, list[j], "out", q.rt);
 }
 const goSession = s => `<span class="go" data-pk="session:${s}">${esc(sessionName(s))}</span>`;
 const fact = (label, html) => `<div><span>${label}</span><b>${html}</b></div>`;
@@ -1651,7 +1668,7 @@ function renderPick() {
   const q = state.pick, list = pickSiblings(q), j = list.indexOf(q.i), turn = pickTurn(q);
   let title = "", meta = "", link = "", facts = [], body = "";
   if (q.k === "commit") {
-    const c = D.commits[q.i], repo = repoNames[c[1]], at = D.commitUrls && D.commitUrls[repo];
+    const c = D.commits[q.i], repo = repoNames[c[1]], at = D.commitUrls && Object.prototype.hasOwnProperty.call(D.commitUrls, repo) ? D.commitUrls[repo] : "";
     link = at ? at + c[2] : "";
     title = c[3] ? esc(c[3]) : leftOut("subjects") ? "Message left out of this export" : "No message"; meta = `Commit · ${esc(repo)} · <span class="mono">${esc(c[2])}</span>`;
     facts = [fact("Written", fmtIn(c[0])), c[6] != null && fact("Rewritten", fmtIn(c[6])), fact("Session", c[4] >= 0 ? goSession(c[4]) : "none found")];
@@ -1677,7 +1694,7 @@ function renderPick() {
   } else if (q.k === "call") {
     const i = q.i, f = cF[i], d = D.details[cDe[i]];
     title = esc(D.tools[cT[i]]); meta = `Tool call · ${esc(KINDS[cK[i]].n)}${f & 1 ? " · by a subagent" : ""}`;
-    facts = [fact("Started", `${fmt(cS[i])}:${String(dateOf(cS[i]).getSeconds()).padStart(2, "0")}`), fact("Took", f & 4 ? "no result" : fmtDur(cD[i])),
+    facts = [fact("Started", dfFullSec.format(dateOf(cS[i]))), fact("Took", f & 4 ? "no result" : fmtDur(cD[i])),
       fact("Session", goSession(cSe[i])),
       ...RT.map((t, rt) => { const m = t.callItem[i], how = t.how[t.callHow[i]];
         return m >= 0 && fact(esc(cap(t.one)), `<span class="go" data-pk="item:${rt}:${m}">${esc(t.items[m].n)}</span>${how ? ` <span class="meta">(${esc(how)})</span>` : ""}`); })];
@@ -1706,7 +1723,8 @@ function renderPick() {
     const t = RT[q.rt], im = t.items[q.i], cs = t.itemCalls[q.i], hows = t.how.map(() => 0), turns = new Map();
     cs.forEach(i => { hows[t.callHow[i]]++; if (cP[i] >= 0) turns.set(cP[i], (turns.get(cP[i]) || 0) + 1); });
     title = esc(im.n); meta = `${esc(cap(t.one))} · ${esc(D.projects[im.p])}`;
-    facts = [fact("First seen", fmtIn(im.c)), im.d != null ? fact("Deleted", fmtIn(im.d)) : fact("Last call", fmtIn(im.l)),
+    facts = [im.c == null ? fact("First seen", "named only, never seen to run") : fact("First seen", fmtIn(im.c)),
+      im.d != null ? fact("Deleted", fmtIn(im.d)) : im.l != null && fact("Last call", fmtIn(im.l)),
       fact("Calls", cs.length.toLocaleString()), fact("Ran", `${im.r.length.toLocaleString()} times, ${fmtDur(im.r.reduce((s, r) => s + r[1] - r[0], 0))}${im.r.some(r => r[2]) ? " <span class=\"meta\">(last still open)</span>" : ""}`)];
     body = sec("v-how", "How its calls were tied", `<ul class="list">${hows.map((n, h) => n ? `<li><span class="what">${h ? "naming none, " + esc(t.how[h]) : "naming it"}</span><span class="when" style="margin-left:auto">${n.toLocaleString()}</span></li>` : "").join("")}</ul>`) +
       listSec("v-turns", "Turns that called it", [...turns.keys()].sort((x, y) => P[x].t - P[y].t), k => `<li class="click" data-pk="turn:${k}"><span class="when">${dfDay.format(dateOf(P[k].t))}</span><span class="what">${P[k].x ? esc(P[k].x.slice(0, 120)) : esc(sessionName(P[k].s))}</span><span class="when" style="margin-left:auto">${turns.get(k)}</span></li>`) +
@@ -1784,7 +1802,7 @@ function renderHidden() {
   $("showAll").onclick = () => { hiddenLanes.clear(); setHidden("", false); };
 }
 $("hidBtn").onclick = () => {
-  const open = $("hidPop").hidden; $("hidPop").hidden = !open; $("hidBtn").setAttribute("aria-expanded", String(open));
+  const open = $("hidPop").hidden; $("hidPop").hidden = !open; placePop($("hidPop")); $("hidBtn").setAttribute("aria-expanded", String(open));
 };
 document.addEventListener("pointerdown", e => {
   if (!$("hidPop").hidden && !$("hid").contains(e.target)) { $("hidPop").hidden = true; $("hidBtn").setAttribute("aria-expanded", "false"); }
@@ -1989,7 +2007,7 @@ async function saveExport(html, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 $("expBtn").onclick = () => {
-  const open = $("expPop").hidden; $("expPop").hidden = !open; $("expBtn").setAttribute("aria-expanded", String(open));
+  const open = $("expPop").hidden; $("expPop").hidden = !open; placePop($("expPop")); $("expBtn").setAttribute("aria-expanded", String(open));
   if (open) renderExport();
 };
 
