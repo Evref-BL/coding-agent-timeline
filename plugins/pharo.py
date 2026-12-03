@@ -61,7 +61,7 @@ def call_fields(name, inp):
     tool = name.split("__")[-1]
     v = inp.get("image")
     if not v and tool.startswith("image_"):
-        v = inp.get("name")
+        v = inp.get("name") or inp.get("id")
     return dict(image=v if isinstance(v, str) and v else None, all=bool(inp.get("all")))
 
 
@@ -113,7 +113,8 @@ def resources(calls, t0):
                     events[img].append((c["t"], LIFECYCLE[tool], c["end"]))
                 elif tool == "image_stop" and f["all"]:
                     events[("all", c["project"])].append((c["t"], "stop", c["end"]))
-        elif img >= 0:
+        elif img >= 0 and (not tool.startswith("image_") or tool == "image_evaluate"):
+            # Listing an image says nothing of whether it runs.
             events[img].append((c["t"], "call", c["end"]))
         elif not tool.startswith("image_") or tool == "image_evaluate":
             unnamed.append((c["t"], c["end"], c["project"], c["i"]))

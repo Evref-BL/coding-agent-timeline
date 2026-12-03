@@ -14,7 +14,7 @@
   reasoning is not kept: Claude Code stores most thinking blocks without their
   text.
 - **Commits:** `git log --all` of every repository under the sessions'
-  folders, by the author `config.json` names. A commit is tied to the session
+  folders, stashes aside, by the author `config.json` names. A commit is tied to the session
   whose git command ran when it was committed.
 - **Pull requests and releases:** GitHub, through `gh` as `github.user`. Pull
   requests are tied to the session that opened them.
@@ -37,6 +37,8 @@
 
 `python3 build.py --spans` also writes the calls and model requests as an
 agent host's OpenTelemetry spans, by the GenAI conventions, in
-`spans/host.jsonl`, for any tool that reads OTLP JSON.
+`spans/host.jsonl`, for any tool that reads OTLP JSON. The spans hold each
+call's arguments, long strings cut: keep the file on your machine like the
+page.
 
 Not read yet: Codex and OpenCode sessions.

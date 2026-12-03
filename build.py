@@ -20,6 +20,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -43,6 +44,15 @@ def load_config():
     for key, sub in (("github", "user"), ("gitlab", "host")):
         if not isinstance(cfg.get(key, {}).get(sub, ""), str):
             sys.exit(f"config.json: `{key}.{sub}` is to be a string")
+    for name, v in (("author", cfg.get("author")), ("github.user", cfg.get("github", {}).get("user")),
+                    ("gitlab.host", cfg.get("gitlab", {}).get("host"))):
+        if isinstance(v, str) and v.startswith("<"):
+            sys.exit(f"config.json: `{name}` still holds the example's {v}: put yours, or remove it")
+    if "since" in cfg:
+        try:
+            dt.date.fromisoformat(cfg["since"])
+        except ValueError:
+            sys.exit(f"config.json: `since` is to be a day such as 2026-10-01, not {cfg['since']!r}")
     return cfg
 
 
@@ -78,6 +88,9 @@ FILES = {"Read", "Edit", "Write", "MultiEdit", "Grep", "Glob", "NotebookEdit", "
 AGENTS = {"Agent", "Task", "Workflow", "SendMessage", "TaskStop", "TaskOutput", "ListAgents"}
 WEB = {"WebFetch", "WebSearch"}
 
+# git, with options such as -C <dir> or -c <key=value> before its command.
+GIT_OPTS = r"\bgit(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?))*\s+"
+GIT_COMMIT = re.compile(GIT_OPTS + r"commit\b")
 COMMIT_OUT = re.compile(r"^\[([^\]\n]+?) ([0-9a-f]{7,40})\] ", re.M)
 PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 # API list prices, $ per million tokens: input, output, cache read. Cache
@@ -86,7 +99,7 @@ PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 PRICES = [("claude-fable-5-2", 8, 40, .20), ("claude-mythos-5-2", 8, 40, .20),
           ("claude-fable-5-1", 10, 50, .25), ("claude-mythos-5-1", 10, 50, .25),
           ("claude-fable-5", 10, 50, 1), ("claude-mythos-5", 10, 50, 1),
-          ("claude-opus-5-5", 4, 20, .20), ("claude-opus-5", 5, 25, .50), ("claude-opus-4", 5, 25, .50),
+          ("claude-opus-5-5", 4, 20, .20), ("claude-opus-5", 5, 25, .50), ("claude-opus-4-1", 15, 75, 1.5), ("claude-opus-4-2025", 15, 75, 1.5), ("claude-opus-4", 5, 25, .50),
           ("claude-sonnet-5-5", 2, 10, .10), ("claude-sonnet-5", 2, 10, .20), ("claude-sonnet-4", 3, 15, .30),
           ("claude-haiku-5-5", .10, .50, .01), ("claude-haiku-4-5", 1, 5, .10)]
 
@@ -360,6 +373,32 @@ def clip(v, n=2000):
     return v
 
 
+def created(paths):
+    """When each transcript was created. A fork's file starts with copies of
+    its parent's records, so the parent is read first. Linux's os.stat has
+    no creation time; GNU stat gives it where the filesystem keeps one."""
+    st = {p: os.stat(p) for p in paths}
+    if all(hasattr(x, "st_birthtime") for x in st.values()):
+        return {p: x.st_birthtime for p, x in st.items()}
+    if os.name == "nt":
+        return {p: x.st_ctime for p, x in st.items()}
+    born = {}
+    for k in range(0, len(paths), 500):
+        try:
+            out = subprocess.run(["stat", "-c", "%W\t%n", "--", *paths[k:k + 500]], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", timeout=60).stdout
+        except (OSError, subprocess.SubprocessError):
+            break
+        for line in out.splitlines():
+            w, _, name = line.partition("\t")
+            if w.isdigit() and int(w) > 0:
+                born[name] = float(w)
+    if len(born) < len(paths):
+        print(f"no creation time for {len(paths) - len(born)} transcripts: ordered by their last change, "
+              "a fork resumed after its parent may take some of its parent's records", file=sys.stderr)
+    return {p: born.get(p, x.st_mtime) for p, x in st.items()}
+
+
 def read_transcripts():
     sessions = {}
     prompts = {}
@@ -373,7 +412,8 @@ def read_transcripts():
     texts = {}     # the main agent's messages: uuid -> (session, time, order read, text)
     seq = 0
     mains = glob.glob(os.path.join(PROJECTS, "*", "*.jsonl"))
-    mains.sort(key=lambda p: getattr(os.stat(p), "st_birthtime", os.stat(p).st_mtime))
+    born = created(mains)
+    mains.sort(key=lambda p: born[p])
     for main in mains:
         pdir = os.path.basename(os.path.dirname(main))
         sid = file_sid = os.path.splitext(os.path.basename(main))[0]
@@ -386,7 +426,7 @@ def read_transcripts():
         for path in [main] + side:
             sidechain_file = path != main
             agent_id = os.path.splitext(os.path.basename(path))[0] if sidechain_file else ""
-            for line in open(path, errors="ignore"):
+            for line in open(path, encoding="utf-8", errors="replace"):
                 sid = file_sid
                 seq += 1
                 if line.startswith('{"type":"api-request') or line.startswith('{"type":"file-history'):
@@ -500,9 +540,9 @@ def read_transcripts():
                         err = bool(x.get("is_error"))
                         results[cid] = (t, err, fail_message(x.get("content")) if err else None)
                         c = calls.get(cid)
-                        if c and c["name"] == "Bash" and ("git commit" in c["cmd"] or "gh pr" in c["cmd"] or "glab mr create" in c["cmd"]):
+                        if c and c["name"] == "Bash" and (GIT_COMMIT.search(c["cmd"]) or "gh pr" in c["cmd"] or "glab mr create" in c["cmd"]):
                             out = text_of(x.get("content"))
-                            if "git commit" in c["cmd"]:
+                            if GIT_COMMIT.search(c["cmd"]):
                                 for mm in COMMIT_OUT.finditer(out):
                                     commit_links.setdefault(mm.group(2)[:7], cid)
                             if "gh pr create" in c["cmd"]:
@@ -531,7 +571,7 @@ def read_transcripts():
 
 def git(args, cwd):
     try:
-        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=60).stdout
+        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -630,7 +670,7 @@ def read_git(cwds, since):
     repos = find_repos(cwds)
     names, nidx, commits, seen = [], {}, [], set()
     for common, top in repos.items():
-        out = git(["log", "--all", f"--since={since}", "--format=%H%x1f%aI%x1f%cI%x1f%an%x1f%ae%x1f%s%x1e"], top)
+        out = git(["log", "--exclude=refs/stash", "--all", f"--since={since}T00:00", "--format=%H%x1f%aI%x1f%cI%x1f%an%x1f%ae%x1f%s%x1e"], top)
         mine = []
         for rec in out.split("\x1e"):
             f = rec.strip("\n").split("\x1f")
@@ -656,7 +696,7 @@ def read_git(cwds, since):
 def gh_env():
     env = dict(os.environ)
     try:
-        tok = subprocess.run(["gh", "auth", "token", "--user", GH_USER], capture_output=True, text=True, timeout=30).stdout.strip()
+        tok = subprocess.run(["gh", "auth", "token", "--user", GH_USER], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30).stdout.strip()
         if tok:
             env["GH_TOKEN"] = tok
     except (OSError, subprocess.SubprocessError):
@@ -665,6 +705,9 @@ def gh_env():
 
 
 def read_github(since, local_repos):
+    if not shutil.which("gh"):
+        print("gh is not installed: GitHub's pull requests and releases skipped", file=sys.stderr)
+        return [], []
     env = gh_env()
     prs = []
     # Search answers 1000 results at most: ask a week at a time.
@@ -680,7 +723,7 @@ def read_github(since, local_repos):
     repos |= {r["name"] for r in local_repos if "github.com" in r["url"]}
     releases = []
     for repo in sorted(repos):
-        r = subprocess.run(["gh", "api", f"repos/{repo}/releases?per_page=100"], capture_output=True, text=True, env=env, timeout=60)
+        r = subprocess.run(["gh", "api", f"repos/{repo}/releases?per_page=100"], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=60)
         if r.returncode:
             continue
         for rel in json.loads(r.stdout):
@@ -701,7 +744,7 @@ def gitlab_path(url):
 
 
 def glab_api(path, timeout=60):
-    r = subprocess.run(["glab", "api", "--hostname", GITLAB_HOST, path], capture_output=True, text=True, timeout=timeout)
+    r = subprocess.run(["glab", "api", "--hostname", GITLAB_HOST, path], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     if r.returncode:
         raise RuntimeError((r.stderr or r.stdout).strip()[:200])
     return json.loads(r.stdout)
@@ -714,6 +757,14 @@ def read_gitlab(since, local_repos):
     cache = os.path.join(HERE, ".gitlab.json")
     try:
         glab_api("version", timeout=20)
+        mrs, page = [], 1
+        while True:
+            got = glab_api(f"merge_requests?scope=created_by_me&state=all&created_after={since}T00:00:00Z"
+                           f"&per_page=100&page={page}")
+            mrs += got
+            if len(got) < 100:
+                break
+            page += 1
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as e:
         if os.path.exists(cache):
             got = json.load(open(cache, encoding="utf-8"))
@@ -721,14 +772,6 @@ def read_gitlab(since, local_repos):
             return got["mrs"], got["releases"]
         print(f"GitLab unreachable ({' '.join(str(e).split())[:80]}): merge requests skipped", file=sys.stderr)
         return [], []
-    mrs, page = [], 1
-    while True:
-        got = glab_api(f"merge_requests?scope=created_by_me&state=all&created_after={since}T00:00:00Z"
-                       f"&per_page=100&page={page}")
-        mrs += got
-        if len(got) < 100:
-            break
-        page += 1
     state = {"opened": "OPEN", "merged": "MERGED"}
     out = []
     for m in mrs:
@@ -767,8 +810,8 @@ def search_prs(env, query):
         if after:
             args += ["-f", f"after={after}"]
         for attempt in range(4):
-            r = subprocess.run(args, capture_output=True, text=True, env=env, timeout=120)
-            if not r.returncode:
+            r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=120)
+            if not r.returncode or attempt == 3:
                 break
             time.sleep(5 * (attempt + 1))
         if r.returncode:
@@ -797,7 +840,14 @@ def main():
     global KEEP_ARGS
     KEEP_ARGS = a.spans
     cache = os.path.join(HERE, ".data.json")
+    if a.since:
+        try:
+            dt.date.fromisoformat(a.since)
+        except ValueError:
+            sys.exit(f"--since is to be a day such as 2026-10-01, not {a.since!r}")
     if a.reuse:
+        if not os.path.exists(cache):
+            sys.exit("no data to reuse yet: run build.py without --reuse first")
         write_page(open(cache, encoding="utf-8").read())
         return
     author_pattern()   # before the long read, so that a missing author stops it
@@ -821,6 +871,8 @@ def main():
     for s in started:
         if s not in parent:
             visit(s, 0)
+    if not sids:
+        sys.exit(f"no Claude Code sessions in {PROJECTS}")
     t0 = int(min(sessions[s]["start"] for s in sids)) // 3600 * 3600
     a.since = a.since or dt.date.fromtimestamp(t0).isoformat()
     sidx = {s: i for i, s in enumerate(sids)}
@@ -1000,7 +1052,7 @@ def main():
     # repository's folder.
     committing = sorted((c["t"], c["t"] + max(0, results[cid][0] - c["t"]) if cid in results else c["t"], cid)
                         for cid, c in calls.items()
-                        if c["name"] == "Bash" and re.search(r"git (-C \S+ )?commit|gh pr merge|git merge|git rebase|git cherry-pick", c["cmd"])
+                        if c["name"] == "Bash" and (GIT_COMMIT.search(c["cmd"]) or re.search(r"gh pr merge|" + GIT_OPTS + r"(?:merge|rebase|cherry-pick)\b", c["cmd"]))
                         and c["sid"] in sidx)
     starts = [x[0] for x in committing]
 
@@ -1076,7 +1128,7 @@ def main():
                 commits=commit_out, prs=out_prs, releases=out_rel,
                 plugins=out_plugins)
     blob = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
-    with open(cache, "w", encoding="utf-8") as f:
+    with open(cache, "w", encoding="utf-8", errors="replace") as f:
         f.write(blob)
     write_page(blob)
 
@@ -1086,7 +1138,7 @@ def write_page(blob):
         sys.exit(".data.json is from an older build: run build.py without --reuse")
     template = open(os.path.join(HERE, "template.html"), encoding="utf-8").read()
     out = os.path.join(HERE, "timeline.html")
-    with open(out, "w", encoding="utf-8") as f:
+    with open(out, "w", encoding="utf-8", errors="replace") as f:
         # "<" written \u003c, so that no text in the data can close its element.
         assert template.count("/*DATA*/") == 1
         f.write(template.replace("/*DATA*/", blob.replace("<", "\\u003c")))
