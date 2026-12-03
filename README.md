@@ -10,9 +10,10 @@ machine and what they led to:
 - what the plugins add: kinds of calls, and resources the calls made and ran,
   such as Pharo images.
 
-The page is static: it holds its data and needs no server. Any view of it
-exports as a page of its own, holding only what that view shows, to send or to
-host anywhere.
+The page is static: it holds its data, packed to about a third of its size,
+and needs no server, only a browser from 2023 or later. Any view of it exports
+as a page of its own, holding only what that view shows, to send or to host
+anywhere.
 
 It reads Claude Code's sessions today.
 

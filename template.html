@@ -250,12 +250,24 @@ a { color: var(--accent); }
   <aside class="panel" id="panel"></aside>
 </main>
 <div class="tip" id="tip" hidden></div>
-<script type="application/json" id="data">/*DATA*/</script>
-<script>
-// The data sits in its own element, read once and emptied: the page as it was
-// served, data aside, is what an export clones (see Export).
+<script type="text/plain" id="data">/*DATA*/</script>
+<script type="module">
+// The data sits in its own element, packed (JSON, gzip, base64), read once and
+// emptied: the page as it was served, data aside, is what an export clones
+// (see Export).
+async function unpack(text) {
+  const bin = atob(text.trim()), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+}
+async function pack(text) {
+  const bytes = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
 const dataEl = document.getElementById("data");
-const D = JSON.parse(dataEl.textContent);
+const D = JSON.parse(await unpack(dataEl.textContent));
 dataEl.textContent = "";
 const SKELETON = document.documentElement.cloneNode(true);
 const T0 = D.t0;
@@ -1948,15 +1960,18 @@ function exportOrder(projects, sessions, repos, prs, releases, plugins, dropped)
   return Object.fromEntries(Object.entries(order).filter(([kind]) => kind === "groups" || kind === "sort" || kinds.has(kind)).map(([kind, v]) =>
     [kind, Array.isArray(v) ? v.filter(k => keep.has(k)) : Object.fromEntries(Object.entries(v).filter(([k]) => kinds.has(k)))]));
 }
-// "<" is written \u003c, so that no text in the data can close its element.
-function exportHtml(data) {
+async function exportHtml(data) {
   const doc = SKELETON.cloneNode(true);
-  doc.querySelector("#data").textContent = JSON.stringify(data).replace(/</g, "\\u003c");
+  doc.querySelector("#data").textContent = await pack(JSON.stringify(data));
   return "<!doctype html>\n" + doc.outerHTML;
 }
+const fmtSize = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3)).toLocaleString()} KB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
+// The file the dialog's choices make, packed while the dialog shows; the
+// latest choices win.
+let exportFile = null;
 const exportName = () => { const st = t => toInput(t).replace(/[-:]/g, "").replace("T", "-"); return `timeline-${st(view.a)}-${st(view.b)}.html`; };
 function renderExport() {
-  const d = exportData(), n = d.calls.length / 8, size = exportHtml(d).length;
+  const d = exportData(), n = d.calls.length / 8, file = exportFile = exportHtml(d).then(html => ({ html, name: exportName() }));
   const count = (v, w) => `<li><span class="what">${w}</span><span class="when" style="margin-left:auto">${v.toLocaleString()}</span></li>`;
   const texts = { prompts: d.prompts.filter(p => p.k < 3).length, answers: exportCounts.answers, titles: d.sessions.length,
     branches: exportCounts.branches, subjects: d.commits.length + d.prs.length, details: d.details.length - 1, fails: d.failMsgs.length,
@@ -1973,18 +1988,19 @@ function renderExport() {
       `<label><input type="checkbox" data-plugin="${esc(name)}"${exportPlugins[name] ? " checked" : ""}> ${esc(p.label || name)} <span class="note">· ${
         esc([...(p.kinds || []).map(k => k.n + " calls"), ...(p.resources || []).map(t => t.name)].join(", "))}</span></label>`).join("")}</fieldset>` : "") +
     `<div class="row"><button class="btn" id="expPreview">Preview</button><button class="btn" id="expSave">Save…</button>` +
-    `<span class="note" style="margin-left:auto;align-self:center">${(size / 1e6).toFixed(size < 1e7 ? 1 : 0)} MB</span></div>`;
+    `<span class="note" id="expSize" style="margin-left:auto;align-self:center">…</span></div>`;
+  file.then(f => { if (file === exportFile && $("expSize")) $("expSize").textContent = fmtSize(f.html.length); });
   $("expPop").querySelectorAll("[data-keep]").forEach(b => b.onchange = () => { exportKeep[b.dataset.keep] = b.checked; renderExport(); });
   $("expPop").querySelectorAll("[data-plugin]").forEach(b => b.onchange = () => { exportPlugins[b.dataset.plugin] = b.checked; renderExport(); });
   $("expPreview").onclick = previewExport;
-  $("expSave").onclick = () => saveExport(exportHtml(exportData()), exportName());
+  $("expSave").onclick = () => file.then(f => saveExport(f.html, f.name));
 }
 // The export in a frame over the page, as someone opening the file sees it.
-function previewExport() {
-  const data = exportData(), html = exportHtml(data), name = exportName();
+async function previewExport() {
+  const data = exportData(), name = exportName(), html = await exportHtml(data);
   $("expPop").hidden = true; $("expBtn").setAttribute("aria-expanded", "false");
   const box = document.createElement("div"); box.className = "expView";
-  box.innerHTML = `<div class="bar"><b>Preview of the export</b><span class="note">${esc(name)} · ${(html.length / 1e6).toFixed(1)} MB</span>` +
+  box.innerHTML = `<div class="bar"><b>Preview of the export</b><span class="note">${esc(name)} · ${fmtSize(html.length)}</span>` +
     `<button class="btn" data-a="save">Save…</button><button class="btn" data-a="close">Close</button></div>`;
   const frame = document.createElement("iframe"); frame.title = "Preview of the export"; frame.srcdoc = html;
   box.append(frame); document.body.append(box);
