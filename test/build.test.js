@@ -269,15 +269,15 @@ test("--keep leaves the other parts out of a report, and the page says which", (
     return [reportData(r, "report-cccc3333.html"), r.log];
   };
   const [some, log] = keep("details, FAILS");
-  assert.deepEqual(some.left, ["prompts", "answers", "titles", "branches", "depth", "logs"]);
+  assert.deepEqual(some.left, ["prompts", "answers", "titles", "branches", "depth"]);
   assert.deepEqual(some.prompts.map((p) => [p.x, p.a, p.br]), [["", undefined, ""]]);
   assert.deepEqual(some.sessions.map((s) => s.title), ["Session cccc3333"]);
   assert.equal(some.depth, undefined);
   assert.equal(some.details[1], "lab-dev");
   assert.equal(some.failMsgs[0], "Error: MessageNotUnderstood: Parser>>tokens");
-  assert.match(log, /^kept: the calls, details, fails; left out: prompts, answers, titles, branches, depth, logs$/m);
+  assert.match(log, /^kept: the calls, details, fails; left out: prompts, answers, titles, branches, depth$/m);
   const [none] = keep("none");
-  assert.deepEqual(none.left, ["prompts", "answers", "titles", "branches", "details", "fails", "depth", "logs"]);
+  assert.deepEqual(none.left, ["prompts", "answers", "titles", "branches", "details", "fails", "depth"]);
   assert.ok([...none.details, ...none.failPats, ...none.failMsgs].every((x) => x === ""));
   assert.equal(none.calls.length, some.calls.length);
   const [all] = keep("all");
@@ -303,10 +303,12 @@ test("a tool makes its own report command, its evidence read for the session's r
   assert.deepEqual(Object.keys(await import("@evref-bl/coding-agent-timeline")), ["report"]);
   const bin = path.join(tmp, "lab-report.mjs");
   fs.writeFileSync(bin, `import { report } from ${JSON.stringify(pathToFileURL(path.join(ROOT, "lib", "index.js")).href)};
-process.exitCode = await report(process.argv.slice(2), { command: "lab report", plugins: ["pharo"], evidence: [
+process.exitCode = await report(process.argv.slice(2), { command: "lab report", plugins: "pharo", evidence: [
   ({ cwd, start, end }) => ({ source: "lab-tools", sections: [{ title: "Range", facts: [["Folder", cwd],
-    ["From", new Date(start * 1000).toISOString()], ["To", new Date(end * 1000).toISOString()]] }] }),
+    ["From", new Date(start * 1000).toISOString()], ["To", new Date(end * 1000).toISOString()], ["Runs", 2]] }] }),
   () => { throw new Error("the lab is closed\\nand more"); },
+  [() => ({ title: "Broken", facts: "none", text: "a log" })],
+  null,
 ] });\n`);
   const r = run(["--session", "cccc", "--from", "15:01", "--to", "15:10", "--keep", "none"], { config: null, bin });
   assert.equal(r.status, 0, r.log);
@@ -314,8 +316,10 @@ process.exitCode = await report(process.argv.slice(2), { command: "lab report", 
   assert.deepEqual(Object.keys(data.plugins), ["pharo"]);
   assert.deepEqual(data.evidence.slice(1), [
     { source: "lab-tools", title: "Range", facts: [["Folder", path.join("~", "work", "lab")],
-      ["From", "2026-11-03T14:01:00.000Z"], ["To", "2026-11-03T14:10:00.000Z"]] },
-    { title: "Evidence", facts: [["Not read", "the lab is closed"]] }]);
+      ["From", "2026-11-03T14:01:00.000Z"], ["To", "2026-11-03T14:10:00.000Z"], ["Runs", "2"]] },
+    { title: "Evidence", facts: [["Not read", "the lab is closed"]] },
+    { title: "Evidence", facts: [["Not read", "evidence is to be {source, sections}, each section {title, facts: [[label, value]]} or {title, text}"]] }]);
+  assert.deepEqual(data.left, ["prompts", "answers", "titles", "branches", "details", "fails", "depth"], "no logs were given");
   assert.match(r.log, /^evidence from lab-tools: Range$/m);
 
   const list = run([], { config: null, bin });

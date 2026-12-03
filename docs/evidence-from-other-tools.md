@@ -61,8 +61,8 @@ process.exitCode = await report(process.argv.slice(2), {
 - `evidence` is evidence, or a function answering it, or a list of either. A
   function is called once the session is picked, with the folder it ran in
   and its range, `start` and `end` in seconds since the epoch, narrowed by
-  `--from` and `--to`. One that throws leaves its message in the report, and
-  the report is still written.
+  `--from` and `--to`. One that throws, or answers what is not evidence,
+  leaves why in the report, and the report is still written.
 - `plugins` names the timeline's plugins to build in when `--plugin` names
   none, such as `["pharo"]`.
 - It answers the exit status: 0, 1 when the report could not be built, 2 for
