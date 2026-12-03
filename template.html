@@ -359,6 +359,14 @@ D.commits.forEach((c, i) => ensure(commitsBy, c[1]).push(i));
 D.prs.forEach((p, i) => ensure(prsBy, repoOf(p.r)).push(i));
 D.releases.forEach((r, i) => ensure(relBy, repoOf(r.r)).push(i));
 const pCommits = P.map(() => []), pPrs = P.map(() => []);
+// A repository's projects: those of the sessions that worked in it, and of
+// those that committed to it or opened its pull requests.
+const prRepo = D.prs.map(p => repoOf(p.r));
+const repoProj = repoNames.map(() => new Set());
+(D.repoProjects || []).forEach((ps, i) => ps.forEach(p => repoProj[repoOf(D.repos[i])].add(p)));
+D.commits.forEach(c => { if (c[4] >= 0) repoProj[c[1]].add(S[c[4]].p); });
+D.prs.forEach((p, i) => { if (p.s >= 0) repoProj[prRepo[i]].add(S[p.s].p); });
+const repoInProject = r => state.project < 0 || repoProj[r].has(state.project);
 D.commits.forEach((c, i) => { if (c[5] >= 0) pCommits[c[5]].push(i); });
 D.prs.forEach((p, i) => { if (p.k >= 0) pPrs[p.k].push(i); });
 
@@ -371,7 +379,8 @@ if (D.span) [dataStart, dataEnd] = D.span;
 const nowRel = D.span ? D.span[1] : Math.max(dataEnd, Math.floor(Date.now() / 1000) - T0);
 const leftOut = what => (D.left || []).includes(what);
 // What an export may leave out (see Export).
-const EXPORT_KEEP = { prompts: "Prompt text", answers: "Agent answers", titles: "Session titles", details: "Call details: commands, paths, arguments", fails: "Failure messages", search: "Search text" };
+const EXPORT_KEEP = { prompts: "Prompt text", answers: "Agent answers", titles: "Session titles", branches: "Branch names",
+  subjects: "Commit messages and pull request titles", details: "Call details: commands, paths, arguments", fails: "Failure messages", search: "Search text" };
 
 // ---- Formatting -----------------------------------------------------------
 const dfFull = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -391,7 +400,9 @@ const fmtDur = s => {
 };
 const fmtUsd = c => "$" + (c >= 100 ? Math.round(c).toLocaleString() : c.toFixed(c >= 10 ? 1 : 2));
 const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : n.toLocaleString();
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// A link from the data opens only a web page.
+const webUrl = u => /^https?:\/\//i.test(u || "") ? u : "";
 // GitHub numbers pull requests #n, GitLab merge requests !n.
 const prNum = p => (p.gl ? "!" : "#") + p.n;
 
@@ -418,13 +429,13 @@ function search() {
     m.prompts.sort((a, b) => P[a].t - P[b].t);
   }
   if (in_("answers")) P.forEach((p, i) => { if (p.a && visibleProject(S[p.s].p) && has(p.a)) { m.prompt[i] = 1; m.answers.push(i); } });
-  if (in_("commits")) D.commits.forEach((c, i) => { if (has(c[3]) || (hex && c[2].startsWith(q))) { m.commit[i] = 1; m.commits.push(i); } });
+  if (in_("commits")) D.commits.forEach((c, i) => { if (!repoInProject(c[1])) return; if (has(c[3]) || (hex && c[2].startsWith(q))) { m.commit[i] = 1; m.commits.push(i); } });
   if (in_("prs")) {
-    D.prs.forEach((p, i) => { if (has(p.x) || has(p.r.split("/")[1] + prNum(p)) || prNum(p) === q) { m.pr[i] = 1; m.prs.push(i); } });
+    D.prs.forEach((p, i) => { if (!repoInProject(prRepo[i])) return; if (has(p.x) || has(p.r.split("/")[1] + prNum(p)) || prNum(p) === q) { m.pr[i] = 1; m.prs.push(i); } });
     m.prs.sort((a, b) => D.prs[a].a - D.prs[b].a);
   }
   if (in_("rels")) {
-    D.releases.forEach((r, i) => { if (has(r.r + " " + r.g)) { m.rel[i] = 1; m.rels.push(i); } });
+    D.releases.forEach((r, i) => { if (!repoInProject(repoOf(r.r))) return; if (has(r.r + " " + r.g)) { m.rel[i] = 1; m.rels.push(i); } });
     m.rels.sort((a, b) => D.releases[a].t - D.releases[b].t);
   }
   RT.forEach((t, rt) => {
@@ -479,7 +490,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { re
 const $ = id => document.getElementById(id);
 $("sub").textContent = [[S.length, "sessions"], [P.filter(p => p.k < 3).length, "prompts"], [N, "tool calls"],
   [D.commits.length, "commits"], [D.prs.length, "PRs"], [D.releases.length, "releases"]].map(([n, w]) => `${n.toLocaleString()} ${w}`).join(" · ") +
-  ` · built ${new Date(D.built).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` +
+  (D.built ? ` · built ${new Date(D.built).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "") +
   (D.span ? ` · an exported view${D.left?.length ? ", without " + D.left.map(k => EXPORT_KEEP[k].split(":")[0].toLowerCase()).join(", ") : ""}` : "");
 $("side").checked = state.side; $("notes").checked = state.notes; $("q").value = state.q;
 const projSel = $("project");
@@ -588,7 +599,6 @@ function packPrs(list) {
 const repoHeight = pack => CROW + pack.n * PRH + (pack.n ? 4 : 0);
 // How many pull requests of the shown repositories were open at once, as
 // steps [t, count].
-const prRepo = D.prs.map(p => repoOf(p.r));
 let prSteps = [], shownPrs = [];
 function buildPrSteps() {
   shownPrs = D.prs.filter((p, i) => shownRepo(prRepo[i]));
@@ -613,7 +623,7 @@ try { hiddenLanes = new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]")
 const itemKey = (t, i) => "x:" + t.key + "/" + D.projects[t.items[i].p] + "/" + t.items[i].n;
 const repoKey = r => "r:" + repoNames[r].toLowerCase();
 const shownSession = i => visibleProject(S[i].p) && !hiddenLanes.has("g:sessions") && !hiddenLanes.has("s:" + S[i].id);
-const shownRepo = r => !hiddenLanes.has("g:repos") && !hiddenLanes.has(repoKey(r));
+const shownRepo = r => repoInProject(r) && !hiddenLanes.has("g:repos") && !hiddenLanes.has(repoKey(r));
 const shownItem = (t, i) => visibleProject(t.items[i].p) && !hiddenLanes.has("g:" + t.key) && !hiddenLanes.has(itemKey(t, i));
 hiddenLanes = new Set([...hiddenLanes].filter(k => /^[srxg]:/.test(k)));
 if (D.span) {
@@ -1386,7 +1396,7 @@ function hover(e) {
     html = `<b>${state.open[h.key] ? "Collapse" : "Expand"}</b> <span class="k">this group</span>`;
   } else if (h.kind === "session") {
     const s = S[h.s];
-    html = `<b>${esc(sessionName(h.s))}</b><div class="k">${esc(D.projects[s.p])} · ${esc(s.entry)} · ${s.id}</div><div class="k">${fmt(s.a)} – ${fmt(s.b)}</div>` +
+    html = `<b>${esc(sessionName(h.s))}</b><div class="k">${esc(D.projects[s.p])} · ${esc(s.entry)} · ${esc(s.id)}</div><div class="k">${fmt(s.a)} – ${fmt(s.b)}</div>` +
       (s.f != null ? `<div class="k">Branched from ${esc(sessionName(s.f))} · ${fmtIn(s.ft)}</div>` : "") +
       `<div class="k">${sessPrompts[h.s].filter(i => P[i].k < 3).length} prompts · ${sessCalls[h.s].length.toLocaleString()} tool calls</div>` +
       `<div class="k">${fmtUsd(sessPrompts[h.s].reduce((sum, i) => sum + (P[i].c || 0), 0))} at API prices</div>`;
@@ -1566,7 +1576,7 @@ function renderPrompt(k) {
     (top.length ? sec("t-tools", "Tools", `<ul class="list">${top.map(([t, n]) => `<li><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto">${n}</span></li>`).join("")}</ul>`) : "") +
     RT.map((t, rt) => items[rt].size ? sec("t-" + t.key, esc(t.name), `<ul class="list">${[...items[rt]].map(([i, n]) => `<li class="click" data-pk="item:${rt}:${i}"><span class="what">${esc(t.items[i].n)}</span><span class="when" style="margin-left:auto">${n}</span></li>`).join("")}</ul>`) : "").join("") +
     (commits.length ? sec("t-commits", "Commits", `<ul class="list">${commits.map(i => { const c = D.commits[i]; return `<li class="click" data-pk="commit:${i}"><span class="when mono">${c[2].slice(0, 7)}</span><span class="what" title="${esc(c[3])}">${esc(repoNames[c[1]])}: ${esc(c[3])}</span></li>`; }).join("")}</ul>`) : "") +
-    (prs.length ? sec("t-prs", "Pull requests", `<ul class="list">${prs.map(i => { const q = D.prs[i]; return `<li class="click" data-pk="pr:${i}"><span class="what"><a href="${esc(q.u)}" target="_blank" rel="noopener">${esc(q.r)}${prNum(q)}</a> ${esc(q.x)}</span></li>`; }).join("")}</ul>`) : "") +
+    (prs.length ? sec("t-prs", "Pull requests", `<ul class="list">${prs.map(i => { const q = D.prs[i]; return `<li class="click" data-pk="pr:${i}"><span class="what">${webUrl(q.u) ? `<a href="${esc(q.u)}" target="_blank" rel="noopener">${esc(q.r)}${prNum(q)}</a>` : esc(q.r) + prNum(q)} ${esc(q.x)}</span></li>`; }).join("")}</ul>`) : "") +
     (shown.length ? sec("t-calls", `Calls${calls.length > shown.length ? ` (first ${shown.length})` : ""}`, `<ul class="list">${shown.map(i =>
       `<li class="click${cFail[i] >= 0 ? " stack" : ""}" data-pk="call:${i}" data-z="1"><div><span class="when">${dfSec.format(dateOf(cS[i]))}</span><span class="what"><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${colors.kinds[cK[i]]};opacity:${cF[i] & 1 ? .45 : 1}"></i> ${esc(D.tools[cT[i]])} <span class="meta mono">${esc(D.details[cDe[i]])}</span></span>${cF[i] & 2 ? `<span class="err" style="margin-left:auto">✕</span>` : ""}</div>` +
       (cFail[i] >= 0 ? `<span class="msg mono">${esc(FC[fCls[cFail[i]]])}: ${esc(FMSG[fMsg[cFail[i]]].replace(/^<tool_use_error>/, ""))}</span>` : "") + `</li>`).join("")}</ul>`) : "");
@@ -1643,13 +1653,13 @@ function renderPick() {
   if (q.k === "commit") {
     const c = D.commits[q.i], repo = repoNames[c[1]], at = D.commitUrls && D.commitUrls[repo];
     link = at ? at + c[2] : "";
-    title = esc(c[3]); meta = `Commit · ${esc(repo)} · <span class="mono">${esc(c[2])}</span>`;
+    title = c[3] ? esc(c[3]) : leftOut("subjects") ? "Message left out of this export" : "No message"; meta = `Commit · ${esc(repo)} · <span class="mono">${esc(c[2])}</span>`;
     facts = [fact("Written", fmtIn(c[0])), c[6] != null && fact("Rewritten", fmtIn(c[6])), fact("Session", c[4] >= 0 ? goSession(c[4]) : "none found")];
     body = turn >= 0 ? turnCard(turn) : "";
   } else if (q.k === "pr") {
     const p = D.prs[q.i], end = p.m ?? p.c;
     link = p.u;
-    title = esc(p.x); meta = `${p.gl ? "Merge request" : "Pull request"} · ${esc(p.r)}${prNum(p)}`;
+    title = p.x ? esc(p.x) : leftOut("subjects") ? "Title left out of this export" : "No title"; meta = `${p.gl ? "Merge request" : "Pull request"} · ${esc(p.r)}${prNum(p)}`;
     facts = [fact("Opened", fmtIn(p.a)), fact(p.m != null ? "Merged" : p.c != null ? "Closed" : p.dr ? "Draft" : "Open", end != null ? fmtIn(end) : "still open"),
       fact(end != null ? "Open for" : "Open so far", fmtDur((end ?? nowRel) - p.a)), !p.gl && fact("Lines", `+${p.ad.toLocaleString()} −${p.de.toLocaleString()}`),
       fact("Session", p.s >= 0 ? goSession(p.s) : "none found")];
@@ -1706,7 +1716,7 @@ function renderPick() {
   panel.innerHTML = `<h2>${title}</h2><p class="meta">${meta}</p>` +
     `<div class="row"><button class="btn" id="pv" title="The one before, among ${step}"${j <= 0 ? " disabled" : ""}>← Previous</button>` +
     `<button class="btn" id="nx" title="The one after, among ${step}"${j < 0 || j >= list.length - 1 ? " disabled" : ""}>Next →</button>` +
-    (link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">${forgeOf(link)} ↗</a>` : "") +
+    (webUrl(link) ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">${forgeOf(link)} ↗</a>` : "") +
     (turn >= 0 ? `<button class="btn" data-pk="turn:${turn}">Its turn</button>` : "") +
     `<button class="btn" id="zt">Zoom to it</button><button class="btn" id="cl">Close</button></div>` +
     `<div class="facts">${facts.filter(Boolean).join("")}</div>` + body;
@@ -1787,18 +1797,20 @@ document.addEventListener("pointerdown", e => {
 // The view as a page of its own: this page, cloned as it was served, holding
 // only the data in range on the lanes shown, re-indexed. Other projects,
 // hidden lanes and anything before or after the range are not in the file, so
-// they cannot be read from it. Folded groups are kept: they are in view,
+// they cannot be read from it: what crosses the range's edges is cut at them,
+// and times count from its start. Folded groups are kept: they are in view,
 // folded; so are subagent calls and notifications, which their toggles only
 // draw or not, and the export opens with the same toggles. A plugin left out
 // takes its kinds and resources out of the file: its kinds' calls go back to
 // the base's kinds, and its resources go with the lane keys, sorts and search
 // scopes naming them. The calls' details and failure messages, the base's
 // text, stay under the options above.
-const exportKeep = { prompts: true, answers: true, titles: true, details: true, fails: true, search: true };
+const exportKeep = { prompts: true, answers: true, titles: true, branches: true, subjects: true, details: true, fails: true, search: true };
 let exportCounts = {};
 const exportPlugins = Object.fromEntries(PLUGINS.map(([name]) => [name, true]));
 function exportData() {
   const A = Math.floor(view.a), B = Math.ceil(view.b), keep = exportKeep;
+  const T = t => Math.min(Math.max(t, A), B) - A;
   const index = (map, list, key, value) => { if (!map.has(key)) { map.set(key, list.length); list.push(value); } return map.get(key); };
   const calls = [];
   for (let i = lowerBound(cS, A - maxDur, v => v); i < N && cS[i] <= B; i++)
@@ -1817,16 +1829,18 @@ function exportData() {
     sMap[i] = sessions.length;
     const whole = s.a >= A && s.b <= B;
     const o = { id: s.id, title: keep.titles ? s.title : "Session " + s.id, p: proj(s.p), entry: s.entry,
-      a: Math.max(s.a, A), b: Math.min(s.b, B), cost: whole ? s.cost : Math.round(turnCost[i] * 100) / 100 };
-    if (s.f != null && sMap[s.f] >= 0) { o.f = sMap[s.f]; o.ft = Math.min(Math.max(s.ft, A), B); o.d = (sessions[o.f].d || 0) + 1; }
+      a: T(s.a), b: T(s.b), cost: whole ? s.cost : Math.round(turnCost[i] * 100) / 100 };
+    if (s.f != null && sMap[s.f] >= 0) { o.f = sMap[s.f]; o.ft = T(s.ft); o.d = (sessions[o.f].d || 0) + 1; }
     sessions.push(o);
   });
   const pMap = new Int32Array(P.length).fill(-1);
-  exportCounts = { answers: kept.filter(k => P[k].a).length };
+  exportCounts = { answers: kept.filter(k => P[k].a).length, branches: new Set(kept.map(k => P[k].br).filter(Boolean)).size };
   const prompts = kept.map((k, n) => {
-    pMap[k] = n; const p = P[k];
-    return { s: sMap[p.s], t: p.t, e: p.e, k: p.k, x: keep.prompts ? p.x : "", a: keep.answers ? p.a : undefined, am: p.am, aa: p.aa,
-      br: p.br, tk: p.tk, m: p.m, c: p.c };
+    pMap[k] = n; const p = P[k], t = Math.max(p.t, A);
+    // The agent's messages, in seconds after the prompt, those in range.
+    const at = list => list && list.map(d => p.t + d).filter(x => x >= A && x <= B).map(x => x - t);
+    return { s: sMap[p.s], t: T(p.t), e: T(p.e ?? p.t), k: p.k, x: keep.prompts ? p.x : "", a: keep.answers ? p.a : undefined, am: at(p.am), aa: at(p.aa),
+      br: keep.branches ? p.br : "", tk: p.tk, m: p.m, c: p.c };
   });
   const cMap = new Int32Array(N).fill(-1);
   calls.forEach((i, n) => { cMap[i] = n; });
@@ -1835,7 +1849,7 @@ function exportData() {
   const tools = [], tIdx = new Map(), details = [""], dIdx = new Map([[0, 0]]);
   const flat = [], fails = [], pats = [], patIdx = new Map(), msgs = [], msgIdx = new Map();
   calls.forEach((i, n) => {
-    flat.push(cS[i], D.calls[i * 8 + 1], D.calls[i * 8 + 2], sMap[cSe[i]], cF[i], index(tIdx, tools, cT[i], D.tools[cT[i]]),
+    flat.push(T(cS[i]), Math.round((Math.min(cS[i] + cD[i], B) - Math.max(cS[i], A)) * 10), D.calls[i * 8 + 2], sMap[cSe[i]], cF[i], index(tIdx, tools, cT[i], D.tools[cT[i]]),
       index(dIdx, details, cDe[i], keep.details ? D.details[cDe[i]] : ""), cP[i] >= 0 ? pMap[cP[i]] : -1);
     const f = cFail[i];
     if (f >= 0) fails.push(n, fCls[f], index(patIdx, pats, fPat[f], keep.fails ? FPAT[fPat[f]] : ""),
@@ -1845,16 +1859,20 @@ function exportData() {
   D.commits.forEach((c, i) => {
     if (c[0] < A || c[0] > B || !shownRepo(c[1])) return;
     kMap.set(i, commits.length);
-    commits.push([c[0], index(rIdx, repos, c[1], repoNames[c[1]]), c[2], c[3], c[4] >= 0 ? sMap[c[4]] : -1, c[5] >= 0 ? pMap[c[5]] : -1, ...c.slice(6)]);
+    commits.push([T(c[0]), index(rIdx, repos, c[1], repoNames[c[1]]), c[2], keep.subjects ? c[3] : "", c[4] >= 0 ? sMap[c[4]] : -1, c[5] >= 0 ? pMap[c[5]] : -1,
+      ...(c[6] != null && c[6] >= A && c[6] <= B ? [T(c[6])] : [])]);
   });
   const prs = [], qMap = new Map();
   D.prs.forEach((p, i) => {
     if (p.a > B || (p.m ?? p.c ?? nowRel) < A || !shownRepo(prRepo[i])) return;
     qMap.set(i, prs.length);
-    prs.push({ ...p, s: p.s >= 0 ? sMap[p.s] : -1, k: p.k >= 0 ? pMap[p.k] : -1 });
+    // As it stood at the range's end.
+    const m = p.m != null && p.m <= B ? T(p.m) : null, c = p.c != null && p.c <= B ? T(p.c) : null;
+    prs.push({ ...p, x: keep.subjects ? p.x : "", a: T(p.a), m, c, st: m != null ? "MERGED" : c != null ? "CLOSED" : "OPEN",
+      s: p.s >= 0 ? sMap[p.s] : -1, k: p.k >= 0 ? pMap[p.k] : -1 });
   });
   const releases = [], lMap = new Map();
-  D.releases.forEach((r, i) => { if (r.t >= A && r.t <= B && shownRepo(repoOf(r.r))) { lMap.set(i, releases.length); releases.push(r); } });
+  D.releases.forEach((r, i) => { if (r.t >= A && r.t <= B && shownRepo(repoOf(r.r))) { lMap.set(i, releases.length); releases.push({ ...r, t: T(r.t) }); } });
   // The plugins kept: their kinds' calls and their resources in range on the
   // lanes shown, re-indexed.
   const plugins = {}, dropped = new Set(RT.filter(t => !exportPlugins[t.plugin]).map(t => t.key));
@@ -1873,9 +1891,9 @@ function exportData() {
           if (it.c == null || !shownItem(t, i) || it.c > B || (it.d ?? it.l ?? it.c) < A) return;
           iMap[i] = items.length;
           // Its dates, like its runs, go no further than the range.
-          items.push({ n: it.n, p: proj(it.p), c: Math.max(it.c, A), d: it.d != null && it.d <= B ? it.d : null,
-            l: it.l != null ? Math.min(it.l, B) : null,
-            r: it.r.filter(r => r[0] <= B && r[1] >= A).map(r => [Math.max(r[0], A), Math.min(r[1], B), ...r.slice(2)]) });
+          items.push({ n: it.n, p: proj(it.p), c: T(it.c), d: it.d != null && it.d <= B ? T(it.d) : null,
+            l: it.l != null && it.l >= A ? T(it.l) : null,
+            r: it.r.filter(r => r[0] <= B && r[1] >= A).map(r => [T(r[0]), T(r[1]), ...r.slice(2)]) });
         });
         if (q && q.k === "item" && RT[q.rt] === t && iMap[q.i] >= 0) pickOut = { k: "item", rt: rtOut, i: iMap[q.i] };
         rtOut++;
@@ -1886,10 +1904,11 @@ function exportData() {
         return { key: t.key, name: t.name, one: t.one, many: t.many, how: t.how, items, calls: tied };
       }) };
   });
-  return { v: 2, t0: D.t0, built: D.built, kinds: D.kinds, projects, sessions, prompts, tools, details, calls: flat,
+  return { v: 2, t0: D.t0 + A, kinds: D.kinds, projects, sessions, prompts, tools, details, calls: flat,
     failClasses: D.failClasses, fails, failPats: pats, failMsgs: msgs, repos, commits, prs, releases, plugins,
+    repoProjects: repos.map(n => [...repoProj[repoOf(n)]].filter(p => projIdx.has(p)).map(p => projIdx.get(p))),
     commitUrls: Object.fromEntries(repos.filter(n => D.commitUrls?.[n]).map(n => [n, D.commitUrls[n]])),
-    span: [A, B], id: Math.random().toString(36).slice(2, 10), left: Object.keys(keep).filter(k => !keep[k] && (k !== "search" || state.q)),
+    span: [0, B - A], id: Math.random().toString(36).slice(2, 10), left: Object.keys(keep).filter(k => !keep[k] && (k !== "search" || state.q)),
     init: { side: state.side, notes: state.notes, q: keep.search ? state.q : "", scope: exportScope(dropped),
       order: exportOrder(projects, sessions, repos, prs, releases, plugins, dropped), sel: state.sel >= 0 ? pMap[state.sel] : -1, pick: pickOut,
       open: Object.fromEntries(Object.entries(state.open).filter(([k]) => !dropped.has(k))) } };
@@ -1921,10 +1940,11 @@ const exportName = () => { const st = t => toInput(t).replace(/[-:]/g, "").repla
 function renderExport() {
   const d = exportData(), n = d.calls.length / 8, size = exportHtml(d).length;
   const count = (v, w) => `<li><span class="what">${w}</span><span class="when" style="margin-left:auto">${v.toLocaleString()}</span></li>`;
-  const texts = { prompts: d.prompts.filter(p => p.k < 3).length, answers: exportCounts.answers, titles: d.sessions.length, details: d.details.length - 1, fails: d.failMsgs.length,
+  const texts = { prompts: d.prompts.filter(p => p.k < 3).length, answers: exportCounts.answers, titles: d.sessions.length,
+    branches: exportCounts.branches, subjects: d.commits.length + d.prs.length, details: d.details.length - 1, fails: d.failMsgs.length,
     search: "“" + state.q + "”" };
   $("expPop").innerHTML =
-    `<p class="note">A page of its own, the same timeline holding only what this view shows: ${esc(fmt(view.a))} – ${esc(fmt(view.b))}, the lanes shown${state.project >= 0 ? ", " + esc(D.projects[state.project]) : ""}. Anything else is not in the file.</p>` +
+    `<p class="note">A page of its own, the same timeline holding only what this view shows: ${esc(fmt(view.a))} – ${esc(fmt(view.b))}, the lanes shown${state.project >= 0 ? ", " + esc(D.projects[state.project]) : ""}. Anything else is not in the file. The names of projects, repositories and resources, release tags and commit hashes are always in it.</p>` +
     `<ul class="list">${count(d.sessions.length, "Sessions")}${count(d.prompts.length, "Prompts")}${count(n, "Tool calls")}${count(d.commits.length, "Commits")}` +
     `${count(d.prs.length, "Pull requests")}${count(d.releases.length, "Releases")}` +
     `${Object.values(d.plugins).flatMap(p => p.resources).map(t => count(t.items.length, esc(t.name))).join("")}</ul>` +

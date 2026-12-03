@@ -22,9 +22,10 @@
   `gitlab.host`. When it does not answer, as off the network it sits on, the
   build reuses its last answer, kept in `.gitlab.json`.
 - **Cost:** each model request's tokens at API list prices (`PRICES` in
-  `build.py`), added to the turn it belongs to. Claude Code's own counter
-  (`cost-state`) carries a parent's cost into its forks and resumes, so it is
-  not summed; on unforked sessions the two agree within a few percent.
+  `build.py`), added to its session and to the turn it belongs to. Claude
+  Code's own counter (`cost-state`) carries a parent's cost into its forks and
+  resumes, so it is not read; on unforked sessions the two agree within a few
+  percent.
 - **Failures:** what each failed call answered, cut to its first line, and a
   class read from that text (`FAIL_BASE` in `build.py`, with what the plugins
   add): exception, compilation, input schema, domain, timeout and unreachable

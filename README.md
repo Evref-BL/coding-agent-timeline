@@ -62,7 +62,8 @@ other projects, hidden lanes, and anything before or after the range are not in
 the file, so no one can read them from it.
 
 The dialog counts what the export holds, and can leave out prompt text, agent
-answers, session titles, call details, failure messages, the search text and any plugin.
+answers, session titles, branch names, commit messages and pull request titles,
+call details, failure messages, the search text and any plugin.
 **Preview** shows the file as someone opening it would.
 
 ## More
