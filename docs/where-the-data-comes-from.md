@@ -6,7 +6,9 @@
   month after its last activity. A forked or resumed session starts its file
   with a copy of its parent's records; each record counts for the session that
   wrote it (its `sessionId`, or the first file holding its `uuid`), and the
-  branch sits under its parent. Of the agent's side, the page keeps when it
+  branch sits under its parent. A prompt sent while the agent works starts a
+  turn when the agent reads it; a notification that arrives so starts none,
+  and neither does stopping the agent. Of the agent's side, the page keeps when it
   wrote, its tool calls, and its answer to each prompt: what it wrote after its
   last call in the turn. Its other messages show only as marks, and its
   reasoning is not kept: Claude Code stores most thinking blocks without their
