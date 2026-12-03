@@ -1,5 +1,8 @@
 # Coding agent timeline
 
+[![CI](https://github.com/Evref-BL/coding-agent-timeline/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Evref-BL/coding-agent-timeline/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
+[![npm](https://img.shields.io/npm/v/@evref-bl/coding-agent-timeline.svg)](https://www.npmjs.com/package/@evref-bl/coding-agent-timeline)
+
 One page that lines up, on one time axis, the sessions of AI coding agents on a
 machine and what they led to:
 
@@ -16,6 +19,10 @@ as a page of its own, holding only what that view shows, to send or to host
 anywhere.
 
 It reads Claude Code's sessions today.
+
+![A day of six sessions over three repositories: each session's prompts and tool calls by kind, the Pharo image they ran, and the commits, pull requests and release they led to; beside it, the calls in view by kind and tool.](docs/timeline.png)
+
+The picture is a made-up day, which `npm run screenshot` draws again.
 
 ## Build
 

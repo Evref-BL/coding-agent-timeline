@@ -28,7 +28,8 @@ call, and the calls, tokens, resources, commits and pull requests the turn led
 to. Click anything else, a call, a commit, a pull request, a
 release, a session's name or a resource's, to open it in the panel: what the
 timeline knows of it, a link to it on GitHub or GitLab, its turn, and ← → to
-the one before and after it.
+the one before and after it. In a session's report, a call's panel also shows
+its arguments and its answer.
 
 ## Search
 
