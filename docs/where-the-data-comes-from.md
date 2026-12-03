@@ -1,0 +1,35 @@
+# Where the data comes from
+
+- **Sessions:** the Claude Code transcripts in `~/.claude/projects`, or under
+  `CLAUDE_CONFIG_DIR`. `cleanupPeriodDays` in Claude Code's settings keeps
+  them; at its default, 30 days, Claude Code deletes a session's transcript a
+  month after its last activity. A forked or resumed session starts its file
+  with a copy of its parent's records; each record counts for the session that
+  wrote it (its `sessionId`, or the first file holding its `uuid`), and the
+  branch sits under its parent.
+- **Commits:** `git log --all` of every repository under the sessions'
+  folders, by the author `config.json` names. A commit is tied to the session
+  whose git command ran when it was committed.
+- **Pull requests and releases:** GitHub, through `gh` as `github.user`. Pull
+  requests are tied to the session that opened them.
+- **Merge requests and releases on GitLab:** through `glab`, from
+  `gitlab.host`. When it does not answer, as off the network it sits on, the
+  build reuses its last answer, kept in `.gitlab.json`.
+- **Cost:** each model request's tokens at API list prices (`PRICES` in
+  `build.py`), added to the turn it belongs to. Claude Code's own counter
+  (`cost-state`) carries a parent's cost into its forks and resumes, so it is
+  not summed; on unforked sessions the two agree within a few percent.
+- **Failures:** what each failed call answered, cut to its first line, and a
+  class read from that text (`FAIL_BASE` in `build.py`, with what the plugins
+  add): exception, compilation, input schema, domain, timeout and unreachable
+  for what the tool answered; exit code, refused by the host and declined for
+  what only the host sees. A pattern, the message without its names and
+  numbers, groups the same trouble. "After a failure" is the main agent's next
+  call in the same turn; "same call again" means the same tool and the same
+  detail, since the arguments are not kept.
+
+`python3 build.py --spans` also writes the calls and model requests as an
+agent host's OpenTelemetry spans, by the GenAI conventions, in
+`spans/host.jsonl`, for any tool that reads OTLP JSON.
+
+Not read yet: Codex and OpenCode sessions.

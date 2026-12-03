@@ -1,0 +1,73 @@
+# Coding agent timeline
+
+One page that lines up, on one time axis, the sessions of AI coding agents on a
+machine and what they led to:
+
+- each prompt, and the tool calls it led to by kind (shell, files, agents, web,
+  other), with their durations, failures, tokens and cost;
+- the commits, pull requests, merge requests and releases of the repositories
+  the sessions worked in;
+- what the plugins add: kinds of calls, and resources the calls made and ran,
+  such as Pharo images.
+
+The page is static: it holds its data and needs no server. Any view of it
+exports as a page of its own, holding only what that view shows, to send or to
+host anywhere.
+
+It reads Claude Code's sessions today.
+
+## Build
+
+It needs Python 3.8 or later and git; `gh` to read GitHub, `glab` to read
+GitLab.
+
+```sh
+cp config.example.json config.json   # whose commits, which forges, which plugins
+python3 build.py                     # a few minutes
+python3 build.py --reuse             # the page again from the last run's data
+```
+
+It writes `timeline.html` and `.data.json`. Both hold your prompts in full:
+keep them on your machine, and share views through the export. Open the page
+in a browser.
+
+`config.json` stays on your machine too. Each of its fields can be left out:
+
+- `author`: a pattern, matched without case, that picks your commits by their
+  author's name or email. Without it, git's own `user.name` and `user.email`.
+- `since`: the day git and the forges are read from. Without it, the first
+  session's day.
+- `github.user`: read GitHub's pull requests and releases, through `gh`, as
+  this user. Without it, GitHub is not read.
+- `gitlab.host`: read the merge requests and releases of this GitLab, through
+  `glab`. Without it, GitLab is not read.
+- `plugins`: the plugins built into the page, by name, from `plugins/`.
+
+## Plugins
+
+A plugin adds a context to the page: kinds of calls, and resources, what the
+calls create, run and send work to, each drawn in a group of its own. The page
+has no plugin code: it draws what the data says.
+
+- **pharo**: the calls to Pharo's tools as a kind, and the Pharo images they
+  made and ran. It also adds Smalltalk's exceptions to the failure classes.
+
+`plugins/pharo.py` says what a plugin can bring.
+
+## Export a view
+
+**Export view** saves what the view shows as a page of its own. It is the same
+page, with every control, holding only the data in range on the lanes shown:
+other projects, hidden lanes, and anything before or after the range are not in
+the file, so no one can read them from it.
+
+The dialog counts what the export holds, and can leave out prompt text, session
+titles, call details, failure messages, the search text and any plugin.
+**Preview** shows the file as someone opening it would.
+
+## More
+
+- [Reading the page](docs/reading-the-page.md): the lanes, the panel, the
+  search, the order of the lanes and the export in full.
+- [Where the data comes from](docs/where-the-data-comes-from.md): sessions,
+  commits, pull requests, cost and failures, and how each is tied to a session.

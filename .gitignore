@@ -1,0 +1,7 @@
+# What the build reads and writes: personal, kept on this machine.
+config.json
+.data.json
+.gitlab.json
+timeline.html
+spans/
+__pycache__/

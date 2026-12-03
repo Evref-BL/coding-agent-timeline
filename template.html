@@ -1,0 +1,1969 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coding Agent Timeline</title>
+<style>
+:root {
+  --page: #f9f9f9; --surface: #ffffff; --surface-2: #f2f3f5; --ink: #191919; --ink-2: #666666; --ink-3: #8f8f8f;
+  --grid: #ececec; --axis: #c2c2c2; --border: rgba(11,11,11,.10); --hover: rgba(11,11,11,.05);
+  --k0: #257de0; --k1: #f47230; --k2: #00b894; --k3: #f2a600; --k4: #ee7fac; --k5: #008a17;
+  --critical: #dc3c3d; --accent: #257de0; --band: rgba(37,125,224,.10); --pr: #c9cdd3;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0b0b0b; --surface: #191919; --surface-2: #222326; --ink: #efefef; --ink-2: #9c9c9c; --ink-3: #727272;
+    --grid: #2a2a2a; --axis: #474747; --border: rgba(255,255,255,.10); --hover: rgba(255,255,255,.06);
+    --k0: #338ced; --k1: #e76624; --k2: #00a888; --k3: #d28e05; --k4: #e24d8b; --k5: #0aac23;
+    --accent: #338ced; --band: rgba(51,140,237,.18); --pr: #4a4f57;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0b0b0b; --surface: #191919; --surface-2: #222326; --ink: #efefef; --ink-2: #9c9c9c; --ink-3: #727272;
+  --grid: #2a2a2a; --axis: #474747; --border: rgba(255,255,255,.10); --hover: rgba(255,255,255,.06);
+  --k0: #338ced; --k1: #e76624; --k2: #00a888; --k3: #d28e05; --k4: #e24d8b; --k5: #0aac23;
+  --accent: #338ced; --band: rgba(51,140,237,.18); --pr: #4a4f57;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--page); color: var(--ink);
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+button, select, input { font: inherit; color: inherit; }
+.top {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 14px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+}
+h1 { font-size: 17px; margin: 0; letter-spacing: -.01em; }
+.title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.sub { margin: 0; color: var(--ink-2); font-size: 12px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: var(--surface); }
+.seg button, .btn {
+  border: 0; background: transparent; padding: 4px 10px; cursor: pointer; color: var(--ink-2);
+}
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button:hover, .btn:hover { background: var(--hover); color: var(--ink); }
+.seg button[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: var(--surface-2); }
+.btn { border: 1px solid var(--border); border-radius: 7px; background: var(--surface); }
+select, input[type=search] {
+  border: 1px solid var(--border); border-radius: 7px; background: var(--surface); padding: 4px 8px; min-width: 0;
+}
+input[type=search] { width: 200px; }
+.find { display: inline-flex; min-width: 0; }
+.find input[type=search] { border-radius: 7px 0 0 7px; }
+.find #scopeBtn { border-radius: 0 7px 7px 0; border-left: 0; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+#scopePop { width: 300px; font-size: 12px; }
+#ordBtn[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
+#ordPop { width: 320px; font-size: 12px; }
+#ordPop .note { color: var(--ink-2); margin: 0 0 8px; }
+#ordPop .list li { flex-direction: column; align-items: stretch; gap: 3px; padding: 6px 0; }
+#ordPop .list li > div { display: flex; gap: 8px; align-items: center; }
+#ordPop .list li > div > span:first-child { flex: 1; }
+#ordPop select { font-size: 12px; padding: 2px 4px; }
+#ordPop .moved { color: var(--ink-2); font-size: 11px; }
+#ordPop .moved button { margin: 0; padding: 0 6px; font-size: 11px; flex: none; }
+#scopePop li { align-items: center; }
+#scopePop label { display: flex; gap: 6px; align-items: center; cursor: pointer; flex: 1; min-width: 0; }
+#scopePop label > span { white-space: nowrap; }
+#scopePop .what { color: var(--ink-2); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+#scopePop .only { margin-left: auto; flex: none; padding: 1px 6px; font-size: 11px; }
+.range { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); }
+.range input {
+  border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--ink);
+  padding: 3px 6px; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 0;
+}
+.range input[aria-invalid="true"] { border-color: var(--critical); }
+.hid { position: relative; }
+.pop {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 320px; max-width: calc(100vw - 32px);
+  max-height: 55vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; box-shadow: 0 6px 24px rgba(0,0,0,.14);
+}
+.pop .list li { align-items: center; }
+.pop .list button { margin-left: auto; flex: none; }
+.pop .kind { color: var(--ink-2); flex: none; font-size: 11px; width: 66px; }
+#expPop { width: 360px; font-size: 12px; }
+#expPop .note { color: var(--ink-2); margin: 0 0 8px; }
+#expPop .list { margin-bottom: 8px; }
+#expPop fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 0; padding: 4px 8px 6px; display: grid; gap: 3px; }
+#expPop legend { color: var(--ink-2); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; padding: 0 4px; }
+#expPop label { display: flex; gap: 6px; align-items: baseline; cursor: pointer; }
+#expPop label .note { margin: 0; }
+.expView { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--surface); }
+.expView .bar {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; border-bottom: 1px solid var(--border);
+  padding: calc(8px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+}
+.expView .note { color: var(--ink-2); font-size: 12px; margin-right: auto; }
+.expView iframe { flex: 1; border: 0; width: 100%; background: var(--surface); }
+label.tog { display: inline-flex; gap: 5px; align-items: center; color: var(--ink-2); cursor: pointer; }
+.stats {
+  display: flex; flex-wrap: wrap; gap: 4px 22px; padding: 2px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+}
+.stat b { font-size: 15px; font-weight: 600; }
+.stat span { color: var(--ink-2); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; margin-left: 5px; }
+.legend {
+  display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; color: var(--ink-2); font-size: 12px;
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+}
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 5px; }
+.legend svg { vertical-align: -2px; margin-right: 5px; }
+.overview { padding: 0 max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px)); }
+#ov { display: block; width: 100%; height: 46px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: crosshair; }
+main {
+  flex: 1; min-height: 0; display: flex; gap: 12px;
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 14px max(16px, env(safe-area-inset-left, 0px));
+}
+.tl-wrap {
+  position: relative; flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+}
+#tl { position: sticky; top: 0; display: block; width: 100%; cursor: grab; }
+#tl.drag { cursor: grabbing; }
+.panel {
+  width: 380px; flex: none; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); padding: 14px 16px;
+}
+.panel h2 { font-size: 14px; margin: 0 0 2px; text-wrap: balance; }
+.panel h3 { font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); margin: 16px 0 6px; font-weight: 600; }
+.panel .meta { color: var(--ink-2); font-size: 12px; }
+.panel h3.tog { cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; }
+.panel h3.tog:hover { color: var(--ink); }
+.panel h3.tog::before {
+  content: ""; flex: none; border-left: 4.5px solid currentColor; border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent; transform: rotate(90deg); transition: transform .12s;
+}
+.sec.shut > h3.tog::before { transform: none; }
+.sec.shut > .body { display: none; }
+.panel .text {
+  white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: 6px; padding: 8px 10px;
+  max-height: 38vh; overflow-y: auto; margin-top: 10px; font-size: 13px;
+}
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-top: 12px; }
+.facts div > span { display: block; color: var(--ink-2); font-size: 11px; }
+.facts div b { font-weight: 600; }
+.bars { display: grid; grid-template-columns: 64px 1fr 44px; gap: 3px 8px; align-items: center; font-size: 12px; }
+.bars .track { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.bars .fill { height: 100%; border-radius: 4px; }
+.bars .n { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.bars.wide { grid-template-columns: minmax(0, 10.5em) 1fr 44px; }
+.bars .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bars .pick { cursor: pointer; border-radius: 3px; }
+.bars .pick:hover, .bars .pick.on { color: var(--ink); text-decoration: underline; }
+.failhead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.failhead b { font-size: 20px; font-weight: 600; color: var(--critical); font-variant-numeric: tabular-nums; }
+.list li.stack { flex-direction: column; gap: 1px; }
+.list li > div { display: flex; gap: 8px; min-width: 0; align-items: baseline; flex: 1; }
+.list .msg { color: var(--ink-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.list li.on { background: var(--hover); }
+.chip { font-size: 10.5px; color: var(--ink-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; flex: none; white-space: nowrap; }
+.btn.link { border: 0; background: none; color: var(--accent); padding: 0 2px; font-size: 11px; text-transform: none; letter-spacing: 0; cursor: pointer; }
+.list { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+.list li { padding: 3px 0; border-top: 1px solid var(--border); display: flex; gap: 8px; min-width: 0; }
+.list li:first-child { border-top: 0; }
+.list .when { color: var(--ink-2); flex: none; font-variant-numeric: tabular-nums; }
+.list .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list .err { color: var(--critical); flex: none; }
+.list li.click { cursor: pointer; }
+.list li.click:hover { background: var(--hover); }
+code, .mono { font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
+.row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+a.btn { text-decoration: none; display: inline-block; }
+.btn:disabled { opacity: .4; cursor: default; background: var(--surface); color: var(--ink-2); }
+.go { cursor: pointer; color: var(--accent); }
+.go:hover { text-decoration: underline; }
+.text.go { color: inherit; }
+.text.go:hover { text-decoration: none; background: var(--hover); }
+a { color: var(--accent); }
+.tip {
+  position: fixed; z-index: 10; pointer-events: none; max-width: 380px; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+  box-shadow: 0 6px 24px rgba(0,0,0,.14);
+}
+.tip b { font-weight: 600; }
+.tip .k { color: var(--ink-2); }
+.tip .mono { overflow-wrap: anywhere; }
+.empty { color: var(--ink-2); }
+@media (max-width: 900px) {
+  body { overflow: auto; height: auto; }
+  main { flex-direction: column; }
+  .tl-wrap { height: 70vh; flex: none; }
+  .panel { width: auto; max-height: none; }
+  input[type=search] { width: 100%; }
+  .find { width: 100%; }
+  .find input[type=search] { flex: 1; width: auto; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="title">
+    <h1>Coding agent timeline</h1>
+    <p class="sub" id="sub"></p>
+  </div>
+  <div class="controls">
+    <div class="seg" id="presets" role="group" aria-label="Range">
+      <button data-span="all">All</button><button data-span="604800">Week</button><button data-span="86400">Day</button><button data-span="3600">Hour</button>
+    </div>
+    <div class="range" role="group" aria-label="Exact range">
+      <input type="datetime-local" id="from" step="60" aria-label="From" title="Start of the range (Enter or leave the field to apply)">
+      <span>–</span>
+      <input type="datetime-local" id="to" step="60" aria-label="To" title="End of the range (Enter or leave the field to apply)">
+    </div>
+    <div class="seg" role="group" aria-label="Zoom"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button></div>
+    <div class="seg" role="group" aria-label="Row height"><button id="vout" title="Shorter rows (Alt-scroll)">↕ −</button><button id="vin" title="Taller rows (Alt-scroll)">↕ +</button></div>
+    <select id="project" aria-label="Project"></select>
+    <label class="tog"><input type="checkbox" id="side" checked> Subagents</label>
+    <label class="tog"><input type="checkbox" id="notes"> Notifications</label>
+    <div class="find hid" id="find">
+      <input type="search" id="q" placeholder="Search everything" aria-label="Search">
+      <button class="btn" id="scopeBtn" aria-expanded="false" aria-controls="scopePop" title="What to search in">Everything</button>
+      <div class="pop" id="scopePop" hidden></div>
+    </div>
+    <div class="hid" id="hid" hidden>
+      <button class="btn" id="hidBtn" aria-expanded="false" aria-controls="hidPop"></button>
+      <div class="pop" id="hidPop" hidden></div>
+    </div>
+    <div class="hid" id="ord">
+      <button class="btn" id="ordBtn" aria-expanded="false" aria-controls="ordPop" title="How the lanes are ordered">Order</button>
+      <div class="pop" id="ordPop" hidden></div>
+    </div>
+    <div class="hid" id="exp">
+      <button class="btn" id="expBtn" aria-expanded="false" aria-controls="expPop" title="Save this view as a page of its own, holding only what it shows">Export view</button>
+      <div class="pop" id="expPop" hidden></div>
+    </div>
+  </div>
+</header>
+<section class="stats" id="stats" aria-live="polite"></section>
+<div class="legend" id="legend"></div>
+<div class="overview"><canvas id="ov" aria-label="Activity over the whole period; drag to choose a range"></canvas></div>
+<main>
+  <div class="tl-wrap" id="wrap"><canvas id="tl"></canvas><div id="spacer"></div></div>
+  <aside class="panel" id="panel"></aside>
+</main>
+<div class="tip" id="tip" hidden></div>
+<script type="application/json" id="data">/*DATA*/</script>
+<script>
+// The data sits in its own element, read once and emptied: the page as it was
+// served, data aside, is what an export clones (see Export).
+const dataEl = document.getElementById("data");
+const D = JSON.parse(dataEl.textContent);
+dataEl.textContent = "";
+const SKELETON = document.documentElement.cloneNode(true);
+const T0 = D.t0;
+const PROMPT_KINDS = ["Prompt", "Command", "Shell", "From another session", "Notification"];
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : "";
+const NUMS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const numWord = n => NUMS[n] ?? String(n);
+// A colour named by the data is one of the page's tokens.
+const token = c => /^[\w-]+$/.test(c || "") ? c : "ink-2";
+
+// ---- Decoding -------------------------------------------------------------
+// A call is 8 integers: start, duration in tenths, the base's kind, session,
+// flags (1 subagent, 2 error, 4 no result), tool, detail, prompt.
+const N = (D.calls.length / 8) | 0;
+const cS = new Int32Array(N), cD = new Float32Array(N), cK = new Uint8Array(N), cSe = new Int32Array(N),
+  cF = new Uint8Array(N), cT = new Int32Array(N), cDe = new Int32Array(N), cP = new Int32Array(N);
+let maxDur = 0;
+for (let i = 0, j = 0; i < N; i++, j += 8) {
+  const a = D.calls;
+  cS[i] = a[j]; cD[i] = a[j + 1] / 10; cK[i] = a[j + 2]; cSe[i] = a[j + 3]; cF[i] = a[j + 4];
+  cT[i] = a[j + 5]; cDe[i] = a[j + 6]; cP[i] = a[j + 7];
+  if (cD[i] > maxDur) maxDur = cD[i];
+}
+// Plugins: a context's data under its own name, drawn by the base. Their
+// kinds come first, in the plugins' order, then the base's; a call's kind is
+// the last plugin's that takes it, else the base's.
+const PLUGINS = Object.entries(D.plugins || {});
+const KINDS = [...PLUGINS.flatMap(([, p]) => p.kinds || []), ...D.kinds].map(k => ({ ...k, c: token(k.c) }));
+const PK = KINDS.length - D.kinds.length;
+for (let i = 0; i < N; i++) cK[i] += PK;
+{ let k = 0; for (const [, p] of PLUGINS) for (const kind of p.kinds || []) { for (const i of kind.calls) cK[i] = k; k++; } }
+// Resources: what the agents create, run and send calls to, by type, drawn in
+// the colour of their plugin's first kind. Each item's calls in time order,
+// and each call's item and how it was tied to it.
+const RT = PLUGINS.flatMap(([plugin, p]) => (p.resources || []).map(r => {
+  const t = { key: r.key, name: r.name, one: r.one, many: r.many, how: r.how || [], items: r.items, tied: r.calls, plugin,
+    color: token(p.kinds?.[0]?.c), itemCalls: r.items.map(() => []), callItem: new Int32Array(N).fill(-1), callHow: new Uint8Array(N), running: [] };
+  for (let j = 0; j < t.tied.length; j += 3) { const i = t.tied[j], m = t.tied[j + 1]; t.itemCalls[m].push(i); t.callItem[i] = m; t.callHow[i] = t.tied[j + 2]; }
+  return t;
+}));
+const S = D.sessions, P = D.prompts;
+const sessCalls = S.map(() => []);
+for (let i = 0; i < N; i++) sessCalls[cSe[i]].push(i);
+const sessPrompts = S.map(() => []);
+P.forEach((p, i) => sessPrompts[p.s].push(i));
+
+// Per prompt: its calls, by kind, errors, when its turn ends.
+const pCalls = P.map(() => []), pKinds = P.map(() => new Array(KINDS.length).fill(0)), pErr = new Int32Array(P.length),
+  pEnd = P.map(p => p.e ?? p.t), pSide = new Int32Array(P.length);
+for (let i = 0; i < N; i++) {
+  const k = cP[i]; if (k < 0) continue;
+  pCalls[k].push(i); pKinds[k][cK[i]]++;
+  if (cF[i] & 2) pErr[k]++;
+  if (cF[i] & 1) pSide[k]++;
+  const e = cS[i] + cD[i]; if (e > pEnd[k]) pEnd[k] = e;
+}
+// Failed calls: why (a class), the trouble shared with others (a pattern),
+// and what the call answered. The next call the main agent made in the same
+// turn says how it went on.
+const FC = D.failClasses || [], FPAT = D.failPats || [], FMSG = D.failMsgs || [];
+const cFail = new Int32Array(N).fill(-1), fCls = [], fPat = [], fMsg = [];
+for (let j = 0, a = D.fails || []; j < a.length; j += 4) {
+  cFail[a[j]] = fCls.length; fCls.push(a[j + 1]); fPat.push(a[j + 2]); fMsg.push(a[j + 3]);
+}
+const FAIL_TIPS = {
+  exception: "The tool raised an error while it ran: an exception, an internal error",
+  compilation: "The code it was sent did not compile",
+  "input schema": "The arguments did not fit the tool's input schema",
+  domain: "The tool refused what was asked: nothing found, already there, not possible",
+  timeout: "The call ran out of time",
+  unreachable: "The server behind the tool did not answer: not running, connection refused or closed",
+  "refused by the host": "Claude Code refused the call: a permission check, a hook, a file not read first",
+  declined: "The user declined or interrupted the call",
+  "exit code": "A shell command ended with an exit code other than 0",
+  other: "None of the above",
+};
+const NEXT = ["same call again", "same tool, other arguments", "fell back to running code", "went to the shell",
+  "looked for a tool", "another tool", "ended the turn"];
+const cNext = new Int32Array(N).fill(-1);
+pCalls.forEach(cs => { let prev = -1; for (const i of cs) { if (cF[i] & 1) continue; if (prev >= 0) cNext[prev] = i; prev = i; } });
+function nextMove(i) {
+  const j = cNext[i]; if (j < 0) return 6;
+  const a = D.tools[cT[i]], b = D.tools[cT[j]];
+  if (a === b) return cDe[i] === cDe[j] ? 0 : 1;
+  if (/(?:evaluate|eval|run_code|execute_code)$/.test(b)) return 2;
+  if (b === "Bash") return 3;
+  if (/(?:tool_search|tool_get|ToolSearch)$/.test(b)) return 4;
+  return 5;
+}
+function failMatch(i) {
+  const f = cFail[i], q = state.fsel; if (f < 0 || !q) return false;
+  return q.c != null ? fCls[f] === q.c : q.p != null ? fPat[f] === q.p : q.t != null ? cT[i] === q.t : nextMove(i) === q.n && !(cF[i] & 1);
+}
+// Repositories: local ones, and those only GitHub names.
+const repoNames = [], repoIdx = new Map();
+const repoOf = name => { const k = name.toLowerCase(); if (!repoIdx.has(k)) { repoIdx.set(k, repoNames.length); repoNames.push(name); } return repoIdx.get(k); };
+D.repos.forEach(repoOf);
+const commitsBy = [], prsBy = [], relBy = [];
+const ensure = (arr, i) => (arr[i] ||= []);
+D.commits.forEach((c, i) => ensure(commitsBy, c[1]).push(i));
+D.prs.forEach((p, i) => ensure(prsBy, repoOf(p.r)).push(i));
+D.releases.forEach((r, i) => ensure(relBy, repoOf(r.r)).push(i));
+const pCommits = P.map(() => []), pPrs = P.map(() => []);
+D.commits.forEach((c, i) => { if (c[5] >= 0) pCommits[c[5]].push(i); });
+D.prs.forEach((p, i) => { if (p.k >= 0) pPrs[p.k].push(i); });
+
+let dataEnd = 0, dataStart = Infinity;
+S.forEach(s => { dataStart = Math.min(dataStart, s.a); dataEnd = Math.max(dataEnd, s.b); });
+D.commits.forEach(c => { dataEnd = Math.max(dataEnd, c[0]); });
+D.prs.forEach(p => { dataEnd = Math.max(dataEnd, p.m ?? p.c ?? p.a); });
+D.releases.forEach(r => { dataEnd = Math.max(dataEnd, r.t); });
+if (D.span) [dataStart, dataEnd] = D.span;
+const nowRel = D.span ? D.span[1] : Math.max(dataEnd, Math.floor(Date.now() / 1000) - T0);
+const leftOut = what => (D.left || []).includes(what);
+// What an export may leave out (see Export).
+const EXPORT_KEEP = { prompts: "Prompt text", titles: "Session titles", details: "Call details: commands, paths, arguments", fails: "Failure messages", search: "Search text" };
+
+// ---- Formatting -----------------------------------------------------------
+const dfFull = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const dfDay = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+const dfTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const dfSec = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const dateOf = t => new Date((T0 + t) * 1000);
+const fmt = t => dfFull.format(dateOf(t));
+// In an export, a time at the edge of its range was clipped to it.
+const fmtIn = t => D.span && t <= D.span[0] ? "before this view" : D.span && t >= D.span[1] ? "after this view" : fmt(t);
+const fmtDur = s => {
+  if (s < 1) return s.toFixed(1) + " s";
+  if (s < 60) return Math.round(s) + " s";
+  if (s < 3600) { const m = Math.floor(s / 60), r = Math.round(s % 60); return r ? `${m} min ${r} s` : `${m} min`; }
+  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+  return m ? `${h} h ${m} min` : `${h} h`;
+};
+const fmtUsd = c => "$" + (c >= 100 ? Math.round(c).toLocaleString() : c.toFixed(c >= 10 ? 1 : 2));
+const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : n.toLocaleString();
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// GitHub numbers pull requests #n, GitLab merge requests !n.
+const prNum = p => (p.gl ? "!" : "#") + p.n;
+
+// ---- Search ---------------------------------------------------------------
+// One query finds prompts, commits (message or hash), pull requests (title or
+// number), releases, resources (name) and calls (tool or detail). Worked out once per
+// query and filter, then read by the drawing and the panel.
+// The scope says which kinds it looks in: all of them, or any few.
+const SCOPES = { prompts: ["Prompts", "text"], commits: ["Commits", "message or hash"], prs: ["Pull requests", "title or number"],
+  rels: ["Releases", "repository or tag"], ...Object.fromEntries(RT.map(t => [t.key, [cap(t.many), "name"]])), calls: ["Tool calls", "tool or detail"] };
+const allScopes = () => Object.keys(SCOPES).every(k => state.scope.has(k));
+const scopeLabel = () => allScopes() ? "Everything" : state.scope.size ? Object.keys(SCOPES).filter(k => state.scope.has(k)).map(k => SCOPES[k][0]).join(" + ") : "Nothing";
+let QM = null;
+function search() {
+  if (!state.q) return null;
+  const key = state.q + "|" + state.project + "|" + state.side + "|" + [...state.scope].sort();
+  if (QM && QM.key === key) return QM;
+  const q = state.q, has = v => v != null && String(v).toLowerCase().includes(q), hex = /^[0-9a-f]{4,}$/.test(q), in_ = k => state.scope.has(k);
+  const m = QM = { key, prompts: [], commits: [], prs: [], rels: [], res: RT.map(() => []), calls: [], prompt: new Uint8Array(P.length),
+    commit: new Uint8Array(D.commits.length), pr: new Uint8Array(D.prs.length), rel: new Uint8Array(D.releases.length),
+    item: RT.map(t => new Uint8Array(t.items.length)), call: new Uint8Array(N) };
+  if (in_("prompts")) {
+    P.forEach((p, i) => { if (p.k < 4 && visibleProject(S[p.s].p) && has(p.x)) { m.prompt[i] = 1; m.prompts.push(i); } });
+    m.prompts.sort((a, b) => P[a].t - P[b].t);
+  }
+  if (in_("commits")) D.commits.forEach((c, i) => { if (has(c[3]) || (hex && c[2].startsWith(q))) { m.commit[i] = 1; m.commits.push(i); } });
+  if (in_("prs")) {
+    D.prs.forEach((p, i) => { if (has(p.x) || has(p.r.split("/")[1] + prNum(p)) || prNum(p) === q) { m.pr[i] = 1; m.prs.push(i); } });
+    m.prs.sort((a, b) => D.prs[a].a - D.prs[b].a);
+  }
+  if (in_("rels")) {
+    D.releases.forEach((r, i) => { if (has(r.r + " " + r.g)) { m.rel[i] = 1; m.rels.push(i); } });
+    m.rels.sort((a, b) => D.releases[a].t - D.releases[b].t);
+  }
+  RT.forEach((t, rt) => {
+    if (!in_(t.key)) return;
+    t.items.forEach((it, i) => { if (it.c != null && visibleProject(it.p) && has(it.n)) { m.item[rt][i] = 1; m.res[rt].push(i); } });
+    m.res[rt].sort((a, b) => t.items[a].c - t.items[b].c);
+  });
+  if (in_("calls")) {
+    const tm = D.tools.map(has), dm = D.details.map(has);
+    for (let i = 0; i < N; i++)
+      if ((tm[cT[i]] || dm[cDe[i]]) && (state.side || !(cF[i] & 1)) && visibleProject(S[cSe[i]].p)) { m.call[i] = 1; m.calls.push(i); }
+  }
+  return m;
+}
+const sessionName = s => (S[s].title || "Untitled session") ;
+
+// ---- State ----------------------------------------------------------------
+const view = D.span ? { a: D.span[0], b: D.span[1] } : { a: Math.max(dataStart, nowRel - 7 * 86400), b: nowRel + 1800 };
+const init = D.init || {};
+const state = { project: -1, side: init.side ?? true, notes: init.notes ?? false, q: init.q ?? "", sel: init.sel ?? -1, pick: init.pick ?? null,
+  hover: null, gut: -1, open: init.open ?? { repos: false, ...Object.fromEntries(RT.map(t => [t.key, false])), sessions: true }, scope: new Set(Object.keys(SCOPES)) };
+try { const sc = init.scope ?? JSON.parse(localStorage.getItem("usage-timeline.scope") || "null"); if (Array.isArray(sc)) state.scope = new Set(sc.filter(k => k in SCOPES)); } catch {}
+// How many items of each resource type ran at once, as steps [t, count], for
+// the projects shown.
+function buildRunning() {
+  RT.forEach(t => {
+    const ev = [];
+    t.items.forEach((it, i) => { if (it.c != null && shownItem(t, i)) it.r.forEach(r => { ev.push([r[0], 1]); ev.push([r[1], -1]); }); });
+    ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+    let n = 0; t.running = ev.map(([at, d]) => [at, (n += d)]);
+  });
+}
+let colors = {};
+function readColors() {
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of ["pr", "surface", "surface-2", "ink", "ink-2", "ink-3", "grid", "axis", "border", "critical", "accent", "band", "hover",
+    ...KINDS.map(k => k.c), ...RT.map(t => t.color)])
+    colors[k] = cs.getPropertyValue("--" + k).trim();
+  colors.kinds = KINDS.map(k => colors[k.c] || colors["ink-2"]);
+}
+readColors();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { readColors(); drawAll(); });
+
+// ---- Controls -------------------------------------------------------------
+const $ = id => document.getElementById(id);
+$("sub").textContent = [[S.length, "sessions"], [P.filter(p => p.k < 3).length, "prompts"], [N, "tool calls"],
+  [D.commits.length, "commits"], [D.prs.length, "PRs"], [D.releases.length, "releases"]].map(([n, w]) => `${n.toLocaleString()} ${w}`).join(" · ") +
+  ` · built ${new Date(D.built).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` +
+  (D.span ? ` · an exported view${D.left?.length ? ", without " + D.left.map(k => EXPORT_KEEP[k].split(":")[0].toLowerCase()).join(", ") : ""}` : "");
+$("side").checked = state.side; $("notes").checked = state.notes; $("q").value = state.q;
+const projSel = $("project");
+projSel.innerHTML = `<option value="-1">All projects</option>` +
+  D.projects.map((p, i) => [p, i]).sort((x, y) => x[0].localeCompare(y[0])).map(([p, i]) => `<option value="${i}">${esc(p)}</option>`).join("");
+projSel.onchange = () => { state.project = +projSel.value; refilter(); };
+function refilter() { buildRunning(); buildPrSteps(); buildOverview(); relayout(); }
+$("side").onchange = e => { state.side = e.target.checked; drawAll(); };
+$("notes").onchange = e => { state.notes = e.target.checked; drawAll(); };
+let qTimer;
+function renderScope() {
+  const label = scopeLabel();
+  $("scopeBtn").textContent = label; $("scopeBtn").title = "Search in: " + label.toLowerCase();
+  $("q").placeholder = allScopes() ? "Search everything" : state.scope.size ? "Search " + label.toLowerCase().replace(/ \+ /g, ", ") : "Search nothing";
+  $("scopePop").innerHTML = `<ul class="list"><li><label><input type="checkbox" data-scope="*"${allScopes() ? " checked" : ""}> <b>Everything</b></label></li>` +
+    Object.entries(SCOPES).map(([k, [name, what]]) => `<li><label><input type="checkbox" data-scope="${k}"${state.scope.has(k) ? " checked" : ""}> <span>${esc(name)}</span> <span class="what">${esc(what)}</span></label>` +
+      `<button class="btn only" data-only="${k}" title="Search ${esc(name.toLowerCase())} only">Only</button></li>`).join("") + `</ul>`;
+  $("scopePop").querySelectorAll("[data-scope]").forEach(b => b.onchange = () => {
+    const k = b.dataset.scope;
+    if (k === "*") state.scope = new Set(b.checked ? Object.keys(SCOPES) : []);
+    else if (b.checked) state.scope.add(k); else state.scope.delete(k);
+    setScope();
+  });
+  $("scopePop").querySelectorAll("[data-only]").forEach(b => b.onclick = () => { state.scope = new Set([b.dataset.only]); setScope(); });
+}
+function setScope() {
+  try { localStorage.setItem("usage-timeline.scope", JSON.stringify([...state.scope])); } catch {}
+  renderScope();
+  if (state.q) { drawAll(); renderPanel(); }
+}
+$("scopeBtn").onclick = () => {
+  const open = $("scopePop").hidden; $("scopePop").hidden = !open; $("scopeBtn").setAttribute("aria-expanded", String(open));
+};
+renderScope();
+$("q").oninput = e => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value.trim().toLowerCase(); drawAll(); renderPanel(); }, 150); };
+document.querySelectorAll("#presets button").forEach(b => b.onclick = () => {
+  if (b.dataset.span === "all") setView(dataStart - 3600, nowRel + 3600);
+  else { const w = +b.dataset.span, c = Math.min((view.a + view.b) / 2, nowRel - w / 2 + 1800); setView(c - w / 2, c + w / 2); }
+  b.setAttribute("aria-pressed", "true");
+});
+$("zin").onclick = () => zoomAt((view.a + view.b) / 2, 0.5);
+$("vin").onclick = () => vzoom(1.35, 0);
+$("vout").onclick = () => vzoom(1 / 1.35, 0);
+$("zout").onclick = () => zoomAt((view.a + view.b) / 2, 2);
+
+// Legend: the row order of a session's lane, top to bottom.
+const sw = c => `<i style="background:${c}"></i>`;
+const tri = `<svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 1h8L5 8z" fill="var(--ink)"/></svg>`;
+const dia = `<svg width="10" height="10" viewBox="0 0 10 10"><path d="M5 0l5 5-5 5-5-5z" fill="var(--ink)"/></svg>`;
+const tick = `<svg width="6" height="10" viewBox="0 0 6 10"><rect x="2" y="0" width="2" height="10" fill="var(--ink)"/></svg>`;
+const prBar = `<svg width="22" height="10" viewBox="0 0 22 10"><rect x="0" y="2" width="22" height="6" rx="2" fill="var(--pr)"/><rect x="20" y="2" width="2" height="6" fill="var(--ink-2)"/></svg>`;
+const prOpen = `<svg width="22" height="10" viewBox="0 0 22 10"><rect x=".5" y="2.5" width="21" height="5" rx="2" fill="none" stroke="var(--ink-3)" stroke-dasharray="3 2"/></svg>`;
+const run = c => `<svg width="18" height="10" viewBox="0 0 18 10"><rect x="0" y="2" width="18" height="6" rx="2" fill="var(--${c})" opacity=".55"/></svg>`;
+const forkMark = `<svg width="10" height="12" viewBox="0 0 10 12"><path d="M5 0v4" stroke="var(--ink-2)" stroke-dasharray="2 2"/><circle cx="5" cy="7.5" r="3.2" fill="none" stroke="var(--ink-2)"/></svg>`;
+const prClosed = `<svg width="22" height="10" viewBox="0 0 22 10"><rect x=".5" y="2.5" width="21" height="5" rx="2" fill="none" stroke="var(--ink-3)"/></svg>`;
+const faded = `<i style="background:var(--ink-2);opacity:.42"></i>`;
+const errDot = `<svg width="8" height="10" viewBox="0 0 8 10"><rect x="1" y="6" width="6" height="3" rx="1" fill="var(--critical)"/></svg>`;
+$("legend").innerHTML = [[tri, "Prompt", "A prompt: yours, a command, a peer's message or a notification"],
+  ...KINDS.map(k => [sw(`var(--${k.c})`), esc(k.n), `Tool calls of this kind. A session's ${numWord(KINDS.length)} thin rows follow this order, top to bottom`]),
+  [faded, "Subagent", "A call made by a subagent, drawn faded"], [errDot, "Error", "A call that failed"],
+  [tick, "Commit"], [prBar, "PR", "A pull or merge request, from opened to merged"], [prOpen, "Open", "A PR still open"],
+  [prClosed, "Closed", "A PR closed without merging"], [dia, "Release"],
+  [forkMark, "Branch", "Where a session branched from the one above it: a fork or a resume"],
+  ...RT.map(t => [run(t.color), esc(cap(t.one)), `One of the ${t.name}, running`])]
+  .map(([icon, text, tip]) => `<span${tip ? ` title="${esc(tip)}"` : ""}>${icon}${text}</span>`).join("");
+
+// ---- Layout ---------------------------------------------------------------
+let GUTTER = 210; const AXIS = 28, GROUP = 22;
+let ITEM = 16, PROW = 11, KROW = 5, SESSION = 50, PRH = 6, CROW = 18, RUN = 34;
+try { state.vz = Math.min(4, Math.max(0.6, +localStorage.getItem("usage-timeline.vz") || 1)); } catch { state.vz = 1; }
+function applySizes() {
+  const v = state.vz;
+  KROW = Math.max(3, Math.round(5 * v));
+  PROW = Math.round(Math.min(18, Math.max(11, 11 + 2.5 * (v - 1))));
+  SESSION = PROW + KINDS.length * KROW + 9;
+  PRH = Math.max(5, Math.round(6 * v));
+  CROW = Math.round(Math.min(28, Math.max(16, 18 * v)));
+  ITEM = Math.max(12, Math.round(16 * v));
+  RUN = Math.max(28, Math.round(34 * v));
+}
+function vzoom(f, anchorY) {
+  const before = (wrap.scrollTop + anchorY) / Math.max(1, totalH);
+  state.vz = Math.min(4, Math.max(0.6, state.vz * f));
+  try { localStorage.setItem("usage-timeline.vz", state.vz); } catch {}
+  relayout();
+  wrap.scrollTop = Math.max(0, before * totalH - anchorY);
+}
+// Pull requests in view, each on the first row free when it opens; past
+// MAXPR rows, they are counted, not drawn.
+const MAXPR = 10;
+function packPrs(list) {
+  const w = (wrap.clientWidth || 800) - GUTTER - 10, gap = 3 / Math.max(1, w) * (view.b - view.a);
+  const items = list.filter(i => { const p = D.prs[i]; return p.a <= view.b && (p.m ?? p.c ?? nowRel) >= view.a; })
+    .sort((x, y) => D.prs[x].a - D.prs[y].a);
+  const ends = [], row = new Map(); let hidden = 0;
+  for (const i of items) {
+    const p = D.prs[i], e = Math.max(p.m ?? p.c ?? nowRel, p.a + gap);
+    let r = ends.findIndex(end => end + gap <= p.a);
+    if (r < 0) { if (ends.length >= MAXPR) { hidden++; continue; } r = ends.length; ends.push(0); }
+    ends[r] = e; row.set(i, r);
+  }
+  return { items: items.filter(i => row.has(i)), row, n: ends.length, hidden };
+}
+const repoHeight = pack => CROW + pack.n * PRH + (pack.n ? 4 : 0);
+// How many pull requests of the shown repositories were open at once, as
+// steps [t, count].
+const prRepo = D.prs.map(p => repoOf(p.r));
+let prSteps = [], shownPrs = [];
+function buildPrSteps() {
+  shownPrs = D.prs.filter((p, i) => shownRepo(prRepo[i]));
+  const ev = [];
+  shownPrs.forEach(p => { ev.push([p.a, 1]); ev.push([p.m ?? p.c ?? nowRel, -1]); });
+  ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  let n = 0; prSteps = ev.map(([t, d]) => [t, (n += d)]);
+}
+const stepAt = (steps, t) => { const k = lowerBound(steps, t + 1e-9, r => r[0]) - 1; return k >= 0 ? steps[k][1] : 0; };
+const wrap = $("wrap"), tl = $("tl"), spacer = $("spacer"), ctx = tl.getContext("2d");
+let W = 0, H = 0, dpr = 1, lanes = [], sessionLane = new Int32Array(S.length), totalH = 0;
+
+const visibleProject = p => state.project < 0 || p === state.project;
+// Lanes hidden by hand, by a key that survives a rebuild: s:<session id>,
+// r:<repository>, x:<resource type>/<project>/<item>, g:<group>.
+// An export keeps its own, under the id it was made with, and only those
+// naming one of its lanes.
+const EXPORT_ID = D.span ? D.id || D.span.join("-") : "";
+const HIDDEN_KEY = D.span ? "usage-timeline.export.hidden." + EXPORT_ID : "usage-timeline.hidden";
+let hiddenLanes = new Set();
+try { hiddenLanes = new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]")); } catch {}
+const itemKey = (t, i) => "x:" + t.key + "/" + D.projects[t.items[i].p] + "/" + t.items[i].n;
+const repoKey = r => "r:" + repoNames[r].toLowerCase();
+const shownSession = i => visibleProject(S[i].p) && !hiddenLanes.has("g:sessions") && !hiddenLanes.has("s:" + S[i].id);
+const shownRepo = r => !hiddenLanes.has("g:repos") && !hiddenLanes.has(repoKey(r));
+const shownItem = (t, i) => visibleProject(t.items[i].p) && !hiddenLanes.has("g:" + t.key) && !hiddenLanes.has(itemKey(t, i));
+hiddenLanes = new Set([...hiddenLanes].filter(k => /^[srxg]:/.test(k)));
+if (D.span) {
+  const known = new Set([...S.map(s => "s:" + s.id), ...repoNames.map((r, i) => repoKey(i)), ...RT.flatMap(t => t.items.map((it, i) => itemKey(t, i))),
+    "g:repos", ...RT.map(t => "g:" + t.key), "g:sessions"]);
+  hiddenLanes = new Set([...hiddenLanes].filter(k => known.has(k)));
+}
+// Lanes keep the order they were dragged into, by the same keys. A lane never
+// placed keeps its default place among the others. An export starts from the
+// order it was made with and keeps its own.
+const ORDER_KEY = D.span ? "usage-timeline.export.order." + EXPORT_ID : "usage-timeline.order";
+let order = {};
+try { order = JSON.parse(localStorage.getItem(ORDER_KEY) || "null") || init.order || {}; } catch { order = init.order || {}; }
+for (const [k, v] of Object.entries(order)) if (Array.isArray(v)) order[k] = v.filter(x => /^[srxg]:/.test(x));
+// Each group's lanes in an order picked from these, the first being the
+// default; lanes moved by hand keep their place on top of it. Ties keep the
+// default order.
+const callsIn = list => {
+  let n = 0;
+  for (let j = lowerBound(list, view.a - maxDur, i => cS[i]); j < list.length && cS[list[j]] <= view.b; j++) if (cS[list[j]] + cD[list[j]] >= view.a) n++;
+  return n;
+};
+const repoFirst = repoNames.map(() => Infinity), repoLast = repoNames.map(() => -Infinity);
+const seenAt = (r, a, b = a) => { repoFirst[r] = Math.min(repoFirst[r], a); repoLast[r] = Math.max(repoLast[r], b); };
+D.commits.forEach(c => seenAt(c[1], c[0]));
+D.prs.forEach((p, i) => seenAt(prRepo[i], p.a, p.m ?? p.c ?? p.a));
+D.releases.forEach(r => seenAt(repoOf(r.r), r.t));
+const repoBusy = r => (commitsBy[r] || []).filter(i => D.commits[i][0] >= view.a && D.commits[i][0] <= view.b).length +
+  (prsBy[r] || []).filter(i => { const p = D.prs[i]; return p.a <= view.b && (p.m ?? p.c ?? nowRel) >= view.a; }).length +
+  (relBy[r] || []).filter(i => D.releases[i].t >= view.a && D.releases[i].t <= view.b).length;
+const SORTS = {
+  repos: { name: "Repositories", by: {
+    first: ["First active", r => repoFirst[r]], last: ["Last active", r => -repoLast[r]],
+    busy: ["Most activity in view", r => -repoBusy(r)], name: ["Name", r => repoNames[r].toLowerCase()] } },
+  ...Object.fromEntries(RT.map(t => [t.key, { name: t.name, by: {
+    created: ["Created", i => t.items[i].c], newest: ["Created, newest first", i => -t.items[i].c],
+    used: ["Last used", i => -(t.items[i].l ?? t.items[i].d ?? t.items[i].c)], calls: ["Most calls in view", i => -callsIn(t.itemCalls[i])],
+    name: ["Name", i => t.items[i].n.toLowerCase()] } }])),
+  sessions: { name: "Sessions", by: {
+    start: ["Started", i => S[i].a], newest: ["Started, newest first", i => -S[i].a], active: ["Last active", i => -S[i].b],
+    calls: ["Most calls in view", i => -callsIn(sessCalls[i])], cost: ["Cost", i => -(S[i].cost || 0)],
+    project: ["Project", i => D.projects[S[i].p].toLowerCase()], title: ["Title", i => sessionName(i).toLowerCase()] } },
+};
+const sortOf = kind => { const k = order.sort?.[kind]; return k in SORTS[kind].by ? k : Object.keys(SORTS[kind].by)[0]; };
+function sortLanes(kind, list) {
+  const f = SORTS[kind].by[sortOf(kind)][1];
+  return list.map((x, j) => [f(x), j, x]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]).map(e => e[2]);
+}
+function ordered(list, keyOf, saved) {
+  if (!saved || !saved.length) return list;
+  const pos = new Map(saved.map((k, i) => [k, i])), slots = [];
+  list.forEach((x, i) => { if (pos.has(keyOf(x))) slots.push(i); });
+  const moved = slots.map(i => list[i]).sort((x, y) => pos.get(keyOf(x)) - pos.get(keyOf(y)));
+  const out = list.slice(); slots.forEach((slot, j) => { out[slot] = moved[j]; });
+  return out;
+}
+function saveOrder(kind, keys) {
+  const set = new Set(keys);
+  order = { ...order, [kind]: [...keys, ...(order[kind] || []).filter(k => !set.has(k))] };
+  storeOrder();
+}
+function storeOrder() {
+  try { localStorage.setItem(ORDER_KEY, JSON.stringify(order)); } catch {}
+  const custom = ["groups", ...Object.keys(SORTS)].some(k => order[k]?.length) || Object.keys(SORTS).some(k => sortOf(k) !== Object.keys(SORTS[k].by)[0]);
+  $("ordBtn").setAttribute("aria-pressed", String(custom));
+  if (!$("ordPop").hidden) renderOrder();
+}
+function renderOrder() {
+  const moved = kind => order[kind]?.length ? `<div class="moved"><span>Lanes moved by hand keep their place</span><button class="btn" data-clear="${kind}">Put back</button></div>` : "";
+  const groups = ordered(Object.keys(SORTS), k => "g:" + k, order.groups).map(k => SORTS[k].name).join(", ");
+  $("ordPop").innerHTML = `<p class="note">Each group's lanes follow the order picked here. A lane dragged by its name keeps its place on top of it.</p>` +
+    `<ul class="list"><li><div><span>Groups</span><span class="moved">${esc(groups)}</span></div>${order.groups?.length ? `<div class="moved"><span>Moved by hand</span><button class="btn" data-clear="groups">Put back</button></div>` : ""}</li>` +
+    Object.entries(SORTS).map(([kind, { name, by }]) => `<li><div><span>${esc(name)}</span><select data-sort="${esc(kind)}" aria-label="Order of the ${esc(name.toLowerCase())}">` +
+      Object.entries(by).map(([k, [label]], j) => `<option value="${k}"${sortOf(kind) === k ? " selected" : ""}>${label}${j ? "" : " (default)"}</option>`).join("") +
+      `</select></div>${moved(kind)}</li>`).join("") + `</ul>` +
+    `<div class="row"><button class="btn" id="ordReset">Default order</button></div>`;
+  $("ordPop").querySelectorAll("[data-sort]").forEach(sel => sel.onchange = () => {
+    // Picking an order is asking for it: the lanes moved by hand in that group go back.
+    order = { ...order, sort: { ...order.sort, [sel.dataset.sort]: sel.value }, [sel.dataset.sort]: [] };
+    storeOrder(); relayout();
+  });
+  $("ordPop").querySelectorAll("[data-clear]").forEach(b => b.onclick = () => { order = { ...order, [b.dataset.clear]: [] }; storeOrder(); relayout(); });
+  $("ordReset").onclick = () => { order = {}; storeOrder(); relayout(); };
+}
+$("ordBtn").onclick = () => {
+  const open = $("ordPop").hidden; $("ordPop").hidden = !open; $("ordBtn").setAttribute("aria-expanded", String(open));
+  if (open) renderOrder();
+};
+storeOrder();
+const laneKey = L => L.type === "session" ? "s:" + S[L.s].id : L.type === "repo" ? repoKey(L.r) : L.type === "item" ? itemKey(RT[L.rt], L.i)
+  : L.type === "group" ? "g:" + L.key : L.type === "repoAll" ? "g:repos" : L.type === "itemAll" ? "g:" + RT[L.rt].key : null;
+function lowerBound(arr, x, key) {
+  let lo = 0, hi = arr.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (key(arr[m]) < x) lo = m + 1; else hi = m; }
+  return lo;
+}
+function relayout() {
+  const a = view.a, b = view.b;
+  applySizes();
+  lanes = []; let y = 0;
+  const add = (type, h, extra) => { lanes.push({ type, y, h, ...extra }); y += h; };
+  // Repositories with something in view.
+  const repos = [];
+  repoNames.forEach((name, r) => {
+    const cm = commitsBy[r] || [], pr = prsBy[r] || [], rl = relBy[r] || [];
+    const has = cm.some(i => D.commits[i][0] >= a && D.commits[i][0] <= b) ||
+      pr.some(i => { const p = D.prs[i]; return p.a <= b && (p.m ?? p.c ?? nowRel) >= a; }) ||
+      rl.some(i => D.releases[i].t >= a && D.releases[i].t <= b);
+    if (has && shownRepo(r)) repos.push(r);
+  });
+  const group = (key, name, n) => add("group", GROUP, { key, label: `${state.open[key] ? "▾" : "▸"} ${name} · ${n}`, n });
+  const items = RT.map(t => {
+    const list = [];
+    t.items.forEach((it, i) => { if (it.c != null && shownItem(t, i) && it.c <= b && (it.d ?? it.l ?? it.c) >= a) list.push(i); });
+    return list.sort((x, y2) => t.items[x].c - t.items[y2].c);
+  });
+  sessionLane.fill(-1);
+  const ss = [];
+  S.forEach((s, i) => {
+    if (!shownSession(i) || s.a > b || s.b < a) return;
+    const cs = sessCalls[i], ps = sessPrompts[i];
+    const k = lowerBound(cs, a - maxDur, j => cS[j]);
+    let any = false;
+    for (let j = k; j < cs.length && cS[cs[j]] <= b; j++) if (cS[cs[j]] + cD[cs[j]] >= a) { any = true; break; }
+    if (!any) { const q = lowerBound(ps, a, j => P[j].t); any = q < ps.length && P[ps[q]].t <= b; }
+    if (any) ss.push(i);
+  });
+  const blocks = {
+    repos() {
+      if (!repos.length) return;
+      group("repos", "Repositories", repos.length);
+      if (state.open.repos) ordered(sortLanes("repos", repos), repoKey, order.repos).forEach(r => { const pack = packPrs(prsBy[r] || []); add("repo", repoHeight(pack), { r, pack }); });
+      else add("repoAll", CROW + Math.max(18, Math.round(22 * state.vz)), { repos });
+    },
+    ...Object.fromEntries(RT.map((t, rt) => [t.key, () => {
+      const list = items[rt];
+      if (!list.length) return;
+      group(t.key, t.name, list.length);
+      if (state.open[t.key]) ordered(sortLanes(t.key, list), i => itemKey(t, i), order[t.key]).forEach(i => add("item", ITEM, { rt, i }));
+      else add("itemAll", RUN, { rt });
+    }])),
+    sessions() {
+      if (!ss.length) return;
+      group("sessions", "Sessions", ss.length);
+      if (!state.open.sessions) return;
+      // Each session under the nearest one it branched from that is in view.
+      const vis = new Set(ss), kids = new Map([[-1, []]]), key = i => "s:" + S[i].id;
+      const up = i => { let f = S[i].f; while (f != null && !vis.has(f)) f = S[f].f; return f ?? -1; };
+      ss.forEach(i => { const pv = up(i); if (!kids.has(pv)) kids.set(pv, []); kids.get(pv).push(i); });
+      const emit = (i, pv) => {
+        const at = lanes.length; sessionLane[i] = at; add("session", SESSION, { s: i, pv });
+        ordered(sortLanes("sessions", kids.get(i) || []), key, order.sessions).forEach(c => emit(c, i));
+        lanes[at].end = lanes.length;
+      };
+      ordered(sortLanes("sessions", kids.get(-1)), key, order.sessions).forEach(i => emit(i, -1));
+    },
+  };
+  ordered(Object.keys(blocks), k => "g:" + k, order.groups).forEach(k => blocks[k]());
+  totalH = y + AXIS + 8;
+  resize();
+  syncRange();
+}
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = wrap.clientWidth; H = wrap.clientHeight; GUTTER = W < 600 ? 128 : 210;
+  tl.width = Math.round(W * dpr); tl.height = Math.round(H * dpr);
+  tl.style.height = H + "px";
+  spacer.style.height = Math.max(0, totalH - H) + "px";
+  drawAll();
+}
+new ResizeObserver(() => { resize(); drawOverview(); }).observe(wrap);
+wrap.addEventListener("scroll", () => draw(), { passive: true });
+
+const xOf = t => GUTTER + (t - view.a) / (view.b - view.a) * (W - GUTTER - 10);
+const tOf = x => view.a + (x - GUTTER) / (W - GUTTER - 10) * (view.b - view.a);
+
+// ---- Drawing --------------------------------------------------------------
+const STEPS = [60, 300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 7 * 86400];
+function ellipsize(text, max) {
+  if (ctx.measureText(text).width <= max) return text;
+  let lo = 0, hi = text.length;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (ctx.measureText(text.slice(0, m) + "…").width <= max) lo = m; else hi = m - 1; }
+  return text.slice(0, lo) + "…";
+}
+function localMidnight(t) { const d = dateOf(t); d.setHours(0, 0, 0, 0); return d.getTime() / 1000 - T0; }
+function ticks() {
+  const span = view.b - view.a, px = W - GUTTER - 10;
+  const step = STEPS.find(s => px * s / span >= 92) || 14 * 86400;
+  const out = [];
+  let t;
+  if (step >= 86400) { t = localMidnight(view.a); while (t < view.a) t += 86400; }
+  else { const off = -dateOf(view.a).getTimezoneOffset() * 60; t = Math.ceil((view.a + T0 + off) / step) * step - T0 - off; }
+  for (; t <= view.b; t += step) {
+    if (step >= 86400) { t = localMidnight(t + 7200); if (t < view.a) continue; }
+    out.push(t);
+  }
+  return { step, out };
+}
+function drawAll() { draw(); drawOverview(); updateStats(); }
+function draw() {
+  if (!W) return;
+  const top = wrap.scrollTop;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = colors.surface; ctx.fillRect(0, 0, W, H);
+  const { step, out } = ticks();
+  // Day bands and grid.
+  ctx.save(); ctx.beginPath(); ctx.rect(GUTTER, AXIS, W - GUTTER, H - AXIS); ctx.clip();
+  if (step <= 12 * 3600) {
+    let d = localMidnight(view.a);
+    for (; d < view.b; d += 86400) {
+      const day = dateOf(d + 7200).getDay(), m = localMidnight(d + 7200);
+      if (day === 0 || day === 6) { ctx.fillStyle = colors["surface-2"]; ctx.fillRect(xOf(m), AXIS, xOf(m + 86400) - xOf(m), H); }
+      d = m;
+    }
+  }
+  ctx.strokeStyle = colors.grid; ctx.lineWidth = 1; ctx.beginPath();
+  out.forEach(t => { const x = Math.round(xOf(t)) + .5; ctx.moveTo(x, AXIS); ctx.lineTo(x, H); });
+  ctx.stroke();
+  ctx.restore();
+
+  // Lanes.
+  const first = lowerBound(lanes, top - 60, l => l.y + l.h);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, AXIS, W, H - AXIS); ctx.clip();
+  for (let li = first; li < lanes.length; li++) {
+    const L = lanes[li], y = L.y - top + AXIS;
+    if (y > H) break;
+    if (L.type === "group") drawGroup(L, y);
+    else if (L.type === "repo") drawRepo(L, y);
+    else if (L.type === "repoAll") drawRepo(L, y);
+    else if (L.type === "item") drawItem(L, y);
+    else if (L.type === "itemAll") drawRunning(L, y);
+  }
+  drawCalls(top);
+  for (let li = first; li < lanes.length; li++) {
+    const L = lanes[li], y = L.y - top + AXIS;
+    if (y > H) break;
+    if (L.type === "session") drawSessionOverlay(L, y);
+  }
+  drawHover(top);
+  drawHideButton(top);
+  drawLaneDrag(top);
+  ctx.restore();
+
+  // Axis on top.
+  ctx.fillStyle = colors.surface; ctx.fillRect(0, 0, W, AXIS);
+  ctx.strokeStyle = colors.axis; ctx.beginPath(); ctx.moveTo(0, AXIS - .5); ctx.lineTo(W, AXIS - .5); ctx.stroke();
+  ctx.font = "11px system-ui, -apple-system, sans-serif"; ctx.textBaseline = "middle";
+  out.forEach(t => {
+    const x = xOf(t), d = dateOf(t), midnight = d.getHours() === 0 && d.getMinutes() === 0;
+    ctx.fillStyle = midnight ? colors.ink : colors["ink-2"];
+    ctx.font = (midnight ? "600 " : "") + "11px system-ui, -apple-system, sans-serif";
+    const label = step >= 86400 || midnight ? dfDay.format(d) : dfTime.format(d);
+    if (x > GUTTER - 4) ctx.fillText(label, x + 4, AXIS / 2);
+  });
+  ctx.fillStyle = colors.surface; ctx.fillRect(0, 0, GUTTER - 6, AXIS - 1);
+  ctx.fillStyle = colors["ink-2"]; ctx.font = "11px system-ui, -apple-system, sans-serif";
+  ctx.fillText(ellipsize(`${dfDay.format(dateOf(view.a))} – ${dfDay.format(dateOf(view.b))} · ${fmtDur(view.b - view.a)}`, GUTTER - 16), 10, AXIS / 2);
+}
+// While the pointer is on a lane's label, a × at the gutter's edge hides it.
+const HIDE = 16;
+const hideBox = (L, y) => [GUTTER - HIDE - 6, y + (L.type === "group" ? (L.h - HIDE) / 2 : 3)];
+function drawHideButton(top) {
+  const L = lanes[state.gut]; if (!L) return;
+  const [x, y] = hideBox(L, L.y - top + AXIS), on = state.hover && state.hover.kind === "hide";
+  ctx.fillStyle = on ? colors.hover : colors.surface; ctx.strokeStyle = colors.border;
+  ctx.beginPath(); ctx.roundRect(x + .5, y + .5, HIDE, HIDE, 4); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = on ? colors.ink : colors["ink-2"]; ctx.lineWidth = 1.3; ctx.beginPath();
+  ctx.moveTo(x + 5.5, y + 5.5); ctx.lineTo(x + HIDE - 4.5, y + HIDE - 4.5);
+  ctx.moveTo(x + HIDE - 4.5, y + 5.5); ctx.lineTo(x + 5.5, y + HIDE - 4.5); ctx.stroke(); ctx.lineWidth = 1;
+}
+function label(text, y, h, color = colors.ink, sub, room = GUTTER - 18) {
+  ctx.fillStyle = color; ctx.font = "12px system-ui, -apple-system, sans-serif"; ctx.textBaseline = "middle";
+  if (sub) {
+    ctx.fillText(ellipsize(text, room), 10, y + 10);
+    ctx.fillStyle = colors["ink-2"]; ctx.font = "11px system-ui, -apple-system, sans-serif";
+    ctx.fillText(ellipsize(sub, room), 10, y + 24);
+  } else ctx.fillText(ellipsize(text, room), 10, y + Math.min(h, CROW) / 2);
+}
+function drawGroup(L, y) {
+  ctx.fillStyle = colors["surface-2"]; ctx.fillRect(0, y, W, L.h);
+  ctx.fillStyle = colors["ink-2"]; ctx.font = "600 10.5px system-ui, -apple-system, sans-serif"; ctx.textBaseline = "middle";
+  ctx.fillText(L.label.toUpperCase(), 10, y + L.h / 2 + 1);
+}
+function hline(y) { ctx.strokeStyle = colors.grid; ctx.beginPath(); ctx.moveTo(0, Math.round(y) + .5); ctx.lineTo(W, Math.round(y) + .5); ctx.stroke(); }
+const repoPrs = L => L.repos ? L.repos.flatMap(r => prsBy[r] || []) : prsBy[L.r] || [];
+const repoCommits = L => L.repos ? L.repos.flatMap(r => commitsBy[r] || []).sort((x, y) => D.commits[x][0] - D.commits[y][0]) : commitsBy[L.r] || [];
+const repoRels = L => L.repos ? L.repos.flatMap(r => relBy[r] || []) : relBy[L.r] || [];
+function drawSteps(steps, top, bottom, color, alpha, what) {
+  const k0 = Math.max(0, lowerBound(steps, view.a, r => r[0]) - 1);
+  let max = 1;
+  for (let k = k0; k < steps.length && steps[k][0] <= view.b; k++) max = Math.max(max, steps[k][1]);
+  const scale = (bottom - top - 4) / max;
+  ctx.beginPath(); ctx.moveTo(GUTTER, bottom);
+  let n = stepAt(steps, view.a); ctx.lineTo(GUTTER, bottom - n * scale);
+  for (let k = k0; k < steps.length && steps[k][0] <= view.b; k++) {
+    const x = Math.max(GUTTER, xOf(steps[k][0]));
+    ctx.lineTo(x, bottom - n * scale); n = steps[k][1]; ctx.lineTo(x, bottom - n * scale);
+  }
+  ctx.lineTo(W, bottom - n * scale); ctx.lineTo(W, bottom); ctx.closePath();
+  ctx.fillStyle = color; ctx.globalAlpha = alpha; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.fillStyle = colors["ink-2"]; ctx.font = "10.5px system-ui, sans-serif"; ctx.textBaseline = "top";
+  ctx.textAlign = "right"; ctx.fillText(`${what}: max ${max}`, W - 8, top + 1); ctx.textAlign = "left";
+}
+function drawRunning(L, y) {
+  const t = RT[L.rt];
+  label("Running at once", y, L.h, colors["ink-2"]);
+  hline(y + L.h);
+  drawSteps(t.running, y + 2, y + L.h - 3, colors[t.color], .45, t.many + " running");
+}
+function drawRepo(L, y) {
+  if (L.repos) { label("All repositories", y, CROW, colors["ink-2"]); label("Pull requests open", y + CROW - 2, L.h - CROW, colors["ink-3"]); }
+  else if (L.pack.hidden) label(repoNames[L.r], y, L.h, colors.ink, `${L.pack.hidden} more pull requests: zoom in`);
+  else label(repoNames[L.r], y, L.h);
+  hline(y + L.h);
+  const a = view.a, b = view.b, qm = search();
+  if (L.repos) {
+    drawSteps(prSteps, y + CROW, y + L.h - 3, colors["ink-3"], .55, "pull requests open");
+    // Merges, and the selected prompt's pull requests.
+    ctx.fillStyle = colors["ink-2"];
+    let lastM = -9;
+    for (const p of shownPrs) if (p.m != null && p.m >= a && p.m <= b) { const x = Math.round(xOf(p.m)); if (x !== lastM) { ctx.fillRect(x - .5, y + L.h - 6, 1.5, 4); lastM = x; } }
+    if (state.sel >= 0) for (const i of pPrs[state.sel]) {
+      const p = D.prs[i], x1 = Math.max(GUTTER, xOf(p.a)), x2 = Math.max(x1 + 3, xOf(p.m ?? p.c ?? nowRel));
+      ctx.fillStyle = colors.accent; ctx.fillRect(x1, y + L.h - 7, x2 - x1, 4);
+    }
+  }
+  // Pull requests, one per row: opened to merged (filled, a mark where it
+  // merged), still open (dashed) or closed unmerged (outline).
+  const pk = L.pack || { items: [] }, h = PRH - 2;
+  ctx.textBaseline = "middle";
+  for (const i of pk.items) {
+    const p = D.prs[i], end = p.m ?? p.c ?? nowRel, r = pk.row.get(i);
+    const x1 = Math.max(GUTTER, xOf(p.a)), x2 = Math.min(W + 4, Math.max(x1 + 3, xOf(end))), yy = y + CROW + r * PRH;
+    ctx.beginPath(); ctx.roundRect(x1, yy, x2 - x1, h, Math.min(2, h / 2));
+    if (p.m != null) {
+      ctx.fillStyle = colors.pr; ctx.fill();
+      if (p.m <= b) { ctx.fillStyle = colors["ink-2"]; ctx.fillRect(x2 - 2, yy, 2, h); }
+    } else { ctx.strokeStyle = colors["ink-3"]; ctx.setLineDash(p.st === "OPEN" ? [3, 2] : []); ctx.stroke(); ctx.setLineDash([]); }
+    if (h >= 9 && x2 - x1 > 40) {
+      ctx.font = `${Math.min(11, h - 1)}px system-ui, -apple-system, sans-serif`; ctx.fillStyle = colors.ink;
+      const name = (L.repos ? p.r.split("/")[1] : "") + prNum(p) + " " + p.x;
+      ctx.fillText(ellipsize(name, x2 - x1 - 10), x1 + 4, yy + h / 2 + .5);
+    }
+    if ((state.sel >= 0 && p.k === state.sel) || (qm && qm.pr[i])) { ctx.strokeStyle = colors.accent; ctx.lineWidth = 2; ctx.strokeRect(x1 - 2, yy - 2, x2 - x1 + 4, h + 4); ctx.lineWidth = 1; }
+    if (picked("pr", i)) { ctx.strokeStyle = colors.ink; ctx.lineWidth = 2; ctx.strokeRect(x1 - 3.5, yy - 3.5, x2 - x1 + 7, h + 7); ctx.lineWidth = 1; }
+    if (state.hover && state.hover.kind === "pr" && state.hover.i === i) { ctx.strokeStyle = colors.ink; ctx.lineWidth = 1.5; ctx.strokeRect(x1 - 1.5, yy - 1.5, x2 - x1 + 3, h + 3); ctx.lineWidth = 1; }
+  }
+  // Commits.
+  let last = -9;
+  for (const i of repoCommits(L)) {
+    const c = D.commits[i];
+    if (c[0] < a || c[0] > b) continue;
+    const x = Math.round(xOf(c[0]));
+    const selected = (state.sel >= 0 && c[5] === state.sel) || (qm && qm.commit[i]), mine = picked("commit", i);
+    if (x === last && !selected && !mine) continue; last = x;
+    ctx.fillStyle = selected ? colors.accent : c[4] >= 0 ? colors.ink : colors["ink-3"];
+    ctx.fillRect(x - (selected ? 1 : 0.5), y + 4, selected ? 3 : 1.5, CROW - 8);
+    if (mine) { ctx.strokeStyle = colors.ink; ctx.lineWidth = 1.5; ctx.strokeRect(x - 3.5, y + 1.5, 8, CROW - 3); ctx.lineWidth = 1; }
+  }
+  // Releases.
+  for (const i of repoRels(L)) {
+    const r = D.releases[i];
+    if (r.t < a || r.t > b) continue;
+    const x = xOf(r.t), yy = y + CROW / 2;
+    ctx.fillStyle = qm && qm.rel[i] ? colors.accent : colors.ink; ctx.beginPath(); ctx.moveTo(x, yy - 5); ctx.lineTo(x + 5, yy); ctx.lineTo(x, yy + 5); ctx.lineTo(x - 5, yy); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = colors.surface; ctx.lineWidth = 1.5; ctx.stroke(); ctx.lineWidth = 1;
+    if (picked("release", i)) { ctx.strokeStyle = colors.ink; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, yy - 8); ctx.lineTo(x + 8, yy); ctx.lineTo(x, yy + 8); ctx.lineTo(x - 8, yy); ctx.closePath(); ctx.stroke(); ctx.lineWidth = 1; }
+  }
+}
+function drawItem(L, y) {
+  const t = RT[L.rt], im = t.items[L.i], qm = search();
+  if (picked("item", L.i, L.rt)) { ctx.fillStyle = colors.band; ctx.fillRect(0, y + 1, W, L.h - 2); }
+  label(im.n, y, L.h, qm && qm.item[L.rt][L.i] ? colors.accent : picked("item", L.i, L.rt) ? colors.ink : colors["ink-2"]);
+  const end = im.d ?? im.l;
+  const x1 = Math.max(GUTTER, xOf(im.c)), x2 = Math.min(W, xOf(end));
+  ctx.strokeStyle = colors.axis; ctx.beginPath(); ctx.moveTo(x1, y + L.h / 2 + .5); ctx.lineTo(x2, y + L.h / 2 + .5); ctx.stroke();
+  ctx.fillStyle = colors[t.color]; ctx.globalAlpha = .55;
+  for (const r of im.r) {
+    if (r[0] > view.b || r[1] < view.a) continue;
+    const a = Math.max(GUTTER, xOf(r[0])), b = Math.max(a + 2, xOf(r[1]));
+    ctx.beginPath(); ctx.roundRect(a, y + 4, b - a, L.h - 8, 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  if (im.d != null && im.d >= view.a && im.d <= view.b) { ctx.fillStyle = colors["ink-2"]; ctx.fillRect(xOf(im.d) - 1, y + 3, 2, L.h - 6); }
+  // Its calls, a tick each: failed ones red, the selected turn's and the ones
+  // found blue.
+  const cs = t.itemCalls[L.i];
+  let lastX = -9;
+  for (let j = lowerBound(cs, view.a, k => cS[k]); j < cs.length && cS[cs[j]] <= view.b; j++) {
+    const i = cs[j]; if ((cF[i] & 1) && !state.side) continue;
+    const x = Math.round(xOf(cS[i])), hot = (state.sel >= 0 && cP[i] === state.sel) || (qm && qm.call[i]), bad = cF[i] & 2;
+    if (x === lastX && !hot && !bad) continue; lastX = x;
+    ctx.fillStyle = hot ? colors.accent : bad ? colors.critical : colors.ink; ctx.globalAlpha = hot || bad ? 1 : .55;
+    ctx.fillRect(x - .5, y + 2, 1.5, L.h - 4);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawCalls(top) {
+  // Session backgrounds first.
+  for (let li = 0; li < lanes.length; li++) {
+    const L = lanes[li]; if (L.type !== "session") continue;
+    const y = L.y - top + AXIS; if (y + L.h < AXIS || y > H) continue;
+    const s = S[L.s];
+    const named = KROW >= 10 && GUTTER > 150;
+    // A fork sits under its parent, indented one step per generation.
+    const ind = s.d ? Math.min(s.d - 1, 3) * (GUTTER > 150 ? 10 : 4) : 0, room = (named ? GUTTER - 70 : GUTTER - 18) - ind;
+    ctx.save(); ctx.translate(ind, 0);
+    label((s.d ? "↳ " : "") + sessionName(L.s), y, L.h, colors.ink, `${D.projects[s.p]} · ${s.id}`, room);
+    ctx.restore();
+    if (named) {
+      ctx.font = "10px system-ui, -apple-system, sans-serif"; ctx.fillStyle = colors["ink-3"]; ctx.textAlign = "right";
+      KINDS.forEach((k, i) => ctx.fillText(k.n, GUTTER - 8, y + PROW + 3 + i * KROW + KROW / 2));
+      ctx.textAlign = "left";
+    }
+    const a = Math.max(GUTTER, xOf(s.a)), b = Math.min(W, xOf(s.b));
+    ctx.fillStyle = colors["surface-2"]; ctx.fillRect(a, y + PROW + 2, Math.max(1, b - a), KINDS.length * KROW + 2);
+    hline(y + L.h);
+    // Where it forked from its parent.
+    if (s.f != null && s.ft >= view.a && s.ft <= view.b) {
+      const x = Math.round(xOf(s.ft)) + .5, r = Math.min(4, PROW * .32);
+      ctx.strokeStyle = colors["ink-2"]; ctx.lineWidth = 1;
+      ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + PROW / 2 - r); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(x, y + PROW / 2, r, 0, 2 * Math.PI); ctx.stroke();
+    }
+    // The session open in the panel, and the selected prompt's turn.
+    if (picked("session", L.s)) { ctx.fillStyle = colors.band; ctx.fillRect(a, y + 1, Math.max(1, b - a), L.h - 2); }
+    if (state.sel >= 0 && P[state.sel].s === L.s) {
+      const p = P[state.sel], x1 = Math.max(GUTTER, xOf(p.t)), x2 = Math.max(x1 + 2, xOf(pEnd[state.sel]));
+      ctx.fillStyle = colors.band; ctx.fillRect(x1, y + 1, x2 - x1, L.h - 2);
+    }
+  }
+  const lo = lowerBound(cS, view.a - maxDur, v => v);
+  const paths = [[], []].map(() => colors.kinds.map(() => new Path2D()));
+  const errs = new Path2D(), failsPicked = new Path2D(), found = new Path2D(), open = new Path2D(), qm = search();
+  const pc = state.pick && state.pick.k === "call" ? state.pick.i : -1;
+  const lastX = new Map();
+  for (let i = lo; i < N && cS[i] <= view.b; i++) {
+    const ln = sessionLane[cSe[i]]; if (ln < 0) continue;
+    const e = cS[i] + cD[i]; if (e < view.a) continue;
+    const side = cF[i] & 1; if (side && !state.side) continue;
+    const L = lanes[ln], y = L.y - top + AXIS; if (y + L.h < AXIS || y > H) continue;
+    const k = cK[i], x1 = Math.max(GUTTER, xOf(cS[i])), w = Math.max(1, xOf(e) - x1);
+    const ry = y + PROW + 3 + k * KROW;
+    const key = (ln * KINDS.length + k) * 2 + side, px = Math.floor(x1);
+    if (cF[i] & 2) {
+      errs.rect(px, ry + KROW - 1.5, Math.max(2, w), 2);
+      if (state.fsel && failMatch(i)) failsPicked.rect(px - 2.5, ry - 2.5, Math.max(2, w) + 5, KROW + 4);
+    }
+    if (qm && qm.call[i]) found.rect(px - 2.5, ry - 2.5, Math.max(2, w) + 5, KROW + 4);
+    if (i === pc) open.rect(px - 4, ry - 4, Math.max(2, w) + 8, KROW + 7);
+    if (w < 1.5 && lastX.get(key) === px) continue;
+    lastX.set(key, px);
+    paths[side][k].rect(x1, ry, w, KROW - 1);
+  }
+  for (let side = 0; side < 2; side++) {
+    ctx.globalAlpha = side ? .42 : 1;
+    paths[side].forEach((p, k) => { ctx.fillStyle = colors.kinds[k]; ctx.fill(p); });
+  }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = colors.critical; ctx.fill(errs);
+  if (state.fsel) { ctx.strokeStyle = colors.critical; ctx.lineWidth = 1.5; ctx.stroke(failsPicked); ctx.lineWidth = 1; }
+  if (qm) { ctx.strokeStyle = colors.accent; ctx.lineWidth = 1.5; ctx.stroke(found); ctx.lineWidth = 1; }
+  if (pc >= 0) { ctx.strokeStyle = colors.ink; ctx.lineWidth = 2; ctx.stroke(open); ctx.lineWidth = 1; }
+}
+function drawSessionOverlay(L, y) {
+  const ps = sessPrompts[L.s], qm = search();
+  const k0 = lowerBound(ps, view.a, j => P[j].t);
+  let lastX = -9;
+  for (let q = k0; q < ps.length; q++) {
+    const i = ps[q], p = P[i]; if (p.t > view.b) break;
+    if (p.k === 4 && !state.notes) continue;
+    const x = xOf(p.t), selected = i === state.sel;
+    const match = qm && qm.prompt[i];
+    if (Math.abs(x - lastX) < 1 && !selected && !match) continue; lastX = x;
+    if (p.k <= 2) {
+      ctx.strokeStyle = colors.ink; ctx.globalAlpha = selected ? .9 : .22; ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, y + PROW); ctx.lineTo(Math.round(x) + .5, y + L.h - 2); ctx.stroke(); ctx.globalAlpha = 1;
+      const hw = Math.min(7, PROW * 0.42);
+      ctx.beginPath(); ctx.moveTo(x - hw, y + 1); ctx.lineTo(x + hw, y + 1); ctx.lineTo(x, y + PROW - 1); ctx.closePath();
+      if (p.k === 0) { ctx.fillStyle = selected ? colors.accent : colors.ink; ctx.fill(); }
+      else { ctx.strokeStyle = selected ? colors.accent : colors.ink; ctx.lineWidth = 1.2; ctx.stroke(); ctx.lineWidth = 1; }
+    } else {
+      ctx.strokeStyle = p.k === 3 ? colors.ink : colors["ink-3"]; ctx.beginPath(); ctx.arc(x, y + PROW / 2, 2.6, 0, 7); ctx.stroke();
+    }
+    if (match) { ctx.strokeStyle = colors.accent; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y + PROW / 2, 7, 0, 7); ctx.stroke(); ctx.lineWidth = 1; }
+  }
+}
+function drawHover(top) {
+  const h = state.hover; if (!h) return;
+  ctx.strokeStyle = colors.ink; ctx.lineWidth = 1.5;
+  if (h.kind === "call") {
+    const i = h.i, L = lanes[sessionLane[cSe[i]]]; if (!L) return;
+    const y = L.y - top + AXIS + PROW + 3 + cK[i] * KROW, x1 = xOf(cS[i]), w = Math.max(2, xOf(cS[i] + cD[i]) - x1);
+    ctx.strokeRect(x1 - 1.5, y - 1.5, w + 3, KROW + 2);
+  }
+  ctx.lineWidth = 1;
+}
+
+// ---- Overview -------------------------------------------------------------
+const ov = $("ov"), octx = ov.getContext("2d");
+let ovBins = null, ovA = 0, ovB = 1;
+function buildOverview() {
+  ovA = dataStart - 3600; ovB = nowRel + 3600;
+  const n = Math.ceil((ovB - ovA) / 3600); ovBins = new Float32Array(n);
+  for (let i = 0; i < N; i++) if (shownSession(cSe[i])) ovBins[((cS[i] - ovA) / 3600) | 0]++;
+  drawOverview();
+}
+function drawOverview() {
+  if (!ovBins) return;
+  const w = ov.clientWidth, h = ov.clientHeight, r = window.devicePixelRatio || 1;
+  ov.width = Math.round(w * r); ov.height = Math.round(h * r);
+  octx.setTransform(r, 0, 0, r, 0, 0); octx.clearRect(0, 0, w, h);
+  const x = t => (t - ovA) / (ovB - ovA) * w;
+  // Day marks.
+  octx.fillStyle = colors["surface-2"];
+  for (let d = localMidnight(ovA); d < ovB; d += 86400) { const m = localMidnight(d + 7200), day = dateOf(m + 7200).getDay(); if (day === 0 || day === 6) octx.fillRect(x(m), 0, x(m + 86400) - x(m), h); d = m; }
+  // Calls per pixel column.
+  const cols = new Float32Array(Math.ceil(w));
+  ovBins.forEach((v, i) => { const c = Math.floor(x(ovA + i * 3600)); if (c >= 0 && c < cols.length) cols[c] += v; });
+  const max = Math.max(1, ...cols);
+  octx.fillStyle = colors["ink-3"];
+  cols.forEach((v, c) => { if (v) { const bh = Math.max(1, Math.sqrt(v / max) * (h - 8)); octx.fillRect(c, h - 3 - bh, 1, bh); } });
+  // Months.
+  octx.fillStyle = colors["ink-2"]; octx.font = "10px system-ui, sans-serif"; octx.textBaseline = "top";
+  for (let d = localMidnight(ovA); d < ovB; d += 86400) { const dd = dateOf(d + 7200); if (dd.getDate() === 1 || d === localMidnight(ovA)) octx.fillText(dfDay.format(dd), x(d) + 3, 3); }
+  // Window.
+  const a = Math.max(0, x(view.a)), b = Math.min(w, Math.max(a + 2, x(view.b)));
+  octx.fillStyle = colors.band; octx.fillRect(a, 0, b - a, h);
+  octx.strokeStyle = colors.accent; octx.lineWidth = 1.5; octx.strokeRect(a + .75, .75, b - a - 1.5, h - 1.5);
+}
+let ovDown = null;
+ov.addEventListener("pointerdown", e => { ov.setPointerCapture(e.pointerId); ovDown = e.offsetX; });
+ov.addEventListener("pointerup", e => {
+  if (ovDown == null) return;
+  const w = ov.clientWidth, t = x => ovA + x / w * (ovB - ovA);
+  if (Math.abs(e.offsetX - ovDown) < 4) { const c = t(e.offsetX), half = (view.b - view.a) / 2; setView(c - half, c + half); }
+  else setView(t(Math.min(ovDown, e.offsetX)), t(Math.max(ovDown, e.offsetX)));
+  ovDown = null;
+});
+
+// ---- Navigation -----------------------------------------------------------
+function setView(a, b) {
+  const minSpan = 60, maxSpan = (nowRel - dataStart) + 4 * 86400;
+  let span = Math.min(maxSpan, Math.max(minSpan, b - a));
+  const c = (a + b) / 2; view.a = c - span / 2; view.b = c + span / 2;
+  document.querySelectorAll("#presets button").forEach(btn => btn.setAttribute("aria-pressed", "false"));
+  relayout();
+}
+function zoomAt(t, f) { setView(t - (t - view.a) * f, t + (view.b - t) * f); }
+tl.addEventListener("wheel", e => {
+  if (e.altKey) { e.preventDefault(); vzoom(Math.exp(-(e.deltaY || e.deltaX) * 0.004), e.offsetY - AXIS); return; }
+  if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomAt(tOf(e.offsetX), Math.exp(e.deltaY * 0.01)); }
+  else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    e.preventDefault(); const d = (e.deltaX || e.deltaY) / (W - GUTTER) * (view.b - view.a); setView(view.a + d, view.b + d);
+  }
+}, { passive: false });
+let drag = null;
+// ---- Rearranging lanes ------------------------------------------------------
+// A lane's label drags it among its siblings: a group among the groups, a
+// repository or an item within its group, a session, its branches with it,
+// among the sessions branching from the same one.
+let laneDrag = null;
+const blockEnd = k => {
+  const L = lanes[k];
+  if (L.type !== "group") return L.end ?? k + 1;
+  let j = k + 1; while (j < lanes.length && lanes[j].type !== "group") j++; return j;
+};
+const blockBottom = k => { const e = lanes[blockEnd(k) - 1]; return e.y + e.h; };
+function siblingsOf(k) {
+  const L = lanes[k], same = M => M.type === L.type && (L.type !== "session" || M.pv === L.pv) && (L.type !== "item" || M.rt === L.rt);
+  if (!L || !["group", "repo", "item", "session"].includes(L.type)) return null;
+  const sibs = []; lanes.forEach((M, j) => { if (same(M)) sibs.push(j); });
+  return sibs.length > 1 ? sibs : null;
+}
+function dropAt(d, yy) {
+  const others = d.sibs.filter(j => j !== d.k);
+  let at = 0; for (const j of others) if (yy > (lanes[j].y + blockBottom(j)) / 2) at++;
+  return { at, y: at ? blockBottom(others[at - 1]) : lanes[others[0]].y, others };
+}
+function dropLane(d) {
+  const { at, others } = d.drop, keys = others.map(j => laneKey(lanes[j]));
+  keys.splice(at, 0, laneKey(lanes[d.k]));
+  const L = lanes[d.k];
+  saveOrder(L.type === "item" ? RT[L.rt].key : { group: "groups", repo: "repos", session: "sessions" }[L.type], keys);
+  relayout();
+}
+function drawLaneDrag(top) {
+  const d = laneDrag; if (!d || !d.drop) return;
+  const L = lanes[d.k];
+  ctx.fillStyle = colors.accent; ctx.globalAlpha = .12; ctx.fillRect(0, L.y - top + AXIS, W, blockBottom(d.k) - L.y); ctx.globalAlpha = 1;
+  const y = Math.round(d.drop.y - top + AXIS);
+  ctx.fillStyle = colors.accent; ctx.fillRect(0, y - 1, W, 3);
+}
+tl.addEventListener("pointerdown", e => {
+  if (e.offsetX > GUTTER) { drag = { x: e.clientX, a: view.a, b: view.b, moved: false }; tl.setPointerCapture(e.pointerId); return; }
+  const got = laneAt(e.offsetY), h = hit(e); if (!got || (h && h.kind === "hide")) return;
+  const k = lanes.indexOf(got.L), sibs = siblingsOf(k);
+  if (sibs) { laneDrag = { k, sibs, y0: e.clientY, drop: null }; tl.setPointerCapture(e.pointerId); }
+});
+tl.addEventListener("pointermove", e => {
+  if (laneDrag && (laneDrag.drop || Math.abs(e.clientY - laneDrag.y0) > 4)) {
+    if (e.offsetY < AXIS + 24) wrap.scrollTop -= 12; else if (e.offsetY > H - 24) wrap.scrollTop += 12;
+    laneDrag.drop = dropAt(laneDrag, e.offsetY - AXIS + wrap.scrollTop); laneDrag.moved = true;
+    tl.classList.add("drag"); state.hover = null; state.gut = -1; hideTip(); draw(); return;
+  }
+  if (drag) {
+    const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) { drag.moved = true; tl.classList.add("drag"); }
+    if (drag.moved) { const d = -dx / (W - GUTTER - 10) * (drag.b - drag.a); view.a = drag.a + d; view.b = drag.b + d; draw(); drawOverview(); hideTip(); return; }
+  }
+  hover(e);
+});
+tl.addEventListener("pointerup", e => {
+  const moving = laneDrag; laneDrag = null;
+  // A lane dragged opens nothing, even where it could not be dropped.
+  if (moving && moving.moved) { tl.classList.remove("drag"); if (moving.drop) dropLane(moving); else draw(); return; }
+  const was = drag; drag = null; tl.classList.remove("drag");
+  if (was && was.moved) { relayout(); return; }
+  click(e);
+});
+tl.addEventListener("pointerleave", () => { if (!drag && !laneDrag) { state.hover = null; state.gut = -1; hideTip(); draw(); } });
+tl.addEventListener("dblclick", e => zoomAt(tOf(e.offsetX), 0.4));
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.key === "Escape") { state.sel = -1; state.pick = null; drawAll(); renderPanel(); }
+  if ((state.pick || state.sel >= 0) && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    (state.pick ? stepPick : stepPrompt)(e.key === "ArrowLeft" ? -1 : 1); e.preventDefault();
+  }
+});
+
+// ---- Hit testing ----------------------------------------------------------
+function laneAt(y) {
+  const yy = y - AXIS + wrap.scrollTop; if (y < AXIS) return null;
+  const k = lowerBound(lanes, yy + 0.001, l => l.y + l.h);
+  const L = lanes[k]; return L && yy >= L.y ? { L, dy: yy - L.y } : null;
+}
+function hit(e) {
+  const x = e.offsetX, got = laneAt(e.offsetY); if (!got) return null;
+  const { L, dy } = got, t = tOf(x), tol = 5 / (W - GUTTER - 10) * (view.b - view.a);
+  if (laneKey(L) && x < GUTTER) {
+    const [bx, by] = hideBox(L, L.y + AXIS), yy = dy + L.y + AXIS;
+    if (x >= bx - 2 && x <= bx + HIDE + 2 && yy >= by - 2 && yy <= by + HIDE + 2) return { kind: "hide", key: laneKey(L) };
+  }
+  if (L.type === "group") return { kind: "group", key: L.key };
+  if (x < GUTTER) return L.type === "session" ? { kind: "session", s: L.s } : L.type === "item" ? { kind: "item", rt: L.rt, i: L.i } : null;
+  if (L.type === "itemAll") return { kind: "running", rt: L.rt, t };
+  if (L.type === "session") {
+    if (dy < PROW + 1) {
+      const ps = sessPrompts[L.s]; let best = null, bd = tol * 1.6;
+      const q = lowerBound(ps, t - bd, j => P[j].t);
+      for (let j = q; j < ps.length && P[ps[j]].t <= t + bd; j++) {
+        const p = P[ps[j]]; if (p.k === 4 && !state.notes) continue;
+        const d = Math.abs(p.t - t); if (d < bd) { bd = d; best = ps[j]; }
+      }
+      return best != null ? { kind: "prompt", i: best } : null;
+    }
+    const k = Math.floor((dy - PROW - 3) / KROW); if (k < 0 || k >= KINDS.length) return null;
+    const cs = sessCalls[L.s]; let best = null, bd = Infinity;
+    const q = lowerBound(cs, t - maxDur - tol, j => cS[j]);
+    for (let j = q; j < cs.length && cS[cs[j]] <= t + tol; j++) {
+      const i = cs[j]; if (cK[i] !== k || ((cF[i] & 1) && !state.side)) continue;
+      const s0 = cS[i], s1 = s0 + cD[i];
+      const d = t < s0 ? s0 - t : t > s1 ? t - s1 : 0;
+      if (d <= tol && d < bd) { bd = d; best = i; }
+    }
+    return best != null ? { kind: "call", i: best } : null;
+  }
+  if (L.type === "repo" || L.type === "repoAll") {
+    let best = null, bd = tol;
+    if (dy < CROW) {
+      for (const i of repoCommits(L)) { const d = Math.abs(D.commits[i][0] - t); if (d < bd) { bd = d; best = { kind: "commit", i }; } }
+      for (const i of repoRels(L)) { const d = Math.abs(D.releases[i].t - t); if (d < bd * 1.5 && dy < 15) { bd = d; best = { kind: "release", i }; } }
+      if (best) return best;
+    }
+    if (L.repos && state.sel >= 0 && dy >= L.h - 9) {
+      const list = pPrs[state.sel].filter(i => { const p = D.prs[i]; return t >= p.a - tol && t <= (p.m ?? p.c ?? nowRel) + tol; });
+      if (list.length) return { kind: "selPr", list };
+    }
+    if (L.repos) return { kind: "prOpen", t };
+    const r = Math.floor((dy - CROW) / PRH);
+    for (const i of L.pack.items) {
+      if (L.pack.row.get(i) !== r) continue;
+      const p = D.prs[i], e = p.m ?? p.c ?? nowRel;
+      if (t >= p.a - tol && t <= e + tol) return { kind: "pr", i };
+    }
+    return null;
+  }
+  if (L.type === "item") {
+    const cs = RT[L.rt].itemCalls[L.i]; let best = -1, bd = tol;
+    for (let j = lowerBound(cs, t - tol, k => cS[k]); j < cs.length && cS[cs[j]] <= t + tol; j++) {
+      const i = cs[j]; if ((cF[i] & 1) && !state.side) continue;
+      const d = Math.abs(cS[i] - t); if (d <= bd) { bd = d; best = i; }
+    }
+    return best >= 0 ? { kind: "call", i: best } : { kind: "item", rt: L.rt, i: L.i };
+  }
+  return null;
+}
+const tip = $("tip");
+function hideTip() { tip.hidden = true; }
+function showTip(html, e) {
+  tip.innerHTML = html; tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  let x = e.clientX + 14, y = e.clientY + 14;
+  if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14;
+  tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
+}
+function callHtml(i) {
+  const f = cF[i], items = RT.map(t => { const m = t.callItem[i], how = t.how[t.callHow[i]];
+    return m < 0 ? "" : ` · ${esc(t.one)} ${esc(t.items[m].n)}${how ? ` (${esc(how)})` : ""}`; }).join("");
+  return `<b>${esc(D.tools[cT[i]])}</b> <span class="k">· ${esc(KINDS[cK[i]].n)}${f & 1 ? " · subagent" : ""}</span>` +
+    (D.details[cDe[i]] ? `<div class="mono">${esc(D.details[cDe[i]])}</div>` : "") +
+    `<div class="k">${dfFull.format(dateOf(cS[i]))}:${String(dateOf(cS[i]).getSeconds()).padStart(2, "0")} · ${f & 4 ? "no result" : fmtDur(cD[i])}${items}</div>` +
+    (f & 2 ? `<div style="color:var(--critical)">✕ ${cFail[i] >= 0 ? esc(FC[fCls[cFail[i]]]) : "Error"}</div>` +
+      (cFail[i] >= 0 ? `<div class="mono">${esc(FMSG[fMsg[cFail[i]]].replace(/^<tool_use_error>/, ""))}</div>` : "") : "") +
+    `<div class="k">${esc(sessionName(cSe[i]))}</div>`;
+}
+function hover(e) {
+  const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null;
+  state.gut = got && laneKey(got.L) ? lanes.indexOf(got.L) : -1;
+  const h = hit(e); state.hover = h; draw();
+  const grab = state.gut >= 0 && !(h && h.kind === "hide") && siblingsOf(state.gut);
+  if (!h) { hideTip(); tl.style.cursor = grab ? "grab" : ""; return; }
+  tl.style.cursor = grab ? "grab" : "pointer";
+  let html = "";
+  if (h.kind === "call") html = callHtml(h.i);
+  else if (h.kind === "prompt") {
+    const p = P[h.i], n = pCalls[h.i].length;
+    html = `<b>${PROMPT_KINDS[p.k]}</b> <span class="k">· ${fmt(p.t)}</span><div>${p.x ? esc(p.x.slice(0, 280)) + (p.x.length > 280 ? "…" : "") : leftOut("prompts") ? `<span class="k">Text left out of this export</span>` : ""}</div>` +
+      `<div class="k">${n.toLocaleString()} tool calls · ${fmtDur(pEnd[h.i] - p.t)}${pErr[h.i] ? ` · ${pErr[h.i]} errors` : ""} · click for the turn</div>`;
+  } else if (h.kind === "commit") {
+    const c = D.commits[h.i];
+    html = `<b>${esc(c[3])}</b><div class="k mono">${esc(repoNames[c[1]])} ${c[2].slice(0, 8)}</div><div class="k">${fmt(c[0])}${c[6] != null ? " · rewritten " + fmt(c[6]) : ""}${c[4] >= 0 ? " · " + esc(sessionName(c[4])) : " · no session found"}</div>`;
+  } else if (h.kind === "pr") {
+    const p = D.prs[h.i];
+    html = `<b>${esc(p.r)}${prNum(p)}</b> ${esc(p.x)}<div class="k">opened ${fmt(p.a)}${p.m != null ? " · merged " + fmt(p.m) : p.c != null ? " · closed " + fmt(p.c) : " · open"}${p.gl ? "" : ` · +${p.ad} −${p.de}`}</div>` +
+      (p.s >= 0 ? `<div class="k">${esc(sessionName(p.s))}</div>` : "");
+  } else if (h.kind === "release") {
+    const r = D.releases[h.i]; html = `<b>${esc(r.r)} ${esc(r.g)}</b><div class="k">${fmt(r.t)}${r.by ? " · " + esc(r.by) : ""}</div>`;
+  } else if (h.kind === "item") {
+    const t = RT[h.rt], im = t.items[h.i];
+    html = `<b>${esc(im.n)}</b> <span class="k">· ${esc(D.projects[im.p])}</span><div class="k">first ${fmtIn(im.c)}${im.d != null ? " · deleted " + fmt(im.d) : " · last call " + fmtIn(im.l)}</div>` +
+      `<div class="k">${t.itemCalls[h.i].length.toLocaleString()} calls · ran ${im.r.length} times, ${fmtDur(im.r.reduce((s, r) => s + r[1] - r[0], 0))} in all${im.r.some(r => r[2]) ? " (last run still open)" : ""}</div>`;
+  } else if (h.kind === "selPr") {
+    html = `<b>The selected turn's pull requests</b>` + h.list.map(i => { const p = D.prs[i];
+      return `<div class="k">${esc(p.r.split("/")[1])}${prNum(p)} ${esc(p.x.slice(0, 60))} · ${p.m != null ? "merged " + fmt(p.m) : p.c != null ? "closed " + fmt(p.c) : "open"}</div>`; }).join("");
+  } else if (h.kind === "prOpen") {
+    const open = shownPrs.filter(p => p.a <= h.t && (p.m ?? p.c ?? nowRel) > h.t);
+    html = `<b>${open.length} pull requests open</b> <span class="k">· ${fmt(h.t)}</span>` +
+      open.slice(0, 6).map(p => `<div class="k">${esc(p.r.split("/")[1])}${prNum(p)} ${esc(p.x.slice(0, 60))}</div>`).join("") +
+      (open.length > 6 ? `<div class="k">and ${open.length - 6} more; open the group to see each</div>` : "");
+  } else if (h.kind === "running") {
+    const t = RT[h.rt], n = stepAt(t.running, h.t);
+    html = `<b>${n} ${esc(n === 1 ? t.one : t.many)} running</b><div class="k">${fmt(h.t)}</div><div class="k">Open the group to see each ${esc(t.one)}.</div>`;
+  } else if (h.kind === "hide") {
+    html = `<b>Hide this lane</b><div class="k">It leaves the counts too. Bring it back from “Hidden” at the top.</div>`;
+  } else if (h.kind === "group") {
+    html = `<b>${state.open[h.key] ? "Collapse" : "Expand"}</b> <span class="k">this group</span>`;
+  } else if (h.kind === "session") {
+    const s = S[h.s];
+    html = `<b>${esc(sessionName(h.s))}</b><div class="k">${esc(D.projects[s.p])} · ${esc(s.entry)} · ${s.id}</div><div class="k">${fmt(s.a)} – ${fmt(s.b)}</div>` +
+      (s.f != null ? `<div class="k">Branched from ${esc(sessionName(s.f))} · ${fmtIn(s.ft)}</div>` : "") +
+      `<div class="k">${sessPrompts[h.s].filter(i => P[i].k < 3).length} prompts · ${sessCalls[h.s].length.toLocaleString()} tool calls</div>` +
+      `<div class="k">${fmtUsd(sessPrompts[h.s].reduce((sum, i) => sum + (P[i].c || 0), 0))} at API prices</div>`;
+  }
+  showTip(html, e);
+}
+function click(e) {
+  const h = hit(e); if (!h) return;
+  if (h.kind === "hide") { setHidden(h.key, true); return; }
+  if (h.kind === "group") { state.open[h.key] = !state.open[h.key]; relayout(); return; }
+  if (h.kind === "prompt") select(h.i);
+  else if (["call", "commit", "pr", "release"].includes(h.kind)) pick(h.kind, h.i);
+  else if (h.kind === "session") pick("session", h.s);
+  else if (h.kind === "item") pick("item", h.i, false, h.rt);
+}
+function select(k, zoom) {
+  state.sel = k; state.pick = null;
+  if (zoom) {
+    const p = P[k], span = Math.max(300, (pEnd[k] - p.t) * 1.3);
+    setView(p.t - span * 0.1, p.t + span * 0.9);
+    const ln = sessionLane[p.s]; if (ln >= 0) wrap.scrollTop = Math.max(0, lanes[ln].y - 80);
+  } else drawAll();
+  renderPanel();
+}
+function stepPrompt(d) {
+  const p = P[state.sel], ps = sessPrompts[p.s].filter(i => P[i].k < 3 || i === state.sel);
+  const j = ps.indexOf(state.sel) + d; if (j >= 0 && j < ps.length) select(ps[j], !(P[ps[j]].t >= view.a && P[ps[j]].t <= view.b));
+}
+
+// ---- Panel ----------------------------------------------------------------
+const panel = $("panel");
+const shutSecs = new Set((() => { try { return JSON.parse(localStorage.getItem("usage-timeline.shut") || "[]"); } catch { return []; } })());
+// A search result: a prompt opens its turn, anything else its own view.
+function goTo(kind, i) {
+  if (kind === "p") return select(i, true);
+  if (kind === "c") return pick("commit", i, true);
+  if (kind === "r") return pick("pr", i, true);
+  if (kind === "l") return pick("release", i, true);
+  if (kind[0] === "m") { const rt = +kind.slice(1); state.open[RT[rt].key] = true; return pick("item", i, true, rt); }
+  if (kind === "x") return pick("call", i, true);
+}
+function sec(id, title, body, tip) {
+  return `<section class="sec${shutSecs.has(id) ? " shut" : ""}" data-sec="${id}"><h3 class="tog"${tip ? ` title="${esc(tip)}"` : ""}>${title}</h3><div class="body">${body}</div></section>`;
+}
+function wireSections() {
+  panel.querySelectorAll("section.sec > h3.tog").forEach(h => h.onclick = () => {
+    const box = h.parentElement, id = box.dataset.sec;
+    if (box.classList.toggle("shut")) shutSecs.add(id); else shutSecs.delete(id);
+    try { localStorage.setItem("usage-timeline.shut", JSON.stringify([...shutSecs])); } catch {}
+  });
+}
+function kindBars(counts) {
+  const max = Math.max(1, ...counts);
+  return `<div class="bars">` + KINDS.map((k, i) => `<span>${esc(k.n)}</span><div class="track"><div class="fill" style="width:${counts[i] / max * 100}%;background:${colors.kinds[i]}"></div></div><span class="n">${counts[i].toLocaleString()}</span>`).join("") + `</div>`;
+}
+function renderPanel() {
+  if (state.pick) return renderPick();
+  if (state.sel >= 0) return renderPrompt(state.sel);
+  const qm = search();
+  if (qm) {
+    const MAX = 60, short = r => r.split("/").pop();
+    const row = (go, i, t, what) => `<li class="click" data-go="${go}" data-i="${i}"><span class="when">${dfDay.format(dateOf(t))}</span><span class="what">${what}</span></li>`;
+    const part = (id, title, list, html) => list.length ? sec("q-" + id, `${title} · ${list.length.toLocaleString()}`,
+      `<ul class="list">${list.slice(-MAX).reverse().map(html).join("")}</ul>` + (list.length > MAX ? `<p class="meta">The latest ${MAX} are listed.</p>` : "")) : "";
+    const n = qm.prompts.length + qm.commits.length + qm.prs.length + qm.rels.length + qm.res.reduce((s, l) => s + l.length, 0) + qm.calls.length;
+    panel.innerHTML = `<h2>${n ? n.toLocaleString() + " found" : "Nothing found"}</h2>` +
+      `<p class="meta">“${esc(state.q)}” in ${state.scope.size ? Object.keys(SCOPES).filter(k => state.scope.has(k)).map(k => esc(`${SCOPES[k][0].toLowerCase()} (${SCOPES[k][1]})`)).join(", ") : "nothing: choose what to search in beside the box"}. Blue on the timeline. Click one to go to it.</p>` +
+      part("prompts", "Prompts", qm.prompts, i => row("p", i, P[i].t, esc(P[i].x.slice(0, 140)))) +
+      part("commits", "Commits", qm.commits, i => { const c = D.commits[i]; return row("c", i, c[0], `<span class="mono">${c[2].slice(0, 8)}</span> ${esc(c[3])} <span class="meta">· ${esc(short(repoNames[c[1]]))}</span>`); }) +
+      part("prs", "Pull requests", qm.prs, i => { const p = D.prs[i]; return row("r", i, p.a, `${esc(short(p.r))}${prNum(p)} ${esc(p.x)}`); }) +
+      part("rels", "Releases", qm.rels, i => { const r = D.releases[i]; return row("l", i, r.t, `${esc(short(r.r))} ${esc(r.g)}`); }) +
+      RT.map((t, rt) => part(t.key, esc(cap(t.many)), qm.res[rt], i => row("m" + rt, i, t.items[i].c, `${esc(t.items[i].n)} <span class="meta">· ${t.itemCalls[i].length.toLocaleString()} calls</span>`))).join("") +
+      part("calls", "Tool calls", qm.calls, i => row("x", i, cS[i], `${esc(D.tools[cT[i]])}${D.details[cDe[i]] ? ` <span class="mono">${esc(D.details[cDe[i]].slice(0, 100))}</span>` : ""}`));
+    panel.querySelectorAll("[data-go]").forEach(li => li.onclick = () => goTo(li.dataset.go, +li.dataset.i));
+    wireSections();
+    return;
+  }
+  // The window: what happened in it.
+  const counts = KINDS.map(() => 0), tools = new Map(), failed = [];
+  const lo = lowerBound(cS, view.a, v => v);
+  for (let i = lo; i < N && cS[i] <= view.b; i++) {
+    if (!shownSession(cSe[i])) continue;
+    counts[cK[i]]++;
+    tools.set(cT[i], (tools.get(cT[i]) || 0) + 1);
+    if (cF[i] & 2) failed.push(i);
+  }
+  const calls = counts.reduce((a, b) => a + b, 0);
+  const top = [...tools].sort((a, b) => b[1] - a[1]).slice(0, 12);
+  panel.innerHTML = `<h2>In view</h2><p class="meta">${fmt(view.a)} – ${fmt(view.b)}</p>` +
+    sec("kinds", "Tool calls by kind", kindBars(counts)) +
+    sec("tools", "Most used tools", `<ul class="list">${top.map(([t, n]) => `<li><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto">${n.toLocaleString()}</span></li>`).join("")}</ul>`) +
+    failuresHtml(failed, calls, tools) +
+    sec("howto", "How to read it", `<p class="meta">Each session is a lane: ▼ marks a prompt, and the ${numWord(KINDS.length)} thin rows below it are the tool calls it led to, one row per kind, as wide as the call took; a red line under a call marks a failure. ` +
+    `Click a prompt to open its turn, or a call, a commit, a pull request, a release, a session's name or a ${esc(RT.length ? RT[0].one : "resource")}'s to open it here. Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll or ↕ for taller rows, drag across the strip above or type dates at the top to pick a range. Drag a lane by its name to move it: ${["groups", "repositories", ...RT.map(t => esc(t.many)), "and sessions with their branches"].join(", ")}; “Order” at the top sorts each group and puts lanes back. Point at a lane's name and click × to hide it; “Hidden” at the top brings it back.</p>`);
+  wireSections();
+  panel.querySelectorAll("[data-fs]").forEach(el => el.onclick = () => {
+    const [k, v] = el.dataset.fs.split(":"), q = { [k]: +v };
+    const same = state.fsel && state.fsel[k] === +v;
+    state.fsel = same ? null : q; drawAll(); renderPanel();
+    const h = $("fpicked"); if (h) h.scrollIntoView({ block: "start", behavior: "smooth" });
+  });
+  panel.querySelectorAll("[data-fc]").forEach(li => li.onclick = () => pick("call", +li.dataset.fc, true));
+  const clear = $("fclear"); if (clear) clear.onclick = () => { state.fsel = null; drawAll(); renderPanel(); };
+}
+// The failed calls in view: how many, why, what came next, which tools, and
+// the troubles that come back. Each can be picked: its calls are outlined on
+// the timeline and listed, each opening its turn.
+function failuresHtml(failed, calls, tools) {
+  if (!failed.length) return sec("failed", "Failed calls", `<p class="meta">None in view.</p>`);
+  const byCls = new Map(), byPat = new Map(), byTool = new Map(), moves = NEXT.map(() => [0, 0]);
+  let main = 0;
+  for (const i of failed) {
+    const f = cFail[i];
+    if (f >= 0) { byCls.set(fCls[f], (byCls.get(fCls[f]) || 0) + 1); byPat.set(fPat[f], (byPat.get(fPat[f]) || 0) + 1); }
+    byTool.set(cT[i], (byTool.get(cT[i]) || 0) + 1);
+    if (!(cF[i] & 1)) {
+      main++;
+      const m = nextMove(i); moves[m][0]++;
+      if (m !== 6 && !(cF[cNext[i]] & 2)) moves[m][1]++;
+    }
+  }
+  const q = state.fsel || {};
+  const bar = (key, v, label, n, max, tip, color) =>
+    `<span class="lbl pick${q[key] === v ? " on" : ""}" data-fs="${key}:${v}"${tip ? ` title="${esc(tip)}"` : ""}>${esc(label)}</span>` +
+    `<div class="track"><div class="fill" style="width:${n / max * 100}%;background:${color}"></div></div><span class="n">${n.toLocaleString()}</span>`;
+  const cls = [...byCls].sort((a, b) => b[1] - a[1]), cmax = Math.max(1, ...cls.map(x => x[1]));
+  const mmax = Math.max(1, ...moves.map(x => x[0]));
+  const tl = [...byTool].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const pats = [...byPat].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const patTool = p => { const t = new Map(); for (const i of failed) if (cFail[i] >= 0 && fPat[cFail[i]] === p) t.set(cT[i], (t.get(cT[i]) || 0) + 1); return [...t].sort((a, b) => b[1] - a[1])[0][0]; };
+  let html = sec("failed", "Failed calls", `<div class="failhead"><b>${failed.length.toLocaleString()}</b><span class="meta">of ${calls.toLocaleString()} calls · ${(failed.length / Math.max(1, calls) * 100).toFixed(1)}%</span></div>` +
+    `<div class="bars wide" style="margin-top:6px">${cls.map(([c, n]) => bar("c", c, FC[c], n, cmax, FAIL_TIPS[FC[c]], colors.critical)).join("")}</div>`) +
+    sec("next", "After a failure", `<div class="bars wide">${moves.map(([n, ok], m) => n ? bar("n", m, NEXT[m], n, mmax, m === 6 ? "No further call in the turn" : `${ok} of ${n} then succeeded`, "var(--ink-3)") : "").join("")}</div>` +
+    `<p class="meta">${main.toLocaleString()} failures of the main agent; ${moves.reduce((s, [n, ok]) => s + ok, 0).toLocaleString()} were followed by a call that succeeded.</p>`,
+      "What the main agent's next call in the same turn was, after each of its failed calls") +
+    sec("failtools", "Failing most", `<ul class="list">${tl.map(([t, n]) => `<li class="click${q.t === t ? " on" : ""}" data-fs="t:${t}"><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto" title="${n} of ${tools.get(t)} calls failed">${n.toLocaleString()} · ${Math.round(n / tools.get(t) * 100)}%</span></li>`).join("")}</ul>`) +
+    sec("coming", "Coming back", `<ul class="list">${pats.map(([p, n]) => `<li class="click stack${q.p === p ? " on" : ""}" data-fs="p:${p}"><div><span class="when">${n.toLocaleString()}×</span><span class="what">${esc(D.tools[patTool(p)])}</span><span class="chip" style="margin-left:auto">${esc(FC[fCls[failed.map(i => cFail[i]).find(f => f >= 0 && fPat[f] === p)]])}</span></div><span class="msg mono">${esc(FPAT[p])}</span></li>`).join("")}</ul>`, "The same trouble, its names and numbers left out");
+  if (state.fsel) {
+    const picked = failed.filter(failMatch), shown = picked.slice(-60).reverse();
+    const what = q.c != null ? FC[q.c] : q.p != null ? "this trouble" : q.t != null ? D.tools[q.t] : NEXT[q.n];
+    html += `<h3 id="fpicked">${picked.length.toLocaleString()} picked: ${esc(what)} <button class="btn link" id="fclear">clear</button></h3>` +
+      `<p class="meta">Outlined on the timeline. Click one to open it.${picked.length > shown.length ? ` The latest ${shown.length} are listed.` : ""}</p>` +
+      `<ul class="list">${shown.map(i => `<li class="click stack" data-fc="${i}"><div><span class="when">${fmt(cS[i])}</span><span class="what">${esc(D.tools[cT[i]])} <span class="meta">${esc(sessionName(cSe[i]))}</span></span></div>` +
+        (cFail[i] >= 0 ? `<span class="msg mono">${esc(FMSG[fMsg[cFail[i]]].replace(/^<tool_use_error>/, ""))}</span>` : "") + `</li>`).join("")}</ul>`;
+  }
+  return html;
+}
+function renderPrompt(k) {
+  const p = P[k], s = S[p.s], calls = pCalls[k];
+  const tools = new Map(), items = RT.map(() => new Map());
+  calls.forEach(i => {
+    tools.set(cT[i], (tools.get(cT[i]) || 0) + 1);
+    RT.forEach((t, rt) => { const m = t.callItem[i]; if (m >= 0) items[rt].set(m, (items[rt].get(m) || 0) + 1); });
+  });
+  const top = [...tools].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const tk = p.tk || [0, 0, 0, 0, 0];
+  const commits = pCommits[k], prs = pPrs[k];
+  const shown = calls.slice(0, 80);
+  panel.innerHTML =
+    `<h2><span class="go" data-pk="session:${p.s}">${esc(sessionName(p.s))}</span></h2><p class="meta">${esc(D.projects[s.p])}${p.br ? " · " + esc(p.br) : ""} · ${PROMPT_KINDS[p.k]} · ${fmt(p.t)}</p>` +
+    `<div class="row"><button class="btn" id="pv">← Previous</button><button class="btn" id="nx">Next →</button><button class="btn" id="zt">Zoom to turn</button><button class="btn" id="cl">Close</button></div>` +
+    `<div class="text">${p.x ? esc(p.x) : leftOut("prompts") ? `<span class="meta">Text left out of this export</span>` : ""}</div>` +
+    `<div class="facts"><div><span>Turn</span><b>${fmtDur(pEnd[k] - p.t)}</b></div><div><span>Tool calls</span><b>${calls.length.toLocaleString()}</b>${pSide[k] ? ` <span class="meta">(${pSide[k]} by subagents)</span>` : ""}</div>` +
+    `<div><span>Failed calls</span><b>${pErr[k]}</b></div><div><span>Model requests</span><b>${tk[4].toLocaleString()}</b></div>` +
+    `<div><span>Output tokens</span><b>${fmtN(tk[1])}</b></div><div><span>Input tokens</span><b>${fmtN(tk[0] + tk[3])}</b> <span class="meta">+ ${fmtN(tk[2])} from cache</span></div>` +
+    `<div><span>Model</span><b>${esc(p.m || "—")}</b></div><div><span>At API prices</span><b>${fmtUsd(p.c || 0)}</b></div></div>` +
+    sec("t-kinds", "Calls by kind", kindBars(pKinds[k])) +
+    (top.length ? sec("t-tools", "Tools", `<ul class="list">${top.map(([t, n]) => `<li><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto">${n}</span></li>`).join("")}</ul>`) : "") +
+    RT.map((t, rt) => items[rt].size ? sec("t-" + t.key, esc(t.name), `<ul class="list">${[...items[rt]].map(([i, n]) => `<li class="click" data-pk="item:${rt}:${i}"><span class="what">${esc(t.items[i].n)}</span><span class="when" style="margin-left:auto">${n}</span></li>`).join("")}</ul>`) : "").join("") +
+    (commits.length ? sec("t-commits", "Commits", `<ul class="list">${commits.map(i => { const c = D.commits[i]; return `<li class="click" data-pk="commit:${i}"><span class="when mono">${c[2].slice(0, 7)}</span><span class="what" title="${esc(c[3])}">${esc(repoNames[c[1]])}: ${esc(c[3])}</span></li>`; }).join("")}</ul>`) : "") +
+    (prs.length ? sec("t-prs", "Pull requests", `<ul class="list">${prs.map(i => { const q = D.prs[i]; return `<li class="click" data-pk="pr:${i}"><span class="what"><a href="${esc(q.u)}" target="_blank" rel="noopener">${esc(q.r)}${prNum(q)}</a> ${esc(q.x)}</span></li>`; }).join("")}</ul>`) : "") +
+    (shown.length ? sec("t-calls", `Calls${calls.length > shown.length ? ` (first ${shown.length})` : ""}`, `<ul class="list">${shown.map(i =>
+      `<li class="click${cFail[i] >= 0 ? " stack" : ""}" data-pk="call:${i}" data-z="1"><div><span class="when">${dfSec.format(dateOf(cS[i]))}</span><span class="what"><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${colors.kinds[cK[i]]};opacity:${cF[i] & 1 ? .45 : 1}"></i> ${esc(D.tools[cT[i]])} <span class="meta mono">${esc(D.details[cDe[i]])}</span></span>${cF[i] & 2 ? `<span class="err" style="margin-left:auto">✕</span>` : ""}</div>` +
+      (cFail[i] >= 0 ? `<span class="msg mono">${esc(FC[fCls[cFail[i]]])}: ${esc(FMSG[fMsg[cFail[i]]].replace(/^<tool_use_error>/, ""))}</span>` : "") + `</li>`).join("")}</ul>`) : "");
+  wireSections();
+  $("pv").onclick = () => stepPrompt(-1); $("nx").onclick = () => stepPrompt(1);
+  $("zt").onclick = () => select(k, true); $("cl").onclick = () => { state.sel = -1; drawAll(); renderPanel(); };
+  wirePicks();
+}
+
+// ---- Open in the panel ----------------------------------------------------
+// A commit, pull request, release, call, session or resource clicked opens a
+// view of its own: what the timeline knows of it, a link to it on its forge,
+// its turn, and the one before and after it. Its turn stays lit.
+const picked = (k, i, rt) => !!state.pick && state.pick.k === k && state.pick.i === i && (rt == null || state.pick.rt === rt);
+const forgeOf = u => /^https:\/\/github\.com\//.test(u) ? "GitHub" : "GitLab";
+function pickTurn(q) {
+  return q.k === "commit" ? D.commits[q.i][5] : q.k === "pr" ? D.prs[q.i].k : q.k === "call" ? cP[q.i] : -1;
+}
+function pickExtent(q) {
+  if (q.k === "commit") return [D.commits[q.i][0], D.commits[q.i][0]];
+  if (q.k === "release") return [D.releases[q.i].t, D.releases[q.i].t];
+  if (q.k === "pr") { const p = D.prs[q.i]; return [p.a, p.m ?? p.c ?? nowRel]; }
+  if (q.k === "call") return [cS[q.i], cS[q.i] + cD[q.i]];
+  if (q.k === "session") return [S[q.i].a, S[q.i].b];
+  const im = RT[q.rt].items[q.i]; return [im.c, im.d ?? im.l ?? im.c];
+}
+// zoom: true brings it to the middle of the view, "out" only when it is out
+// of view.
+function pick(k, i, zoom, rt) {
+  state.pick = rt != null ? { k, rt, i } : { k, i };
+  state.sel = pickTurn(state.pick);
+  const [a, b] = pickExtent(state.pick);
+  if (zoom === true || (zoom === "out" && (b < view.a || a > view.b))) {
+    const span = k === "call" ? Math.max(120, (b - a) * 4) : Math.max(3600, (b - a) * 1.2), c = (a + b) / 2;
+    setView(c - span / 2, c + span / 2);
+    const q = state.pick, r = k === "commit" ? D.commits[i][1] : k === "pr" ? prRepo[i] : k === "release" ? repoOf(D.releases[i].r) : -1;
+    const s = k === "call" ? cSe[i] : k === "session" ? i : -1;
+    const L = s >= 0 ? lanes[sessionLane[s]] : lanes.find(L => r >= 0 ? L.type === "repo" && L.r === r : L.type === "item" && L.rt === q.rt && L.i === q.i);
+    if (L) wrap.scrollTop = Math.max(0, L.y - 80);
+  } else drawAll();
+  renderPanel();
+}
+// The ones Previous and Next go through.
+function pickSiblings(q) {
+  if (q.k === "commit") return commitsBy[D.commits[q.i][1]] || [];
+  if (q.k === "pr") return (prsBy[prRepo[q.i]] || []).slice().sort((x, y) => D.prs[x].a - D.prs[y].a);
+  if (q.k === "release") return (relBy[repoOf(D.releases[q.i].r)] || []).slice().sort((x, y) => D.releases[x].t - D.releases[y].t);
+  if (q.k === "call") return (cP[q.i] >= 0 ? pCalls[cP[q.i]] : sessCalls[cSe[q.i]]).filter(i => state.side || !(cF[i] & 1) || i === q.i);
+  if (q.k === "session") return S.map((_, i) => i).filter(i => shownSession(i) || i === q.i).sort((x, y) => S[x].a - S[y].a);
+  const t = RT[q.rt], p = t.items[q.i].p;
+  return t.items.map((_, i) => i).filter(i => t.items[i].p === p && t.items[i].c != null).sort((x, y) => t.items[x].c - t.items[y].c);
+}
+const PICK_STEPS = { commit: "this repository's commits", pr: "this repository's pull requests", release: "this repository's releases",
+  call: "this turn's calls", session: "the sessions shown, by start" };
+function stepPick(d) {
+  const q = state.pick, list = pickSiblings(q), j = list.indexOf(q.i) + d;
+  if (j >= 0 && j < list.length) pick(q.k, list[j], "out", q.rt);
+}
+const goSession = s => `<span class="go" data-pk="session:${s}">${esc(sessionName(s))}</span>`;
+const fact = (label, html) => `<div><span>${label}</span><b>${html}</b></div>`;
+// A turn, by its prompt: a click opens it.
+function turnCard(k, title = "Its turn") {
+  const p = P[k];
+  return sec("v-turn", title, `<p class="meta">${PROMPT_KINDS[p.k]} · ${fmt(p.t)} · ${pCalls[k].length.toLocaleString()} calls · ${fmtDur(pEnd[k] - p.t)}</p>` +
+    `<div class="text go" data-pk="turn:${k}" title="Open the turn">${p.x ? esc(p.x.slice(0, 600)) + (p.x.length > 600 ? "…" : "") : `<span class="meta">${leftOut("prompts") ? "Text left out of this export" : "No text"}</span>`}</div>`);
+}
+const commitRow = i => { const c = D.commits[i]; return `<li class="click" data-pk="commit:${i}"><span class="when mono">${c[2].slice(0, 7)}</span><span class="what" title="${esc(c[3])}">${esc(c[3])}</span></li>`; };
+const prRow = i => { const p = D.prs[i]; return `<li class="click" data-pk="pr:${i}"><span class="when">${p.m != null ? "merged" : p.c != null ? "closed" : "open"}</span><span class="what">${esc(p.r.split("/").pop())}${prNum(p)} ${esc(p.x)}</span></li>`; };
+const listSec = (id, title, list, row, max = 60) => list.length ? sec(id, `${title} · ${list.length.toLocaleString()}`,
+  `<ul class="list">${list.slice(0, max).map(row).join("")}</ul>` + (list.length > max ? `<p class="meta">The first ${max} are listed.</p>` : "")) : "";
+function renderPick() {
+  const q = state.pick, list = pickSiblings(q), j = list.indexOf(q.i), turn = pickTurn(q);
+  let title = "", meta = "", link = "", facts = [], body = "";
+  if (q.k === "commit") {
+    const c = D.commits[q.i], repo = repoNames[c[1]], at = D.commitUrls && D.commitUrls[repo];
+    link = at ? at + c[2] : "";
+    title = esc(c[3]); meta = `Commit · ${esc(repo)} · <span class="mono">${esc(c[2])}</span>`;
+    facts = [fact("Written", fmtIn(c[0])), c[6] != null && fact("Rewritten", fmtIn(c[6])), fact("Session", c[4] >= 0 ? goSession(c[4]) : "none found")];
+    body = turn >= 0 ? turnCard(turn) : "";
+  } else if (q.k === "pr") {
+    const p = D.prs[q.i], end = p.m ?? p.c;
+    link = p.u;
+    title = esc(p.x); meta = `${p.gl ? "Merge request" : "Pull request"} · ${esc(p.r)}${prNum(p)}`;
+    facts = [fact("Opened", fmtIn(p.a)), fact(p.m != null ? "Merged" : p.c != null ? "Closed" : p.dr ? "Draft" : "Open", end != null ? fmtIn(end) : "still open"),
+      fact(end != null ? "Open for" : "Open so far", fmtDur((end ?? nowRel) - p.a)), !p.gl && fact("Lines", `+${p.ad.toLocaleString()} −${p.de.toLocaleString()}`),
+      fact("Session", p.s >= 0 ? goSession(p.s) : "none found")];
+    body = turn >= 0 ? turnCard(turn, "The turn that opened it") : "";
+  } else if (q.k === "release") {
+    const r = D.releases[q.i], ri = repoOf(r.r), prev = j > 0 ? list[j - 1] : -1, from = prev >= 0 ? D.releases[prev].t : -Infinity;
+    link = r.u;
+    title = `${esc(r.r.split("/").pop())} ${esc(r.g)}`; meta = `Release · ${esc(r.r)}`;
+    facts = [fact("Released", fmtIn(r.t)), r.by && fact("By", esc(r.by)),
+      fact("Previous", prev >= 0 ? `<span class="go" data-pk="release:${prev}">${esc(D.releases[prev].g)}</span>` : "none in the data"),
+      prev >= 0 && fact("Since then", fmtDur(r.t - from))];
+    const since = prev >= 0 ? "since " + esc(D.releases[prev].g) : "before it";
+    body = listSec("v-rcommits", "Commits " + since, (commitsBy[ri] || []).filter(i => D.commits[i][0] > from && D.commits[i][0] <= r.t).reverse(), commitRow) +
+      listSec("v-rprs", "Merged " + since, (prsBy[ri] || []).filter(i => D.prs[i].m != null && D.prs[i].m > from && D.prs[i].m <= r.t).sort((x, y) => D.prs[y].m - D.prs[x].m), prRow);
+  } else if (q.k === "call") {
+    const i = q.i, f = cF[i], d = D.details[cDe[i]];
+    title = esc(D.tools[cT[i]]); meta = `Tool call · ${esc(KINDS[cK[i]].n)}${f & 1 ? " · by a subagent" : ""}`;
+    facts = [fact("Started", `${fmt(cS[i])}:${String(dateOf(cS[i]).getSeconds()).padStart(2, "0")}`), fact("Took", f & 4 ? "no result" : fmtDur(cD[i])),
+      fact("Session", goSession(cSe[i])),
+      ...RT.map((t, rt) => { const m = t.callItem[i], how = t.how[t.callHow[i]];
+        return m >= 0 && fact(esc(cap(t.one)), `<span class="go" data-pk="item:${rt}:${m}">${esc(t.items[m].n)}</span>${how ? ` <span class="meta">(${esc(how)})</span>` : ""}`); })];
+    body = (d ? `<div class="text mono">${esc(d)}</div>` : leftOut("details") ? `<p class="meta">Its details are left out of this export.</p>` : "");
+    if (f & 2) {
+      const fi = cFail[i], same = fi >= 0 ? fPat.filter(p => p === fPat[fi]).length : 0, m = f & 1 ? -1 : nextMove(i), nx = cNext[i];
+      body += sec("v-fail", "Failed", `<p><b style="color:var(--critical)">✕ ${fi >= 0 ? esc(FC[fCls[fi]]) : "Error"}</b>${same > 1 ? ` <span class="meta">· the same trouble ${same.toLocaleString()} times in the data</span>` : ""}</p>` +
+        (fi >= 0 ? `<div class="text mono">${esc(FMSG[fMsg[fi]].replace(/^<tool_use_error>/, "")) || `<span class="meta">Left out of this export</span>`}</div>` : "") +
+        (m >= 0 ? `<p class="meta">Then: ${esc(NEXT[m])}${nx >= 0 ? `, <span class="go" data-pk="call:${nx}">${esc(D.tools[cT[nx]])}</span>${cF[nx] & 2 ? ", which failed too" : ""}` : ""}.</p>` : ""));
+    }
+    body += turn >= 0 ? turnCard(turn) : "";
+  } else if (q.k === "session") {
+    const s = S[q.i], ps = sessPrompts[q.i].filter(k => P[k].k < 3), cs = sessCalls[q.i], counts = KINDS.map(() => 0);
+    cs.forEach(i => counts[cK[i]]++);
+    title = esc(sessionName(q.i)); meta = `Session · ${esc(D.projects[s.p])} · ${esc(s.entry)} · <span class="mono">${esc(s.id)}</span>`;
+    facts = [fact("Started", fmtIn(s.a)), fact("Last activity", fmtIn(s.b)), fact("Prompts", ps.length.toLocaleString()), fact("Tool calls", cs.length.toLocaleString()),
+      fact("Failed calls", cs.filter(i => cF[i] & 2).length.toLocaleString()), fact("At API prices", fmtUsd(sessPrompts[q.i].reduce((sum, k) => sum + (P[k].c || 0), 0))),
+      s.f != null && fact("Branched from", `${goSession(s.f)} <span class="meta">· ${fmtIn(s.ft)}</span>`)];
+    const kids = S.map((_, i) => i).filter(i => S[i].f === q.i);
+    body = sec("v-kinds", "Calls by kind", kindBars(counts)) +
+      listSec("v-branches", "Branches", kids, i => `<li class="click" data-pk="session:${i}"><span class="when">${dfDay.format(dateOf(S[i].a))}</span><span class="what">${esc(sessionName(i))}</span></li>`) +
+      listSec("v-scommits", "Commits", D.commits.map((c, i) => c[4] === q.i ? i : -1).filter(i => i >= 0), commitRow) +
+      listSec("v-sprs", "Pull requests opened", D.prs.map((p, i) => p.s === q.i ? i : -1).filter(i => i >= 0), prRow) +
+      listSec("v-prompts", "Prompts", ps, k => `<li class="click" data-pk="turn:${k}"><span class="when">${dfFull.format(dateOf(P[k].t))}</span><span class="what">${P[k].x ? esc(P[k].x.slice(0, 140)) : `<span class="meta">${PROMPT_KINDS[P[k].k]}</span>`}</span></li>`, 80);
+  } else {
+    const t = RT[q.rt], im = t.items[q.i], cs = t.itemCalls[q.i], hows = t.how.map(() => 0), turns = new Map();
+    cs.forEach(i => { hows[t.callHow[i]]++; if (cP[i] >= 0) turns.set(cP[i], (turns.get(cP[i]) || 0) + 1); });
+    title = esc(im.n); meta = `${esc(cap(t.one))} · ${esc(D.projects[im.p])}`;
+    facts = [fact("First seen", fmtIn(im.c)), im.d != null ? fact("Deleted", fmtIn(im.d)) : fact("Last call", fmtIn(im.l)),
+      fact("Calls", cs.length.toLocaleString()), fact("Ran", `${im.r.length.toLocaleString()} times, ${fmtDur(im.r.reduce((s, r) => s + r[1] - r[0], 0))}${im.r.some(r => r[2]) ? " <span class=\"meta\">(last still open)</span>" : ""}`)];
+    body = sec("v-how", "How its calls were tied", `<ul class="list">${hows.map((n, h) => n ? `<li><span class="what">${h ? "naming none, " + esc(t.how[h]) : "naming it"}</span><span class="when" style="margin-left:auto">${n.toLocaleString()}</span></li>` : "").join("")}</ul>`) +
+      listSec("v-turns", "Turns that called it", [...turns.keys()].sort((x, y) => P[x].t - P[y].t), k => `<li class="click" data-pk="turn:${k}"><span class="when">${dfDay.format(dateOf(P[k].t))}</span><span class="what">${P[k].x ? esc(P[k].x.slice(0, 120)) : esc(sessionName(P[k].s))}</span><span class="when" style="margin-left:auto">${turns.get(k)}</span></li>`) +
+      listSec("v-runs", "Runs", im.r.slice().reverse(), r => `<li><span class="when">${dfFull.format(dateOf(r[0]))}</span><span class="what">${fmtDur(r[1] - r[0])}${r[2] ? " · still running" : ""}</span></li>`, 30);
+  }
+  const step = PICK_STEPS[q.k] || `this project's ${esc(RT[q.rt].many)}`;
+  panel.innerHTML = `<h2>${title}</h2><p class="meta">${meta}</p>` +
+    `<div class="row"><button class="btn" id="pv" title="The one before, among ${step}"${j <= 0 ? " disabled" : ""}>← Previous</button>` +
+    `<button class="btn" id="nx" title="The one after, among ${step}"${j < 0 || j >= list.length - 1 ? " disabled" : ""}>Next →</button>` +
+    (link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">${forgeOf(link)} ↗</a>` : "") +
+    (turn >= 0 ? `<button class="btn" data-pk="turn:${turn}">Its turn</button>` : "") +
+    `<button class="btn" id="zt">Zoom to it</button><button class="btn" id="cl">Close</button></div>` +
+    `<div class="facts">${facts.filter(Boolean).join("")}</div>` + body;
+  wireSections(); wirePicks();
+  $("pv").onclick = () => stepPick(-1); $("nx").onclick = () => stepPick(1);
+  $("zt").onclick = () => pick(q.k, q.i, true, q.rt);
+  $("cl").onclick = () => { state.pick = null; state.sel = -1; drawAll(); renderPanel(); };
+}
+// Anything marked data-pk="kind:i" (or "item:rt:i", "turn:k") opens its view.
+function wirePicks() {
+  panel.querySelectorAll("[data-pk]").forEach(el => el.onclick = e => {
+    if (e.target.closest("a")) return;
+    const [k, a, b] = el.dataset.pk.split(":"), zoom = el.dataset.z ? true : "out";
+    if (k === "turn") return select(+a, pEnd[+a] < view.a || P[+a].t > view.b);
+    if (k === "item") return pick("item", +b, zoom, +a);
+    pick(k, +a, zoom);
+  });
+}
+
+// ---- Stats ----------------------------------------------------------------
+let statTimer;
+function updateStats() {
+  clearTimeout(statTimer);
+  statTimer = setTimeout(() => {
+    let prompts = 0, calls = 0, errs = 0, commits = 0, merged = 0, rel = 0, out = 0, cost = 0;
+    const byKind = new Array(PK).fill(0);
+    for (const p of P) if (p.t >= view.a && p.t <= view.b && shownSession(p.s)) { if (p.k < 3) prompts++; out += p.tk ? p.tk[1] : 0; cost += p.c || 0; }
+    for (let i = lowerBound(cS, view.a, v => v); i < N && cS[i] <= view.b; i++) {
+      if (!shownSession(cSe[i])) continue; calls++; if (cK[i] < PK) byKind[cK[i]]++; if (cF[i] & 2) errs++;
+    }
+    D.commits.forEach(c => { if (c[0] >= view.a && c[0] <= view.b && shownRepo(c[1])) commits++; });
+    shownPrs.forEach(p => { if (p.m != null && p.m >= view.a && p.m <= view.b) merged++; });
+    D.releases.forEach(r => { if (r.t >= view.a && r.t <= view.b && shownRepo(repoOf(r.r))) rel++; });
+    $("stats").innerHTML = [[prompts, "prompts"], [calls, "tool calls"], ...KINDS.slice(0, PK).map((k, j) => [byKind[j], esc(k.n) + " calls"]), [errs, "failed"], [commits, "commits"], [merged, "PRs merged"], [rel, "releases"], [fmtN(out), "output tokens"], [fmtUsd(cost), "at API prices", "What the turns started in view would cost at API list prices (subagents included), estimated from their token counts"]]
+      .map(([v, l, tip]) => `<div class="stat"${tip ? ` title="${tip}"` : ""}><b>${typeof v === "number" ? v.toLocaleString() : v}</b><span>${l}</span></div>`).join("");
+    if (state.sel < 0 && !state.q && !state.pick) renderPanel();
+  }, 60);
+}
+
+// ---- Hidden lanes ---------------------------------------------------------
+const GROUPS = { repos: "Repositories", ...Object.fromEntries(RT.map(t => [t.key, t.name])), sessions: "Sessions" };
+function setHidden(key, hide) {
+  if (hide) hiddenLanes.add(key); else hiddenLanes.delete(key);
+  try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenLanes])); } catch {}
+  state.gut = -1; state.hover = null; hideTip();
+  refilter(); renderHidden();
+}
+function hiddenName(key) {
+  const [kind, rest] = [key[0], key.slice(2)];
+  if (kind === "s") { const i = S.findIndex(s => s.id === rest); return ["Session", i >= 0 ? `${sessionName(i)} · ${rest}` : rest]; }
+  if (kind === "r") { const r = repoIdx.get(rest); return ["Repository", r != null ? repoNames[r] : rest]; }
+  if (kind === "x") { const at = rest.indexOf("/"), t = RT.find(t => t.key === rest.slice(0, at)); return [t ? cap(t.one) : "Item", rest.slice(at + 1)]; }
+  return ["Group", GROUPS[rest] || rest];
+}
+function renderHidden() {
+  const n = hiddenLanes.size;
+  $("hid").hidden = !n;
+  $("hidBtn").textContent = `Hidden · ${n}`;
+  if (!n) { $("hidPop").hidden = true; $("hidBtn").setAttribute("aria-expanded", "false"); }
+  const keys = [...hiddenLanes].sort();
+  $("hidPop").innerHTML = `<ul class="list">${keys.map(k => { const [kind, name] = hiddenName(k);
+    return `<li><span class="kind">${kind}</span><span class="what" title="${esc(name)}">${esc(name)}</span><button class="btn" data-k="${esc(k)}">Show</button></li>`; }).join("")}</ul>` +
+    `<div class="row"><button class="btn" id="showAll">Show all</button></div>`;
+  $("hidPop").querySelectorAll("[data-k]").forEach(b => b.onclick = () => setHidden(b.dataset.k, false));
+  $("showAll").onclick = () => { hiddenLanes.clear(); setHidden("", false); };
+}
+$("hidBtn").onclick = () => {
+  const open = $("hidPop").hidden; $("hidPop").hidden = !open; $("hidBtn").setAttribute("aria-expanded", String(open));
+};
+document.addEventListener("pointerdown", e => {
+  if (!$("hidPop").hidden && !$("hid").contains(e.target)) { $("hidPop").hidden = true; $("hidBtn").setAttribute("aria-expanded", "false"); }
+  if (!$("expPop").hidden && !$("exp").contains(e.target)) { $("expPop").hidden = true; $("expBtn").setAttribute("aria-expanded", "false"); }
+  if (!$("scopePop").hidden && !$("find").contains(e.target)) { $("scopePop").hidden = true; $("scopeBtn").setAttribute("aria-expanded", "false"); }
+  if (!$("ordPop").hidden && !$("ord").contains(e.target)) { $("ordPop").hidden = true; $("ordBtn").setAttribute("aria-expanded", "false"); }
+});
+
+// ---- Export ---------------------------------------------------------------
+// The view as a page of its own: this page, cloned as it was served, holding
+// only the data in range on the lanes shown, re-indexed. Other projects,
+// hidden lanes and anything before or after the range are not in the file, so
+// they cannot be read from it. Folded groups are kept: they are in view,
+// folded; so are subagent calls and notifications, which their toggles only
+// draw or not, and the export opens with the same toggles. A plugin left out
+// takes its kinds and resources out of the file: its kinds' calls go back to
+// the base's kinds, and its resources go with the lane keys, sorts and search
+// scopes naming them. The calls' details and failure messages, the base's
+// text, stay under the options above.
+const exportKeep = { prompts: true, titles: true, details: true, fails: true, search: true };
+const exportPlugins = Object.fromEntries(PLUGINS.map(([name]) => [name, true]));
+function exportData() {
+  const A = Math.floor(view.a), B = Math.ceil(view.b), keep = exportKeep;
+  const index = (map, list, key, value) => { if (!map.has(key)) { map.set(key, list.length); list.push(value); } return map.get(key); };
+  const calls = [];
+  for (let i = lowerBound(cS, A - maxDur, v => v); i < N && cS[i] <= B; i++)
+    if (cS[i] + cD[i] >= A && shownSession(cSe[i])) calls.push(i);
+  const kept = [];
+  P.forEach((p, k) => { if (p.t <= B && pEnd[k] >= A && shownSession(p.s)) kept.push(k); });
+  const used = new Uint8Array(S.length), turnCost = new Float64Array(S.length);
+  calls.forEach(i => { used[cSe[i]] = 1; });
+  kept.forEach(k => { used[P[k].s] = 1; turnCost[P[k].s] += P[k].c || 0; });
+
+  const projects = [], projIdx = new Map(), proj = p => index(projIdx, projects, p, D.projects[p]);
+  // Sessions keep their order, a branch after the session it came from.
+  const sMap = new Int32Array(S.length).fill(-1), sessions = [];
+  S.forEach((s, i) => {
+    if (!used[i]) return;
+    sMap[i] = sessions.length;
+    const whole = s.a >= A && s.b <= B;
+    const o = { id: s.id, title: keep.titles ? s.title : "Session " + s.id, p: proj(s.p), entry: s.entry,
+      a: Math.max(s.a, A), b: Math.min(s.b, B), cost: whole ? s.cost : Math.round(turnCost[i] * 100) / 100 };
+    if (s.f != null && sMap[s.f] >= 0) { o.f = sMap[s.f]; o.ft = Math.min(Math.max(s.ft, A), B); o.d = (sessions[o.f].d || 0) + 1; }
+    sessions.push(o);
+  });
+  const pMap = new Int32Array(P.length).fill(-1);
+  const prompts = kept.map((k, n) => {
+    pMap[k] = n; const p = P[k];
+    return { s: sMap[p.s], t: p.t, e: p.e, k: p.k, x: keep.prompts ? p.x : "", br: p.br, tk: p.tk, m: p.m, c: p.c };
+  });
+  const cMap = new Int32Array(N).fill(-1);
+  calls.forEach((i, n) => { cMap[i] = n; });
+  // Calls; dropped texts keep their distinct indices, so that the same call
+  // made again still reads as the same.
+  const tools = [], tIdx = new Map(), details = [""], dIdx = new Map([[0, 0]]);
+  const flat = [], fails = [], pats = [], patIdx = new Map(), msgs = [], msgIdx = new Map();
+  calls.forEach((i, n) => {
+    flat.push(cS[i], D.calls[i * 8 + 1], D.calls[i * 8 + 2], sMap[cSe[i]], cF[i], index(tIdx, tools, cT[i], D.tools[cT[i]]),
+      index(dIdx, details, cDe[i], keep.details ? D.details[cDe[i]] : ""), cP[i] >= 0 ? pMap[cP[i]] : -1);
+    const f = cFail[i];
+    if (f >= 0) fails.push(n, fCls[f], index(patIdx, pats, fPat[f], keep.fails ? FPAT[fPat[f]] : ""),
+      index(msgIdx, msgs, fMsg[f], keep.fails ? FMSG[fMsg[f]] : ""));
+  });
+  const repos = [], rIdx = new Map(), commits = [], kMap = new Map();
+  D.commits.forEach((c, i) => {
+    if (c[0] < A || c[0] > B || !shownRepo(c[1])) return;
+    kMap.set(i, commits.length);
+    commits.push([c[0], index(rIdx, repos, c[1], repoNames[c[1]]), c[2], c[3], c[4] >= 0 ? sMap[c[4]] : -1, c[5] >= 0 ? pMap[c[5]] : -1, ...c.slice(6)]);
+  });
+  const prs = [], qMap = new Map();
+  D.prs.forEach((p, i) => {
+    if (p.a > B || (p.m ?? p.c ?? nowRel) < A || !shownRepo(prRepo[i])) return;
+    qMap.set(i, prs.length);
+    prs.push({ ...p, s: p.s >= 0 ? sMap[p.s] : -1, k: p.k >= 0 ? pMap[p.k] : -1 });
+  });
+  const releases = [], lMap = new Map();
+  D.releases.forEach((r, i) => { if (r.t >= A && r.t <= B && shownRepo(repoOf(r.r))) { lMap.set(i, releases.length); releases.push(r); } });
+  // The plugins kept: their kinds' calls and their resources in range on the
+  // lanes shown, re-indexed.
+  const plugins = {}, dropped = new Set(RT.filter(t => !exportPlugins[t.plugin]).map(t => t.key));
+  const q = state.pick;
+  let pickOut = !q ? null : q.k === "item" ? null : { k: q.k, i: (q.k === "commit" ? kMap.get(q.i) : q.k === "pr" ? qMap.get(q.i)
+    : q.k === "release" ? lMap.get(q.i) : q.k === "call" ? cMap[q.i] : sMap[q.i]) ?? -1 };
+  if (pickOut && pickOut.i < 0) pickOut = null;
+  let rtOut = 0;
+  PLUGINS.forEach(([name, p]) => {
+    if (!exportPlugins[name]) return;
+    plugins[name] = { label: p.label,
+      kinds: (p.kinds || []).map(k => ({ n: k.n, c: k.c, calls: k.calls.map(i => cMap[i]).filter(n => n >= 0) })),
+      resources: RT.filter(t => t.plugin === name).map(t => {
+        const iMap = new Int32Array(t.items.length).fill(-1), items = [], tied = [];
+        t.items.forEach((it, i) => {
+          if (it.c == null || !shownItem(t, i) || it.c > B || (it.d ?? it.l ?? it.c) < A) return;
+          iMap[i] = items.length;
+          // Its dates, like its runs, go no further than the range.
+          items.push({ n: it.n, p: proj(it.p), c: Math.max(it.c, A), d: it.d != null && it.d <= B ? it.d : null,
+            l: it.l != null ? Math.min(it.l, B) : null,
+            r: it.r.filter(r => r[0] <= B && r[1] >= A).map(r => [Math.max(r[0], A), Math.min(r[1], B), ...r.slice(2)]) });
+        });
+        if (q && q.k === "item" && RT[q.rt] === t && iMap[q.i] >= 0) pickOut = { k: "item", rt: rtOut, i: iMap[q.i] };
+        rtOut++;
+        for (let j = 0; j < t.tied.length; j += 3) {
+          const c = cMap[t.tied[j]], m = iMap[t.tied[j + 1]];
+          if (c >= 0 && m >= 0) tied.push(c, m, t.tied[j + 2]);
+        }
+        return { key: t.key, name: t.name, one: t.one, many: t.many, how: t.how, items, calls: tied };
+      }) };
+  });
+  return { v: 2, t0: D.t0, built: D.built, kinds: D.kinds, projects, sessions, prompts, tools, details, calls: flat,
+    failClasses: D.failClasses, fails, failPats: pats, failMsgs: msgs, repos, commits, prs, releases, plugins,
+    commitUrls: Object.fromEntries(repos.filter(n => D.commitUrls?.[n]).map(n => [n, D.commitUrls[n]])),
+    span: [A, B], id: Math.random().toString(36).slice(2, 10), left: Object.keys(keep).filter(k => !keep[k] && (k !== "search" || state.q)),
+    init: { side: state.side, notes: state.notes, q: keep.search ? state.q : "", scope: exportScope(dropped),
+      order: exportOrder(projects, sessions, repos, prs, releases, plugins, dropped), sel: state.sel >= 0 ? pMap[state.sel] : -1, pick: pickOut,
+      open: Object.fromEntries(Object.entries(state.open).filter(([k]) => !dropped.has(k))) } };
+}
+// The search scope without the resources left out; everything when it held
+// only those.
+function exportScope(dropped) {
+  const kept = [...state.scope].filter(k => !dropped.has(k));
+  return kept.length || !state.scope.size ? kept : Object.keys(SCOPES).filter(k => !dropped.has(k));
+}
+// The lane order, for the export's lanes only: the others' keys would name
+// them, and so would the sorts of the resources left out.
+function exportOrder(projects, sessions, repos, prs, releases, plugins, dropped) {
+  const types = Object.values(plugins).flatMap(p => p.resources);
+  const keep = new Set(["g:repos", "g:sessions", ...sessions.map(s => "s:" + s.id),
+    ...[...repos, ...prs.map(p => p.r), ...releases.map(r => r.r)].map(r => "r:" + r.toLowerCase()),
+    ...types.flatMap(t => ["g:" + t.key, ...t.items.map(it => "x:" + t.key + "/" + projects[it.p] + "/" + it.n)])]);
+  const kinds = new Set(Object.keys(SORTS).filter(k => !dropped.has(k)));
+  return Object.fromEntries(Object.entries(order).filter(([kind]) => kind === "groups" || kind === "sort" || kinds.has(kind)).map(([kind, v]) =>
+    [kind, Array.isArray(v) ? v.filter(k => keep.has(k)) : Object.fromEntries(Object.entries(v).filter(([k]) => kinds.has(k)))]));
+}
+// "<" is written \u003c, so that no text in the data can close its element.
+function exportHtml(data) {
+  const doc = SKELETON.cloneNode(true);
+  doc.querySelector("#data").textContent = JSON.stringify(data).replace(/</g, "\\u003c");
+  return "<!doctype html>\n" + doc.outerHTML;
+}
+const exportName = () => { const st = t => toInput(t).replace(/[-:]/g, "").replace("T", "-"); return `timeline-${st(view.a)}-${st(view.b)}.html`; };
+function renderExport() {
+  const d = exportData(), n = d.calls.length / 8, size = exportHtml(d).length;
+  const count = (v, w) => `<li><span class="what">${w}</span><span class="when" style="margin-left:auto">${v.toLocaleString()}</span></li>`;
+  const texts = { prompts: d.prompts.filter(p => p.k < 3).length, titles: d.sessions.length, details: d.details.length - 1, fails: d.failMsgs.length,
+    search: "“" + state.q + "”" };
+  $("expPop").innerHTML =
+    `<p class="note">A page of its own, the same timeline holding only what this view shows: ${esc(fmt(view.a))} – ${esc(fmt(view.b))}, the lanes shown${state.project >= 0 ? ", " + esc(D.projects[state.project]) : ""}. Anything else is not in the file.</p>` +
+    `<ul class="list">${count(d.sessions.length, "Sessions")}${count(d.prompts.length, "Prompts")}${count(n, "Tool calls")}${count(d.commits.length, "Commits")}` +
+    `${count(d.prs.length, "Pull requests")}${count(d.releases.length, "Releases")}` +
+    `${Object.values(d.plugins).flatMap(p => p.resources).map(t => count(t.items.length, esc(t.name))).join("")}</ul>` +
+    `<p class="note">Projects: ${d.projects.map(esc).join(", ") || "none"}${d.repos.length || d.prs.length ? ` · Repositories: ${[...new Set([...d.repos, ...d.prs.map(p => p.r), ...d.releases.map(r => r.r)])].map(r => esc(r.split("/").pop())).join(", ")}` : ""}</p>` +
+    `<fieldset><legend>Keep</legend>${Object.entries(EXPORT_KEEP).filter(([k]) => k !== "search" || state.q).map(([k, label]) =>
+      `<label><input type="checkbox" data-keep="${k}"${exportKeep[k] ? " checked" : ""}> ${esc(label)} <span class="note">· ${esc(texts[k].toLocaleString())}</span></label>`).join("")}</fieldset>` +
+    (PLUGINS.length ? `<fieldset><legend title="A plugin left out takes its kinds and resources out of the file. Its calls stay, under the base's kinds, with their details and failure messages unless left out above.">Plugins</legend>${PLUGINS.map(([name, p]) =>
+      `<label><input type="checkbox" data-plugin="${esc(name)}"${exportPlugins[name] ? " checked" : ""}> ${esc(p.label || name)} <span class="note">· ${
+        esc([...(p.kinds || []).map(k => k.n + " calls"), ...(p.resources || []).map(t => t.name)].join(", "))}</span></label>`).join("")}</fieldset>` : "") +
+    `<div class="row"><button class="btn" id="expPreview">Preview</button><button class="btn" id="expSave">Save…</button>` +
+    `<span class="note" style="margin-left:auto;align-self:center">${(size / 1e6).toFixed(size < 1e7 ? 1 : 0)} MB</span></div>`;
+  $("expPop").querySelectorAll("[data-keep]").forEach(b => b.onchange = () => { exportKeep[b.dataset.keep] = b.checked; renderExport(); });
+  $("expPop").querySelectorAll("[data-plugin]").forEach(b => b.onchange = () => { exportPlugins[b.dataset.plugin] = b.checked; renderExport(); });
+  $("expPreview").onclick = previewExport;
+  $("expSave").onclick = () => saveExport(exportHtml(exportData()), exportName());
+}
+// The export in a frame over the page, as someone opening the file sees it.
+function previewExport() {
+  const data = exportData(), html = exportHtml(data), name = exportName();
+  $("expPop").hidden = true; $("expBtn").setAttribute("aria-expanded", "false");
+  const box = document.createElement("div"); box.className = "expView";
+  box.innerHTML = `<div class="bar"><b>Preview of the export</b><span class="note">${esc(name)} · ${(html.length / 1e6).toFixed(1)} MB</span>` +
+    `<button class="btn" data-a="save">Save…</button><button class="btn" data-a="close">Close</button></div>`;
+  const frame = document.createElement("iframe"); frame.title = "Preview of the export"; frame.srcdoc = html;
+  box.append(frame); document.body.append(box);
+  box.querySelector('[data-a="save"]').onclick = () => saveExport(html, name);
+  // The frame shares this page's storage: what it kept goes with it.
+  box.querySelector('[data-a="close"]').onclick = () => {
+    box.remove();
+    try { for (const k of ["order", "hidden"]) localStorage.removeItem(`usage-timeline.export.${k}.${data.id}`); } catch {}
+  };
+}
+async function saveExport(html, name) {
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await showSaveFilePicker({ suggestedName: name, types: [{ description: "Web page", accept: { "text/html": [".html"] } }] });
+      const w = await h.createWritable(); await w.write(html); await w.close(); return;
+    } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([html], { type: "text/html" })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+$("expBtn").onclick = () => {
+  const open = $("expPop").hidden; $("expPop").hidden = !open; $("expBtn").setAttribute("aria-expanded", String(open));
+  if (open) renderExport();
+};
+
+// ---- Exact range ----------------------------------------------------------
+const pad2 = n => String(n).padStart(2, "0");
+const toInput = t => { const d = dateOf(t); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const fromInput = v => { const ms = v ? new Date(v).getTime() : NaN; return isNaN(ms) ? null : ms / 1000 - T0; };
+function syncRange() {
+  for (const [id, t] of [["from", view.a], ["to", view.b]]) {
+    const el = $(id); if (document.activeElement !== el) { el.value = toInput(t); el.removeAttribute("aria-invalid"); }
+  }
+}
+function applyRange() {
+  const a = fromInput($("from").value), b = fromInput($("to").value), bad = a == null || b == null || b - a < 60;
+  $("from").setAttribute("aria-invalid", String(bad)); $("to").setAttribute("aria-invalid", String(bad));
+  if (!bad && (Math.abs(a - view.a) > 30 || Math.abs(b - view.b) > 30)) setView(a, b);
+}
+for (const id of ["from", "to"]) {
+  $(id).addEventListener("change", applyRange);
+  $(id).addEventListener("keydown", e => { if (e.key === "Enter") { applyRange(); e.target.blur(); } });
+  $(id).addEventListener("blur", syncRange);
+}
+
+buildRunning();
+buildPrSteps();
+buildOverview();
+relayout();
+renderHidden();
+renderPanel();
+document.querySelector(`#presets button[data-span="${D.span ? "all" : "604800"}"]`).setAttribute("aria-pressed", "true");
+</script>
+</body>
+</html>
