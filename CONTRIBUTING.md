@@ -23,5 +23,5 @@ rewrites them with `UPDATE_EXPECTED=1 npm test` or
 `test/fixture/expected/` then shows what changed. A kind of record the build
 learns to read goes into the fixture in the same change.
 
-CI runs `npm test` on Linux, macOS and Windows with each supported Node, and
-the page's tests on Linux.
+CI runs `npm test` on Linux and Windows with the oldest Node the package
+supports, and the page's tests and the package's checks on Linux.
