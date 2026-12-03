@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import zlib from "node:zlib";
-import { makeFixture } from "./fixture/make.js";
+import { makeFixture, session, text, write } from "./fixture/make.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const BIN = path.join(ROOT, "bin", "coding-agent-timeline.js");
@@ -47,6 +47,7 @@ function run(args, { config = LOCAL, env = {}, dir = fs.mkdtempSync(path.join(tm
 function stable(text) {
   const data = JSON.parse(text);
   delete data.built;
+  delete data.id; // a report's, made at random
   return JSON.stringify(data, null, 1) + "\n";
 }
 
@@ -240,6 +241,63 @@ test("--session latest is the session last written to, and --out names the page"
   assert.deepEqual(reportData(r, path.join("reports", "mine.html")).sessions.map((s) => s.id), ["abcd7777"]);
 });
 
+test("--from and --to narrow a report to what ran between them, cut at its edges", () => {
+  // The fixture's machine is in Paris: C ran from 15:00 to 15:32 there.
+  const r = run(["report", "--session", "cccc", "--from", "15:01", "--to", "2026-11-03T15:10:30"], { config: null });
+  assert.equal(r.status, 0, r.log);
+  const data = reportData(r, "report-cccc3333.html");
+  assert.deepEqual(data.span, [60, 630]);
+  assert.deepEqual(data.sessions.map((s) => [s.a, s.b]), [[60, 630]]);
+  assert.deepEqual(data.prompts.map((p) => [p.t, p.e, p.aa]), [[60, 630, undefined]]);
+  assert.deepEqual(data.calls.filter((_, i) => i % 8 === 0), [60, 120, 180, 240, 600]);
+  assert.deepEqual(data.depth.args.map((a) => a.code ?? a.name ?? a.classes?.[0] ?? a.class), ['| a | "sum" a := 3 + 4.\n a', "Parser", "ParserTest", "1 + 1", "lab-dev"]);
+  assert.deepEqual(data.failMsgs, ["Error: MessageNotUnderstood: Parser>>tokens"]);
+  assert.match(r.log, /^session cccc3333: 1 prompt, 5 tool calls, from 15:01 to 2026-11-03T15:10:30$/m);
+});
+
+test("--keep leaves the other parts out of a report, and the page says which", () => {
+  const keep = (parts) => {
+    const r = run(["report", "--session", "cccc", "--keep", parts], { config: null });
+    assert.equal(r.status, 0, r.log);
+    return [reportData(r, "report-cccc3333.html"), r.log];
+  };
+  const [some, log] = keep("details, FAILS");
+  assert.deepEqual(some.left, ["prompts", "answers", "titles", "branches", "depth"]);
+  assert.deepEqual(some.prompts.map((p) => [p.x, p.a, p.br]), [["", undefined, ""]]);
+  assert.deepEqual(some.sessions.map((s) => s.title), ["Session cccc3333"]);
+  assert.equal(some.depth, undefined);
+  assert.equal(some.details[1], "lab-dev");
+  assert.equal(some.failMsgs[0], "Error: MessageNotUnderstood: Parser>>tokens");
+  assert.match(log, /^kept: the calls, details, fails; left out: prompts, answers, titles, branches, depth$/m);
+  const [none] = keep("none");
+  assert.deepEqual(none.left, ["prompts", "answers", "titles", "branches", "details", "fails", "depth"]);
+  assert.ok([...none.details, ...none.failPats, ...none.failMsgs].every((x) => x === ""));
+  assert.equal(none.calls.length, some.calls.length);
+  const [all] = keep("all");
+  assert.deepEqual(all.left, []);
+  assert.equal(all.depth.args.length, all.calls.length / 8);
+});
+
+test("a report blanks secrets and emails, and writes the home folder ~", () => {
+  const config = path.join(tmp, "secrets"), cwd = path.join(machine.HOME, "work", "lab"), env = path.join(cwd, ".env");
+  const sid = "eeee9999-0000-4000-8000-000000000009", token = "ghp_" + "a1B2c3D4e5F6".repeat(3);
+  const s = session(sid, cwd)
+    .prompt("2026-11-05T10:00:00.000Z", `Push with ${token}, then mail jane.doe@example.org`)
+    .call("2026-11-05T10:00:05.000Z", "toolu_s01", "Bash", { command: `cat ${env}` })
+    .result("2026-11-05T10:00:06.000Z", "toolu_s01", `GITHUB_TOKEN=${token}\nDB_PASSWORD=hunter22`)
+    .say("2026-11-05T10:00:10.000Z", [text(`Read ${env}.`)]);
+  write(path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`), s.lines);
+  const r = run(["report", "--session", "latest"], { config: null, env: { CLAUDE_CONFIG_DIR: config } });
+  assert.equal(r.status, 0, r.log);
+  const packed = unpack(fs.readFileSync(path.join(r.dir, "report-eeee9999.html"), "utf8"))[0];
+  for (const secret of [token, "jane.doe@", "hunter22", machine.HOME, JSON.stringify(machine.HOME).slice(1, -1)]) assert.ok(!packed.includes(secret), secret);
+  const data = JSON.parse(packed), home = env.replace(machine.HOME, "~");
+  assert.deepEqual(data.prompts.map((p) => [p.x, p.a]), [["Push with [redacted secret], then mail [redacted email]", `Read ${home}.`]]);
+  assert.deepEqual(data.details, ["", `cat ${home}`]);
+  assert.deepEqual(data.depth, { args: [{ command: `cat ${home}` }], answers: ["GITHUB_TOKEN=[redacted secret]\nDB_PASSWORD=[redacted secret]"] });
+  assert.match(r.log, /^blanked: 4 strings shaped like a secret, an email or a name; the home folder reads ~$/m);
+});
+
 test("what report says when it cannot build", async (t) => {
   const cases = [
     [["report", "--session", "zz"], 1, 'no session\'s id starts with "zz": run report without --session to list the recent ones'],
@@ -248,6 +306,13 @@ test("what report says when it cannot build", async (t) => {
     [["--session", "cccc"], 2, "coding-agent-timeline: --session is not an option of the timeline; report takes it; --help says more"],
     [["report", "more"], 2, 'coding-agent-timeline: no command "more"; --help says more'],
     [["reports"], 2, 'coding-agent-timeline: no command "reports"; --help says more'],
+    [["report", "--session", "cccc", "--from", "25:00"], 1, '--from is to be a time such as 14:05 or 2026-11-03T14:05, not "25:00"'],
+    [["report", "--session", "cccc", "--from", "15:10", "--to", "15:05"], 1, "--to is to come after --from: 15:05 is not after 15:10"],
+    [["report", "--session", "cccc", "--from", "15:33"], 1, "session cccc3333 holds no prompt or call between 15:33 and its end"],
+    [["report", "--keep", "details"], 2, "coding-agent-timeline: --keep needs --session, which names the session to report; --help says more"],
+    [["report", "--session", "cccc", "--keep", "secrets"], 2,
+      'coding-agent-timeline: --keep takes prompts, answers, titles, branches, details, fails, depth, all or none, not "secrets"; --help says more'],
+    [["--keep", "all"], 2, "coding-agent-timeline: --keep is not an option of the timeline; report takes it; --help says more"],
   ];
   for (const [args, status, said] of cases) {
     await t.test(said, () => {

@@ -169,17 +169,29 @@ test("an export is a page of its own, holding only what its view shows", async (
   await page.selectOption("#project", { index: 0 });
 });
 
-test("a report's call shows its arguments and answer, and its export leaves them out", async () => {
+/** The data of the export the dialog saves, and where it saved it. */
+async function saveExport(name) {
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
+  const [download] = await Promise.all([page.waitForEvent("download"), page.click("#expSave")]);
+  const file = path.join(tmp, name);
+  await download.saveAs(file);
+  const html = fs.readFileSync(file, "utf8"), start = html.indexOf('<script type="text/plain" id="data">') + 36;
+  return [JSON.parse(zlib.gunzipSync(Buffer.from(html.slice(start, html.indexOf("</script>", start)), "base64")).toString("utf8")),
+    file, download.suggestedFilename()];
+}
+
+test("a report opens on its session, and its call shows its arguments and answer", async () => {
   const data = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "report", "data.json"), "utf8"));
   data.built = "2026-11-05T12:00:00+00:00";
+  data.details[7] = "git commit -m '[redacted secret]'";
   const report = path.join(tmp, "report-cccc3333.html");
   writePage(tmp, JSON.stringify(data), report);
   const main = page;
   page = await open(report);
   try {
-    await page.fill("#from", "2026-11-03T15:00");
-    await page.fill("#to", "2026-11-03T15:35");
-    await page.locator("#to").press("Enter");
+    const opened = await view();
+    assert.deepEqual(opened.range, ["2026-11-03T14:59", "2026-11-03T15:33"]);
+    assert.match(opened.sub, / · a session's report$/);
     const at = (await tooltips()).find((h) => h.t.includes("method_compile"));
     assert.ok(at, "no call's tooltip names method_compile");
     await page.mouse.click(at.x, at.y);
@@ -187,16 +199,43 @@ test("a report's call shows its arguments and answer, and its export leaves them
     assert.match(panel, /Arguments\s+image: lab-dev\nclass: Parser\nsource: \["parse \^ self","next: n \^ n"\]/i);
     assert.match(panel, /Answer\s+Error: MessageNotUnderstood: Parser>>tokens/i);
 
-    await page.evaluate(() => { window.showSaveFilePicker = undefined; });
+    // Its export keeps only what holds nothing private, unless ticked.
     await page.click("#expBtn");
-    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#expSave")]);
-    const file = path.join(tmp, "report-export.html");
-    await download.saveAs(file);
-    const html = fs.readFileSync(file, "utf8"), start = html.indexOf('<script type="text/plain" id="data">') + 36;
-    const exported = JSON.parse(zlib.gunzipSync(Buffer.from(html.slice(start, html.indexOf("</script>", start)), "base64")).toString("utf8"));
-    assert.equal(exported.calls.length, data.calls.length);
-    assert.equal("depth" in exported, false);
+    const keep = await page.locator("#expPop [data-keep]").evaluateAll((boxes) => boxes.map((b) => [b.dataset.keep, b.checked]));
+    assert.deepEqual(keep, [["prompts", false], ["answers", false], ["titles", false], ["branches", false], ["details", true],
+      ["fails", true], ["depth", false]]);
+    assert.match(await page.locator("#expPop .warn").innerText(),
+      /^A report is made to be public, .* 1 string shaped like a secret, an email or a name is blanked: a best effort/);
+    const [plain, file, name] = await saveExport("report-export.html");
+    assert.match(name, /^report-cccc3333-20261103-1459-20261103-1533\.html$/);
+    assert.equal(plain.report, 1);
+    assert.equal(plain.calls.length, data.calls.length);
+    assert.equal("depth" in plain, false);
+    assert.deepEqual(plain.prompts.map((p) => [p.x, p.a, p.br]), [["", undefined, ""]]);
+    assert.deepEqual(plain.sessions.map((s) => s.title), ["Session cccc3333"]);
+    assert.deepEqual(plain.left, ["prompts", "answers", "titles", "branches", "depth"]);
+    assert.ok(plain.details.includes("rm -rf build"));
+
+    // Ticked, a call's arguments and answer go with the calls in range.
+    await page.fill("#from", "2026-11-03T15:01");
+    await page.fill("#to", "2026-11-03T15:10");
+    await page.locator("#to").press("Enter");
+    await page.click("#expBtn");
+    if (!(await page.locator("#expPop").isVisible())) await page.click("#expBtn");
+    await page.check('#expPop [data-keep="depth"]');
+    const [deep] = await saveExport("report-export-deep.html");
+    assert.deepEqual(deep.depth.args, data.depth.args.slice(1, 6));
+    assert.deepEqual(deep.depth.answers, data.depth.answers.slice(1, 6));
+    assert.deepEqual(deep.left, ["prompts", "answers", "titles", "branches"]);
     assert.deepEqual(errors, []);
+
+    const shared = await open(file);
+    try {
+      assert.match((await view(shared)).sub,
+        / · a session's report, without prompt text, agent answers, session titles, branch names, each call's arguments and answer$/);
+    } finally {
+      await shared.close();
+    }
   } finally {
     await page.close();
     page = main;
