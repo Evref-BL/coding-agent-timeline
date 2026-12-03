@@ -19,7 +19,7 @@ It reads Claude Code's sessions today.
 
 ## Build
 
-It needs Node.js 20 or later and git; `gh` to read GitHub, `glab` to read
+It needs Node.js 22.15 or later and git; `gh` to read GitHub, `glab` to read
 GitLab. Run it in a folder of its own: it reads `config.json` there and writes
 the page there.
 
@@ -88,3 +88,5 @@ call details, failure messages, the search text and any plugin.
   search, the order of the lanes and the export in full.
 - [Where the data comes from](docs/where-the-data-comes-from.md): sessions,
   commits, pull requests, cost and failures, and how each is tied to a session.
+- [Contributing](CONTRIBUTING.md): the tests, and the made-up machine they
+  run the build on.

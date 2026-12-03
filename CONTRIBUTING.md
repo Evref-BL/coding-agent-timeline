@@ -1,0 +1,27 @@
+# Contributing
+
+## Tests
+
+```sh
+npm ci
+npm test                                      # the build
+npx playwright install --only-shell chromium  # once, for the page's tests
+npm run test:page                             # the page, in a headless browser
+```
+
+`npm test` runs the build as its users run it, on a machine made up for it
+by `test/fixture/make.js`: git repositories, and Claude Code transcripts that
+hold each kind of record the build reads, with stand-ins for `gh` and `glab`
+that answer from `test/fixture/forges.json`. What the build writes is
+compared with `test/fixture/expected/`. `npm run test:page` opens the page on
+that data, goes through its views and controls, and compares what it shows
+with `test/fixture/expected/page.json`.
+
+A change meant to change what the build writes or what the page shows
+rewrites them with `UPDATE_EXPECTED=1 npm test` or
+`UPDATE_EXPECTED=1 npm run test:page`; the pull request's diff of
+`test/fixture/expected/` then shows what changed. A kind of record the build
+learns to read goes into the fixture in the same change.
+
+CI runs `npm test` on Linux, macOS and Windows with each supported Node, and
+the page's tests on Linux.

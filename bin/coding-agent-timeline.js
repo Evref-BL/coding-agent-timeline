@@ -3,7 +3,8 @@ import { parseArgs } from "node:util";
 import { build } from "../lib/build.js";
 import { BuildError } from "../lib/errors.js";
 
-const USAGE = `usage: coding-agent-timeline [--since DAY] [--no-github] [--reuse] [--spans]
+const SYNOPSIS = "usage: coding-agent-timeline [--since DAY] [--no-github] [--reuse] [--spans]";
+const USAGE = `${SYNOPSIS}
 
 Builds timeline.html in the current folder: every Claude Code session on this
 machine, the commits, pull requests and releases they led to, and what the
@@ -31,7 +32,7 @@ try {
     },
   }));
 } catch (e) {
-  process.stderr.write(`${USAGE}\n\ncoding-agent-timeline: ${e.message}\n`);
+  process.stderr.write(`${SYNOPSIS}\ncoding-agent-timeline: ${e.message}; --help says more\n`);
   process.exit(2);
 }
 if (args.help) {

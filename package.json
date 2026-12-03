@@ -19,10 +19,14 @@
     "config.example.json"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.15.0"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
+    "test:page": "node --test test/page/*.test.js",
     "package:check": "npm pack --dry-run"
+  },
+  "devDependencies": {
+    "playwright": "1.65.1"
   }
 }

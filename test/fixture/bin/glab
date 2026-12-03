@@ -1,0 +1,26 @@
+#!/usr/bin/env node
+// glab, answering from ../forges.json what the build asks of GitLab; with
+// FIXTURE_GITLAB=down, GitLab does not answer.
+const fs = require("node:fs");
+const path = require("node:path");
+const { gitlab } = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "forges.json"), "utf8"));
+const args = process.argv.slice(2);
+if (process.env.FIXTURE_LOG) fs.appendFileSync(process.env.FIXTURE_LOG, JSON.stringify(["glab", ...args]) + "\n");
+const fail = (msg) => {
+  process.stderr.write(msg + "\n");
+  process.exit(1);
+};
+if (process.env.FIXTURE_GITLAB === "down") fail("dial tcp: connect: connection refused");
+if (args[0] !== "api" || args[1] !== "--hostname" || args[2] !== gitlab.host) fail(`glab fixture: no answer for ${args.join(" ")}`);
+const p = args[3];
+if (p === "version") {
+  process.stdout.write(JSON.stringify({ version: "17.0.0" }));
+} else if (p.startsWith("merge_requests?")) {
+  const page = Number(new URLSearchParams(p.split("?")[1]).get("page"));
+  process.stdout.write(JSON.stringify(page === 1 ? gitlab.mrs : []));
+} else if (/^projects\/[^/]+\/releases/.test(p)) {
+  const project = decodeURIComponent(/^projects\/([^/?]+)/.exec(p)[1]);
+  process.stdout.write(JSON.stringify(gitlab.releases[project] ?? []));
+} else {
+  fail(`glab fixture: no answer for ${args.join(" ")}`);
+}

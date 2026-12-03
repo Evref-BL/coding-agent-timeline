@@ -4,3 +4,6 @@ config.json
 .gitlab.json
 timeline.html
 spans/
+
+# The tests' own dependencies.
+node_modules/

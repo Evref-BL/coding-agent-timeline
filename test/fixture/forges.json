@@ -1,0 +1,40 @@
+{
+  "github": {
+    "token": "fixture-token",
+    "prs": [
+      {"number": 7, "title": "Add the price list", "url": "https://github.com/example/shop/pull/7",
+       "createdAt": "2026-11-02T09:00:32Z", "mergedAt": "2026-11-02T15:00:00Z", "closedAt": "2026-11-02T15:00:00Z",
+       "state": "MERGED", "isDraft": false, "additions": 3, "deletions": 0, "headRefName": "prices",
+       "repository": {"nameWithOwner": "example/shop"}},
+      {"number": 8, "title": "Try a layout", "url": "https://github.com/example/shop/pull/8",
+       "createdAt": "2026-11-02T09:22:00Z", "mergedAt": null, "closedAt": null,
+       "state": "OPEN", "isDraft": true, "additions": 10, "deletions": 2, "headRefName": "layout",
+       "repository": {"nameWithOwner": "example/shop"}},
+      {"number": 3, "title": "Sell coffee", "url": "https://github.com/example/tea/pull/3",
+       "createdAt": "2026-11-10T10:00:00Z", "mergedAt": null, "closedAt": "2026-11-11T10:00:00Z",
+       "state": "CLOSED", "isDraft": false, "additions": 1, "deletions": 1, "headRefName": "coffee",
+       "repository": {"nameWithOwner": "example/tea"}}
+    ],
+    "releases": {
+      "example/shop": [
+        {"tag_name": "v1.0", "published_at": "2026-11-02T16:00:00Z", "html_url": "https://github.com/example/shop/releases/tag/v1.0", "author": {"login": "tester"}},
+        {"tag_name": "v0.9", "published_at": "2026-10-01T00:00:00Z", "html_url": "https://github.com/example/shop/releases/tag/v0.9", "author": {"login": "tester"}},
+        {"tag_name": "next", "published_at": null, "html_url": "https://github.com/example/shop/releases/tag/next", "author": null}
+      ]
+    }
+  },
+  "gitlab": {
+    "host": "gitlab.example.com",
+    "mrs": [
+      {"iid": 3, "title": "Load the parser", "web_url": "https://gitlab.example.com/group/sub/lab/-/merge_requests/3",
+       "created_at": "2026-11-03T14:25:03Z", "merged_at": "2026-11-03T18:00:00Z", "closed_at": null, "state": "merged", "draft": false},
+      {"iid": 4, "title": "Draft: Faster parser", "web_url": "https://gitlab.example.com/group/sub/lab/-/merge_requests/4",
+       "created_at": "2026-11-04T10:00:00Z", "merged_at": null, "closed_at": null, "state": "opened", "draft": true}
+    ],
+    "releases": {
+      "group/sub/lab": [
+        {"tag_name": "v0.1", "released_at": "2026-11-03T19:00:00Z", "created_at": "2026-11-03T18:59:00Z", "author": {"username": "tester"}}
+      ]
+    }
+  }
+}
