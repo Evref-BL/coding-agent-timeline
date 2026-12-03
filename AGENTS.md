@@ -38,6 +38,14 @@ CI runs `npm test` on Linux and Windows with the oldest Node the package
 supports, and the page's tests and the package's checks on Linux. Its
 `All jobs passed` check is the one a merge requires.
 
+## Releases
+
+A release is the version `package.json` declares on main once it has no tag:
+a person sets it in a pull request, and when CI passes on main the automation
+app tags and releases it, and Publish puts it on npm by trusted publishing.
+`.github/workflows/release.yml`, `version.yml` and `.github/release/check.sh`
+are pharo-release-tools' copies: change them there.
+
 ## Issues and pull requests
 
 Read `CONTRIBUTING.md` before opening either. `gh issue create --body` and
