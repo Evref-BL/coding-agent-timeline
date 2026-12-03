@@ -1,0 +1,2 @@
+# Prints the package's version, which the release pull request sets.
+node -p "require('./package.json').version"
