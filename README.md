@@ -19,22 +19,35 @@ It reads Claude Code's sessions today.
 
 ## Build
 
-It needs Python 3.8 or later and git; `gh` to read GitHub, `glab` to read
-GitLab.
+It needs Node.js 20 or later and git; `gh` to read GitHub, `glab` to read
+GitLab. Run it in a folder of its own: it reads `config.json` there and writes
+the page there.
 
 ```sh
-python3 build.py          # a few minutes
-python3 build.py --reuse  # the page again from the last run's data
+npx @evref-bl/coding-agent-timeline          # a few minutes
+npx @evref-bl/coding-agent-timeline --reuse  # the page again from the last run's data
 ```
+
+From a clone of this repository, `node bin/coding-agent-timeline.js` does the
+same in the folder it runs in. `--help` lists every option.
 
 It writes `timeline.html` and `.data.json`. Both hold your prompts in full:
 keep them on your machine, and share views through the export. Open the page
 in a browser.
 
 Without a `config.json`, it reads your commits by git's `user.name` and
-`user.email`, and no forge. To read GitHub or GitLab, or to add a plugin, copy
-`config.example.json` to `config.json` and fill it in. It stays on your machine
-too, and each of its fields can be left out:
+`user.email`, and no forge. To read GitHub or GitLab, or to add a plugin, write
+a `config.json` such as this one, which `config.example.json` holds too:
+
+```json
+{
+  "github": {"user": "<your GitHub login>"},
+  "gitlab": {"host": "<your GitLab's host, such as gitlab.com>"},
+  "plugins": ["pharo"]
+}
+```
+
+It stays on your machine too, and each of its fields can be left out:
 
 - `author`: a pattern, matched without case, that picks your commits by their
   author's name or email. Without it, git's own `user.name` and `user.email`.
@@ -55,7 +68,7 @@ has no plugin code: it draws what the data says.
 - **pharo**: the calls to Pharo's tools as a kind, and the Pharo images they
   made and ran. It also adds Smalltalk's exceptions to the failure classes.
 
-`plugins/pharo.py` says what a plugin can bring.
+`plugins/pharo.js` says what a plugin can bring.
 
 ## Export a view
 

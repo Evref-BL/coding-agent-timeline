@@ -4,4 +4,3 @@ config.json
 .gitlab.json
 timeline.html
 spans/
-__pycache__/
