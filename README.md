@@ -22,16 +22,18 @@ It needs Python 3.8 or later and git; `gh` to read GitHub, `glab` to read
 GitLab.
 
 ```sh
-cp config.example.json config.json   # whose commits, which forges, which plugins
-python3 build.py                     # a few minutes
-python3 build.py --reuse             # the page again from the last run's data
+python3 build.py          # a few minutes
+python3 build.py --reuse  # the page again from the last run's data
 ```
 
 It writes `timeline.html` and `.data.json`. Both hold your prompts in full:
 keep them on your machine, and share views through the export. Open the page
 in a browser.
 
-`config.json` stays on your machine too. Each of its fields can be left out:
+Without a `config.json`, it reads your commits by git's `user.name` and
+`user.email`, and no forge. To read GitHub or GitLab, or to add a plugin, copy
+`config.example.json` to `config.json` and fill it in. It stays on your machine
+too, and each of its fields can be left out:
 
 - `author`: a pattern, matched without case, that picks your commits by their
   author's name or email. Without it, git's own `user.name` and `user.email`.

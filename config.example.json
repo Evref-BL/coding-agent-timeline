@@ -1,7 +1,5 @@
 {
-  "author": "jane[ .-]?doe",
-  "since": "2026-10-01",
-  "github": {"user": "jane-doe"},
-  "gitlab": {"host": "gitlab.example.com"},
+  "github": {"user": "<your GitHub login>"},
+  "gitlab": {"host": "<your GitLab's host, such as gitlab.com>"},
   "plugins": ["pharo"]
 }
