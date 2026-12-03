@@ -353,6 +353,8 @@ def read_transcripts():
     commit_links = {}
     pr_from_calls = {}
     uuid_owner = {}
+    texts = {}     # the main agent's messages: uuid -> (session, time, order read, text)
+    seq = 0
     mains = glob.glob(os.path.join(PROJECTS, "*", "*.jsonl"))
     mains.sort(key=lambda p: getattr(os.stat(p), "st_birthtime", os.stat(p).st_mtime))
     for main in mains:
@@ -369,6 +371,7 @@ def read_transcripts():
             agent_id = os.path.splitext(os.path.basename(path))[0] if sidechain_file else ""
             for line in open(path, errors="ignore"):
                 sid = file_sid
+                seq += 1
                 if line.startswith('{"type":"api-request') or line.startswith('{"type":"file-history'):
                     continue
                 try:
@@ -442,10 +445,15 @@ def read_transcripts():
                             usage[mid] = (sid, t, *got, m.get("model", ""), fast)
                             USAGE_AGENT[mid] = agent_id or ("sidechain" if side_rec else "")
                     if isinstance(content, list):
+                        if not side_rec and m.get("model") != "<synthetic>":
+                            words = "\n\n".join(x["text"] for x in content if isinstance(x, dict) and x.get("type") == "text"
+                                                and isinstance(x.get("text"), str) and x["text"].strip())
+                            if words:
+                                texts.setdefault(o.get("uuid") or f"{sid}:{t}", (sid, t, seq, words.strip()))
                         for x in content:
                             if isinstance(x, dict) and x.get("type") == "tool_use" and x.get("id") not in calls:
                                 name, inp = x.get("name", "?"), x.get("input") or {}
-                                calls[x["id"]] = dict(sid=sid, t=t, name=name, side=side_rec,
+                                calls[x["id"]] = dict(sid=sid, t=t, seq=seq, name=name, side=side_rec,
                                                       detail=detail_of(name, inp), plugins=plugin_fields(name, inp),
                                                       cmd=inp.get("command", "") if name == "Bash" and isinstance(inp, dict) else "",
                                                       agent=agent_id or ("sidechain" if side_rec else ""),
@@ -488,7 +496,7 @@ def read_transcripts():
                     continue
                 prompts[uid] = dict(sid=sid, t=t, kind=got[0], text=got[1],
                                     branch=o.get("gitBranch") or "", cwd=o.get("cwd") or "")
-    return sessions, prompts, calls, results, usage, prlinks, commit_links, pr_from_calls
+    return sessions, prompts, calls, results, usage, prlinks, commit_links, pr_from_calls, texts
 
 
 def git(args, cwd):
@@ -762,7 +770,7 @@ def main():
         return
     author_pattern()   # before the long read, so that a missing author stops it
 
-    sessions, prompts, calls, results, usage, prlinks, commit_links, pr_from_calls = read_transcripts()
+    sessions, prompts, calls, results, usage, prlinks, commit_links, pr_from_calls, texts = read_transcripts()
     print(f"transcripts: {len(sessions)} sessions, {len(prompts)} prompts, {len(calls)} tool calls", file=sys.stderr)
 
     # Sessions in order of their start, each fork right after its parent.
@@ -847,11 +855,34 @@ def main():
         j = bisect.bisect_left(ts, nxt) - 1
         p_end.append(ts[j] if j >= 0 and ts[j] > p["t"] else p["t"])
 
+    # The main agent's messages in each turn, and its answer: what it wrote
+    # after its last call, none when the turn ended on a call.
+    last_call = [0] * len(plist)
+    for c in calls.values():
+        k = prompt_at(c["sid"], c["t"]) if not c["side"] and c["sid"] in sidx else -1
+        if k >= 0:
+            last_call[k] = max(last_call[k], c["seq"])
+    messages = [[] for _ in plist]
+    for sid, t, order, text in texts.values():
+        k = prompt_at(sid, t)
+        if k >= 0:
+            messages[k].append((order, t, text))
+
+    def answer(k):
+        msgs = sorted(messages[k])
+        ans = [m for m in msgs if m[0] > last_call[k]]
+        at = lambda ms: sorted({int(m[1] - plist[k]["t"]) for m in ms})
+        return "\n\n".join(m[2] for m in ans), at(m for m in msgs if m[0] <= last_call[k]), at(ans)
+
     kinds = {"human": 0, "command": 1, "shell": 2, "peer": 3, "notification": 4}
-    out_prompts = [dict(s=sidx[p["sid"]], t=int(p["t"] - t0), e=int(p_end[i] - t0), k=kinds[p["kind"]], x=p["text"],
-                        br=p["branch"], tk=tokens[i], m=(models[i].most_common(1)[0][0] if models[i] else ""),
-                        c=round(costs[i], 3))
-                   for i, p in enumerate(plist)]
+    out_prompts = []
+    for i, p in enumerate(plist):
+        out = dict(s=sidx[p["sid"]], t=int(p["t"] - t0), e=int(p_end[i] - t0), k=kinds[p["kind"]], x=p["text"],
+                   br=p["branch"], tk=tokens[i], m=(models[i].most_common(1)[0][0] if models[i] else ""),
+                   c=round(costs[i], 3))
+        reply, am, aa = answer(i)
+        out.update({key: v for key, v in (("a", reply), ("am", am), ("aa", aa)) if v})
+        out_prompts.append(out)
     if unpriced:
         print("no price for:", ", ".join(f"{m} ({n})" for m, n in unpriced.most_common()), file=sys.stderr)
     print(f"cost at API prices: ${sum(costs):,.0f}", file=sys.stderr)

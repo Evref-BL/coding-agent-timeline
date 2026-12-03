@@ -3,8 +3,8 @@
 One page that lines up, on one time axis, the sessions of AI coding agents on a
 machine and what they led to:
 
-- each prompt, and the tool calls it led to by kind (shell, files, agents, web,
-  other), with their durations, failures, tokens and cost;
+- each prompt, the agent's answer, and the tool calls it led to by kind (shell,
+  files, agents, web, other), with their durations, failures, tokens and cost;
 - the commits, pull requests, merge requests and releases of the repositories
   the sessions worked in;
 - what the plugins add: kinds of calls, and resources the calls made and ran,
@@ -61,8 +61,8 @@ page, with every control, holding only the data in range on the lanes shown:
 other projects, hidden lanes, and anything before or after the range are not in
 the file, so no one can read them from it.
 
-The dialog counts what the export holds, and can leave out prompt text, session
-titles, call details, failure messages, the search text and any plugin.
+The dialog counts what the export holds, and can leave out prompt text, agent
+answers, session titles, call details, failure messages, the search text and any plugin.
 **Preview** shows the file as someone opening it would.
 
 ## More

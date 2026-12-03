@@ -142,6 +142,7 @@ main {
 }
 .sec.shut > h3.tog::before { transform: none; }
 .sec.shut > .body { display: none; }
+.panel .text.answer { margin-top: 0; }
 .panel .text {
   white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border-radius: 6px; padding: 8px 10px;
   max-height: 38vh; overflow-y: auto; margin-top: 10px; font-size: 13px;
@@ -370,7 +371,7 @@ if (D.span) [dataStart, dataEnd] = D.span;
 const nowRel = D.span ? D.span[1] : Math.max(dataEnd, Math.floor(Date.now() / 1000) - T0);
 const leftOut = what => (D.left || []).includes(what);
 // What an export may leave out (see Export).
-const EXPORT_KEEP = { prompts: "Prompt text", titles: "Session titles", details: "Call details: commands, paths, arguments", fails: "Failure messages", search: "Search text" };
+const EXPORT_KEEP = { prompts: "Prompt text", answers: "Agent answers", titles: "Session titles", details: "Call details: commands, paths, arguments", fails: "Failure messages", search: "Search text" };
 
 // ---- Formatting -----------------------------------------------------------
 const dfFull = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -399,7 +400,7 @@ const prNum = p => (p.gl ? "!" : "#") + p.n;
 // number), releases, resources (name) and calls (tool or detail). Worked out once per
 // query and filter, then read by the drawing and the panel.
 // The scope says which kinds it looks in: all of them, or any few.
-const SCOPES = { prompts: ["Prompts", "text"], commits: ["Commits", "message or hash"], prs: ["Pull requests", "title or number"],
+const SCOPES = { prompts: ["Prompts", "text"], answers: ["Agent answers", "text"], commits: ["Commits", "message or hash"], prs: ["Pull requests", "title or number"],
   rels: ["Releases", "repository or tag"], ...Object.fromEntries(RT.map(t => [t.key, [cap(t.many), "name"]])), calls: ["Tool calls", "tool or detail"] };
 const allScopes = () => Object.keys(SCOPES).every(k => state.scope.has(k));
 const scopeLabel = () => allScopes() ? "Everything" : state.scope.size ? Object.keys(SCOPES).filter(k => state.scope.has(k)).map(k => SCOPES[k][0]).join(" + ") : "Nothing";
@@ -409,13 +410,14 @@ function search() {
   const key = state.q + "|" + state.project + "|" + state.side + "|" + [...state.scope].sort();
   if (QM && QM.key === key) return QM;
   const q = state.q, has = v => v != null && String(v).toLowerCase().includes(q), hex = /^[0-9a-f]{4,}$/.test(q), in_ = k => state.scope.has(k);
-  const m = QM = { key, prompts: [], commits: [], prs: [], rels: [], res: RT.map(() => []), calls: [], prompt: new Uint8Array(P.length),
+  const m = QM = { key, prompts: [], answers: [], commits: [], prs: [], rels: [], res: RT.map(() => []), calls: [], prompt: new Uint8Array(P.length),
     commit: new Uint8Array(D.commits.length), pr: new Uint8Array(D.prs.length), rel: new Uint8Array(D.releases.length),
     item: RT.map(t => new Uint8Array(t.items.length)), call: new Uint8Array(N) };
   if (in_("prompts")) {
     P.forEach((p, i) => { if (p.k < 4 && visibleProject(S[p.s].p) && has(p.x)) { m.prompt[i] = 1; m.prompts.push(i); } });
     m.prompts.sort((a, b) => P[a].t - P[b].t);
   }
+  if (in_("answers")) P.forEach((p, i) => { if (p.a && visibleProject(S[p.s].p) && has(p.a)) { m.prompt[i] = 1; m.answers.push(i); } });
   if (in_("commits")) D.commits.forEach((c, i) => { if (has(c[3]) || (hex && c[2].startsWith(q))) { m.commit[i] = 1; m.commits.push(i); } });
   if (in_("prs")) {
     D.prs.forEach((p, i) => { if (has(p.x) || has(p.r.split("/")[1] + prNum(p)) || prNum(p) === q) { m.pr[i] = 1; m.prs.push(i); } });
@@ -444,7 +446,14 @@ const view = D.span ? { a: D.span[0], b: D.span[1] } : { a: Math.max(dataStart, 
 const init = D.init || {};
 const state = { project: -1, side: init.side ?? true, notes: init.notes ?? false, q: init.q ?? "", sel: init.sel ?? -1, pick: init.pick ?? null,
   hover: null, gut: -1, open: init.open ?? { repos: false, ...Object.fromEntries(RT.map(t => [t.key, false])), sessions: true }, scope: new Set(Object.keys(SCOPES)) };
-try { const sc = init.scope ?? JSON.parse(localStorage.getItem("usage-timeline.scope") || "null"); if (Array.isArray(sc)) state.scope = new Set(sc.filter(k => k in SCOPES)); } catch {}
+// The scope is remembered by what it leaves out, so that a kind of search
+// added later is in it; an export remembers its own.
+const SCOPE_KEY = D.span ? "usage-timeline.export.scopeOff." + (D.id || D.span.join("-")) : "usage-timeline.scopeOff";
+try {
+  if (Array.isArray(init.scope)) state.scope = new Set(init.scope.filter(k => k in SCOPES));
+  const off = JSON.parse(localStorage.getItem(SCOPE_KEY) || "null");
+  if (Array.isArray(off)) state.scope = new Set(Object.keys(SCOPES).filter(k => !off.includes(k)));
+} catch {}
 // How many items of each resource type ran at once, as steps [t, count], for
 // the projects shown.
 function buildRunning() {
@@ -497,7 +506,7 @@ function renderScope() {
   $("scopePop").querySelectorAll("[data-only]").forEach(b => b.onclick = () => { state.scope = new Set([b.dataset.only]); setScope(); });
 }
 function setScope() {
-  try { localStorage.setItem("usage-timeline.scope", JSON.stringify([...state.scope])); } catch {}
+  try { localStorage.setItem(SCOPE_KEY, JSON.stringify(Object.keys(SCOPES).filter(k => !state.scope.has(k)))); } catch {}
   renderScope();
   if (state.q) { drawAll(); renderPanel(); }
 }
@@ -527,8 +536,10 @@ const run = c => `<svg width="18" height="10" viewBox="0 0 18 10"><rect x="0" y=
 const forkMark = `<svg width="10" height="12" viewBox="0 0 10 12"><path d="M5 0v4" stroke="var(--ink-2)" stroke-dasharray="2 2"/><circle cx="5" cy="7.5" r="3.2" fill="none" stroke="var(--ink-2)"/></svg>`;
 const prClosed = `<svg width="22" height="10" viewBox="0 0 22 10"><rect x=".5" y="2.5" width="21" height="5" rx="2" fill="none" stroke="var(--ink-3)"/></svg>`;
 const faded = `<i style="background:var(--ink-2);opacity:.42"></i>`;
+const answerMark = `<svg width="8" height="10" viewBox="0 0 8 10"><rect x="1" y="4" width="1.5" height="4" fill="var(--ink-2)"/><rect x="4.5" y="1" width="2" height="7" fill="var(--ink)"/></svg>`;
 const errDot = `<svg width="8" height="10" viewBox="0 0 8 10"><rect x="1" y="6" width="6" height="3" rx="1" fill="var(--critical)"/></svg>`;
 $("legend").innerHTML = [[tri, "Prompt", "A prompt: yours, a command, a peer's message or a notification"],
+  [answerMark, "Agent message", "A message the agent wrote, under the prompt row; the taller one is its answer, what it wrote after its last call"],
   ...KINDS.map(k => [sw(`var(--${k.c})`), esc(k.n), `Tool calls of this kind. A session's ${numWord(KINDS.length)} thin rows follow this order, top to bottom`]),
   [faded, "Subagent", "A call made by a subagent, drawn faded"], [errDot, "Error", "A call that failed"],
   [tick, "Commit"], [prBar, "PR", "A pull or merge request, from opened to merged"], [prOpen, "Open", "A PR still open"],
@@ -1071,6 +1082,18 @@ function drawCalls(top) {
 function drawSessionOverlay(L, y) {
   const ps = sessPrompts[L.s], qm = search();
   const k0 = lowerBound(ps, view.a, j => P[j].t);
+  // The agent's messages, under the prompts: a short tick each, a taller one
+  // where it answered.
+  for (const [key, h, color] of [["am", 4, colors["ink-2"]], ["aa", 7, colors.ink]]) {
+    ctx.fillStyle = color; let lastM = -9;
+    for (let q = Math.max(0, k0 - 1); q < ps.length && P[ps[q]].t <= view.b; q++) {
+      const p = P[ps[q]]; if (!p[key]) continue;
+      for (const off of p[key]) {
+        const x = Math.round(xOf(p.t + off)); if (x === lastM || x < GUTTER || x > W) continue; lastM = x;
+        ctx.fillRect(x - (h > 4 ? 1 : .75), y + PROW + 1 - h, h > 4 ? 2 : 1.5, h);
+      }
+    }
+  }
   let lastX = -9;
   for (let q = k0; q < ps.length; q++) {
     const i = ps[q], p = P[i]; if (p.t > view.b) break;
@@ -1331,6 +1354,7 @@ function hover(e) {
   else if (h.kind === "prompt") {
     const p = P[h.i], n = pCalls[h.i].length;
     html = `<b>${PROMPT_KINDS[p.k]}</b> <span class="k">· ${fmt(p.t)}</span><div>${p.x ? esc(p.x.slice(0, 280)) + (p.x.length > 280 ? "…" : "") : leftOut("prompts") ? `<span class="k">Text left out of this export</span>` : ""}</div>` +
+      (p.a ? `<div class="k" style="margin-top:4px">Answer</div><div>${esc(p.a.slice(0, 200)) + (p.a.length > 200 ? "…" : "")}</div>` : "") +
       `<div class="k">${n.toLocaleString()} tool calls · ${fmtDur(pEnd[h.i] - p.t)}${pErr[h.i] ? ` · ${pErr[h.i]} errors` : ""} · click for the turn</div>`;
   } else if (h.kind === "commit") {
     const c = D.commits[h.i];
@@ -1395,6 +1419,11 @@ function stepPrompt(d) {
 // ---- Panel ----------------------------------------------------------------
 const panel = $("panel");
 const shutSecs = new Set((() => { try { return JSON.parse(localStorage.getItem("usage-timeline.shut") || "[]"); } catch { return []; } })());
+// Some text on either side of where a search found it.
+function around(text, q, n = 70) {
+  const at = text.toLowerCase().indexOf(q), a = Math.max(0, at - n), b = Math.min(text.length, at + q.length + n);
+  return (a ? "…" : "") + text.slice(a, b).replace(/\s+/g, " ") + (b < text.length ? "…" : "");
+}
 // A search result: a prompt opens its turn, anything else its own view.
 function goTo(kind, i) {
   if (kind === "p") return select(i, true);
@@ -1427,10 +1456,11 @@ function renderPanel() {
     const row = (go, i, t, what) => `<li class="click" data-go="${go}" data-i="${i}"><span class="when">${dfDay.format(dateOf(t))}</span><span class="what">${what}</span></li>`;
     const part = (id, title, list, html) => list.length ? sec("q-" + id, `${title} · ${list.length.toLocaleString()}`,
       `<ul class="list">${list.slice(-MAX).reverse().map(html).join("")}</ul>` + (list.length > MAX ? `<p class="meta">The latest ${MAX} are listed.</p>` : "")) : "";
-    const n = qm.prompts.length + qm.commits.length + qm.prs.length + qm.rels.length + qm.res.reduce((s, l) => s + l.length, 0) + qm.calls.length;
+    const n = qm.prompts.length + qm.answers.length + qm.commits.length + qm.prs.length + qm.rels.length + qm.res.reduce((s, l) => s + l.length, 0) + qm.calls.length;
     panel.innerHTML = `<h2>${n ? n.toLocaleString() + " found" : "Nothing found"}</h2>` +
       `<p class="meta">“${esc(state.q)}” in ${state.scope.size ? Object.keys(SCOPES).filter(k => state.scope.has(k)).map(k => esc(`${SCOPES[k][0].toLowerCase()} (${SCOPES[k][1]})`)).join(", ") : "nothing: choose what to search in beside the box"}. Blue on the timeline. Click one to go to it.</p>` +
       part("prompts", "Prompts", qm.prompts, i => row("p", i, P[i].t, esc(P[i].x.slice(0, 140)))) +
+      part("answers", "Agent answers", qm.answers, i => row("p", i, P[i].t, esc(around(P[i].a, state.q)))) +
       part("commits", "Commits", qm.commits, i => { const c = D.commits[i]; return row("c", i, c[0], `<span class="mono">${c[2].slice(0, 8)}</span> ${esc(c[3])} <span class="meta">· ${esc(short(repoNames[c[1]]))}</span>`); }) +
       part("prs", "Pull requests", qm.prs, i => { const p = D.prs[i]; return row("r", i, p.a, `${esc(short(p.r))}${prNum(p)} ${esc(p.x)}`); }) +
       part("rels", "Releases", qm.rels, i => { const r = D.releases[i]; return row("l", i, r.t, `${esc(short(r.r))} ${esc(r.g)}`); }) +
@@ -1455,7 +1485,7 @@ function renderPanel() {
     sec("kinds", "Tool calls by kind", kindBars(counts)) +
     sec("tools", "Most used tools", `<ul class="list">${top.map(([t, n]) => `<li><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto">${n.toLocaleString()}</span></li>`).join("")}</ul>`) +
     failuresHtml(failed, calls, tools) +
-    sec("howto", "How to read it", `<p class="meta">Each session is a lane: ▼ marks a prompt, and the ${numWord(KINDS.length)} thin rows below it are the tool calls it led to, one row per kind, as wide as the call took; a red line under a call marks a failure. ` +
+    sec("howto", "How to read it", `<p class="meta">Each session is a lane: ▼ marks a prompt, a tick under it each message the agent wrote (taller for its answer), and the ${numWord(KINDS.length)} thin rows below it are the tool calls it led to, one row per kind, as wide as the call took; a red line under a call marks a failure. ` +
     `Click a prompt to open its turn, or a call, a commit, a pull request, a release, a session's name or a ${esc(RT.length ? RT[0].one : "resource")}'s to open it here. Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll or ↕ for taller rows, drag across the strip above or type dates at the top to pick a range. Drag a lane by its name to move it: ${["groups", "repositories", ...RT.map(t => esc(t.many)), "and sessions with their branches"].join(", ")}; “Order” at the top sorts each group and puts lanes back. Point at a lane's name and click × to hide it; “Hidden” at the top brings it back.</p>`);
   wireSections();
   panel.querySelectorAll("[data-fs]").forEach(el => el.onclick = () => {
@@ -1525,6 +1555,9 @@ function renderPrompt(k) {
     `<h2><span class="go" data-pk="session:${p.s}">${esc(sessionName(p.s))}</span></h2><p class="meta">${esc(D.projects[s.p])}${p.br ? " · " + esc(p.br) : ""} · ${PROMPT_KINDS[p.k]} · ${fmt(p.t)}</p>` +
     `<div class="row"><button class="btn" id="pv">← Previous</button><button class="btn" id="nx">Next →</button><button class="btn" id="zt">Zoom to turn</button><button class="btn" id="cl">Close</button></div>` +
     `<div class="text">${p.x ? esc(p.x) : leftOut("prompts") ? `<span class="meta">Text left out of this export</span>` : ""}</div>` +
+    sec("t-answer", "Answer", p.a ? `<div class="text answer">${esc(p.a)}</div>`
+      : `<p class="meta">${leftOut("answers") ? "Left out of this export." : "None: the agent wrote nothing after its last call."}</p>`,
+      "What the agent wrote after its last call in the turn") +
     `<div class="facts"><div><span>Turn</span><b>${fmtDur(pEnd[k] - p.t)}</b></div><div><span>Tool calls</span><b>${calls.length.toLocaleString()}</b>${pSide[k] ? ` <span class="meta">(${pSide[k]} by subagents)</span>` : ""}</div>` +
     `<div><span>Failed calls</span><b>${pErr[k]}</b></div><div><span>Model requests</span><b>${tk[4].toLocaleString()}</b></div>` +
     `<div><span>Output tokens</span><b>${fmtN(tk[1])}</b></div><div><span>Input tokens</span><b>${fmtN(tk[0] + tk[3])}</b> <span class="meta">+ ${fmtN(tk[2])} from cache</span></div>` +
@@ -1761,7 +1794,8 @@ document.addEventListener("pointerdown", e => {
 // the base's kinds, and its resources go with the lane keys, sorts and search
 // scopes naming them. The calls' details and failure messages, the base's
 // text, stay under the options above.
-const exportKeep = { prompts: true, titles: true, details: true, fails: true, search: true };
+const exportKeep = { prompts: true, answers: true, titles: true, details: true, fails: true, search: true };
+let exportCounts = {};
 const exportPlugins = Object.fromEntries(PLUGINS.map(([name]) => [name, true]));
 function exportData() {
   const A = Math.floor(view.a), B = Math.ceil(view.b), keep = exportKeep;
@@ -1788,9 +1822,11 @@ function exportData() {
     sessions.push(o);
   });
   const pMap = new Int32Array(P.length).fill(-1);
+  exportCounts = { answers: kept.filter(k => P[k].a).length };
   const prompts = kept.map((k, n) => {
     pMap[k] = n; const p = P[k];
-    return { s: sMap[p.s], t: p.t, e: p.e, k: p.k, x: keep.prompts ? p.x : "", br: p.br, tk: p.tk, m: p.m, c: p.c };
+    return { s: sMap[p.s], t: p.t, e: p.e, k: p.k, x: keep.prompts ? p.x : "", a: keep.answers ? p.a : undefined, am: p.am, aa: p.aa,
+      br: p.br, tk: p.tk, m: p.m, c: p.c };
   });
   const cMap = new Int32Array(N).fill(-1);
   calls.forEach((i, n) => { cMap[i] = n; });
@@ -1885,7 +1921,7 @@ const exportName = () => { const st = t => toInput(t).replace(/[-:]/g, "").repla
 function renderExport() {
   const d = exportData(), n = d.calls.length / 8, size = exportHtml(d).length;
   const count = (v, w) => `<li><span class="what">${w}</span><span class="when" style="margin-left:auto">${v.toLocaleString()}</span></li>`;
-  const texts = { prompts: d.prompts.filter(p => p.k < 3).length, titles: d.sessions.length, details: d.details.length - 1, fails: d.failMsgs.length,
+  const texts = { prompts: d.prompts.filter(p => p.k < 3).length, answers: exportCounts.answers, titles: d.sessions.length, details: d.details.length - 1, fails: d.failMsgs.length,
     search: "“" + state.q + "”" };
   $("expPop").innerHTML =
     `<p class="note">A page of its own, the same timeline holding only what this view shows: ${esc(fmt(view.a))} – ${esc(fmt(view.b))}, the lanes shown${state.project >= 0 ? ", " + esc(D.projects[state.project]) : ""}. Anything else is not in the file.</p>` +
@@ -1918,7 +1954,7 @@ function previewExport() {
   // The frame shares this page's storage: what it kept goes with it.
   box.querySelector('[data-a="close"]').onclick = () => {
     box.remove();
-    try { for (const k of ["order", "hidden"]) localStorage.removeItem(`usage-timeline.export.${k}.${data.id}`); } catch {}
+    try { for (const k of ["order", "hidden", "scopeOff"]) localStorage.removeItem(`usage-timeline.export.${k}.${data.id}`); } catch {}
   };
 }
 async function saveExport(html, name) {
