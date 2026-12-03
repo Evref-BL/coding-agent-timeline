@@ -45,10 +45,19 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
 
+      # The page's browser, kept from one run to the next for the Playwright
+      # the lockfile pins. The runner has the libraries it needs: installing
+      # them with apt took a minute, and up to seven when its mirror stalled.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: runner.os == 'Linux'
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
       - name: Page
         if: runner.os == 'Linux'
         run: |
-          npx playwright install --with-deps --only-shell chromium
+          npx playwright install --only-shell chromium
           npm run test:page
 
       - name: Package
