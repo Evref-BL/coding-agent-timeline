@@ -79,3 +79,10 @@ always stay. It also lists the plugins: one left out takes its kinds and resourc
 out of the file, and its calls show as the base's kinds, their details and
 failure messages kept unless left out too. **Preview** shows the file as
 someone opening it would. Save from a browser such as Chrome or Safari.
+
+A session's report opens on its session, and its export is the report to
+share. That export starts with what holds nothing private: the calls, their
+tools, times, details and failures. Prompt text, agent answers, the session's
+title, branch names and each call's arguments and answer start left out, and
+the dialog says the report is made to be public before anything is ticked. It
+also counts the strings the report command blanked in what the file holds.
