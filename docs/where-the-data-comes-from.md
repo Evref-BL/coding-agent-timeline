@@ -13,6 +13,11 @@
   last call in the turn. Its other messages show only as marks, and its
   reasoning is not kept: Claude Code stores most thinking blocks without their
   text.
+- **A report's evidence:** read when the report is built, so it says how the
+  machine is then: the system and processor, and the agent's version from the
+  transcript. The rest is what the tools that ran give it, which the timeline
+  takes as it is, blanked like the rest of the report; see
+  [Evidence from other tools](evidence-from-other-tools.md).
 - **Commits:** `git log --all` of every repository under the sessions'
   folders, stashes aside, by the author `config.json` names. A commit is tied to the session
   whose git command ran when it was committed.

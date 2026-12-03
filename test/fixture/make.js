@@ -25,7 +25,18 @@ export function makeFixture(root) {
   fs.mkdirSync(path.join(work, "lab", ".pharo-agent"));
   fs.writeFileSync(path.join(work, "lab", ".pharo-agent", "config.json"), JSON.stringify({ defaultImage: "lab-dev" }));
   transcripts(config, work, home, sha);
+  toolEvidence(root, home);
   return env;
+}
+
+/** What a tool says of the machine, as `report --evidence` reads it: its
+ * version, a path in the home folder, and a log. */
+function toolEvidence(root, home) {
+  fs.writeFileSync(path.join(root, "evidence.json"), JSON.stringify({ source: "lab-tools", sections: [
+    { title: "Versions", facts: [["lab-tools", "2.0.1"], ["Image", `${home.replaceAll("\\", "/")}/.lab/images/dev/dev.image`]] },
+    { title: "Debug log", text: "MessageNotUnderstood: Parser>>tokens\n3 November 2026 3:02:01.25 pm\n\n" +
+      "Parser(Object)>>doesNotUnderstand: #tokens\n\tReceiver: a Parser" },
+  ] }));
 }
 
 function repositories(work, env) {

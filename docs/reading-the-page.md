@@ -86,3 +86,9 @@ tools, times, details and failures. Prompt text, agent answers, the session's
 title, branch names and each call's arguments and answer start left out, and
 the dialog says the report is made to be public before anything is ticked. It
 also counts the strings the report command blanked in what the file holds.
+
+The panel of a report also says what the machine runs: the system, the
+processor and the agent's version, and what the tools that ran in the session
+say of it, each under its name, such as their versions and logs. Facts are
+always in the export; logs, which can print the user's data, are a part that
+starts left out.

@@ -120,8 +120,14 @@ npx @evref-bl/coding-agent-timeline report --session latest --from 14:05 --to 14
 
 `--from` and `--to` keep what ran between them, and `--keep` names the parts
 to keep beside the calls: `prompts`, `answers`, `titles`, `branches`,
-`details`, `fails`, `depth` (each call's arguments and answer), `all` or
-`none`.
+`details`, `fails`, `depth` (each call's arguments and answer), `logs` (the
+logs in the evidence), `all` or `none`.
+
+A report also says what the machine runs: the system, the processor and the
+agent's version. The tools that ran in the session add what they know, such
+as their versions and logs: `--evidence FILE` reads it as JSON, and a Node
+tool makes its own report command of the package's `report` function.
+[Evidence from other tools](docs/evidence-from-other-tools.md) says how.
 
 ## More
 
@@ -129,6 +135,8 @@ to keep beside the calls: `prompts`, `answers`, `titles`, `branches`,
   search, the order of the lanes and the export in full.
 - [Where the data comes from](docs/where-the-data-comes-from.md): sessions,
   commits, pull requests, cost and failures, and how each is tied to a session.
+- [Evidence from other tools](docs/evidence-from-other-tools.md): what a tool
+  adds to a report, as JSON or through the package's `report` function.
 - [Contributing](CONTRIBUTING.md): issues and pull requests.
 - [Building and testing](AGENTS.md): the tests, and the made-up machine they
   run the build on.

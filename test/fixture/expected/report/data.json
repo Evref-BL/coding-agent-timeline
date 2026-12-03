@@ -307,6 +307,44 @@
   }
  },
  "report": 1,
+ "evidence": [
+  {
+   "title": "This machine",
+   "facts": [
+    [
+     "System",
+     "…"
+    ],
+    [
+     "Processor",
+     "…"
+    ],
+    [
+     "Agent",
+     "Claude Code 2.1.0 (claude-desktop)"
+    ]
+   ]
+  },
+  {
+   "source": "lab-tools",
+   "title": "Versions",
+   "facts": [
+    [
+     "lab-tools",
+     "2.0.1"
+    ],
+    [
+     "Image",
+     "~/.lab/images/dev/dev.image"
+    ]
+   ]
+  },
+  {
+   "source": "lab-tools",
+   "title": "Debug log",
+   "text": "MessageNotUnderstood: Parser>>tokens\n3 November 2026 3:02:01.25 pm\n\nParser(Object)>>doesNotUnderstand: #tokens\n\tReceiver: a Parser"
+  }
+ ],
  "span": [
   -60,
   1980

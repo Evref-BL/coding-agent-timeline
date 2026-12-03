@@ -150,6 +150,7 @@ main {
 }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin-top: 12px; }
 .facts div > span { display: block; color: var(--ink-2); font-size: 11px; }
+.facts div { overflow-wrap: anywhere; }
 .facts div b { font-weight: 600; }
 .bars { display: grid; grid-template-columns: 64px 1fr 44px; gap: 3px 8px; align-items: center; font-size: 12px; }
 .bars .track { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
@@ -398,10 +399,14 @@ const leftOut = what => (D.left || []).includes(what);
 // What an export may leave out (see Export).
 const EXPORT_KEEP = { prompts: "Prompt text", answers: "Agent answers", titles: "Session titles", branches: "Branch names",
   subjects: "Commit messages and pull request titles", details: "Call details: commands, paths, arguments", fails: "Failure messages", search: "Search text",
-  depth: "Each call's arguments and answer" };
+  depth: "Each call's arguments and answer", logs: "Logs from this machine" };
 // A session's report, which the report command builds: made to be shared in
 // public, its export starts with only what holds nothing private.
 const REPORT = Boolean(D.report);
+// What a report found on the machine: its own facts, then what the tools
+// that ran say of it, each section under its tool's name.
+const EVIDENCE = D.evidence || [];
+const isLog = x => typeof x.text === "string";
 
 // ---- Formatting -----------------------------------------------------------
 const dfFull = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -1536,9 +1541,9 @@ function renderPanel() {
   panel.innerHTML = `<h2>In view</h2><p class="meta">${fmt(view.a)} – ${fmt(view.b)}</p>` +
     sec("kinds", "Tool calls by kind", kindBars(counts)) +
     sec("tools", "Most used tools", `<ul class="list">${top.map(([t, n]) => `<li><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto">${n.toLocaleString()}</span></li>`).join("")}</ul>`) +
-    failuresHtml(failed, calls, tools) +
+    failuresHtml(failed, calls, tools) + evidenceHtml() +
     sec("howto", "How to read it", `<p class="meta">Each session is a lane: ▼ marks a prompt, a tick under it each message the agent wrote (taller for its answer), and the ${numWord(KINDS.length)} thin rows below it are the tool calls it led to, one row per kind, as wide as the call took; a red line under a call marks a failure. ` +
-    `Click a prompt to open its turn, or a call, a commit, a pull request, a release, a session's name or a ${esc(RT.length ? RT[0].one : "resource")}'s to open it here. Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll or ↕ for taller rows, drag across the strip above or type dates at the top to pick a range. Drag a lane by its name to move it: ${["groups", "repositories", ...RT.map(t => esc(t.many)), "and sessions with their branches"].join(", ")}; “Order” at the top sorts each group and puts lanes back. Point at a lane's name and click × to hide it; “Hidden” at the top brings it back.</p>`);
+    `Click a prompt to open its turn, or a call, a commit, a pull request, a release, a session's name or ${(one => (/^[aeiou]/i.test(one) ? "an " : "a ") + esc(one))(RT.length ? RT[0].one : "resource")}'s to open it here. Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll or ↕ for taller rows, drag across the strip above or type dates at the top to pick a range. Drag a lane by its name to move it: ${["groups", "repositories", ...RT.map(t => esc(t.many)), "and sessions with their branches"].join(", ")}; “Order” at the top sorts each group and puts lanes back. Point at a lane's name and click × to hide it; “Hidden” at the top brings it back.</p>`);
   wireSections();
   panel.querySelectorAll("[data-fs]").forEach(el => el.onclick = () => {
     const [k, v] = el.dataset.fs.split(":"), q = { [k]: +v };
@@ -1548,6 +1553,12 @@ function renderPanel() {
   });
   panel.querySelectorAll("[data-fc]").forEach(li => li.onclick = () => pick("call", +li.dataset.fc, true));
   const clear = $("fclear"); if (clear) clear.onclick = () => { state.fsel = null; drawAll(); renderPanel(); };
+}
+// What a report found on the machine, each section its own: facts, or a log.
+function evidenceHtml() {
+  return EVIDENCE.map((x, i) => sec(`ev-${i}`, (x.source ? esc(x.source) + " · " : "") + esc(x.title),
+    isLog(x) ? `<div class="text mono">${esc(x.text)}</div>` : `<div class="facts">${x.facts.map(([l, v]) => fact(esc(l), esc(v))).join("")}</div>`)).join("") +
+    (leftOut("logs") ? sec("ev-logs", "Logs", `<p class="meta">The logs from the machine are left out of this report.</p>`) : "");
 }
 // The failed calls in view: how many, why, what came next, which tools, and
 // the error messages that repeat. Each can be picked: its calls are outlined on
@@ -1863,12 +1874,14 @@ document.addEventListener("pointerdown", e => {
 // what was written: the prompts, the answers, the titles and branches, and
 // each call's arguments and answer.
 const exportKeep = REPORT
-  ? { prompts: false, answers: false, titles: false, branches: false, subjects: false, details: true, fails: true, search: false, depth: false }
-  : { prompts: true, answers: true, titles: true, branches: true, subjects: true, details: true, fails: true, search: true };
+  ? { prompts: false, answers: false, titles: false, branches: false, subjects: false, details: true, fails: true, search: false, depth: false, logs: false }
+  : { prompts: true, answers: true, titles: true, branches: true, subjects: true, details: true, fails: true, search: true, logs: true };
 // What there is to keep: a search only with a search, a call's arguments
 // and answer only in a report, which holds no commits or pull requests, and
 // nothing the data left out already.
-const keepable = k => (k !== "search" || state.q) && (k !== "depth" || D.depth) && (k !== "subjects" || !REPORT) && !leftOut(k);
+const keepable = k => (k !== "search" || state.q) && (k !== "depth" || D.depth) && (k !== "subjects" || !REPORT) &&
+  (k !== "logs" || EVIDENCE.some(isLog)) && !leftOut(k);
+const keptEvidence = list => exportKeep.logs ? list : list.filter(x => !isLog(x));
 let exportCounts = {};
 const exportPlugins = Object.fromEntries(PLUGINS.map(([name]) => [name, true]));
 function exportData() {
@@ -1898,7 +1911,8 @@ function exportData() {
   });
   const pMap = new Int32Array(P.length).fill(-1);
   exportCounts = { answers: kept.filter(k => P[k].a).length, branches: new Set(kept.map(k => P[k].br).filter(Boolean)).size,
-    depth: D.depth ? calls.filter(i => D.depth.args[i] != null || D.depth.answers[i] != null).length : 0 };
+    depth: D.depth ? calls.filter(i => D.depth.args[i] != null || D.depth.answers[i] != null).length : 0,
+    logs: EVIDENCE.filter(isLog).length };
   const prompts = kept.map((k, n) => {
     pMap[k] = n; const p = P[k], t = Math.max(p.t, A);
     // The agent's messages, in seconds after the prompt, those in range.
@@ -1972,7 +1986,7 @@ function exportData() {
     failClasses: D.failClasses, fails, failPats: pats, failMsgs: msgs, repos, commits, prs, releases, plugins,
     repoProjects: repos.map(n => [...repoProj[repoOf(n)]].filter(p => projIdx.has(p)).map(p => projIdx.get(p))),
     commitUrls: Object.fromEntries(repos.filter(n => D.commitUrls?.[n]).map(n => [n, D.commitUrls[n]])),
-    ...(REPORT && { report: 1 }),
+    ...(REPORT && { report: 1 }), ...(D.evidence && { evidence: keptEvidence(D.evidence) }),
     ...(D.depth && keep.depth && { depth: { args: calls.map(i => D.depth.args[i]), answers: calls.map(i => D.depth.answers[i]) } }),
     span: [0, B - A], id: Math.random().toString(36).slice(2, 10),
     left: Object.keys(EXPORT_KEEP).filter(k => leftOut(k) || (keepable(k) && !keep[k])),
@@ -2016,7 +2030,7 @@ function renderExport() {
   const count = (v, w) => `<li><span class="what">${w}</span><span class="when" style="margin-left:auto">${v.toLocaleString()}</span></li>`;
   const texts = { prompts: d.prompts.filter(p => p.k < 3).length, answers: exportCounts.answers, titles: d.sessions.length,
     branches: exportCounts.branches, subjects: d.commits.length + d.prs.length, details: d.details.length - 1, fails: d.failMsgs.length,
-    search: "“" + state.q + "”", depth: exportCounts.depth };
+    search: "“" + state.q + "”", depth: exportCounts.depth, logs: exportCounts.logs };
   const blanked = REPORT ? (JSON.stringify(d).match(BLANKED) || []).length : 0;
   $("expPop").innerHTML = (REPORT
     ? `<p class="note">The report to share: this session from ${esc(fmt(view.a))} to ${esc(fmt(view.b))}, its calls, their tools, times and failures, and what you tick below. Anything else is not in the file.</p>` +
