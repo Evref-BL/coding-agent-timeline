@@ -311,6 +311,9 @@ process.exitCode = await report(process.argv.slice(2), { command: "lab report", 
   () => { throw new Error("the lab is closed\\nand more"); },
   [() => ({ source: "lab-tools", sections: [{ title: "Broken", facts: "none", text: "a log" }] })],
   null,
+  () => { throw Object.create(null); },
+  { source: "lab-tools", title: "Secrets", facts: [["API_KEY", "q8Zr2Lm9Xw4Tp7VnB3kC"], ["password", "hunter2xyz"]],
+    sections: [{ source: "lab-db", title: "Database", facts: [["Engine", "sqlite"]] }] },
 ] });\n`);
   // In a folder whose config.json is another tool's.
   const r = run(["--session", "cccc", "--from", "15:01", "--to", "15:10", "--keep", "none"], { config: '{"since": "last week"}', bin });
@@ -322,7 +325,11 @@ process.exitCode = await report(process.argv.slice(2), { command: "lab report", 
       ["From", "2026-11-03T14:01:00.000Z"], ["To", "2026-11-03T14:10:00.000Z"], ["Runs", "2"],
       ["Images", '{"pharo":{"images":["lab-dev"]}}']] },
     { title: "Evidence", facts: [["Not read", "the lab is closed"]] },
-    { source: "lab-tools", title: "Evidence", facts: [["Not read", "evidence is to be {source, sections}, each section {title, facts: [[label, value]]} or {title, text}"]] }]);
+    { source: "lab-tools", title: "Evidence", facts: [["Not read", "evidence is to be {source, sections}, each section {title, facts: [[label, value]]} or {title, text}"]] },
+    { title: "Evidence", facts: [["Not read", "it threw what says nothing"]] },
+    // A value whose label names a secret is blanked; a section keeps its own source.
+    { source: "lab-tools", title: "Secrets", facts: [["API_KEY", "[redacted secret]"], ["password", "[redacted secret]"]] },
+    { source: "lab-db", title: "Database", facts: [["Engine", "sqlite"]] }]);
   assert.match(r.log, /^evidence not read from lab-tools: evidence is to be/m);
   assert.deepEqual(data.left, ["prompts", "answers", "titles", "branches", "details", "fails", "depth"], "no logs were given");
   assert.match(r.log, /^evidence from lab-tools: Range$/m);
@@ -355,10 +362,20 @@ test("a report blanks secrets and emails, and writes the home folder ~", () => {
   assert.match(r.log, /^blanked: 4 strings shaped like a secret, an email or a name; the home folder reads ~$/m);
 });
 
-test("report says it cannot write the page where --out names a folder", () => {
-  const r = run(["report", "--session", "cccc", "--out", "."], { config: null });
-  assert.equal(r.status, 1, r.log);
-  assert.match(r.last, /^cannot write the page: /);
+test("report says it cannot write the page where --out names a folder, or a file as one", () => {
+  for (const out of [".", path.join(ROOT, "package.json", "report.html")]) {
+    const r = run(["report", "--session", "cccc", "--out", out], { config: null });
+    assert.equal(r.status, 1, r.log);
+    assert.match(r.last, /^cannot write the page: /);
+  }
+});
+
+test("report reads an evidence file in UTF-16, as Windows PowerShell 5.1 redirects it", () => {
+  const file = path.join(tmp, "evidence-utf16.json");
+  fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(fs.readFileSync(evidenceFile(), "utf8"), "utf16le")]));
+  const r = run(["report", "--session", "cccc", "--evidence", file], { config: null });
+  assert.equal(r.status, 0, r.log);
+  assert.deepEqual(reportData(r, "report-cccc3333.html").evidence.slice(1).map((x) => x.title), ["Versions", "Debug log"]);
 });
 
 test("what report says when it cannot build", async (t) => {
