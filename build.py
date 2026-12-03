@@ -293,13 +293,24 @@ def fail_pattern(msg):
     return p[:140]
 
 
+# What the host puts before a prompt for the agent to read, not typed.
+CONTEXT_BLOCK = re.compile(r"\s*<(system-reminder|artifact-view-context|ide_opened_file|ide_selection)\b[^>]*>.*?</\1>\s*", re.S)
+
+
 def classify(o, text):
     """The prompt's kind and the text to show, or None for what is no prompt."""
     origin = o.get("origin")
     okind = origin.get("kind") if isinstance(origin, dict) else None
     turn = o.get("turnOrigin") if isinstance(o.get("turnOrigin"), str) else None
     s = text.lstrip()
+    while True:
+        m = CONTEXT_BLOCK.match(s)
+        if not m:
+            break
+        s = s[m.end():]
     if not s or o.get("isCompactSummary") or s.startswith("This session is being continued"):
+        return None
+    if s.startswith("[Request interrupted by user"):
         return None
     if s.startswith("<task-notification") or okind == "task-notification" or turn == "task_notification":
         m = re.search(r"<summary>(.*?)</summary>", s, re.S)
@@ -313,8 +324,12 @@ def classify(o, text):
     if s.startswith("<bash-input>"):
         m = re.search(r"<bash-input>(.*?)</bash-input>", s, re.S)
         return "shell", "! " + (m.group(1) if m else "")[:4000]
-    if s.startswith("<"):
-        return None
+    if s.startswith("<side-sessions-event"):
+        return "notification", re.sub(r"<[^>]+>", " ", s).strip()[:400]
+    if s.startswith("<pasted_content"):
+        return "human", re.sub(r"</?pasted_content\b[^>]*>", "", s).strip()[:4000]
+    if re.match(r"<[A-Za-z]", s):
+        return None   # what a command printed, and the host's other tags
     return "human", s[:4000]
 
 
@@ -383,9 +398,26 @@ def read_transcripts():
                 # Some forks rewrite the copied records' sessionId but keep
                 # their uuids: the session that wrote a uuid first owns it.
                 u = o.get("uuid")
-                if u and typ in ("user", "assistant"):
+                if u and typ in ("user", "assistant", "attachment"):
                     rsid = uuid_owner.setdefault(u, rsid)
                 own = rsid == sid
+                if typ == "attachment":
+                    # A prompt sent while the agent works reaches it as an
+                    # attachment within the turn, never as a user record. A
+                    # notification that arrives so starts no turn of its own.
+                    a = o.get("attachment")
+                    if (isinstance(a, dict) and a.get("type") == "queued_command" and a.get("commandMode") == "prompt"
+                            and o.get("timestamp") and not sidechain_file and not o.get("isSidechain") and u not in prompts):
+                        origin = a.get("origin") if isinstance(a.get("origin"), dict) else {}
+                        text = text_of(a.get("prompt"))
+                        if not text and isinstance(a.get("prompt"), list):
+                            text = "[image]"
+                        got = None if a.get("isMeta") and origin.get("kind") != "peer" else classify(a, text)
+                        if got and got[0] != "notification":
+                            prompts[u or f"{rsid}:{o['timestamp']}"] = dict(
+                                sid=rsid, t=when(o["timestamp"]), kind=got[0], text=got[1],
+                                branch=o.get("gitBranch") or "", cwd=o.get("cwd") or "")
+                    continue
                 if typ == "custom-title":
                     # A copied title is the parent's name when it was forked.
                     sessions.setdefault(rsid, {})["title" if own else "copiedTitle"] = o.get("customTitle")
