@@ -2,8 +2,9 @@
 
 ## The lanes
 
-Each session is a lane: ▼ marks a prompt, and the thin rows below it are the
-tool calls it led to, one row per kind, as wide as the call took. A red line
+Each session is a lane: ▼ marks a prompt, a tick under it each message the
+agent wrote, taller for its answer, and the thin rows below are the tool calls
+it led to, one row per kind, as wide as the call took. A red line
 under a call marks a failure. A session forked or resumed from another sits
 under it, indented.
 
@@ -21,8 +22,9 @@ The panel beside the timeline shows what happened in view: calls by kind, the
 tools used most, and the failed calls, by class, by what the agent did next,
 by tool, and by the troubles that come back. Click one to outline its calls.
 
-Click a prompt to see its turn: the calls, tokens, resources, commits and pull
-requests it led to. Click anything else, a call, a commit, a pull request, a
+Click a prompt to see its turn: the agent's answer, what it wrote after its last
+call, and the calls, tokens, resources, commits and pull requests the turn led
+to. Click anything else, a call, a commit, a pull request, a
 release, a session's name or a resource's, to open it in the panel: what the
 timeline knows of it, a link to it on GitHub or GitLab, its turn, and ← → to
 the one before and after it.
@@ -30,7 +32,7 @@ the one before and after it.
 ## Search
 
 The search looks in everything, or in the kinds chosen beside it: prompts,
-commits, pull requests, releases, each kind of resource, tool calls, or any
+agent answers, commits, pull requests, releases, each kind of resource, tool calls, or any
 few of them. What it finds is blue on the timeline and listed in the panel.
 
 ## Order
@@ -65,7 +67,7 @@ notifications, which their toggles only draw or hide. The export opens on the
 same range, panel, search, search scope, toggles and lane order.
 
 Before saving, the dialog counts what the export holds and can leave out
-prompt text, session titles, call details, failure messages and the search
+prompt text, agent answers, session titles, call details, failure messages and the search
 text. It also lists the plugins: one left out takes its kinds and resources
 out of the file, and its calls show as the base's kinds, their details and
 failure messages kept unless left out too. **Preview** shows the file as
