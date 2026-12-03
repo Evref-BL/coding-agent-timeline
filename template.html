@@ -1795,6 +1795,7 @@ document.addEventListener("pointerdown", e => {
 // scopes naming them. The calls' details and failure messages, the base's
 // text, stay under the options above.
 const exportKeep = { prompts: true, answers: true, titles: true, details: true, fails: true, search: true };
+let exportCounts = {};
 const exportPlugins = Object.fromEntries(PLUGINS.map(([name]) => [name, true]));
 function exportData() {
   const A = Math.floor(view.a), B = Math.ceil(view.b), keep = exportKeep;
@@ -1821,6 +1822,7 @@ function exportData() {
     sessions.push(o);
   });
   const pMap = new Int32Array(P.length).fill(-1);
+  exportCounts = { answers: kept.filter(k => P[k].a).length };
   const prompts = kept.map((k, n) => {
     pMap[k] = n; const p = P[k];
     return { s: sMap[p.s], t: p.t, e: p.e, k: p.k, x: keep.prompts ? p.x : "", a: keep.answers ? p.a : undefined, am: p.am, aa: p.aa,
@@ -1919,7 +1921,7 @@ const exportName = () => { const st = t => toInput(t).replace(/[-:]/g, "").repla
 function renderExport() {
   const d = exportData(), n = d.calls.length / 8, size = exportHtml(d).length;
   const count = (v, w) => `<li><span class="what">${w}</span><span class="when" style="margin-left:auto">${v.toLocaleString()}</span></li>`;
-  const texts = { prompts: d.prompts.filter(p => p.k < 3).length, titles: d.sessions.length, details: d.details.length - 1, fails: d.failMsgs.length,
+  const texts = { prompts: d.prompts.filter(p => p.k < 3).length, answers: exportCounts.answers, titles: d.sessions.length, details: d.details.length - 1, fails: d.failMsgs.length,
     search: "“" + state.q + "”" };
   $("expPop").innerHTML =
     `<p class="note">A page of its own, the same timeline holding only what this view shows: ${esc(fmt(view.a))} – ${esc(fmt(view.b))}, the lanes shown${state.project >= 0 ? ", " + esc(D.projects[state.project]) : ""}. Anything else is not in the file.</p>` +
