@@ -165,6 +165,10 @@ def first_line(s, n=90):
 def detail_of(name, inp):
     if not isinstance(inp, dict):
         return ""
+    for p in PLUGINS:
+        d = p.call_detail(name, inp) if hasattr(p, "call_detail") else None
+        if d is not None:
+            return d
     if name == "Bash":
         return first_line(inp.get("command"))
     if name in FILES:

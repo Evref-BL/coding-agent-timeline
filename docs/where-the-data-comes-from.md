@@ -26,6 +26,12 @@
   Code's own counter (`cost-state`) carries a parent's cost into its forks and
   resumes, so it is not read; on unforked sessions the two agree within a few
   percent.
+- **Call details:** one short label a call, what it acts on: a shell
+  command's first line, a file's name, a subagent's description; for another
+  tool, the first text among its common arguments (a name, a class, a path, a
+  query, code), or what a plugin reads from them, such as `Class>>selector` for
+  a Pharo method or the classes a test run ran. The arguments themselves are
+  not kept.
 - **Failures:** what each failed call answered, cut to its first line, and a
   class read from that text (`FAIL_BASE` in `build.py`, with what the plugins
   add): exception, compilation, input schema, domain, timeout and unreachable
