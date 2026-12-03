@@ -12,10 +12,12 @@ GitHub through gh and GitLab through glab. Writes timeline.html and
     python3 build.py --reuse      # the page again, from the last run's data
 """
 import argparse
+import base64
 import bisect
 import collections
 import datetime as dt
 import glob
+import gzip
 import importlib.util
 import json
 import os
@@ -1138,10 +1140,12 @@ def write_page(blob):
         sys.exit(".data.json is from an older build: run build.py without --reuse")
     template = open(os.path.join(HERE, "template.html"), encoding="utf-8").read()
     out = os.path.join(HERE, "timeline.html")
-    with open(out, "w", encoding="utf-8", errors="replace") as f:
-        # "<" written \u003c, so that no text in the data can close its element.
-        assert template.count("/*DATA*/") == 1
-        f.write(template.replace("/*DATA*/", blob.replace("<", "\\u003c")))
+    # The data packed: gzip, in base64, which the page unpacks as it opens. It
+    # is about a third of its JSON, and no text in it can close its element.
+    packed = base64.b64encode(gzip.compress(blob.encode("utf-8", "replace"), 9, mtime=0)).decode("ascii")
+    assert template.count("/*DATA*/") == 1
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(template.replace("/*DATA*/", packed))
     print(f"wrote {out} ({os.path.getsize(out) / 1e6:.1f} MB)", file=sys.stderr)
 
 
