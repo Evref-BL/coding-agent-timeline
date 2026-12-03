@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+// gh, answering from ../forges.json what the build asks of GitHub.
+const fs = require("node:fs");
+const path = require("node:path");
+const { github } = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "forges.json"), "utf8"));
+const args = process.argv.slice(2);
+if (process.env.FIXTURE_LOG) fs.appendFileSync(process.env.FIXTURE_LOG, JSON.stringify(["gh", ...args]) + "\n");
+const field = (name) => {
+  for (let i = 0; i < args.length - 1; i++) if (args[i] === "-f" && args[i + 1].startsWith(name + "=")) return args[i + 1].slice(name.length + 1);
+  return null;
+};
+if (args[0] === "auth" && args[1] === "token") {
+  process.stdout.write(github.token + "\n");
+} else if (args[0] === "api" && args[1] === "graphql") {
+  // A week's pull requests, a page of one each, so that the build pages.
+  const m = /created:(\S+)\.\.(\S+)/.exec(field("q"));
+  const found = github.prs.filter((p) => p.createdAt.slice(0, 10) >= m[1] && p.createdAt.slice(0, 10) <= m[2]);
+  const at = Number(field("after") ?? 0);
+  const nodes = found.slice(at, at + 1);
+  process.stdout.write(JSON.stringify({ data: { search: { issueCount: found.length,
+    pageInfo: { hasNextPage: at + 1 < found.length, endCursor: String(at + 1) }, nodes } } }));
+} else if (args[0] === "api" && /^repos\/.+\/releases/.test(args[1])) {
+  const repo = /^repos\/(.+)\/releases/.exec(args[1])[1];
+  if (!github.releases[repo]) {
+    process.stderr.write("HTTP 404: Not Found\n");
+    process.exit(1);
+  }
+  process.stdout.write(JSON.stringify(github.releases[repo]));
+} else {
+  process.stderr.write(`gh fixture: no answer for ${args.join(" ")}\n`);
+  process.exit(1);
+}

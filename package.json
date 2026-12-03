@@ -1,0 +1,32 @@
+{
+  "name": "@evref-bl/coding-agent-timeline",
+  "version": "0.1.0",
+  "description": "One page of the AI coding agents' sessions on a machine, with the commits, pull requests and releases they led to.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Evref-BL/coding-agent-timeline.git"
+  },
+  "type": "module",
+  "bin": {
+    "coding-agent-timeline": "bin/coding-agent-timeline.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "plugins",
+    "template.html",
+    "config.example.json"
+  ],
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:page": "node --test test/page/*.test.js",
+    "package:check": "npm pack --dry-run"
+  },
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
+}

@@ -1,0 +1,169 @@
+// The page in a browser, on the fixture's data: what it shows in each view
+// is to stay what test/fixture/expected/page.json holds, its controls are to
+// work, its export to open on its own, and nothing it runs to throw.
+// UPDATE_EXPECTED=1 rewrites page.json when a change is meant to change it.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { chromium } from "playwright";
+import { writePage } from "../../lib/build.js";
+
+const ROOT = path.resolve(import.meta.dirname, "..", "..");
+const EXPECTED = path.join(ROOT, "test", "fixture", "expected", "page.json");
+const UPDATE = process.env.UPDATE_EXPECTED === "1";
+const NOW = new Date("2026-11-05T12:00:00Z");
+
+let tmp, browser, context, page, errors;
+const shown = {};
+
+before(async () => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-page-"));
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"));
+  data.built = "2026-11-05T12:00:00+00:00";
+  writePage(tmp, JSON.stringify(data));
+  browser = await chromium.launch();
+  context = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: "en-GB", timezoneId: "Europe/Paris",
+    acceptDownloads: true });
+  page = await open(path.join(tmp, "timeline.html"));
+});
+
+after(async () => {
+  await browser?.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+  if (UPDATE) fs.writeFileSync(EXPECTED, JSON.stringify(shown, null, 1) + "\n");
+});
+
+/** A page opened at NOW, its errors kept. */
+async function open(file) {
+  const p = await context.newPage();
+  errors = [];
+  p.on("pageerror", (e) => errors.push(String(e)));
+  p.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  await p.clock.setFixedTime(NOW);
+  await p.goto("file://" + file);
+  await p.waitForFunction(() => document.querySelector("#stats").textContent.length > 0);
+  return p;
+}
+
+/** What the page shows outside its canvases, once the counts and search it
+ * puts off a moment are done. */
+const view = (p = page) => p.evaluate(async () => {
+  await new Promise((done) => setTimeout(done, 400));
+  await new Promise((done) => requestAnimationFrame(done));
+  const text = (sel) => document.querySelector(sel).innerText;
+  return { sub: text("#sub"), stats: text("#stats"), panel: text("#panel"), range: [document.querySelector("#from").value, document.querySelector("#to").value] };
+});
+
+/** Records what the page shows under `name`, and checks it against page.json. */
+async function expectView(name, got) {
+  got ??= await view();
+  shown[name] = got;
+  if (!UPDATE) assert.deepEqual(got, JSON.parse(fs.readFileSync(EXPECTED, "utf8"))[name], `the page's ${name} view differs`);
+  assert.deepEqual(errors, []);
+}
+
+/** The tooltips the timeline shows, by where the pointer was: the pointer
+ * moved over it in small steps, in the page. */
+const tooltips = () => page.evaluate(() => {
+  const tl = document.querySelector("#tl"), tip = document.querySelector("#tip");
+  const box = tl.getBoundingClientRect(), found = [];
+  for (let y = box.top + 2; y < box.bottom; y += 3) {
+    for (let x = box.left + 2; x < box.right; x += 6) {
+      tl.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+      if (!tip.hidden && tip.innerText) found.push({ x, y, t: tip.innerText });
+    }
+  }
+  tl.dispatchEvent(new PointerEvent("pointerleave"));
+  return found;
+});
+
+const press = (name) => page.locator(`#presets button:text-is("${name}")`).click();
+
+test("it opens on the last week, and each range shows its own counts", async () => {
+  await expectView("open");
+  for (const name of ["All", "Day", "Hour", "Week"]) {
+    await press(name);
+    await expectView(name);
+  }
+});
+
+test("a project, the subagents and the notifications filter what it counts", async () => {
+  await press("All");
+  await page.selectOption("#project", { label: "lab" });
+  await expectView("project lab");
+  await page.selectOption("#project", { index: 0 });
+  await page.uncheck("#side");
+  await expectView("no subagents");
+  await page.check("#side");
+  await page.check("#notes");
+  await expectView("notifications");
+  await page.uncheck("#notes");
+});
+
+test("a search keeps what it finds, in what its scope names", async () => {
+  await press("All");
+  await page.fill("#q", "image_start");
+  await page.locator("#q").press("Enter");
+  await expectView("search");
+  await page.click("#scopeBtn");
+  assert.equal(await page.locator("#scopePop").isVisible(), true);
+  await expectView("search scope", { pop: await page.locator("#scopePop").innerText() });
+  await page.keyboard.press("Escape");
+  await page.fill("#q", "");
+  await page.locator("#q").press("Enter");
+});
+
+test("the lanes' order has its choices", async () => {
+  await page.click("#ordBtn");
+  assert.equal(await page.locator("#ordPop").isVisible(), true);
+  await expectView("order", { pop: await page.locator("#ordPop").innerText() });
+  await page.keyboard.press("Escape");
+});
+
+test("a prompt opens its turn, with the agent's answer", async () => {
+  await press("All");
+  const at = (await tooltips()).find((h) => h.t.startsWith("Prompt") && h.t.includes("Add the price list 💶"));
+  assert.ok(at, "no prompt's tooltip names Add the price list");
+  await page.mouse.click(at.x, at.y);
+  const panel = await page.locator("#panel").innerText();
+  assert.match(panel, /Add the price list 💶/);
+  assert.match(panel, /Done: the price list is in, and pull request 7 holds it\./);
+  assert.deepEqual(errors, []);
+});
+
+test("the calls' tooltips name their tool, what it acted on and why it failed", async () => {
+  // The Pharo session's half hour, where each call has room of its own.
+  await page.fill("#from", "2026-11-03T15:00");
+  await page.fill("#to", "2026-11-03T15:35");
+  await page.locator("#to").press("Enter");
+  const tips = (await tooltips()).map((h) => h.t).join("\n");
+  for (const said of ["pharo · evaluate · Pharo", "a := 3 + 4.", "pharo · method_compile", "Parser>>parse, Parser>>next:",
+    "MessageNotUnderstood: Parser>>tokens", "ParserTest", "image lab-dev", "glab mr create --fill", "declined"]) {
+    assert.ok(tips.includes(said), `no tooltip says ${said}`);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("an export is a page of its own, holding only what its view shows", async () => {
+  await press("All");
+  await page.selectOption("#project", { label: "shop" });
+  // Where the browser has no save dialog, the export downloads.
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
+  await page.click("#expBtn");
+  assert.equal(await page.locator("#expPop").isVisible(), true);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.click("#expSave")]);
+  const file = path.join(tmp, download.suggestedFilename());
+  await download.saveAs(file);
+  const main = page;
+  page = await open(file);
+  try {
+    await expectView("export");
+    assert.match((await view()).sub, /^3 sessions · /);
+  } finally {
+    await page.close();
+    page = main;
+  }
+  await page.selectOption("#project", { index: 0 });
+});

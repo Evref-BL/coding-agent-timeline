@@ -3,5 +3,8 @@ config.json
 .data.json
 .gitlab.json
 timeline.html
+timeline-*.html
 spans/
-__pycache__/
+
+# The tests' own dependencies.
+node_modules/

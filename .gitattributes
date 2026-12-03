@@ -1,0 +1,3 @@
+# The tests compare the fixture's expected output byte for byte, and run its
+# gh and glab as scripts: their lines end the same on every system.
+test/fixture/** text eol=lf

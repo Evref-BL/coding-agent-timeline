@@ -1,0 +1,864 @@
+{
+ "v": 2,
+ "t0": 1793610000,
+ "kinds": [
+  {
+   "n": "Shell",
+   "c": "k1"
+  },
+  {
+   "n": "Files",
+   "c": "k2"
+  },
+  {
+   "n": "Agents",
+   "c": "k3"
+  },
+  {
+   "n": "Web",
+   "c": "k4"
+  },
+  {
+   "n": "Other",
+   "c": "k5"
+  }
+ ],
+ "projects": [
+  "shop",
+  "lab",
+  "Chat scratch 2026-11-04",
+  "Probe · work"
+ ],
+ "sessions": [
+  {
+   "id": "aaaa1111",
+   "title": "Price list",
+   "p": 0,
+   "entry": "cli",
+   "a": 0,
+   "b": 1265,
+   "cost": 0.12
+  },
+  {
+   "id": "bbbb2222",
+   "title": "",
+   "p": 0,
+   "entry": "cli",
+   "a": 5400,
+   "b": 9620,
+   "cost": 0.03,
+   "f": 0,
+   "ft": 4,
+   "d": 1
+  },
+  {
+   "id": "ffff6666",
+   "title": "",
+   "p": 0,
+   "entry": "cli",
+   "a": 10800,
+   "b": 10805,
+   "cost": 0.01,
+   "f": 0,
+   "ft": 4,
+   "d": 1
+  },
+  {
+   "id": "cccc3333",
+   "title": "Parser loader",
+   "p": 1,
+   "entry": "claude-desktop",
+   "a": 104400,
+   "b": 106320,
+   "cost": 0.14
+  },
+  {
+   "id": "dddd4444",
+   "title": "",
+   "p": 2,
+   "entry": "claude-desktop",
+   "a": 169200,
+   "b": 169500,
+   "cost": 0.01
+  },
+  {
+   "id": "eeee5555",
+   "title": "",
+   "p": 3,
+   "entry": "cli",
+   "a": 172800,
+   "b": 172805,
+   "cost": 0.01
+  },
+  {
+   "id": "abcd7777",
+   "title": "",
+   "p": 1,
+   "entry": "cli",
+   "a": 183600,
+   "b": 183606,
+   "cost": 0.01
+  }
+ ],
+ "prompts": [
+  {
+   "s": 0,
+   "t": 0,
+   "e": 45,
+   "k": 0,
+   "x": "Add the price list 💶",
+   "br": "main",
+   "tk": [
+    4300,
+    730,
+    24000,
+    3600,
+    7
+   ],
+   "m": "claude-opus-4-5-20251101",
+   "c": 0.075,
+   "a": "Done: the price list is in, and pull request 7 holds it.",
+   "am": [
+    3
+   ],
+   "aa": [
+    44
+   ]
+  },
+  {
+   "s": 0,
+   "t": 300,
+   "e": 310,
+   "k": 1,
+   "x": "/review the prices",
+   "br": "main",
+   "tk": [
+    4900,
+    180,
+    4000,
+    600,
+    3
+   ],
+   "m": "claude-haiku-4-5-20251001",
+   "c": 0.017
+  },
+  {
+   "s": 0,
+   "t": 600,
+   "e": 600,
+   "k": 2,
+   "x": "! ls",
+   "br": "main",
+   "tk": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "m": "",
+   "c": 0
+  },
+  {
+   "s": 0,
+   "t": 900,
+   "e": 905,
+   "k": 0,
+   "x": "Write the catalogue: 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 t",
+   "br": "main",
+   "tk": [
+    100,
+    20,
+    0,
+    0,
+    1
+   ],
+   "m": "claude-opus-5-5",
+   "c": 0.021
+  },
+  {
+   "s": 0,
+   "t": 906,
+   "e": 906,
+   "k": 0,
+   "x": "and the coffee",
+   "br": "",
+   "tk": [
+    0,
+    0,
+    0,
+    0,
+    1
+   ],
+   "m": "claude-unknown-9",
+   "c": 0
+  },
+  {
+   "s": 0,
+   "t": 1200,
+   "e": 1200,
+   "k": 4,
+   "x": "Background command \"npm run build\" completed",
+   "br": "main",
+   "tk": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "m": "",
+   "c": 0
+  },
+  {
+   "s": 0,
+   "t": 1260,
+   "e": 1265,
+   "k": 0,
+   "x": "line one\nline two\n\nWhat is this?",
+   "br": "main",
+   "tk": [
+    200,
+    30,
+    4000,
+    600,
+    1
+   ],
+   "m": "claude-opus-4-5-20251101",
+   "c": 0.007,
+   "a": "A list of two lines.",
+   "aa": [
+    5
+   ]
+  },
+  {
+   "s": 1,
+   "t": 5400,
+   "e": 5404,
+   "k": 0,
+   "x": "Fix the totals �",
+   "br": "layout",
+   "tk": [
+    600,
+    70,
+    4000,
+    600,
+    1
+   ],
+   "m": "claude-opus-4-5-20251101",
+   "c": 0.011
+  },
+  {
+   "s": 1,
+   "t": 9540,
+   "e": 9620,
+   "k": 0,
+   "x": "Rename the list",
+   "br": "layout",
+   "tk": [
+    700,
+    80,
+    8000,
+    1200,
+    2
+   ],
+   "m": "claude-opus-4-5-20251101",
+   "c": 0.017,
+   "a": "Renamed.",
+   "aa": [
+    80
+   ]
+  },
+  {
+   "s": 2,
+   "t": 10800,
+   "e": 10805,
+   "k": 0,
+   "x": "Another way to list the prices",
+   "br": "main",
+   "tk": [
+    200,
+    20,
+    4000,
+    600,
+    1
+   ],
+   "m": "claude-opus-4-5-20251101",
+   "c": 0.007,
+   "a": "A table, then.",
+   "aa": [
+    5
+   ]
+  },
+  {
+   "s": 3,
+   "t": 104400,
+   "e": 106320,
+   "k": 0,
+   "x": "Load the parser in an image",
+   "br": "main",
+   "tk": [
+    8800,
+    810,
+    48000,
+    8200,
+    13
+   ],
+   "m": "claude-opus-4-5-20251101",
+   "c": 0.135,
+   "a": "The parser loads; its merge request is 3.",
+   "aa": [
+    1920
+   ]
+  },
+  {
+   "s": 4,
+   "t": 169200,
+   "e": 169203,
+   "k": 0,
+   "x": "What does the shop sell?",
+   "br": "main",
+   "tk": [
+    100,
+    10,
+    4000,
+    600,
+    1
+   ],
+   "m": "claude-opus-4-5-20251101",
+   "c": 0.006,
+   "a": "Tea.",
+   "aa": [
+    3
+   ]
+  },
+  {
+   "s": 4,
+   "t": 169500,
+   "e": 169500,
+   "k": 3,
+   "x": "The build is green on my side.",
+   "br": "main",
+   "tk": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "m": "",
+   "c": 0
+  },
+  {
+   "s": 5,
+   "t": 172800,
+   "e": 172805,
+   "k": 0,
+   "x": "Run the tools",
+   "br": "main",
+   "tk": [
+    200,
+    20,
+    8000,
+    1200,
+    2
+   ],
+   "m": "claude-opus-4-5-20251101",
+   "c": 0.013
+  },
+  {
+   "s": 6,
+   "t": 183600,
+   "e": 183605,
+   "k": 0,
+   "x": "Is the parser still there?",
+   "br": "main",
+   "tk": [
+    300,
+    20,
+    4000,
+    600,
+    1
+   ],
+   "m": "claude-opus-4-5-20251101",
+   "c": 0.008
+  }
+ ],
+ "tools": [
+  "Read",
+  "Edit",
+  "Bash",
+  "Agent",
+  "Grep",
+  "WebSearch",
+  "WebFetch",
+  "pharo · image_create",
+  "pharo · evaluate",
+  "pharo · method_compile",
+  "pharo · test_run",
+  "pharo · image_stop",
+  "pharo · image_start",
+  "Monitor"
+ ],
+ "details": [
+  "",
+  "README.md",
+  "prices.md",
+  "git commit -am 'Add the price list'",
+  "gh pr create --fill",
+  "npm test",
+  "missing.md",
+  "Look around",
+  "total",
+  "tea prices",
+  "https://example.com/tea",
+  "git -C shop commit -qam 'Fix the totals'",
+  "git rebase -i HEAD~1",
+  "lab-dev",
+  "a := 3 + 4.",
+  "Parser>>parse, Parser>>next:",
+  "ParserTest",
+  "1 + 1",
+  "Smalltalk version",
+  "git commit -m 'Load the parser'",
+  "glab mr create --fill",
+  "rm -rf build",
+  "git commit -m 'Add the runner'",
+  "Smalltalk includesKey: #Parser"
+ ],
+ "calls": [
+  4,
+  8,
+  1,
+  0,
+  0,
+  0,
+  1,
+  0,
+  10,
+  15,
+  1,
+  0,
+  0,
+  1,
+  2,
+  0,
+  20,
+  20,
+  0,
+  0,
+  0,
+  2,
+  3,
+  0,
+  30,
+  30,
+  0,
+  0,
+  0,
+  2,
+  4,
+  0,
+  40,
+  12,
+  0,
+  0,
+  2,
+  2,
+  5,
+  0,
+  42,
+  1,
+  1,
+  0,
+  2,
+  0,
+  6,
+  0,
+  310,
+  500,
+  2,
+  0,
+  0,
+  3,
+  7,
+  1,
+  315,
+  10,
+  1,
+  0,
+  1,
+  4,
+  8,
+  1,
+  905,
+  40,
+  3,
+  0,
+  0,
+  5,
+  9,
+  3,
+  906,
+  0,
+  3,
+  0,
+  4,
+  6,
+  10,
+  4,
+  5404,
+  20,
+  0,
+  1,
+  0,
+  2,
+  11,
+  7,
+  9590,
+  200,
+  0,
+  1,
+  0,
+  2,
+  12,
+  8,
+  104405,
+  350,
+  4,
+  3,
+  0,
+  7,
+  13,
+  10,
+  104460,
+  10,
+  4,
+  3,
+  0,
+  8,
+  14,
+  10,
+  104520,
+  10,
+  4,
+  3,
+  2,
+  9,
+  15,
+  10,
+  104580,
+  90,
+  4,
+  3,
+  0,
+  10,
+  16,
+  10,
+  104640,
+  10,
+  4,
+  3,
+  0,
+  8,
+  17,
+  10,
+  105000,
+  30,
+  4,
+  3,
+  0,
+  11,
+  13,
+  10,
+  105060,
+  5,
+  4,
+  3,
+  2,
+  8,
+  18,
+  10,
+  105600,
+  10,
+  0,
+  3,
+  0,
+  2,
+  19,
+  10,
+  105900,
+  40,
+  0,
+  3,
+  0,
+  2,
+  20,
+  10,
+  106200,
+  20,
+  4,
+  3,
+  0,
+  11,
+  0,
+  10,
+  106230,
+  200,
+  4,
+  3,
+  0,
+  12,
+  13,
+  10,
+  106260,
+  300,
+  0,
+  3,
+  2,
+  2,
+  21,
+  10,
+  172801,
+  10,
+  0,
+  5,
+  0,
+  2,
+  22,
+  13,
+  172805,
+  0,
+  0,
+  5,
+  4,
+  13,
+  0,
+  13,
+  183605,
+  10,
+  4,
+  6,
+  0,
+  8,
+  23,
+  14
+ ],
+ "failClasses": [
+  "exception",
+  "compilation",
+  "input schema",
+  "domain",
+  "timeout",
+  "unreachable",
+  "refused by the host",
+  "declined",
+  "exit code",
+  "other"
+ ],
+ "fails": [
+  4,
+  8,
+  0,
+  0,
+  5,
+  6,
+  1,
+  1,
+  14,
+  0,
+  2,
+  2,
+  18,
+  5,
+  3,
+  3,
+  23,
+  7,
+  4,
+  4
+ ],
+ "failPats": [
+  "Exit code N · npm error Missing script: …",
+  "File does not exist.",
+  "Error: MessageNotUnderstood: <Class>>>tokens",
+  "no image is running",
+  "The user doesn't want to proceed with this tool use. the user said: …"
+ ],
+ "failMsgs": [
+  "Exit code 1 · npm error Missing script: \"test\"",
+  "<tool_use_error>File does not exist.",
+  "Error: MessageNotUnderstood: Parser>>tokens",
+  "no image is running",
+  "The user doesn't want to proceed with this tool use. the user said: …"
+ ],
+ "repos": [
+  "sub/lab",
+  "example/shop",
+  "tools"
+ ],
+ "repoProjects": [
+  [
+   1,
+   3
+  ],
+  [
+   0,
+   3
+  ],
+  [
+   3
+  ]
+ ],
+ "commitUrls": {
+  "sub/lab": "https://gitlab.example.com/group/sub/lab/-/commit/",
+  "example/shop": "https://github.com/example/shop/commit/"
+ },
+ "commits": [
+  [
+   21,
+   1,
+   "0882f2758d",
+   "Add the price list",
+   0,
+   0
+  ],
+  [
+   5405,
+   1,
+   "0b158d7c24",
+   "Fix the totals",
+   1,
+   7
+  ],
+  [
+   7200,
+   1,
+   "72cbc4bcfa",
+   "Rename the list",
+   1,
+   8,
+   9600
+  ],
+  [
+   7500,
+   1,
+   "caa52c94cc",
+   "Try a layout",
+   -1,
+   -1
+  ],
+  [
+   14400,
+   1,
+   "451f66a6ae",
+   "Note the copy",
+   -1,
+   -1
+  ],
+  [
+   105600,
+   0,
+   "7896510fc6",
+   "Load the parser",
+   3,
+   10
+  ],
+  [
+   172801,
+   2,
+   "ae2cee7b32",
+   "Add the runner",
+   5,
+   13
+  ]
+ ],
+ "prs": [],
+ "releases": [],
+ "plugins": {
+  "pharo": {
+   "label": "Pharo",
+   "kinds": [
+    {
+     "n": "Pharo",
+     "c": "k0",
+     "calls": [
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      21,
+      22,
+      26
+     ]
+    }
+   ],
+   "resources": [
+    {
+     "key": "images",
+     "name": "Pharo images",
+     "one": "image",
+     "many": "images",
+     "how": [
+      "",
+      "the project's default",
+      "the one running"
+     ],
+     "items": [
+      {
+       "n": "lab-dev",
+       "p": 1,
+       "c": 104405,
+       "d": null,
+       "r": [
+        [
+         104405,
+         105003
+        ],
+        [
+         105060,
+         106202
+        ],
+        [
+         106230,
+         106250,
+         1
+        ]
+       ],
+       "l": 106250
+      }
+     ],
+     "calls": [
+      12,
+      0,
+      0,
+      13,
+      0,
+      0,
+      14,
+      0,
+      0,
+      15,
+      0,
+      1,
+      16,
+      0,
+      2,
+      17,
+      0,
+      0,
+      18,
+      0,
+      0,
+      22,
+      0,
+      0
+     ]
+    }
+   ]
+  }
+ }
+}

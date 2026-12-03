@@ -22,7 +22,7 @@
   `gitlab.host`. When it does not answer, as off the network it sits on, the
   build reuses its last answer, kept in `.gitlab.json`.
 - **Cost:** each model request's tokens at API list prices (`PRICES` in
-  `build.py`), added to its session and to the turn it belongs to. Claude
+  `lib/cost.js`), added to its session and to the turn it belongs to. Claude
   Code's own counter (`cost-state`) carries a parent's cost into its forks and
   resumes, so it is not read; on unforked sessions the two agree within a few
   percent.
@@ -33,7 +33,7 @@
   a Pharo method or the classes a test run ran. The arguments themselves are
   not kept.
 - **Failures:** what each failed call answered, cut to its first line, and a
-  class read from that text (`FAIL_BASE` in `build.py`, with what the plugins
+  class read from that text (`FAIL_BASE` in `lib/failures.js`, with what the plugins
   add): exception, compilation, input schema, domain, timeout and unreachable
   for what the tool answered; exit code, refused by the host and declined for
   what only the host sees. A pattern, the message without its names and
@@ -41,10 +41,9 @@
   call in the same turn; "same call again" means the same tool and the same
   detail, since the arguments are not kept.
 
-`python3 build.py --spans` also writes the calls and model requests as an
-agent host's OpenTelemetry spans, by the GenAI conventions, in
-`spans/host.jsonl`, for any tool that reads OTLP JSON. The spans hold each
-call's arguments, long strings cut: keep the file on your machine like the
-page.
+`--spans` also writes the calls and model requests as an agent host's
+OpenTelemetry spans, by the GenAI conventions, in `spans/host.jsonl`, for any
+tool that reads OTLP JSON. The spans hold each call's arguments, long strings
+cut: keep the file on your machine like the page.
 
 Not read yet: Codex and OpenCode sessions.
