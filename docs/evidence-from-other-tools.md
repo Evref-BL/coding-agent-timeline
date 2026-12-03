@@ -59,11 +59,15 @@ process.exitCode = await report(process.argv.slice(2), {
 - `argv` takes the same options as `coding-agent-timeline report`, and
   `--help` and its messages name the command `command`.
 - `evidence` is evidence, or a function answering it, or a list of either. A
-  function is called once the session is picked, with the folder it ran in
-  and its range, `start` and `end` in seconds since the epoch, narrowed by
-  `--from` and `--to`. One that throws, or answers what is not evidence,
-  leaves why in the report, and the report is still written.
+  function is called once the session is picked, with the folder it ran in,
+  its range, `start` and `end` in seconds since the epoch, narrowed by
+  `--from` and `--to`, and `resources`: what the session's calls used, by
+  plugin and kind, such as `{ pharo: { images: ["dev"] } }`. One that
+  throws, or answers what is not evidence, leaves why in the report, and the
+  report is still written.
 - `plugins` names the timeline's plugins to build in when `--plugin` names
-  none, such as `["pharo"]`.
+  none, such as `["pharo"]`. Your command reads no `config.json`: the folder
+  it runs in may hold another tool's.
 - It answers the exit status: 0, 1 when the report could not be built, 2 for
-  a mistake in the arguments.
+  a mistake in the arguments. It rejects only on an error nobody foresaw,
+  which is a bug to report.

@@ -158,6 +158,7 @@ test("what the CLI says when it cannot build", async (t) => {
     [[], { ...LOCAL, plugins: ["nope"] }, 'config.json names the plugin "nope", and plugins/nope.js does not exist'],
     [[], { ...LOCAL, plugins: ["../x"] }, 'config.json: the plugin "../x" is to be a plugin\'s file name in plugins/, such as "pharo"'],
     [[], { ...LOCAL, plugins: ["pharo", "pharo"] }, 'config.json names the plugin "pharo" twice'],
+    [["report", "--session", "cccc", "--plugin", "pharo", "--plugin", "pharo"], LOCAL, '--plugin names the plugin "pharo" twice'],
     [[], { plugins: ["pharo"] }, "config.json names no author, and git has no user.name or user.email"],
   ];
   for (const [args, config, said] of cases) {
@@ -304,24 +305,29 @@ test("a tool makes its own report command, its evidence read for the session's r
   const bin = path.join(tmp, "lab-report.mjs");
   fs.writeFileSync(bin, `import { report } from ${JSON.stringify(pathToFileURL(path.join(ROOT, "lib", "index.js")).href)};
 process.exitCode = await report(process.argv.slice(2), { command: "lab report", plugins: "pharo", evidence: [
-  ({ cwd, start, end }) => ({ source: "lab-tools", sections: [{ title: "Range", facts: [["Folder", cwd],
-    ["From", new Date(start * 1000).toISOString()], ["To", new Date(end * 1000).toISOString()], ["Runs", 2]] }] }),
+  ({ cwd, start, end, resources }) => ({ source: "lab-tools", sections: [{ title: "Range", facts: [["Folder", cwd],
+    ["From", new Date(start * 1000).toISOString()], ["To", new Date(end * 1000).toISOString()], ["Runs", 2],
+    ["Images", JSON.stringify(resources)]] }] }),
   () => { throw new Error("the lab is closed\\nand more"); },
-  [() => ({ title: "Broken", facts: "none", text: "a log" })],
+  [() => ({ source: "lab-tools", sections: [{ title: "Broken", facts: "none", text: "a log" }] })],
   null,
 ] });\n`);
-  const r = run(["--session", "cccc", "--from", "15:01", "--to", "15:10", "--keep", "none"], { config: null, bin });
+  // In a folder whose config.json is another tool's.
+  const r = run(["--session", "cccc", "--from", "15:01", "--to", "15:10", "--keep", "none"], { config: '{"since": "last week"}', bin });
   assert.equal(r.status, 0, r.log);
   const data = reportData(r, "report-cccc3333.html");
   assert.deepEqual(Object.keys(data.plugins), ["pharo"]);
   assert.deepEqual(data.evidence.slice(1), [
     { source: "lab-tools", title: "Range", facts: [["Folder", path.join("~", "work", "lab")],
-      ["From", "2026-11-03T14:01:00.000Z"], ["To", "2026-11-03T14:10:00.000Z"], ["Runs", "2"]] },
+      ["From", "2026-11-03T14:01:00.000Z"], ["To", "2026-11-03T14:10:00.000Z"], ["Runs", "2"],
+      ["Images", '{"pharo":{"images":["lab-dev"]}}']] },
     { title: "Evidence", facts: [["Not read", "the lab is closed"]] },
-    { title: "Evidence", facts: [["Not read", "evidence is to be {source, sections}, each section {title, facts: [[label, value]]} or {title, text}"]] }]);
+    { source: "lab-tools", title: "Evidence", facts: [["Not read", "evidence is to be {source, sections}, each section {title, facts: [[label, value]]} or {title, text}"]] }]);
+  assert.match(r.log, /^evidence not read from lab-tools: evidence is to be/m);
   assert.deepEqual(data.left, ["prompts", "answers", "titles", "branches", "details", "fails", "depth"], "no logs were given");
   assert.match(r.log, /^evidence from lab-tools: Range$/m);
 
+  assert.match(run(["--help"], { config: null, bin }).stdout, /\(default: pharo\)/);
   const list = run([], { config: null, bin });
   assert.match(list.stdout, /^Build one's report: lab report --session <id>$/m);
   const wrong = run(["--since", "2026-11-01"], { config: null, bin });
@@ -347,6 +353,12 @@ test("a report blanks secrets and emails, and writes the home folder ~", () => {
   assert.deepEqual(data.details, ["", `cat ${home}`]);
   assert.deepEqual(data.depth, { args: [{ command: `cat ${home}` }], answers: ["GITHUB_TOKEN=[redacted secret]\nDB_PASSWORD=[redacted secret]"] });
   assert.match(r.log, /^blanked: 4 strings shaped like a secret, an email or a name; the home folder reads ~$/m);
+});
+
+test("report says it cannot write the page where --out names a folder", () => {
+  const r = run(["report", "--session", "cccc", "--out", "."], { config: null });
+  assert.equal(r.status, 1, r.log);
+  assert.match(r.last, /^cannot write the page: /);
 });
 
 test("what report says when it cannot build", async (t) => {
