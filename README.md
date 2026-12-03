@@ -82,6 +82,24 @@ answers, session titles, branch names, commit messages and pull request titles,
 call details, failure messages, the search text and any plugin.
 **Preview** shows the file as someone opening it would.
 
+## Report a session
+
+When a tool misbehaves, `report` builds the page of that one session, with
+what the overview leaves out: each call's arguments and its answer, an answer
+cut to its head and its end past 4,000 characters.
+
+```sh
+npx @evref-bl/coding-agent-timeline report                    # the recent sessions
+npx @evref-bl/coding-agent-timeline report --session 1a2b3c4d # one of them
+npx @evref-bl/coding-agent-timeline report --session latest   # the last one written to
+```
+
+It writes `report-<id>.html` in the current folder, or where `--out` says, and
+needs no `config.json`: `--plugin pharo` builds a plugin in. It reads no git
+and no forge. Click a call to see its arguments and answer. The page holds the
+session's prompts, answers and calls in full: keep it on your machine, and
+share it through its export, which leaves the arguments and answers out.
+
 ## More
 
 - [Reading the page](docs/reading-the-page.md): the lanes, the panel, the

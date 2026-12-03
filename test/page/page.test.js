@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import zlib from "node:zlib";
 import { chromium } from "playwright";
 import { writePage } from "../../lib/build.js";
 
@@ -166,4 +167,38 @@ test("an export is a page of its own, holding only what its view shows", async (
     page = main;
   }
   await page.selectOption("#project", { index: 0 });
+});
+
+test("a report's call shows its arguments and answer, and its export leaves them out", async () => {
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "report", "data.json"), "utf8"));
+  data.built = "2026-11-05T12:00:00+00:00";
+  const report = path.join(tmp, "report-cccc3333.html");
+  writePage(tmp, JSON.stringify(data), report);
+  const main = page;
+  page = await open(report);
+  try {
+    await page.fill("#from", "2026-11-03T15:00");
+    await page.fill("#to", "2026-11-03T15:35");
+    await page.locator("#to").press("Enter");
+    const at = (await tooltips()).find((h) => h.t.includes("method_compile"));
+    assert.ok(at, "no call's tooltip names method_compile");
+    await page.mouse.click(at.x, at.y);
+    const panel = await page.locator("#panel").innerText();
+    assert.match(panel, /Arguments\s+image: lab-dev\nclass: Parser\nsource: \["parse \^ self","next: n \^ n"\]/i);
+    assert.match(panel, /Answer\s+Error: MessageNotUnderstood: Parser>>tokens/i);
+
+    await page.evaluate(() => { window.showSaveFilePicker = undefined; });
+    await page.click("#expBtn");
+    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#expSave")]);
+    const file = path.join(tmp, "report-export.html");
+    await download.saveAs(file);
+    const html = fs.readFileSync(file, "utf8"), start = html.indexOf('<script type="text/plain" id="data">') + 36;
+    const exported = JSON.parse(zlib.gunzipSync(Buffer.from(html.slice(start, html.indexOf("</script>", start)), "base64")).toString("utf8"));
+    assert.equal(exported.calls.length, data.calls.length);
+    assert.equal("depth" in exported, false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    page = main;
+  }
 });
