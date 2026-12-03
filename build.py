@@ -268,6 +268,8 @@ def fail_message(content):
         msg += " · " + lines[1]
     elif msg.endswith(":") and len(lines) > 1:
         msg += " " + lines[1]
+    # What the user typed when declining is theirs, like a prompt.
+    msg = re.sub(r"(the user said:).*", r"\1 …", msg, flags=re.I | re.S)
     msg = re.sub(r"\s+", " ", msg)[:FAIL_MSG_MAX]
     return ("<tool_use_error>" if host else "") + msg
 
@@ -428,10 +430,6 @@ def read_transcripts():
                 if typ == "pr-link":
                     prlinks.append((rsid, o.get("prUrl"), o.get("timestamp")))
                     continue
-                if typ == "cost-state" and not sidechain_file:
-                    s = sessions.setdefault(rsid, {})
-                    s["cost"] = max(s.get("cost", 0), float(o.get("totalCostUSD") or 0))
-                    continue
                 t = o.get("timestamp")
                 if not t or typ not in ("user", "assistant"):
                     continue
@@ -551,7 +549,8 @@ def repo_name(cwd, depth=0):
 def commit_url(remote):
     """Where the forge of a remote shows a commit, the hash to append, or None:
     GitHub, or GitLab (the configured host, or one named so)."""
-    m = re.match(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/](.+?)(?:\.git)?/?$", remote)
+    # Neither the credentials nor a query string go into the link.
+    m = re.match(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:?#]+)(?::\d+)?[:/]([\w.~/-]+?)(?:\.git)?/?(?:[?#].*)?$", remote)
     if not m:
         return None
     host, path = m.group(1).lower(), m.group(2)
@@ -647,8 +646,9 @@ def read_git(cwds, since):
         key = name.lower()
         if key not in nidx:
             nidx[key] = len(names)
-            names.append(dict(name=name, path=top, url=url, dirs={os.path.basename(top)}))
+            names.append(dict(name=name, path=top, url=url, dirs=set(), tops=set()))
         names[nidx[key]]["dirs"].add(os.path.basename(top))
+        names[nidx[key]]["tops"].add(top)
         commits += [(t, ct, nidx[key], sha, subj) for t, ct, sha, subj in mine]
     return names, commits
 
@@ -834,8 +834,7 @@ def main():
             projects.append(pname)
         out = dict(id=s[:8], title=v.get("title") or v.get("agentName") or v.get("copiedTitle")
                    or v.get("copiedAgentName") or "", p=pidx[pname],
-                   entry=v.get("entry", ""), a=int(v["start"] - t0), b=int(v["end"] - t0),
-                   cost=round(v.get("cost", 0), 2))
+                   entry=v.get("entry", ""), a=int(v["start"] - t0), b=int(v["end"] - t0), cost=0.0)
         if s in parent:
             out.update(f=sidx[parent[s]], ft=int(v["fork"][1] - t0), d=depth[s])
         out_sessions.append(out)
@@ -861,6 +860,8 @@ def main():
     for sid, t, i_, o_, cr, cw, cw1h, web, model, fast in usage.values():
         if model and not model.startswith("<") and not any(model.startswith(x[0]) for x in PRICES):
             unpriced[model] += 1
+        if sid in sidx:
+            out_sessions[sidx[sid]]["cost"] += cost_of(model, i_, o_, cr, cw, cw1h, web, fast)
         k = prompt_at(sid, t)
         if k >= 0:
             tk = tokens[k]
@@ -915,6 +916,8 @@ def main():
         reply, am, aa = answer(i)
         out.update({key: v for key, v in (("a", reply), ("am", am), ("aa", aa)) if v})
         out_prompts.append(out)
+    for o in out_sessions:
+        o["cost"] = round(o["cost"], 2)
     if unpriced:
         print("no price for:", ", ".join(f"{m} ({n})" for m, n in unpriced.most_common()), file=sys.stderr)
     print(f"cost at API prices: ${sum(costs):,.0f}", file=sys.stderr)
@@ -984,6 +987,13 @@ def main():
     for v in sessions.values():
         cwds |= v.get("cwds", set())
     repos, commits = read_git(cwds, a.since)
+    # A repository's projects: those of the sessions that worked in it, or in
+    # a folder it was found under.
+    def holds(cwd, top):
+        cwd = cwd.rstrip(os.sep)
+        return cwd == top or cwd.startswith(top + os.sep) or (top.startswith(cwd + os.sep) and top[len(cwd):].count(os.sep) <= 3)
+    repo_projects = [sorted({out_sessions[sidx[s]]["p"] for s in sids
+                             if any(holds(c, top) for c in sessions[s].get("cwds", ()) for top in r["tops"])}) for r in repos]
     # A commit belongs to the session whose git command ran when it was
     # committed: its hash when the command printed one, else its time (a
     # quiet commit prints nothing), preferring a command that names the
@@ -1062,7 +1072,7 @@ def main():
                 kinds=KINDS, projects=projects, sessions=out_sessions, prompts=out_prompts,
                 tools=tools, details=details, calls=flat,
                 failClasses=FAIL_CLASSES, fails=fails, failPats=fail_pats, failMsgs=fail_msgs,
-                repos=[r["name"] for r in repos], commitUrls={r["name"]: u for r in repos if (u := commit_url(r["url"]))},
+                repos=[r["name"] for r in repos], repoProjects=repo_projects, commitUrls={r["name"]: u for r in repos if (u := commit_url(r["url"]))},
                 commits=commit_out, prs=out_prs, releases=out_rel,
                 plugins=out_plugins)
     blob = json.dumps(data, separators=(",", ":"), ensure_ascii=False)

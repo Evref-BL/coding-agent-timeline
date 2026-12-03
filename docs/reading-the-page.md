@@ -8,7 +8,7 @@ it led to, one row per kind, as wide as the call took. A red line
 under a call marks a failure. A session forked or resumed from another sits
 under it, indented.
 
-Above the sessions, the repositories: their commits as ticks, their releases
+Above the sessions, the repositories, those of the project chosen if one is: their commits as ticks, their releases
 as diamonds, and their pull requests as bars from opening to merge. Each
 plugin's resources, such as Pharo images, have a group of their own: a lane
 per resource with its runs and its calls, or, folded, how many ran at once.
@@ -66,9 +66,14 @@ them from it. Folded groups are kept, and so are subagent calls and
 notifications, which their toggles only draw or hide. The export opens on the
 same range, panel, search, search scope, toggles and lane order.
 
+Times in it count from the range's start, and what crosses its edges is cut
+there: a pull request merged after the range is open in the export.
+
 Before saving, the dialog counts what the export holds and can leave out
-prompt text, agent answers, session titles, call details, failure messages and the search
-text. It also lists the plugins: one left out takes its kinds and resources
+prompt text, agent answers, session titles, branch names, commit messages and
+pull request titles, call details, failure messages and the search text. The
+names of projects, repositories and resources, release tags and commit hashes
+always stay. It also lists the plugins: one left out takes its kinds and resources
 out of the file, and its calls show as the base's kinds, their details and
 failure messages kept unless left out too. **Preview** shows the file as
 someone opening it would. Save from a browser such as Chrome or Safari.
