@@ -31,7 +31,7 @@
   add): exception, compilation, input schema, domain, timeout and unreachable
   for what the tool answered; exit code, refused by the host and declined for
   what only the host sees. A pattern, the message without its names and
-  numbers, groups the same trouble. "After a failure" is the main agent's next
+  numbers, groups the calls that gave the same error ("Repeated failures"). "After a failure" is the main agent's next
   call in the same turn; "same call again" means the same tool and the same
   detail, since the arguments are not kept.
 

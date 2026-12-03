@@ -328,7 +328,7 @@ for (let i = 0; i < N; i++) {
   if (cF[i] & 1) pSide[k]++;
   const e = cS[i] + cD[i]; if (e > pEnd[k]) pEnd[k] = e;
 }
-// Failed calls: why (a class), the trouble shared with others (a pattern),
+// Failed calls: why (a class), the error message shared with others (a pattern),
 // and what the call answered. The next call the main agent made in the same
 // turn says how it went on.
 const FC = D.failClasses || [], FPAT = D.failPats || [], FMSG = D.failMsgs || [];
@@ -1538,7 +1538,7 @@ function renderPanel() {
   const clear = $("fclear"); if (clear) clear.onclick = () => { state.fsel = null; drawAll(); renderPanel(); };
 }
 // The failed calls in view: how many, why, what came next, which tools, and
-// the troubles that come back. Each can be picked: its calls are outlined on
+// the error messages that repeat. Each can be picked: its calls are outlined on
 // the timeline and listed, each opening its turn.
 function failuresHtml(failed, calls, tools) {
   if (!failed.length) return sec("failed", "Failed calls", `<p class="meta">None in view.</p>`);
@@ -1570,11 +1570,11 @@ function failuresHtml(failed, calls, tools) {
     `<p class="meta">${counted(main, "failure")} of the main agent; ${rescued.toLocaleString()} ${noun(rescued, "was", "were")} followed by a call that succeeded.</p>`,
       "What the main agent's next call in the same turn was, after each of its failed calls") +
     sec("failtools", "Failing most", `<ul class="list">${tl.map(([t, n]) => `<li class="click${q.t === t ? " on" : ""}" data-fs="t:${t}"><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto" title="${n} of ${counted(tools.get(t), "call")} failed">${n.toLocaleString()} · ${Math.round(n / tools.get(t) * 100)}%</span></li>`).join("")}</ul>`) +
-    sec("coming", "Coming back", `<ul class="list">${pats.map(([p, n]) => `<li class="click stack${q.p === p ? " on" : ""}" data-fs="p:${p}"><div><span class="when">${n.toLocaleString()}×</span><span class="what">${esc(D.tools[patTool(p)])}</span><span class="chip" style="margin-left:auto">${esc(FC[fCls[failed.map(i => cFail[i]).find(f => f >= 0 && fPat[f] === p)]])}</span></div><span class="msg mono">${esc(FPAT[p])}</span></li>`).join("")}</ul>`, "The same trouble, its names and numbers left out");
+    sec("coming", "Repeated failures", `<ul class="list">${pats.map(([p, n]) => `<li class="click stack${q.p === p ? " on" : ""}" data-fs="p:${p}"><div><span class="when">${n.toLocaleString()}×</span><span class="what">${esc(D.tools[patTool(p)])}</span><span class="chip" style="margin-left:auto">${esc(FC[fCls[failed.map(i => cFail[i]).find(f => f >= 0 && fPat[f] === p)]])}</span></div><span class="msg mono">${esc(FPAT[p])}</span></li>`).join("")}</ul>`, "Failed calls that gave the same error message, once names, paths and numbers are taken out of it");
   if (state.fsel) {
     const picked = failed.filter(failMatch), shown = picked.slice(-60).reverse();
-    const what = q.c != null ? FC[q.c] : q.p != null ? "this trouble" : q.t != null ? D.tools[q.t] : NEXT[q.n];
-    html += `<h3 id="fpicked">${picked.length.toLocaleString()} picked: ${esc(what)} <button class="btn link" id="fclear">clear</button></h3>` +
+    const what = q.c != null ? `: ${esc(FC[q.c])}` : q.p != null ? " with the same message" : q.t != null ? ` of ${esc(D.tools[q.t])}` : `, then: ${esc(NEXT[q.n])}`;
+    html += `<h3 id="fpicked">${counted(picked.length, "failed call")}${what} <button class="btn link" id="fclear">clear</button></h3>` +
       `<p class="meta">Outlined on the timeline. Click one to open it.${picked.length > shown.length ? ` The latest ${shown.length} are listed.` : ""}</p>` +
       `<ul class="list">${shown.map(i => `<li class="click stack" data-fc="${i}"><div><span class="when">${fmt(cS[i])}</span><span class="what">${esc(D.tools[cT[i]])} <span class="meta">${esc(sessionName(cSe[i]))}</span></span></div>` +
         (cFail[i] >= 0 ? `<span class="msg mono">${esc(FMSG[fMsg[cFail[i]]].replace(/^<tool_use_error>/, ""))}</span>` : "") + `</li>`).join("")}</ul>`;
@@ -1718,7 +1718,7 @@ function renderPick() {
     body = (d ? `<div class="text mono">${esc(d)}</div>` : leftOut("details") ? `<p class="meta">Its details are left out of this export.</p>` : "");
     if (f & 2) {
       const fi = cFail[i], same = fi >= 0 ? fPat.filter(p => p === fPat[fi]).length : 0, m = f & 1 ? -1 : nextMove(i), nx = cNext[i];
-      body += sec("v-fail", "Failed", `<p><b style="color:var(--critical)">✕ ${fi >= 0 ? esc(FC[fCls[fi]]) : "Error"}</b>${same > 1 ? ` <span class="meta">· the same trouble ${same.toLocaleString()} times in the data</span>` : ""}</p>` +
+      body += sec("v-fail", "Failed", `<p><b style="color:var(--critical)">✕ ${fi >= 0 ? esc(FC[fCls[fi]]) : "Error"}</b>${same > 1 ? ` <span class="meta">· the same error ${same.toLocaleString()} times in the data</span>` : ""}</p>` +
         (fi >= 0 ? `<div class="text mono">${esc(FMSG[fMsg[fi]].replace(/^<tool_use_error>/, "")) || `<span class="meta">Left out of this export</span>`}</div>` : "") +
         (m >= 0 ? `<p class="meta">Then: ${esc(NEXT[m])}${nx >= 0 ? `, <span class="go" data-pk="call:${nx}">${esc(D.tools[cT[nx]])}</span>${cF[nx] & 2 ? ", which failed too" : ""}` : ""}.</p>` : ""));
     }
