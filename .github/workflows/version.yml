@@ -1,0 +1,19 @@
+# Written by pharo-release-tools, from its release/ directory: change it there.
+#
+# Refuses a pull request whose declared version is below the latest release,
+# and runs the same reading of the version a release will, so that a change
+# that breaks it fails here rather than on main.
+name: Version
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash .github/release/check.sh pull-request
