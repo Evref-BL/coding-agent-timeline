@@ -12,6 +12,8 @@ build reads these names from it, each optional but NAME and LABEL:
   class; FAIL_SUBS: [(regex, replacement)] that a failure's pattern goes
   through after the base's.
 - SKIP_DIRS: folders not searched for repositories.
+- call_detail(name, arguments): the detail a call shows, what it acts on,
+  or None to leave it to the base's rule.
 - call_fields(name, arguments): what it keeps of a call as the transcripts
   are read, or None for a call it has nothing to do with.
 - resources(calls, t0): its resource types (see the note on the timeline's
@@ -21,6 +23,7 @@ build reads these names from it, each optional but NAME and LABEL:
 import collections
 import json
 import os
+import re
 import sys
 
 NAME = "pharo"
@@ -52,6 +55,96 @@ SKIP_DIRS = {"pharo-local", "images"}
 HOME = os.path.expanduser("~")
 LIFECYCLE = {"image_create": "create", "image_add": "create", "image_start": "start",
              "image_stop": "stop", "image_delete": "delete"}
+
+
+def listing(items, width=60):
+    """Names joined to fit the width, the rest counted: `A, B +3`."""
+    items = [str(x) for x in (items if isinstance(items, list) else [items]) if x]
+    out = ""
+    for k, item in enumerate(items):
+        more = f" +{len(items) - k}" if k else ""
+        if out and len(out) + 2 + len(item) + len(f" +{len(items) - k - 1}") > width:
+            return out + more
+        out = f"{out}, {item}" if out else item[:width]
+    return out[:width]
+
+
+METHOD_HEAD = re.compile(r"\s*[A-Z]\w*(?:\s+class)?\s*>>\s*")
+KEYWORD = re.compile(r"\s*([A-Za-z_]\w*:)\s*[A-Za-z_]\w*")
+BINARY = re.compile(r"\s*([-+*/\\<>=~@%|&?,]+)\s*[A-Za-z_]\w*")
+UNARY = re.compile(r"\s*([A-Za-z_]\w*)")
+
+
+def selector_of(source):
+    """A method's selector, from its source's pattern: `at:put:`, `+`, `size`."""
+    if not isinstance(source, str):
+        return ""
+    s = METHOD_HEAD.sub("", source, count=1) if METHOD_HEAD.match(source) else source
+    keywords = []
+    while (m := KEYWORD.match(s)):
+        keywords.append(m.group(1))
+        s = s[m.end():]
+    if keywords:
+        return "".join(keywords)
+    m = BINARY.match(s) or UNARY.match(s)
+    return m.group(1) if m else ""
+
+
+TEMPS = re.compile(r'\s*(?:\|[^|]*\||"[^"]*")\s*')
+
+
+def first_statement(code):
+    """The first line of code past its temporaries and comments."""
+    if not isinstance(code, str):
+        return ""
+    while (m := TEMPS.match(code)) and m.end():
+        code = code[m.end():]
+    return next((line.strip() for line in code.splitlines() if line.strip()), "")
+
+
+def methods(cls, side, selectors):
+    """`Class>>selector` for each, or the bare selectors without a class."""
+    owner = f"{cls} class" if cls and side == "class" else cls
+    return [f"{owner}>>{s}" if owner else s for s in selectors if s]
+
+
+def scoped(scope):
+    """What a scope argument names: its first value that is a name or names."""
+    if isinstance(scope, dict):
+        return next((v for v in scope.values() if v and isinstance(v, (str, list))), [])
+    return scope if isinstance(scope, (str, list)) else []
+
+
+def call_detail(name, inp):
+    """What a Pharo call acts on: `Class>>selector`, the tests it ran, the
+    image it started, its code's first statement. None for the base's rule."""
+    if "pharo" not in name.lower() or not isinstance(inp, dict):
+        return None
+    tool = name.split("__")[-1]
+    cls = inp.get("class") or inp.get("className")
+    side = inp.get("side")
+    if tool in ("evaluate", "image_evaluate"):
+        return first_statement(inp.get("code") or inp.get("expression"))[:60]
+    if tool == "method_compile":
+        sources = inp.get("source")
+        return listing(methods(cls, side, [selector_of(s) for s in (sources if isinstance(sources, list) else [sources])]))
+    if tool in ("method_get", "method_remove"):
+        selectors = inp.get("selector") or inp.get("selectors")
+        return listing(methods(cls, side, selectors if isinstance(selectors, list) else [selectors])) or None
+    if tool == "test_run":
+        return listing(inp.get("methods") or inp.get("classes") or inp.get("packages") or []) or None
+    if tool == "critique_run":
+        return listing(inp.get("classes") or scoped(inp.get("scope"))) or None
+    if tool.startswith("image_"):
+        return listing(inp.get("image") or inp.get("name") or inp.get("id") or inp.get("template") or []) or None
+    if tool.startswith("repository_"):
+        return listing(inp.get("repository") or []) or None
+    if tool.startswith("class_"):
+        return listing(inp.get("name") or inp.get("classes") or inp.get("query") or []) or None
+    if tool.startswith("method_"):
+        given = inp.get("selector") or inp.get("filter") or inp.get("query") or inp.get("name") or inp.get("protocol")
+        return listing(given or scoped(inp.get("scope"))) or None
+    return None
 
 
 def call_fields(name, inp):
