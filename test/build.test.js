@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 import { makeFixture, session, text, write } from "./fixture/make.js";
 
@@ -30,15 +31,18 @@ before(() => {
 });
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-/** Runs the CLI in a folder holding `config` (none for null), a new one
- * unless `dir` names one, and answers what it printed and wrote. */
-function run(args, { config = LOCAL, env = {}, dir = fs.mkdtempSync(path.join(tmp, "folder-")) } = {}) {
+/** Runs the CLI, or `bin`, in a folder holding `config` (none for null), a
+ * new one unless `dir` names one, and answers what it printed and wrote. */
+function run(args, { config = LOCAL, env = {}, dir = fs.mkdtempSync(path.join(tmp, "folder-")), bin = BIN } = {}) {
   if (config !== null) fs.writeFileSync(path.join(dir, "config.json"), typeof config === "string" ? config : JSON.stringify(config));
-  const r = spawnSync(process.execPath, [BIN, ...args], { cwd: dir, encoding: "utf8",
+  const r = spawnSync(process.execPath, [bin, ...args], { cwd: dir, encoding: "utf8",
     env: { ...process.env, ...machine, PATH: STUBS + path.delimiter + process.env.PATH, ...env } });
   const read = (f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null);
-  // Where the file system keeps no creation time, the build says so.
-  const log = r.stderr.split("\n").filter((l) => !l.startsWith("no creation time for ")).join("\n").replaceAll(dir + path.sep, "");
+  // Where the file system keeps no creation time, the build says so. A
+  // page's size moves with the template and the length of the machine's
+  // paths; the page itself is compared whole.
+  const log = r.stderr.split("\n").filter((l) => !l.startsWith("no creation time for ")).join("\n").replaceAll(dir + path.sep, "")
+    .replace(/ \(\d+(?:\.\d+)? MB\)$/gm, " (… MB)");
   return { dir, status: r.status, stdout: r.stdout, log, last: log.trim().split("\n").at(-1),
     data: read(".data.json"), page: read("timeline.html"), spans: read(path.join("spans", "host.jsonl")) };
 }
@@ -96,7 +100,7 @@ test("--reuse makes the page again from the last data, reading nothing else", ()
   fs.rmSync(path.join(first.dir, "timeline.html"));
   const again = run(["--reuse"], { dir: first.dir, env: { CLAUDE_CONFIG_DIR: path.join(tmp, "nowhere"), PATH: "" } });
   assert.equal(again.status, 0, again.log);
-  assert.match(again.log, /^wrote timeline\.html \(\d+\.\d MB\)\n$/);
+  assert.match(again.log, /^wrote timeline\.html \(… MB\)\n$/);
   assert.equal(unpack(again.page)[0], first.data);
 });
 
@@ -187,6 +191,7 @@ test("what the CLI says when it cannot build", async (t) => {
 // --- A session's report ------------------------------------------------------
 
 /** The data of the page `file` a run wrote. */
+const evidenceFile = () => path.join(tmp, "machine", "evidence.json");
 const reportData = (r, file) => JSON.parse(unpack(fs.readFileSync(path.join(r.dir, file), "utf8"))[0]);
 
 test("report lists the recent sessions, the last active first", () => {
@@ -197,7 +202,7 @@ test("report lists the recent sessions, the last active first", () => {
 });
 
 test("a report holds one session, with each call's arguments and answer", () => {
-  const r = run(["report", "--session", "cccc", "--plugin", "pharo"], { config: null });
+  const r = run(["report", "--session", "cccc", "--plugin", "pharo", "--evidence", evidenceFile()], { config: null });
   assert.equal(r.status, 0, r.log);
   assert.deepEqual(fs.readdirSync(r.dir), ["report-cccc3333.html"]);
   const [packed, rest] = unpack(fs.readFileSync(path.join(r.dir, "report-cccc3333.html"), "utf8"));
@@ -280,22 +285,44 @@ test("--keep leaves the other parts out of a report, and the page says which", (
   assert.equal(all.depth.args.length, all.calls.length / 8);
 });
 
-test("a report holds what the Pharo plugin finds on the machine, its logs only when kept", () => {
-  const calls = path.join(tmp, "npx-calls.jsonl");
+test("a report holds the evidence it is given, its logs only when kept", () => {
   const report = (keep) => {
-    const r = run(["report", "--session", "cccc", "--plugin", "pharo", "--keep", keep], { config: null, env: { FIXTURE_LOG: calls } });
+    const r = run(["report", "--session", "cccc", "--evidence", evidenceFile(), "--keep", keep], { config: null });
     assert.equal(r.status, 0, r.log);
     return reportData(r, "report-cccc3333.html");
   };
-  const titles = (data) => data.plugins.pharo.evidence.map((x) => x.title);
+  const titles = (data) => data.evidence.map((x) => [x.source ?? "", x.title]);
   const facts = report("details");
-  assert.deepEqual(titles(facts), ["Versions", "Image lab-dev"]);
-  assert.deepEqual(facts.evidence.map((x) => x.title), ["This machine"]);
+  assert.deepEqual(titles(facts), [["", "This machine"], ["lab-tools", "Versions"]]);
+  assert.deepEqual(facts.evidence[1].facts[1], ["Image", "~/.lab/images/dev/dev.image"]);
   assert.ok(facts.left.includes("logs"));
-  assert.deepEqual(titles(report("logs")), ["Versions", "Image lab-dev", "Image lab-dev: PharoDebug.log"]);
-  // PLexus as the plugin pins it, from npx's cache when it has it.
-  assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l)).at(-1),
-    ["npx", "--yes", "--prefer-offline", "@evref-bl/plexus@1.8.0", "image", "list", "--project", "."]);
+  assert.deepEqual(titles(report("logs")), [["", "This machine"], ["lab-tools", "Versions"], ["lab-tools", "Debug log"]]);
+});
+
+test("a tool makes its own report command, its evidence read for the session's range", async () => {
+  assert.deepEqual(Object.keys(await import("@evref-bl/coding-agent-timeline")), ["report"]);
+  const bin = path.join(tmp, "lab-report.mjs");
+  fs.writeFileSync(bin, `import { report } from ${JSON.stringify(pathToFileURL(path.join(ROOT, "lib", "index.js")).href)};
+process.exitCode = await report(process.argv.slice(2), { command: "lab report", plugins: ["pharo"], evidence: [
+  ({ cwd, start, end }) => ({ source: "lab-tools", sections: [{ title: "Range", facts: [["Folder", cwd],
+    ["From", new Date(start * 1000).toISOString()], ["To", new Date(end * 1000).toISOString()]] }] }),
+  () => { throw new Error("the lab is closed\\nand more"); },
+] });\n`);
+  const r = run(["--session", "cccc", "--from", "15:01", "--to", "15:10", "--keep", "none"], { config: null, bin });
+  assert.equal(r.status, 0, r.log);
+  const data = reportData(r, "report-cccc3333.html");
+  assert.deepEqual(Object.keys(data.plugins), ["pharo"]);
+  assert.deepEqual(data.evidence.slice(1), [
+    { source: "lab-tools", title: "Range", facts: [["Folder", path.join("~", "work", "lab")],
+      ["From", "2026-11-03T14:01:00.000Z"], ["To", "2026-11-03T14:10:00.000Z"]] },
+    { title: "Evidence", facts: [["Not read", "the lab is closed"]] }]);
+  assert.match(r.log, /^evidence from lab-tools: Range$/m);
+
+  const list = run([], { config: null, bin });
+  assert.match(list.stdout, /^Build one's report: lab report --session <id>$/m);
+  const wrong = run(["--since", "2026-11-01"], { config: null, bin });
+  assert.equal(wrong.status, 2);
+  assert.match(wrong.log, /^lab report: no option --since; --help says more$/m);
 });
 
 test("a report blanks secrets and emails, and writes the home folder ~", () => {
@@ -333,6 +360,8 @@ test("what report says when it cannot build", async (t) => {
     [["report", "--session", "cccc", "--keep", "secrets"], 2,
       'coding-agent-timeline: --keep takes prompts, answers, titles, branches, details, fails, depth, logs, all or none, not "secrets"; --help says more'],
     [["--keep", "all"], 2, "coding-agent-timeline: --keep is not an option of the timeline; report takes it; --help says more"],
+    [["report", "--session", "cccc", "--evidence", path.join(ROOT, "package.json")], 1,
+      `--evidence ${path.join(ROOT, "package.json")}: evidence is to be {source, sections}, each section {title, facts: [[label, value]]} or {title, text}`],
   ];
   for (const [args, status, said] of cases) {
     await t.test(said, () => {

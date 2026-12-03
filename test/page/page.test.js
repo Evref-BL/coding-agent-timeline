@@ -193,8 +193,8 @@ test("a report opens on its session, and its call shows its arguments and answer
     assert.deepEqual(opened.range, ["2026-11-03T14:59", "2026-11-03T15:33"]);
     assert.match(opened.sub, / · a session's report$/);
     assert.match(opened.panel, /This machine\n[^]*Agent\nClaude Code 2\.1\.0 \(claude-desktop\)/i);
-    assert.match(opened.panel, /Pharo · Versions\n[^]*pharo-agent plugin\n1\.8\.0, updated/i);
-    assert.match(opened.panel, /Pharo · Image lab-dev: PharoDebug\.log\nMessageNotUnderstood: Parser>>tokens/i);
+    assert.match(opened.panel, /lab-tools · Versions\n[^]*Image\n~\/\.lab\/images\/dev\/dev\.image/i);
+    assert.match(opened.panel, /lab-tools · Debug log\nMessageNotUnderstood: Parser>>tokens/i);
     const at = (await tooltips()).find((h) => h.t.includes("method_compile"));
     assert.ok(at, "no call's tooltip names method_compile");
     await page.mouse.click(at.x, at.y);
@@ -217,8 +217,7 @@ test("a report opens on its session, and its call shows its arguments and answer
     assert.deepEqual(plain.prompts.map((p) => [p.x, p.a, p.br]), [["", undefined, ""]]);
     assert.deepEqual(plain.sessions.map((s) => s.title), ["Session cccc3333"]);
     assert.deepEqual(plain.left, ["prompts", "answers", "titles", "branches", "depth", "logs"]);
-    assert.deepEqual(plain.plugins.pharo.evidence.map((x) => x.title), ["Versions", "Image lab-dev"]);
-    assert.deepEqual(plain.evidence, data.evidence);
+    assert.deepEqual(plain.evidence, data.evidence.filter((x) => x.facts));
     assert.ok(plain.details.includes("rm -rf build"));
 
     // Ticked, a call's arguments and answer go with the calls in range.

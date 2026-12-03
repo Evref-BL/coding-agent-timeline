@@ -14,13 +14,10 @@
   reasoning is not kept: Claude Code stores most thinking blocks without their
   text.
 - **A report's evidence:** read when the report is built, so it says how the
-  machine is then. The base adds the system and processor, and the agent's
-  version from the transcript. The Pharo plugin adds the pharo-agent plugin's
-  version from Claude Code's record of installed plugins, which keeps no
-  history: a plugin updated after the session started is said to be. PLexus's
-  version is the one the plugin pins. Each image the session used is looked
-  up in `plexus image list` (that PLexus, through `npx`), and its debug log,
-  `PharoDebug.log` beside it, gives the entries dated within the session.
+  machine is then: the system and processor, and the agent's version from the
+  transcript. The rest is what the tools that ran give it, which the timeline
+  takes as it is, blanked like the rest of the report; see
+  [Evidence from other tools](evidence-from-other-tools.md).
 - **Commits:** `git log --all` of every repository under the sessions'
   folders, stashes aside, by the author `config.json` names. A commit is tied to the session
   whose git command ran when it was committed.

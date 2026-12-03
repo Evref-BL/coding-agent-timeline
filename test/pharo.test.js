@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import test from "node:test";
-import { callDetail, callFields, debugEntries, evidence, listing, resources, selectorOf } from "../plugins/pharo.js";
+import { callDetail, callFields, listing, resources, selectorOf } from "../plugins/pharo.js";
 
 const tool = (name) => `mcp__plugin_pharo-agent_pharo__${name}`;
 
@@ -42,44 +39,4 @@ test("an image runs from its start to its stop, and takes the calls naming none"
     call(2, 300, "image_stop", "dev"), call(3, 400, "evaluate", null)], 0);
   assert.deepEqual(images.items, [{ n: "dev", p: 0, c: 100, d: null, r: [[100, 301]], l: 301 }]);
   assert.deepEqual(images.calls, [0, 0, 0, 1, 0, 2, 2, 0, 0]);
-});
-
-test("a debug log gives the entries dated within the session, each cut to its head", () => {
-  const entry = (error, at, more = "") => `THERE_BE_DRAGONS_HERE\r\n${error}\r\n${at}\r\n\r\nVM: x\r\n${more}`;
-  const log = entry("Error: before", "2 November 2026 9:00:00 am") +
-    "====\nNotice: no date\n====\n" +
-    entry("Error: in it", "2 November 2026 12:30:05.5 pm") +
-    entry("Error: long", "2 November 2026 1:00:00 pm", "frame\n".repeat(1000)) +
-    entry("Error: after", "3 November 2026 12:00:00 am");
-  const at = (h, m) => new Date(2026, 10, 2, h, m).getTime() / 1000;
-  const got = debugEntries(log, at(12, 0), at(13, 30), 200);
-  assert.deepEqual(got.map((e) => e.split("\n")[0]), ["Error: in it", "Error: long"]);
-  assert.equal(got[0], "Error: in it\n2 November 2026 12:30:05.5 pm\n\nVM: x");
-  assert.match(got[1], /\nframe\n\[… the rest of this entry is cut …\]$/);
-  assert.ok(got[1].length < 250);
-});
-
-test("the evidence says what it could not read", async (t) => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pharo-evidence-"));
-  const saved = { ...process.env };
-  t.after(() => {
-    for (const k of ["CLAUDE_CONFIG_DIR", "PATH"]) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
-    fs.rmSync(tmp, { recursive: true, force: true });
-  });
-  process.env.CLAUDE_CONFIG_DIR = path.join(tmp, "claude");
-  const images = (...names) => [{ key: "images", items: names.map((n) => ({ n })) }];
-  const facts = (sections) => Object.fromEntries(sections.map((x) => [x.title, Object.fromEntries(x.facts ?? [])]));
-
-  // No plugin installed, no image used: the versions alone, and no PLexus run.
-  assert.deepEqual(facts(await evidence({ cwd: tmp, start: 0, end: 1, resources: images() })),
-    { Versions: { "pharo-agent plugin": "not installed in Claude Code", PLexus: "unknown" } });
-
-  // PLexus does not answer: an npx that fails.
-  const bin = path.join(tmp, "bin");
-  fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, "npx"), "#!/bin/sh\necho 'npm error 404 Not Found' >&2\nexit 1\n", { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, "npx.cmd"), "@echo npm error 404 Not Found 1>&2\r\n@exit /b 1\r\n");
-  process.env.PATH = bin + path.delimiter + saved.PATH;
-  assert.deepEqual(facts(await evidence({ cwd: tmp, start: 0, end: 1, resources: images("dev") })).Images,
-    { "PLexus did not list them": "npm error 404 Not Found" });
 });

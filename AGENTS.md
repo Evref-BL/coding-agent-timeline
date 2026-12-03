@@ -3,6 +3,9 @@
 Read `README.md` first. The build reads one machine's coding-agent sessions,
 with the commits, pull requests and releases they led to, and writes one page.
 Plugins add a context, as `plugins/pharo.js` does; the base names none.
+Other tools add evidence to a session's report, through `--evidence` or the
+package's `report` function, and the timeline names none of them either:
+what `lib/index.js` exports is the package's promise to them, under semver.
 
 ## What stays on the machine
 

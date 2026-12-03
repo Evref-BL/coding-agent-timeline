@@ -11,6 +11,10 @@
     "url": "git+https://github.com/Evref-BL/coding-agent-timeline.git"
   },
   "type": "module",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
   "bin": {
     "coding-agent-timeline": "bin/coding-agent-timeline.js"
   },

@@ -402,8 +402,9 @@ const EXPORT_KEEP = { prompts: "Prompt text", answers: "Agent answers", titles: 
 // A session's report, which the report command builds: made to be shared in
 // public, its export starts with only what holds nothing private.
 const REPORT = Boolean(D.report);
-// What a report found on the machine: its own facts, then each plugin's.
-const EVIDENCE = [["", D.evidence || []], ...Object.entries(D.plugins || {}).map(([name, p]) => [p.label || name, p.evidence || []])];
+// What a report found on the machine: its own facts, then what the tools
+// that ran say of it, each section under its tool's name.
+const EVIDENCE = D.evidence || [];
 const isLog = x => typeof x.text === "string";
 
 // ---- Formatting -----------------------------------------------------------
@@ -1554,8 +1555,8 @@ function renderPanel() {
 }
 // What a report found on the machine, each section its own: facts, or a log.
 function evidenceHtml() {
-  return EVIDENCE.flatMap(([who, list], k) => list.map((x, i) => sec(`ev-${k}-${i}`, (who ? esc(who) + " · " : "") + esc(x.title),
-    isLog(x) ? `<div class="text mono">${esc(x.text)}</div>` : `<div class="facts">${x.facts.map(([l, v]) => fact(esc(l), esc(v))).join("")}</div>`))).join("") +
+  return EVIDENCE.map((x, i) => sec(`ev-${i}`, (x.source ? esc(x.source) + " · " : "") + esc(x.title),
+    isLog(x) ? `<div class="text mono">${esc(x.text)}</div>` : `<div class="facts">${x.facts.map(([l, v]) => fact(esc(l), esc(v))).join("")}</div>`)).join("") +
     (leftOut("logs") ? sec("ev-logs", "Logs", `<p class="meta">The logs from the machine are left out of this report.</p>`) : "");
 }
 // The failed calls in view: how many, why, what came next, which tools, and
@@ -1878,7 +1879,7 @@ const exportKeep = REPORT
 // and answer only in a report, which holds no commits or pull requests, and
 // nothing the data left out already.
 const keepable = k => (k !== "search" || state.q) && (k !== "depth" || D.depth) && (k !== "subjects" || !REPORT) &&
-  (k !== "logs" || EVIDENCE.some(([, list]) => list.some(isLog))) && !leftOut(k);
+  (k !== "logs" || EVIDENCE.some(isLog)) && !leftOut(k);
 const keptEvidence = list => exportKeep.logs ? list : list.filter(x => !isLog(x));
 let exportCounts = {};
 const exportPlugins = Object.fromEntries(PLUGINS.map(([name]) => [name, true]));
@@ -1910,7 +1911,7 @@ function exportData() {
   const pMap = new Int32Array(P.length).fill(-1);
   exportCounts = { answers: kept.filter(k => P[k].a).length, branches: new Set(kept.map(k => P[k].br).filter(Boolean)).size,
     depth: D.depth ? calls.filter(i => D.depth.args[i] != null || D.depth.answers[i] != null).length : 0,
-    logs: [D.evidence || [], ...PLUGINS.filter(([name]) => exportPlugins[name]).map(([, p]) => p.evidence || [])].flat().filter(isLog).length };
+    logs: EVIDENCE.filter(isLog).length };
   const prompts = kept.map((k, n) => {
     pMap[k] = n; const p = P[k], t = Math.max(p.t, A);
     // The agent's messages, in seconds after the prompt, those in range.
@@ -1959,7 +1960,7 @@ function exportData() {
   let rtOut = 0;
   PLUGINS.forEach(([name, p]) => {
     if (!exportPlugins[name]) return;
-    plugins[name] = { label: p.label, ...(p.evidence && { evidence: keptEvidence(p.evidence) }),
+    plugins[name] = { label: p.label,
       kinds: (p.kinds || []).map(k => ({ n: k.n, c: k.c, calls: k.calls.map(i => cMap[i]).filter(n => n >= 0) })),
       resources: RT.filter(t => t.plugin === name).map(t => {
         const iMap = new Int32Array(t.items.length).fill(-1), items = [], tied = [];
