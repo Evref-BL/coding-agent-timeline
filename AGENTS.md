@@ -34,6 +34,10 @@ rewrites them with `UPDATE_EXPECTED=1 npm test` or
 `test/fixture/expected/` then shows what changed. A kind of record the build
 learns to read goes into the fixture in the same change.
 
+The README's picture, `docs/timeline.png`, is a made-up day the build draws
+with the same stand-ins: a change to how the page looks draws it again with
+`npm run screenshot`.
+
 CI runs `npm test` on Linux and Windows with the oldest Node the package
 supports, and the page's tests and the package's checks on Linux. Its
 `All jobs passed` check is the one a merge requires.

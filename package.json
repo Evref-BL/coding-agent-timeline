@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "description": "One page of the AI coding agents' sessions on a machine, with the commits, pull requests and releases they led to.",
   "license": "Apache-2.0",
+  "keywords": ["ai-coding-agents", "coding-agents", "claude-code", "timeline", "visualization", "developer-tools", "bug-report"],
+  "homepage": "https://github.com/Evref-BL/coding-agent-timeline#readme",
+  "bugs": "https://github.com/Evref-BL/coding-agent-timeline/issues",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Evref-BL/coding-agent-timeline.git"
@@ -24,7 +27,8 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "test:page": "node --test test/page/*.test.js",
-    "package:check": "npm pack --dry-run"
+    "package:check": "npm pack --dry-run",
+    "screenshot": "node scripts/screenshot.mjs"
   },
   "devDependencies": {
     "playwright": "1.65.1"

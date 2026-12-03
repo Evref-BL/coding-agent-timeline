@@ -84,7 +84,7 @@ const SID = { a: "aaaa1111-0000-4000-8000-000000000001", b: "bbbb2222-0000-4000-
 let order = 0;
 
 /** Writes a transcript, its creation after those written before it. */
-function write(file, lines, eol = "\n") {
+export function write(file, lines, eol = "\n") {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const parts = lines.map((l) => (Buffer.isBuffer(l) ? l : Buffer.from(typeof l === "string" ? l : JSON.stringify(l))));
   fs.writeFileSync(file, Buffer.concat(parts.flatMap((p) => [p, Buffer.from(eol)])));
@@ -96,7 +96,7 @@ function write(file, lines, eol = "\n") {
 }
 
 /** A session's records, in the order its agent wrote them. */
-function session(sid, cwd, { entry = "cli", version = "2.1.0", branch = "main" } = {}) {
+export function session(sid, cwd, { entry = "cli", version = "2.1.0", branch = "main" } = {}) {
   const lines = [];
   let n = 0;
   const base = (t, extra = {}) => ({ sessionId: sid, timestamp: t, cwd, gitBranch: branch, entrypoint: entry, version, ...extra });
@@ -134,7 +134,7 @@ function session(sid, cwd, { entry = "cli", version = "2.1.0", branch = "main" }
   return s;
 }
 
-const text = (t) => ({ type: "text", text: t });
+export const text = (t) => ({ type: "text", text: t });
 const opus = (i, o, extra = {}) => ({ usage: { input_tokens: i, output_tokens: o, cache_read_input_tokens: 4000,
   cache_creation_input_tokens: 600, ...extra } });
 

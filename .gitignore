@@ -4,6 +4,7 @@ config.json
 .gitlab.json
 timeline.html
 timeline-*.html
+report-*.html
 spans/
 
 # The tests' own dependencies.

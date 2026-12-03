@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// gh, answering from ../forges.json what the build asks of GitHub.
+// gh, answering from ../forges.json, or the file FIXTURE_FORGES names, what
+// the build asks of GitHub.
 const fs = require("node:fs");
 const path = require("node:path");
-const { github } = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "forges.json"), "utf8"));
+const { github } = JSON.parse(fs.readFileSync(process.env.FIXTURE_FORGES || path.join(__dirname, "..", "forges.json"), "utf8"));
 const args = process.argv.slice(2);
 if (process.env.FIXTURE_LOG) fs.appendFileSync(process.env.FIXTURE_LOG, JSON.stringify(["gh", ...args]) + "\n");
 const field = (name) => {
