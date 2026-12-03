@@ -170,7 +170,7 @@ test("what the CLI says when it cannot build", async (t) => {
   await t.test("an option it does not know", () => {
     const r = run(["--bogus"]);
     assert.equal(r.status, 2);
-    assert.match(r.log, /^usage: coding-agent-timeline .*\ncoding-agent-timeline: .*--bogus.*; --help says more\n$/);
+    assert.match(r.log, /^usage: coding-agent-timeline [^]*?\ncoding-agent-timeline: .*--bogus.*; --help says more\n$/);
   });
   await t.test("--help", () => {
     const r = run(["--help"]);
@@ -178,5 +178,88 @@ test("what the CLI says when it cannot build", async (t) => {
     assert.match(r.stdout, /^usage: coding-agent-timeline /);
     assert.match(r.stdout, /--no-github/);
     assert.equal(r.page, null);
+  });
+});
+
+// --- A session's report ------------------------------------------------------
+
+/** The data of the page `file` a run wrote. */
+const reportData = (r, file) => JSON.parse(unpack(fs.readFileSync(path.join(r.dir, file), "utf8"))[0]);
+
+test("report lists the recent sessions, the last active first", () => {
+  const r = run(["report"], { config: null });
+  assert.equal(r.status, 0, r.log);
+  expect(r.stdout, "report", "list.txt");
+  assert.deepEqual(fs.readdirSync(r.dir), []);
+});
+
+test("a report holds one session, with each call's arguments and answer", () => {
+  const r = run(["report", "--session", "cccc", "--plugin", "pharo"], { config: null });
+  assert.equal(r.status, 0, r.log);
+  assert.deepEqual(fs.readdirSync(r.dir), ["report-cccc3333.html"]);
+  const [packed, rest] = unpack(fs.readFileSync(path.join(r.dir, "report-cccc3333.html"), "utf8"));
+  assert.equal(rest, fs.readFileSync(path.join(ROOT, "template.html"), "utf8"));
+  expect(stable(packed), "report", "data.json");
+  expect(r.log, "report", "build.log");
+  const data = JSON.parse(packed);
+  assert.deepEqual(data.sessions.map((s) => s.id), ["cccc3333"]);
+  assert.equal(data.depth.args.length, data.calls.length / 8);
+  assert.equal(data.depth.answers.length, data.calls.length / 8);
+  assert.deepEqual([data.repos, data.commits, data.prs, data.releases], [[], [], [], []]);
+});
+
+test("a report takes config.json's plugins, unless --plugin names others", () => {
+  const plugins = (r) => Object.keys(reportData(r, "report-cccc3333.html").plugins);
+  assert.deepEqual(plugins(run(["report", "--session", "cccc"])), ["pharo"]);
+  assert.deepEqual(plugins(run(["report", "--session", "cccc"], { config: null })), []);
+});
+
+test("a fork's report holds its own records, not those it copied", () => {
+  // B copied A's first records; F's copies name F, and their uuids are A's.
+  for (const [id, prompts] of [["bbbb2222", ["Fix the totals \ufffd", "Rename the list"]], ["ffff6666", ["Another way to list the prices"]]]) {
+    const r = run(["report", "--session", id], { config: null });
+    assert.equal(r.status, 0, r.log);
+    const data = reportData(r, `report-${id}.html`);
+    assert.deepEqual(data.sessions.map((s) => s.id), [id]);
+    assert.deepEqual(data.prompts.map((p) => p.x), prompts);
+  }
+});
+
+test("an answer is what the call answered, failed, in parts or by a subagent", () => {
+  const data = reportData(run(["report", "--session", "aaaa"], { config: null }), "report-aaaa1111.html");
+  const answers = new Map(data.depth.args.map((a, i) => [JSON.stringify(a), data.depth.answers[i]]));
+  assert.equal(answers.get(JSON.stringify({ command: "npm test" })), "Exit code 1\nnpm error Missing script: \"test\"");
+  assert.equal(answers.get(JSON.stringify({ description: "Look around", prompt: "Find the totals" })), "The totals are in prices.md.");
+  assert.equal(answers.get(JSON.stringify({ pattern: "total" })), "prices.md");
+  assert.equal(answers.get(JSON.stringify({ url: "https://example.com/tea" })), null);
+});
+
+test("--session latest is the session last written to, and --out names the page", () => {
+  const r = run(["report", "--session", "latest", "--out", path.join("reports", "mine.html")], { config: null });
+  assert.equal(r.status, 0, r.log);
+  assert.deepEqual(reportData(r, path.join("reports", "mine.html")).sessions.map((s) => s.id), ["abcd7777"]);
+});
+
+test("what report says when it cannot build", async (t) => {
+  const cases = [
+    [["report", "--session", "zz"], 1, 'no session\'s id starts with "zz": run report without --session to list the recent ones'],
+    [["report", "--session", "a"], 1, 'several sessions\' ids start with "a": abcd7777-0000-4000-8000-000000000007, aaaa1111-0000-4000-8000-000000000001'],
+    [["report", "--since", "2026-11-01"], 2, "coding-agent-timeline: --since is not report's; --help says more"],
+    [["--session", "cccc"], 2, "coding-agent-timeline: --session is not an option of the timeline; report takes it; --help says more"],
+    [["report", "more"], 2, 'coding-agent-timeline: no command "more"; --help says more'],
+    [["reports"], 2, 'coding-agent-timeline: no command "reports"; --help says more'],
+  ];
+  for (const [args, status, said] of cases) {
+    await t.test(said, () => {
+      const r = run(args, { config: null });
+      assert.equal(r.status, status, r.log);
+      assert.equal(r.last, said);
+      assert.deepEqual(fs.readdirSync(r.dir), []);
+    });
+  }
+  await t.test("no sessions", () => {
+    const r = run(["report", "--session", "latest"], { config: null, env: { CLAUDE_CONFIG_DIR: path.join(tmp, "nowhere") } });
+    assert.equal(r.status, 1);
+    assert.equal(r.last, `no Claude Code sessions in ${path.join(tmp, "nowhere", "projects")}`);
   });
 });

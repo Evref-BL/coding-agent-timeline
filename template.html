@@ -1473,6 +1473,13 @@ function goTo(kind, i) {
   if (kind[0] === "m") { const rt = +kind.slice(1); state.open[RT[rt].key] = true; return pick("item", i, true, rt); }
   if (kind === "x") return pick("call", i, true);
 }
+// A call's arguments, one per line: a text as it is, indented under its
+// name when it runs over several lines, anything else as JSON.
+function argsText(args) {
+  if (args === null || typeof args !== "object" || Array.isArray(args)) return JSON.stringify(args, null, 1);
+  return Object.entries(args).map(([k, v]) => typeof v !== "string" ? `${k}: ${JSON.stringify(v)}`
+    : v.includes("\n") ? `${k}:\n${v.replace(/^/gm, "  ")}` : `${k}: ${v}`).join("\n");
+}
 function sec(id, title, body, tip) {
   return `<section class="sec${shutSecs.has(id) ? " shut" : ""}" data-sec="${id}"><h3 class="tog"${tip ? ` title="${esc(tip)}"` : ""}>${title}</h3><div class="body">${body}</div></section>`;
 }
@@ -1716,6 +1723,12 @@ function renderPick() {
       ...RT.map((t, rt) => { const m = t.callItem[i], how = t.how[t.callHow[i]];
         return m >= 0 && fact(esc(cap(t.one)), `<span class="go" data-pk="item:${rt}:${m}">${esc(t.items[m].n)}</span>${how ? ` <span class="meta">(${esc(how)})</span>` : ""}`); })];
     body = (d ? `<div class="text mono">${esc(d)}</div>` : leftOut("details") ? `<p class="meta">Its details are left out of this export.</p>` : "");
+    if (D.depth) {
+      const args = D.depth.args[i], ans = D.depth.answers[i];
+      body += sec("v-args", "Arguments", args == null ? `<p class="meta">None</p>` : `<div class="text mono">${esc(argsText(args))}</div>`) +
+        sec("v-answer", "Answer", ans == null ? `<p class="meta">${f & 4 ? "No answer came" : "None"}</p>` :
+          ans ? `<div class="text mono">${esc(ans)}</div>` : `<p class="meta">Empty</p>`);
+    }
     if (f & 2) {
       const fi = cFail[i], same = fi >= 0 ? fPat.filter(p => p === fPat[fi]).length : 0, m = f & 1 ? -1 : nextMove(i), nx = cNext[i];
       body += sec("v-fail", "Failed", `<p><b style="color:var(--critical)">✕ ${fi >= 0 ? esc(FC[fCls[fi]]) : "Error"}</b>${same > 1 ? ` <span class="meta">· the same error ${same.toLocaleString()} times in the data</span>` : ""}</p>` +

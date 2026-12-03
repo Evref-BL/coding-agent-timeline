@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { clipEnds } from "../lib/calls.js";
 import { Pattern, compareStrings, cut, dumps, length, or, roundEven, roundTo, show, splitLines, strip, truthy } from "../lib/text.js";
 
 test("strip takes off Unicode whitespace, and no byte-order mark", () => {
@@ -72,4 +73,10 @@ test("match is anchored at the start, sub replaces every match", () => {
   assert.ok(new Pattern("a").match("ab"));
   assert.equal(new Pattern("(o)").sub("[\\1]", "foo"), "f[o][o]");
   assert.equal(new Pattern(String.raw`\-\"`).search('a-"')[0], '-"');
+});
+
+test("clipEnds keeps a text's head and end, and says how much it cut", () => {
+  assert.equal(clipEnds("short", 8), "short");
+  assert.equal(clipEnds("abcdefghij", 8), "abcdef\n[… 2 characters cut …]\nij");
+  assert.equal(clipEnds("🍵".repeat(12), 8), "🍵".repeat(6) + "\n[… 4 characters cut …]\n" + "🍵".repeat(2));
 });
