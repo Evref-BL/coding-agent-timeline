@@ -275,6 +275,10 @@ const PROMPT_KINDS = ["Prompt", "Command", "Shell", "From another session", "Not
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : "";
 const NUMS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const numWord = n => NUMS[n] ?? String(n);
+// A count's noun, and the count with it: "1 call", "2 calls".
+const noun = (n, one, many = one + "s") => n === 1 ? one : many;
+const counted = (n, one, many) => `${n.toLocaleString()} ${noun(n, one, many)}`;
+const times = n => n === 1 ? "once" : counted(n, "time");
 // A colour named by the data is one of the page's tokens.
 const token = c => /^[\w-]+$/.test(c || "") ? c : "ink-2";
 
@@ -324,7 +328,7 @@ for (let i = 0; i < N; i++) {
   if (cF[i] & 1) pSide[k]++;
   const e = cS[i] + cD[i]; if (e > pEnd[k]) pEnd[k] = e;
 }
-// Failed calls: why (a class), the trouble shared with others (a pattern),
+// Failed calls: why (a class), the error message shared with others (a pattern),
 // and what the call answered. The next call the main agent made in the same
 // turn says how it went on.
 const FC = D.failClasses || [], FPAT = D.failPats || [], FMSG = D.failMsgs || [];
@@ -506,8 +510,8 @@ function placePop(pop) {
   pop.style.left = pop.style.right = "";
   if (!pop.hidden && pop.getBoundingClientRect().left < 8) { pop.style.left = "0"; pop.style.right = "auto"; }
 }
-$("sub").textContent = [[S.length, "sessions"], [P.filter(p => p.k < 3).length, "prompts"], [N, "tool calls"],
-  [D.commits.length, "commits"], [D.prs.length, "PRs"], [D.releases.length, "releases"]].map(([n, w]) => `${n.toLocaleString()} ${w}`).join(" · ") +
+$("sub").textContent = [counted(S.length, "session"), counted(P.filter(p => p.k < 3).length, "prompt"), counted(N, "tool call"),
+  counted(D.commits.length, "commit"), counted(D.prs.length, "PR"), counted(D.releases.length, "release")].join(" · ") +
   (D.built ? ` · built ${new Date(D.built).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "") +
   (D.span ? ` · an exported view${D.left?.length ? ", without " + D.left.map(k => EXPORT_KEEP[k].split(":")[0].toLowerCase()).join(", ") : ""}` : "");
 $("side").checked = state.side; $("notes").checked = state.notes; $("q").value = state.q;
@@ -954,7 +958,7 @@ function drawRunning(L, y) {
 }
 function drawRepo(L, y) {
   if (L.repos) { label("All repositories", y, CROW, colors["ink-2"]); label("Pull requests open", y + CROW - 2, L.h - CROW, colors["ink-3"]); }
-  else if (L.pack.hidden) label(repoNames[L.r], y, L.h, colors.ink, `${L.pack.hidden} more pull requests: zoom in`);
+  else if (L.pack.hidden) label(repoNames[L.r], y, L.h, colors.ink, `${counted(L.pack.hidden, "more pull request")}: zoom in`);
   else label(repoNames[L.r], y, L.h);
   hline(y + L.h);
   const a = view.a, b = view.b, qm = search();
@@ -1391,7 +1395,7 @@ function hover(e) {
     const p = P[h.i], n = pCalls[h.i].length;
     html = `<b>${PROMPT_KINDS[p.k]}</b> <span class="k">· ${fmt(p.t)}</span><div>${p.x ? esc(p.x.slice(0, 280)) + (p.x.length > 280 ? "…" : "") : leftOut("prompts") ? `<span class="k">Text left out of this export</span>` : ""}</div>` +
       (p.a ? `<div class="k" style="margin-top:4px">Answer</div><div>${esc(p.a.slice(0, 200)) + (p.a.length > 200 ? "…" : "")}</div>` : "") +
-      `<div class="k">${n.toLocaleString()} tool calls · ${fmtDur(pEnd[h.i] - p.t)}${pErr[h.i] ? ` · ${pErr[h.i]} errors` : ""} · click for the turn</div>`;
+      `<div class="k">${counted(n, "tool call")} · ${fmtDur(pEnd[h.i] - p.t)}${pErr[h.i] ? ` · ${counted(pErr[h.i], "error")}` : ""} · click for the turn</div>`;
   } else if (h.kind === "commit") {
     const c = D.commits[h.i];
     html = `<b>${esc(c[3])}</b><div class="k mono">${esc(repoNames[c[1]])} ${c[2].slice(0, 8)}</div><div class="k">${fmt(c[0])}${c[6] != null ? " · rewritten " + fmt(c[6]) : ""}${c[4] >= 0 ? " · " + esc(sessionName(c[4])) : " · no session found"}</div>`;
@@ -1404,13 +1408,13 @@ function hover(e) {
   } else if (h.kind === "item") {
     const t = RT[h.rt], im = t.items[h.i];
     html = `<b>${esc(im.n)}</b> <span class="k">· ${esc(D.projects[im.p])}</span><div class="k">first ${fmtIn(im.c)}${im.d != null ? " · deleted " + fmt(im.d) : " · last call " + fmtIn(im.l)}</div>` +
-      `<div class="k">${t.itemCalls[h.i].length.toLocaleString()} calls · ran ${im.r.length} times, ${fmtDur(im.r.reduce((s, r) => s + r[1] - r[0], 0))} in all${im.r.some(r => r[2]) ? " (last run still open)" : ""}</div>`;
+      `<div class="k">${counted(t.itemCalls[h.i].length, "call")} · ran ${times(im.r.length)}, ${fmtDur(im.r.reduce((s, r) => s + r[1] - r[0], 0))} in all${im.r.some(r => r[2]) ? " (last run still open)" : ""}</div>`;
   } else if (h.kind === "selPr") {
     html = `<b>The selected turn's pull requests</b>` + h.list.map(i => { const p = D.prs[i];
       return `<div class="k">${esc(p.r.split("/")[1])}${prNum(p)} ${esc(p.x.slice(0, 60))} · ${p.m != null ? "merged " + fmt(p.m) : p.c != null ? "closed " + fmt(p.c) : "open"}</div>`; }).join("");
   } else if (h.kind === "prOpen") {
     const open = shownPrs.filter(p => p.a <= h.t && (p.m ?? p.c ?? nowRel) > h.t);
-    html = `<b>${open.length} pull requests open</b> <span class="k">· ${fmt(h.t)}</span>` +
+    html = `<b>${counted(open.length, "pull request")} open</b> <span class="k">· ${fmt(h.t)}</span>` +
       open.slice(0, 6).map(p => `<div class="k">${esc(p.r.split("/")[1])}${prNum(p)} ${esc(p.x.slice(0, 60))}</div>`).join("") +
       (open.length > 6 ? `<div class="k">and ${open.length - 6} more; open the group to see each</div>` : "");
   } else if (h.kind === "running") {
@@ -1424,7 +1428,7 @@ function hover(e) {
     const s = S[h.s];
     html = `<b>${esc(sessionName(h.s))}</b><div class="k">${esc(D.projects[s.p])} · ${esc(s.entry)} · ${esc(s.id)}</div><div class="k">${fmt(s.a)} – ${fmt(s.b)}</div>` +
       (s.f != null ? `<div class="k">Branched from ${esc(sessionName(s.f))} · ${fmtIn(s.ft)}</div>` : "") +
-      `<div class="k">${sessPrompts[h.s].filter(i => P[i].k < 3).length} prompts · ${sessCalls[h.s].length.toLocaleString()} tool calls</div>` +
+      `<div class="k">${counted(sessPrompts[h.s].filter(i => P[i].k < 3).length, "prompt")} · ${counted(sessCalls[h.s].length, "tool call")}</div>` +
       `<div class="k">${fmtUsd(sessPrompts[h.s].reduce((sum, i) => sum + (P[i].c || 0), 0))} at API prices</div>`;
   }
   showTip(html, e);
@@ -1500,7 +1504,7 @@ function renderPanel() {
       part("commits", "Commits", qm.commits, i => { const c = D.commits[i]; return row("c", i, c[0], `<span class="mono">${c[2].slice(0, 8)}</span> ${esc(c[3])} <span class="meta">· ${esc(short(repoNames[c[1]]))}</span>`); }) +
       part("prs", "Pull requests", qm.prs, i => { const p = D.prs[i]; return row("r", i, p.a, `${esc(short(p.r))}${prNum(p)} ${esc(p.x)}`); }) +
       part("rels", "Releases", qm.rels, i => { const r = D.releases[i]; return row("l", i, r.t, `${esc(short(r.r))} ${esc(r.g)}`); }) +
-      RT.map((t, rt) => part(t.key, esc(cap(t.many)), qm.res[rt], i => row("m" + rt, i, t.items[i].c, `${esc(t.items[i].n)} <span class="meta">· ${t.itemCalls[i].length.toLocaleString()} calls</span>`))).join("") +
+      RT.map((t, rt) => part(t.key, esc(cap(t.many)), qm.res[rt], i => row("m" + rt, i, t.items[i].c, `${esc(t.items[i].n)} <span class="meta">· ${counted(t.itemCalls[i].length, "call")}</span>`))).join("") +
       part("calls", "Tool calls", qm.calls, i => row("x", i, cS[i], `${esc(D.tools[cT[i]])}${D.details[cDe[i]] ? ` <span class="mono">${esc(D.details[cDe[i]].slice(0, 100))}</span>` : ""}`));
     panel.querySelectorAll("[data-go]").forEach(li => li.onclick = () => goTo(li.dataset.go, +li.dataset.i));
     wireSections();
@@ -1534,7 +1538,7 @@ function renderPanel() {
   const clear = $("fclear"); if (clear) clear.onclick = () => { state.fsel = null; drawAll(); renderPanel(); };
 }
 // The failed calls in view: how many, why, what came next, which tools, and
-// the troubles that come back. Each can be picked: its calls are outlined on
+// the error messages that repeat. Each can be picked: its calls are outlined on
 // the timeline and listed, each opening its turn.
 function failuresHtml(failed, calls, tools) {
   if (!failed.length) return sec("failed", "Failed calls", `<p class="meta">None in view.</p>`);
@@ -1559,17 +1563,18 @@ function failuresHtml(failed, calls, tools) {
   const tl = [...byTool].sort((a, b) => b[1] - a[1]).slice(0, 6);
   const pats = [...byPat].sort((a, b) => b[1] - a[1]).slice(0, 8);
   const patTool = p => { const t = new Map(); for (const i of failed) if (cFail[i] >= 0 && fPat[cFail[i]] === p) t.set(cT[i], (t.get(cT[i]) || 0) + 1); return [...t].sort((a, b) => b[1] - a[1])[0][0]; };
-  let html = sec("failed", "Failed calls", `<div class="failhead"><b>${failed.length.toLocaleString()}</b><span class="meta">of ${calls.toLocaleString()} calls · ${(failed.length / Math.max(1, calls) * 100).toFixed(1)}%</span></div>` +
+  const rescued = moves.reduce((s, [, ok]) => s + ok, 0);
+  let html = sec("failed", "Failed calls", `<div class="failhead"><b>${failed.length.toLocaleString()}</b><span class="meta">of ${counted(calls, "call")} · ${(failed.length / Math.max(1, calls) * 100).toFixed(1)}%</span></div>` +
     `<div class="bars wide" style="margin-top:6px">${cls.map(([c, n]) => bar("c", c, FC[c], n, cmax, FAIL_TIPS[FC[c]], colors.critical)).join("")}</div>`) +
     sec("next", "After a failure", `<div class="bars wide">${moves.map(([n, ok], m) => n ? bar("n", m, NEXT[m], n, mmax, m === 6 ? "No further call in the turn" : `${ok} of ${n} then succeeded`, "var(--ink-3)") : "").join("")}</div>` +
-    `<p class="meta">${main.toLocaleString()} failures of the main agent; ${moves.reduce((s, [n, ok]) => s + ok, 0).toLocaleString()} were followed by a call that succeeded.</p>`,
+    `<p class="meta">${counted(main, "failure")} of the main agent; ${rescued.toLocaleString()} ${noun(rescued, "was", "were")} followed by a call that succeeded.</p>`,
       "What the main agent's next call in the same turn was, after each of its failed calls") +
-    sec("failtools", "Failing most", `<ul class="list">${tl.map(([t, n]) => `<li class="click${q.t === t ? " on" : ""}" data-fs="t:${t}"><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto" title="${n} of ${tools.get(t)} calls failed">${n.toLocaleString()} · ${Math.round(n / tools.get(t) * 100)}%</span></li>`).join("")}</ul>`) +
-    sec("coming", "Coming back", `<ul class="list">${pats.map(([p, n]) => `<li class="click stack${q.p === p ? " on" : ""}" data-fs="p:${p}"><div><span class="when">${n.toLocaleString()}×</span><span class="what">${esc(D.tools[patTool(p)])}</span><span class="chip" style="margin-left:auto">${esc(FC[fCls[failed.map(i => cFail[i]).find(f => f >= 0 && fPat[f] === p)]])}</span></div><span class="msg mono">${esc(FPAT[p])}</span></li>`).join("")}</ul>`, "The same trouble, its names and numbers left out");
+    sec("failtools", "Failing most", `<ul class="list">${tl.map(([t, n]) => `<li class="click${q.t === t ? " on" : ""}" data-fs="t:${t}"><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto" title="${n} of ${counted(tools.get(t), "call")} failed">${n.toLocaleString()} · ${Math.round(n / tools.get(t) * 100)}%</span></li>`).join("")}</ul>`) +
+    sec("coming", "Repeated failures", `<ul class="list">${pats.map(([p, n]) => `<li class="click stack${q.p === p ? " on" : ""}" data-fs="p:${p}"><div><span class="when">${n.toLocaleString()}×</span><span class="what">${esc(D.tools[patTool(p)])}</span><span class="chip" style="margin-left:auto">${esc(FC[fCls[failed.map(i => cFail[i]).find(f => f >= 0 && fPat[f] === p)]])}</span></div><span class="msg mono">${esc(FPAT[p])}</span></li>`).join("")}</ul>`, "Failed calls that gave the same error message, once names, paths and numbers are taken out of it");
   if (state.fsel) {
     const picked = failed.filter(failMatch), shown = picked.slice(-60).reverse();
-    const what = q.c != null ? FC[q.c] : q.p != null ? "this trouble" : q.t != null ? D.tools[q.t] : NEXT[q.n];
-    html += `<h3 id="fpicked">${picked.length.toLocaleString()} picked: ${esc(what)} <button class="btn link" id="fclear">clear</button></h3>` +
+    const what = q.c != null ? `: ${esc(FC[q.c])}` : q.p != null ? " with the same message" : q.t != null ? ` of ${esc(D.tools[q.t])}` : `, then: ${esc(NEXT[q.n])}`;
+    html += `<h3 id="fpicked">${counted(picked.length, "failed call")}${what} <button class="btn link" id="fclear">clear</button></h3>` +
       `<p class="meta">Outlined on the timeline. Click one to open it.${picked.length > shown.length ? ` The latest ${shown.length} are listed.` : ""}</p>` +
       `<ul class="list">${shown.map(i => `<li class="click stack" data-fc="${i}"><div><span class="when">${fmt(cS[i])}</span><span class="what">${esc(D.tools[cT[i]])} <span class="meta">${esc(sessionName(cSe[i]))}</span></span></div>` +
         (cFail[i] >= 0 ? `<span class="msg mono">${esc(FMSG[fMsg[cFail[i]]].replace(/^<tool_use_error>/, ""))}</span>` : "") + `</li>`).join("")}</ul>`;
@@ -1669,7 +1674,7 @@ const fact = (label, html) => `<div><span>${label}</span><b>${html}</b></div>`;
 // A turn, by its prompt: a click opens it.
 function turnCard(k, title = "Its turn") {
   const p = P[k];
-  return sec("v-turn", title, `<p class="meta">${PROMPT_KINDS[p.k]} · ${fmt(p.t)} · ${pCalls[k].length.toLocaleString()} calls · ${fmtDur(pEnd[k] - p.t)}</p>` +
+  return sec("v-turn", title, `<p class="meta">${PROMPT_KINDS[p.k]} · ${fmt(p.t)} · ${counted(pCalls[k].length, "call")} · ${fmtDur(pEnd[k] - p.t)}</p>` +
     `<div class="text go" data-pk="turn:${k}" title="Open the turn">${p.x ? esc(p.x.slice(0, 600)) + (p.x.length > 600 ? "…" : "") : `<span class="meta">${leftOut("prompts") ? "Text left out of this export" : "No text"}</span>`}</div>`);
 }
 const commitRow = i => { const c = D.commits[i]; return `<li class="click" data-pk="commit:${i}"><span class="when mono">${c[2].slice(0, 7)}</span><span class="what" title="${esc(c[3])}">${esc(c[3])}</span></li>`; };
@@ -1713,7 +1718,7 @@ function renderPick() {
     body = (d ? `<div class="text mono">${esc(d)}</div>` : leftOut("details") ? `<p class="meta">Its details are left out of this export.</p>` : "");
     if (f & 2) {
       const fi = cFail[i], same = fi >= 0 ? fPat.filter(p => p === fPat[fi]).length : 0, m = f & 1 ? -1 : nextMove(i), nx = cNext[i];
-      body += sec("v-fail", "Failed", `<p><b style="color:var(--critical)">✕ ${fi >= 0 ? esc(FC[fCls[fi]]) : "Error"}</b>${same > 1 ? ` <span class="meta">· the same trouble ${same.toLocaleString()} times in the data</span>` : ""}</p>` +
+      body += sec("v-fail", "Failed", `<p><b style="color:var(--critical)">✕ ${fi >= 0 ? esc(FC[fCls[fi]]) : "Error"}</b>${same > 1 ? ` <span class="meta">· the same error ${same.toLocaleString()} times in the data</span>` : ""}</p>` +
         (fi >= 0 ? `<div class="text mono">${esc(FMSG[fMsg[fi]].replace(/^<tool_use_error>/, "")) || `<span class="meta">Left out of this export</span>`}</div>` : "") +
         (m >= 0 ? `<p class="meta">Then: ${esc(NEXT[m])}${nx >= 0 ? `, <span class="go" data-pk="call:${nx}">${esc(D.tools[cT[nx]])}</span>${cF[nx] & 2 ? ", which failed too" : ""}` : ""}.</p>` : ""));
     }
@@ -1737,7 +1742,7 @@ function renderPick() {
     title = esc(im.n); meta = `${esc(cap(t.one))} · ${esc(D.projects[im.p])}`;
     facts = [im.c == null ? fact("First seen", "named only, never seen to run") : fact("First seen", fmtIn(im.c)),
       im.d != null ? fact("Deleted", fmtIn(im.d)) : im.l != null && fact("Last call", fmtIn(im.l)),
-      fact("Calls", cs.length.toLocaleString()), fact("Ran", `${im.r.length.toLocaleString()} times, ${fmtDur(im.r.reduce((s, r) => s + r[1] - r[0], 0))}${im.r.some(r => r[2]) ? " <span class=\"meta\">(last still open)</span>" : ""}`)];
+      fact("Calls", cs.length.toLocaleString()), fact("Ran", `${times(im.r.length)}, ${fmtDur(im.r.reduce((s, r) => s + r[1] - r[0], 0))}${im.r.some(r => r[2]) ? " <span class=\"meta\">(last still open)</span>" : ""}`)];
     body = sec("v-how", "How its calls were tied", `<ul class="list">${hows.map((n, h) => n ? `<li><span class="what">${h ? "naming none, " + esc(t.how[h]) : "naming it"}</span><span class="when" style="margin-left:auto">${n.toLocaleString()}</span></li>` : "").join("")}</ul>`) +
       listSec("v-turns", "Turns that called it", [...turns.keys()].sort((x, y) => P[x].t - P[y].t), k => `<li class="click" data-pk="turn:${k}"><span class="when">${dfDay.format(dateOf(P[k].t))}</span><span class="what">${P[k].x ? esc(P[k].x.slice(0, 120)) : esc(sessionName(P[k].s))}</span><span class="when" style="margin-left:auto">${turns.get(k)}</span></li>`) +
       listSec("v-runs", "Runs", im.r.slice().reverse(), r => `<li><span class="when">${dfFull.format(dateOf(r[0]))}</span><span class="what">${fmtDur(r[1] - r[0])}${r[2] ? " · still running" : ""}</span></li>`, 30);
@@ -1780,7 +1785,7 @@ function updateStats() {
     D.commits.forEach(c => { if (c[0] >= view.a && c[0] <= view.b && shownRepo(c[1])) commits++; });
     shownPrs.forEach(p => { if (p.m != null && p.m >= view.a && p.m <= view.b) merged++; });
     D.releases.forEach(r => { if (r.t >= view.a && r.t <= view.b && shownRepo(repoOf(r.r))) rel++; });
-    $("stats").innerHTML = [[prompts, "prompts"], [calls, "tool calls"], ...KINDS.slice(0, PK).map((k, j) => [byKind[j], esc(k.n) + " calls"]), [errs, "failed"], [commits, "commits"], [merged, "PRs merged"], [rel, "releases"], [fmtN(out), "output tokens"], [fmtUsd(cost), "at API prices", "What the turns started in view would cost at API list prices (subagents included), estimated from their token counts"]]
+    $("stats").innerHTML = [[prompts, noun(prompts, "prompt")], [calls, noun(calls, "tool call")], ...KINDS.slice(0, PK).map((k, j) => [byKind[j], esc(k.n) + " " + noun(byKind[j], "call")]), [errs, "failed"], [commits, noun(commits, "commit")], [merged, noun(merged, "PR merged", "PRs merged")], [rel, noun(rel, "release")], [fmtN(out), noun(out, "output token")], [fmtUsd(cost), "at API prices", "What the turns started in view would cost at API list prices (subagents included), estimated from their token counts"]]
       .map(([v, l, tip]) => `<div class="stat"${tip ? ` title="${tip}"` : ""}><b>${typeof v === "number" ? v.toLocaleString() : v}</b><span>${l}</span></div>`).join("");
     if (state.sel < 0 && !state.q && !state.pick) renderPanel();
   }, 60);

@@ -20,7 +20,8 @@ taller rows, and drag across the strip above to pick a range.
 
 The panel beside the timeline shows what happened in view: calls by kind, the
 tools used most, and the failed calls, by class, by what the agent did next,
-by tool, and by the troubles that come back. Click one to outline its calls.
+by tool, and by error message when the same one repeats. Click one to outline
+its calls and list them.
 
 Click a prompt to see its turn: the agent's answer, what it wrote after its last
 call, and the calls, tokens, resources, commits and pull requests the turn led
