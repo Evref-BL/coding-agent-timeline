@@ -1,27 +1,38 @@
 # Contributing
 
-## Tests
+Issues and pull requests are welcome, from people and from their agents.
 
-```sh
-npm ci
-npm test                                      # the build
-npx playwright install --only-shell chromium  # once, for the page's tests
-npm run test:page                             # the page, in a headless browser
-```
+## Issues
 
-`npm test` runs the build as its users run it, on a machine made up for it
-by `test/fixture/make.js`: git repositories, and Claude Code transcripts that
-hold each kind of record the build reads, with stand-ins for `gh` and `glab`
-that answer from `test/fixture/forges.json`. What the build writes is
-compared with `test/fixture/expected/`. `npm run test:page` opens the page on
-that data, goes through its views and controls, and compares what it shows
-with `test/fixture/expected/page.json`.
+- Look among the open and closed issues first, and add to one that matches.
+- Use the bug or idea form. `gh issue create --body` skips the forms: write
+  their headings yourself.
+- Issues are public: leave out private code, paths and keys.
 
-A change meant to change what the build writes or what the page shows
-rewrites them with `UPDATE_EXPECTED=1 npm test` or
-`UPDATE_EXPECTED=1 npm run test:page`; the pull request's diff of
-`test/fixture/expected/` then shows what changed. A kind of record the build
-learns to read goes into the fixture in the same change.
+## Pull requests
 
-CI runs `npm test` on Linux and Windows with the oldest Node the package
-supports, and the page's tests and the package's checks on Linux.
+- For more than a fix, open an issue first, so that we agree on the change
+  before you write it.
+- Branch from `main`, one change per pull request.
+- A change in behaviour comes with a test. `AGENTS.md` says how to build and
+  test this repository, and what it owns.
+- Describe the change under the template's headings: Problem, How to
+  reproduce, Fix, in short sentences and bullets. `gh pr create --body` skips
+  the template: write its headings yourself.
+- A commit is a title, and a paragraph when the title is not enough. The
+  reasoning goes in the pull request.
+- Leave the version alone: maintainers make the releases.
+
+## Agents
+
+- An agent may write the change; the person who opens the pull request
+  answers its review.
+- Your agent should read `AGENTS.md`, which holds this repository's rules.
+
+## Security
+
+Report a vulnerability privately, as `SECURITY.md` says, never in an issue.
+
+## Licence
+
+Contributions come under this repository's licence.

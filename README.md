@@ -88,5 +88,6 @@ call details, failure messages, the search text and any plugin.
   search, the order of the lanes and the export in full.
 - [Where the data comes from](docs/where-the-data-comes-from.md): sessions,
   commits, pull requests, cost and failures, and how each is tied to a session.
-- [Contributing](CONTRIBUTING.md): the tests, and the made-up machine they
+- [Contributing](CONTRIBUTING.md): issues and pull requests.
+- [Building and testing](AGENTS.md): the tests, and the made-up machine they
   run the build on.
