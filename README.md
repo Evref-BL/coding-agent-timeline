@@ -42,7 +42,8 @@ same in the folder it runs in. `--help` lists every option.
 
 It writes `timeline.html` and `.data.json`. Both hold your prompts in full:
 keep them on your machine, and share views through the export. Open the page
-in a browser.
+in a browser: in a terminal that shows links, click the path it prints.
+`FORCE_HYPERLINK=1` prints that link anywhere, `FORCE_HYPERLINK=0` never.
 
 Without a `config.json`, it reads your commits by git's `user.name` and
 `user.email`, and no forge. To read GitHub or GitLab, or to add a plugin, write

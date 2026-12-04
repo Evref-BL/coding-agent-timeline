@@ -39,7 +39,7 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 function run(args, { config = LOCAL, env = {}, dir = fs.mkdtempSync(path.join(tmp, "folder-")), bin = BIN } = {}) {
   if (config !== null) fs.writeFileSync(path.join(dir, "config.json"), typeof config === "string" ? config : JSON.stringify(config));
   const r = spawnSync(process.execPath, [bin, ...args], { cwd: dir, encoding: "utf8",
-    env: { ...process.env, ...machine, PATH: STUBS + path.delimiter + process.env.PATH, ...env } });
+    env: { ...process.env, ...machine, PATH: STUBS + path.delimiter + process.env.PATH, FORCE_HYPERLINK: "", ...env } });
   const read = (f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null);
   // Where the file system keeps no creation time, the build says so. A
   // page's size moves with the template and the length of the machine's
@@ -256,6 +256,14 @@ test("--session latest is the session last active, and --out names the page", ()
   const r = run(["report", "--session", "latest", "--out", path.join("reports", "mine.html")], { config: null });
   assert.equal(r.status, 0, r.log);
   assert.deepEqual(reportData(r, path.join("reports", "mine.html")).sessions.map((s) => s.id), ["abcd7777"]);
+});
+
+test("the page's path is a link that opens it, where the terminal shows links", () => {
+  const r = run(["report", "--session", "cccc"], { config: null, env: { FORCE_HYPERLINK: "1" } });
+  assert.equal(r.status, 0, r.log);
+  // The folder, taken out of the log, is in the link's file URL too.
+  assert.match(r.last, /^wrote \x1b\]8;;file:\/\/report-cccc3333\.html\x1b\\report-cccc3333\.html\x1b\]8;;\x1b\\ \(… MB\)$/);
+  assert.match(run(["report", "--session", "cccc"], { config: null }).last, /^wrote report-cccc3333\.html \(… MB\)$/);
 });
 
 test("the recent sessions and latest go by last activity, not by when a transcript last changed", () => {
