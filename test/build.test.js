@@ -4,6 +4,7 @@
 // UPDATE_EXPECTED=1 npm test.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -63,12 +64,14 @@ function expect(got, ...file) {
   else assert.equal(got, fs.readFileSync(f, "utf8"), `${path.relative(ROOT, f)} differs`);
 }
 
-/** The data packed in a page, and the page without it. */
+/** The data packed in a page, the page without it or its policy, and the
+ * policy. */
 function unpack(page) {
   const [head, rest] = page.split('<script type="text/plain" id="data">');
   const end = rest.indexOf("</script>");
+  const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(head)[1];
   return [zlib.gunzipSync(Buffer.from(rest.slice(0, end), "base64")).toString("utf8"),
-    `${head}<script type="text/plain" id="data">/*DATA*/${rest.slice(end)}`];
+    `${head.replace(policy, "/*POLICY*/")}<script type="text/plain" id="data">/*DATA*/${rest.slice(end)}`, policy];
 }
 
 test("the page, its data and the spans stay what they were", () => {
@@ -77,9 +80,13 @@ test("the page, its data and the spans stay what they were", () => {
   expect(stable(r.data), "local", "data.json");
   expect(r.spans, "local", "host.jsonl");
   expect(r.log, "local", "build.log");
-  const [packed, rest] = unpack(r.page);
+  const [packed, rest, policy] = unpack(r.page);
   assert.equal(packed, r.data);
   assert.equal(rest, fs.readFileSync(path.join(ROOT, "template.html"), "utf8"));
+  // The page runs its own script, and loads nothing from elsewhere.
+  const script = /<script type="module">([^]*?)<\/script>/.exec(rest)[1];
+  const hash = crypto.createHash("sha256").update(script).digest("base64");
+  assert.equal(policy, `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`);
 });
 
 test("the forges add their pull requests, merge requests and releases", { skip: scripts }, () => {
@@ -395,6 +402,47 @@ test("report reads an evidence file in UTF-16, as Windows PowerShell 5.1 redirec
   const r = run(["report", "--session", "cccc", "--evidence", file], { config: null });
   assert.equal(r.status, 0, r.log);
   assert.deepEqual(reportData(r, "report-cccc3333.html").evidence.slice(1).map((x) => x.title), ["Versions", "Debug log"]);
+});
+
+test("open writes a page someone sent into this version's, reading only its data", () => {
+  const r = run(["report", "--session", "cccc"], { config: null });
+  const file = path.join(r.dir, "report-cccc3333.html"), sent = fs.readFileSync(file, "utf8");
+  // What a sender may have changed in it: a script of their own, and a
+  // policy that lets it run.
+  fs.writeFileSync(file, sent.replace("<title>", '<script>alert("sent")</script><title>')
+    .replace(/script-src [^;]*;/, "script-src 'unsafe-inline';"));
+  const o = run(["open", "report-cccc3333.html"], { config: null, dir: r.dir });
+  assert.equal(o.status, 0, o.log);
+  assert.equal(o.last, "wrote opened-report-cccc3333.html (… MB)");
+  assert.equal(fs.readFileSync(path.join(r.dir, "opened-report-cccc3333.html"), "utf8"), sent);
+  const out = run(["open", file, "--out", "seen.html"], { config: null });
+  assert.equal(out.status, 0, out.log);
+  assert.deepEqual(fs.readdirSync(out.dir), ["seen.html"]);
+});
+
+test("what open says of a file that is not a page of the timeline", async (t) => {
+  const page = (blob) => `<script type="text/plain" id="data">${zlib.gzipSync(blob).toString("base64")}</script>`;
+  const files = { notes: "<p>notes</p>", older: page('{"v":1}'), two: page('{"v":2}') + page('{"v":2}'), list: page("[2]") };
+  for (const [name, html] of Object.entries(files)) fs.writeFileSync(path.join(tmp, `${name}.html`), html);
+  const at = (name) => path.join(tmp, `${name}.html`);
+  const cases = [
+    [["open"], 2, "coding-agent-timeline: open takes the page to open, one file; --help says more"],
+    [["open", "a.html", "b.html"], 2, "coding-agent-timeline: open takes the page to open, one file, not 2; --help says more"],
+    [["open", "a.html", "--session", "cccc"], 2, "coding-agent-timeline: --session is not open's; --help says more"],
+    [["open", "nothing.html"], 1, "nothing.html: no such file"],
+    [["open", at("notes")], 1, `${at("notes")} is not a page of the timeline`],
+    [["open", at("two")], 1, `${at("two")} is not a page of the timeline`],
+    [["open", at("list")], 1, `${at("list")} is not a page of the timeline`],
+    [["open", at("older")], 1, `${at("older")} is from another version of the timeline, whose data is v1, not v2`],
+  ];
+  for (const [args, status, said] of cases) {
+    await t.test(said, () => {
+      const r = run(args, { config: null });
+      assert.equal(r.status, status, r.log);
+      assert.equal(r.last, said);
+      assert.deepEqual(fs.readdirSync(r.dir), []);
+    });
+  }
 });
 
 test("what report says when it cannot build", async (t) => {

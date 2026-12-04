@@ -157,6 +157,12 @@ test("an export is a page of its own, holding only what its view shows", async (
   const [download] = await Promise.all([page.waitForEvent("download"), page.click("#expSave")]);
   const file = path.join(tmp, download.suggestedFilename());
   await download.saveAs(file);
+  // Its preview runs in a frame over the page.
+  if (!(await page.locator("#expPop").isVisible())) await page.click("#expBtn");
+  await page.click("#expPreview");
+  await page.frameLocator(".expView iframe").locator("#stats").filter({ hasText: /\S/ }).waitFor();
+  await page.locator('.expView [data-a="close"]').click();
+  assert.deepEqual(errors, []);
   const main = page;
   page = await open(file);
   try {
@@ -167,6 +173,17 @@ test("an export is a page of its own, holding only what its view shows", async (
     page = main;
   }
   await page.selectOption("#project", { index: 0 });
+});
+
+test("the page runs its own script, and nothing its data brings", async () => {
+  const ran = await page.evaluate(async () => {
+    document.body.insertAdjacentHTML("beforeend", '<img src="data:," onerror="window.ran = 1" hidden>');
+    await new Promise((done) => setTimeout(done, 200));
+    return window.ran;
+  });
+  assert.equal(ran, undefined);
+  assert.ok(errors.length && errors.every((e) => /Content Security Policy/.test(e)), errors.join("\n"));
+  errors.length = 0;
 });
 
 /** The data of the export the dialog saves, and where it saved it. */
