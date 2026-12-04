@@ -47,7 +47,7 @@ function run(args, { config = LOCAL, env = {}, dir = fs.mkdtempSync(path.join(tm
   // paths; the page itself is compared whole.
   const log = r.stderr.split("\n").filter((l) => !l.startsWith("no creation time for ")).join("\n").replaceAll(dir + path.sep, "")
     .replace(/ \(\d+(?:\.\d+)? MB\)$/gm, " (… MB)");
-  return { dir, status: r.status, stdout: r.stdout, log, last: log.trim().split("\n").at(-1),
+  return { dir, status: r.status, stdout: r.stdout, stderr: r.stderr, log, last: log.trim().split("\n").at(-1),
     data: read(".data.json"), page: read("timeline.html"), spans: read(path.join("spans", "host.jsonl")) };
 }
 
@@ -262,8 +262,9 @@ test("--session latest is the session last active, and --out names the page", ()
 test("the page's path is a link that opens it, where the terminal shows links", () => {
   const r = run(["report", "--session", "cccc"], { config: null, env: { FORCE_HYPERLINK: "1" } });
   assert.equal(r.status, 0, r.log);
-  // The folder, taken out of the log, is in the link's file URL too.
-  assert.match(r.last, /^wrote \x1b\]8;;file:\/\/report-cccc3333\.html\x1b\\report-cccc3333\.html\x1b\]8;;\x1b\\ \(… MB\)$/);
+  const page = path.join(r.dir, "report-cccc3333.html");
+  // The log as printed: the test's folder is in the path and in its URL.
+  assert.ok(r.stderr.includes(`wrote \x1b]8;;${pathToFileURL(page).href}\x1b\\${page}\x1b]8;;\x1b\\ (`), r.stderr);
   assert.match(run(["report", "--session", "cccc"], { config: null }).last, /^wrote report-cccc3333\.html \(… MB\)$/);
 });
 
