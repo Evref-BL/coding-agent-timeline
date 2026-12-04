@@ -287,7 +287,8 @@ const token = c => /^[\w-]+$/.test(c || "") ? c : "ink-2";
 
 // ---- Decoding -------------------------------------------------------------
 // A call is 8 integers: start, duration in tenths, the base's kind, session,
-// flags (1 subagent, 2 error, 4 no result), tool, detail, prompt.
+// flags (1 subagent, 2 error, 4 no result, 8 waits for the user's answer),
+// tool, detail, prompt.
 const N = (D.calls.length / 8) | 0;
 const cS = new Int32Array(N), cD = new Float32Array(N), cK = new Uint8Array(N), cSe = new Int32Array(N),
   cF = new Uint8Array(N), cT = new Int32Array(N), cDe = new Int32Array(N), cP = new Int32Array(N);
@@ -330,6 +331,50 @@ for (let i = 0; i < N; i++) {
   if (cF[i] & 2) pErr[k]++;
   if (cF[i] & 1) pSide[k]++;
   const e = cS[i] + cD[i]; if (e > pEnd[k]) pEnd[k] = e;
+}
+// The main agent's context compactions, [time, session, asked for, tokens
+// before], and the API's errors, [time, session, attempt, retries allowed,
+// reason], in time order; and the turn each came in.
+const COMPACTIONS = D.compactions || [], API_ERRORS = D.apiErrors || [];
+const turnAt = (s, t) => { const ps = sessPrompts[s], j = lowerBound(ps, t + .5, k => P[k].t) - 1; return j >= 0 ? ps[j] : -1; };
+const eTurn = list => list.map(e => turnAt(e[1], e[0]));
+const COMPACTION_TURN = eTurn(COMPACTIONS), API_ERROR_TURN = eTurn(API_ERRORS);
+const sessCompactions = S.map(() => []), sessApiErrors = S.map(() => []);
+COMPACTIONS.forEach((e, j) => sessCompactions[e[1]].push(j));
+API_ERRORS.forEach((e, j) => sessApiErrors[e[1]].push(j));
+// The agents' work between a and b, in the sessions shown, or in one turn:
+// the turns, less the calls that wait for the user's answer, and the main
+// agent's other calls, those that ran at once counted once; the model
+// requests by model, the largest context sent, the compactions and the
+// API's errors.
+function work(a, b, shown, turn = -1) {
+  const w = { span: 0, turns: 0, asked: 0, tools: 0, context: 0, models: new Map(), compactions: [], errors: [] };
+  P.forEach((p, k) => {
+    if (turn >= 0 ? k !== turn : !shown(p.s)) return;
+    const lo = Math.max(p.t, a), hi = Math.min(pEnd[k], b);
+    // A turn that only touches the range is not in it.
+    if (hi < lo || (hi === lo && pEnd[k] > p.t)) return;
+    w.turns += hi - lo;
+    w.context = Math.max(w.context, p.cx || 0);
+    for (const [m, n] of p.mr ? Object.entries(p.mr) : p.m ? [[p.m, p.tk ? p.tk[4] : 0]] : [])
+      w.models.set(m, (w.models.get(m) || 0) + n);
+  });
+  const run = new Map();
+  for (let i = lowerBound(cS, a - maxDur, v => v); i < N && cS[i] <= b; i++) {
+    if ((cF[i] & 1) || (turn >= 0 ? cP[i] !== turn : !shown(cSe[i]))) continue;
+    const x = Math.max(cS[i], a), y = Math.min(cS[i] + cD[i], b); if (y <= x) continue;
+    if (cF[i] & 8) { w.asked += y - x; continue; }
+    const r = run.get(cSe[i]);
+    if (r && x <= r[1]) r[1] = Math.max(r[1], y);
+    else { if (r) w.tools += r[1] - r[0]; run.set(cSe[i], [x, y]); }
+  }
+  for (const r of run.values()) w.tools += r[1] - r[0];
+  w.turns = Math.max(0, w.turns - w.asked);
+  if (turn < 0) S.forEach((s, i) => { if (shown(i)) w.span += Math.max(0, Math.min(s.b, b) - Math.max(s.a, a)); });
+  const pickE = (list, at) => list.filter((e, j) => turn >= 0 ? at[j] === turn : e[0] >= a && e[0] <= b && shown(e[1]));
+  w.compactions = pickE(COMPACTIONS, COMPACTION_TURN);
+  w.errors = pickE(API_ERRORS, API_ERROR_TURN);
+  return w;
 }
 // Failed calls: why (a class), the error message shared with others (a pattern),
 // and what the call answered. The next call the main agent made in the same
@@ -427,6 +472,7 @@ const fmtDur = s => {
   const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
   return m ? `${h} h ${m} min` : `${h} h`;
 };
+const fmtWork = s => s > 0 ? fmtDur(s) : "0 s";
 const fmtUsd = c => "$" + (c >= 100 ? Math.round(c).toLocaleString() : c.toFixed(c >= 10 ? 1 : 2));
 const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : n.toLocaleString();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -583,6 +629,8 @@ const prClosed = `<svg width="22" height="10" viewBox="0 0 22 10"><rect x=".5" y
 const faded = `<i style="background:var(--ink-2);opacity:.42"></i>`;
 const answerMark = `<svg width="8" height="10" viewBox="0 0 8 10"><rect x="1" y="4" width="1.5" height="4" fill="var(--ink-2)"/><rect x="4.5" y="1" width="2" height="7" fill="var(--ink)"/></svg>`;
 const errDot = `<svg width="8" height="10" viewBox="0 0 8 10"><rect x="1" y="6" width="6" height="3" rx="1" fill="var(--critical)"/></svg>`;
+const compactMark = `<svg width="10" height="12" viewBox="0 0 10 12"><path d="M5 0v12" stroke="var(--ink-2)" stroke-dasharray="2 2"/><path d="M1.5 3.5L5 6l3.5-2.5" fill="none" stroke="var(--ink-2)"/></svg>`;
+const apiMark = `<svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3" fill="none" stroke="var(--critical)" stroke-width="1.4"/></svg>`;
 $("legend").innerHTML = [[tri, "Prompt", "A prompt: yours, a command, a peer's message or a notification"],
   [answerMark, "Agent message", "A message the agent wrote, under the prompt row; the taller one is its answer, what it wrote after its last call"],
   ...KINDS.map(k => [sw(`var(--${k.c})`), esc(k.n), `Tool calls of this kind. A session's ${numWord(KINDS.length)} thin rows follow this order, top to bottom`]),
@@ -590,6 +638,8 @@ $("legend").innerHTML = [[tri, "Prompt", "A prompt: yours, a command, a peer's m
   [tick, "Commit"], [prBar, "PR", "A pull or merge request, from opened to merged"], [prOpen, "Open", "A PR still open"],
   [prClosed, "Closed", "A PR closed without merging"], [dia, "Release"],
   [forkMark, "Branch", "Where a session branched from the one above it: a fork or a resume"],
+  [compactMark, "Compaction", "Where the agent's context was compacted: Claude Code summarised the conversation so far, and the agent went on from the summary"],
+  [apiMark, "API error", "A request to the model's API that failed, then was retried"],
   ...RT.map(t => [run(t.color), esc(cap(t.one)), `One of the ${t.name}, running`])]
   .map(([icon, text, tip]) => `<span${tip ? ` title="${esc(tip)}"` : ""}>${icon}${text}</span>`).join("");
 
@@ -1125,6 +1175,22 @@ function drawCalls(top) {
 }
 function drawSessionOverlay(L, y) {
   const ps = sessPrompts[L.s], qm = search();
+  // Where its context was compacted: a dashed line across the lane, a
+  // chevron on the prompt row. Where the API failed: a red ring.
+  ctx.strokeStyle = colors["ink-2"]; ctx.lineWidth = 1;
+  for (const j of sessCompactions[L.s]) {
+    const t = COMPACTIONS[j][0]; if (t < view.a || t > view.b) continue;
+    const x = Math.round(xOf(t)) + .5; if (x < GUTTER) continue;
+    ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.moveTo(x, y + PROW * .55); ctx.lineTo(x, y + L.h - 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(x - 3.5, y + PROW * .2); ctx.lineTo(x, y + PROW * .5); ctx.lineTo(x + 3.5, y + PROW * .2); ctx.stroke();
+  }
+  ctx.strokeStyle = colors.critical; ctx.lineWidth = 1.4;
+  for (const j of sessApiErrors[L.s]) {
+    const t = API_ERRORS[j][0]; if (t < view.a || t > view.b) continue;
+    const x = xOf(t); if (x < GUTTER) continue;
+    ctx.beginPath(); ctx.arc(x, y + PROW / 2, 3, 0, 7); ctx.stroke();
+  }
+  ctx.lineWidth = 1;
   const k0 = lowerBound(ps, view.a, j => P[j].t);
   // The agent's messages, under the prompts: a short tick each, a taller one
   // where it answered.
@@ -1328,7 +1394,15 @@ function hit(e) {
         const p = P[ps[j]]; if (p.k === 4 && !state.notes) continue;
         const d = Math.abs(p.t - t); if (d < bd) { bd = d; best = ps[j]; }
       }
-      return best != null ? { kind: "prompt", i: best } : null;
+      // A compaction or an API error, where no prompt's mark covers it.
+      const px = (view.b - view.a) / Math.max(1, W - GUTTER);
+      let ev = null;
+      for (const [kind, list, of] of [["compaction", COMPACTIONS, sessCompactions[L.s]], ["apiError", API_ERRORS, sessApiErrors[L.s]]])
+        for (const j of of) {
+          const d = Math.abs(list[j][0] - t);
+          if (d < bd && (best == null || Math.abs(list[j][0] - P[best].t) > 6 * px)) { bd = d; ev = { kind, i: j }; }
+        }
+      return ev ?? (best != null ? { kind: "prompt", i: best } : null);
     }
     const k = Math.floor((dy - PROW - 3) / KROW); if (k < 0 || k >= KINDS.length) return null;
     const cs = sessCalls[L.s]; let best = null, bd = Infinity;
@@ -1394,6 +1468,18 @@ function callHtml(i) {
       (cFail[i] >= 0 ? `<div class="mono">${esc(FMSG[fMsg[cFail[i]]].replace(/^<tool_use_error>/, ""))}</div>` : "") : "") +
     `<div class="k">${esc(sessionName(cSe[i]))}</div>`;
 }
+function compactionHtml(j) {
+  const [t, s, asked, before] = COMPACTIONS[j];
+  return `<b>Context compacted</b> <span class="k">· ${asked ? "asked for" : "automatic"} · ${dfFullSec.format(dateOf(t))}</span>` +
+    (before ? `<div class="k">${fmtN(before)} tokens before it</div>` : "") + `<div class="k">${esc(sessionName(s))}</div>`;
+}
+function apiErrorHtml(j) {
+  const [t, s, attempt, retries, reason] = API_ERRORS[j];
+  return `<b>API error</b> <span class="k">· ${esc(apiReason(reason))} · ${dfFullSec.format(dateOf(t))}</span>` +
+    (attempt ? `<div class="k">attempt ${attempt}${retries ? ` of ${retries} retries` : ""}</div>` : "") + `<div class="k">${esc(sessionName(s))}</div>`;
+}
+// An API error's reason: its HTTP status, or the connection's error code.
+const apiReason = r => /^\d{3}$/.test(r) ? "HTTP " + r : r === "error" ? "no reason given" : r;
 function hover(e) {
   const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null;
   state.gut = got && laneKey(got.L) ? lanes.indexOf(got.L) : -1;
@@ -1403,6 +1489,8 @@ function hover(e) {
   tl.style.cursor = grab ? "grab" : "pointer";
   let html = "";
   if (h.kind === "call") html = callHtml(h.i);
+  else if (h.kind === "compaction") html = compactionHtml(h.i);
+  else if (h.kind === "apiError") html = apiErrorHtml(h.i);
   else if (h.kind === "prompt") {
     const p = P[h.i], n = pCalls[h.i].length;
     html = `<b>${PROMPT_KINDS[p.k]}</b> <span class="k">· ${fmt(p.t)}</span><div>${p.x ? esc(p.x.slice(0, 280)) + (p.x.length > 280 ? "…" : "") : leftOut("prompts") ? `<span class="k">Text left out of this export</span>` : ""}</div>` +
@@ -1450,7 +1538,9 @@ function click(e) {
   if (h.kind === "hide") { setHidden(h.key, true); return; }
   if (h.kind === "group") { state.open[h.key] = !state.open[h.key]; relayout(); return; }
   if (h.kind === "prompt") select(h.i);
-  else if (["call", "commit", "pr", "release"].includes(h.kind)) pick(h.kind, h.i);
+  else if (h.kind === "compaction" || h.kind === "apiError") {
+    const k = (h.kind === "compaction" ? COMPACTION_TURN : API_ERROR_TURN)[h.i]; if (k >= 0) select(k);
+  } else if (["call", "commit", "pr", "release"].includes(h.kind)) pick(h.kind, h.i);
   else if (h.kind === "session") pick("session", h.s);
   else if (h.kind === "item") pick("item", h.i, false, h.rt);
 }
@@ -1530,21 +1620,25 @@ function renderPanel() {
     return;
   }
   // The window: what happened in it.
-  const counts = KINDS.map(() => 0), tools = new Map(), failed = [];
+  const counts = KINDS.map(() => 0), tools = new Map(), toolTime = new Map(), failed = [];
   const lo = lowerBound(cS, view.a, v => v);
   for (let i = lo; i < N && cS[i] <= view.b; i++) {
     if (!shownSession(cSe[i])) continue;
     counts[cK[i]]++;
     tools.set(cT[i], (tools.get(cT[i]) || 0) + 1);
+    toolTime.set(cT[i], (toolTime.get(cT[i]) || 0) + Math.min(cD[i], view.b - cS[i]));
     if (cF[i] & 2) failed.push(i);
   }
   const calls = counts.reduce((a, b) => a + b, 0);
   const top = [...tools].sort((a, b) => b[1] - a[1]).slice(0, 12);
   panel.innerHTML = `<h2>In view</h2><p class="meta">${fmt(view.a)} – ${fmt(view.b)}</p>` +
+    sec("work", "Agent work", (w => w.span || w.turns || w.errors.length ? `<div class="facts">${workFacts(w).join("")}</div>`
+      : `<p class="meta">None in view.</p>`)(work(view.a, view.b, shownSession))) +
     sec("kinds", "Tool calls by kind", kindBars(counts)) +
-    sec("tools", "Most used tools", `<ul class="list">${top.map(([t, n]) => `<li><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto">${n.toLocaleString()}</span></li>`).join("")}</ul>`) +
+    sec("tools", "Most used tools", `<ul class="list">${top.map(([t, n]) => `<li><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto">${n.toLocaleString()} · ${fmtWork(toolTime.get(t))}</span></li>`).join("")}</ul>`,
+      "Each tool's calls, and the time they took, subagents' included") +
     failuresHtml(failed, calls, tools) + evidenceHtml() +
-    sec("howto", "How to read it", `<p class="meta">Each session is a lane: ▼ marks a prompt, a tick under it each message the agent wrote (taller for its answer), and the ${numWord(KINDS.length)} thin rows below it are the tool calls it led to, one row per kind, as wide as the call took; a red line under a call marks a failure. ` +
+    sec("howto", "How to read it", `<p class="meta">Each session is a lane: ▼ marks a prompt, a tick under it each message the agent wrote (taller for its answer), and the ${numWord(KINDS.length)} thin rows below it are the tool calls it led to, one row per kind, as wide as the call took; a red line under a call marks a failure, a dashed line across the lane a compaction of the agent's context, and a red ring on the prompt row an error of the model's API. ` +
     `Click a prompt to open its turn, or a call, a commit, a pull request, a release, a session's name or ${(one => (/^[aeiou]/i.test(one) ? "an " : "a ") + esc(one))(RT.length ? RT[0].one : "resource")}'s to open it here. Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll or ↕ for taller rows, drag across the strip above or type dates at the top to pick a range. Drag a lane by its name to move it: ${["groups", "repositories", ...RT.map(t => esc(t.many)), "and sessions with their branches"].join(", ")}; “Order” at the top sorts each group and puts lanes back. Point at a lane's name and click × to hide it; “Hidden” at the top brings it back.</p>`);
   wireSections();
   panel.querySelectorAll("[data-fs]").forEach(el => el.onclick = () => {
@@ -1627,7 +1721,8 @@ function renderPrompt(k) {
     `<div class="facts"><div><span>Turn</span><b>${fmtDur(pEnd[k] - p.t)}</b></div><div><span>Tool calls</span><b>${calls.length.toLocaleString()}</b>${pSide[k] ? ` <span class="meta">(${pSide[k]} by subagents)</span>` : ""}</div>` +
     `<div><span>Failed calls</span><b>${pErr[k]}</b></div><div><span>Model requests</span><b>${tk[4].toLocaleString()}</b></div>` +
     `<div><span>Output tokens</span><b>${fmtN(tk[1])}</b></div><div><span>Input tokens</span><b>${fmtN(tk[0] + tk[3])}</b> <span class="meta">+ ${fmtN(tk[2])} from cache</span></div>` +
-    `<div><span>Model</span><b>${esc(p.m || "—")}</b></div><div><span>At API prices</span><b>${fmtUsd(p.c || 0)}</b></div></div>` +
+    (p.mr && Object.keys(p.mr).length > 1 ? "" : `<div><span>Model</span><b>${esc(p.m || "—")}</b></div>`) + `<div><span>At API prices</span><b>${fmtUsd(p.c || 0)}</b></div>` +
+    workFacts(work(p.t, pEnd[k], null, k), true).join("") + `</div>` +
     sec("t-kinds", "Calls by kind", kindBars(pKinds[k])) +
     (top.length ? sec("t-tools", "Tools", `<ul class="list">${top.map(([t, n]) => `<li><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto">${n}</span></li>`).join("")}</ul>`) : "") +
     RT.map((t, rt) => items[rt].size ? sec("t-" + t.key, esc(t.name), `<ul class="list">${[...items[rt]].map(([i, n]) => `<li class="click" data-pk="item:${rt}:${i}"><span class="what">${esc(t.items[i].n)}</span><span class="when" style="margin-left:auto">${n}</span></li>`).join("")}</ul>`) : "").join("") +
@@ -1696,6 +1791,29 @@ function stepPick(d) {
 }
 const goSession = s => `<span class="go" data-pk="session:${s}">${esc(sessionName(s))}</span>`;
 const fact = (label, html) => `<div><span>${label}</span><b>${html}</b></div>`;
+const tfact = (label, html, tip) => `<div title="${esc(tip)}"><span>${label}</span><b>${html}</b></div>`;
+// What work() found, as facts. A turn's leave out what its own facts say:
+// its worktime when it is the turn's length, its model when it used one.
+function workFacts(w, turn = false) {
+  const n = w.compactions.length, asked = w.compactions.filter(e => e[2]).length, reasons = new Map();
+  w.errors.forEach(e => { const r = apiReason(e[4]); reasons.set(r, (reasons.get(r) || 0) + 1); });
+  const models = [...w.models].sort((x, y) => y[1] - x[1]);
+  return [
+    w.span > 0 && tfact("Session length", fmtWork(w.span), "From each session's first activity to its last, summed over the sessions"),
+    (!turn || w.asked > 0) && tfact("Agent worktime", fmtWork(w.turns), "The turns, each from its prompt to the agent's last message before the next, less the time it waited for your answers. A wait on a permission prompt is not told apart: it stays in"),
+    tfact("In tool calls", fmtWork(w.tools) + (w.turns > 0 ? ` <span class="meta">· ${Math.round(Math.min(1, w.tools / w.turns) * 100)}% of it</span>` : ""),
+      "The main agent's calls, less those that wait for your answer: calls that ran at once count once, and a subagent's work is in the call that started it"),
+    w.asked > 0 && tfact("Waiting for your answers", fmtWork(w.asked), "The agent's questions to you, and the plans it asked you to approve"),
+    (!turn || models.length > 1) && tfact("Models", models.length ? models.map(([m, k]) => `${esc(m)} <span class="meta">· ${counted(k, "request")}</span>`).join("<br>") : "—",
+      "The model requests, subagents' included"),
+    tfact("Largest context", w.context ? fmtN(w.context) + " tokens" : "—",
+      "The most the main agent sent the model at once: its input, with what it read from the cache and wrote to it"),
+    tfact("Compactions", n ? `${n.toLocaleString()} <span class="meta">· ${!asked ? "automatic" : asked === n ? "asked for" : `${n - asked} automatic, ${asked} asked for`}</span>` : "None",
+      "Claude Code summarised the conversation to free the agent's context, and the agent went on from the summary"),
+    tfact("API errors", w.errors.length ? `${w.errors.length.toLocaleString()} <span class="meta">· ${[...reasons].sort((x, y) => y[1] - x[1]).map(([r, k]) => `${esc(r)}${k > 1 ? " ×" + k : ""}`).join(", ")}</span>` : "None",
+      "Requests to the model's API that failed, then were retried: the HTTP status, or the connection's error"),
+  ].filter(Boolean);
+}
 // A turn, by its prompt: a click opens it.
 function turnCard(k, title = "Its turn") {
   const p = P[k];
@@ -1761,7 +1879,8 @@ function renderPick() {
     title = esc(sessionName(q.i)); meta = `Session · ${esc(D.projects[s.p])} · ${esc(s.entry)} · <span class="mono">${esc(s.id)}</span>`;
     facts = [fact("Started", fmtIn(s.a)), fact("Last activity", fmtIn(s.b)), fact("Prompts", ps.length.toLocaleString()), fact("Tool calls", cs.length.toLocaleString()),
       fact("Failed calls", cs.filter(i => cF[i] & 2).length.toLocaleString()), fact("At API prices", fmtUsd(sessPrompts[q.i].reduce((sum, k) => sum + (P[k].c || 0), 0))),
-      s.f != null && fact("Branched from", `${goSession(s.f)} <span class="meta">· ${fmtIn(s.ft)}</span>`)];
+      s.f != null && fact("Branched from", `${goSession(s.f)} <span class="meta">· ${fmtIn(s.ft)}</span>`),
+      ...workFacts(work(-Infinity, Infinity, i => i === q.i))];
     const kids = S.map((_, i) => i).filter(i => S[i].f === q.i);
     body = sec("v-kinds", "Calls by kind", kindBars(counts)) +
       listSec("v-branches", "Branches", kids, i => `<li class="click" data-pk="session:${i}"><span class="when">${dfDay.format(dateOf(S[i].a))}</span><span class="what">${esc(sessionName(i))}</span></li>`) +
@@ -1817,7 +1936,8 @@ function updateStats() {
     D.commits.forEach(c => { if (c[0] >= view.a && c[0] <= view.b && shownRepo(c[1])) commits++; });
     shownPrs.forEach(p => { if (p.m != null && p.m >= view.a && p.m <= view.b) merged++; });
     D.releases.forEach(r => { if (r.t >= view.a && r.t <= view.b && shownRepo(repoOf(r.r))) rel++; });
-    $("stats").innerHTML = [[prompts, noun(prompts, "prompt")], [calls, noun(calls, "tool call")], ...KINDS.slice(0, PK).map((k, j) => [byKind[j], esc(k.n) + " " + noun(byKind[j], "call")]), [errs, "failed"], [commits, noun(commits, "commit")], [merged, noun(merged, "PR merged", "PRs merged")], [rel, noun(rel, "release")], [fmtN(out), noun(out, "output token")], [fmtUsd(cost), "at API prices", "What the turns started in view would cost at API list prices (subagents included), estimated from their token counts"]]
+    const w = work(view.a, view.b, shownSession);
+    $("stats").innerHTML = [[prompts, noun(prompts, "prompt")], [fmtWork(w.turns), "agent worktime", "The turns in view, less the time the agent waited for your answers, summed over the sessions"], [calls, noun(calls, "tool call")], ...KINDS.slice(0, PK).map((k, j) => [byKind[j], esc(k.n) + " " + noun(byKind[j], "call")]), [errs, "failed"], [commits, noun(commits, "commit")], [merged, noun(merged, "PR merged", "PRs merged")], [rel, noun(rel, "release")], [fmtN(out), noun(out, "output token")], [fmtUsd(cost), "at API prices", "What the turns started in view would cost at API list prices (subagents included), estimated from their token counts"]]
       .map(([v, l, tip]) => `<div class="stat"${tip ? ` title="${tip}"` : ""}><b>${typeof v === "number" ? v.toLocaleString() : v}</b><span>${l}</span></div>`).join("");
     if (state.sel < 0 && !state.q && !state.pick) renderPanel();
   }, 60);
@@ -1920,7 +2040,7 @@ function exportData() {
     // The agent's messages, in seconds after the prompt, those in range.
     const at = list => list && list.map(d => p.t + d).filter(x => x >= A && x <= B).map(x => x - t);
     return { s: sMap[p.s], t: T(p.t), e: T(p.e ?? p.t), k: p.k, x: keep.prompts ? p.x : "", a: keep.answers ? p.a : undefined, am: at(p.am), aa: at(p.aa),
-      br: keep.branches ? p.br : "", tk: p.tk, m: p.m, c: p.c };
+      br: keep.branches ? p.br : "", tk: p.tk, m: p.m, c: p.c, mr: p.mr, cx: p.cx };
   });
   const cMap = new Int32Array(N).fill(-1);
   calls.forEach((i, n) => { cMap[i] = n; });
@@ -1935,6 +2055,7 @@ function exportData() {
     if (f >= 0) fails.push(n, fCls[f], index(patIdx, pats, fPat[f], keep.fails ? FPAT[fPat[f]] : ""),
       index(msgIdx, msgs, fMsg[f], keep.fails ? FMSG[fMsg[f]] : ""));
   });
+  const events = list => list.filter(e => e[0] >= A && e[0] <= B && sMap[e[1]] >= 0).map(([t, s, ...rest]) => [T(t), sMap[s], ...rest]);
   const repos = [], rIdx = new Map(), commits = [], kMap = new Map();
   D.commits.forEach((c, i) => {
     if (c[0] < A || c[0] > B || !shownRepo(c[1])) return;
@@ -1985,7 +2106,8 @@ function exportData() {
       }) };
   });
   return { v: 2, t0: D.t0 + A, kinds: D.kinds, projects, sessions, prompts, tools, details, calls: flat,
-    failClasses: D.failClasses, fails, failPats: pats, failMsgs: msgs, repos, commits, prs, releases, plugins,
+    failClasses: D.failClasses, fails, failPats: pats, failMsgs: msgs, compactions: events(COMPACTIONS), apiErrors: events(API_ERRORS),
+    repos, commits, prs, releases, plugins,
     repoProjects: repos.map(n => [...repoProj[repoOf(n)]].filter(p => projIdx.has(p)).map(p => projIdx.get(p))),
     commitUrls: Object.fromEntries(repos.filter(n => D.commitUrls?.[n]).map(n => [n, D.commitUrls[n]])),
     ...(REPORT && { report: 1 }), ...(D.evidence && { evidence: keptEvidence(D.evidence) }),

@@ -8,6 +8,8 @@ machine and what they led to:
 
 - each prompt, the agent's answer, and the tool calls it led to by kind (shell,
   files, agents, web, other), with their durations, failures, tokens and cost;
+- how long the agent worked and how much of it went to tools, the models it
+  ran, the compactions of its context and the API's errors;
 - the commits, pull requests, merge requests and releases of the repositories
   the sessions worked in;
 - what the plugins add: kinds of calls, and resources the calls made and ran,

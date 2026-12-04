@@ -141,9 +141,15 @@ test("the calls' tooltips name their tool, what it acted on and why it failed", 
   await page.locator("#to").press("Enter");
   const tips = (await tooltips()).map((h) => h.t).join("\n");
   for (const said of ["pharo · evaluate · Pharo", "a := 3 + 4.", "pharo · method_compile", "Parser>>parse, Parser>>next:",
-    "MessageNotUnderstood: Parser>>tokens", "ParserTest", "image lab-dev", "glab mr create --fill", "declined"]) {
+    "MessageNotUnderstood: Parser>>tokens", "ParserTest", "image lab-dev", "glab mr create --fill", "declined",
+    "Context compacted · asked for", "120k tokens before it", "API error · ECONNRESET", "attempt 1 of 10 retries"]) {
     assert.ok(tips.includes(said), `no tooltip says ${said}`);
   }
+  // A compaction opens the turn it came in.
+  const at = (await tooltips()).find((h) => h.t.startsWith("Context compacted"));
+  await page.mouse.click(at.x, at.y);
+  assert.match(await page.locator("#panel").innerText(), /^Parser loader\n[^]*Load the parser in an image/);
+  await page.locator("#panel").getByText("Close", { exact: true }).click();
   assert.deepEqual(errors, []);
 });
 
@@ -212,6 +218,10 @@ test("a report opens on its session, and its call shows its arguments and answer
     assert.match(opened.panel, /This machine\n[^]*Agent\nClaude Code 2\.1\.0 \(claude-desktop\)/i);
     assert.match(opened.panel, /lab-tools · Versions\n[^]*Image\n~\/\.lab\/images\/dev\/dev\.image/i);
     assert.match(opened.panel, /lab-tools · Debug log\nMessageNotUnderstood: Parser>>tokens/i);
+    // How long the agent worked, and what got in its way.
+    assert.match(opened.panel, /Agent work\nSession length\n32 min\nAgent worktime\n28 min\nIn tool calls\n1 min 48 s · 6% of it\nWaiting for your answers\n4 min\n/i);
+    assert.match(opened.panel, /Compactions\n1 · asked for\nAPI errors\n1 · ECONNRESET\n/i);
+    assert.match(opened.stats, /\n28 min\s*agent worktime\n/i);
     const at = (await tooltips()).find((h) => h.t.includes("method_compile"));
     assert.ok(at, "no call's tooltip names method_compile");
     await page.mouse.click(at.x, at.y);
@@ -235,6 +245,10 @@ test("a report opens on its session, and its call shows its arguments and answer
     assert.deepEqual(plain.sessions.map((s) => s.title), ["Session cccc3333"]);
     assert.deepEqual(plain.left, ["prompts", "answers", "titles", "branches", "depth", "logs"]);
     assert.deepEqual(plain.evidence, data.evidence.filter((x) => x.facts));
+    // The compactions and the API's errors, from the export's start.
+    const shift = ([t, ...rest]) => [t - (plain.t0 - data.t0), ...rest];
+    assert.deepEqual([plain.compactions, plain.apiErrors], [data.compactions.map(shift), data.apiErrors.map(shift)]);
+    assert.deepEqual(plain.prompts.map((p) => [p.mr, p.cx]), data.prompts.map((p) => [p.mr, p.cx]));
     assert.ok(plain.details.includes("rm -rf build"));
 
     // Ticked, a call's arguments and answer go with the calls in range.
@@ -248,6 +262,7 @@ test("a report opens on its session, and its call shows its arguments and answer
     assert.deepEqual(deep.depth.args, data.depth.args.slice(1, 6));
     assert.deepEqual(deep.depth.answers, data.depth.answers.slice(1, 6));
     assert.deepEqual(deep.left, ["prompts", "answers", "titles", "branches", "logs"]);
+    assert.deepEqual([deep.compactions, deep.apiErrors], [[], []]);
     assert.deepEqual(errors, []);
 
     const shared = await open(file);

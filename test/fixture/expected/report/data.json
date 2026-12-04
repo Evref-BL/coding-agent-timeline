@@ -46,14 +46,19 @@
    "x": "Load the parser in an image",
    "br": "main",
    "tk": [
+    9300,
+    860,
+    52000,
     8800,
-    810,
-    48000,
-    8200,
-    13
+    14
    ],
    "m": "claude-opus-4-5-20251101",
-   "c": 0.135,
+   "c": 0.145,
+   "mr": {
+    "claude-opus-5-5": 1,
+    "claude-opus-4-5-20251101": 13
+   },
+   "cx": 5100,
    "a": "The parser loads; its merge request is 3.",
    "aa": [
     1920
@@ -66,6 +71,7 @@
   "pharo · method_compile",
   "pharo · test_run",
   "pharo · image_stop",
+  "AskUserQuestion",
   "Bash",
   "pharo · image_start"
  ],
@@ -138,12 +144,20 @@
   1,
   6,
   0,
+  720,
+  2400,
+  4,
+  0,
+  8,
+  5,
+  0,
+  0,
   1200,
   10,
   0,
   0,
   0,
-  5,
+  6,
   7,
   0,
   1500,
@@ -151,7 +165,7 @@
   0,
   0,
   0,
-  5,
+  6,
   8,
   0,
   1800,
@@ -167,7 +181,7 @@
   4,
   0,
   0,
-  6,
+  7,
   1,
   0,
   1860,
@@ -175,7 +189,7 @@
   0,
   0,
   2,
-  5,
+  6,
   9,
   0
  ],
@@ -200,7 +214,7 @@
   5,
   1,
   1,
-  11,
+  12,
   7,
   2,
   2
@@ -214,6 +228,23 @@
   "Error: MessageNotUnderstood: Parser>>tokens",
   "no image is running",
   "The user doesn't want to proceed with this tool use. the user said: …"
+ ],
+ "compactions": [
+  [
+   690,
+   0,
+   1,
+   120000
+  ]
+ ],
+ "apiErrors": [
+  [
+   1230,
+   0,
+   1,
+   10,
+   "ECONNRESET"
+  ]
  ],
  "repos": [],
  "repoProjects": [],
@@ -236,8 +267,8 @@
       4,
       5,
       6,
-      9,
-      10
+      10,
+      11
      ]
     }
    ],
@@ -298,7 +329,7 @@
       6,
       0,
       0,
-      10,
+      11,
       0,
       0
      ]
@@ -382,6 +413,13 @@
     "code": "Smalltalk version"
    },
    {
+    "questions": [
+     {
+      "question": "Start the image again?"
+     }
+    ]
+   },
+   {
     "command": "git commit -m 'Load the parser'"
    },
    {
@@ -405,6 +443,7 @@
    "2",
    "stopped",
    "no image is running",
+   "The user answered: yes",
    "[main 7896510fc] Load the parser",
    "https://gitlab.example.com/group/sub/lab/-/merge_requests/3",
    "stopped 0 images",

@@ -31,6 +31,21 @@
   Code's own counter (`cost-state`) carries a parent's cost into its forks and
   resumes, so it is not read; on unforked sessions the two agree within a few
   percent.
+- **Work:** a turn runs from its prompt to the main agent's last message
+  before the next prompt. The worktime is the turns, less the calls that wait
+  for the user's answer: a question (`AskUserQuestion`) and a plan's approval
+  (`ExitPlanMode`). A call held on a permission prompt has no record of the
+  wait, which stays in the worktime and in the call's time. The time in tools
+  is the main agent's other calls, those that ran at once counted once; a
+  subagent's work is in the call that started it.
+- **Models and context:** each model request's model, subagents' included,
+  and the largest context a main-agent request sent: its input tokens, with
+  those read from the cache and written to it.
+- **Compactions and API errors:** Claude Code's `compact_boundary` records of
+  the main agent, their time, whether asked for and the tokens before; and its
+  `api_error` records, their time, attempt, retries allowed and reason, the
+  HTTP status or the connection's error code. The text they hold, the
+  compacted turn's prompt or an error's message, is not kept.
 - **Call details:** one short label a call, what it acts on: a shell
   command's first line, a file's name, a subagent's description; for another
   tool, the first text among its common arguments (a name, a class, a path, a

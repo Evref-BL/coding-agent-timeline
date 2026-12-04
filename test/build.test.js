@@ -11,6 +11,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
+import { errorReason } from "../lib/transcripts.js";
 import { makeFixture, session, text, write } from "./fixture/make.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -286,7 +287,34 @@ test("--from and --to narrow a report to what ran between them, cut at its edges
   assert.deepEqual(data.calls.filter((_, i) => i % 8 === 0), [60, 120, 180, 240, 600]);
   assert.deepEqual(data.depth.args.map((a) => a.code ?? a.name ?? a.classes?.[0] ?? a.class), ['| a | "sum" a := 3 + 4.\n a', "Parser", "ParserTest", "1 + 1", "lab-dev"]);
   assert.deepEqual(data.failMsgs, ["Error: MessageNotUnderstood: Parser>>tokens"]);
+  assert.deepEqual([data.compactions, data.apiErrors], [[], []]);
   assert.match(r.log, /^session cccc3333: 1 prompt, 5 tool calls, from 15:01 to 2026-11-03T15:10:30$/m);
+});
+
+test("the main agent's compactions and the API's errors keep their numbers and codes, not their text", () => {
+  const r = run([]);
+  assert.equal(r.status, 0, r.log);
+  const data = JSON.parse(r.data);
+  // A's compaction, not its subagent's; C's, asked for. A's errors, its
+  // subagent's among them, and C's.
+  assert.deepEqual(data.compactions, [[901, 0, 0, 168000], [105090, 3, 1, 120000]]);
+  assert.deepEqual(data.apiErrors, [[43, 0, 1, 10, "ENOTFOUND"], [320, 0, 2, 10, "529"], [105630, 3, 1, 10, "ECONNRESET"]]);
+  assert.equal(r.data.includes("The words of the compacted turn"), false);
+  assert.equal(r.data.includes("private host"), false);
+  // A report narrowed to them keeps them.
+  const w = run(["report", "--session", "cccc", "--from", "15:11", "--to", "15:21"], { config: null });
+  assert.equal(w.status, 0, w.log);
+  const report = reportData(w, "report-cccc3333.html");
+  assert.deepEqual([report.compactions, report.apiErrors], [[[690, 0, 1, 120000]], [[1230, 0, 1, 10, "ECONNRESET"]]]);
+});
+
+test("an API error's reason is its HTTP status or its connection's code, never its message", () => {
+  assert.equal(errorReason({ status: 529, message: "Overloaded" }), "529");
+  assert.equal(errorReason({ connection: { code: "ECONNRESET", message: "socket closed" } }), "ECONNRESET");
+  assert.equal(errorReason({ connection: { code: "a code with words" } }), "error");
+  assert.equal(errorReason({ status: 42 }), "error");
+  assert.equal(errorReason("Connection error."), "error");
+  assert.equal(errorReason(null), "error");
 });
 
 test("--keep leaves the other parts out of a report, and the page says which", () => {
