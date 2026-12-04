@@ -459,7 +459,7 @@ const accentNear = (pts, r = 6) => page.evaluate(([pts, r]) => {
 test("the legend keeps each mark with what it belongs to", async () => {
   const groups = await page.locator("#legend .grp").evaluateAll((gs) => gs.map((g) => [g.querySelector("b").innerText, [...g.querySelectorAll(":scope > span")].map((s) => s.innerText.trim())]));
   assert.deepEqual(groups.slice(0, 3).map(([g]) => g.toLowerCase()), ["sessions", "calls", "repositories"]);
-  assert.deepEqual(groups[0][1], ["Prompt", "Subagent prompt", "Agent message", "Answer", "Error", "Compaction", "API error", "Branch"]);
+  assert.deepEqual(groups[0][1], ["Prompt", "Subagent prompt", "Agent message", "Answer", "Error", "Compaction", "Branch", "API error"]);
   assert.deepEqual(groups[2][1], ["Commit", "PR", "Open", "Closed", "Release"]);
 });
 
@@ -542,8 +542,37 @@ test("a card's tooltip follows the click that changes it", async () => {
   assert.ok(at, "no card says Collapse");
   await page.mouse.move(at.x, at.y);
   await page.mouse.down(); await page.mouse.up();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const now = await page.locator("#tip").innerText();
   assert.notEqual(now, at.t, "the tooltip still says what the click changed");
   assert.match(now, /^(Collapse|Expand)/);
+  assert.deepEqual(errors, []);
+});
+
+test("the legend hides a mark on the timeline, or a group's, and shows it again", async () => {
+  await page.keyboard.press("Escape");
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  const { stats } = await view();
+  const has = async (re) => (await tooltips()).some((h) => re.test(h.t));
+  assert.ok(await has(/^Bash · Shell/) && await has(/^Prompt ·/), "the view has no Shell call or prompt to hide");
+  const mark = (name) => page.locator(`#legend [data-mark]`, { hasText: new RegExp(`^${name}$`) });
+  await mark("Shell").click();
+  assert.equal(await mark("Shell").getAttribute("class"), "off");
+  assert.ok(!(await has(/^Bash · Shell/)), "a Shell call still answers the pointer");
+  assert.ok(await has(/^Read · Files/), "a Files call went with the Shell ones");
+  assert.equal((await view()).stats, stats, "hiding a mark changed the counts");
+  // A group's name hides all of its marks, then shows them all.
+  const calls = page.locator("#legend [data-grp]", { hasText: "Calls" });
+  await calls.click();
+  assert.ok(!(await has(/ · (Shell|Files|Agents)/)), "a call still answers the pointer");
+  assert.ok(await has(/^Prompt ·/), "the prompts went with the calls");
+  await calls.click();
+  assert.ok(await has(/^Bash · Shell/) && await has(/^Read · Files/), "the calls did not come back");
+  await mark("Prompt").click();
+  assert.ok(!(await has(/^Prompt ·/)), "a prompt still answers the pointer");
+  await mark("Prompt").click();
+  assert.equal(await page.locator("#legend .off").count(), 0);
   assert.deepEqual(errors, []);
 });
