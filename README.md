@@ -41,8 +41,10 @@ From a clone of this repository, `node bin/coding-agent-timeline.js` does the
 same in the folder it runs in. `--help` lists every option.
 
 It writes `timeline.html` and `.data.json`. Both hold your prompts in full:
-keep them on your machine, and share views through the export. Open the page
-in a browser.
+keep them on your machine, and share views through the export. `--open`
+opens the page once it is written, as it does for `report` and `open` below.
+In a terminal that shows links, the path it prints opens it too:
+`FORCE_HYPERLINK=1` prints that link anywhere, `FORCE_HYPERLINK=0` never.
 
 Without a `config.json`, it reads your commits by git's `user.name` and
 `user.email`, and no forge. To read GitHub or GitLab, or to add a plugin, write

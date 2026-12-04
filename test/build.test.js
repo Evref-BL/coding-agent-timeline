@@ -12,6 +12,7 @@ import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 import { waitsForUser } from "../lib/calls.js";
+import { opener } from "../lib/terminal.js";
 import { errorReason } from "../lib/transcripts.js";
 import { makeFixture, session, text, write } from "./fixture/make.js";
 
@@ -39,14 +40,14 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 function run(args, { config = LOCAL, env = {}, dir = fs.mkdtempSync(path.join(tmp, "folder-")), bin = BIN } = {}) {
   if (config !== null) fs.writeFileSync(path.join(dir, "config.json"), typeof config === "string" ? config : JSON.stringify(config));
   const r = spawnSync(process.execPath, [bin, ...args], { cwd: dir, encoding: "utf8",
-    env: { ...process.env, ...machine, PATH: STUBS + path.delimiter + process.env.PATH, ...env } });
+    env: { ...process.env, ...machine, PATH: STUBS + path.delimiter + process.env.PATH, FORCE_HYPERLINK: "", ...env } });
   const read = (f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null);
   // Where the file system keeps no creation time, the build says so. A
   // page's size moves with the template and the length of the machine's
   // paths; the page itself is compared whole.
   const log = r.stderr.split("\n").filter((l) => !l.startsWith("no creation time for ")).join("\n").replaceAll(dir + path.sep, "")
     .replace(/ \(\d+(?:\.\d+)? MB\)$/gm, " (… MB)");
-  return { dir, status: r.status, stdout: r.stdout, log, last: log.trim().split("\n").at(-1),
+  return { dir, status: r.status, stdout: r.stdout, stderr: r.stderr, log, last: log.trim().split("\n").at(-1),
     data: read(".data.json"), page: read("timeline.html"), spans: read(path.join("spans", "host.jsonl")) };
 }
 
@@ -256,6 +257,34 @@ test("--session latest is the session last active, and --out names the page", ()
   const r = run(["report", "--session", "latest", "--out", path.join("reports", "mine.html")], { config: null });
   assert.equal(r.status, 0, r.log);
   assert.deepEqual(reportData(r, path.join("reports", "mine.html")).sessions.map((s) => s.id), ["abcd7777"]);
+});
+
+test("the page's path is a link that opens it, where the terminal shows links", () => {
+  const r = run(["report", "--session", "cccc"], { config: null, env: { FORCE_HYPERLINK: "1" } });
+  assert.equal(r.status, 0, r.log);
+  const page = path.join(r.dir, "report-cccc3333.html");
+  // The log as printed: the test's folder is in the path and in its URL.
+  assert.ok(r.stderr.includes(`wrote \x1b]8;;${pathToFileURL(page).href}\x1b\\${page}\x1b]8;;\x1b\\ (`), r.stderr);
+  assert.match(run(["report", "--session", "cccc"], { config: null }).last, /^wrote report-cccc3333\.html \(… MB\)$/);
+});
+
+test("--open opens the page written with the system's opener, or says it cannot", { skip: scripts }, async () => {
+  const log = path.join(tmp, "opened.log"), [command] = opener("page.html");
+  const report = run(["report", "--session", "cccc", "--open"], { config: null, env: { FIXTURE_LOG: log } });
+  assert.equal(report.status, 0, report.log);
+  const page = path.join(report.dir, "report-cccc3333.html");
+  const opened = run(["open", page, "--open"], { config: null, env: { FIXTURE_LOG: log } });
+  assert.equal(opened.status, 0, opened.log);
+  // The opener runs on once the command is done: its lines come after.
+  const lines = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+  for (let i = 0; i < 400 && lines().length < 2; i++) await new Promise((done) => setTimeout(done, 25));
+  assert.deepEqual(lines().map((l) => JSON.parse(l)).sort(),
+    [[command, page], [command, path.join(opened.dir, "opened-report-cccc3333.html")]].sort());
+  // Where no opener runs, the page is written all the same.
+  const none = run(["report", "--session", "cccc", "--open"], { config: null, env: { PATH: fs.mkdtempSync(path.join(tmp, "no-opener-")) } });
+  assert.equal(none.status, 0, none.log);
+  assert.equal(none.last, `cannot open the page: ${command} did not start; open it in a browser`);
+  assert.ok(fs.existsSync(path.join(none.dir, "report-cccc3333.html")));
 });
 
 test("the recent sessions and latest go by last activity, not by when a transcript last changed", () => {
