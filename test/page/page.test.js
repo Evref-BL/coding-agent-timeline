@@ -461,6 +461,7 @@ test("the legend keeps each mark with what it belongs to", async () => {
   assert.deepEqual(groups.slice(0, 3).map(([g]) => g.toLowerCase()), ["sessions", "calls", "repositories"]);
   assert.deepEqual(groups[0][1], ["Prompt", "Subagent prompt", "Agent message", "Answer", "Error", "Compaction", "Branch", "API error"]);
   assert.deepEqual(groups[2][1], ["Commit", "PR", "Open", "Closed", "Release"]);
+  assert.deepEqual([groups[3][0].toLowerCase(), groups[3][1]], ["images", ["Image", "Running"]]);
 });
 
 test("a release lights the commits and merges it holds, and they name their release", async () => {
@@ -579,6 +580,25 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
   assert.ok(await has(/^Prompt ·/), "the prompts went with the calls");
   await calls.click();
   assert.ok(await has(/^Bash · Shell/) && await has(/^Read · Files/), "the calls did not come back");
+  // The joined repositories' lane counts only the pull requests shown.
+  await page.fill("#from", "2026-11-02T09:58");
+  await page.fill("#to", "2026-11-02T18:30");
+  await page.locator("#to").press("Enter");
+  // To the joined lane, from whichever level the tests before left.
+  for (let n = 0; n < 3 && !(await has(/pull requests? open/)); n++) {
+    const step = (await tooltips()).find((h) => /^(Expand this group|(Collapse|Expand) · one lane for all the repositories)/.test(h.t));
+    if (!step) break;
+    await page.mouse.click(step.x, step.y);
+  }
+  assert.ok(await has(/^2 pull requests open/), "the joined lane does not count two open");
+  await mark("Open").click();
+  assert.ok(!(await has(/^2 pull requests open/)) && await has(/^1 pull request open/), "the hidden open PR is still counted");
+  await mark("PR").click(); await mark("Closed").click();
+  assert.ok(!(await has(/pull requests? open/)), "the lane still counts hidden PRs");
+  for (const name of ["PR", "Open", "Closed"]) await mark(name).click();
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
   await mark("Prompt").click();
   assert.ok(!(await has(/^Prompt ·/)), "a prompt still answers the pointer");
   await mark("Prompt").click();

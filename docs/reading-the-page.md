@@ -22,7 +22,9 @@ with the messages it wrote under it. Click one to open its turn.
 Above the sessions, the repositories, those of the project chosen if one is: their commits as ticks, their releases
 as diamonds, and their pull requests as bars from opening to merge. Each
 plugin's resources, such as Pharo images, have a group of their own: a lane
-per resource with its runs and its calls, or, folded, how many ran at once.
+per resource, with a thin line from its making to its deletion, a bar, or its
+last call, its runs over it and a tick for each of its calls; or, folded, how
+many ran at once.
 
 Each group's card has a − and a + that collapse and expand it a step: from
 its header alone to one lane for all, then to a lane each; the sessions then

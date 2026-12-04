@@ -601,6 +601,7 @@ const MARKS_KEY = D.span ? "usage-timeline.export.marks." + (D.id || D.span.join
 let hiddenMarks = new Set(Array.isArray(init.marks) ? init.marks : []);
 try { const v = JSON.parse(localStorage.getItem(MARKS_KEY) || "null"); if (Array.isArray(v)) hiddenMarks = new Set(v); } catch {}
 const markOn = k => !hiddenMarks.has(k);
+const anyPr = () => ["pr", "prOpen", "prClosed"].some(markOn);
 const prMark = i => { const p = D.prs[i]; return p.m != null ? "pr" : p.c != null ? "prClosed" : "prOpen"; };
 // The scope is remembered by what it leaves out, so that a kind of search
 // added later is in it; an export remembers its own.
@@ -704,6 +705,7 @@ const dia = `<svg width="10" height="10" viewBox="0 0 10 10"><path d="M5 0l5 5-5
 const tick = `<svg width="6" height="10" viewBox="0 0 6 10"><rect x="2" y="0" width="2" height="10" fill="var(--ink)"/></svg>`;
 const prBar = `<svg width="22" height="10" viewBox="0 0 22 10"><rect x="0" y="2" width="22" height="6" rx="2" fill="var(--pr)"/><rect x="20" y="2" width="2" height="6" fill="var(--ink-2)"/></svg>`;
 const prOpen = `<svg width="22" height="10" viewBox="0 0 22 10"><rect x=".5" y="2.5" width="21" height="5" rx="2" fill="none" stroke="var(--ink-3)" stroke-dasharray="3 2"/></svg>`;
+const life = `<svg width="18" height="10" viewBox="0 0 18 10"><line x1="0" y1="5.5" x2="16" y2="5.5" stroke="var(--axis)"/><rect x="15.5" y="1.5" width="2" height="8" fill="var(--ink-2)"/></svg>`;
 const run = c => `<svg width="18" height="10" viewBox="0 0 18 10"><rect x="0" y="2" width="18" height="6" rx="2" fill="var(--${c})" opacity=".55"/></svg>`;
 const forkMark = `<svg width="10" height="12" viewBox="0 0 10 12"><path d="M5 0v4" stroke="var(--ink-2)" stroke-dasharray="2 2"/><circle cx="5" cy="7.5" r="3.2" fill="none" stroke="var(--ink-2)"/></svg>`;
 const prClosed = `<svg width="22" height="10" viewBox="0 0 22 10"><rect x=".5" y="2.5" width="21" height="5" rx="2" fill="none" stroke="var(--ink-3)"/></svg>`;
@@ -730,7 +732,8 @@ const LEGEND = [
     ["subagent", faded, "Subagent", "A call made by a subagent: faded in its session's rows, at full strength in a row of its own, which its session's card opens"]]],
   ["Repositories", [["commit", tick, "Commit"], ["pr", prBar, "PR", "A pull or merge request, from opened to merged"], ["prOpen", prOpen, "Open", "A PR still open"],
     ["prClosed", prClosed, "Closed", "A PR closed without merging"], ["release", dia, "Release"]]],
-  ...RT.map(t => [cap(t.many), [["run:" + t.key, run(t.color), esc(cap(t.one)), `One of the ${t.name}, running`]]])];
+  ...RT.map(t => [cap(t.many), [["life:" + t.key, life, esc(cap(t.one)), `When the ${t.one} existed: from its making, or its first call, to its deletion, marked by a bar, or to its last call`],
+    ["run:" + t.key, run(t.color), "Running", `When the ${t.one} was running`]]])];
 function renderLegend() {
   $("legend").innerHTML = LEGEND.map(([group, marks], g) => {
     const all = marks.every(([key]) => hiddenMarks.has(key));
@@ -745,7 +748,7 @@ $("legend").addEventListener("click", e => {
   else if (g) { const keys = LEGEND[+g.dataset.grp][1].map(([key]) => key), all = keys.every(k => hiddenMarks.has(k)); keys.forEach(k => all ? hiddenMarks.delete(k) : hiddenMarks.add(k)); }
   else return;
   try { localStorage.setItem(MARKS_KEY, JSON.stringify([...hiddenMarks])); } catch {}
-  state.hover = null; hideTip(); renderLegend(); relayout();
+  state.hover = null; hideTip(); renderLegend(); buildPrSteps(); relayout();
 });
 renderLegend();
 
@@ -797,11 +800,15 @@ function packPrs(list) {
 const repoHeight = pack => CROW + pack.n * PRH + (pack.n ? 4 : 0);
 // How many pull requests of the shown repositories were open at once, as
 // steps [t, count].
-let prSteps = [], shownPrs = [];
+// The pull requests of the repositories shown, which the counts count; of
+// those, the ones whose mark the legend shows, which the open ones' chart
+// draws.
+let prSteps = [], shownPrs = [], markedPrs = [];
 function buildPrSteps() {
   shownPrs = D.prs.filter((p, i) => shownRepo(prRepo[i]));
+  markedPrs = D.prs.filter((p, i) => shownRepo(prRepo[i]) && markOn(prMark(i)));
   const ev = [];
-  shownPrs.forEach(p => { ev.push([p.a, 1]); ev.push([p.m ?? p.c ?? nowRel, -1]); });
+  markedPrs.forEach(p => { ev.push([p.a, 1]); ev.push([p.m ?? p.c ?? nowRel, -1]); });
   ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
   let n = 0; prSteps = ev.map(([t, d]) => [t, (n += d)]);
 }
@@ -1209,11 +1216,11 @@ function drawRepo(L, y) {
   hline(y + L.h);
   const a = view.a, b = view.b, qm = search(), rl = relLinks();
   if (L.repos) {
-    drawSteps(prSteps, y + CROW, y + L.h - 3, colors["ink-3"], .55, "pull requests open");
+    if (anyPr()) drawSteps(prSteps, y + CROW, y + L.h - 3, colors["ink-3"], .55, "pull requests open");
     // Merges, and the selected prompt's pull requests.
     ctx.fillStyle = colors["ink-2"];
     let lastM = -9;
-    if (markOn("pr")) for (const p of shownPrs) if (p.m != null && p.m >= a && p.m <= b) { const x = Math.round(xOf(p.m)); if (x !== lastM) { ctx.fillRect(x - .5, y + L.h - 6, 1.5, 4); lastM = x; } }
+    for (const p of markedPrs) if (p.m != null && p.m >= a && p.m <= b) { const x = Math.round(xOf(p.m)); if (x !== lastM) { ctx.fillRect(x - .5, y + L.h - 6, 1.5, 4); lastM = x; } }
     if (state.sel >= 0) for (const i of pPrs[state.sel]) {
       const p = D.prs[i], x1 = Math.max(GUTTER, xOf(p.a)), x2 = Math.max(x1 + 3, xOf(p.m ?? p.c ?? nowRel));
       ctx.fillStyle = colors.accent; ctx.fillRect(x1, y + L.h - 7, x2 - x1, 4);
@@ -1298,7 +1305,8 @@ function drawItem(L, y) {
   label(im.n, y, L.h, qm && qm.item[L.rt][L.i] ? colors.accent : on ? colors.ink : colors["ink-2"]);
   const end = im.d ?? im.l;
   const x1 = Math.max(GUTTER, xOf(im.c)), x2 = Math.min(W, xOf(end));
-  ctx.strokeStyle = colors.axis; ctx.beginPath(); ctx.moveTo(x1, y + L.h / 2 + .5); ctx.lineTo(x2, y + L.h / 2 + .5); ctx.stroke();
+  const lifeOn = markOn("life:" + t.key);
+  if (lifeOn) { ctx.strokeStyle = colors.axis; ctx.beginPath(); ctx.moveTo(x1, y + L.h / 2 + .5); ctx.lineTo(x2, y + L.h / 2 + .5); ctx.stroke(); }
   ctx.fillStyle = colors[t.color]; ctx.globalAlpha = .55;
   if (markOn("run:" + t.key)) for (const r of im.r) {
     if (r[0] > view.b || r[1] < view.a) continue;
@@ -1306,7 +1314,7 @@ function drawItem(L, y) {
     ctx.beginPath(); ctx.roundRect(a, y + 4, b - a, L.h - 8, 2); ctx.fill();
   }
   ctx.globalAlpha = 1;
-  if (im.d != null && im.d >= view.a && im.d <= view.b) { ctx.fillStyle = colors["ink-2"]; ctx.fillRect(xOf(im.d) - 1, y + 3, 2, L.h - 6); }
+  if (lifeOn && im.d != null && im.d >= view.a && im.d <= view.b) { ctx.fillStyle = colors["ink-2"]; ctx.fillRect(xOf(im.d) - 1, y + 3, 2, L.h - 6); }
   // Its calls, a tick each: failed ones red, the selected turn's and the ones
   // found blue.
   const cs = t.itemCalls[L.i];
@@ -1828,7 +1836,7 @@ function hit(e) {
       const list = pPrs[state.sel].filter(i => { const p = D.prs[i]; return t >= p.a - tol && t <= (p.m ?? p.c ?? nowRel) + tol; });
       if (list.length) return { kind: "selPr", list };
     }
-    if (L.repos) return { kind: "prOpen", t };
+    if (L.repos) return anyPr() ? { kind: "prOpen", t } : null;
     const r = Math.floor((dy - CROW) / PRH);
     for (const i of L.pack.items) {
       if (L.pack.row.get(i) !== r) continue;
@@ -1925,7 +1933,7 @@ function hover(e) {
     html = `<b>The selected turn's pull requests</b>` + h.list.map(i => { const p = D.prs[i];
       return `<div class="k">${esc(p.r.split("/")[1])}${prNum(p)} ${esc(p.x.slice(0, 60))} · ${p.m != null ? "merged " + fmt(p.m) : p.c != null ? "closed " + fmt(p.c) : "open"}</div>`; }).join("");
   } else if (h.kind === "prOpen") {
-    const open = shownPrs.filter(p => p.a <= h.t && (p.m ?? p.c ?? nowRel) > h.t);
+    const open = markedPrs.filter(p => p.a <= h.t && (p.m ?? p.c ?? nowRel) > h.t);
     html = `<b>${counted(open.length, "pull request")} open</b> <span class="k">· ${fmt(h.t)}</span>` +
       open.slice(0, 6).map(p => `<div class="k">${esc(p.r.split("/")[1])}${prNum(p)} ${esc(p.x.slice(0, 60))}</div>`).join("") +
       (open.length > 6 ? `<div class="k">and ${open.length - 6} more; open the group to see each</div>` : "");
