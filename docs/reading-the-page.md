@@ -14,7 +14,9 @@ A subagent's calls are drawn faded in its session's rows, over the main
 agent's. **▸ 3 subagents**, on the session's card, gives each subagent a row
 of its own under the session, its calls taken out of the session's rows. The
 row is named by the description of the call that started it; click its name
-to open that call.
+to open that call. A ▼ in the colour of the Agents calls marks what the
+subagent was told: the prompt that started it, and each sent to it after,
+with the messages it wrote under it. Click one to open its turn.
 
 Above the sessions, the repositories, those of the project chosen if one is: their commits as ticks, their releases
 as diamonds, and their pull requests as bars from opening to merge. Each
@@ -25,6 +27,10 @@ Each group's card has a − and a + that collapse and expand it a step: the
 repositories and the resources from one lane for all to a lane each, the
 sessions from none to a lane each, then to a lane each with its subagents'
 rows. Point at one to see what it does.
+
+Point at a call to outline it in every lane that shows it: its session's or
+subagent's row, and the lane of each resource it was tied to. The call open
+in the panel stays outlined in all of them.
 
 Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll for
 taller rows, and drag across the strip above to pick a range.
@@ -40,7 +46,10 @@ The agent's work is its worktime, the sum of its turns less the time it
 waited for your answers, beside the sessions' length; how much of it went to
 the main agent's tool calls; the models it ran; the largest context it sent;
 the compactions of that context; and the API's errors. The bar above the
-timeline also counts the worktime in view.
+timeline also counts the worktime in view, the output tokens, and the cost at
+API list prices, whose tooltip gives the list prices of the models it ran and
+where they come from. The line under the title counts the same for all the
+data.
 
 Click a prompt to see its turn: the agent's answer, what it wrote after its last
 call, and the calls, tokens, time in tools, resources, commits and pull
@@ -49,7 +58,8 @@ in. Click anything else, a call, a commit, a pull request, a
 release, a session's name or a resource's, to open it in the panel: what the
 timeline knows of it, a session's work among it, a link to it on GitHub or GitLab, its turn, and ← → to
 the one before and after it. In a session's report, a call's panel also shows
-its arguments and its answer.
+its arguments and its answer; on the page of all sessions, it gives the command
+that makes that report.
 
 ## Search
 

@@ -330,6 +330,22 @@ for (let i = 0; i < N; i++) { const a = cA[i]; if (a >= 0) { agentCalls[a].push(
 const sessAgents = S.map(() => []);
 AG.forEach(([s], a) => { if (agentCalls[a].length) sessAgents[s].push(a); });
 const agentName = a => { const c = AG[a][1]; return (c >= 0 && D.details[cDe[c]]) || "Subagent"; };
+// What subagents were told: the prompt that started each and those sent to
+// it after, in time order, with its answer and the times of its messages.
+// Each subagent's prompts, and each prompt's calls and end. Their mark takes
+// the colour of the calls that start subagents.
+const AP = Array.isArray(D.agentPrompts) ? D.agentPrompts.filter(p => p.g >= 0 && p.g < AG.length) : [];
+const agentPromptsOf = AG.map(() => []), apCalls = AP.map(() => []), apEnd = AP.map(p => p.t + Math.max(0, ...(p.am || []), ...(p.aa || [])));
+AP.forEach((p, j) => agentPromptsOf[p.g].push(j));
+agentPromptsOf.forEach((js, g) => {
+  let q = 0;
+  for (const i of agentCalls[g]) {
+    while (q + 1 < js.length && AP[js[q + 1]].t <= cS[i] + 1) q++;
+    const j = js[q]; if (j == null || AP[j].t > cS[i] + 1) continue;
+    apCalls[j].push(i); apEnd[j] = Math.max(apEnd[j], cS[i] + cD[i]);
+  }
+});
+const apKind = (a => a ? cK[a[1]] : -1)(AG.find(([, c]) => c >= 0));
 
 // Per prompt: its calls, by kind, errors, when its turn ends.
 const pCalls = P.map(() => []), pKinds = P.map(() => new Array(KINDS.length).fill(0)), pErr = new Int32Array(P.length),
@@ -492,6 +508,19 @@ const fmtDur = s => {
 };
 const fmtWork = s => s > 0 ? fmtDur(s) : "0 s";
 const fmtUsd = c => "$" + (c >= 100 ? Math.round(c).toLocaleString() : c.toFixed(c >= 10 ? 1 : 2));
+// What a cost at API prices rests on: the list prices of the models named,
+// and where they come from.
+const WORK_TIP = "less the time the agent waited for your answers, summed over the sessions";
+const COST_TIP = "would cost at API list prices (subagents included), estimated from their token counts";
+function priceTip(models) {
+  const ms = [...models], rows = (D.prices?.rows || []).filter(([prefix]) => ms.some(m => m.startsWith(prefix)));
+  if (!rows.length) return "";
+  const usd = v => "$" + (Number.isInteger(v) ? v : v.toFixed(2));
+  return `\n\nList prices, $ per million tokens of input / output / cache read:\n` +
+    rows.map(([m, i, o, r, long, times]) => `${m}: ${usd(i)} / ${usd(o)} / ${usd(r)}${long ? `, ${times}× for a prompt over ${fmtN(long)} tokens` : ""}`).join("\n") +
+    `\nWriting to the cache costs 1.25× input for five minutes, 2× for an hour; fast mode doubles it all; a web search costs $0.01.` +
+    (D.prices.ref ? `\nFrom ${D.prices.ref}` : "");
+}
 const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : n.toLocaleString();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // A link from the data opens only a web page.
@@ -588,10 +617,20 @@ function placePop(pop) {
   pop.style.left = pop.style.right = "";
   if (!pop.hidden && pop.getBoundingClientRect().left < 8) { pop.style.left = "0"; pop.style.right = "auto"; }
 }
-$("sub").textContent = [counted(S.length, "session"), counted(P.filter(p => p.k < 3).length, "prompt"), counted(N, "tool call"),
-  counted(D.commits.length, "commit"), counted(D.prs.length, "PR"), counted(D.releases.length, "release")].join(" · ") +
+// All the data holds, its agents' work in the same terms as the counts of
+// the view.
+{
+  const w = work(-Infinity, Infinity, () => true), out = P.reduce((sum, p) => sum + (p.tk ? p.tk[1] : 0), 0);
+  const cost = P.reduce((sum, p) => sum + (p.c || 0), 0), part = (text, tip) => `<span title="${esc(tip)}">${esc(text)}</span>`;
+  $("sub").innerHTML = [counted(S.length, "session"), counted(P.filter(p => p.k < 3).length, "prompt"),
+    part(fmtWork(w.turns) + " agent worktime", "The turns, " + WORK_TIP), counted(N, "tool call"),
+    counted(D.commits.length, "commit"), counted(D.prs.length, "PR"), counted(D.releases.length, "release"),
+    fmtN(out) + " " + noun(out, "output token"), part(fmtUsd(cost) + " at API prices", "What the turns " + COST_TIP + priceTip(w.models.keys()))]
+    .map(x => x.startsWith("<span") ? x : esc(x)).join(" · ") + esc(
+
   (D.built ? ` · built ${new Date(D.built).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "") +
-  (D.span ? ` · ${REPORT ? "a session's report" : "an exported view"}${D.left?.length ? ", without " + D.left.map(k => EXPORT_KEEP[k].split(":")[0].toLowerCase()).join(", ") : ""}` : "");
+  (D.span ? ` · ${REPORT ? "a session's report" : "an exported view"}${D.left?.length ? ", without " + D.left.map(k => EXPORT_KEEP[k].split(":")[0].toLowerCase()).join(", ") : ""}` : ""));
+}
 $("side").checked = state.side; $("notes").checked = state.notes; $("q").value = state.q;
 const projSel = $("project");
 projSel.innerHTML = `<option value="-1">All projects</option>` +
@@ -648,14 +687,18 @@ const run = c => `<svg width="18" height="10" viewBox="0 0 18 10"><rect x="0" y=
 const forkMark = `<svg width="10" height="12" viewBox="0 0 10 12"><path d="M5 0v4" stroke="var(--ink-2)" stroke-dasharray="2 2"/><circle cx="5" cy="7.5" r="3.2" fill="none" stroke="var(--ink-2)"/></svg>`;
 const prClosed = `<svg width="22" height="10" viewBox="0 0 22 10"><rect x=".5" y="2.5" width="21" height="5" rx="2" fill="none" stroke="var(--ink-3)"/></svg>`;
 const faded = `<i style="background:var(--ink-2);opacity:.42"></i>`;
-const answerMark = `<svg width="8" height="10" viewBox="0 0 8 10"><rect x="1" y="4" width="1.5" height="4" fill="var(--ink-2)"/><rect x="4.5" y="1" width="2" height="7" fill="var(--ink)"/></svg>`;
+const msgMark = `<svg width="6" height="10" viewBox="0 0 6 10"><rect x="2.25" y="4" width="1.5" height="4" fill="var(--ink-2)"/></svg>`;
+const answerMark = `<svg width="6" height="10" viewBox="0 0 6 10"><rect x="2" y="1" width="2" height="7" fill="var(--ink)"/></svg>`;
+const subTri = `<svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 1h8L5 8z" fill="${apKind >= 0 ? `var(--${KINDS[apKind].c})` : "var(--ink-2)"}"/></svg>`;
 const errDot = `<svg width="8" height="10" viewBox="0 0 8 10"><rect x="1" y="6" width="6" height="3" rx="1" fill="var(--critical)"/></svg>`;
 const compactMark = `<svg width="10" height="12" viewBox="0 0 10 12"><path d="M5 0v12" stroke="var(--ink-2)" stroke-dasharray="2 2"/><path d="M1.5 3.5L5 6l3.5-2.5" fill="none" stroke="var(--ink-2)"/></svg>`;
 const apiMark = `<svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3" fill="none" stroke="var(--critical)" stroke-width="1.4"/></svg>`;
 $("legend").innerHTML = [[tri, "Prompt", "A prompt: yours, a command, a peer's message or a notification"],
-  [answerMark, "Agent message", "A message the agent wrote, under the prompt row; the taller one is its answer, what it wrote after its last call"],
+  [msgMark, "Agent message", "A message the agent wrote, a short tick under the prompt row"],
+  [answerMark, "Answer", "What the agent wrote after its last call in the turn, a taller tick under the prompt row"],
   ...KINDS.map(k => [sw(`var(--${k.c})`), esc(k.n), `Tool calls of this kind. A session's ${numWord(KINDS.length)} thin rows follow this order, top to bottom`]),
-  [faded, "Subagent", "A call made by a subagent, drawn faded"], [errDot, "Error", "A call that failed"],
+  [faded, "Subagent", "A call made by a subagent: faded in its session's rows, at full strength in a row of its own, which its session's card opens"],
+  ...(AP.length ? [[subTri, "Subagent prompt", "What a subagent was told, in its own row: the prompt that started it, and each sent to it after"]] : []), [errDot, "Error", "A call that failed"],
   [tick, "Commit"], [prBar, "PR", "A pull or merge request, from opened to merged"], [prOpen, "Open", "A PR still open"],
   [prClosed, "Closed", "A PR closed without merging"], [dia, "Release"],
   [forkMark, "Branch", "Where a session branched from the one above it: a fork or a resume"],
@@ -673,7 +716,7 @@ function applySizes() {
   KROW = Math.max(3, Math.round(5 * v));
   PROW = Math.round(Math.min(18, Math.max(11, 11 + 2.5 * (v - 1))));
   SESSION = PROW + KINDS.length * KROW + 9;
-  AGENT = KINDS.length * KROW + 8;
+  AGENT = AP.length ? SESSION : KINDS.length * KROW + 8;
   PRH = Math.max(5, Math.round(6 * v));
   CROW = Math.round(Math.min(28, Math.max(16, 18 * v)));
   ITEM = Math.max(12, Math.round(16 * v));
@@ -715,6 +758,9 @@ function buildPrSteps() {
 }
 const stepAt = (steps, t) => { const k = lowerBound(steps, t + 1e-9, r => r[0]) - 1; return k >= 0 ? steps[k][1] : 0; };
 const wrap = $("wrap"), tl = $("tl"), spacer = $("spacer"), ctx = tl.getContext("2d");
+// Where a lane's call rows start: under its prompt row, which a subagent's
+// row has only when the data holds what subagents were told.
+const callTop = L => L.type === "agent" && !AP.length ? 4 : PROW + 3;
 let W = 0, H = 0, dpr = 1, lanes = [], sessionLane = new Int32Array(S.length), agentLane = new Int32Array(AG.length), totalH = 0;
 
 const visibleProject = p => state.project < 0 || p === state.project;
@@ -979,7 +1025,9 @@ function draw() {
     const L = lanes[li], y = L.y - top + AXIS;
     if (y > H) break;
     if (L.type === "session") drawSessionOverlay(L, y);
+    else if (L.type === "agent") drawAgentOverlay(L, y);
   }
+  drawPicked(top);
   drawHover(top);
   drawHideButton(top);
   drawLaneDrag(top);
@@ -1219,13 +1267,18 @@ function drawCalls(top) {
       label("↳ " + agentName(g), y, L.h, colors.ink,
         L.h >= 34 ? `${known ? "Subagent · " : ""}${counted(cs.length, "call")} · ${fmtDur(agentEnd[g] - cS[cs[0]])}` : null, room);
       ctx.restore();
-      if (named) kindNames(y + 4);
+      if (named) kindNames(y + callTop(L));
       const a = Math.max(GUTTER, xOf(cS[cs[0]])), b = Math.min(W, xOf(agentEnd[g]));
-      ctx.fillStyle = colors["surface-2"]; ctx.fillRect(a, y + 3, Math.max(1, b - a), KINDS.length * KROW + 2);
+      ctx.fillStyle = colors["surface-2"]; ctx.fillRect(a, y + callTop(L) - 1, Math.max(1, b - a), KINDS.length * KROW + 2);
       hline(y + L.h);
       // The selected turn, where it holds the subagent's calls.
       if (state.sel >= 0 && P[state.sel].s === L.s && cs.some(i => cP[i] === state.sel)) {
         const p = P[state.sel], x1 = Math.max(GUTTER, xOf(p.t)), x2 = Math.max(x1 + 2, xOf(Math.max(pEnd[state.sel], agentEnd[g])));
+        ctx.fillStyle = colors.band; ctx.fillRect(x1, y + 1, x2 - x1, L.h - 2);
+      }
+      // The subagent's turn open in the panel.
+      if (state.pick && state.pick.k === "aprompt" && AP[state.pick.i].g === g) {
+        const j = state.pick.i, x1 = Math.max(GUTTER, xOf(AP[j].t)), x2 = Math.max(x1 + 2, xOf(apEnd[j]));
         ctx.fillStyle = colors.band; ctx.fillRect(x1, y + 1, x2 - x1, L.h - 2);
       }
       continue;
@@ -1257,8 +1310,7 @@ function drawCalls(top) {
   }
   const lo = lowerBound(cS, view.a - maxDur, v => v);
   const paths = [[], []].map(() => colors.kinds.map(() => new Path2D()));
-  const errs = new Path2D(), failsPicked = new Path2D(), found = new Path2D(), open = new Path2D(), qm = search();
-  const pc = state.pick && state.pick.k === "call" ? state.pick.i : -1;
+  const errs = new Path2D(), failsPicked = new Path2D(), found = new Path2D(), qm = search();
   const lastX = new Map();
   for (let i = lo; i < N && cS[i] <= view.b; i++) {
     // A subagent's call in its own row where it has one, at full strength.
@@ -1268,14 +1320,13 @@ function drawCalls(top) {
     const side = gl >= 0 ? 0 : cF[i] & 1;
     const L = lanes[ln], y = L.y - top + AXIS; if (y + L.h < AXIS || y > H) continue;
     const k = cK[i], x1 = Math.max(GUTTER, xOf(cS[i])), w = Math.max(1, xOf(e) - x1);
-    const ry = y + (gl >= 0 ? 4 : PROW + 3) + k * KROW;
+    const ry = y + callTop(L) + k * KROW;
     const key = (ln * KINDS.length + k) * 2 + side, px = Math.floor(x1);
     if (cF[i] & 2) {
       errs.rect(px, ry + KROW - 1.5, Math.max(2, w), 2);
       if (state.fsel && failMatch(i)) failsPicked.rect(px - 2.5, ry - 2.5, Math.max(2, w) + 5, KROW + 4);
     }
     if (qm && qm.call[i]) found.rect(px - 2.5, ry - 2.5, Math.max(2, w) + 5, KROW + 4);
-    if (i === pc) open.rect(px - 4, ry - 4, Math.max(2, w) + 8, KROW + 7);
     if (w < 1.5 && lastX.get(key) === px) continue;
     lastX.set(key, px);
     paths[side][k].rect(x1, ry, w, KROW - 1);
@@ -1288,7 +1339,27 @@ function drawCalls(top) {
   ctx.fillStyle = colors.critical; ctx.fill(errs);
   if (state.fsel) { ctx.strokeStyle = colors.critical; ctx.lineWidth = 1.5; ctx.stroke(failsPicked); ctx.lineWidth = 1; }
   if (qm) { ctx.strokeStyle = colors.accent; ctx.lineWidth = 1.5; ctx.stroke(found); ctx.lineWidth = 1; }
-  if (pc >= 0) { ctx.strokeStyle = colors.ink; ctx.lineWidth = 2; ctx.stroke(open); ctx.lineWidth = 1; }
+}
+// Where a call is drawn, [x, y, w, h] each: in its session's or its
+// subagent's lane, and a tick in the lane of each resource it was tied to.
+function callPlaces(i, top) {
+  const out = [], gl = cA[i] >= 0 ? agentLane[cA[i]] : -1, L = lanes[gl >= 0 ? gl : sessionLane[cSe[i]]];
+  if (cS[i] > view.b || cS[i] + cD[i] < view.a) return out;
+  const x1 = Math.max(GUTTER, xOf(cS[i])), w = Math.max(2, xOf(cS[i] + cD[i]) - x1);
+  if (L && (gl >= 0 || !(cF[i] & 1) || state.side)) out.push([x1, L.y - top + AXIS + callTop(L) + cK[i] * KROW, w, KROW - 1]);
+  if (!(cF[i] & 1) || state.side) for (const t of RT) {
+    const m = t.callItem[i]; if (m < 0) continue;
+    const IL = lanes.find(L => L.type === "item" && RT[L.rt] === t && L.i === m);
+    if (IL && cS[i] >= view.a) out.push([Math.round(xOf(cS[i])) - .5, IL.y - top + AXIS + 2, 1.5, IL.h - 4]);
+  }
+  return out;
+}
+// The call open in the panel, in every lane that shows it.
+function drawPicked(top) {
+  if (!state.pick || state.pick.k !== "call") return;
+  ctx.strokeStyle = colors.ink; ctx.lineWidth = 2;
+  for (const [x, y, w, h] of callPlaces(state.pick.i, top)) ctx.strokeRect(x - 3.5, y - 3.5, w + 7, h + 7);
+  ctx.lineWidth = 1;
 }
 function drawSessionOverlay(L, y) {
   const ps = sessPrompts[L.s], qm = search();
@@ -1309,18 +1380,7 @@ function drawSessionOverlay(L, y) {
   }
   ctx.lineWidth = 1;
   const k0 = lowerBound(ps, view.a, j => P[j].t);
-  // The agent's messages, under the prompts: a short tick each, a taller one
-  // where it answered.
-  for (const [key, h, color] of [["am", 4, colors["ink-2"]], ["aa", 7, colors.ink]]) {
-    ctx.fillStyle = color; let lastM = -9;
-    for (let q = Math.max(0, k0 - 1); q < ps.length && P[ps[q]].t <= view.b; q++) {
-      const p = P[ps[q]]; if (!p[key]) continue;
-      for (const off of p[key]) {
-        const x = Math.round(xOf(p.t + off)); if (x === lastM || x < GUTTER || x > W) continue; lastM = x;
-        ctx.fillRect(x - (h > 4 ? 1 : .75), y + PROW + 1 - h, h > 4 ? 2 : 1.5, h);
-      }
-    }
-  }
+  drawMessages(ps.length, q => P[ps[q]], k0, y);
   let lastX = -9;
   for (let q = k0; q < ps.length; q++) {
     const i = ps[q], p = P[i]; if (p.t > view.b) break;
@@ -1340,14 +1400,42 @@ function drawSessionOverlay(L, y) {
     if (match) { ctx.strokeStyle = colors.accent; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y + PROW / 2, 7, 0, 7); ctx.stroke(); ctx.lineWidth = 1; }
   }
 }
+// The agent's messages, under the prompts: a short tick each, a taller one
+// where it answered. The lane's n prompts in time order, at(q) the q-th,
+// from k0 the first in view.
+function drawMessages(n, at, k0, y) {
+  for (const [key, h, color] of [["am", 4, colors["ink-2"]], ["aa", 7, colors.ink]]) {
+    ctx.fillStyle = color; let lastM = -9;
+    for (let q = Math.max(0, k0 - 1); q < n && at(q).t <= view.b; q++) {
+      const p = at(q); if (!p[key]) continue;
+      for (const off of p[key]) {
+        const x = Math.round(xOf(p.t + off)); if (x === lastM || x < GUTTER || x > W) continue; lastM = x;
+        ctx.fillRect(x - (h > 4 ? 1 : .75), y + PROW + 1 - h, h > 4 ? 2 : 1.5, h);
+      }
+    }
+  }
+}
+// A subagent's prompts: a ▼ in the colour of the calls that start
+// subagents, its messages under it.
+function drawAgentOverlay(L, y) {
+  if (!AP.length) return;
+  const js = agentPromptsOf[L.a], k0 = lowerBound(js, view.a, j => AP[j].t);
+  drawMessages(js.length, q => AP[js[q]], k0, y);
+  const fill = apKind >= 0 ? colors.kinds[apKind] : colors["ink-2"], hw = Math.min(7, PROW * 0.42);
+  let lastX = -9;
+  for (let q = k0; q < js.length && AP[js[q]].t <= view.b; q++) {
+    const x = xOf(AP[js[q]].t), on = picked("aprompt", js[q]);
+    if (Math.abs(x - lastX) < 1 && !on) continue; lastX = x;
+    ctx.strokeStyle = colors.ink; ctx.globalAlpha = on ? .9 : .22; ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, y + PROW); ctx.lineTo(Math.round(x) + .5, y + L.h - 2); ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.moveTo(x - hw, y + 1); ctx.lineTo(x + hw, y + 1); ctx.lineTo(x, y + PROW - 1); ctx.closePath();
+    ctx.fillStyle = on ? colors.accent : fill; ctx.fill();
+  }
+}
 function drawHover(top) {
   const h = state.hover; if (!h) return;
   ctx.strokeStyle = colors.ink; ctx.lineWidth = 1.5;
-  if (h.kind === "call") {
-    const i = h.i, gl = cA[i] >= 0 ? agentLane[cA[i]] : -1, L = lanes[gl >= 0 ? gl : sessionLane[cSe[i]]]; if (!L) return;
-    const y = L.y - top + AXIS + (gl >= 0 ? 4 : PROW + 3) + cK[i] * KROW, x1 = xOf(cS[i]), w = Math.max(2, xOf(cS[i] + cD[i]) - x1);
-    ctx.strokeRect(x1 - 1.5, y - 1.5, w + 3, KROW + 2);
-  }
+  // A call, in every lane that shows it.
+  if (h.kind === "call") for (const [x, y, w, hh] of callPlaces(h.i, top)) ctx.strokeRect(x - 1.5, y - 1.5, w + 3, hh + 3);
   ctx.lineWidth = 1;
 }
 
@@ -1519,7 +1607,12 @@ function hit(e) {
       : L.type === "item" ? { kind: "item", rt: L.rt, i: L.i } : null;
   }
   if (L.type === "agent") {
-    const k = Math.floor((dy - 4) / KROW); if (k < 0 || k >= KINDS.length) return null;
+    if (AP.length && dy < PROW + 1) {
+      let best = -1, bd = tol * 1.6;
+      for (const j of agentPromptsOf[L.a]) { const d = Math.abs(AP[j].t - t); if (d < bd) { bd = d; best = j; } }
+      return best >= 0 ? { kind: "aprompt", i: best } : null;
+    }
+    const k = Math.floor((dy - callTop(L)) / KROW); if (k < 0 || k >= KINDS.length) return null;
     const cs = agentCalls[L.a]; let best = null, bd = Infinity;
     for (let j = lowerBound(cs, t - maxDur - tol, j => cS[j]); j < cs.length && cS[cs[j]] <= t + tol; j++) {
       const i = cs[j]; if (cK[i] !== k) continue;
@@ -1639,6 +1732,11 @@ function hover(e) {
     html = `<b>${PROMPT_KINDS[p.k]}</b> <span class="k">· ${fmt(p.t)}</span><div>${p.x ? esc(p.x.slice(0, 280)) + (p.x.length > 280 ? "…" : "") : leftOut("prompts") ? `<span class="k">Text left out of this export</span>` : ""}</div>` +
       (p.a ? `<div class="k" style="margin-top:4px">Answer</div><div>${esc(p.a.slice(0, 200)) + (p.a.length > 200 ? "…" : "")}</div>` : "") +
       `<div class="k">${counted(n, "tool call")} · ${fmtDur(pEnd[h.i] - p.t)}${pErr[h.i] ? ` · ${counted(pErr[h.i], "error")}` : ""} · click for the turn</div>`;
+  } else if (h.kind === "aprompt") {
+    const p = AP[h.i], n = apCalls[h.i].length;
+    html = `<b>Subagent prompt</b> <span class="k">· ${esc(agentName(p.g))} · ${fmt(p.t)}</span><div>${p.x ? esc(p.x.slice(0, 280)) + (p.x.length > 280 ? "…" : "") : leftOut("prompts") ? `<span class="k">Text left out of this export</span>` : ""}</div>` +
+      (p.a ? `<div class="k" style="margin-top:4px">Answer</div><div>${esc(p.a.slice(0, 200)) + (p.a.length > 200 ? "…" : "")}</div>` : "") +
+      `<div class="k">${counted(n, "tool call")} · ${fmtDur(apEnd[h.i] - p.t)} · click for its turn</div>`;
   } else if (h.kind === "commit") {
     const c = D.commits[h.i];
     html = `<b>${esc(c[3])}</b><div class="k mono">${esc(repoNames[c[1]])} ${c[2].slice(0, 8)}</div><div class="k">${fmt(c[0])}${c[6] != null ? " · rewritten " + fmt(c[6]) : ""}${c[4] >= 0 ? " · " + esc(sessionName(c[4])) : " · no session found"}</div>`;
@@ -1697,7 +1795,7 @@ function click(e) {
   if (h.kind === "prompt") select(h.i);
   else if (h.kind === "compaction" || h.kind === "apiError") {
     const k = (h.kind === "compaction" ? COMPACTION_TURN : API_ERROR_TURN)[h.i]; if (k >= 0) select(k);
-  } else if (["call", "commit", "pr", "release"].includes(h.kind)) pick(h.kind, h.i);
+  } else if (["call", "commit", "pr", "release", "aprompt"].includes(h.kind)) pick(h.kind, h.i);
   else if (h.kind === "session") pick("session", h.s);
   else if (h.kind === "item") pick("item", h.i, false, h.rt);
 }
@@ -1857,6 +1955,13 @@ function failuresHtml(failed, calls, tools) {
   }
   return html;
 }
+// A turn's calls, the first 80, each opening its call.
+function callsSec(id, calls, max = 80) {
+  const shown = calls.slice(0, max);
+  return shown.length ? sec(id, `Calls${calls.length > shown.length ? ` (first ${shown.length})` : ""}`, `<ul class="list">${shown.map(i =>
+    `<li class="click${cFail[i] >= 0 ? " stack" : ""}" data-pk="call:${i}" data-z="1"><div><span class="when">${dfSec.format(dateOf(cS[i]))}</span><span class="what"><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${colors.kinds[cK[i]]};opacity:${cF[i] & 1 ? .45 : 1}"></i> ${esc(D.tools[cT[i]])} <span class="meta mono">${esc(D.details[cDe[i]])}</span></span>${cF[i] & 2 ? `<span class="err" style="margin-left:auto">✕</span>` : ""}</div>` +
+    (cFail[i] >= 0 ? `<span class="msg mono">${esc(FC[fCls[cFail[i]]])}: ${esc(FMSG[fMsg[cFail[i]]].replace(/^<tool_use_error>/, ""))}</span>` : "") + `</li>`).join("")}</ul>`) : "";
+}
 function renderPrompt(k) {
   const p = P[k], s = S[p.s], calls = pCalls[k];
   const tools = new Map(), items = RT.map(() => new Map());
@@ -1867,7 +1972,6 @@ function renderPrompt(k) {
   const top = [...tools].sort((a, b) => b[1] - a[1]).slice(0, 10);
   const tk = p.tk || [0, 0, 0, 0, 0];
   const commits = pCommits[k], prs = pPrs[k];
-  const shown = calls.slice(0, 80);
   panel.innerHTML =
     `<h2><span class="go" data-pk="session:${p.s}">${esc(sessionName(p.s))}</span></h2><p class="meta">${esc(D.projects[s.p])}${p.br ? " · " + esc(p.br) : ""} · ${PROMPT_KINDS[p.k]} · ${fmt(p.t)}</p>` +
     `<div class="row"><button class="btn" id="pv">← Previous</button><button class="btn" id="nx">Next →</button><button class="btn" id="zt">Zoom to turn</button><button class="btn" id="cl">Close</button></div>` +
@@ -1885,9 +1989,7 @@ function renderPrompt(k) {
     RT.map((t, rt) => items[rt].size ? sec("t-" + t.key, esc(t.name), `<ul class="list">${[...items[rt]].map(([i, n]) => `<li class="click" data-pk="item:${rt}:${i}"><span class="what">${esc(t.items[i].n)}</span><span class="when" style="margin-left:auto">${n}</span></li>`).join("")}</ul>`) : "").join("") +
     (commits.length ? sec("t-commits", "Commits", `<ul class="list">${commits.map(i => { const c = D.commits[i]; return `<li class="click" data-pk="commit:${i}"><span class="when mono">${c[2].slice(0, 7)}</span><span class="what" title="${esc(c[3])}">${esc(repoNames[c[1]])}: ${esc(c[3])}</span></li>`; }).join("")}</ul>`) : "") +
     (prs.length ? sec("t-prs", "Pull requests", `<ul class="list">${prs.map(i => { const q = D.prs[i]; return `<li class="click" data-pk="pr:${i}"><span class="what">${webUrl(q.u) ? `<a href="${esc(q.u)}" target="_blank" rel="noopener">${esc(q.r)}${prNum(q)}</a>` : esc(q.r) + prNum(q)} ${esc(q.x)}</span></li>`; }).join("")}</ul>`) : "") +
-    (shown.length ? sec("t-calls", `Calls${calls.length > shown.length ? ` (first ${shown.length})` : ""}`, `<ul class="list">${shown.map(i =>
-      `<li class="click${cFail[i] >= 0 ? " stack" : ""}" data-pk="call:${i}" data-z="1"><div><span class="when">${dfSec.format(dateOf(cS[i]))}</span><span class="what"><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${colors.kinds[cK[i]]};opacity:${cF[i] & 1 ? .45 : 1}"></i> ${esc(D.tools[cT[i]])} <span class="meta mono">${esc(D.details[cDe[i]])}</span></span>${cF[i] & 2 ? `<span class="err" style="margin-left:auto">✕</span>` : ""}</div>` +
-      (cFail[i] >= 0 ? `<span class="msg mono">${esc(FC[fCls[cFail[i]]])}: ${esc(FMSG[fMsg[cFail[i]]].replace(/^<tool_use_error>/, ""))}</span>` : "") + `</li>`).join("")}</ul>`) : "");
+    callsSec("t-calls", calls);
   wireSections();
   $("pv").onclick = () => stepPrompt(-1); $("nx").onclick = () => stepPrompt(1);
   $("zt").onclick = () => select(k, true); $("cl").onclick = () => { state.sel = -1; drawAll(); renderPanel(); };
@@ -1901,7 +2003,8 @@ function renderPrompt(k) {
 const picked = (k, i, rt) => !!state.pick && state.pick.k === k && state.pick.i === i && (rt == null || state.pick.rt === rt);
 const forgeOf = u => /^https:\/\/github\.com\//.test(u) ? "GitHub" : "GitLab";
 function pickTurn(q) {
-  return q.k === "commit" ? D.commits[q.i][5] : q.k === "pr" ? D.prs[q.i].k : q.k === "call" ? cP[q.i] : -1;
+  return q.k === "commit" ? D.commits[q.i][5] : q.k === "pr" ? D.prs[q.i].k : q.k === "call" ? cP[q.i]
+    : q.k === "aprompt" ? turnAt(AG[AP[q.i].g][0], AP[q.i].t) : -1;
 }
 function pickExtent(q) {
   if (q.k === "commit") return [D.commits[q.i][0], D.commits[q.i][0]];
@@ -1909,11 +2012,15 @@ function pickExtent(q) {
   if (q.k === "pr") { const p = D.prs[q.i]; return [p.a, p.m ?? p.c ?? nowRel]; }
   if (q.k === "call") return [cS[q.i], cS[q.i] + cD[q.i]];
   if (q.k === "session") return [S[q.i].a, S[q.i].b];
+  if (q.k === "aprompt") return [AP[q.i].t, apEnd[q.i]];
   const im = RT[q.rt].items[q.i]; return im.c == null ? [null, null] : [im.c, im.d ?? im.l ?? im.c];
 }
 // zoom: true brings it to the middle of the view, "out" only when it is out
 // of view.
 function pick(k, i, zoom, rt) {
+  // A subagent's prompt is drawn in its row: its session's rows open.
+  const g = k === "aprompt" ? AP[i].g : -1;
+  if (g >= 0 && !state.subs.has(S[AG[g][0]].id)) { state.subs.add(S[AG[g][0]].id); relayout(); }
   state.pick = rt != null ? { k, rt, i } : { k, i };
   state.sel = pickTurn(state.pick);
   const [a, b] = pickExtent(state.pick);
@@ -1924,8 +2031,8 @@ function pick(k, i, zoom, rt) {
     const span = k === "call" ? Math.max(120, (b - a) * 4) : Math.max(3600, (b - a) * 1.2), c = (a + b) / 2;
     setView(c - span / 2, c + span / 2);
     const q = state.pick, r = k === "commit" ? D.commits[i][1] : k === "pr" ? prRepo[i] : k === "release" ? repoOf(D.releases[i].r) : -1;
-    const s = k === "call" ? cSe[i] : k === "session" ? i : -1;
-    const L = s >= 0 ? lanes[sessionLane[s]] : lanes.find(L => r >= 0 ? L.type === "repo" && L.r === r : L.type === "item" && L.rt === q.rt && L.i === q.i);
+    const s = k === "call" ? cSe[i] : k === "session" ? i : g >= 0 ? AG[g][0] : -1;
+    const L = g >= 0 && agentLane[g] >= 0 ? lanes[agentLane[g]] : s >= 0 ? lanes[sessionLane[s]] : lanes.find(L => r >= 0 ? L.type === "repo" && L.r === r : L.type === "item" && L.rt === q.rt && L.i === q.i);
     if (L) wrap.scrollTop = Math.max(0, L.y - 80);
   } else drawAll();
   renderPanel();
@@ -1937,11 +2044,12 @@ function pickSiblings(q) {
   if (q.k === "release") return (relBy[repoOf(D.releases[q.i].r)] || []).slice().sort((x, y) => D.releases[x].t - D.releases[y].t);
   if (q.k === "call") return (cP[q.i] >= 0 ? pCalls[cP[q.i]] : sessCalls[cSe[q.i]]).filter(i => state.side || !(cF[i] & 1) || i === q.i);
   if (q.k === "session") return S.map((_, i) => i).filter(i => shownSession(i) || i === q.i).sort((x, y) => S[x].a - S[y].a);
+  if (q.k === "aprompt") return agentPromptsOf[AP[q.i].g];
   const t = RT[q.rt], p = t.items[q.i].p;
   return t.items.map((_, i) => i).filter(i => t.items[i].p === p && t.items[i].c != null).sort((x, y) => t.items[x].c - t.items[y].c);
 }
 const PICK_STEPS = { commit: "this repository's commits", pr: "this repository's pull requests", release: "this repository's releases",
-  call: "this turn's calls", session: "the sessions shown, by start" };
+  call: "this turn's calls", session: "the sessions shown, by start", aprompt: "this subagent's prompts" };
 function stepPick(d) {
   const q = state.pick, list = pickSiblings(q), at = list.indexOf(q.i), j = at + d;
   if (at >= 0 && j >= 0 && j < list.length) pick(q.k, list[j], "out", q.rt);
@@ -2018,7 +2126,9 @@ function renderPick() {
       ...RT.map((t, rt) => { const m = t.callItem[i], how = t.how[t.callHow[i]];
         return m >= 0 && fact(esc(cap(t.one)), `<span class="go" data-pk="item:${rt}:${m}">${esc(t.items[m].n)}</span>${how ? ` <span class="meta">(${esc(how)})</span>` : ""}`); })];
     body = (d ? `<div class="text mono">${esc(d)}</div>` : leftOut("details") ? `<p class="meta">Its details are left out of this export.</p>` : "") +
-      (leftOut("depth") ? `<p class="meta">Its arguments and answer are left out of this report.</p>` : "");
+      (leftOut("depth") ? `<p class="meta">Its arguments and answer are left out of this report.</p>` : "") +
+      // The page of all sessions holds no call's arguments: its session's report does.
+      (!D.depth && !D.span ? `<p class="meta">Its arguments and answer are in its session's report, which this makes:</p><div class="text mono">coding-agent-timeline report --session ${esc(S[cSe[i]].id)} --open</div>` : "");
     if (D.depth) {
       const args = D.depth.args[i], ans = D.depth.answers[i];
       body += sec("v-args", "Arguments", args == null ? `<p class="meta">None</p>` : `<div class="text mono">${esc(argsText(args))}</div>`) +
@@ -2032,6 +2142,18 @@ function renderPick() {
         (m >= 0 ? `<p class="meta">Then: ${esc(NEXT[m])}${nx >= 0 ? `, <span class="go" data-pk="call:${nx}">${esc(D.tools[cT[nx]])}</span>${cF[nx] & 2 ? ", which failed too" : ""}` : ""}.</p>` : ""));
     }
     body += turn >= 0 ? turnCard(turn) : "";
+  } else if (q.k === "aprompt") {
+    const p = AP[q.i], g = p.g, c = AG[g][1], calls = apCalls[q.i];
+    title = "↳ " + esc(agentName(g)); meta = `Subagent prompt · ${fmt(p.t)}`;
+    facts = [fact("Session", goSession(AG[g][0])),
+      c >= 0 && fact("Started by", `<span class="go" data-pk="call:${c}">${esc(D.tools[cT[c]])}</span> <span class="meta">· ${fmtIn(cS[c])}</span>`),
+      fact("Turn", fmtDur(apEnd[q.i] - p.t)), fact("Tool calls", calls.length.toLocaleString()), fact("Failed calls", calls.filter(i => cF[i] & 2).length.toLocaleString())];
+    body = sec("v-aprompt", "Prompt", p.x ? `<div class="text">${esc(p.x)}</div>` : `<p class="meta">${leftOut("prompts") ? "Text left out of this export" : "No text"}</p>`,
+      "What the subagent was told: the prompt that started it, or one sent to it after") +
+      sec("v-aanswer", "Answer", p.a ? `<div class="text answer">${esc(p.a)}</div>`
+        : `<p class="meta">${leftOut("answers") ? "Left out of this export." : "None: it wrote nothing after its last call."}</p>`,
+        "What the subagent wrote after its last call in the turn") +
+      callsSec("v-acalls", calls) + (turn >= 0 ? turnCard(turn, "The session's turn") : "");
   } else if (q.k === "session") {
     const s = S[q.i], ps = sessPrompts[q.i].filter(k => P[k].k < 3), cs = sessCalls[q.i], counts = KINDS.map(() => 0);
     cs.forEach(i => counts[cK[i]]++);
@@ -2096,8 +2218,8 @@ function updateStats() {
     shownPrs.forEach(p => { if (p.m != null && p.m >= view.a && p.m <= view.b) merged++; });
     D.releases.forEach(r => { if (r.t >= view.a && r.t <= view.b && shownRepo(repoOf(r.r))) rel++; });
     const w = work(view.a, view.b, shownSession);
-    $("stats").innerHTML = [[prompts, noun(prompts, "prompt")], [fmtWork(w.turns), "agent worktime", "The turns in view, less the time the agent waited for your answers, summed over the sessions"], [calls, noun(calls, "tool call")], ...KINDS.slice(0, PK).map((k, j) => [byKind[j], esc(k.n) + " " + noun(byKind[j], "call")]), [errs, "failed"], [commits, noun(commits, "commit")], [merged, noun(merged, "PR merged", "PRs merged")], [rel, noun(rel, "release")], [fmtN(out), noun(out, "output token")], [fmtUsd(cost), "at API prices", "What the turns started in view would cost at API list prices (subagents included), estimated from their token counts"]]
-      .map(([v, l, tip]) => `<div class="stat"${tip ? ` title="${tip}"` : ""}><b>${typeof v === "number" ? v.toLocaleString() : v}</b><span>${l}</span></div>`).join("");
+    $("stats").innerHTML = [[prompts, noun(prompts, "prompt")], [fmtWork(w.turns), "agent worktime", "The turns in view, " + WORK_TIP], [calls, noun(calls, "tool call")], ...KINDS.slice(0, PK).map((k, j) => [byKind[j], esc(k.n) + " " + noun(byKind[j], "call")]), [errs, "failed"], [commits, noun(commits, "commit")], [merged, noun(merged, "PR merged", "PRs merged")], [rel, noun(rel, "release")], [fmtN(out), noun(out, "output token")], [fmtUsd(cost), "at API prices", "What the turns started in view " + COST_TIP + priceTip(w.models.keys())]]
+      .map(([v, l, tip]) => `<div class="stat"${tip ? ` title="${esc(tip)}"` : ""}><b>${typeof v === "number" ? v.toLocaleString() : v}</b><span>${l}</span></div>`).join("");
     if (state.sel < 0 && !state.q && !state.pick) renderPanel();
   }, 60);
 }
@@ -2222,6 +2344,14 @@ function exportData() {
     if (gMap[g] < 0) { gMap[g] = agents.length; agents.push([sMap[AG[g][0]], AG[g][1] >= 0 ? cMap[AG[g][1]] : -1]); }
     return gMap[g] + 1;
   });
+  // Their prompts in range, the texts as kept.
+  const apMap = new Int32Array(AP.length).fill(-1), agentPrompts = [];
+  AP.forEach((p, j) => {
+    if (gMap[p.g] < 0 || p.t > B || apEnd[j] < A) return;
+    const t = Math.max(p.t, A), at = list => list && list.map(d => p.t + d).filter(x => x >= A && x <= B).map(x => x - t);
+    apMap[j] = agentPrompts.length;
+    agentPrompts.push({ g: gMap[p.g], t: T(p.t), x: keep.prompts ? p.x : "", a: keep.answers ? p.a : undefined, am: at(p.am), aa: at(p.aa) });
+  });
   const repos = [], rIdx = new Map(), commits = [], kMap = new Map();
   D.commits.forEach((c, i) => {
     if (c[0] < A || c[0] > B || !shownRepo(c[1])) return;
@@ -2245,7 +2375,7 @@ function exportData() {
   const plugins = {}, dropped = new Set(RT.filter(t => !exportPlugins[t.plugin]).map(t => t.key));
   const q = state.pick;
   let pickOut = !q ? null : q.k === "item" ? null : { k: q.k, i: (q.k === "commit" ? kMap.get(q.i) : q.k === "pr" ? qMap.get(q.i)
-    : q.k === "release" ? lMap.get(q.i) : q.k === "call" ? cMap[q.i] : sMap[q.i]) ?? -1 };
+    : q.k === "release" ? lMap.get(q.i) : q.k === "call" ? cMap[q.i] : q.k === "aprompt" ? apMap[q.i] : sMap[q.i]) ?? -1 };
   if (pickOut && pickOut.i < 0) pickOut = null;
   let rtOut = 0;
   PLUGINS.forEach(([name, p]) => {
@@ -2271,12 +2401,12 @@ function exportData() {
         return { key: t.key, name: t.name, one: t.one, many: t.many, how: t.how, items, calls: tied };
       }) };
   });
-  return { v: 2, t0: D.t0 + A, kinds: D.kinds, projects, sessions, prompts, tools, details, calls: flat, agents, callAgents,
+  return { v: 2, t0: D.t0 + A, kinds: D.kinds, projects, sessions, prompts, tools, details, calls: flat, agents, callAgents, agentPrompts,
     failClasses: D.failClasses, fails, failPats: pats, failMsgs: msgs, compactions: events(COMPACTIONS), apiErrors: events(API_ERRORS),
     repos, commits, prs, releases, plugins,
     repoProjects: repos.map(n => [...repoProj[repoOf(n)]].filter(p => projIdx.has(p)).map(p => projIdx.get(p))),
     commitUrls: Object.fromEntries(repos.filter(n => D.commitUrls?.[n]).map(n => [n, D.commitUrls[n]])),
-    ...(REPORT && { report: 1 }), ...(D.evidence && { evidence: keptEvidence(D.evidence) }),
+    ...(REPORT && { report: 1 }), ...(D.evidence && { evidence: keptEvidence(D.evidence) }), ...(D.prices && { prices: D.prices }),
     ...(D.depth && keep.depth && { depth: { args: calls.map(i => D.depth.args[i]), answers: calls.map(i => D.depth.answers[i]) } }),
     span: [0, B - A], id: Math.random().toString(36).slice(2, 10),
     left: Object.keys(EXPORT_KEEP).filter(k => leftOut(k) || (keepable(k) && !keep[k])),

@@ -107,11 +107,11 @@ export function write(file, lines, eol = "\n") {
 }
 
 /** A session's records, in the order its agent wrote them. */
-export function session(sid, cwd, { entry = "cli", version = "2.1.0", branch = "main" } = {}) {
+export function session(sid, cwd, { entry = "cli", version = "2.1.0", branch = "main", tag = "u" } = {}) {
   const lines = [];
   let n = 0;
   const base = (t, extra = {}) => ({ sessionId: sid, timestamp: t, cwd, gitBranch: branch, entrypoint: entry, version, ...extra });
-  const uuid = () => `${sid.slice(0, 8)}-u${String(++n).padStart(3, "0")}`;
+  const uuid = () => `${sid.slice(0, 8)}-${tag}${String(++n).padStart(3, "0")}`;
   const s = {
     lines,
     prompt(t, content, extra = {}) {
@@ -214,8 +214,10 @@ function transcripts(config, work, home, sha) {
       { type: "pr-link", sessionId: SID.a, prUrl: "https://github.com/example/shop/pull/8", timestamp: "2026-11-02T09:22:00.000Z" });
   write(path.join(projects, dirOf(shop), `${SID.a}.jsonl`), a.lines);
 
-  // A's subagent, in a folder of its own under the session's.
-  const sub = session(SID.a, shop)
+  // A's subagent, in a folder of its own under the session's, its records
+  // its own.
+  const sub = session(SID.a, shop, { tag: "s" })
+    .prompt("2026-11-02T09:05:12.000Z", "Find the totals", { isSidechain: true })
     .say("2026-11-02T09:05:15.000Z", [{ type: "tool_use", id: "toolu_s01", name: "Grep", input: { pattern: "total" } }],
       { model: "claude-haiku-4-5-20251001", usage: { input_tokens: 2000, output_tokens: 50 }, sidechain: true })
     .result("2026-11-02T09:05:16.000Z", "toolu_s01", "prices.md", false, { isSidechain: true })

@@ -30,7 +30,8 @@
   `lib/cost.js`), added to its session and to the turn it belongs to. Claude
   Code's own counter (`cost-state`) carries a parent's cost into its forks and
   resumes, so it is not read; on unforked sessions the two agree within a few
-  percent.
+  percent. The page holds the prices of the models the data names, and their
+  source, [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing).
 - **Work:** a turn's work runs from its prompt to the main agent's last
   message or the end of its last call, whichever is later, and never past the
   next prompt. A subagent's calls do not stretch it: one working in the
@@ -47,7 +48,9 @@
   started it names that transcript: the call's description names its row.
   Older transcripts keep a subagent's records in the session's own file,
   marked as a sidechain; those are one subagent of the session, started by no
-  call.
+  call. What a subagent was told is each user record of its transcript, and
+  its answer in a turn what it wrote after its last call, as for the main
+  agent.
 - **Models and context:** each model request's model, subagents' included,
   and the largest context a main-agent request sent: its input tokens, with
   those read from the cache and written to it.

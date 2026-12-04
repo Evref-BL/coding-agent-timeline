@@ -338,9 +338,18 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
   await tap("Open its subagents' rows");
   assert.ok(await says("Look around · subagent of Price list"), "no row for the subagent");
   assert.ok((await tooltips()).some((h) => h.t.startsWith("Grep · Files · subagent")), "the subagent's call is not in view");
+  // What it was told, marked in its row, opens its turn.
+  const told = (await tooltips()).find((h) => h.t.startsWith("Subagent prompt"));
+  assert.ok(told, "no subagent prompt in its row");
+  assert.match(told.t, /Look around[^]*Find the totals[^]*The totals are in prices\.md\./);
+  await page.mouse.click(told.x, told.y);
+  assert.match(await page.locator("#panel").innerText(), /^↳ Look around\n+Subagent prompt[^]*Find the totals[^]*The totals are in prices\.md\.[^]*Grep/);
+  await page.keyboard.press("Escape");
   // Its card opens the call that started it.
   await tap("Look around · subagent of Price list");
   assert.match(await page.locator("#panel").innerText(), /Agent[^]*Look around/);
+  // Its arguments and answer are in its session's report.
+  assert.match(await page.locator("#panel").innerText(), /in its session's report, which this makes:\n+coding-agent-timeline report --session aaaa1111 --open/);
   await page.keyboard.press("Escape");
   // The exports keep its rows open.
   await page.click("#expBtn");
@@ -371,4 +380,10 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
     assert.ok(await says(`Expand · a lane for each ${one}`));
   }
   assert.deepEqual(errors, []);
+});
+
+test("a cost at API prices says the list prices it rests on, and where they come from", async () => {
+  const tip = await page.locator("#sub span", { hasText: "at API prices" }).getAttribute("title");
+  assert.match(tip, /claude-haiku-4-5: \$1 \/ \$5 \/ \$0\.10\n[^]*From https:\/\/platform\.claude\.com\/docs\/en\/about-claude\/pricing$/);
+  assert.match(await page.locator(".stat", { hasText: "at API prices" }).getAttribute("title"), /^What the turns started in view [^]*From https:/);
 });

@@ -209,6 +209,7 @@
   0,
   0
  ],
+ "agentPrompts": [],
  "failClasses": [
   "exception",
   "compilation",
@@ -352,6 +353,23 @@
     }
    ]
   }
+ },
+ "prices": {
+  "ref": "https://platform.claude.com/docs/en/about-claude/pricing",
+  "rows": [
+   [
+    "claude-opus-5-5",
+    4,
+    20,
+    0.2
+   ],
+   [
+    "claude-opus-4",
+    5,
+    25,
+    0.5
+   ]
+  ]
  },
  "report": 1,
  "evidence": [
