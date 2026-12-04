@@ -605,3 +605,63 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
   assert.equal(await page.locator("#legend .off").count(), 0);
   assert.deepEqual(errors, []);
 });
+
+test("a card's solo button shows its lane alone in its group, ⌘ or ctrl adds one, and the header shows them all again", async () => {
+  await page.keyboard.press("Escape");
+  await page.fill("#from", "2026-11-02T09:58");
+  await page.fill("#to", "2026-11-02T18:30");
+  await page.locator("#to").press("Enter");
+  const mod = await page.evaluate(() => /Mac|iP/.test(navigator.platform) ? "Meta" : "Control");
+  const cards = () => page.evaluate(() => {
+    const tl = document.querySelector("#tl"), tip = document.querySelector("#tip"), box = tl.getBoundingClientRect(), found = [];
+    for (let y = box.top + 2; y < box.bottom; y += 3) for (let x = box.left + 2; x < box.left + 230; x += 3) {
+      tl.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+      if (!tip.hidden && tip.innerText && found.at(-1)?.t !== tip.innerText) found.push({ x, y, t: tip.innerText });
+    }
+    tl.dispatchEvent(new PointerEvent("pointerleave"));
+    return found;
+  });
+  const names = async () => (await cards()).map((h) => h.t.split("\n")[0]);
+  const { stats } = await view();
+  let c = await cards();
+  assert.ok(c.some((h) => h.t.startsWith("Price list")), "the first session is not in view");
+  const last = c.filter((h) => h.t.startsWith("Solo · only this session among the sessions")).at(-1);
+  await page.mouse.click(last.x, last.y);
+  assert.ok(!(await names()).includes("Price list"), "the other sessions still show");
+  assert.notEqual((await view()).stats, stats, "the counts did not follow the solo");
+  // While the key is held the others come back, to add one.
+  await page.keyboard.down(mod);
+  c = await cards();
+  const add = c.find((h) => h.t.startsWith("Solo · only this session among the sessions"));
+  assert.ok(add, "holding the key does not show the others");
+  await page.mouse.click(add.x, add.y);
+  await page.keyboard.up(mod);
+  const now = await names();
+  assert.ok(now.includes("Price list") && now.filter((t) => t === "Solo · only this session").length >= 1, "the session ⌘-clicked was not added");
+  // Over the cards, the key's scroll moves no time.
+  const range = (await view()).range;
+  await page.evaluate(() => { const tl = document.querySelector("#tl"), box = tl.getBoundingClientRect();
+    tl.dispatchEvent(new WheelEvent("wheel", { clientX: box.left + 40, clientY: box.top + 120, deltaY: 120, metaKey: true, ctrlKey: !/Mac|iP/.test(navigator.platform), bubbles: true, cancelable: true })); });
+  assert.deepEqual((await view()).range, range, "scrolling over the cards with the key zoomed");
+  // The group's own solo button shows them all again.
+  const all = (await cards()).find((h) => h.t.startsWith("Show all the sessions again"));
+  await page.mouse.click(all.x, all.y);
+  assert.equal((await view()).stats, stats);
+  assert.ok(!(await names()).some((t) => t.startsWith("Show all the sessions")), "a solo is left");
+  assert.deepEqual(errors, []);
+});
+
+test("a lane's row with nothing shown leaves: how many images ran, once the legend hides their runs", async () => {
+  await page.fill("#from", "2026-11-03T14:55");
+  await page.fill("#to", "2026-11-03T16:45");
+  await page.locator("#to").press("Enter");
+  const join = (await tooltips()).find((h) => /^(Collapse|Expand) · one lane for all the images/.test(h.t));
+  if (join) await page.mouse.click(join.x, join.y);
+  const running = async () => (await tooltips()).some((h) => /^\d+ (image|images) running/.test(h.t));
+  assert.ok(await running(), "no lane says how many images ran");
+  const mark = page.locator("#legend [data-mark]", { hasText: /^Running$/ });
+  await mark.click();
+  assert.ok(!(await running()), "the lane stayed with its runs hidden");
+  await mark.click();
+  assert.deepEqual(errors, []);
+});

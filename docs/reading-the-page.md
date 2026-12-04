@@ -31,6 +31,14 @@ its header alone to one lane for all, then to a lane each; the sessions then
 to a lane each with its subagents' rows. Point at one to see what it does.
 The group's header hides its lanes, and shows them again as they were.
 
+The **S** on a card, beside its ×, solos the lane: its group shows it alone,
+and counts only it. ⌘-click (ctrl-click off a Mac) adds a lane or takes it
+out, and ⇧-click adds the lanes from the last one clicked; while the key is
+held, the group's other lanes come back, dimmed, to be picked, and ⌘- or
+⇧-scroll over the cards scrolls through them. The **S** on the group's header
+shows all its lanes again. Each group solos on its own: soloing sessions hides
+no repository. A reload shows every lane again.
+
 Point at a call to outline it in every lane that shows it: its session's or
 subagent's row, and the lane of each resource it was tied to, which lights
 up; where the resources share one lane, the call's resource is named at it.

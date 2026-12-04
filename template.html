@@ -601,7 +601,6 @@ const MARKS_KEY = D.span ? "usage-timeline.export.marks." + (D.id || D.span.join
 let hiddenMarks = new Set(Array.isArray(init.marks) ? init.marks : []);
 try { const v = JSON.parse(localStorage.getItem(MARKS_KEY) || "null"); if (Array.isArray(v)) hiddenMarks = new Set(v); } catch {}
 const markOn = k => !hiddenMarks.has(k);
-const anyPr = () => ["pr", "prOpen", "prClosed"].some(markOn);
 const prMark = i => { const p = D.prs[i]; return p.m != null ? "pr" : p.c != null ? "prClosed" : "prOpen"; };
 // The scope is remembered by what it leaves out, so that a kind of search
 // added later is in it; an export remembers its own.
@@ -812,6 +811,7 @@ function buildPrSteps() {
   ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
   let n = 0; prSteps = ev.map(([t, d]) => [t, (n += d)]);
 }
+const stepsIn = (steps, a, b) => { if (stepAt(steps, a) > 0) return true; for (let k = lowerBound(steps, a, r => r[0]); k < steps.length && steps[k][0] <= b; k++) if (steps[k][1] > 0) return true; return false; };
 const stepAt = (steps, t) => { const k = lowerBound(steps, t + 1e-9, r => r[0]) - 1; return k >= 0 ? steps[k][1] : 0; };
 const wrap = $("wrap"), tl = $("tl"), spacer = $("spacer"), ctx = tl.getContext("2d");
 // Where a lane's call rows start: under its prompt row, which a subagent's
@@ -830,9 +830,23 @@ let hiddenLanes = new Set();
 try { hiddenLanes = new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]")); } catch {}
 const itemKey = (t, i) => "x:" + t.key + "/" + D.projects[t.items[i].p] + "/" + t.items[i].n;
 const repoKey = r => "r:" + repoNames[r].toLowerCase();
-const shownSession = i => visibleProject(S[i].p) && !hiddenLanes.has("g:sessions") && !hiddenLanes.has("s:" + S[i].id);
-const shownRepo = r => repoInProject(r) && !hiddenLanes.has("g:repos") && !hiddenLanes.has(repoKey(r));
-const shownItem = (t, i) => visibleProject(t.items[i].p) && !hiddenLanes.has("g:" + t.key) && !hiddenLanes.has(itemKey(t, i));
+// Lanes soloed, by group ("repos", a resource type's key, "sessions"): a
+// group with some soloed shows only those, and counts only those, as if the
+// others were hidden. The page keeps them while it is open only.
+const solo = {}, soloAnchor = {};
+const soloed = g => !!(solo[g] && solo[g].size);
+const soloOn = (g, key) => !soloed(g) || solo[g].has(key);
+// While ⌘ (ctrl off a Mac) or ⇧ is held, a soloed group lays out its other
+// lanes again, dimmed, for more to be picked.
+const MAC = /Mac|iP/.test(navigator.platform);
+const multiKey = e => MAC ? e.metaKey : e.ctrlKey;
+let soloPick = false;
+const shownSession0 = i => visibleProject(S[i].p) && !hiddenLanes.has("g:sessions") && !hiddenLanes.has("s:" + S[i].id);
+const shownRepo0 = r => repoInProject(r) && !hiddenLanes.has("g:repos") && !hiddenLanes.has(repoKey(r));
+const shownItem0 = (t, i) => visibleProject(t.items[i].p) && !hiddenLanes.has("g:" + t.key) && !hiddenLanes.has(itemKey(t, i));
+const shownSession = i => shownSession0(i) && soloOn("sessions", "s:" + S[i].id);
+const shownRepo = r => shownRepo0(r) && soloOn("repos", repoKey(r));
+const shownItem = (t, i) => shownItem0(t, i) && soloOn(t.key, itemKey(t, i));
 hiddenLanes = new Set([...hiddenLanes].filter(k => /^[srxg]:/.test(k)));
 if (D.span) {
   const known = new Set([...S.map(s => "s:" + s.id), ...repoNames.map((r, i) => repoKey(i)), ...RT.flatMap(t => t.items.map((it, i) => itemKey(t, i))),
@@ -934,30 +948,33 @@ function relayout() {
   applySizes();
   lanes = []; let y = 0;
   const add = (type, h, extra) => { lanes.push({ type, y, h, ...extra }); y += h; };
-  // Repositories with something in view.
-  const repos = [];
+  // Repositories with something shown in view, the marks the legend hides
+  // left out.
+  const repos = [], prIn = i => { const p = D.prs[i]; return markOn(prMark(i)) && p.a <= b && (p.m ?? p.c ?? nowRel) >= a; };
   repoNames.forEach((name, r) => {
     const cm = commitsBy[r] || [], pr = prsBy[r] || [], rl = relBy[r] || [];
-    const has = cm.some(i => D.commits[i][0] >= a && D.commits[i][0] <= b) ||
-      pr.some(i => { const p = D.prs[i]; return p.a <= b && (p.m ?? p.c ?? nowRel) >= a; }) ||
-      rl.some(i => D.releases[i].t >= a && D.releases[i].t <= b);
-    if (has && shownRepo(r)) repos.push(r);
+    const has = (markOn("commit") && cm.some(i => D.commits[i][0] >= a && D.commits[i][0] <= b)) || pr.some(prIn) ||
+      (markOn("release") && rl.some(i => D.releases[i].t >= a && D.releases[i].t <= b));
+    if (has && shownRepo0(r)) repos.push(r);
   });
-  // A group shows its header only, one lane for all, or a lane each.
-  const group = (key, name, n) => {
-    const shut = state.shut.has(key);
-    add("group", GROUP, { key, label: `${shut ? "▸" : "▾"} ${name} · ${n}`, n, more: shut || !state.open[key], less: !shut });
+  // A group shows its header only, one lane for all, or a lane each. Of n
+  // lanes in view, those soloed; a lane each lays out the others too while
+  // they are picked, dimmed.
+  const split = (g, list, key) => { const on = list.filter(x => soloOn(g, key(x))); return { on, each: soloPick && soloed(g) ? list : on }; };
+  const group = (key, name, n, of = n) => {
+    const shut = state.shut.has(key), sol = soloed(key);
+    add("group", GROUP, { key, label: `${shut ? "▸" : "▾"} ${name} · ${sol ? `${n} of ${of}` : n}`, n, more: shut || !state.open[key], less: !shut, solo: sol });
     return !shut;
   };
   const items = RT.map(t => {
     const list = [];
-    t.items.forEach((it, i) => { if (it.c != null && shownItem(t, i) && it.c <= b && (it.d ?? it.l ?? it.c) >= a) list.push(i); });
+    t.items.forEach((it, i) => { if (it.c != null && shownItem0(t, i) && it.c <= b && (it.d ?? it.l ?? it.c) >= a) list.push(i); });
     return list.sort((x, y2) => t.items[x].c - t.items[y2].c);
   });
   sessionLane.fill(-1); agentLane.fill(-1);
   const ss = [];
   S.forEach((s, i) => {
-    if (!shownSession(i) || s.a > b || s.b < a) return;
+    if (!shownSession0(i) || s.a > b || s.b < a) return;
     const cs = sessCalls[i], ps = sessPrompts[i];
     const k = lowerBound(cs, a - maxDur, j => cS[j]);
     let any = false;
@@ -968,36 +985,42 @@ function relayout() {
   const blocks = {
     repos() {
       if (!repos.length) return;
-      if (!group("repos", "Repositories", repos.length)) return;
-      if (state.open.repos) ordered(sortLanes("repos", repos), repoKey, order.repos).forEach(r => { const pack = packPrs((prsBy[r] || []).filter(i => markOn(prMark(i)))); add("repo", repoHeight(pack), { r, pack }); });
-      else add("repoAll", CROW + Math.max(18, Math.round(22 * state.vz)), { repos });
+      const { on, each } = split("repos", repos, repoKey);
+      if (!group("repos", "Repositories", on.length, repos.length) || !on.length && !each.length) return;
+      if (state.open.repos) ordered(sortLanes("repos", each), repoKey, order.repos).forEach(r => { const pack = packPrs((prsBy[r] || []).filter(i => markOn(prMark(i)))); add("repo", repoHeight(pack), { r, pack, dim: !soloOn("repos", repoKey(r)) }); });
+      // Its row of pull requests open only where one shows in view.
+      else if (on.length) { const prRow = on.some(r => (prsBy[r] || []).some(prIn)); add("repoAll", CROW + (prRow ? Math.max(18, Math.round(22 * state.vz)) : 0), { repos: on, prRow }); }
     },
     ...Object.fromEntries(RT.map((t, rt) => [t.key, () => {
       const list = items[rt];
       if (!list.length) return;
-      if (!group(t.key, t.name, list.length)) return;
-      if (state.open[t.key]) ordered(sortLanes(t.key, list), i => itemKey(t, i), order[t.key]).forEach(i => add("item", ITEM, { rt, i }));
-      else add("itemAll", RUN, { rt });
+      const { on, each } = split(t.key, list, i => itemKey(t, i));
+      if (!group(t.key, t.name, on.length, list.length)) return;
+      if (state.open[t.key]) ordered(sortLanes(t.key, each), i => itemKey(t, i), order[t.key]).forEach(i => add("item", ITEM, { rt, i, dim: !soloOn(t.key, itemKey(t, i)) }));
+      // How many ran at once, where the legend shows runs and one ran in view.
+      else if (on.length && markOn("run:" + t.key) && stepsIn(t.running, a, b)) add("itemAll", RUN, { rt });
     }])),
     sessions() {
       if (!ss.length) return;
-      if (!group("sessions", "Sessions", ss.length)) return;
+      const key = i => "s:" + S[i].id, { on, each } = split("sessions", ss, key);
+      if (!group("sessions", "Sessions", on.length, ss.length)) return;
       const G = lanes[lanes.length - 1];
       // All of them in one lane, their calls and prompts over each other's.
-      if (!state.open.sessions) { ss.forEach(i => { sessionLane[i] = lanes.length; }); add("sessionAll", SESSION, { ss }); return; }
+      if (!state.open.sessions) { if (on.length) { on.forEach(i => { sessionLane[i] = lanes.length; }); add("sessionAll", SESSION, { ss: on }); } return; }
       // Each session under the nearest one it branched from that is in view.
-      const vis = new Set(ss), kids = new Map([[-1, []]]), key = i => "s:" + S[i].id;
+      const vis = new Set(each), kids = new Map([[-1, []]]);
       const up = i => { let f = S[i].f; while (f != null && !vis.has(f)) f = S[f].f; return f ?? -1; };
-      ss.forEach(i => { const pv = up(i); if (!kids.has(pv)) kids.set(pv, []); kids.get(pv).push(i); });
+      each.forEach(i => { const pv = up(i); if (!kids.has(pv)) kids.set(pv, []); kids.get(pv).push(i); });
       // Its subagents with calls in view, each in a row of its own under it
       // while it is open.
       const inView = i => !state.side ? [] : sessAgents[i].filter(g => cS[agentCalls[g][0]] <= b && agentEnd[g] >= a)
         .sort((x, z) => cS[agentCalls[x][0]] - cS[agentCalls[z][0]]);
       const emit = (i, pv) => {
         const at = lanes.length, agents = inView(i), open = agents.length > 0 && state.subs.has(S[i].id);
-        sessionLane[i] = at; add("session", SESSION, { s: i, pv, agents, open });
+        const dim = !soloOn("sessions", key(i));
+        sessionLane[i] = at; add("session", SESSION, { s: i, pv, agents, open, dim });
         if (agents.length && !open) G.more = true;
-        if (open) { G.open = true; agents.forEach(g => { agentLane[g] = lanes.length; add("agent", AGENT, { a: g, s: i }); }); }
+        if (open) { G.open = true; agents.forEach(g => { agentLane[g] = lanes.length; add("agent", AGENT, { a: g, s: i, dim }); }); }
         ordered(sortLanes("sessions", kids.get(i) || []), key, order.sessions).forEach(c => emit(c, i));
         lanes[at].end = lanes.length;
       };
@@ -1090,6 +1113,8 @@ function draw() {
   }
   drawPicked(top);
   drawHover(top);
+  drawDimmed(top);
+  drawSoloButtons(top);
   drawHideButton(top);
   drawLaneDrag(top);
   ctx.restore();
@@ -1111,8 +1136,63 @@ function draw() {
 }
 // While the pointer is on a lane's label, a × at the gutter's edge hides it.
 const HIDE = 16;
-const hideBox = (L, y) => [L.type === "group" ? Math.max(GUTTER - HIDE - 6, stepBox(L, y, 1)[0] + STEP + 6) : GUTTER - HIDE - 6,
+const hideBox = (L, y) => [L.type === "group" ? Math.max(GUTTER - HIDE - 6, stepBox(L, y, 1)[0] + STEP + 6 + (L.solo ? HIDE + 4 : 0)) : GUTTER - HIDE - 6,
   y + (L.type === "group" ? (L.h - HIDE) / 2 : 3)];
+// Solo: on a repository's, a resource's or a session's card, left of the ×;
+// on a soloed group's header, between its + and its ×, to show them all again.
+const laneGroup = L => L.type === "repo" ? "repos" : L.type === "item" ? RT[L.rt].key : L.type === "session" ? "sessions" : null;
+const soloBox = (L, y) => L.type === "group" ? [stepBox(L, y, 1)[0] + STEP + 4, y + (L.h - HIDE) / 2] : [GUTTER - 2 * HIDE - 10, y + 3];
+function drawSoloButtons(top) {
+  const h = state.hover;
+  lanes.forEach((L, li) => {
+    const y = L.y - top + AXIS; if (y + L.h < AXIS || y > H) return;
+    const g = L.type === "group" ? (L.solo ? L.key : null) : laneGroup(L); if (!g) return;
+    const lit = L.type === "group" || (soloed(g) && !L.dim);
+    if (!lit && !(L.dim && soloPick) && state.gut !== li) return;
+    const [x, by] = soloBox(L, y), on = h && h.kind === "solo" && h.g === g && h.key === (L.type === "group" ? null : laneKey(L));
+    if (L.type !== "group") { ctx.fillStyle = colors.surface; ctx.fillRect(x - 6, by - 1, GUTTER - x + 5, HIDE + 2); }
+    ctx.fillStyle = lit ? colors.accent : on ? colors.hover : colors.surface; ctx.strokeStyle = lit ? colors.accent : colors.border;
+    ctx.beginPath(); ctx.roundRect(x + .5, by + .5, HIDE, HIDE, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = lit ? colors.surface : on ? colors.ink : colors["ink-2"]; ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("S", x + HIDE / 2 + .5, by + HIDE / 2 + 1.5); ctx.textAlign = "left";
+  });
+}
+// The lanes not soloed, laid out while more are picked: dimmed.
+function drawDimmed(top) {
+  ctx.fillStyle = colors.surface; ctx.globalAlpha = .62;
+  for (const L of lanes) if (L.dim) { const y = L.y - top + AXIS; if (y + L.h >= AXIS && y <= H) ctx.fillRect(0, y, W, L.h); }
+  ctx.globalAlpha = 1;
+}
+const groupNames = g => g === "repos" ? ["repository", "repositories"] : g === "sessions" ? ["session", "sessions"] : (t => [t.one, t.many])(RT.find(t => t.key === g));
+function soloHtml(h) {
+  const [one, many] = groupNames(h.g), add = `${MAC ? "⌘" : "Ctrl"}-click`;
+  if (h.key == null) return `<b>Show all the ${esc(many)} again</b><div class="k">Only the ones soloed show now.</div>`;
+  const set = solo[h.g], mine = soloed(h.g) && set.has(h.key);
+  if (mine && set.size === 1) return `<b>Show all the ${esc(many)} again</b><div class="k">${add} another to add it.</div>`;
+  if (mine) return `<b>Solo</b> <span class="k">· only this ${esc(one)}</span><div class="k">${add} to take it out.</div>`;
+  return `<b>Solo</b> <span class="k">· only this ${esc(one)} among the ${esc(many)}</span><div class="k">${add} to add one, ⇧-click for the ones from the last clicked; hold the key to see the others.</div>`;
+}
+function soloClick(h, e) {
+  const g = h.g, set = solo[g] ??= new Set();
+  if (h.key == null) set.clear();
+  else if (e.shiftKey && soloAnchor[g] != null) {
+    // The lanes from the last one clicked to this one, in their order here.
+    const keys = lanes.filter(L => laneGroup(L) === g).map(laneKey), i = keys.indexOf(soloAnchor[g]), j = keys.indexOf(h.key);
+    (i >= 0 && j >= 0 ? keys.slice(Math.min(i, j), Math.max(i, j) + 1) : [h.key]).forEach(k => set.add(k));
+  } else if (multiKey(e) || e.shiftKey) { if (!set.delete(h.key)) set.add(h.key); soloAnchor[g] = h.key; }
+  else { const only = set.size === 1 && set.has(h.key); set.clear(); if (!only) set.add(h.key); soloAnchor[g] = h.key; }
+  if (!set.size) delete soloAnchor[g];
+  // A key still held keeps the others in view, to pick more.
+  soloPick = (multiKey(e) || e.shiftKey) && Object.keys(solo).some(soloed);
+  state.hover = null; hideTip(); refilter();
+}
+function setSoloPick(on) {
+  if (on === soloPick || (on && !Object.keys(solo).some(soloed))) return;
+  soloPick = on; relayout();
+}
+addEventListener("keydown", e => { if (!e.target.closest?.("input, textarea, select") && (e.key === "Shift" || e.key === (MAC ? "Meta" : "Control"))) setSoloPick(true); });
+addEventListener("keyup", e => { if (!multiKey(e) && !e.shiftKey) setSoloPick(false); });
+addEventListener("blur", () => setSoloPick(false));
 function drawHideButton(top) {
   const L = lanes[state.gut]; if (!L) return;
   const [x, y] = hideBox(L, L.y - top + AXIS), on = state.hover && state.hover.kind === "hide";
@@ -1153,7 +1233,7 @@ function drawGroup(L, y) {
 const STEP = 16;
 function stepBox(L, y, d) {
   ctx.font = "600 10.5px system-ui, -apple-system, sans-serif";
-  const minus = Math.max(Math.ceil(10 + ctx.measureText(L.label.toUpperCase()).width + 8), GUTTER - HIDE - 16 - 2 * STEP);
+  const minus = Math.max(Math.ceil(10 + ctx.measureText(L.label.toUpperCase()).width + 8), GUTTER - HIDE - 16 - 2 * STEP - (L.solo ? HIDE + 4 : 0));
   return [d < 0 ? minus : minus + STEP + 4, y + (L.h - STEP) / 2];
 }
 // What a group's step does: its header only, one lane for all, a lane each;
@@ -1210,13 +1290,13 @@ function drawRunning(L, y) {
   if (markOn("run:" + t.key)) drawSteps(t.running, y + 2, y + L.h - 3, colors[t.color], .45, t.many + " running");
 }
 function drawRepo(L, y) {
-  if (L.repos) { label("All repositories", y, CROW, colors["ink-2"]); label("Pull requests open", y + CROW - 2, L.h - CROW, colors["ink-3"]); }
+  if (L.repos) { label("All repositories", y, CROW, colors["ink-2"]); if (L.prRow) label("Pull requests", y + CROW - 2, L.h - CROW, colors["ink-3"]); }
   else if (L.pack.hidden) label(repoNames[L.r], y, L.h, colors.ink, `${counted(L.pack.hidden, "more pull request")}: zoom in`);
   else label(repoNames[L.r], y, L.h);
   hline(y + L.h);
   const a = view.a, b = view.b, qm = search(), rl = relLinks();
-  if (L.repos) {
-    if (anyPr()) drawSteps(prSteps, y + CROW, y + L.h - 3, colors["ink-3"], .55, "pull requests open");
+  if (L.repos && L.prRow) {
+    drawSteps(prSteps, y + CROW, y + L.h - 3, colors["ink-3"], .55, "pull requests open");
     // Merges, and the selected prompt's pull requests.
     ctx.fillStyle = colors["ink-2"];
     let lastM = -9;
@@ -1629,6 +1709,8 @@ function setView(a, b) {
 }
 function zoomAt(t, f) { setView(t - (t - view.a) * f, t + (view.b - t) * f); }
 tl.addEventListener("wheel", e => {
+  // Over the cards, the keys that pick lanes to solo scroll through them.
+  if (e.offsetX < GUTTER && (multiKey(e) || e.shiftKey)) { e.preventDefault(); wrap.scrollTop += e.deltaY || e.deltaX; return; }
   if (e.altKey) { e.preventDefault(); vzoom(Math.exp(-(e.deltaY || e.deltaX) * 0.004), e.offsetY - AXIS); return; }
   if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomAt(tOf(e.offsetX), Math.exp(e.deltaY * 0.01)); }
   else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
@@ -1674,7 +1756,7 @@ function drawLaneDrag(top) {
 }
 tl.addEventListener("pointerdown", e => {
   if (e.offsetX > GUTTER) { drag = { x: e.clientX, a: view.a, b: view.b, moved: false }; tl.setPointerCapture(e.pointerId); return; }
-  const got = laneAt(e.offsetY), h = hit(e); if (!got || (h && h.kind === "hide")) return;
+  const got = laneAt(e.offsetY), h = hit(e); if (!got || (h && (h.kind === "hide" || h.kind === "solo"))) return;
   const k = lanes.indexOf(got.L), sibs = siblingsOf(k);
   if (sibs) { laneDrag = { k, sibs, y0: e.clientY, drop: null }; tl.setPointerCapture(e.pointerId); }
 });
@@ -1753,6 +1835,8 @@ function hit(e) {
   if (laneKey(L) && x < cardEnd(L)) {
     const [bx, by] = hideBox(L, L.y + AXIS), yy = dy + L.y + AXIS;
     if (x >= bx - 2 && x <= bx + HIDE + 2 && yy >= by - 2 && yy <= by + HIDE + 2) return { kind: "hide", key: laneKey(L) };
+    const g = L.type === "group" ? (L.solo ? L.key : null) : laneGroup(L);
+    if (g) { const [sx, sy] = soloBox(L, L.y + AXIS); if (x >= sx - 2 && x <= sx + HIDE + 2 && yy >= sy - 2 && yy <= sy + HIDE + 2) return { kind: "solo", g, key: L.type === "group" ? null : laneKey(L) }; }
   }
   const yy = dy + L.y + AXIS, inBox = (bx, by, w, h) => x >= bx - 1 && x <= bx + w + 1 && yy >= by - 2 && yy <= by + h + 2;
   if (L.type === "group") {
@@ -1832,11 +1916,11 @@ function hit(e) {
       if (rel >= 0 && rd < bd * 1.5) return { kind: "release", i: rel };
       if (best) return best;
     }
-    if (L.repos && state.sel >= 0 && dy >= L.h - 9) {
+    if (L.repos && L.prRow && state.sel >= 0 && dy >= L.h - 9) {
       const list = pPrs[state.sel].filter(i => { const p = D.prs[i]; return t >= p.a - tol && t <= (p.m ?? p.c ?? nowRel) + tol; });
       if (list.length) return { kind: "selPr", list };
     }
-    if (L.repos) return anyPr() ? { kind: "prOpen", t } : null;
+    if (L.repos) return L.prRow ? { kind: "prOpen", t } : null;
     const r = Math.floor((dy - CROW) / PRH);
     for (const i of L.pack.items) {
       if (L.pack.row.get(i) !== r) continue;
@@ -1894,7 +1978,7 @@ function hover(e) {
   const at = laneAt(e.offsetY), got = at && e.offsetX < cardEnd(at.L) ? at : null;
   state.gut = got && laneKey(got.L) ? lanes.indexOf(got.L) : -1;
   const h = hit(e); state.hover = h; draw();
-  const grab = state.gut >= 0 && !(h && ["hide", "step", "subs"].includes(h.kind)) && siblingsOf(state.gut);
+  const grab = state.gut >= 0 && !(h && ["hide", "solo", "step", "subs"].includes(h.kind)) && siblingsOf(state.gut);
   if (!h) { hideTip(); tl.style.cursor = grab ? "grab" : ""; return; }
   tl.style.cursor = grab ? "grab" : h.kind === "step" && !stepOk(h) ? "" : "pointer";
   let html = "";
@@ -1940,6 +2024,8 @@ function hover(e) {
   } else if (h.kind === "running") {
     const t = RT[h.rt], n = stepAt(t.running, h.t);
     html = `<b>${n} ${esc(n === 1 ? t.one : t.many)} running</b><div class="k">${fmt(h.t)}</div><div class="k">Open the group to see each ${esc(t.one)}.</div>`;
+  } else if (h.kind === "solo") {
+    html = soloHtml(h);
   } else if (h.kind === "hide") {
     html = `<b>Hide this lane</b><div class="k">It leaves the counts too. Bring it back from “Hidden” at the top.</div>`;
   } else if (h.kind === "group") {
@@ -1969,6 +2055,7 @@ function hover(e) {
 function click(e) {
   const h = hit(e); if (!h) return;
   if (h.kind === "hide") { setHidden(h.key, true); return; }
+  if (h.kind === "solo") { soloClick(h, e); return; }
   if (h.kind === "group") { toggleGroup(h.key); return; }
   if (h.kind === "step") { stepGroup(h.key, h.d); return; }
   if (h.kind === "subs") { const id = S[h.s].id; if (!state.subs.delete(id)) state.subs.add(id); relayout(); return; }
