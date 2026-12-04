@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import { linkTo, openFile, opener, showsLinks } from "../lib/terminal.js";
 
 const tty = { isTTY: true }, pipe = { isTTY: false };
@@ -22,8 +24,10 @@ test("a terminal shows links, unless it says it shows none; FORCE_HYPERLINK deci
 
 test("a path is printed as it is, and links to its file URL", () => {
   const on = { FORCE_HYPERLINK: "1" };
-  assert.equal(linkTo("/tmp/my reports/report-1.html", pipe, on, "darwin"),
-    "\x1b]8;;file:///tmp/my%20reports/report-1.html\x1b\\/tmp/my reports/report-1.html\x1b]8;;\x1b\\");
+  // A path of the machine the test runs on: on Windows, its URL holds a drive.
+  const file = path.resolve("/tmp", "my reports", "report-1.html"), url = pathToFileURL(file).href;
+  assert.match(url, /^file:\/\/\/.*\/my%20reports\/report-1\.html$/);
+  assert.equal(linkTo(file, pipe, on, "darwin"), `\x1b]8;;${url}\x1b\\${file}\x1b]8;;\x1b\\`);
   assert.equal(linkTo("/tmp/report-1.html", pipe, {}, "darwin"), "/tmp/report-1.html");
   // A control character in the path would end the link: it stays text.
   assert.equal(linkTo("/tmp/a\x1bb.html", pipe, on, "darwin"), "/tmp/a\x1bb.html");
