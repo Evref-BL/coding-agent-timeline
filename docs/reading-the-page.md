@@ -40,7 +40,9 @@ taller rows, and drag across the strip above to pick a range.
 The legend above the timeline puts each mark with what it belongs to: a
 session's lane, its calls, the repositories, each plugin's resources. Click a
 mark to hide it on the timeline, a group's name to hide all of its marks, and
-again to show them; the counts stay as they are. The page remembers what you
+again to show them; the counts stay as they are. A kind of call hidden gives
+its row to the others, and with none left a session's lane keeps only its
+prompts. The page remembers what you
 hid, and an export starts from it.
 
 ## The panel

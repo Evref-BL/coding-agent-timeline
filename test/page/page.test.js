@@ -558,15 +558,24 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
   const has = async (re) => (await tooltips()).some((h) => re.test(h.t));
   assert.ok(await has(/^Bash · Shell/) && await has(/^Prompt ·/), "the view has no Shell call or prompt to hide");
   const mark = (name) => page.locator(`#legend [data-mark]`, { hasText: new RegExp(`^${name}$`) });
+  // A Files call's row, in points that answer for it: taller once Shell's
+  // row is given to the others.
+  const filesRow = async () => (await tooltips()).filter((h) => h.t.startsWith("Read · Files")).length;
+  const before = await filesRow();
   await mark("Shell").click();
   assert.equal(await mark("Shell").getAttribute("class"), "off");
   assert.ok(!(await has(/^Bash · Shell/)), "a Shell call still answers the pointer");
-  assert.ok(await has(/^Read · Files/), "a Files call went with the Shell ones");
+  assert.ok(await filesRow() > before, "the Files row did not take the room Shell's left");
   assert.equal((await view()).stats, stats, "hiding a mark changed the counts");
   // A group's name hides all of its marks, then shows them all.
   const calls = page.locator("#legend [data-grp]", { hasText: "Calls" });
+  // The lowest point that answers the pointer: higher once the lanes give
+  // the calls' room back.
+  const bottom = async () => Math.max(...(await tooltips()).map((h) => h.y));
+  const tall = await bottom();
   await calls.click();
   assert.ok(!(await has(/ · (Shell|Files|Agents)/)), "a call still answers the pointer");
+  assert.ok(await bottom() < tall, "the lanes kept the calls' room");
   assert.ok(await has(/^Prompt ·/), "the prompts went with the calls");
   await calls.click();
   assert.ok(await has(/^Bash · Shell/) && await has(/^Read · Files/), "the calls did not come back");
