@@ -11,6 +11,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
+import { waitsForUser } from "../lib/calls.js";
 import { errorReason } from "../lib/transcripts.js";
 import { makeFixture, session, text, write } from "./fixture/make.js";
 
@@ -306,6 +307,15 @@ test("the main agent's compactions and the API's errors keep their numbers and c
   assert.equal(w.status, 0, w.log);
   const report = reportData(w, "report-cccc3333.html");
   assert.deepEqual([report.compactions, report.apiErrors], [[[690, 0, 1, 120000]], [[1230, 0, 1, 10, "ECONNRESET"]]]);
+});
+
+test("a question, a plan's approval and an offer wait for the user's answer; other calls do not", () => {
+  assert.equal(waitsForUser("AskUserQuestion", { questions: [] }), true);
+  assert.equal(waitsForUser("ExitPlanMode", {}), true);
+  assert.equal(waitsForUser("mcp__ccd_directory__propose_branch", {}), true);
+  assert.equal(waitsForUser("mcp__ccd_session__start_session", { initiation: "offer", title: "x" }), true);
+  assert.equal(waitsForUser("mcp__ccd_session__start_session", { initiation: "user_asked" }), false);
+  assert.equal(waitsForUser("Bash", { command: "read answer" }), false);
 });
 
 test("an API error's reason is its HTTP status or its connection's code, never its message", () => {

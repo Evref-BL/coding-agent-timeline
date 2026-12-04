@@ -332,6 +332,13 @@ for (let i = 0; i < N; i++) {
   if (cF[i] & 1) pSide[k]++;
   const e = cS[i] + cD[i]; if (e > pEnd[k]) pEnd[k] = e;
 }
+// Where the main agent's work in each turn ends: its last message or the end
+// of its last call, whichever is later, and never past the session's next
+// prompt. A subagent's calls do not stretch it: one working in the
+// foreground is in the call that started it.
+const wEnd = P.map(p => p.e ?? p.t);
+for (let i = 0; i < N; i++) { const k = cP[i]; if (k >= 0 && !(cF[i] & 1)) wEnd[k] = Math.max(wEnd[k], cS[i] + cD[i]); }
+sessPrompts.forEach(ps => ps.forEach((k, j) => { if (j + 1 < ps.length) wEnd[k] = Math.min(wEnd[k], Math.max(P[k].t, P[ps[j + 1]].t)); }));
 // The main agent's context compactions, [time, session, asked for, tokens
 // before], and the API's errors, [time, session, attempt, retries allowed,
 // reason], in time order; and the turn each came in.
@@ -343,17 +350,18 @@ const sessCompactions = S.map(() => []), sessApiErrors = S.map(() => []);
 COMPACTIONS.forEach((e, j) => sessCompactions[e[1]].push(j));
 API_ERRORS.forEach((e, j) => sessApiErrors[e[1]].push(j));
 // The agents' work between a and b, in the sessions shown, or in one turn:
-// the turns, less the calls that wait for the user's answer, and the main
-// agent's other calls, those that ran at once counted once; the model
+// the turns, to wEnd, less the calls that wait for the user's answer, and
+// the main agent's other calls in them, those that ran at once counted once;
+// the model
 // requests by model, the largest context sent, the compactions and the
 // API's errors.
 function work(a, b, shown, turn = -1) {
   const w = { span: 0, turns: 0, asked: 0, tools: 0, context: 0, models: new Map(), compactions: [], errors: [] };
   P.forEach((p, k) => {
     if (turn >= 0 ? k !== turn : !shown(p.s)) return;
-    const lo = Math.max(p.t, a), hi = Math.min(pEnd[k], b);
+    const lo = Math.max(p.t, a), hi = Math.min(wEnd[k], b);
     // A turn that only touches the range is not in it.
-    if (hi < lo || (hi === lo && pEnd[k] > p.t)) return;
+    if (hi < lo || (hi === lo && wEnd[k] > p.t)) return;
     w.turns += hi - lo;
     w.context = Math.max(w.context, p.cx || 0);
     for (const [m, n] of p.mr ? Object.entries(p.mr) : p.m ? [[p.m, p.tk ? p.tk[4] : 0]] : [])
@@ -361,8 +369,9 @@ function work(a, b, shown, turn = -1) {
   });
   const run = new Map();
   for (let i = lowerBound(cS, a - maxDur, v => v); i < N && cS[i] <= b; i++) {
-    if ((cF[i] & 1) || (turn >= 0 ? cP[i] !== turn : !shown(cSe[i]))) continue;
-    const x = Math.max(cS[i], a), y = Math.min(cS[i] + cD[i], b); if (y <= x) continue;
+    const k = cP[i];
+    if ((cF[i] & 1) || k < 0 || (turn >= 0 ? k !== turn : !shown(cSe[i]))) continue;
+    const x = Math.max(cS[i], a, P[k].t), y = Math.min(cS[i] + cD[i], b, wEnd[k]); if (y <= x) continue;
     if (cF[i] & 8) { w.asked += y - x; continue; }
     const r = run.get(cSe[i]);
     if (r && x <= r[1]) r[1] = Math.max(r[1], y);
@@ -1722,7 +1731,7 @@ function renderPrompt(k) {
     `<div><span>Failed calls</span><b>${pErr[k]}</b></div><div><span>Model requests</span><b>${tk[4].toLocaleString()}</b></div>` +
     `<div><span>Output tokens</span><b>${fmtN(tk[1])}</b></div><div><span>Input tokens</span><b>${fmtN(tk[0] + tk[3])}</b> <span class="meta">+ ${fmtN(tk[2])} from cache</span></div>` +
     (p.mr && Object.keys(p.mr).length > 1 ? "" : `<div><span>Model</span><b>${esc(p.m || "—")}</b></div>`) + `<div><span>At API prices</span><b>${fmtUsd(p.c || 0)}</b></div>` +
-    workFacts(work(p.t, pEnd[k], null, k), true).join("") + `</div>` +
+    workFacts(work(p.t, pEnd[k], null, k), pEnd[k] - p.t).join("") + `</div>` +
     sec("t-kinds", "Calls by kind", kindBars(pKinds[k])) +
     (top.length ? sec("t-tools", "Tools", `<ul class="list">${top.map(([t, n]) => `<li><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto">${n}</span></li>`).join("")}</ul>`) : "") +
     RT.map((t, rt) => items[rt].size ? sec("t-" + t.key, esc(t.name), `<ul class="list">${[...items[rt]].map(([i, n]) => `<li class="click" data-pk="item:${rt}:${i}"><span class="what">${esc(t.items[i].n)}</span><span class="when" style="margin-left:auto">${n}</span></li>`).join("")}</ul>`) : "").join("") +
@@ -1792,15 +1801,17 @@ function stepPick(d) {
 const goSession = s => `<span class="go" data-pk="session:${s}">${esc(sessionName(s))}</span>`;
 const fact = (label, html) => `<div><span>${label}</span><b>${html}</b></div>`;
 const tfact = (label, html, tip) => `<div title="${esc(tip)}"><span>${label}</span><b>${html}</b></div>`;
-// What work() found, as facts. A turn's leave out what its own facts say:
-// its worktime when it is the turn's length, its model when it used one.
-function workFacts(w, turn = false) {
+// What work() found, as facts. A turn's, given its length, leave out what
+// its own facts say: its worktime when it is that length, its model when it
+// used one.
+function workFacts(w, length = null) {
+  const turn = length != null;
   const n = w.compactions.length, asked = w.compactions.filter(e => e[2]).length, reasons = new Map();
   w.errors.forEach(e => { const r = apiReason(e[4]); reasons.set(r, (reasons.get(r) || 0) + 1); });
   const models = [...w.models].sort((x, y) => y[1] - x[1]);
   return [
     w.span > 0 && tfact("Session length", fmtWork(w.span), "From each session's first activity to its last, summed over the sessions"),
-    (!turn || w.asked > 0) && tfact("Agent worktime", fmtWork(w.turns), "The turns, each from its prompt to the agent's last message before the next, less the time it waited for your answers. A wait on a permission prompt is not told apart: it stays in"),
+    (!turn || Math.abs(w.turns - length) >= 1) && tfact("Agent worktime", fmtWork(w.turns), "The turns, each from its prompt to the main agent's last message or the end of its last call, never past the next prompt, less the time it waited for your answers. A wait on a permission prompt is not told apart: it stays in"),
     tfact("In tool calls", fmtWork(w.tools) + (w.turns > 0 ? ` <span class="meta">· ${Math.round(Math.min(1, w.tools / w.turns) * 100)}% of it</span>` : ""),
       "The main agent's calls, less those that wait for your answer: calls that ran at once count once, and a subagent's work is in the call that started it"),
     w.asked > 0 && tfact("Waiting for your answers", fmtWork(w.asked), "The agent's questions to you, and the plans it asked you to approve"),

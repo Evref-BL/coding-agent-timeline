@@ -31,13 +31,17 @@
   Code's own counter (`cost-state`) carries a parent's cost into its forks and
   resumes, so it is not read; on unforked sessions the two agree within a few
   percent.
-- **Work:** a turn runs from its prompt to the main agent's last message
-  before the next prompt. The worktime is the turns, less the calls that wait
-  for the user's answer: a question (`AskUserQuestion`) and a plan's approval
-  (`ExitPlanMode`). A call held on a permission prompt has no record of the
-  wait, which stays in the worktime and in the call's time. The time in tools
-  is the main agent's other calls, those that ran at once counted once; a
-  subagent's work is in the call that started it.
+- **Work:** a turn's work runs from its prompt to the main agent's last
+  message or the end of its last call, whichever is later, and never past the
+  next prompt. A subagent's calls do not stretch it: one working in the
+  foreground is in the call that started it, and one in the background counts
+  when its notification starts a turn. The worktime is the turns, less the
+  calls that wait for the user's answer: a question (`AskUserQuestion`), a
+  plan's approval (`ExitPlanMode`), and in the desktop app a branch it
+  proposes or a session it offers to start. A call held on a permission prompt
+  has no record of the wait, which stays in the worktime and in the call's
+  time. The time in tools is the main agent's other calls in its turns, those
+  that ran at once counted once.
 - **Models and context:** each model request's model, subagents' included,
   and the largest context a main-agent request sent: its input tokens, with
   those read from the cache and written to it.
