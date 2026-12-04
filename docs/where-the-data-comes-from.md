@@ -42,6 +42,12 @@
   has no record of the wait, which stays in the worktime and in the call's
   time. The time in tools is the main agent's other calls in its turns, those
   that ran at once counted once.
+- **Subagents:** each subagent's calls come from its own transcript, under
+  its session's folder, and Claude Code's answer to the `Agent` call that
+  started it names that transcript: the call's description names its row.
+  Older transcripts keep a subagent's records in the session's own file,
+  marked as a sidechain; those are one subagent of the session, started by no
+  call.
 - **Models and context:** each model request's model, subagents' included,
   and the largest context a main-agent request sent: its input tokens, with
   those read from the cache and written to it.

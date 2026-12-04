@@ -313,3 +313,57 @@ test("a report opens on its session, and its call shows its arguments and answer
     page = main;
   }
 });
+
+test("the cards' buttons collapse and expand each group a step, and open a session's subagents", async () => {
+  // Session A's first hour, its subagent's call among its own.
+  await page.fill("#from", "2026-11-02T09:58");
+  await page.fill("#to", "2026-11-02T10:30");
+  await page.locator("#to").press("Enter");
+  // The tooltips on the cards, where the buttons are.
+  const cards = () => page.evaluate(() => {
+    const tl = document.querySelector("#tl"), tip = document.querySelector("#tip"), box = tl.getBoundingClientRect(), found = [];
+    for (let y = box.top + 2; y < box.bottom; y += 3) for (let x = box.left + 2; x < box.left + 420; x += 4) {
+      tl.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+      if (!tip.hidden && tip.innerText && found.at(-1)?.t !== tip.innerText) found.push({ x, y, t: tip.innerText });
+    }
+    tl.dispatchEvent(new PointerEvent("pointerleave"));
+    return found;
+  });
+  const says = async (said) => (await cards()).some((h) => h.t.includes(said));
+  const tap = async (said) => {
+    const at = (await cards()).find((h) => h.t.includes(said));
+    assert.ok(at, `no card's tooltip says ${said}`);
+    await page.mouse.click(at.x, at.y);
+  };
+  await tap("Open its subagents' rows");
+  assert.ok(await says("Look around · subagent of Price list"), "no row for the subagent");
+  assert.ok((await tooltips()).some((h) => h.t.startsWith("Grep · Files · subagent")), "the subagent's call is not in view");
+  // Its card opens the call that started it.
+  await tap("Look around · subagent of Price list");
+  assert.match(await page.locator("#panel").innerText(), /Agent[^]*Look around/);
+  await page.keyboard.press("Escape");
+  // The exports keep its rows open.
+  await page.click("#expBtn");
+  const [data] = await saveExport("subagents.html");
+  assert.deepEqual([data.init.subs, data.agents.length, data.callAgents.filter(Boolean).length], [["aaaa1111"], 1, 1]);
+  await page.keyboard.press("Escape");
+  if (await page.locator("#expPop").isVisible()) await page.click("#expBtn");
+  // Sessions: their subagents' rows, a lane each, none, and back.
+  await tap("Collapse · the sessions without their subagents' rows");
+  assert.equal(await says("subagent of"), false);
+  await tap("Collapse · no lane for the sessions");
+  assert.equal(await says("Open its subagents' rows"), false);
+  await tap("Expand · a lane for each session");
+  await tap("Expand · each session's subagents in rows of their own");
+  assert.ok(await says("Look around · subagent of Price list"));
+  assert.ok(await says("Fully expanded"));
+  await tap("Collapse · the sessions without their subagents' rows");
+  // The repositories and the images: one lane for all, a lane each.
+  await press("All");
+  for (const [one, many] of [["repository", "repositories"], ["image", "images"]]) {
+    await tap(`Expand · a lane for each ${one}`);
+    await tap(`Collapse · one lane for all the ${many}`);
+    assert.ok(await says(`Expand · a lane for each ${one}`));
+  }
+  assert.deepEqual(errors, []);
+});

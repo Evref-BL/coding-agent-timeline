@@ -10,10 +10,21 @@ agent's context was compacted, and a red ring on the prompt row a request to
 the model's API that failed and was retried. A session forked or resumed from
 another sits under it, indented.
 
+A subagent's calls are drawn faded in its session's rows, over the main
+agent's. **▸ 3 subagents**, on the session's card, gives each subagent a row
+of its own under the session, its calls taken out of the session's rows. The
+row is named by the description of the call that started it; click its name
+to open that call.
+
 Above the sessions, the repositories, those of the project chosen if one is: their commits as ticks, their releases
 as diamonds, and their pull requests as bars from opening to merge. Each
 plugin's resources, such as Pharo images, have a group of their own: a lane
 per resource with its runs and its calls, or, folded, how many ran at once.
+
+Each group's card has a − and a + that collapse and expand it a step: the
+repositories and the resources from one lane for all to a lane each, the
+sessions from none to a lane each, then to a lane each with its subagents'
+rows. Point at one to see what it does.
 
 Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll for
 taller rows, and drag across the strip above to pick a range.
@@ -75,7 +86,8 @@ the data in range on the lanes shown. Other projects, hidden lanes, and
 anything before or after the range are not in the file, so no one can read
 them from it. Folded groups are kept, and so are subagent calls and
 notifications, which their toggles only draw or hide. The export opens on the
-same range, panel, search, search scope, toggles and lane order.
+same range, panel, search, search scope, toggles, lane order and subagents'
+rows.
 
 Times in it count from the range's start, and what crosses its edges is cut
 there: a pull request merged after the range is open in the export.

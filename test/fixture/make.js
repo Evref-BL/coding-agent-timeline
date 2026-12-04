@@ -189,7 +189,9 @@ function transcripts(config, work, home, sha) {
     .raw({ type: "api-request", sessionId: SID.a, timestamp: "2026-11-02T09:00:46.000Z" }, "this line is not JSON")
     .prompt("2026-11-02T09:05:00.000Z", "<command-name>/review</command-name>\n<command-args>the prices</command-args>")
     .call("2026-11-02T09:05:10.000Z", "toolu_a07", "Agent", { description: "Look around", prompt: "Find the totals" }, opus(800, 100))
-    .result("2026-11-02T09:06:00.000Z", "toolu_a07", [text("The totals are in prices.md.")])
+    // Claude Code's answer names the subagent's transcript, agent-a1b2c3.
+    .result("2026-11-02T09:06:00.000Z", "toolu_a07", [text("The totals are in prices.md.")], false,
+      { toolUseResult: { status: "completed", agentId: "a1b2c3", description: "Look around", prompt: "Find the totals" } })
     .prompt("2026-11-02T09:10:00.000Z", "<bash-input>ls</bash-input>")
     .prompt("2026-11-02T09:10:01.000Z", "<bash-stdout>README.md</bash-stdout><bash-stderr></bash-stderr>")
     .prompt("2026-11-02T09:12:00.000Z", "[Request interrupted by user]")

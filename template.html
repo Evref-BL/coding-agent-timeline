@@ -321,6 +321,15 @@ const sessCalls = S.map(() => []);
 for (let i = 0; i < N; i++) sessCalls[cSe[i]].push(i);
 const sessPrompts = S.map(() => []);
 P.forEach((p, i) => sessPrompts[p.s].push(i));
+// Subagents: which made each call (-1 the main agent), each one's session and
+// the call that started it (-1 for none known), its calls and when they end.
+const AG = Array.isArray(D.agents) ? D.agents : [], cA = new Int32Array(N).fill(-1);
+if (Array.isArray(D.callAgents) && D.callAgents.length === N) for (let i = 0; i < N; i++) cA[i] = D.callAgents[i] - 1;
+const agentCalls = AG.map(() => []), agentEnd = new Float64Array(AG.length).fill(-Infinity);
+for (let i = 0; i < N; i++) { const a = cA[i]; if (a >= 0) { agentCalls[a].push(i); agentEnd[a] = Math.max(agentEnd[a], cS[i] + cD[i]); } }
+const sessAgents = S.map(() => []);
+AG.forEach(([s], a) => { if (agentCalls[a].length) sessAgents[s].push(a); });
+const agentName = a => { const c = AG[a][1]; return (c >= 0 && D.details[cDe[c]]) || "Subagent"; };
 
 // Per prompt: its calls, by kind, errors, when its turn ends.
 const pCalls = P.map(() => []), pKinds = P.map(() => new Array(KINDS.length).fill(0)), pErr = new Int32Array(P.length),
@@ -540,7 +549,9 @@ const sessionName = s => (S[s].title || "Untitled session") ;
 const view = D.span ? { a: D.span[0], b: D.span[1] } : { a: Math.max(dataStart, nowRel - 7 * 86400), b: nowRel + 1800 };
 const init = D.init || {};
 const state = { project: -1, side: init.side ?? true, notes: init.notes ?? false, q: init.q ?? "", sel: init.sel ?? -1, pick: init.pick ?? null,
-  hover: null, gut: -1, open: init.open ?? { repos: false, ...Object.fromEntries(RT.map(t => [t.key, false])), sessions: true }, scope: new Set(Object.keys(SCOPES)) };
+  hover: null, gut: -1, open: init.open ?? { repos: false, ...Object.fromEntries(RT.map(t => [t.key, false])), sessions: true }, scope: new Set(Object.keys(SCOPES)),
+  // The sessions whose subagents have rows of their own, by id.
+  subs: new Set(Array.isArray(init.subs) ? init.subs : []) };
 // The scope is remembered by what it leaves out, so that a kind of search
 // added later is in it; an export remembers its own.
 const SCOPE_KEY = D.span ? "usage-timeline.export.scopeOff." + (D.id || D.span.join("-")) : "usage-timeline.scopeOff";
@@ -587,7 +598,8 @@ projSel.innerHTML = `<option value="-1">All projects</option>` +
   D.projects.map((p, i) => [p, i]).sort((x, y) => x[0].localeCompare(y[0])).map(([p, i]) => `<option value="${i}">${esc(p)}</option>`).join("");
 projSel.onchange = () => { state.project = +projSel.value; refilter(); };
 function refilter() { buildRunning(); buildPrSteps(); buildOverview(); relayout(); renderPanel(); }
-$("side").onchange = e => { state.side = e.target.checked; drawAll(); renderPanel(); };
+// Subagents' rows and their buttons come and go with their calls.
+$("side").onchange = e => { state.side = e.target.checked; relayout(); renderPanel(); };
 $("notes").onchange = e => { state.notes = e.target.checked; drawAll(); };
 let qTimer;
 function renderScope() {
@@ -654,13 +666,14 @@ $("legend").innerHTML = [[tri, "Prompt", "A prompt: yours, a command, a peer's m
 
 // ---- Layout ---------------------------------------------------------------
 let GUTTER = 210; const AXIS = 28, GROUP = 22;
-let ITEM = 16, PROW = 11, KROW = 5, SESSION = 50, PRH = 6, CROW = 18, RUN = 34;
+let ITEM = 16, PROW = 11, KROW = 5, SESSION = 50, AGENT = 38, PRH = 6, CROW = 18, RUN = 34;
 try { state.vz = Math.min(4, Math.max(0.6, +localStorage.getItem("usage-timeline.vz") || 1)); } catch { state.vz = 1; }
 function applySizes() {
   const v = state.vz;
   KROW = Math.max(3, Math.round(5 * v));
   PROW = Math.round(Math.min(18, Math.max(11, 11 + 2.5 * (v - 1))));
   SESSION = PROW + KINDS.length * KROW + 9;
+  AGENT = KINDS.length * KROW + 8;
   PRH = Math.max(5, Math.round(6 * v));
   CROW = Math.round(Math.min(28, Math.max(16, 18 * v)));
   ITEM = Math.max(12, Math.round(16 * v));
@@ -702,7 +715,7 @@ function buildPrSteps() {
 }
 const stepAt = (steps, t) => { const k = lowerBound(steps, t + 1e-9, r => r[0]) - 1; return k >= 0 ? steps[k][1] : 0; };
 const wrap = $("wrap"), tl = $("tl"), spacer = $("spacer"), ctx = tl.getContext("2d");
-let W = 0, H = 0, dpr = 1, lanes = [], sessionLane = new Int32Array(S.length), totalH = 0;
+let W = 0, H = 0, dpr = 1, lanes = [], sessionLane = new Int32Array(S.length), agentLane = new Int32Array(AG.length), totalH = 0;
 
 const visibleProject = p => state.project < 0 || p === state.project;
 // Lanes hidden by hand, by a key that survives a rebuild: s:<session id>,
@@ -833,7 +846,7 @@ function relayout() {
     t.items.forEach((it, i) => { if (it.c != null && shownItem(t, i) && it.c <= b && (it.d ?? it.l ?? it.c) >= a) list.push(i); });
     return list.sort((x, y2) => t.items[x].c - t.items[y2].c);
   });
-  sessionLane.fill(-1);
+  sessionLane.fill(-1); agentLane.fill(-1);
   const ss = [];
   S.forEach((s, i) => {
     if (!shownSession(i) || s.a > b || s.b < a) return;
@@ -848,6 +861,7 @@ function relayout() {
     repos() {
       if (!repos.length) return;
       group("repos", "Repositories", repos.length);
+      Object.assign(lanes[lanes.length - 1], { more: !state.open.repos, less: state.open.repos });
       if (state.open.repos) ordered(sortLanes("repos", repos), repoKey, order.repos).forEach(r => { const pack = packPrs(prsBy[r] || []); add("repo", repoHeight(pack), { r, pack }); });
       else add("repoAll", CROW + Math.max(18, Math.round(22 * state.vz)), { repos });
     },
@@ -855,19 +869,29 @@ function relayout() {
       const list = items[rt];
       if (!list.length) return;
       group(t.key, t.name, list.length);
+      Object.assign(lanes[lanes.length - 1], { more: !state.open[t.key], less: state.open[t.key] });
       if (state.open[t.key]) ordered(sortLanes(t.key, list), i => itemKey(t, i), order[t.key]).forEach(i => add("item", ITEM, { rt, i }));
       else add("itemAll", RUN, { rt });
     }])),
     sessions() {
       if (!ss.length) return;
       group("sessions", "Sessions", ss.length);
+      const G = lanes[lanes.length - 1];
+      G.more = !state.open.sessions; G.less = state.open.sessions;
       if (!state.open.sessions) return;
       // Each session under the nearest one it branched from that is in view.
       const vis = new Set(ss), kids = new Map([[-1, []]]), key = i => "s:" + S[i].id;
       const up = i => { let f = S[i].f; while (f != null && !vis.has(f)) f = S[f].f; return f ?? -1; };
       ss.forEach(i => { const pv = up(i); if (!kids.has(pv)) kids.set(pv, []); kids.get(pv).push(i); });
+      // Its subagents with calls in view, each in a row of its own under it
+      // while it is open.
+      const inView = i => !state.side ? [] : sessAgents[i].filter(g => cS[agentCalls[g][0]] <= b && agentEnd[g] >= a)
+        .sort((x, z) => cS[agentCalls[x][0]] - cS[agentCalls[z][0]]);
       const emit = (i, pv) => {
-        const at = lanes.length; sessionLane[i] = at; add("session", SESSION, { s: i, pv });
+        const at = lanes.length, agents = inView(i), open = agents.length > 0 && state.subs.has(S[i].id);
+        sessionLane[i] = at; add("session", SESSION, { s: i, pv, agents, open });
+        if (agents.length && !open) G.more = true;
+        if (open) { G.open = true; agents.forEach(g => { agentLane[g] = lanes.length; add("agent", AGENT, { a: g, s: i }); }); }
         ordered(sortLanes("sessions", kids.get(i) || []), key, order.sessions).forEach(c => emit(c, i));
         lanes[at].end = lanes.length;
       };
@@ -978,7 +1002,8 @@ function draw() {
 }
 // While the pointer is on a lane's label, a × at the gutter's edge hides it.
 const HIDE = 16;
-const hideBox = (L, y) => [GUTTER - HIDE - 6, y + (L.type === "group" ? (L.h - HIDE) / 2 : 3)];
+const hideBox = (L, y) => [L.type === "group" ? Math.max(GUTTER - HIDE - 6, stepBox(L, y, 1)[0] + STEP + 6) : GUTTER - HIDE - 6,
+  y + (L.type === "group" ? (L.h - HIDE) / 2 : 3)];
 function drawHideButton(top) {
   const L = lanes[state.gut]; if (!L) return;
   const [x, y] = hideBox(L, L.y - top + AXIS), on = state.hover && state.hover.kind === "hide";
@@ -1000,6 +1025,49 @@ function drawGroup(L, y) {
   ctx.fillStyle = colors["surface-2"]; ctx.fillRect(0, y, W, L.h);
   ctx.fillStyle = colors["ink-2"]; ctx.font = "600 10.5px system-ui, -apple-system, sans-serif"; ctx.textBaseline = "middle";
   ctx.fillText(L.label.toUpperCase(), 10, y + L.h / 2 + 1);
+  for (const d of [-1, 1]) {
+    const [x, by] = stepBox(L, y, d), can = d > 0 ? L.more : L.less, h = state.hover;
+    const on = can && h && h.kind === "step" && h.key === L.key && h.d === d;
+    ctx.globalAlpha = can ? 1 : .4;
+    ctx.fillStyle = on ? colors.hover : colors.surface; ctx.strokeStyle = colors.border;
+    ctx.beginPath(); ctx.roundRect(x + .5, by + .5, STEP, STEP, 4); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = on ? colors.ink : colors["ink-2"]; ctx.lineWidth = 1.4; ctx.beginPath();
+    const c = STEP / 2 + .5;
+    ctx.moveTo(x + 4.5, by + c); ctx.lineTo(x + STEP - 3.5, by + c);
+    if (d > 0) { ctx.moveTo(x + c, by + 4.5); ctx.lineTo(x + c, by + STEP - 3.5); }
+    ctx.stroke(); ctx.lineWidth = 1; ctx.globalAlpha = 1;
+  }
+}
+// A group's card holds a − and a +, which collapse and expand it a step:
+// at the card's edge, left of the × that hides it, or past its name where
+// the name leaves no room, the × after them.
+const STEP = 16;
+function stepBox(L, y, d) {
+  ctx.font = "600 10.5px system-ui, -apple-system, sans-serif";
+  const minus = Math.max(Math.ceil(10 + ctx.measureText(L.label.toUpperCase()).width + 8), GUTTER - HIDE - 16 - 2 * STEP);
+  return [d < 0 ? minus : minus + STEP + 4, y + (L.h - STEP) / 2];
+}
+// What a group's step does: one lane for all or a lane each; for sessions,
+// none, a lane each, and their subagents' rows.
+function stepGroup(key, d) {
+  const G = lanes.find(L => L.type === "group" && L.key === key); if (!G || !(d > 0 ? G.more : G.less)) return;
+  const shown = lanes.filter(L => L.type === "session" && L.agents.length);
+  if (d > 0 && !state.open[key]) state.open[key] = true;
+  else if (d > 0) shown.forEach(L => state.subs.add(S[L.s].id));
+  else if (key === "sessions" && G.open) shown.forEach(L => state.subs.delete(S[L.s].id));
+  else state.open[key] = false;
+  relayout();
+}
+const stepOk = h => { const G = lanes.find(L => L.type === "group" && L.key === h.key); return Boolean(G && (h.d > 0 ? G.more : G.less)); };
+function stepHtml(h) {
+  const G = lanes.find(L => L.type === "group" && L.key === h.key), t = RT.find(t => t.key === h.key);
+  const many = h.key === "repos" ? ["repositories", "repository"] : t ? [t.many, t.one] : ["sessions", "session"];
+  if (!G || !(h.d > 0 ? G.more : G.less)) return `<span class="k">${h.d > 0 ? "Fully expanded" : "Fully collapsed"}</span>`;
+  const what = h.key === "sessions"
+    ? h.d > 0 ? state.open.sessions ? "each session's subagents in rows of their own" : "a lane for each session"
+      : G.open ? "the sessions without their subagents' rows" : "no lane for the sessions"
+    : h.d > 0 ? `a lane for each ${many[1]}` : `one lane for all the ${many[0]}`;
+  return `<b>${h.d > 0 ? "Expand" : "Collapse"}</b> <span class="k">· ${esc(what)}</span>`;
 }
 function hline(y) { ctx.strokeStyle = colors.grid; ctx.beginPath(); ctx.moveTo(0, Math.round(y) + .5); ctx.lineTo(W, Math.round(y) + .5); ctx.stroke(); }
 const repoPrs = L => L.repos ? L.repos.flatMap(r => prsBy[r] || []) : prsBy[L.r] || [];
@@ -1115,23 +1183,56 @@ function drawItem(L, y) {
   }
   ctx.globalAlpha = 1;
 }
+// A fork sits under its parent, indented one step per generation; its
+// subagents' rows one step more.
+const indOf = s => S[s].d ? Math.min(S[s].d - 1, 3) * (GUTTER > 150 ? 10 : 4) : 0;
+const kindNames = top => {
+  ctx.font = "10px system-ui, -apple-system, sans-serif"; ctx.fillStyle = colors["ink-3"]; ctx.textAlign = "right";
+  KINDS.forEach((k, i) => ctx.fillText(k.n, GUTTER - 8, top + i * KROW + KROW / 2));
+  ctx.textAlign = "left";
+};
+// A session with subagents in view: the button on its card that opens their
+// rows, under its name where the lane has room, else beside its project.
+function subsBox(L, y) {
+  ctx.font = "10.5px system-ui, -apple-system, sans-serif";
+  const text = `${L.open ? "▾" : "▸"} ${counted(L.agents.length, "subagent")}`, w = Math.ceil(ctx.measureText(text).width) + 12, below = L.h >= 46;
+  return { text, w, h: 14, x: below ? 10 + indOf(L.s) : GUTTER - 8 - w, y: below ? y + 31 : y + 17, below };
+}
+function drawSubsButton(L, y) {
+  const b = subsBox(L, y), h = state.hover, on = h && h.kind === "subs" && h.s === L.s;
+  ctx.fillStyle = on ? colors.hover : L.open ? colors["surface-2"] : colors.surface; ctx.strokeStyle = colors.border;
+  ctx.beginPath(); ctx.roundRect(b.x + .5, b.y + .5, b.w, b.h, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = on || L.open ? colors.ink : colors["ink-2"]; ctx.textBaseline = "middle";
+  ctx.fillText(b.text, b.x + 6, b.y + b.h / 2 + 1);
+  return b;
+}
 function drawCalls(top) {
-  // Session backgrounds first.
+  // Session backgrounds first, and their subagents'.
+  const named = KROW >= 10 && GUTTER > 150;
   for (let li = 0; li < lanes.length; li++) {
-    const L = lanes[li]; if (L.type !== "session") continue;
+    const L = lanes[li]; if (L.type !== "session" && L.type !== "agent") continue;
     const y = L.y - top + AXIS; if (y + L.h < AXIS || y > H) continue;
+    if (L.type === "agent") {
+      const g = L.a, cs = agentCalls[g], ind = indOf(L.s) + (GUTTER > 150 ? 12 : 6), room = (named ? GUTTER - 70 : GUTTER - 18) - ind;
+      const known = AG[g][1] >= 0;
+      ctx.save(); ctx.translate(ind, 0);
+      label("↳ " + agentName(g), y, L.h, colors.ink,
+        L.h >= 34 ? `${known ? "Subagent · " : ""}${counted(cs.length, "call")} · ${fmtDur(agentEnd[g] - cS[cs[0]])}` : null, room);
+      ctx.restore();
+      if (named) kindNames(y + 4);
+      const a = Math.max(GUTTER, xOf(cS[cs[0]])), b = Math.min(W, xOf(agentEnd[g]));
+      ctx.fillStyle = colors["surface-2"]; ctx.fillRect(a, y + 3, Math.max(1, b - a), KINDS.length * KROW + 2);
+      hline(y + L.h);
+      continue;
+    }
     const s = S[L.s];
-    const named = KROW >= 10 && GUTTER > 150;
-    // A fork sits under its parent, indented one step per generation.
-    const ind = s.d ? Math.min(s.d - 1, 3) * (GUTTER > 150 ? 10 : 4) : 0, room = (named ? GUTTER - 70 : GUTTER - 18) - ind;
+    const ind = indOf(L.s), subs = L.agents.length ? subsBox(L, y) : null;
+    const room = (named ? GUTTER - 70 : GUTTER - 18) - ind - (subs && !subs.below ? subs.w + 6 : 0);
     ctx.save(); ctx.translate(ind, 0);
     label((s.d ? "↳ " : "") + sessionName(L.s), y, L.h, colors.ink, `${D.projects[s.p]} · ${s.id}`, room);
     ctx.restore();
-    if (named) {
-      ctx.font = "10px system-ui, -apple-system, sans-serif"; ctx.fillStyle = colors["ink-3"]; ctx.textAlign = "right";
-      KINDS.forEach((k, i) => ctx.fillText(k.n, GUTTER - 8, y + PROW + 3 + i * KROW + KROW / 2));
-      ctx.textAlign = "left";
-    }
+    if (subs) drawSubsButton(L, y);
+    if (named) kindNames(y + PROW + 3);
     const a = Math.max(GUTTER, xOf(s.a)), b = Math.min(W, xOf(s.b));
     ctx.fillStyle = colors["surface-2"]; ctx.fillRect(a, y + PROW + 2, Math.max(1, b - a), KINDS.length * KROW + 2);
     hline(y + L.h);
@@ -1155,12 +1256,14 @@ function drawCalls(top) {
   const pc = state.pick && state.pick.k === "call" ? state.pick.i : -1;
   const lastX = new Map();
   for (let i = lo; i < N && cS[i] <= view.b; i++) {
-    const ln = sessionLane[cSe[i]]; if (ln < 0) continue;
+    // A subagent's call in its own row where it has one, at full strength.
+    const gl = cA[i] >= 0 ? agentLane[cA[i]] : -1, ln = gl >= 0 ? gl : sessionLane[cSe[i]]; if (ln < 0) continue;
     const e = cS[i] + cD[i]; if (e < view.a) continue;
-    const side = cF[i] & 1; if (side && !state.side) continue;
+    if ((cF[i] & 1) && !state.side) continue;
+    const side = gl >= 0 ? 0 : cF[i] & 1;
     const L = lanes[ln], y = L.y - top + AXIS; if (y + L.h < AXIS || y > H) continue;
     const k = cK[i], x1 = Math.max(GUTTER, xOf(cS[i])), w = Math.max(1, xOf(e) - x1);
-    const ry = y + PROW + 3 + k * KROW;
+    const ry = y + (gl >= 0 ? 4 : PROW + 3) + k * KROW;
     const key = (ln * KINDS.length + k) * 2 + side, px = Math.floor(x1);
     if (cF[i] & 2) {
       errs.rect(px, ry + KROW - 1.5, Math.max(2, w), 2);
@@ -1236,8 +1339,8 @@ function drawHover(top) {
   const h = state.hover; if (!h) return;
   ctx.strokeStyle = colors.ink; ctx.lineWidth = 1.5;
   if (h.kind === "call") {
-    const i = h.i, L = lanes[sessionLane[cSe[i]]]; if (!L) return;
-    const y = L.y - top + AXIS + PROW + 3 + cK[i] * KROW, x1 = xOf(cS[i]), w = Math.max(2, xOf(cS[i] + cD[i]) - x1);
+    const i = h.i, gl = cA[i] >= 0 ? agentLane[cA[i]] : -1, L = lanes[gl >= 0 ? gl : sessionLane[cSe[i]]]; if (!L) return;
+    const y = L.y - top + AXIS + (gl >= 0 ? 4 : PROW + 3) + cK[i] * KROW, x1 = xOf(cS[i]), w = Math.max(2, xOf(cS[i] + cD[i]) - x1);
     ctx.strokeRect(x1 - 1.5, y - 1.5, w + 3, KROW + 2);
   }
   ctx.lineWidth = 1;
@@ -1385,15 +1488,35 @@ function laneAt(y) {
   const k = lowerBound(lanes, yy + 0.001, l => l.y + l.h);
   const L = lanes[k]; return L && yy >= L.y ? { L, dy: yy - L.y } : null;
 }
+// Where a lane's card ends: the gutter, or a group's buttons past it.
+const cardEnd = L => L.type === "group" ? Math.max(GUTTER, hideBox(L, 0)[0] + HIDE + 4) : GUTTER;
 function hit(e) {
   const x = e.offsetX, got = laneAt(e.offsetY); if (!got) return null;
   const { L, dy } = got, t = tOf(x), tol = 5 / (W - GUTTER - 10) * (view.b - view.a);
-  if (laneKey(L) && x < GUTTER) {
+  if (laneKey(L) && x < cardEnd(L)) {
     const [bx, by] = hideBox(L, L.y + AXIS), yy = dy + L.y + AXIS;
     if (x >= bx - 2 && x <= bx + HIDE + 2 && yy >= by - 2 && yy <= by + HIDE + 2) return { kind: "hide", key: laneKey(L) };
   }
-  if (L.type === "group") return { kind: "group", key: L.key };
-  if (x < GUTTER) return L.type === "session" ? { kind: "session", s: L.s } : L.type === "item" ? { kind: "item", rt: L.rt, i: L.i } : null;
+  const yy = dy + L.y + AXIS, inBox = (bx, by, w, h) => x >= bx - 1 && x <= bx + w + 1 && yy >= by - 2 && yy <= by + h + 2;
+  if (L.type === "group") {
+    if (x < cardEnd(L)) for (const d of [-1, 1]) if (inBox(...stepBox(L, L.y + AXIS, d), STEP, STEP)) return { kind: "step", key: L.key, d };
+    return { kind: "group", key: L.key };
+  }
+  if (x < GUTTER) {
+    if (L.type === "session" && L.agents.length) { const b = subsBox(L, L.y + AXIS); if (inBox(b.x, b.y, b.w, b.h)) return { kind: "subs", s: L.s }; }
+    return L.type === "session" ? { kind: "session", s: L.s } : L.type === "agent" ? { kind: "agent", a: L.a }
+      : L.type === "item" ? { kind: "item", rt: L.rt, i: L.i } : null;
+  }
+  if (L.type === "agent") {
+    const k = Math.floor((dy - 4) / KROW); if (k < 0 || k >= KINDS.length) return null;
+    const cs = agentCalls[L.a]; let best = null, bd = Infinity;
+    for (let j = lowerBound(cs, t - maxDur - tol, j => cS[j]); j < cs.length && cS[cs[j]] <= t + tol; j++) {
+      const i = cs[j]; if (cK[i] !== k) continue;
+      const d = t < cS[i] ? cS[i] - t : t > cS[i] + cD[i] ? t - cS[i] - cD[i] : 0;
+      if (d <= tol && d < bd) { bd = d; best = i; }
+    }
+    return best != null ? { kind: "call", i: best } : null;
+  }
   if (L.type === "itemAll") return { kind: "running", rt: L.rt, t };
   if (L.type === "session") {
     if (dy < PROW + 1) {
@@ -1417,7 +1540,7 @@ function hit(e) {
     const cs = sessCalls[L.s]; let best = null, bd = Infinity;
     const q = lowerBound(cs, t - maxDur - tol, j => cS[j]);
     for (let j = q; j < cs.length && cS[cs[j]] <= t + tol; j++) {
-      const i = cs[j]; if (cK[i] !== k || ((cF[i] & 1) && !state.side)) continue;
+      const i = cs[j]; if (cK[i] !== k || ((cF[i] & 1) && !state.side) || (cA[i] >= 0 && agentLane[cA[i]] >= 0)) continue;
       const s0 = cS[i], s1 = s0 + cD[i];
       const d = t < s0 ? s0 - t : t > s1 ? t - s1 : 0;
       if (d <= tol && d < bd) { bd = d; best = i; }
@@ -1490,12 +1613,12 @@ function apiErrorHtml(j) {
 // An API error's reason: its HTTP status, or the connection's error code.
 const apiReason = r => /^\d{3}$/.test(r) ? "HTTP " + r : r === "error" ? "no reason given" : r;
 function hover(e) {
-  const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null;
+  const at = laneAt(e.offsetY), got = at && e.offsetX < cardEnd(at.L) ? at : null;
   state.gut = got && laneKey(got.L) ? lanes.indexOf(got.L) : -1;
   const h = hit(e); state.hover = h; draw();
-  const grab = state.gut >= 0 && !(h && h.kind === "hide") && siblingsOf(state.gut);
+  const grab = state.gut >= 0 && !(h && ["hide", "step", "subs"].includes(h.kind)) && siblingsOf(state.gut);
   if (!h) { hideTip(); tl.style.cursor = grab ? "grab" : ""; return; }
-  tl.style.cursor = grab ? "grab" : "pointer";
+  tl.style.cursor = grab ? "grab" : h.kind === "step" && !stepOk(h) ? "" : "pointer";
   let html = "";
   if (h.kind === "call") html = callHtml(h.i);
   else if (h.kind === "compaction") html = compactionHtml(h.i);
@@ -1533,6 +1656,17 @@ function hover(e) {
     html = `<b>Hide this lane</b><div class="k">It leaves the counts too. Bring it back from “Hidden” at the top.</div>`;
   } else if (h.kind === "group") {
     html = `<b>${state.open[h.key] ? "Collapse" : "Expand"}</b> <span class="k">this group</span>`;
+  } else if (h.kind === "step") {
+    html = stepHtml(h);
+  } else if (h.kind === "subs") {
+    const L = lanes[sessionLane[h.s]];
+    html = `<b>${L.open ? "Close" : "Open"} its subagents' rows</b><div class="k">${counted(L.agents.length, "subagent")} in view` +
+      `${L.open ? "" : ", each in a row of its own, their calls out of the session's rows"}</div>`;
+  } else if (h.kind === "agent") {
+    const g = h.a, cs = agentCalls[g];
+    html = `<b>${esc(agentName(g))}</b> <span class="k">· subagent of ${esc(sessionName(AG[g][0]))}</span>` +
+      `<div class="k">${fmt(cS[cs[0]])} – ${fmt(agentEnd[g])} · ${counted(cs.length, "call")}</div>` +
+      (AG[g][1] >= 0 ? `<div class="k">click for the call that started it</div>` : "");
   } else if (h.kind === "session") {
     const s = S[h.s];
     html = `<b>${esc(sessionName(h.s))}</b><div class="k">${esc(D.projects[s.p])} · ${esc(s.entry)} · ${esc(s.id)}</div><div class="k">${fmt(s.a)} – ${fmt(s.b)}</div>` +
@@ -1546,6 +1680,9 @@ function click(e) {
   const h = hit(e); if (!h) return;
   if (h.kind === "hide") { setHidden(h.key, true); return; }
   if (h.kind === "group") { state.open[h.key] = !state.open[h.key]; relayout(); return; }
+  if (h.kind === "step") { stepGroup(h.key, h.d); return; }
+  if (h.kind === "subs") { const id = S[h.s].id; if (!state.subs.delete(id)) state.subs.add(id); relayout(); return; }
+  if (h.kind === "agent") { if (AG[h.a][1] >= 0) pick("call", AG[h.a][1]); return; }
   if (h.kind === "prompt") select(h.i);
   else if (h.kind === "compaction" || h.kind === "apiError") {
     const k = (h.kind === "compaction" ? COMPACTION_TURN : API_ERROR_TURN)[h.i]; if (k >= 0) select(k);
@@ -2067,6 +2204,13 @@ function exportData() {
       index(msgIdx, msgs, fMsg[f], keep.fails ? FMSG[fMsg[f]] : ""));
   });
   const events = list => list.filter(e => e[0] >= A && e[0] <= B && sMap[e[1]] >= 0).map(([t, s, ...rest]) => [T(t), sMap[s], ...rest]);
+  // The subagents of the calls kept, and the call that started each, if kept.
+  const gMap = new Int32Array(AG.length).fill(-1), agents = [];
+  const callAgents = calls.map(i => {
+    const g = cA[i]; if (g < 0) return 0;
+    if (gMap[g] < 0) { gMap[g] = agents.length; agents.push([sMap[AG[g][0]], AG[g][1] >= 0 ? cMap[AG[g][1]] : -1]); }
+    return gMap[g] + 1;
+  });
   const repos = [], rIdx = new Map(), commits = [], kMap = new Map();
   D.commits.forEach((c, i) => {
     if (c[0] < A || c[0] > B || !shownRepo(c[1])) return;
@@ -2116,7 +2260,7 @@ function exportData() {
         return { key: t.key, name: t.name, one: t.one, many: t.many, how: t.how, items, calls: tied };
       }) };
   });
-  return { v: 2, t0: D.t0 + A, kinds: D.kinds, projects, sessions, prompts, tools, details, calls: flat,
+  return { v: 2, t0: D.t0 + A, kinds: D.kinds, projects, sessions, prompts, tools, details, calls: flat, agents, callAgents,
     failClasses: D.failClasses, fails, failPats: pats, failMsgs: msgs, compactions: events(COMPACTIONS), apiErrors: events(API_ERRORS),
     repos, commits, prs, releases, plugins,
     repoProjects: repos.map(n => [...repoProj[repoOf(n)]].filter(p => projIdx.has(p)).map(p => projIdx.get(p))),
@@ -2127,7 +2271,8 @@ function exportData() {
     left: Object.keys(EXPORT_KEEP).filter(k => leftOut(k) || (keepable(k) && !keep[k])),
     init: { side: state.side, notes: state.notes, q: keep.search ? state.q : "", scope: exportScope(dropped),
       order: exportOrder(projects, sessions, repos, prs, releases, plugins, dropped), sel: state.sel >= 0 ? pMap[state.sel] : -1, pick: pickOut,
-      open: Object.fromEntries(Object.entries(state.open).filter(([k]) => !dropped.has(k))) } };
+      open: Object.fromEntries(Object.entries(state.open).filter(([k]) => !dropped.has(k))),
+      subs: sessions.map(o => o.id).filter(id => state.subs.has(id)) } };
 }
 // The search scope without the resources left out; everything when it held
 // only those.
