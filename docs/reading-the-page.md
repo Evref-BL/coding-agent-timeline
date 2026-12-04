@@ -8,7 +8,8 @@ it led to, one row per kind, as wide as the call took. A red line
 under a call marks a failure. A dashed line across the lane marks where the
 agent's context was compacted, and a red ring on the prompt row a request to
 the model's API that failed and was retried. A session forked or resumed from
-another sits under it, indented.
+another sits under it, indented. Point at a message's tick to read it, at the
+taller one to read the answer; click either to open its turn.
 
 A subagent's calls are drawn faded in its session's rows, over the main
 agent's. **▸ 3 subagents**, on the session's card, gives each subagent a row
@@ -23,14 +24,15 @@ as diamonds, and their pull requests as bars from opening to merge. Each
 plugin's resources, such as Pharo images, have a group of their own: a lane
 per resource with its runs and its calls, or, folded, how many ran at once.
 
-Each group's card has a − and a + that collapse and expand it a step: the
-repositories and the resources from one lane for all to a lane each, the
-sessions from none to a lane each, then to a lane each with its subagents'
-rows. Point at one to see what it does.
+Each group's card has a − and a + that collapse and expand it a step: from
+its header alone to one lane for all, then to a lane each; the sessions then
+to a lane each with its subagents' rows. Point at one to see what it does.
+The group's header hides its lanes, and shows them again as they were.
 
 Point at a call to outline it in every lane that shows it: its session's or
-subagent's row, and the lane of each resource it was tied to. The call open
-in the panel stays outlined in all of them.
+subagent's row, and the lane of each resource it was tied to, which lights
+up; where the resources share one lane, the call's resource is named at it.
+The call open in the panel stays outlined in all of them.
 
 Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll for
 taller rows, and drag across the strip above to pick a range.
@@ -51,10 +53,14 @@ API list prices, whose tooltip gives the list prices of the models it ran and
 where they come from. The line under the title counts the same for all the
 data.
 
-Click a prompt to see its turn: the agent's answer, what it wrote after its last
-call, and the calls, tokens, time in tools, resources, commits and pull
-requests the turn led to. A compaction or an API error opens the turn it came
-in. Click anything else, a call, a commit, a pull request, a
+Click a prompt to see its turn: the agent's messages, its answer, what it
+wrote after its last call, and the calls, tokens, time in tools, resources,
+commits and pull requests the turn led to. A turn lasts until the subagents it
+started have answered. **← Previous** and **Next →** go through every turn of
+the session, whatever started it: your prompt, a notification, another
+session's message; **← Prompt** and **Prompt →** through your prompts only.
+The arrow keys do the same, with ⇧ for your prompts. A compaction or an API
+error opens the turn it came in. Click anything else, a call, a commit, a pull request, a
 release, a session's name or a resource's, to open it in the panel: what the
 timeline knows of it, a session's work among it, a link to it on GitHub or GitLab, its turn, and ← → to
 the one before and after it. In a session's report, a call's panel also shows

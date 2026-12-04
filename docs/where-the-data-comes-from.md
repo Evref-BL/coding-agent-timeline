@@ -50,7 +50,7 @@
   marked as a sidechain; those are one subagent of the session, started by no
   call. What a subagent was told is each user record of its transcript, and
   its answer in a turn what it wrote after its last call, as for the main
-  agent.
+  agent. A turn's messages are the agent's text before its last call.
 - **Models and context:** each model request's model, subagents' included,
   and the largest context a main-agent request sent: its input tokens, with
   those read from the cache and written to it.

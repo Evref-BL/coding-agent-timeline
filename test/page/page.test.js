@@ -357,11 +357,20 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
   assert.deepEqual([data.init.subs, data.agents.length, data.callAgents.filter(Boolean).length], [["aaaa1111"], 1, 1]);
   await page.keyboard.press("Escape");
   if (await page.locator("#expPop").isVisible()) await page.click("#expBtn");
-  // Sessions: their subagents' rows, a lane each, none, and back.
+  // Sessions: their subagents' rows, a lane each, one lane for all, the
+  // header only, and back.
   await tap("Collapse · the sessions without their subagents' rows");
   assert.equal(await says("subagent of"), false);
-  await tap("Collapse · no lane for the sessions");
+  await tap("Collapse · one lane for all the sessions");
   assert.equal(await says("Open its subagents' rows"), false);
+  assert.ok(await says("All sessions · 1 session in view"));
+  assert.ok((await tooltips()).some((h) => h.t.startsWith("Grep · Files · subagent")), "the joined lane holds no call");
+  await tap("Collapse · no lane for the sessions, only this header");
+  assert.equal(await says("All sessions"), false);
+  assert.ok(await says("Fully collapsed"));
+  // The header brings back what the group held.
+  await tap("Expand this group");
+  assert.ok(await says("All sessions · 1 session in view"));
   await tap("Expand · a lane for each session");
   await tap("Expand · each session's subagents in rows of their own");
   assert.ok(await says("Look around · subagent of Price list"));
@@ -374,9 +383,16 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
   await page.mouse.dblclick(plus.x, plus.y);
   assert.deepEqual((await view()).range, range);
   await tap("Collapse · one lane for all the repositories");
-  for (const [one, many] of [["repository", "repositories"], ["image", "images"]]) {
+  for (const [one, many, all] of [["repository", "repositories", "All repositories"], ["image", "images", "Running at once"]]) {
     await tap(`Expand · a lane for each ${one}`);
     await tap(`Collapse · one lane for all the ${many}`);
+    assert.ok(await says(`Expand · a lane for each ${one}`));
+    // Only its header, as the sessions'.
+    const lanes = (await cards()).length;
+    await tap(`Collapse · no lane for the ${many}, only this header`);
+    assert.ok(await says(`Expand · one lane for all the ${many}`));
+    assert.ok((await cards()).length < lanes, `the ${many} still show a lane`);
+    await tap(`Expand · one lane for all the ${many}`);
     assert.ok(await says(`Expand · a lane for each ${one}`));
   }
   assert.deepEqual(errors, []);
@@ -386,4 +402,43 @@ test("a cost at API prices says the list prices it rests on, and where they come
   const tip = await page.locator("#sub span", { hasText: "at API prices" }).getAttribute("title");
   assert.match(tip, /claude-haiku-4-5: \$1 \/ \$5 \/ \$0\.10\n[^]*From https:\/\/platform\.claude\.com\/docs\/en\/about-claude\/pricing$/);
   assert.match(await page.locator(".stat", { hasText: "at API prices" }).getAttribute("title"), /^What the turns started in view [^]*From https:/);
+});
+
+test("a turn steps to every turn of its session, or to your prompts only", async () => {
+  await page.keyboard.press("Escape");
+  await page.fill("#from", "2026-11-02T10:14");
+  await page.fill("#to", "2026-11-02T10:23");
+  await page.locator("#to").press("Enter");
+  const coffee = (await tooltips()).find((h) => h.t.startsWith("Prompt") && h.t.includes("and the coffee"));
+  assert.ok(coffee, "no prompt's tooltip names and the coffee");
+  await page.mouse.click(coffee.x, coffee.y);
+  const panel = () => page.locator("#panel").innerText();
+  // Next: the notification's turn, hidden as notifications are, then back.
+  await page.click("#nx");
+  assert.match(await panel(), /Notification[^]*Background command "npm run build" completed/);
+  await page.click("#pv");
+  assert.match(await panel(), /and the coffee/);
+  // Prompt →: past the notification, to your next prompt; ⇧← back.
+  await page.click("#np");
+  assert.match(await panel(), /line one/);
+  await page.keyboard.press("Shift+ArrowLeft");
+  assert.match(await panel(), /and the coffee/);
+  await page.keyboard.press("ArrowRight");
+  assert.match(await panel(), /Background command/);
+  await page.keyboard.press("Escape");
+});
+
+test("an agent's message and its answer read on the timeline, and open their turn", async () => {
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  const tips = await tooltips(), said = tips.find((h) => h.t.startsWith("Agent message"));
+  assert.ok(said, "no message's tooltip");
+  assert.match(said.t, /Looking at the shop first\.[^]*click for its turn/);
+  assert.ok(tips.some((h) => h.t.startsWith("Answer") && h.t.includes("Done: the price list is in")), "no answer's tooltip");
+  await page.mouse.click(said.x, said.y);
+  assert.match(await page.locator("#panel").innerText(), /MESSAGES · 1\n10:00:03\nLooking at the shop first\./);
+  assert.equal(await page.locator("#panel li.on .said").innerText(), "Looking at the shop first.");
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
 });
