@@ -208,7 +208,7 @@ test("a report opens on its session, and its call shows its arguments and answer
     assert.deepEqual(keep, [["prompts", false], ["answers", false], ["titles", false], ["branches", false], ["details", true],
       ["fails", true], ["depth", false], ["logs", false]]);
     assert.match(await page.locator("#expPop .warn").innerText(),
-      /^A report is made to be public, .* 1 string shaped like a secret, an email or a name is blanked: a best effort/);
+      /^A report is for the maintainers you send it to, never for a public issue, .* 1 string shaped like a secret, an email or a name is blanked: a best effort/);
     const [plain, file, name] = await saveExport("report-export.html");
     assert.match(name, /^report-cccc3333-20261103-1459-20261103-1533\.html$/);
     assert.equal(plain.report, 1);
