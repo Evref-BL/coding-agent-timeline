@@ -12,6 +12,7 @@ import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 import { waitsForUser } from "../lib/calls.js";
+import { opener } from "../lib/terminal.js";
 import { errorReason } from "../lib/transcripts.js";
 import { makeFixture, session, text, write } from "./fixture/make.js";
 
@@ -264,6 +265,25 @@ test("the page's path is a link that opens it, where the terminal shows links", 
   // The folder, taken out of the log, is in the link's file URL too.
   assert.match(r.last, /^wrote \x1b\]8;;file:\/\/report-cccc3333\.html\x1b\\report-cccc3333\.html\x1b\]8;;\x1b\\ \(… MB\)$/);
   assert.match(run(["report", "--session", "cccc"], { config: null }).last, /^wrote report-cccc3333\.html \(… MB\)$/);
+});
+
+test("--open opens the page written with the system's opener, or says it cannot", { skip: scripts }, async () => {
+  const log = path.join(tmp, "opened.log"), [command] = opener("page.html");
+  const report = run(["report", "--session", "cccc", "--open"], { config: null, env: { FIXTURE_LOG: log } });
+  assert.equal(report.status, 0, report.log);
+  const page = path.join(report.dir, "report-cccc3333.html");
+  const opened = run(["open", page, "--open"], { config: null, env: { FIXTURE_LOG: log } });
+  assert.equal(opened.status, 0, opened.log);
+  // The opener runs on once the command is done: its lines come after.
+  const lines = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+  for (let i = 0; i < 400 && lines().length < 2; i++) await new Promise((done) => setTimeout(done, 25));
+  assert.deepEqual(lines().map((l) => JSON.parse(l)).sort(),
+    [[command, page], [command, path.join(opened.dir, "opened-report-cccc3333.html")]].sort());
+  // Where no opener runs, the page is written all the same.
+  const none = run(["report", "--session", "cccc", "--open"], { config: null, env: { PATH: fs.mkdtempSync(path.join(tmp, "no-opener-")) } });
+  assert.equal(none.status, 0, none.log);
+  assert.equal(none.last, `cannot open the page: ${command} did not start; open it in a browser`);
+  assert.ok(fs.existsSync(path.join(none.dir, "report-cccc3333.html")));
 });
 
 test("the recent sessions and latest go by last activity, not by when a transcript last changed", () => {

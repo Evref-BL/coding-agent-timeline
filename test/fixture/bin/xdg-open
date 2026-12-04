@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+// xdg-open: open's stand-in, under Linux's name.
+require("./open");

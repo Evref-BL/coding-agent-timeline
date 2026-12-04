@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { linkTo, showsLinks } from "../lib/terminal.js";
+import { linkTo, openFile, opener, showsLinks } from "../lib/terminal.js";
 
 const tty = { isTTY: true }, pipe = { isTTY: false };
 
@@ -27,4 +27,12 @@ test("a path is printed as it is, and links to its file URL", () => {
   assert.equal(linkTo("/tmp/report-1.html", pipe, {}, "darwin"), "/tmp/report-1.html");
   // A control character in the path would end the link: it stays text.
   assert.equal(linkTo("/tmp/a\x1bb.html", pipe, on, "darwin"), "/tmp/a\x1bb.html");
+});
+
+test("a file opens with the system's opener, which answers whether it started", async () => {
+  assert.deepEqual(opener("/tmp/report-1.html", "darwin"), ["open", ["/tmp/report-1.html"]]);
+  assert.deepEqual(opener("C:\\r\\report-1.html", "win32"), ["explorer.exe", ["C:\\r\\report-1.html"]]);
+  assert.deepEqual(opener("/tmp/report-1.html", "linux"), ["xdg-open", ["/tmp/report-1.html"]]);
+  assert.equal(await openFile("/tmp/report-1.html", [process.execPath, ["-e", ""]]), true);
+  assert.equal(await openFile("/tmp/report-1.html", ["no-such-opener-here", []]), false);
 });
