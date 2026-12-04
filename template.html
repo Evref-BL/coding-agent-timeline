@@ -400,8 +400,9 @@ const leftOut = what => (D.left || []).includes(what);
 const EXPORT_KEEP = { prompts: "Prompt text", answers: "Agent answers", titles: "Session titles", branches: "Branch names",
   subjects: "Commit messages and pull request titles", details: "Call details: commands, paths, arguments", fails: "Failure messages", search: "Search text",
   depth: "Each call's arguments and answer", logs: "Logs from this machine" };
-// A session's report, which the report command builds: made to be shared in
-// public, its export starts with only what holds nothing private.
+// A session's report, which the report command builds: sent privately to the
+// maintainers who ask for it, its export starts with only what holds nothing
+// private.
 const REPORT = Boolean(D.report);
 // What a report found on the machine: its own facts, then what the tools
 // that ran say of it, each section under its tool's name.
@@ -2033,8 +2034,8 @@ function renderExport() {
     search: "“" + state.q + "”", depth: exportCounts.depth, logs: exportCounts.logs };
   const blanked = REPORT ? (JSON.stringify(d).match(BLANKED) || []).length : 0;
   $("expPop").innerHTML = (REPORT
-    ? `<p class="note">The report to share: this session from ${esc(fmt(view.a))} to ${esc(fmt(view.b))}, its calls, their tools, times and failures, and what you tick below. Anything else is not in the file.</p>` +
-      `<p class="note warn">A report is made to be public, in a gist that an issue links. Tick a part only if you would let anyone read it. The home folder reads ~, and ${blanked ? blanked.toLocaleString() + " string" + (blanked === 1 ? " shaped like a secret, an email or a name is" : "s shaped like secrets, emails or names are") : "strings shaped like secrets, emails or names are"} blanked: a best effort, so preview it before you share it.</p>`
+    ? `<p class="note">The report to send: this session from ${esc(fmt(view.a))} to ${esc(fmt(view.b))}, its calls, their tools, times and failures, and what you tick below. Anything else is not in the file.</p>` +
+      `<p class="note warn">A report is for the maintainers you send it to, never for a public issue, a gist or a paste service. Tick a part only if you would let them read it. The home folder reads ~, and ${blanked ? blanked.toLocaleString() + " string" + (blanked === 1 ? " shaped like a secret, an email or a name is" : "s shaped like secrets, emails or names are") : "strings shaped like secrets, emails or names are"} blanked: a best effort, so preview it before you send it.</p>`
     : `<p class="note">A page of its own, the same timeline holding only what this view shows: ${esc(fmt(view.a))} – ${esc(fmt(view.b))}, the lanes shown${state.project >= 0 ? ", " + esc(D.projects[state.project]) : ""}. Anything else is not in the file. The names of projects, repositories and resources, release tags and commit hashes are always in it.</p>`) +
     // A report holds one session, and no commits, pull requests or releases.
     `<ul class="list">${REPORT ? "" : count(d.sessions.length, "Sessions")}${count(d.prompts.length, "Prompts")}${count(n, "Tool calls")}` +

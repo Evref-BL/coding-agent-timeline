@@ -105,14 +105,15 @@ It writes `report-<id>.html` in the current folder, or where `--out` says, and
 needs no `config.json`: `--plugin pharo` builds a plugin in. It reads no git
 and no forge. Click a call to see its arguments and answer.
 
-A report is made to be shared in public. The home folder reads `~` in it, and
-strings shaped like keys and tokens, emails, your name and the machine's are
-blanked, as a best effort. The page still holds the session's prompts and
-answers: keep it on your machine, and share what its **Export view** saves.
-The export starts with only the calls, their tools, times, details and
-failures; tick what else to share, and preview it first.
+A report is for the maintainers you send it to, never for a public issue, a
+gist or a paste service. The home folder reads `~` in it, and strings shaped
+like keys and tokens, emails, your name and the machine's are blanked, as a
+best effort. The page still holds the session's prompts and answers: keep it
+on your machine, and send what its **Export view** saves. The export starts
+with only the calls, their tools, times, details and failures; tick what else
+to send, and preview it first.
 
-An agent writes the report to share without the page:
+An agent writes the report to send without the page:
 
 ```sh
 npx @evref-bl/coding-agent-timeline report --session latest --from 14:05 --to 14:20 --keep details,fails

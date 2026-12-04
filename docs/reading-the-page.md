@@ -81,11 +81,13 @@ failure messages kept unless left out too. **Preview** shows the file as
 someone opening it would. Save from a browser such as Chrome or Safari.
 
 A session's report opens on its session, and its export is the report to
-share. That export starts with what holds nothing private: the calls, their
+send. That export starts with what holds nothing private: the calls, their
 tools, times, details and failures. Prompt text, agent answers, the session's
 title, branch names and each call's arguments and answer start left out, and
-the dialog says the report is made to be public before anything is ticked. It
-also counts the strings the report command blanked in what the file holds.
+the dialog says, before anything is ticked, that the report is for the
+maintainers it is sent to, never for a public issue, a gist or a paste
+service. It also counts the strings the report command blanked in what the
+file holds.
 
 The panel of a report also says what the machine runs: the system, the
 processor and the agent's version, and what the tools that ran in the session
