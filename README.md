@@ -98,7 +98,7 @@ cut to its head and its end past 4,000 characters.
 ```sh
 npx @evref-bl/coding-agent-timeline report                    # the recent sessions
 npx @evref-bl/coding-agent-timeline report --session 1a2b3c4d # one of them
-npx @evref-bl/coding-agent-timeline report --session latest   # the last one written to
+npx @evref-bl/coding-agent-timeline report --session latest   # the last one active
 ```
 
 It writes `report-<id>.html` in the current folder, or where `--out` says, and
