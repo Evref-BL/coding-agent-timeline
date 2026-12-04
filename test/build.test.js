@@ -243,10 +243,29 @@ test("an answer is what the call answered, failed, in parts or by a subagent", (
   assert.equal(answers.get(JSON.stringify({ url: "https://example.com/tea" })), null);
 });
 
-test("--session latest is the session last written to, and --out names the page", () => {
+test("--session latest is the session last active, and --out names the page", () => {
   const r = run(["report", "--session", "latest", "--out", path.join("reports", "mine.html")], { config: null });
   assert.equal(r.status, 0, r.log);
   assert.deepEqual(reportData(r, path.join("reports", "mine.html")).sessions.map((s) => s.id), ["abcd7777"]);
+});
+
+test("the recent sessions and latest go by last activity, not by when a transcript last changed", () => {
+  const config = path.join(tmp, "renamed"), cwd = path.join(machine.HOME, "work", "lab");
+  const transcript = (sid) => path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`);
+  const active = "a1a1a1a1-0000-4000-8000-000000000001", renamed = "b2b2b2b2-0000-4000-8000-000000000002";
+  write(transcript(active), session(active, cwd).prompt("2026-11-05T10:00:00.000Z", "Still at work").lines);
+  write(transcript(renamed), session(renamed, cwd).prompt("2026-11-04T10:00:00.000Z", "Done yesterday").lines);
+  // A transcript changes as its session writes to it, and the renamed one
+  // again today, with no activity.
+  fs.utimesSync(transcript(active), new Date("2026-11-05T10:00:00Z"), new Date("2026-11-05T10:00:00Z"));
+  fs.utimesSync(transcript(renamed), new Date(), new Date());
+  const env = { CLAUDE_CONFIG_DIR: config };
+  const list = run(["report"], { config: null, env });
+  assert.equal(list.status, 0, list.log);
+  assert.deepEqual(list.stdout.split("\n").filter((l) => /^ {2}\w{8} /.test(l)).map((l) => l.trim().slice(0, 8)), ["a1a1a1a1", "b2b2b2b2"]);
+  const latest = run(["report", "--session", "latest"], { config: null, env });
+  assert.equal(latest.status, 0, latest.log);
+  assert.deepEqual(fs.readdirSync(latest.dir), ["report-a1a1a1a1.html"]);
 });
 
 test("--from and --to narrow a report to what ran between them, cut at its edges", () => {
