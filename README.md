@@ -130,6 +130,14 @@ as their versions and logs: `--evidence FILE` reads it as JSON, and a Node
 tool makes its own report command of the package's `report` function.
 [Evidence from other tools](docs/evidence-from-other-tools.md) says how.
 
+A maintainer opens a report someone sent them with `open`. It reads only the
+report's data and writes it into their own copy of the page, as
+`opened-<name>`: nothing the sender wrote runs on their machine.
+
+```sh
+npx @evref-bl/coding-agent-timeline open report-1a2b3c4d.html
+```
+
 ## More
 
 - [Reading the page](docs/reading-the-page.md): the lanes, the panel, the
