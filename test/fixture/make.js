@@ -146,6 +146,14 @@ export function session(sid, cwd, { entry = "cli", version = "2.1.0", branch = "
 }
 
 export const text = (t) => ({ type: "text", text: t });
+/** Claude Code's record of a context compaction, which holds the turn's prompt. */
+const compacted = (sid, uuid, t, trigger, preTokens, extra = {}) => ({ type: "system", subtype: "compact_boundary", uuid, sessionId: sid,
+  timestamp: t, level: "info", content: "Conversation compacted",
+  compactMetadata: { trigger, preTokens, postTokens: 9000, runningTurnPrompt: "The words of the compacted turn" }, ...extra });
+/** Claude Code's record of a failed API request it retries, with its message. */
+const apiError = (sid, uuid, t, attempt, error, extra = {}) => ({ type: "system", subtype: "api_error", uuid, sessionId: sid,
+  timestamp: t, level: "error", error: { message: "Connection error to the private host", ...error },
+  retryAttempt: attempt, maxRetries: 10, retryInMs: 500, ...extra });
 const opus = (i, o, extra = {}) => ({ usage: { input_tokens: i, output_tokens: o, cache_read_input_tokens: 4000,
   cache_creation_input_tokens: 600, ...extra } });
 
@@ -175,6 +183,7 @@ function transcripts(config, work, home, sha) {
     .result("2026-11-02T09:00:41.200Z", "toolu_a05", "Exit code 1\nnpm error Missing script: \"test\"", true)
     .call("2026-11-02T09:00:42.000Z", "toolu_a06", "Read", { file_path: "missing.md" }, opus(300, 40))
     .result("2026-11-02T09:00:42.100Z", "toolu_a06", "<tool_use_error>File does not exist.</tool_use_error>", true)
+    .raw(apiError(SID.a, "aaaa1111-e1", "2026-11-02T09:00:43.000Z", 1, { connection: { code: "ENOTFOUND", message: "getaddrinfo ENOTFOUND" } }))
     .say("2026-11-02T09:00:45.000Z", [text("Done: the price list is in, and pull request 7 holds it.")],
       { model: "claude-sonnet-4-5-20250929", usage: { input_tokens: 700, output_tokens: 90, speed: "fast" } })
     .raw({ type: "api-request", sessionId: SID.a, timestamp: "2026-11-02T09:00:46.000Z" }, "this line is not JSON")
@@ -186,6 +195,8 @@ function transcripts(config, work, home, sha) {
     .prompt("2026-11-02T09:12:00.000Z", "[Request interrupted by user]")
     .prompt("2026-11-02T09:12:30.000Z", "Caveat: this is the host's.", { isMeta: true })
     .prompt("2026-11-02T09:15:00.000Z", longPrompt)
+    .raw(compacted(SID.a, "aaaa1111-c1", "2026-11-02T09:15:01.000Z", "auto", 168000))
+    .prompt("2026-11-02T09:15:01.500Z", "This session is being continued from a previous conversation.", { isCompactSummary: true })
     .call("2026-11-02T09:15:05.000Z", "toolu_a08", "WebSearch", { query: "tea prices" },
       { model: "claude-opus-5-5", usage: { input_tokens: 100, output_tokens: 20, server_tool_use: { web_search_requests: 2 } } })
     .raw({ type: "attachment", uuid: `${SID.a.slice(0, 8)}-q1`, sessionId: SID.a, timestamp: "2026-11-02T09:15:06.000Z",
@@ -206,6 +217,8 @@ function transcripts(config, work, home, sha) {
     .say("2026-11-02T09:05:15.000Z", [{ type: "tool_use", id: "toolu_s01", name: "Grep", input: { pattern: "total" } }],
       { model: "claude-haiku-4-5-20251001", usage: { input_tokens: 2000, output_tokens: 50 }, sidechain: true })
     .result("2026-11-02T09:05:16.000Z", "toolu_s01", "prices.md", false, { isSidechain: true })
+    .raw(apiError(SID.a, "aaaa1111-e2", "2026-11-02T09:05:20.000Z", 2, { status: 529, message: "Overloaded" }, { isSidechain: true }),
+      compacted(SID.a, "aaaa1111-c2", "2026-11-02T09:05:30.000Z", "auto", 150000, { isSidechain: true }))
     .say("2026-11-02T09:05:50.000Z", [text("The totals are in prices.md.")],
       { model: "claude-haiku-4-5-20251001", usage: { input_tokens: 2100, output_tokens: 30 }, sidechain: true });
   write(path.join(projects, dirOf(shop), SID.a, "subagents", "agent-a1b2c3.jsonl"), sub.lines);
@@ -258,8 +271,12 @@ function transcripts(config, work, home, sha) {
     .result("2026-11-03T14:10:03.000Z", "toolu_c06", "stopped")
     .call("2026-11-03T14:11:00.000Z", "toolu_c07", P("evaluate"), { image: "lab-dev", code: "Smalltalk version" }, opus(500, 50))
     .result("2026-11-03T14:11:00.500Z", "toolu_c07", "no image is running", true)
+    .raw(compacted(SID.c, "cccc3333-c1", "2026-11-03T14:11:30.000Z", "manual", 120000))
+    .call("2026-11-03T14:12:00.000Z", "toolu_c13", "AskUserQuestion", { questions: [{ question: "Start the image again?" }] }, opus(500, 50))
+    .result("2026-11-03T14:16:00.000Z", "toolu_c13", "The user answered: yes")
     .call("2026-11-03T14:20:00.000Z", "toolu_c08", "Bash", { command: "git commit -m 'Load the parser'" }, opus(500, 50))
     .result("2026-11-03T14:20:01.000Z", "toolu_c08", `[main ${sha.parser.slice(0, 9)}] Load the parser`)
+    .raw(apiError(SID.c, "cccc3333-e1", "2026-11-03T14:20:30.000Z", 1, { connection: { code: "ECONNRESET" } }))
     .call("2026-11-03T14:25:00.000Z", "toolu_c09", "Bash", { command: "glab mr create --fill" }, opus(500, 50))
     .result("2026-11-03T14:25:04.000Z", "toolu_c09", "https://gitlab.example.com/group/sub/lab/-/merge_requests/3")
     .call("2026-11-03T14:30:00.000Z", "toolu_c10", P("image_stop"), { all: true }, opus(500, 50))

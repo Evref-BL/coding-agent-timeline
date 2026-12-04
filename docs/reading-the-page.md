@@ -5,8 +5,10 @@
 Each session is a lane: ▼ marks a prompt, a tick under it each message the
 agent wrote, taller for its answer, and the thin rows below are the tool calls
 it led to, one row per kind, as wide as the call took. A red line
-under a call marks a failure. A session forked or resumed from another sits
-under it, indented.
+under a call marks a failure. A dashed line across the lane marks where the
+agent's context was compacted, and a red ring on the prompt row a request to
+the model's API that failed and was retried. A session forked or resumed from
+another sits under it, indented.
 
 Above the sessions, the repositories, those of the project chosen if one is: their commits as ticks, their releases
 as diamonds, and their pull requests as bars from opening to merge. Each
@@ -18,16 +20,23 @@ taller rows, and drag across the strip above to pick a range.
 
 ## The panel
 
-The panel beside the timeline shows what happened in view: calls by kind, the
-tools used most, and the failed calls, by class, by what the agent did next,
-by tool, and by error message when the same one repeats. Click one to outline
-its calls and list them.
+The panel beside the timeline shows what happened in view: the agent's work,
+calls by kind, the tools used most with the time they took, and the failed
+calls, by class, by what the agent did next, by tool, and by error message
+when the same one repeats. Click one to outline its calls and list them.
+
+The agent's work is its worktime, the sum of its turns less the time it
+waited for your answers, beside the sessions' length; how much of it went to
+the main agent's tool calls; the models it ran; the largest context it sent;
+the compactions of that context; and the API's errors. The bar above the
+timeline also counts the worktime in view.
 
 Click a prompt to see its turn: the agent's answer, what it wrote after its last
-call, and the calls, tokens, resources, commits and pull requests the turn led
-to. Click anything else, a call, a commit, a pull request, a
+call, and the calls, tokens, time in tools, resources, commits and pull
+requests the turn led to. A compaction or an API error opens the turn it came
+in. Click anything else, a call, a commit, a pull request, a
 release, a session's name or a resource's, to open it in the panel: what the
-timeline knows of it, a link to it on GitHub or GitLab, its turn, and ← → to
+timeline knows of it, a session's work among it, a link to it on GitHub or GitLab, its turn, and ← → to
 the one before and after it. In a session's report, a call's panel also shows
 its arguments and its answer.
 
