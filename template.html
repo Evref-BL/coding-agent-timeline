@@ -1223,6 +1223,11 @@ function drawCalls(top) {
       const a = Math.max(GUTTER, xOf(cS[cs[0]])), b = Math.min(W, xOf(agentEnd[g]));
       ctx.fillStyle = colors["surface-2"]; ctx.fillRect(a, y + 3, Math.max(1, b - a), KINDS.length * KROW + 2);
       hline(y + L.h);
+      // The selected turn, where it holds the subagent's calls.
+      if (state.sel >= 0 && P[state.sel].s === L.s && cs.some(i => cP[i] === state.sel)) {
+        const p = P[state.sel], x1 = Math.max(GUTTER, xOf(p.t)), x2 = Math.max(x1 + 2, xOf(Math.max(pEnd[state.sel], agentEnd[g])));
+        ctx.fillStyle = colors.band; ctx.fillRect(x1, y + 1, x2 - x1, L.h - 2);
+      }
       continue;
     }
     const s = S[L.s];
@@ -1473,7 +1478,13 @@ tl.addEventListener("pointercancel", () => {
   if (drag) { drag = null; tl.classList.remove("drag"); relayout(); }
 });
 tl.addEventListener("pointerleave", () => { if (!drag && !laneDrag) { state.hover = null; state.gut = -1; hideTip(); draw(); } });
-tl.addEventListener("dblclick", e => zoomAt(tOf(e.offsetX), 0.4));
+// A double click zooms on the time it points at; on a card or a group's
+// header, it is two clicks on what is there.
+tl.addEventListener("dblclick", e => {
+  const got = laneAt(e.offsetY);
+  if (!got || e.offsetX < cardEnd(got.L) || got.L.type === "group") return;
+  zoomAt(tOf(e.offsetX), 0.4);
+});
 document.addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || document.querySelector(".expView")) return;
   if (e.key === "Escape") { state.sel = -1; state.pick = null; drawAll(); renderPanel(); }

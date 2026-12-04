@@ -358,8 +358,13 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
   assert.ok(await says("Look around · subagent of Price list"));
   assert.ok(await says("Fully expanded"));
   await tap("Collapse · the sessions without their subagents' rows");
-  // The repositories and the images: one lane for all, a lane each.
+  // The repositories and the images: one lane for all, a lane each. A
+  // double click on a button is two clicks, and zooms nothing.
   await press("All");
+  const range = (await view()).range, plus = (await cards()).find((h) => h.t.includes("Expand · a lane for each repository"));
+  await page.mouse.dblclick(plus.x, plus.y);
+  assert.deepEqual((await view()).range, range);
+  await tap("Collapse · one lane for all the repositories");
   for (const [one, many] of [["repository", "repositories"], ["image", "images"]]) {
     await tap(`Expand · a lane for each ${one}`);
     await tap(`Collapse · one lane for all the ${many}`);
