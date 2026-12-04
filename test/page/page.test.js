@@ -442,3 +442,108 @@ test("an agent's message and its answer read on the timeline, and open their tur
   await page.keyboard.press("Escape");
   assert.deepEqual(errors, []);
 });
+
+/** How many pixels of the accent colour each point has around it, on the
+ * timeline. */
+const accentNear = (pts, r = 6) => page.evaluate(([pts, r]) => {
+  const tl = document.querySelector("#tl"), box = tl.getBoundingClientRect(), k = tl.width / box.width, ctx = tl.getContext("2d");
+  const [ar, ag, ab] = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim().match(/\w\w/g).map((h) => parseInt(h, 16));
+  return pts.map(({ x, y }) => {
+    const d = ctx.getImageData(Math.round((x - box.left - r) * k), Math.round((y - box.top - r) * k), Math.round(2 * r * k), Math.round(2 * r * k)).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - ar) < 14 && Math.abs(d[i + 1] - ag) < 14 && Math.abs(d[i + 2] - ab) < 14) n++;
+    return n;
+  });
+}, [pts, r]);
+
+test("the legend keeps each mark with what it belongs to", async () => {
+  const groups = await page.locator("#legend .grp").evaluateAll((gs) => gs.map((g) => [g.querySelector("b").innerText, [...g.querySelectorAll(":scope > span")].map((s) => s.innerText.trim())]));
+  assert.deepEqual(groups.slice(0, 3).map(([g]) => g.toLowerCase()), ["sessions", "calls", "repositories"]);
+  assert.deepEqual(groups[0][1], ["Prompt", "Subagent prompt", "Agent message", "Answer", "Error", "Compaction", "API error", "Branch"]);
+  assert.deepEqual(groups[2][1], ["Commit", "PR", "Open", "Closed", "Release"]);
+});
+
+test("a release lights the commits and merges it holds, and they name their release", async () => {
+  await page.keyboard.press("Escape");
+  await page.fill("#from", "2026-11-02T09:58");
+  await page.fill("#to", "2026-11-02T18:30");
+  await page.locator("#to").press("Enter");
+  // A lane for each repository, where its PRs are bars.
+  const each = (await tooltips()).find((h) => h.t.startsWith("Expand · a lane for each repository"));
+  assert.ok(each, "no card expands the repositories");
+  await page.mouse.click(each.x, each.y);
+  const tips = await tooltips(), at = (start) => tips.find((h) => h.t.startsWith(start));
+  const commits = ["Add the price list", "Fix the totals", "Rename the list"].map((s) => at(s));
+  const release = at("example/shop v1.0"), pr = at("example/shop#7");
+  assert.ok(commits.every(Boolean) && release && pr, "a commit, the release or the PR has no tooltip");
+  assert.ok((await accentNear(commits, 5)).every((n) => n === 0), "a commit is lit before anything is open");
+  await page.mouse.click(release.x, release.y);
+  assert.match(await page.locator("#panel").innerText(), /COMMITS BEFORE IT · 5[^]*MERGED BEFORE IT · 1\n[^]*Add the price list/);
+  assert.ok((await accentNear(commits, 5)).every((n) => n > 0), "the release's commits are not lit");
+  assert.ok((await accentNear([pr], 8))[0] > 0, "the release's PR is not lit");
+  // A commit names its release, lit on the timeline, and opens it.
+  await page.mouse.click(commits[1].x, commits[1].y);
+  assert.match(await page.locator("#panel").innerText(), /Released in\nv1\.0 · /);
+  assert.ok((await accentNear([release], 8))[0] > 0, "the commit's release is not lit");
+  await page.locator('#panel [data-pk^="release:"]').click();
+  assert.match(await page.locator("#panel").innerText(), /Release · example\/shop/);
+  // A merge does too.
+  await page.mouse.click(pr.x, pr.y);
+  assert.match(await page.locator("#panel").innerText(), /Released in\nv1\.0 · /);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+});
+
+test("the panel's messages, answer and subagents select what they name", async () => {
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  const tips = await tooltips(), said = tips.find((h) => h.t.startsWith("Agent message")), answer = tips.find((h) => h.t.startsWith("Answer"));
+  await page.mouse.click(said.x, said.y);
+  assert.ok((await accentNear([said], 6))[0] > 0, "the message clicked is not ringed");
+  await page.locator('#panel [data-ans="1"]').click();
+  assert.equal(await page.locator("#panel [data-msg].on").count(), 1);
+  assert.ok(await page.locator('#panel [data-ans="1"]').evaluate((el) => el.classList.contains("on")), "the answer is not marked");
+  assert.ok((await accentNear([answer], 6))[0] > 0, "the answer clicked is not ringed");
+  assert.ok((await accentNear([said], 3))[0] === 0, "the message is still ringed");
+  // The turn that told a subagent lists it; it opens the subagent's prompt,
+  // then what it answered.
+  await page.fill("#from", "2026-11-02T10:04");
+  await page.fill("#to", "2026-11-02T10:07");
+  await page.locator("#to").press("Enter");
+  const command = (await tooltips()).find((h) => h.t.startsWith("Command"));
+  await page.mouse.click(command.x, command.y);
+  const subs = page.locator('#panel [data-pk^="aprompt:"]');
+  assert.match(await subs.first().innerText(), /↳ Look around/);
+  await subs.first().click();
+  assert.match(await page.locator("#panel").innerText(), /Subagent prompt · [^]*Find the totals/);
+  await page.locator('#panel [data-ans="1"]').click();
+  assert.ok(await page.locator('#panel [data-ans="1"]').evaluate((el) => el.classList.contains("on")), "the subagent's answer is not marked");
+  // The call that started it names it, and its session lists it.
+  await page.locator('#panel [data-pk^="call:"]').first().click();
+  assert.match(await page.locator("#panel").innerText(), /Subagent\nLook around/);
+  await page.locator('#panel [data-pk^="session:"]').first().click();
+  assert.match(await page.locator("#panel").innerText(), /SUBAGENTS · 1\n[^]*↳ Look around/);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+});
+
+test("a card's tooltip follows the click that changes it", async () => {
+  await page.fill("#from", "2026-11-02T09:58");
+  await page.fill("#to", "2026-11-02T10:30");
+  await page.locator("#to").press("Enter");
+  const at = await page.evaluate(() => {
+    const tl = document.querySelector("#tl"), tip = document.querySelector("#tip"), box = tl.getBoundingClientRect();
+    for (let y = box.top + 2; y < box.bottom; y += 3) for (let x = box.left + 2; x < box.left + 420; x += 4) {
+      tl.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+      if (!tip.hidden && tip.innerText.startsWith("Collapse")) return { x, y, t: tip.innerText };
+    }
+  });
+  assert.ok(at, "no card says Collapse");
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down(); await page.mouse.up();
+  const now = await page.locator("#tip").innerText();
+  assert.notEqual(now, at.t, "the tooltip still says what the click changed");
+  assert.match(now, /^(Collapse|Expand)/);
+  assert.deepEqual(errors, []);
+});

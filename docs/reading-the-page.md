@@ -37,6 +37,9 @@ The call open in the panel stays outlined in all of them.
 Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll for
 taller rows, and drag across the strip above to pick a range.
 
+The legend above the timeline puts each mark with what it belongs to: a
+session's lane, its calls, the repositories, each plugin's resources.
+
 ## The panel
 
 The panel beside the timeline shows what happened in view: the agent's work,
@@ -54,8 +57,10 @@ where they come from. The line under the title counts the same for all the
 data.
 
 Click a prompt to see its turn: the agent's messages, its answer, what it
-wrote after its last call, and the calls, tokens, time in tools, resources,
-commits and pull requests the turn led to. A turn lasts until the subagents it
+wrote after its last call, the subagents it told, and the calls, tokens, time
+in tools, resources, commits and pull requests the turn led to. Click a
+message or the answer to mark it on the timeline, and a subagent to open what
+it was told. A turn lasts until the subagents it
 started have answered. **← Previous** and **Next →** go through every turn of
 the session, whatever started it: your prompt, a notification, another
 session's message; **← Prompt** and **Prompt →** through your prompts only.
@@ -63,7 +68,10 @@ The arrow keys do the same, with ⇧ for your prompts. A compaction or an API
 error opens the turn it came in. Click anything else, a call, a commit, a pull request, a
 release, a session's name or a resource's, to open it in the panel: what the
 timeline knows of it, a session's work among it, a link to it on GitHub or GitLab, its turn, and ← → to
-the one before and after it. In a session's report, a call's panel also shows
+the one before and after it. A release lights the commits written and the
+pull requests merged since the one before it; a commit or a merged pull
+request lights the release it went out in, and names it. A session lists its
+subagents, and the call that started a subagent names it. In a session's report, a call's panel also shows
 its arguments and its answer; on the page of all sessions, it gives the command
 that makes that report.
 
