@@ -459,7 +459,7 @@ const accentNear = (pts, r = 6) => page.evaluate(([pts, r]) => {
 test("the legend keeps each mark with what it belongs to", async () => {
   const groups = await page.locator("#legend .grp").evaluateAll((gs) => gs.map((g) => [g.querySelector("b").innerText, [...g.querySelectorAll(":scope > span")].map((s) => s.innerText.trim())]));
   assert.deepEqual(groups.slice(0, 3).map(([g]) => g.toLowerCase()), ["sessions", "calls", "repositories"]);
-  assert.deepEqual(groups[0][1], ["Prompt", "Subagent prompt", "Agent message", "Answer", "Error", "Compaction", "Branch", "API error"]);
+  assert.deepEqual(groups[0][1], ["Prompt", "Subagent prompt", "Agent message", "Answer", "Error", "Compaction", "Branch", "API error", "Context"]);
   assert.deepEqual(groups[2][1], ["Commit", "PR", "Open", "Closed", "Release"]);
   assert.deepEqual([groups[3][0].toLowerCase(), groups[3][1]], ["images", ["Image", "Running"]]);
 });
@@ -602,7 +602,8 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
   await mark("Prompt").click();
   assert.ok(!(await has(/^Prompt ·/)), "a prompt still answers the pointer");
   await mark("Prompt").click();
-  assert.equal(await page.locator("#legend .off").count(), 0);
+  // Context alone is off until clicked.
+  assert.deepEqual(await page.locator("#legend .off").evaluateAll((ms) => ms.map((m) => m.dataset.mark)), ["+context"]);
   assert.deepEqual(errors, []);
 });
 
@@ -721,5 +722,298 @@ test("the header's Clear takes off what a click or a search left highlighted, wh
   await page.locator("#tl").focus();
   await page.keyboard.press("Escape");
   assert.ok(await clear.isDisabled(), "Escape left the failed calls outlined");
+  assert.deepEqual(errors, []);
+});
+
+test("back and forward go through what was selected, ‹ › as the browser's own", async () => {
+  await page.keyboard.press("Escape");
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  const title = () => page.locator("#panel h2").first().innerText();
+  const tips = await tooltips();
+  const bash = tips.find((h) => h.t.startsWith("Bash · Shell")), read = tips.find((h) => h.t.startsWith("Read"));
+  await page.mouse.click(bash.x, bash.y);
+  await page.mouse.click(read.x, read.y);
+  assert.equal(await title(), "Read");
+  assert.match(await page.locator("#back").getAttribute("title"), /^Back to “Bash”/);
+  assert.ok(await page.locator("#fwd").isDisabled());
+  await page.locator("#back").click();
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Bash");
+  assert.match(await page.locator("#fwd").getAttribute("title"), /^Forward to “Read”/);
+  await page.locator("#fwd").click();
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Read");
+  // Clearing is an entry too: the browser's back brings the selection back.
+  await page.keyboard.press("Escape");
+  assert.equal(await title(), "In view");
+  await page.goBack();
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Read");
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+});
+
+test("the panel folds away, its button on the timeline naming what is open, and the header folds into its title", async () => {
+  const size = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() =>
+    done([document.querySelector("#tl").clientWidth, document.querySelector("#tl").clientHeight])))));
+  const [w, h] = await size();
+  const home = () => page.evaluate(() => document.querySelector("#foldPanel").parentElement.className);
+  assert.equal(await home(), "panel-box", "the fold is not in the panel's corner");
+  await page.locator("#foldPanel").click();
+  assert.equal(await home(), "tl-box", "the fold is not on the timeline");
+  // The timeline takes the panel's room a frame later, and the call moves with it.
+  await size();
+  const bash = (await tooltips()).find((t) => t.t.startsWith("Bash · Shell"));
+  await page.mouse.click(bash.x, bash.y);
+  assert.ok(await page.locator("#panel").isHidden());
+  assert.equal(await page.locator("#foldPanel").getAttribute("title"), "Unfold the panel, open on “Bash”");
+  assert.ok((await size())[0] > w + 380, "the timeline did not take all the panel's room");
+  await page.locator("#foldTop").click();
+  assert.ok(await page.locator("#from").isHidden() && await page.locator("#legend").isHidden());
+  const h1 = (await size())[1];
+  assert.ok(h1 > h + 80, `the timeline did not take the header's room: ${h} to ${h1}`);
+  await page.locator("#foldPanel").click();
+  await page.locator("#foldTop").click();
+  assert.ok(await page.locator("#panel").isVisible() && await page.locator("#from").isVisible());
+  assert.deepEqual(await size(), [w, h]);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+});
+
+test("the buttons that have a gesture or a key say it", async () => {
+  const mod = await page.evaluate(() => /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl");
+  assert.match(await page.locator("#zin").getAttribute("title"), new RegExp(`^Zoom in \\(${mod}-scroll or pinch`));
+  assert.match(await page.locator("#zout").getAttribute("title"), new RegExp(`^Zoom out \\(${mod}-scroll or pinch`));
+  const tips = await tooltips();
+  const read = tips.find((t) => t.t.startsWith("Read"));
+  await page.mouse.click(read.x, read.y);
+  assert.match(await page.locator("#nx").getAttribute("title"), /\(→\)$/);
+  assert.match(await page.locator("#cl").getAttribute("title"), /^Close it \(Esc/);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+});
+
+test("the search finds sessions and repositories, and shows only or hides the lanes of what it found", async () => {
+  await page.keyboard.press("Escape");
+  await page.locator("[data-span=all]").click();
+  await page.fill("#q", "shop");
+  const sessions = page.locator('#panel [data-sec="q-sessions"]');
+  await sessions.waitFor();
+  assert.match(await sessions.innerText(), /^SESSIONS · 3\n/);
+  assert.match(await page.locator('#panel [data-sec="q-repos"]').innerText(), /example\/shop · 5 commits/);
+  const prompts = (n) => page.waitForFunction((n) => new RegExp(`^${n}\\s*PROMPTS`).test(document.querySelector("#stats").innerText), n);
+  await sessions.locator("[data-act=only]").click();
+  await prompts(9);
+  // A found session's panel offers its lane too; Hide hides it.
+  await sessions.locator("[data-go=s]").last().click();
+  await page.locator("#panel [data-act=hide]").click();
+  assert.match(await page.locator("#hidBtn").innerText(), /^Hidden · 1/);
+  await page.locator("#hidBtn").click();
+  await page.locator("#showAll").click();
+  await page.keyboard.press("Escape");
+  const groupSolo = (await tooltips()).find((h) => h.t.startsWith("Show all the sessions again"));
+  await page.mouse.click(groupSolo.x, groupSolo.y);
+  await page.locator("[data-span=all]").click();
+  await prompts(13);
+  // All found, each group's lanes: the sessions found or holding a prompt or
+  // call found, the repository found or holding a pull request or release.
+  await page.fill("#q", "shop");
+  const all = page.locator("#panel .lanes").first();
+  assert.equal(await all.innerText(), "Show only all found\nHide all found");
+  assert.match(await all.locator("[data-act=only]").getAttribute("title"), /: 4 sessions, 1 repository;/);
+  await all.locator("[data-act=only]").click();
+  await prompts(10);
+  // Each group's header S shows its lanes again, the layout moving after each.
+  for (const many of ["repositories", "sessions"]) {
+    const t = (await tooltips()).find((h) => h.t.startsWith(`Show all the ${many} again`));
+    await page.mouse.click(t.x, t.y);
+  }
+  await page.fill("#q", "");
+  await prompts(13);
+  assert.deepEqual(errors, []);
+});
+
+test("a cursor line follows the pointer down the lanes, its time on the axis", async () => {
+  await page.keyboard.press("Escape");
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  const box = await page.locator("#tl").boundingBox();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + 200);
+  assert.ok(await page.locator("#cursor").isVisible());
+  assert.match(await page.locator("#cursorAt").innerText(), /^10:0\d:\d\d$/);
+  await page.mouse.move(box.x + 40, box.y + 200);
+  assert.ok(await page.locator("#cursor").isHidden(), "the cursor stays over the cards");
+  assert.deepEqual(errors, []);
+});
+
+test("Z and ⇧Z go back and forth through the ranges looked at", async () => {
+  const range = () => page.evaluate(() => [document.querySelector("#from").value, document.querySelector("#to").value]);
+  const settle = () => page.waitForTimeout(650);
+  await page.fill("#from", "2026-11-02T09:00");
+  await page.fill("#to", "2026-11-02T12:00");
+  await page.locator("#to").press("Enter");
+  await settle();
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  await settle();
+  assert.match(await page.locator("#zback").getAttribute("title"), /^Back to .* \(Z\)$/);
+  await page.locator("#tl").focus();
+  await page.keyboard.press("z");
+  assert.deepEqual(await range(), ["2026-11-02T09:00", "2026-11-02T12:00"]);
+  await page.keyboard.press("Shift+Z");
+  assert.deepEqual(await range(), ["2026-11-02T09:59", "2026-11-02T10:02"]);
+  assert.ok(await page.locator("#zfwd").isDisabled());
+  await page.locator("#zback").click();
+  assert.deepEqual(await range(), ["2026-11-02T09:00", "2026-11-02T12:00"]);
+  await page.locator("#zfwd").click();
+  assert.deepEqual(errors, []);
+});
+
+test("M drops a marker where the pointer is; Locations names it, and saves views that 1 to 9 bring back", async () => {
+  const range = () => page.evaluate(() => [document.querySelector("#from").value, document.querySelector("#to").value]);
+  const box = await page.locator("#tl").boundingBox();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + 200);
+  await page.keyboard.press("m");
+  assert.equal(await page.locator("#locBtn").innerText(), "Locations · 1");
+  const flag = (await tooltips()).find((h) => /^Marker 1 · marker 1\n/.test(h.t));
+  assert.ok(flag, "no marker's flag on the axis");
+  await page.locator("#locBtn").click();
+  await page.locator("#locPop [data-mk] input").fill("Lunch");
+  await page.locator("#locPop [data-mk] input").press("Enter");
+  // A view keeps the range and the lanes hidden.
+  await page.locator("#vsave").click();
+  assert.match(await page.locator("#locPop [data-vw] input").inputValue(), /^View 1$/);
+  await page.locator("#locBtn").click();
+  const kept = await range();
+  await page.locator("[data-span=all]").click();
+  const hide = (await tooltips()).find((h) => h.t.startsWith("Hide this lane"));
+  await page.mouse.click(hide.x, hide.y);
+  await page.locator("#tl").focus();
+  await page.keyboard.press("1");
+  assert.deepEqual(await range(), kept);
+  assert.ok(await page.locator("#hid").isHidden(), "the view did not bring the hidden lane back");
+  assert.ok((await tooltips()).some((h) => /^Lunch · marker 1\n/.test(h.t)), "the marker kept its old name");
+  // Deleted, they leave the page.
+  await page.locator("#locBtn").click();
+  await page.locator("#locPop [data-mk] [data-del]").click();
+  await page.locator("#locPop [data-vw] [data-del]").click();
+  await page.locator("#locBtn").click();
+  assert.equal(await page.locator("#locBtn").innerText(), "Locations");
+  assert.deepEqual(errors, []);
+});
+
+test("? lists the keys and gestures, and Esc closes it", async () => {
+  await page.locator("#tl").focus();
+  await page.keyboard.press("?");
+  const sheet = page.locator("#keys");
+  assert.ok(await sheet.isVisible());
+  const text = await sheet.innerText();
+  for (const part of ["MOVING", "SELECTING", "LANES", "MARKERS AND VIEWS", "PAGE"]) assert.ok(text.includes(part), part);
+  await page.keyboard.press("Escape");
+  assert.ok(await sheet.isHidden());
+  assert.deepEqual(errors, []);
+});
+
+test("Context adds a row of each session's context; a card meters its calls, takes a colour, a height and solo safe", async () => {
+  await page.locator("[data-span=all]").click();
+  await page.locator('[data-mark="+context"]').click();
+  await page.fill("#from", "2026-11-02T09:58");
+  await page.fill("#to", "2026-11-02T10:25");
+  await page.locator("#to").press("Enter");
+  const tips = await tooltips();
+  assert.ok(tips.some((h) => /^5,800 tokens of context · /.test(h.t)), "no context row");
+  const card = tips.find((h) => h.t.startsWith("Price list\n"));
+  assert.match(card.t, /10 calls in view, the busiest of its group/);
+  // A colour, from a right-click on the card.
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.locator('#colorPop [data-c="green"]').click();
+  assert.ok(await page.locator("#colorPop").isHidden());
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), '{"s:aaaa1111":"green"}');
+  // Taller rows, from the card's lower edge; a double click puts it back.
+  const edge = tips.find((h) => h.t.startsWith("Drag for taller"));
+  const h0 = await page.evaluate(() => document.querySelector("#spacer").offsetHeight);
+  await page.mouse.move(edge.x, edge.y);
+  await page.mouse.down();
+  await page.mouse.move(edge.x, edge.y + 60, { steps: 4 });
+  await page.mouse.up();
+  assert.match(await page.evaluate(() => localStorage.getItem("usage-timeline.heights")), /"s:aaaa1111":/);
+  await page.mouse.dblclick(edge.x, edge.y + 60);
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.heights")), "{}");
+  assert.equal(await page.evaluate(() => document.querySelector("#spacer").offsetHeight), h0);
+  // Solo safe: ⌥-click on S, and the tooltip says it.
+  await page.locator("[data-span=all]").click();
+  const solo = (await tooltips()).find((h) => h.t.startsWith("Solo · only this session"));
+  await page.keyboard.down("Alt");
+  await page.mouse.click(solo.x, solo.y);
+  await page.keyboard.up("Alt");
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.soloSafe")), '["s:aaaa1111"]');
+  // Put back.
+  await page.keyboard.down("Alt");
+  await page.mouse.click(solo.x, solo.y);
+  await page.keyboard.up("Alt");
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.soloSafe")), "[]");
+  const card2 = (await tooltips()).find((h) => h.t.startsWith("Price list\n"));
+  await page.mouse.click(card2.x, card2.y, { button: "right" });
+  await page.locator('#colorPop [data-c=""]').click();
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), "{}");
+  await page.locator('[data-mark="+context"]').click();
+  assert.deepEqual(errors, []);
+});
+
+test("the panel's Lanes lists the lanes in view, busiest first, with their S and ×", async () => {
+  await page.locator("[data-span=all]").click();
+  const mixer = page.locator("[data-sec=mixer]");
+  const names = await mixer.locator(".nm").allInnerTexts();
+  assert.deepEqual(names.slice(0, 2), ["Parser loader", "Price list"]);
+  assert.match(await mixer.innerText(), /28 min · 13 calls · 3 failed · \$0\.14/);
+  await mixer.locator("[data-mg=sessions]").nth(1).click();
+  await page.waitForFunction(() => document.querySelector("#stats").innerText.includes("10TOOL CALLS"));
+  assert.equal(await page.locator("[data-sec=mixer] .mix.off").count(), 6, "the others are not dimmed");
+  await page.locator("[data-sec=mixer] [data-mg=sessions]").nth(1).click();
+  await page.waitForFunction(() => document.querySelector("#stats").innerText.includes("28TOOL CALLS"));
+  assert.deepEqual(errors, []);
+});
+
+test("Align lays the sessions, turns, repositories or resources in view from their own start; a click opens one, Esc leaves", async () => {
+  await page.locator("[data-span=all]").click();
+  await page.locator("#alignBtn").click();
+  assert.ok(await page.locator("#align").isVisible());
+  const box = await page.locator("#align").boundingBox();
+  await page.mouse.move(box.x + 60, box.y + 45);
+  assert.match(await page.locator("#tip").innerText(), /^Price list\n21 min 5 s long/);
+  await page.mouse.click(box.x + 60, box.y + 45);
+  assert.equal(await page.locator("#panel h2").innerText(), "Price list");
+  // Turns, repositories and resources align too.
+  assert.deepEqual(await page.locator("#alignBy option").allInnerTexts(), ["Sessions · 7", "Turns · 14", "Repositories · 4", "Images · 1"]);
+  await page.selectOption("#alignBy", "turns");
+  await page.mouse.move(box.x + 60, box.y + 45);
+  assert.match(await page.locator("#tip").innerText(), /^Add the price list/);
+  await page.selectOption("#alignBy", "repos");
+  await page.mouse.move(box.x + 60, box.y + 40);
+  assert.match(await page.locator("#tip").innerText(), /^example\/shop\nFirst seen/);
+  await page.selectOption("#alignBy", "sessions");
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#align").isHidden());
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+});
+
+test("a click on the time axis puts the playhead; Space plays it, and the view follows", async () => {
+  await page.fill("#from", "2026-11-02T09:50");
+  await page.fill("#to", "2026-11-02T10:10");
+  await page.locator("#to").press("Enter");
+  const box = await page.locator("#tl").boundingBox();
+  // 10:05, past three quarters of the view.
+  const x = await page.evaluate(() => { const tl = document.querySelector("#tl"), g = 210, w = tl.clientWidth; return g + 0.75 * (w - g - 10) + 1; });
+  await page.mouse.click(box.x + x + 20, box.y + 10);
+  assert.ok(await page.locator("#playhead").isVisible());
+  await page.locator("#tl").focus();
+  await page.keyboard.press("Space");
+  assert.equal(await page.locator("#play").getAttribute("aria-pressed"), "true");
+  await page.waitForTimeout(1200);
+  await page.keyboard.press("Space");
+  assert.equal(await page.locator("#play").getAttribute("aria-pressed"), "false");
+  assert.notEqual(await page.inputValue("#from"), "2026-11-02T09:50", "the view did not follow the playhead");
   assert.deepEqual(errors, []);
 });
