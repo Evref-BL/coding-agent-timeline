@@ -46,7 +46,7 @@ import {
 import { dateOf, dfDay, dfTime, esc, fmtDur, lowerBound, prNum } from "./format.ts";
 import { colors, failMatch, init, markOn, readColors, state, view } from "./state.ts";
 import { search, sessionName } from "./search.ts";
-import { $, ctx, tl, wrap } from "./dom.ts";
+import { $, MAC, ctx, tl, wrap } from "./dom.ts";
 import { CTX_MAX } from "./controls.ts";
 import {
   AXIS,
@@ -75,7 +75,7 @@ import {
 } from "./layout.ts";
 import { markerX, markers } from "./markers.ts";
 import { placeCursor, placePlayhead } from "./playback.ts";
-import { MAC, laneKey, solo, soloPick, soloSafe, soloed } from "./lanes.ts";
+import { laneKey, solo, soloPick, soloSafe, soloed } from "./lanes.ts";
 import { drawOverview } from "./overview.ts";
 import { drawLaneDrag } from "./pointer.ts";
 import { laneAt } from "./hit.ts";

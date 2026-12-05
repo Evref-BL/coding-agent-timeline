@@ -4,7 +4,7 @@ import { D, P, T0 } from "./data.ts";
 import { dateOf } from "./format.ts";
 import { state, view } from "./state.ts";
 import { $, panel, wrap } from "./dom.ts";
-import { MAC } from "./lanes.ts";
+import { MAC } from "./dom.ts";
 import { drawAll } from "./draw.ts";
 import { setView } from "./pointer.ts";
 import { select } from "./hover.ts";

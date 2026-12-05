@@ -201,6 +201,28 @@ test("the page runs its own script, and nothing its data brings", async () => {
   errors.length = 0;
 });
 
+test("no module reads another's value before that module has run", async () => {
+  // esbuild makes the modules' top-level lets vars: read before its module
+  // has run, such a value is undefined, silently. As a let, the read throws.
+  const built = fs.readFileSync(path.join(ROOT, "dist", "template.html"), "utf8");
+  const strict = built.replace(/^var /gm, "let ");
+  assert.notEqual(strict, built, "the template has no top-level var to make a let");
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as PageData;
+  data.built = "2026-11-05T12:00:00+00:00";
+  const file = path.join(tmp, "strict.html");
+  writePage(tmp, JSON.stringify(data), file, strict);
+  const main = page;
+  usePage(await open(file));
+  try {
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    usePage(main);
+  }
+});
+
 test("markup in a page's data shows as text, wherever the page puts it", async () => {
   // A page someone sent can hold anything, even where the build writes
   // numbers, hashes, keys and ids.

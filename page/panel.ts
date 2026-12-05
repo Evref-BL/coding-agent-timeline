@@ -60,11 +60,10 @@ import {
 import { dateOf, dfDay, dfSec, esc, fmt, fmtDur, fmtN, fmtUsd, fmtWork, lowerBound, prNum, webUrl } from "./format.ts";
 import { SCOPES, colors, failMatch, state, view } from "./state.ts";
 import { search, sessionName } from "./search.ts";
-import { $, panel, wrap } from "./dom.ts";
+import { $, MAC, panel, wrap } from "./dom.ts";
 import { refilter } from "./controls.ts";
 import { lanes, relayout } from "./layout.ts";
 import {
-  MAC,
   callsIn,
   hiddenLanes,
   itemKey,

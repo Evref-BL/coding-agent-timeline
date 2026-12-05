@@ -20,7 +20,7 @@ import {
 import { esc, lowerBound } from "./format.ts";
 import { EXPORT_ID, init, repoInProject, state, view, visibleProject } from "./state.ts";
 import { sessionName } from "./search.ts";
-import { $ } from "./dom.ts";
+import { $, MAC } from "./dom.ts";
 import { placePop, refilter } from "./controls.ts";
 import { lanes, relayout } from "./layout.ts";
 import { laneGroup } from "./draw.ts";
@@ -84,7 +84,6 @@ const keepSafe = () => {
 export const soloOn = (g, key) => !soloed(g) || solo[g].has(key) || soloSafe.has(key);
 // While ⌘ (ctrl off a Mac) or ⇧ is held, a soloed group lays out its other
 // lanes again, dimmed, for more to be picked.
-export const MAC = /Mac|iP/.test(navigator.platform);
 // The buttons that have a gesture say it, in the platform's own keys.
 $("zin").title = `Zoom in (${MAC ? "⌘" : "Ctrl"}-scroll or pinch, or double-click the timeline)`;
 $("zout").title = `Zoom out (${MAC ? "⌘" : "Ctrl"}-scroll or pinch)`;

@@ -1,5 +1,5 @@
-// The page: its modules, run once each in this order as it opens, then its
-// first draw. A module's `let` is set only in that module, by a setter of its
+// The page: its modules, each run once as it opens, depth first in the order
+// their imports reach them, not the order listed here; then its first draw. A module's `let` is set only in that module, by a setter of its
 // own when another module needs to.
 
 import { D } from "./data.ts";

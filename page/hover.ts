@@ -45,12 +45,12 @@ import {
 import { dateOf, dfFullSec, esc, fmt, fmtDur, fmtIn, fmtN, fmtUsd, prNum } from "./format.ts";
 import { state, view } from "./state.ts";
 import { sessionName } from "./search.ts";
-import { tip, tl, wrap } from "./dom.ts";
+import { MAC, tip, tl, wrap } from "./dom.ts";
 import { CTX_MAX } from "./controls.ts";
 import { lanes, markedPrs, relayout, sessionLane, stepAt } from "./layout.ts";
 import { markers } from "./markers.ts";
 import { placePlayhead, setPlayT } from "./playback.ts";
-import { MAC, laneKey, soloClick } from "./lanes.ts";
+import { laneKey, soloClick } from "./lanes.ts";
 import { draw, drawAll, frames, meterLine, soloHtml, stepGroup, stepHtml, stepOk, toggleGroup } from "./draw.ts";
 import { setView, siblingsOf } from "./pointer.ts";
 import { cardEnd, hit, laneAt } from "./hit.ts";

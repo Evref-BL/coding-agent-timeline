@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { KINDS, callReader, clipEnds, kindOf } from "./calls.ts";
 import { PRICES_REF, costOf, priced, pricesOf } from "./cost.ts";
@@ -1236,13 +1237,35 @@ const TEMPLATE = new URL(
   import.meta.url,
 );
 
-/** timeline.html in `dir`, or `out`: the page, with the data packed into it.
- * Answers the path written. */
-export function writePage(dir: string, blob: string, out = path.join(dir, "timeline.html")): string {
-  if (!blob.startsWith('{"v":2,')) throw new BuildError(".data.json is from an older build: run it without --reuse");
-  let template: string;
+/** From the sources, builds the template when it is missing or older than
+ * page/ or its build script, before any data is read: a clone runs as it is
+ * after `npm ci`, and after a pull. The package ships it built. */
+export async function ensureTemplate(): Promise<void> {
+  if (!import.meta.url.endsWith(".ts")) return;
+  const root = new URL("../", import.meta.url);
+  const page = fileURLToPath(new URL("page/", root));
+  const script = new URL("scripts/build-page.ts", root);
+  const built = fs.existsSync(TEMPLATE) ? fs.statSync(TEMPLATE).mtimeMs : 0;
+  const sources = [...fs.readdirSync(page).map((f) => path.join(page, f)), fileURLToPath(script)];
+  if (sources.every((f) => fs.statSync(f).mtimeMs <= built)) return;
+  let buildPage: () => Promise<void>;
   try {
-    template = fs.readFileSync(TEMPLATE, "utf8");
+    ({ buildPage } = (await import(script.href)) as { buildPage: () => Promise<void> });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ERR_MODULE_NOT_FOUND" && /esbuild/.test((e as Error).message))
+      throw new BuildError("the page's template is to be built, by esbuild, which is not installed: run npm ci");
+    throw e;
+  }
+  await buildPage();
+}
+
+/** timeline.html in `dir`, or `out`: the page, with the data packed into it,
+ * written with `template`, the built one unless given. Answers the path
+ * written. */
+export function writePage(dir: string, blob: string, out = path.join(dir, "timeline.html"), template?: string): string {
+  if (!blob.startsWith('{"v":2,')) throw new BuildError(".data.json is from an older build: run it without --reuse");
+  try {
+    template ??= fs.readFileSync(TEMPLATE, "utf8");
   } catch {
     throw new BuildError("the page's template is not built: run npm run build:page");
   }

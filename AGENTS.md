@@ -35,8 +35,12 @@ Fix what Oxlint finds; turn a rule off only on its line, with the reason after
 
 The page is `page/`: `index.html`, its shell and markup; `style.css`; and
 TypeScript modules, one per area, from the data to the export. `main.ts` is
-the entry: it imports every module in the order they run as the page opens,
-then draws. `npm run build:page` bundles them with esbuild into one inline
+the entry: it imports every module, then draws. Modules run once each,
+depth first as their imports reach them, and esbuild makes their top-level
+`let`s `var`s: a module that reads another's value at its top level gets
+`undefined` if that module has not run yet. Read other modules' values in
+functions; constants every module needs live in `dom.ts`, which imports
+nothing. `npm run build:page` bundles them with esbuild into one inline
 module of `dist/template.html`, the template the build writes each page
 with; `npm run build`, `npm test` and the page tests build it first. Keep
 the bundle one module, with no `import()`: the page's policy runs one script,

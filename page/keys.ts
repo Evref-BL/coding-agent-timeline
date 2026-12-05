@@ -3,7 +3,7 @@
 import { esc } from "./format.ts";
 import { $ } from "./dom.ts";
 import { stepZoom } from "./zoom.ts";
-import { MAC } from "./lanes.ts";
+import { MAC } from "./dom.ts";
 
 // ---- Keys and gestures --------------------------------------------------------
 // Every key and gesture the page has, in the platform's keys. ? opens it.

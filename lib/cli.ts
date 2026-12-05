@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { ParseArgsOptionsConfig } from "node:util";
-import { REPORT_PARTS, build, checkEvidence, openPage } from "./build.ts";
+import { REPORT_PARTS, build, checkEvidence, ensureTemplate, openPage } from "./build.ts";
 import type { Evidence, EvidenceGiven } from "./build.ts";
 import { BuildError } from "./errors.ts";
 import { openFile, opener } from "./terminal.ts";
@@ -147,6 +147,7 @@ async function show(page: string): Promise<void> {
 /** Runs what failed with a BuildError as a message and status 1. */
 async function running(work: () => Promise<void>): Promise<number> {
   try {
+    await ensureTemplate();
     await work();
     return 0;
   } catch (e) {
