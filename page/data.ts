@@ -23,6 +23,18 @@ export async function pack(text) {
 }
 const dataEl = document.getElementById("data");
 export const D: PageData = JSON.parse(await unpack(dataEl.textContent));
+// A page holding data of another version (lib/data.ts) says so instead of
+// drawing it wrong: only a page put together by hand can, as the build and
+// `open` write this version only.
+const version: unknown = (D as { v?: unknown } | null)?.v;
+if (version !== (2 satisfies PageData["v"])) {
+  const which = typeof version === "number" ? `data v${version}` : "data of no version";
+  const p = document.createElement("p");
+  p.style.cssText = "margin: 2em; max-width: 40em";
+  p.textContent = `This page holds the timeline's ${which}, and it reads v2 only: open it with the coding-agent-timeline that made it.`;
+  document.body.replaceChildren(p);
+  throw new Error(`the page holds ${which}, not v2`);
+}
 dataEl.textContent = "";
 export const SKELETON = document.documentElement.cloneNode(true);
 export const T0 = D.t0;

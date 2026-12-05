@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { KINDS, callReader, clipEnds, kindOf } from "./calls.ts";
 import { PRICES_REF, costOf, priced, pricesOf } from "./cost.ts";
-import { PAGE_KEYS, RESOURCE_KEY } from "./data.ts";
+import { PAGE_KEYS, RESOURCE_KEY, VERSION, readData } from "./data.ts";
 import type {
   AgentPrompt as OutAgentPrompt,
   Commit as OutCommit,
@@ -274,7 +274,21 @@ export async function build({
     throw new BuildError(`--since is to be a day such as 2026-10-01, not ${JSON.stringify(since)}`);
   if (reuse) {
     if (!fs.existsSync(cache)) throw new BuildError("no data to reuse yet: run it without --reuse first");
-    return writePage(dir, fs.readFileSync(cache, "utf8"));
+    const blob = fs.readFileSync(cache, "utf8");
+    // writePage refuses an older build's; this version's is to hold what the
+    // page reads.
+    if (blob.startsWith('{"v":2,')) {
+      let data: unknown;
+      try {
+        data = JSON.parse(blob);
+      } catch {
+        throw new BuildError(".data.json is not JSON: run it without --reuse");
+      }
+      const { problems } = readData(data);
+      if (problems)
+        throw new BuildError(withProblems(".data.json is not what the page reads: run it without --reuse", problems));
+    }
+    return writePage(dir, blob);
   }
   const me = session ? null : authorPattern(config, dir); // before the long read, so that a missing author stops it
   const reader = callReader(plugins);
@@ -927,6 +941,16 @@ export async function build({
     });
     report(data, inDepth!, redact!, keep);
   }
+  // What the page reads, else a bug of the build's, found before it writes a
+  // page that would show it wrong.
+  const { problems } = readData(data);
+  if (problems)
+    throw new BuildError(
+      withProblems(
+        "the data built is not what the page reads, a bug: report it at https://github.com/Evref-BL/coding-agent-timeline/issues with these lines",
+        problems,
+      ),
+    );
   const blob = JSON.stringify(data);
   if (session) {
     return writePage(dir, blob, path.resolve(dir, out ?? `report-${cut(session.id, 8)}.html`));
@@ -1192,7 +1216,19 @@ export function openPage(file: string, out: string): string {
     throw new BuildError(`${file} is not a page of the timeline`);
   }
   if (!isDict(data) || !Number.isInteger(data.v)) throw new BuildError(`${file} is not a page of the timeline`);
-  if (data.v !== 2)
-    throw new BuildError(`${file} is from another version of the timeline, whose data is v${String(data.v)}, not v2`);
-  return writePage(path.dirname(out), JSON.stringify({ v: 2, ...data }), out);
+  if (data.v !== VERSION)
+    throw new BuildError(
+      `${file} is from another version of the timeline, whose data is v${String(data.v)}, not v${VERSION}`,
+    );
+  // Its data as the page reads it, or not at all: a page someone sent may
+  // hold anything.
+  const { problems } = readData(data);
+  if (problems)
+    throw new BuildError(withProblems(`${file} is not opened: its data is not what the page reads`, problems));
+  return writePage(path.dirname(out), JSON.stringify({ v: VERSION, ...data }), out);
+}
+
+/** A message, then each problem on a line of its own. */
+function withProblems(message: string, problems: string[]): string {
+  return [message + ":", ...problems.map((p) => "  " + p)].join("\n");
 }
