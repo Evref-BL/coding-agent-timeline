@@ -31,6 +31,26 @@ Oxlint checks the code with its type-aware rules, and Prettier formats it.
 Fix what Oxlint finds; turn a rule off only on its line, with the reason after
 `--`.
 
+## The page
+
+The page is `page/`: `index.html`, its shell and markup; `style.css`; and
+TypeScript modules, one per area, from the data to the export. `main.ts` is
+the entry: it imports every module in the order they run as the page opens,
+then draws. `npm run build:page` bundles them with esbuild into one inline
+module of `dist/template.html`, the template the build writes each page
+with; `npm run build`, `npm test` and the page tests build it first. Keep
+the bundle one module, with no `import()`: the page's policy runs one script,
+named by its hash, and an export is the page cloning itself.
+
+A module's top level runs once, as the page opens: there it declares and
+wires, and leaves drawing to `main.ts`. A `let` is set only in the module
+that declares it; another module calls a setter it exports. The page is
+type-checked without strict mode so far, by `page/tsconfig.json`.
+
+`npm run watch:page` rebuilds on each change to `page/` and writes
+`dist/dev/timeline.html`, the tests' made-up machine, to open in a browser
+and reload.
+
 ## Validation
 
 ```sh
