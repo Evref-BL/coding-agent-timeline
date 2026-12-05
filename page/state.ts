@@ -75,7 +75,9 @@ export const state: State = {
 // Marks the legend hides on the timeline, by key: prompt, msg, kind:<name>,
 // commit, run:<resource type>... An export keeps its own, starting from those
 // hidden when it was made.
-export const MARKS_KEY = D.span ? "usage-timeline.export.marks." + (D.id || D.span.join("-")) : "usage-timeline.marks";
+export const MARKS_KEY = D.span
+  ? "usage-timeline.export.marks." + (D.id || `${D.span[0]}-${D.span[1]}`)
+  : "usage-timeline.marks";
 export let hiddenMarks = new Set(Array.isArray(init.marks) ? init.marks : []);
 export function setHiddenMarks(s) {
   hiddenMarks = s;
@@ -98,7 +100,7 @@ export const prMark = (i) => {
 // The scope is remembered by what it leaves out, so that a kind of search
 // added later is in it; an export remembers its own.
 export const SCOPE_KEY = D.span
-  ? "usage-timeline.export.scopeOff." + (D.id || D.span.join("-"))
+  ? "usage-timeline.export.scopeOff." + (D.id || `${D.span[0]}-${D.span[1]}`)
   : "usage-timeline.scopeOff";
 try {
   if (Array.isArray(init.scope)) state.scope = new Set(init.scope.filter((k) => k in SCOPES));
@@ -133,4 +135,4 @@ readColors();
 
 export const visibleProject = (p) => state.project < 0 || p === state.project;
 // The id an export was made with, which its storage keys hold.
-export const EXPORT_ID = D.span ? D.id || D.span.join("-") : "";
+export const EXPORT_ID = D.span ? D.id || `${D.span[0]}-${D.span[1]}` : "";

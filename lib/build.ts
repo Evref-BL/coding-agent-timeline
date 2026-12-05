@@ -14,7 +14,19 @@ import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { KINDS, callReader, clipEnds, kindOf } from "./calls.ts";
 import { PRICES_REF, costOf, priced, pricesOf } from "./cost.ts";
-import type { PriceRow } from "./cost.ts";
+import { PAGE_KEYS, RESOURCE_KEY } from "./data.ts";
+import type {
+  AgentPrompt as OutAgentPrompt,
+  Commit as OutCommit,
+  Depth as InDepth,
+  LeftOut,
+  PageData,
+  PluginData as OutPlugin,
+  Prompt as OutPrompt,
+  PullRequest as OutPr,
+  Section,
+  Session as OutSession,
+} from "./data.ts";
 import { BuildError } from "./errors.ts";
 import { FAIL_CLASSES, failures } from "./failures.ts";
 import { PR_URL, readGithub, readGitlab } from "./forges.ts";
@@ -30,9 +42,11 @@ import type { Dict } from "./text.ts";
 import { dayNumber, localDay, when } from "./time.ts";
 import { projectName, projectsDir, readTranscripts } from "./transcripts.ts";
 import type { SessionFile, SubPrompt } from "./transcripts.ts";
-import type { Kind, Plugin, PluginCall, PromptKind, ResourceType, StartedSession } from "./types.ts";
+import type { Plugin, PluginCall, PromptKind, StartedSession } from "./types.ts";
 
 const log = (s: string) => process.stderr.write(s + "\n");
+/** A string as the transcripts hold it, or empty when they hold another value. */
+const str = (v: unknown) => (typeof v === "string" ? v : "");
 const count = (n: number) => n.toLocaleString("en-US");
 
 /** config.json: whose commits, which forges, which plugins. */
@@ -126,21 +140,6 @@ export async function loadPlugins(names: unknown[], where = "config.json"): Prom
   return plugins;
 }
 
-// Keys the page uses itself, which a resource type's key would collide with.
-const PAGE_KEYS = [
-  "repos",
-  "sessions",
-  "groups",
-  "sort",
-  "prompts",
-  "commits",
-  "prs",
-  "rels",
-  "calls",
-  "kinds",
-  "tools",
-];
-
 /** A resource type's key keys its group, lanes, sort and search scope in the
  * page: one of its own, unique, and no `/`; its items unique by project and
  * name, which key their lanes. */
@@ -149,7 +148,7 @@ function checkResources(plugins: Record<string, OutPlugin>): void {
   for (const [name, p] of Object.entries(plugins)) {
     for (const t of p.resources) {
       const key = t.key;
-      if (typeof key !== "string" || !/^[A-Za-z][\w-]*$/.test(key) || PAGE_KEYS.includes(key)) {
+      if (typeof key !== "string" || !RESOURCE_KEY.test(key) || PAGE_KEYS.includes(key)) {
         throw new BuildError(
           `plugin ${name}: the resource key ${JSON.stringify(key)} is to be a word of its own, none of ${JSON.stringify([...PAGE_KEYS].sort())}`,
         );
@@ -191,136 +190,8 @@ function mostUsed(models: Map<string, number>): string {
 
 const MERGING = new Pattern(String.raw`gh pr merge|` + GIT_OPTS + String.raw`(?:merge|rebase|cherry-pick)\b`);
 
-// The page's data as the build packs it. The page reads it by these short
-// names; their meanings are in the comments where each is packed.
-
-/** A session in the page's data. */
-interface OutSession {
-  id: string;
-  title: string;
-  p: number;
-  entry: string;
-  a: number;
-  b: number;
-  cost: number;
-  f?: number;
-  ft?: number;
-  d?: number;
-}
-
-/** A prompt in the page's data. */
-interface OutPrompt {
-  s: number;
-  t: number;
-  e: number;
-  k: number;
-  x: string;
-  br: unknown;
-  tk: number[];
-  m: string;
-  c: number;
-  mr?: Record<string, number>;
-  cx?: number;
-  a?: string;
-  am?: number[];
-  aa?: number[];
-  mx?: [number, string][];
-}
-
-/** A prompt to a subagent in the page's data. */
-interface OutAgentPrompt {
-  g: number;
-  t: number;
-  x: string;
-  a?: string;
-  am?: number[];
-  aa?: number[];
-  mx?: [number, string][];
-}
-
-/** A commit in the page's data: time, repository, hash, subject, session,
- * prompt, and its commit time when it is not when it was written. */
-type OutCommit = [t: number, repo: number, sha: string, subject: string, s: number, k: number, ct?: number];
-
-/** A pull or merge request in the page's data. */
-interface OutPr {
-  r: string;
-  n: number;
-  x: string;
-  u: string;
-  a: number;
-  m: number | null;
-  c: number | null;
-  st: string;
-  dr: boolean;
-  s: number;
-  k: number;
-  ad: number;
-  de: number;
-  gl?: 1;
-}
-
-/** A plugin in the page's data: its label, kinds with their calls, and resources. */
-interface OutPlugin {
-  label: string;
-  kinds: (Kind & { calls: number[] })[];
-  resources: ResourceType[];
-}
-
 /** A pull request as the build reads them, GitHub's or GitLab's. */
 type PullRequest = Omit<MergeRequest, "gitlab"> & { additions?: number; deletions?: number; gitlab?: true };
-
-/** A report's calls in depth: each call's arguments and answer. */
-export interface InDepth {
-  args: unknown[];
-  answers: (string | null)[];
-}
-
-/** The page's data. */
-export interface PageData {
-  v: 2;
-  t0: number;
-  built: string;
-  kinds: Kind[];
-  projects: string[];
-  sessions: OutSession[];
-  prompts: OutPrompt[];
-  tools: string[];
-  details: string[];
-  calls: number[];
-  agents: [s: number, call: number][];
-  callAgents: number[];
-  agentPrompts: OutAgentPrompt[];
-  failClasses: string[];
-  fails: number[];
-  failPats: string[];
-  failMsgs: string[];
-  compactions: [t: number, s: number, manual: number, preTokens: number][];
-  apiErrors: [t: number, s: number, attempt: number, retries: number, reason: string][];
-  repos: string[];
-  repoProjects: number[][];
-  commitUrls: Record<string, string>;
-  commits: OutCommit[];
-  prs: OutPr[];
-  releases: { r: string; g: string; t: number; u: string; by: string }[];
-  plugins: Record<string, OutPlugin>;
-  prices: { ref: string; rows: PriceRow[] };
-  // A report's own.
-  report?: 1;
-  evidence?: Section[];
-  id?: string;
-  span?: [number, number];
-  depth?: InDepth;
-  left?: string[];
-}
-
-/** A section of evidence: a title with facts, [label, value], or a log's text. */
-export interface Section {
-  source?: string;
-  title: string;
-  facts?: [label: string, value: string][];
-  text?: string;
-}
 
 /** Evidence: the tool that gives it, and its sections. */
 export interface Evidence {
@@ -485,9 +356,9 @@ export async function build({
     }
     const out: OutSession = {
       id: cut(s, 8),
-      title: or(v.title, v.agentName, v.copiedTitle, v.copiedAgentName, "") as string,
+      title: str(or(v.title, v.agentName, v.copiedTitle, v.copiedAgentName, "")),
       p: pidx.get(pname)!,
-      entry: v.entry ?? "",
+      entry: str(v.entry),
       a: Math.trunc((win ? clamp(v.start) : v.start) - t0),
       b: Math.trunc((win ? clamp(v.end) : v.end) - t0),
       cost: 0,
@@ -518,7 +389,7 @@ export async function build({
     return k >= 0 ? g.idx[k] : -1;
   };
 
-  const tokens = plist.map(() => [0, 0, 0, 0, 0]),
+  const tokens = plist.map((): OutPrompt["tk"] => [0, 0, 0, 0, 0]),
     costs = plist.map(() => 0),
     models = plist.map(() => new Map<string, number>());
   // The largest context the main agent sent in each turn: its input, read
@@ -611,7 +482,7 @@ export async function build({
       e: Math.trunc((win ? clamp(pEnd[i]) : pEnd[i]) - t0),
       k: KIND[p.kind],
       x: p.text,
-      br: p.branch,
+      br: str(p.branch),
       tk: tokens[i],
       m: mostUsed(models[i]),
       c: roundTo(costs[i], 3),
@@ -1065,7 +936,16 @@ export async function build({
 }
 
 /** What a report can keep, beside the calls, which it always holds. */
-export const REPORT_PARTS = ["prompts", "answers", "titles", "branches", "details", "fails", "depth", "logs"];
+export const REPORT_PARTS: LeftOut[] = [
+  "prompts",
+  "answers",
+  "titles",
+  "branches",
+  "details",
+  "fails",
+  "depth",
+  "logs",
+];
 
 /**
  * Evidence, as {source, sections}: the name of the tool that gives it, and
@@ -1198,9 +1078,9 @@ function report(data: PageData, inDepth: InDepth, redact: Redactor, keep: Iterab
   );
   if (keep == null) return;
   const kept = new Set(keep);
-  if (!kept.has("prompts")) for (const p of [...data.prompts, ...data.agentPrompts]) p.x = "";
+  if (!kept.has("prompts")) for (const p of [...data.prompts, ...(data.agentPrompts ?? [])]) p.x = "";
   if (!kept.has("answers"))
-    for (const p of [...data.prompts, ...data.agentPrompts]) {
+    for (const p of [...data.prompts, ...(data.agentPrompts ?? [])]) {
       delete p.a;
       delete p.mx;
     }
@@ -1212,11 +1092,11 @@ function report(data: PageData, inDepth: InDepth, redact: Redactor, keep: Iterab
   const logs = data.evidence.some((x) => !x.facts);
   if (!kept.has("logs")) data.evidence = data.evidence.filter((x) => x.facts);
   // A part the report never had is not said to be left out.
-  data.left = REPORT_PARTS.filter((k) => !kept.has(k) && (k !== "logs" || logs));
+  const left = (data.left = REPORT_PARTS.filter((k) => !kept.has(k) && (k !== "logs" || logs)));
   log(
     `kept: the calls${REPORT_PARTS.filter((k) => kept.has(k))
       .map((k) => ", " + k)
-      .join("")}; left out: ${data.left.join(", ") || "nothing"}`,
+      .join("")}; left out: ${left.join(", ") || "nothing"}`,
   );
 }
 

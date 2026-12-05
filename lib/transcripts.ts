@@ -335,7 +335,7 @@ export function readTranscripts(
   // The main agent's context compactions, uuid -> [session, time, asked for,
   // tokens before], and the API's errors, uuid -> [session, time, attempt,
   // retries allowed, reason].
-  const compactions = new Map<string, [sid: string, t: number, manual: number, preTokens: number]>();
+  const compactions = new Map<string, [sid: string, t: number, manual: 0 | 1, preTokens: number]>();
   const apiErrors = new Map<string, [sid: string, t: number, attempt: number, retries: number, reason: string]>();
   // The call that started each subagent: its transcript's name -> call id,
   // from Claude Code's answer to the call, which names the subagent.

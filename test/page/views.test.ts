@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
-import { writePage, type PageData } from "../../lib/build.ts";
+import { writePage } from "../../lib/build.ts";
+import type { PageData } from "../../lib/data.ts";
 import {
   setUp,
   page,
@@ -23,7 +24,7 @@ import {
 } from "./helpers.ts";
 
 /** A report's data: a page's, with its evidence and what it holds in depth. */
-type Report = PageData & Required<Pick<PageData, "evidence" | "depth">>;
+type Report = PageData & Required<Pick<PageData, "evidence" | "depth" | "compactions" | "apiErrors">>;
 
 setUp();
 

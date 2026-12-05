@@ -1,5 +1,6 @@
 // Export: the view as a page of its own.
 
+import type { LeftOut, PageData, View } from "../lib/data.ts";
 import {
   AG,
   AP,
@@ -103,7 +104,7 @@ const keepable = (k) =>
 const keptEvidence = (list) => (exportKeep.logs ? list : list.filter((x) => !isLog(x)));
 let exportCounts: Record<string, number> = {};
 const exportPlugins = Object.fromEntries(PLUGINS.map(([name]) => [name, true]));
-function exportData() {
+function exportData(): PageData {
   const A = Math.floor(view.a),
     B = Math.ceil(view.b),
     keep = exportKeep;
@@ -412,7 +413,7 @@ function exportData() {
       }),
     span: [0, B - A],
     id: Math.random().toString(36).slice(2, 10),
-    left: Object.keys(EXPORT_KEEP).filter((k) => leftOut(k) || (keepable(k) && !keep[k])),
+    left: (Object.keys(EXPORT_KEEP) as LeftOut[]).filter((k) => leftOut(k) || (keepable(k) && !keep[k])),
     init: {
       side: state.side,
       notes: state.notes,
@@ -440,7 +441,7 @@ function exportScope(dropped) {
 }
 // The lane order, for the export's lanes only: the others' keys would name
 // them, and so would the sorts of the resources left out.
-function exportOrder(projects, sessions, repos, prs, releases, plugins: Record<string, any>, dropped) {
+function exportOrder(projects, sessions, repos, prs, releases, plugins: Record<string, any>, dropped): View["order"] {
   const types = Object.values(plugins).flatMap((p) => p.resources);
   const keep = new Set([
     "g:repos",
@@ -457,7 +458,7 @@ function exportOrder(projects, sessions, repos, prs, releases, plugins: Record<s
         kind,
         Array.isArray(v)
           ? v.filter((k) => keep.has(k))
-          : Object.fromEntries(Object.entries(v).filter(([k]) => kinds.has(k))),
+          : Object.fromEntries(Object.entries(v as Record<string, string>).filter(([k]) => kinds.has(k))),
       ]),
   );
 }

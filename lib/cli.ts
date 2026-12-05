@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import type { ParseArgsOptionsConfig } from "node:util";
 import { REPORT_PARTS, build, checkEvidence, ensureTemplate, openPage } from "./build.ts";
 import type { Evidence, EvidenceGiven } from "./build.ts";
+import type { LeftOut } from "./data.ts";
 import { BuildError } from "./errors.ts";
 import { openFile, opener } from "./terminal.ts";
 import { cut } from "./text.ts";
@@ -280,7 +281,7 @@ export async function report(
   let keep: string[] | null = null;
   if (args.keep) {
     const names = args.keep.flatMap((k) => k.toLowerCase().split(/[\s,]+/)).filter(Boolean);
-    const bad = names.find((k) => !REPORT_PARTS.includes(k) && k !== "all" && k !== "none");
+    const bad = names.find((k) => !REPORT_PARTS.includes(k as LeftOut) && k !== "all" && k !== "none");
     if (bad) return fail(`--keep takes ${REPORT_PARTS.join(", ")}, all or none, not ${JSON.stringify(bad)}`);
     keep = names.includes("all") ? REPORT_PARTS : names.filter((k) => k !== "none");
   }

@@ -25,7 +25,7 @@ export function syncRange() {
   for (const [id, t] of [
     ["from", view.a],
     ["to", view.b],
-  ]) {
+  ] as const) {
     const el = $(id);
     if (document.activeElement !== el) {
       el.value = toInput(t);

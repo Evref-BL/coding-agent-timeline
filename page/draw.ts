@@ -427,7 +427,9 @@ export const PALETTE = {
   purple: "#8e4ec6",
   pink: "#d6409f",
 };
-const COLORS_KEY = D.span ? "usage-timeline.export.colors." + (D.id || D.span.join("-")) : "usage-timeline.colors";
+const COLORS_KEY = D.span
+  ? "usage-timeline.export.colors." + (D.id || `${D.span[0]}-${D.span[1]}`)
+  : "usage-timeline.colors";
 export const laneColors = (() => {
   try {
     const v = JSON.parse(localStorage.getItem(COLORS_KEY) || "null");
@@ -1271,7 +1273,7 @@ function drawPicked(top) {
   const m = state.msgSel;
   if (m && (m.kind === "msg" ? !state.pick && state.sel === m.k : picked("aprompt", m.k))) {
     const p = m.kind === "msg" ? P[m.k] : AP[m.k],
-      L = lanes[m.kind === "msg" ? sessionLane[p.s] : agentLane[p.g]];
+      L = lanes[m.kind === "msg" ? sessionLane[P[m.k].s] : agentLane[AP[m.k].g]];
     if (L) {
       const x = Math.round(xOf(p.t + m.off)),
         th = m.ans ? 7 : 4;
@@ -1433,7 +1435,7 @@ function drawHover(top) {
   // A message's tick.
   if (h.kind === "msg" || h.kind === "amsg") {
     const p = h.kind === "msg" ? P[h.k] : AP[h.k],
-      L = lanes[h.kind === "msg" ? sessionLane[p.s] : agentLane[p.g]];
+      L = lanes[h.kind === "msg" ? sessionLane[P[h.k].s] : agentLane[AP[h.k].g]];
     if (L) {
       const x = Math.round(xOf(p.t + h.off)),
         th = h.ans ? 7 : 4;

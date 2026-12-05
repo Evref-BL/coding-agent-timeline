@@ -1,6 +1,7 @@
 // The page's data: unpacked from its element, then decoded into the tables
 // the page draws from.
 
+import type { LeftOut, PageData, PluginData } from "../lib/data.ts";
 import { lowerBound } from "./format.ts";
 
 // The data sits in its own element, packed (JSON, gzip, base64), read once and
@@ -21,7 +22,7 @@ export async function pack(text) {
   return btoa(bin);
 }
 const dataEl = document.getElementById("data");
-export const D = JSON.parse(await unpack(dataEl.textContent));
+export const D: PageData = JSON.parse(await unpack(dataEl.textContent));
 dataEl.textContent = "";
 export const SKELETON = document.documentElement.cloneNode(true);
 export const T0 = D.t0;
@@ -68,7 +69,7 @@ for (let i = 0, j = 0; i < N; i++, j += 8) {
 // Plugins: a context's data under its own name, drawn by the base. Their
 // kinds come first, in the plugins' order, then the base's; a call's kind is
 // the last plugin's that takes it, else the base's.
-export const PLUGINS: [string, any][] = Object.entries(D.plugins || {});
+export const PLUGINS: [string, PluginData][] = Object.entries(D.plugins || {});
 export const KINDS = [...PLUGINS.flatMap(([, p]) => p.kinds || []), ...D.kinds].map((k) => ({ ...k, c: token(k.c) }));
 export const kindMark = KINDS.map((k) => "kind:" + k.n);
 export const PK = KINDS.length - D.kinds.length;
@@ -407,7 +408,7 @@ if (D.span) [dataStart, dataEnd] = D.span;
 export const nowRel = D.span ? D.span[1] : Math.max(dataEnd, Math.floor(Date.now() / 1000) - T0);
 export const leftOut = (what) => (D.left || []).includes(what);
 // What an export may leave out (see Export).
-export const EXPORT_KEEP = {
+export const EXPORT_KEEP: Record<LeftOut, string> = {
   prompts: "Prompt text",
   answers: "Agent answers",
   titles: "Session titles",

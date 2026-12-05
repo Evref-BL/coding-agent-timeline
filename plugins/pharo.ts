@@ -182,13 +182,8 @@ function defaultImage(cwd: string): string | null {
  * when it ended. */
 type Event = [t: number, what: string, end: number];
 /** An image's item: its name and project, and when it was created, deleted,
- * ran and last seen. */
-interface Image extends ResourceItem {
-  c?: number | null;
-  d?: number | null;
-  r?: number[][];
-  l?: number | null;
-}
+ * ran and last seen, none until its events say. */
+type Image = ResourceItem;
 
 const tool = (c: PluginCall<PharoFields>) => c.name.split("__").at(-1)!;
 const isCall = (t: string) => !t.startsWith("image_") || t === "image_evaluate";
@@ -224,7 +219,7 @@ export function resources(calls: PluginCall<PharoFields>[], t0: number): Resourc
       const key = `${c.project}\0${name}`;
       if (!iidx.has(key)) {
         iidx.set(key, images.length);
-        images.push({ n: name, p: c.project });
+        images.push({ n: name, p: c.project, c: null, d: null, r: [], l: null });
       }
       img = iidx.get(key)!;
       tied.push([c.i, img, how]);
@@ -290,13 +285,10 @@ export function resources(calls: PluginCall<PharoFields>[], t0: number): Resourc
   // When each image ran: from a create, start or call to a stop or delete.
   for (const [i, im] of images.entries()) {
     const own = events.get(i) ?? [];
-    if (!own.length) {
-      Object.assign(im, { c: null, d: null, r: [], l: null });
-      continue;
-    }
+    if (!own.length) continue;
     const first = own.reduce((m, e) => (e[0] < m ? e[0] : m), Infinity);
     const evs = [...own, ...(events.get(`all ${im.p}`) ?? []).filter((e) => e[0] >= first)].sort(byAll);
-    const runs: number[][] = [];
+    const runs: Image["r"] = [];
     let start: number | null = null,
       last: number | null = null,
       created: number | null = null,

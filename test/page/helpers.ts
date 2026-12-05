@@ -9,7 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { test, type BrowserContext, type Page } from "@playwright/test";
-import { writePage, type PageData } from "../../lib/build.ts";
+import { writePage } from "../../lib/build.ts";
+import type { PageData } from "../../lib/data.ts";
 
 export const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const EXPECTED = path.join(ROOT, "test", "fixture", "expected", "page.json");
@@ -25,7 +26,8 @@ export interface View {
 }
 
 /** What an export holds: the page's data, and the view it opens on. */
-export type Exported = PageData & { init: { subs?: string[]; [more: string]: unknown } };
+export type Exported = PageData &
+  Required<Pick<PageData, "init" | "agents" | "callAgents" | "agentPrompts" | "compactions" | "apiErrors">>;
 
 /** A tooltip `tooltips` found: where the pointer was, and the text. */
 export interface Tip {

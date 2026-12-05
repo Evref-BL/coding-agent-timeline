@@ -65,7 +65,9 @@ export const solo: Record<string, Set<string>> = {},
 export const soloed = (g) => !!(solo[g] && solo[g].size);
 // A lane solo safe shows whatever its group soloes, as a DAW's track solo
 // safe keeps playing; the page keeps them.
-const SAFE_KEY = D.span ? "usage-timeline.export.soloSafe." + (D.id || D.span.join("-")) : "usage-timeline.soloSafe";
+const SAFE_KEY = D.span
+  ? "usage-timeline.export.soloSafe." + (D.id || `${D.span[0]}-${D.span[1]}`)
+  : "usage-timeline.soloSafe";
 export const soloSafe = new Set(
   (() => {
     try {

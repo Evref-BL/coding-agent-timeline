@@ -11,7 +11,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
-import type { PageData } from "../lib/build.ts";
+import type { PageData } from "../lib/data.ts";
 import { waitsForUser } from "../lib/calls.ts";
 import { opener } from "../lib/terminal.ts";
 import { compare } from "../lib/text.ts";
@@ -30,8 +30,11 @@ const FORGES = { ...LOCAL, github: { user: "tester" }, gitlab: { host: "gitlab.e
 const scripts =
   process.platform === "win32" && "the gh and glab of the fixture are scripts, which Windows runs only through a shell";
 
-/** The data of a page, a report's parts with it. */
-type Data = PageData & Required<Pick<PageData, "evidence" | "depth" | "left" | "span">>;
+/** The data of a page as this version's build writes it: the fields older
+ * pages may lack, and a report's parts. */
+type Data = PageData &
+  Required<Pick<PageData, "agents" | "callAgents" | "agentPrompts" | "compactions" | "apiErrors" | "prices">> &
+  Required<Pick<PageData, "evidence" | "depth" | "left" | "span">>;
 const parse = (text: string | null): Data => JSON.parse(text!);
 
 let tmp: string, machine: Record<string, string>;
