@@ -4,6 +4,7 @@
 template.html
 test/fixture/expected/
 dist/
+test-results/
 package-lock.json
 .github/workflows/release.yml
 .github/workflows/version.yml

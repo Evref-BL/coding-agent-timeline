@@ -1,0 +1,8 @@
+{
+  // What drives a browser: the page's tests and scripts/, Node code that
+  // runs code in the page too.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "lib": ["es2023", "dom", "dom.iterable"] },
+  "include": [".", "../../scripts", "../../playwright.config.ts"],
+  "exclude": []
+}

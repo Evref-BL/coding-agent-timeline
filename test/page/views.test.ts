@@ -5,8 +5,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
-import { writePage } from "../../lib/build.ts";
+import { test } from "@playwright/test";
+import { writePage, type PageData } from "../../lib/build.ts";
 import {
   setUp,
   page,
@@ -21,6 +21,9 @@ import {
   saveExport,
   ROOT,
 } from "./helpers.ts";
+
+/** A report's data: a page's, with its evidence and what it holds in depth. */
+type Report = PageData & Required<Pick<PageData, "evidence" | "depth">>;
 
 setUp();
 
@@ -108,7 +111,7 @@ test("the worktime ends a turn at the main agent's work, never past the next pro
   // second runs to 3000 s, past the session's last message, at 1920 s.
   const data = JSON.parse(
     fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "report", "data.json"), "utf8"),
-  );
+  ) as Report;
   data.built = "2026-11-05T12:00:00+00:00";
   data.prompts[0].e = 590;
   data.prompts.push({
@@ -158,11 +161,11 @@ test("an export is a page of its own, holding only what its view shows", async (
   await press("All");
   await page.selectOption("#project", { label: "shop" });
   // A turn open in the panel, for the export to open on.
-  const turn = (await tooltips()).find((h) => h.t.startsWith("Prompt") && h.t.includes("Add the price list 💶"));
+  const turn = (await tooltips()).find((h) => h.t.startsWith("Prompt") && h.t.includes("Add the price list 💶"))!;
   await page.mouse.click(turn.x, turn.y);
   // Where the browser has no save dialog, the export downloads.
   await page.evaluate(() => {
-    window.showSaveFilePicker = undefined;
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined;
   });
   await page.click("#expBtn");
   assert.equal(await page.locator("#expPop").isVisible(), true);
@@ -191,7 +194,7 @@ test("the page runs its own script, and nothing its data brings", async () => {
   const ran = await page.evaluate(async () => {
     document.body.insertAdjacentHTML("beforeend", '<img src="data:," onerror="window.ran = 1" hidden>');
     await new Promise((done) => setTimeout(done, 200));
-    return window.ran;
+    return (window as { ran?: unknown }).ran;
   });
   assert.equal(ran, undefined);
   assert.ok(errors.length && errors.every((e) => /Content Security Policy/.test(e)), errors.join("\n"));
@@ -204,22 +207,23 @@ test("markup in a page's data shows as text, wherever the page puts it", async (
   const MARK = '<b class="injected">x</b>';
   const data = JSON.parse(
     fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  );
+  ) as PageData;
   data.built = "2026-11-05T12:00:00+00:00";
   Object.assign(data.prs[0], { n: MARK, ad: MARK, de: MARK, u: "" });
   data.commits[0][2] = MARK;
   const images = Object.values(data.plugins)[0].resources[0];
   images.key = `"${MARK}<i x="`;
   images.name = "Tom's & Jerry's images";
-  const asked = data.prompts.find((p) => p.mr);
-  asked.mr[Object.keys(asked.mr)[0]] = MARK;
+  const asked: Record<string, unknown> = data.prompts.find((p) => p.mr)!.mr!;
+  asked[Object.keys(asked)[0]] = MARK;
   data.sessions[0].id = "aaaa1111; touch pwned";
   const file = path.join(tmp, "sent.html");
   writePage(tmp, JSON.stringify(data), file);
   const main = page;
   usePage(await open(file));
-  const none = async (where) => assert.equal(await page.locator(".injected").count(), 0, `markup from the data in ${where}`);
-  const asText = async (where) => {
+  const none = async (where: string) =>
+    assert.equal(await page.locator(".injected").count(), 0, `markup from the data in ${where}`);
+  const asText = async (where: string) => {
     await none(where);
     assert.ok((await page.locator("#panel").innerText()).includes(MARK), `the data's text is missing from ${where}`);
   };
@@ -237,7 +241,10 @@ test("markup in a page's data shows as text, wherever the page puts it", async (
     await asText("the pull request's panel and its turn");
     // The session's report command is left out: its id is no session id.
     await page.locator("#panel [data-pk='session:0']").first().click();
-    assert.ok(!(await page.locator("#panel").innerText()).includes("report --session"), "the panel offers a command with the sent id");
+    assert.ok(
+      !(await page.locator("#panel").innerText()).includes("report --session"),
+      "the panel offers a command with the sent id",
+    );
     assert.equal(await page.locator("#panel [data-copy]").count(), 0);
     const tip = (await tooltips()).find((t) => t.t.includes(`+${MARK}`));
     assert.ok(tip, "no pull request tooltip shows its additions as text");
@@ -253,7 +260,7 @@ test("markup in a page's data shows as text, wherever the page puts it", async (
 test("a report opens on its session, and its call shows its arguments and answer", async () => {
   const data = JSON.parse(
     fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "report", "data.json"), "utf8"),
-  );
+  ) as Report;
   data.built = "2026-11-05T12:00:00+00:00";
   data.details[7] = "git commit -m '[redacted secret]'";
   const report = path.join(tmp, "report-cccc3333.html");
@@ -285,7 +292,7 @@ test("a report opens on its session, and its call shows its arguments and answer
     await page.click("#expBtn");
     const keep = await page
       .locator("#expPop [data-keep]")
-      .evaluateAll((boxes) => boxes.map((b) => [b.dataset.keep, b.checked]));
+      .evaluateAll((boxes: HTMLInputElement[]) => boxes.map((b) => [b.dataset.keep, b.checked]));
     assert.deepEqual(keep, [
       ["prompts", false],
       ["answers", false],
@@ -319,7 +326,7 @@ test("a report opens on its session, and its call shows its arguments and answer
       data.evidence.filter((x) => x.facts),
     );
     // The compactions and the API's errors, from the export's start.
-    const shift = ([t, ...rest]) => [t - (plain.t0 - data.t0), ...rest];
+    const shift = ([t, ...rest]: [number, ...unknown[]]) => [t - (plain.t0 - data.t0), ...rest];
     assert.deepEqual([plain.compactions, plain.apiErrors], [data.compactions.map(shift), data.apiErrors.map(shift)]);
     assert.deepEqual(
       plain.prompts.map((p) => [p.mr, p.cx]),
@@ -335,8 +342,8 @@ test("a report opens on its session, and its call shows its arguments and answer
     if (!(await page.locator("#expPop").isVisible())) await page.click("#expBtn");
     await page.check('#expPop [data-keep="depth"]');
     const [deep] = await saveExport("report-export-deep.html");
-    assert.deepEqual(deep.depth.args, data.depth.args.slice(1, 6));
-    assert.deepEqual(deep.depth.answers, data.depth.answers.slice(1, 6));
+    assert.deepEqual(deep.depth!.args, data.depth.args.slice(1, 6));
+    assert.deepEqual(deep.depth!.answers, data.depth.answers.slice(1, 6));
     assert.deepEqual(deep.left, ["prompts", "answers", "titles", "branches", "logs"]);
     assert.deepEqual([deep.compactions, deep.apiErrors], [[], []]);
     assert.deepEqual(errors, []);

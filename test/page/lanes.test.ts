@@ -1,8 +1,8 @@
 // The lanes and their cards: groups stepped, solo, solo safe, heights,
 // colours, meters, the context row and the panel's Lanes.
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { setUp, page, errors, view, tooltips, press, saveExport } from "./helpers.ts";
+import { test } from "@playwright/test";
+import { setUp, page, errors, view, tooltips, press, saveExport, type Tip } from "./helpers.ts";
 
 setUp();
 
@@ -13,8 +13,8 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
   await page.locator("#to").press("Enter");
   // The tooltips on the cards, where the buttons are.
   const cards = () => tooltips({ width: 420, dx: 4, changes: true });
-  const says = async (said) => (await cards()).some((h) => h.t.includes(said));
-  const tap = async (said) => {
+  const says = async (said: string) => (await cards()).some((h) => h.t.includes(said));
+  const tap = async (said: string) => {
     const at = (await cards()).find((h) => h.t.includes(said));
     assert.ok(at, `no card's tooltip says ${said}`);
     await page.mouse.click(at.x, at.y);
@@ -76,7 +76,7 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
   // double click on a button is two clicks, and zooms nothing.
   await press("All");
   const range = (await view()).range,
-    plus = (await cards()).find((h) => h.t.includes("Expand · a lane for each repository"));
+    plus = (await cards()).find((h) => h.t.includes("Expand · a lane for each repository"))!;
   await page.mouse.dblclick(plus.x, plus.y);
   assert.deepEqual((await view()).range, range);
   await tap("Collapse · one lane for all the repositories");
@@ -102,9 +102,9 @@ test("the legend keeps each mark with what it belongs to", async () => {
   const groups = await page
     .locator("#legend .grp")
     .evaluateAll((gs) =>
-      gs.map((g) => [
-        g.querySelector("b").innerText,
-        [...g.querySelectorAll(":scope > span")].map((s) => s.innerText.trim()),
+      gs.map((g): [string, string[]] => [
+        g.querySelector<HTMLElement>("b")!.innerText,
+        [...g.querySelectorAll<HTMLElement>(":scope > span")].map((s) => s.innerText.trim()),
       ]),
     );
   assert.deepEqual(
@@ -131,8 +131,8 @@ test("a card's tooltip follows the click that changes it", async () => {
   await page.fill("#to", "2026-11-02T10:30");
   await page.locator("#to").press("Enter");
   const at = await page.evaluate(() => {
-    const tl = document.querySelector("#tl"),
-      tip = document.querySelector("#tip"),
+    const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
+      tip = document.querySelector<HTMLElement>("#tip")!,
       box = tl.getBoundingClientRect();
     for (let y = box.top + 2; y < box.bottom; y += 3)
       for (let x = box.left + 2; x < box.left + 420; x += 4) {
@@ -159,10 +159,10 @@ test("a card's solo button shows its lane alone in its group, ⌘ or ctrl adds o
   const mod = await page.evaluate(() => (/Mac|iP/.test(navigator.platform) ? "Meta" : "Control"));
   const cards = () =>
     page.evaluate(() => {
-      const tl = document.querySelector("#tl"),
-        tip = document.querySelector("#tip"),
+      const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
+        tip = document.querySelector<HTMLElement>("#tip")!,
         box = tl.getBoundingClientRect(),
-        found = [];
+        found: Tip[] = [];
       for (let y = box.top + 2; y < box.bottom; y += 3)
         for (let x = box.left + 2; x < box.left + 230; x += 3) {
           tl.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
@@ -178,7 +178,7 @@ test("a card's solo button shows its lane alone in its group, ⌘ or ctrl adds o
     c.some((h) => h.t.startsWith("Price list")),
     "the first session is not in view",
   );
-  const last = c.filter((h) => h.t.startsWith("Solo · only this session among the sessions")).at(-1);
+  const last = c.filter((h) => h.t.startsWith("Solo · only this session among the sessions")).at(-1)!;
   await page.mouse.click(last.x, last.y);
   assert.ok(!(await names()).includes("Price list"), "the other sessions still show");
   assert.notEqual((await view()).stats, stats, "the counts did not follow the solo");
@@ -197,7 +197,7 @@ test("a card's solo button shows its lane alone in its group, ⌘ or ctrl adds o
   // Over the cards, the key's scroll moves no time.
   const range = (await view()).range;
   await page.evaluate(() => {
-    const tl = document.querySelector("#tl"),
+    const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
       box = tl.getBoundingClientRect();
     tl.dispatchEvent(
       new WheelEvent("wheel", {
@@ -213,7 +213,7 @@ test("a card's solo button shows its lane alone in its group, ⌘ or ctrl adds o
   });
   assert.deepEqual((await view()).range, range, "scrolling over the cards with the key zoomed");
   // The group's own solo button shows them all again.
-  const all = (await cards()).find((h) => h.t.startsWith("Show all the sessions again"));
+  const all = (await cards()).find((h) => h.t.startsWith("Show all the sessions again"))!;
   await page.mouse.click(all.x, all.y);
   assert.equal((await view()).stats, stats);
   assert.ok(!(await names()).some((t) => t.startsWith("Show all the sessions")), "a solo is left");
@@ -246,7 +246,7 @@ test("Context adds a row of each session's context; a card meters its calls, tak
     tips.some((h) => h.t.startsWith("5,800 tokens of context · ")),
     "no context row",
   );
-  const card = tips.find((h) => h.t.startsWith("Price list\n"));
+  const card = tips.find((h) => h.t.startsWith("Price list\n"))!;
   assert.match(card.t, /10 calls in view, the busiest of its group/);
   // A colour, from a right-click on the card.
   await page.mouse.click(card.x, card.y, { button: "right" });
@@ -254,19 +254,19 @@ test("Context adds a row of each session's context; a card meters its calls, tak
   assert.ok(await page.locator("#colorPop").isHidden());
   assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), '{"s:aaaa1111":"green"}');
   // Taller rows, from the card's lower edge; a double click puts it back.
-  const edge = tips.find((h) => h.t.startsWith("Drag for taller"));
-  const h0 = await page.evaluate(() => document.querySelector("#spacer").offsetHeight);
+  const edge = tips.find((h) => h.t.startsWith("Drag for taller"))!;
+  const h0 = await page.evaluate(() => document.querySelector<HTMLElement>("#spacer")!.offsetHeight);
   await page.mouse.move(edge.x, edge.y);
   await page.mouse.down();
   await page.mouse.move(edge.x, edge.y + 60, { steps: 4 });
   await page.mouse.up();
-  assert.match(await page.evaluate(() => localStorage.getItem("usage-timeline.heights")), /"s:aaaa1111":/);
+  assert.match((await page.evaluate(() => localStorage.getItem("usage-timeline.heights")))!, /"s:aaaa1111":/);
   await page.mouse.dblclick(edge.x, edge.y + 60);
   assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.heights")), "{}");
-  assert.equal(await page.evaluate(() => document.querySelector("#spacer").offsetHeight), h0);
+  assert.equal(await page.evaluate(() => document.querySelector<HTMLElement>("#spacer")!.offsetHeight), h0);
   // Solo safe: ⌥-click on S, and the tooltip says it.
   await page.locator("[data-span=all]").click();
-  const solo = (await tooltips()).find((h) => h.t.startsWith("Solo · only this session"));
+  const solo = (await tooltips()).find((h) => h.t.startsWith("Solo · only this session"))!;
   await page.keyboard.down("Alt");
   await page.mouse.click(solo.x, solo.y);
   await page.keyboard.up("Alt");
@@ -276,7 +276,7 @@ test("Context adds a row of each session's context; a card meters its calls, tak
   await page.mouse.click(solo.x, solo.y);
   await page.keyboard.up("Alt");
   assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.soloSafe")), "[]");
-  const card2 = (await tooltips()).find((h) => h.t.startsWith("Price list\n"));
+  const card2 = (await tooltips()).find((h) => h.t.startsWith("Price list\n"))!;
   await page.mouse.click(card2.x, card2.y, { button: "right" });
   await page.locator('#colorPop [data-c=""]').click();
   assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), "{}");
@@ -292,9 +292,9 @@ test("the panel's Lanes lists the lanes in view, busiest first, with their S and
   assert.deepEqual(names.slice(0, 2), ["Parser loader", "Price list"]);
   assert.match(await mixer.innerText(), /28 min · 13 calls · 3 failed · \$0\.14/);
   await mixer.locator("[data-mg=sessions]").nth(1).click();
-  await page.waitForFunction(() => document.querySelector("#stats").innerText.includes("10TOOL CALLS"));
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("#stats")!.innerText.includes("10TOOL CALLS"));
   assert.equal(await page.locator("[data-sec=mixer] .mix.off").count(), 6, "the others are not dimmed");
   await page.locator("[data-sec=mixer] [data-mg=sessions]").nth(1).click();
-  await page.waitForFunction(() => document.querySelector("#stats").innerText.includes("28TOOL CALLS"));
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("#stats")!.innerText.includes("28TOOL CALLS"));
   assert.deepEqual(errors, []);
 });

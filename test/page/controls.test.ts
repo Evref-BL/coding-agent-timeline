@@ -2,7 +2,7 @@
 // search's lanes, the cursor, zoom history, markers and views, the key
 // sheet, Align and playback.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "@playwright/test";
 import { setUp, page, errors, tooltips } from "./helpers.ts";
 
 setUp();
@@ -20,7 +20,9 @@ test("the header's Clear takes off what a click or a search left highlighted, wh
   await page.locator("#panel [data-fc]").first().click();
   assert.equal(await page.locator("#fclear").count(), 0);
   await page.fill("#q", "price");
-  await page.waitForFunction(() => document.querySelector("#clearBtn").title.startsWith("Clear the search"));
+  await page.waitForFunction(() =>
+    document.querySelector<HTMLElement>("#clearBtn")!.title.startsWith("Clear the search"),
+  );
   assert.equal(
     await clear.getAttribute("title"),
     "Clear the search “price”, the failed calls outlined and what is picked (Esc)",
@@ -44,16 +46,16 @@ test("back and forward go through what was selected, ‹ › as the browser's ow
   await page.locator("#to").press("Enter");
   const title = () => page.locator("#panel h2").first().innerText();
   const tips = await tooltips();
-  const bash = tips.find((h) => h.t.startsWith("Bash · Shell")),
-    read = tips.find((h) => h.t.startsWith("Read"));
+  const bash = tips.find((h) => h.t.startsWith("Bash · Shell"))!,
+    read = tips.find((h) => h.t.startsWith("Read"))!;
   await page.mouse.click(bash.x, bash.y);
   await page.mouse.click(read.x, read.y);
   assert.equal(await title(), "Read");
-  assert.match(await page.locator("#back").getAttribute("title"), /^Back to “Bash”/);
+  assert.match((await page.locator("#back").getAttribute("title"))!, /^Back to “Bash”/);
   assert.ok(await page.locator("#fwd").isDisabled());
   await page.locator("#back").click();
   await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Bash");
-  assert.match(await page.locator("#fwd").getAttribute("title"), /^Forward to “Read”/);
+  assert.match((await page.locator("#fwd").getAttribute("title"))!, /^Forward to “Read”/);
   await page.locator("#fwd").click();
   await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Read");
   // Clearing is an entry too: the browser's back brings the selection back.
@@ -69,10 +71,13 @@ test("the panel folds away, its button on the timeline naming what is open, and 
   const size = () =>
     page.evaluate(
       () =>
-        new Promise((done) =>
+        new Promise<[number, number]>((done) =>
           requestAnimationFrame(() =>
             requestAnimationFrame(() =>
-              done([document.querySelector("#tl").clientWidth, document.querySelector("#tl").clientHeight]),
+              done([
+                document.querySelector<HTMLCanvasElement>("#tl")!.clientWidth,
+                document.querySelector<HTMLCanvasElement>("#tl")!.clientHeight,
+              ]),
             ),
           ),
         ),
@@ -81,13 +86,13 @@ test("the panel folds away, its button on the timeline naming what is open, and 
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
   const [w, h] = await size();
-  const home = () => page.evaluate(() => document.querySelector("#foldPanel").parentElement.className);
+  const home = () => page.evaluate(() => document.querySelector<HTMLElement>("#foldPanel")!.parentElement!.className);
   assert.equal(await home(), "panel-box", "the fold is not in the panel's corner");
   await page.locator("#foldPanel").click();
   assert.equal(await home(), "tl-box", "the fold is not on the timeline");
   // The timeline takes the panel's room a frame later, and the call moves with it.
   await size();
-  const bash = (await tooltips()).find((t) => t.t.startsWith("Bash · Shell"));
+  const bash = (await tooltips()).find((t) => t.t.startsWith("Bash · Shell"))!;
   await page.mouse.click(bash.x, bash.y);
   assert.ok(await page.locator("#panel").isHidden());
   assert.equal(await page.locator("#foldPanel").getAttribute("title"), "Unfold the panel, open on “Bash”");
@@ -106,16 +111,16 @@ test("the panel folds away, its button on the timeline naming what is open, and 
 
 test("the buttons that have a gesture or a key say it", async () => {
   const mod = await page.evaluate(() => (/Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl"));
-  assert.match(await page.locator("#zin").getAttribute("title"), new RegExp(`^Zoom in \\(${mod}-scroll or pinch`));
-  assert.match(await page.locator("#zout").getAttribute("title"), new RegExp(`^Zoom out \\(${mod}-scroll or pinch`));
+  assert.match((await page.locator("#zin").getAttribute("title"))!, new RegExp(`^Zoom in \\(${mod}-scroll or pinch`));
+  assert.match((await page.locator("#zout").getAttribute("title"))!, new RegExp(`^Zoom out \\(${mod}-scroll or pinch`));
   await page.fill("#from", "2026-11-02T09:59");
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
   const tips = await tooltips();
-  const read = tips.find((t) => t.t.startsWith("Read"));
+  const read = tips.find((t) => t.t.startsWith("Read"))!;
   await page.mouse.click(read.x, read.y);
-  assert.match(await page.locator("#nx").getAttribute("title"), /\(→\)$/);
-  assert.match(await page.locator("#cl").getAttribute("title"), /^Close it \(Esc/);
+  assert.match((await page.locator("#nx").getAttribute("title"))!, /\(→\)$/);
+  assert.match((await page.locator("#cl").getAttribute("title"))!, /^Close it \(Esc/);
   await page.keyboard.press("Escape");
   assert.deepEqual(errors, []);
 });
@@ -128,8 +133,11 @@ test("the search finds sessions and repositories, and shows only or hides the la
   await sessions.waitFor();
   assert.match(await sessions.innerText(), /^SESSIONS · 3\n/);
   assert.match(await page.locator('#panel [data-sec="q-repos"]').innerText(), /example\/shop · 5 commits/);
-  const prompts = (n) =>
-    page.waitForFunction((n) => new RegExp(`^${n}\\s*PROMPTS`).test(document.querySelector("#stats").innerText), n);
+  const prompts = (n: number) =>
+    page.waitForFunction(
+      (n) => new RegExp(`^${n}\\s*PROMPTS`).test(document.querySelector<HTMLElement>("#stats")!.innerText),
+      n,
+    );
   await sessions.locator("[data-act=only]").click();
   await prompts(9);
   // A found session's panel offers its lane too; Hide hides it.
@@ -139,7 +147,7 @@ test("the search finds sessions and repositories, and shows only or hides the la
   await page.locator("#hidBtn").click();
   await page.locator("#showAll").click();
   await page.keyboard.press("Escape");
-  const groupSolo = (await tooltips()).find((h) => h.t.startsWith("Show all the sessions again"));
+  const groupSolo = (await tooltips()).find((h) => h.t.startsWith("Show all the sessions again"))!;
   await page.mouse.click(groupSolo.x, groupSolo.y);
   await page.locator("[data-span=all]").click();
   await prompts(13);
@@ -148,12 +156,12 @@ test("the search finds sessions and repositories, and shows only or hides the la
   await page.fill("#q", "shop");
   const all = page.locator("#panel .lanes").first();
   assert.equal(await all.innerText(), "Show only all found\nHide all found");
-  assert.match(await all.locator("[data-act=only]").getAttribute("title"), /: 4 sessions, 1 repository;/);
+  assert.match((await all.locator("[data-act=only]").getAttribute("title"))!, /: 4 sessions, 1 repository;/);
   await all.locator("[data-act=only]").click();
   await prompts(10);
   // Each group's header S shows its lanes again, the layout moving after each.
   for (const many of ["repositories", "sessions"]) {
-    const t = (await tooltips()).find((h) => h.t.startsWith(`Show all the ${many} again`));
+    const t = (await tooltips()).find((h) => h.t.startsWith(`Show all the ${many} again`))!;
     await page.mouse.click(t.x, t.y);
   }
   await page.fill("#q", "");
@@ -166,7 +174,7 @@ test("a cursor line follows the pointer down the lanes, its time on the axis", a
   await page.fill("#from", "2026-11-02T09:59");
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
-  const box = await page.locator("#tl").boundingBox();
+  const box = (await page.locator("#tl").boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.6, box.y + 200);
   assert.ok(await page.locator("#cursor").isVisible());
   assert.match(await page.locator("#cursorAt").innerText(), /^10:0\d:\d\d$/);
@@ -176,7 +184,11 @@ test("a cursor line follows the pointer down the lanes, its time on the axis", a
 });
 
 test("Z and ⇧Z go back and forth through the ranges looked at", async () => {
-  const range = () => page.evaluate(() => [document.querySelector("#from").value, document.querySelector("#to").value]);
+  const range = () =>
+    page.evaluate(() => [
+      document.querySelector<HTMLInputElement>("#from")!.value,
+      document.querySelector<HTMLInputElement>("#to")!.value,
+    ]);
   const settle = () => page.waitForTimeout(650);
   await page.fill("#from", "2026-11-02T09:00");
   await page.fill("#to", "2026-11-02T12:00");
@@ -186,7 +198,7 @@ test("Z and ⇧Z go back and forth through the ranges looked at", async () => {
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
   await settle();
-  assert.match(await page.locator("#zback").getAttribute("title"), /^Back to .* \(Z\)$/);
+  assert.match((await page.locator("#zback").getAttribute("title"))!, /^Back to .* \(Z\)$/);
   await page.locator("#tl").focus();
   await page.keyboard.press("z");
   assert.deepEqual(await range(), ["2026-11-02T09:00", "2026-11-02T12:00"]);
@@ -200,8 +212,12 @@ test("Z and ⇧Z go back and forth through the ranges looked at", async () => {
 });
 
 test("M drops a marker where the pointer is; Locations names it, and saves views that 1 to 9 bring back", async () => {
-  const range = () => page.evaluate(() => [document.querySelector("#from").value, document.querySelector("#to").value]);
-  const box = await page.locator("#tl").boundingBox();
+  const range = () =>
+    page.evaluate(() => [
+      document.querySelector<HTMLInputElement>("#from")!.value,
+      document.querySelector<HTMLInputElement>("#to")!.value,
+    ]);
+  const box = (await page.locator("#tl").boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.6, box.y + 200);
   await page.keyboard.press("m");
   assert.equal(await page.locator("#locBtn").innerText(), "Locations · 1");
@@ -216,7 +232,7 @@ test("M drops a marker where the pointer is; Locations names it, and saves views
   await page.locator("#locBtn").click();
   const kept = await range();
   await page.locator("[data-span=all]").click();
-  const hide = (await tooltips()).find((h) => h.t.startsWith("Hide this lane"));
+  const hide = (await tooltips()).find((h) => h.t.startsWith("Hide this lane"))!;
   await page.mouse.click(hide.x, hide.y);
   await page.locator("#tl").focus();
   await page.keyboard.press("1");
@@ -252,7 +268,7 @@ test("Align lays the sessions, turns, repositories or resources in view from the
   await page.locator("[data-span=all]").click();
   await page.locator("#alignBtn").click();
   assert.ok(await page.locator("#align").isVisible());
-  const box = await page.locator("#align").boundingBox();
+  const box = (await page.locator("#align").boundingBox())!;
   await page.mouse.move(box.x + 60, box.y + 45);
   assert.match(await page.locator("#tip").innerText(), /^Price list\n21 min 5 s long/);
   await page.mouse.click(box.x + 60, box.y + 45);
@@ -281,10 +297,10 @@ test("a click on the time axis puts the playhead; Space plays it, and the view f
   await page.fill("#from", "2026-11-02T09:50");
   await page.fill("#to", "2026-11-02T10:10");
   await page.locator("#to").press("Enter");
-  const box = await page.locator("#tl").boundingBox();
+  const box = (await page.locator("#tl").boundingBox())!;
   // 10:05, past three quarters of the view.
   const x = await page.evaluate(() => {
-    const tl = document.querySelector("#tl"),
+    const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
       g = 210,
       w = tl.clientWidth;
     return g + 0.75 * (w - g - 10) + 1;

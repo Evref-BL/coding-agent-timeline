@@ -1,7 +1,7 @@
 // The marks on the timeline and what they open: the legend, turns, messages,
 // releases, costs and a call's panel.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "@playwright/test";
 import { setUp, page, errors, context, view, tooltips, accentNear } from "./helpers.ts";
 
 setUp();
@@ -11,9 +11,9 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
   const { stats } = await view();
-  const has = async (re) => (await tooltips()).some((h) => re.test(h.t));
+  const has = async (re: RegExp) => (await tooltips()).some((h) => re.test(h.t));
   assert.ok((await has(/^Bash · Shell/)) && (await has(/^Prompt ·/)), "the view has no Shell call or prompt to hide");
-  const mark = (name) => page.locator(`#legend [data-mark]`, { hasText: new RegExp(`^${name}$`) });
+  const mark = (name: string) => page.locator(`#legend [data-mark]`, { hasText: new RegExp(`^${name}$`) });
   // A Files call's row, in points that answer for it: taller once Shell's
   // row is given to the others.
   // Every pixel down: a row grows by a pixel or two.
@@ -79,11 +79,11 @@ test("a release lights the commits and merges it holds, and they name their rele
   assert.ok(each, "no card expands the repositories");
   await page.mouse.click(each.x, each.y);
   const tips = await tooltips(),
-    at = (start) => tips.find((h) => h.t.startsWith(start));
+    at = (start: string) => tips.find((h) => h.t.startsWith(start));
   const commits = ["Add the price list", "Fix the totals", "Rename the list"].map((s) => at(s));
   const release = at("example/shop v1.0"),
     pr = at("example/shop#7");
-  assert.ok(commits.every(Boolean) && release && pr, "a commit, the release or the PR has no tooltip");
+  assert.ok(commits.every((c) => c !== undefined) && release && pr, "a commit, the release or the PR has no tooltip");
   assert.ok(
     (await accentNear(commits, 5)).every((n) => n === 0),
     "a commit is lit before anything is open",
@@ -116,8 +116,8 @@ test("the panel's messages, answer and subagents select what they name", async (
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
   const tips = await tooltips(),
-    said = tips.find((h) => h.t.startsWith("Agent message")),
-    answer = tips.find((h) => h.t.startsWith("Answer"));
+    said = tips.find((h) => h.t.startsWith("Agent message"))!,
+    answer = tips.find((h) => h.t.startsWith("Answer"))!;
   await page.mouse.click(said.x, said.y);
   assert.ok((await accentNear([said], 6))[0] > 0, "the message clicked is not ringed");
   await page.locator('#panel [data-ans="1"]').click();
@@ -133,7 +133,7 @@ test("the panel's messages, answer and subagents select what they name", async (
   await page.fill("#from", "2026-11-02T10:04");
   await page.fill("#to", "2026-11-02T10:07");
   await page.locator("#to").press("Enter");
-  const command = (await tooltips()).find((h) => h.t.startsWith("Command"));
+  const command = (await tooltips()).find((h) => h.t.startsWith("Command"))!;
   await page.mouse.click(command.x, command.y);
   const subs = page.locator('#panel [data-pk^="aprompt:"]');
   assert.match(await subs.first().innerText(), /↳ Look around/);
@@ -156,11 +156,11 @@ test("the panel's messages, answer and subagents select what they name", async (
 test("a cost at API prices says the list prices it rests on, and where they come from", async () => {
   const tip = await page.locator("#sub span", { hasText: "at API prices" }).getAttribute("title");
   assert.match(
-    tip,
+    tip!,
     /claude-haiku-4-5: \$1 \/ \$5 \/ \$0\.10\n[^]*From https:\/\/platform\.claude\.com\/docs\/en\/about-claude\/pricing$/,
   );
   assert.match(
-    await page.locator(".stat", { hasText: "at API prices" }).getAttribute("title"),
+    (await page.locator(".stat", { hasText: "at API prices" }).getAttribute("title"))!,
     /^What the turns started in view [^]*From https:/,
   );
 });
@@ -213,7 +213,7 @@ test("a call's panel says the page keeps its summary only, and a session's card 
   await page.fill("#from", "2026-11-02T09:59");
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
-  const bash = (await tooltips()).find((h) => h.t.startsWith("Bash · Shell"));
+  const bash = (await tooltips()).find((h) => h.t.startsWith("Bash · Shell"))!;
   await page.mouse.click(bash.x, bash.y);
   const text = await page.locator("#panel").innerText();
   assert.match(
@@ -229,8 +229,8 @@ test("a call's panel says the page keeps its summary only, and a session's card 
   await page.evaluate(() => navigator.clipboard.writeText(""));
   // The button on the session's card, where the pointer is on it.
   const card = await page.evaluate(() => {
-    const tl = document.querySelector("#tl"),
-      tip = document.querySelector("#tip"),
+    const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
+      tip = document.querySelector<HTMLElement>("#tip")!,
       box = tl.getBoundingClientRect();
     for (let y = box.top + 2; y < box.bottom; y += 2)
       for (let x = box.left + 2; x < box.left + 230; x += 2) {
