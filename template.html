@@ -377,7 +377,7 @@ const NUMS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eigh
 const numWord = n => NUMS[n] ?? String(n);
 // A count's noun, and the count with it: "1 call", "2 calls".
 const noun = (n, one, many = one + "s") => n === 1 ? one : many;
-const counted = (n, one, many) => `${n.toLocaleString()} ${noun(n, one, many)}`;
+const counted = (n, one, many) => { n = +n || 0; return `${n.toLocaleString()} ${noun(n, one, many)}`; };
 const times = n => n === 1 ? "once" : counted(n, "time");
 // A colour named by the data is one of the page's tokens.
 const token = c => /^[\w-]+$/.test(c || "") ? c : "ink-2";
@@ -408,8 +408,17 @@ for (let i = 0; i < N; i++) cK[i] += PK;
 // Resources: what the agents create, run and send calls to, by type, drawn in
 // the colour of their plugin's first kind. Each item's calls in time order,
 // and each call's item and how it was tied to it.
+// A resource key names lanes, storage keys and markup. The build makes each
+// a word of its own (checkResources); a sent page whose key is not gets one.
+const PAGE_KEYS = ["repos", "sessions", "groups", "sort", "prompts", "commits", "prs", "rels", "calls", "kinds", "tools"], resKeys = new Set();
+const resourceKey = k => {
+  let key = typeof k === "string" && /^[A-Za-z][\w-]*$/.test(k) && !PAGE_KEYS.includes(k) && !resKeys.has(k) ? k : null;
+  for (let n = 0; key == null; n++) if (!resKeys.has("res" + n) && !PAGE_KEYS.includes("res" + n)) key = "res" + n;
+  resKeys.add(key);
+  return key;
+};
 const RT = PLUGINS.flatMap(([plugin, p]) => (p.resources || []).map(r => {
-  const t = { key: r.key, name: r.name, one: r.one, many: r.many, how: r.how || [], items: r.items, tied: r.calls, plugin,
+  const t = { key: resourceKey(r.key), name: r.name, one: r.one, many: r.many, how: r.how || [], items: r.items, tied: r.calls, plugin,
     color: token(p.kinds?.[0]?.c), itemCalls: r.items.map(() => []), callItem: new Int32Array(N).fill(-1), callHow: new Uint8Array(N), running: [] };
   for (let j = 0; j < t.tied.length; j += 3) { const i = t.tied[j], m = t.tied[j + 1]; t.itemCalls[m].push(i); t.callItem[i] = m; t.callHow[i] = t.tied[j + 2]; }
   return t;
@@ -493,7 +502,7 @@ function work(a, b, shown, turn = -1) {
     w.turns += hi - lo;
     w.context = Math.max(w.context, p.cx || 0);
     for (const [m, n] of p.mr ? Object.entries(p.mr) : p.m ? [[p.m, p.tk ? p.tk[4] : 0]] : [])
-      w.models.set(m, (w.models.get(m) || 0) + n);
+      w.models.set(m, (w.models.get(m) || 0) + (+n || 0));
   });
   const run = new Map();
   for (let i = lowerBound(cS, a - maxDur, v => v); i < N && cS[i] <= b; i++) {
@@ -610,7 +619,7 @@ const fmtDur = s => {
   return m ? `${h} h ${m} min` : `${h} h`;
 };
 const fmtWork = s => s > 0 ? fmtDur(s) : "0 s";
-const fmtUsd = c => "$" + (c >= 100 ? Math.round(c).toLocaleString() : c.toFixed(c >= 10 ? 1 : 2));
+const fmtUsd = c => "$" + ((c = +c || 0) >= 100 ? Math.round(c).toLocaleString() : c.toFixed(c >= 10 ? 1 : 2));
 // What a cost at API prices rests on: the list prices of the models named,
 // and where they come from.
 const WORK_TIP = "less the time the agent waited for your answers, summed over the sessions";
@@ -624,7 +633,7 @@ function priceTip(models) {
     `\nWriting to the cache costs 1.25× input for five minutes, 2× for an hour; fast mode doubles it all; a web search costs $0.01.` +
     (D.prices.ref ? `\nFrom ${D.prices.ref}` : "");
 }
-const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : n.toLocaleString();
+const fmtN = n => (n = +n || 0) >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : n.toLocaleString();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // A link from the data opens only a web page.
 const webUrl = u => /^https?:\/\//i.test(u || "") ? u : "";
@@ -768,8 +777,8 @@ function renderScope() {
   $("scopeBtn").textContent = label; $("scopeBtn").title = "Search in: " + label.toLowerCase();
   $("q").placeholder = allScopes() ? "Search everything" : state.scope.size ? "Search " + label.toLowerCase().replace(/ \+ /g, ", ") : "Search nothing";
   $("scopePop").innerHTML = `<ul class="list"><li><label><input type="checkbox" data-scope="*"${allScopes() ? " checked" : ""}> <b>Everything</b></label></li>` +
-    Object.entries(SCOPES).map(([k, [name, what]]) => `<li><label><input type="checkbox" data-scope="${k}"${state.scope.has(k) ? " checked" : ""}> <span>${esc(name)}</span> <span class="what">${esc(what)}</span></label>` +
-      `<button class="btn only" data-only="${k}" title="Search ${esc(name.toLowerCase())} only">Only</button></li>`).join("") + `</ul>`;
+    Object.entries(SCOPES).map(([k, [name, what]]) => `<li><label><input type="checkbox" data-scope="${esc(k)}"${state.scope.has(k) ? " checked" : ""}> <span>${esc(name)}</span> <span class="what">${esc(what)}</span></label>` +
+      `<button class="btn only" data-only="${esc(k)}" title="Search ${esc(name.toLowerCase())} only">Only</button></li>`).join("") + `</ul>`;
   $("scopePop").querySelectorAll("[data-scope]").forEach(b => b.onchange = () => {
     const k = b.dataset.scope;
     if (k === "*") state.scope = new Set(b.checked ? Object.keys(SCOPES) : []);
@@ -1198,7 +1207,7 @@ function openAlign(by = alignPref.by) {
   align = { by, U, rows, span, x0: -span * .015, top: 0, hover: null };
   alignPref.by = by; try { localStorage.setItem(ALIGN_KEY, JSON.stringify(alignPref)); } catch {}
   alignC.hidden = false; $("alignBar").hidden = false; $("alignBtn").setAttribute("aria-pressed", "true");
-  $("alignBy").innerHTML = Object.entries(ALIGN_UNITS).map(([k, u]) => `<option value="${k}"${k === by ? " selected" : ""}>${esc(u.name)} · ${(k === by ? rows.length : u.rows().length).toLocaleString()}</option>`).join("");
+  $("alignBy").innerHTML = Object.entries(ALIGN_UNITS).map(([k, u]) => `<option value="${esc(k)}"${k === by ? " selected" : ""}>${esc(u.name)} · ${(k === by ? rows.length : u.rows().length).toLocaleString()}</option>`).join("");
   $("alignSort").value = alignPref.sort === "length" ? "length" : "start";
   sizeAlign();
 }
@@ -1262,7 +1271,7 @@ function alignTip(h) {
   const R = h.R, from = t => `<div class="k">+${fmtDur(t - R.a)} from its start · ${fmt(t)}</div>`;
   if (h.kind === "prompt") return `<b>${PROMPT_KINDS[P[h.k].k]}</b><div>${esc(P[h.k].x.slice(0, 160))}</div>${from(P[h.k].t)}`;
   if (h.kind === "call") return callTip(h.i, R.a);
-  if (h.kind === "commit") { const cm = D.commits[h.i]; return `<b class="mono">${cm[2].slice(0, 8)}</b> ${esc(cm[3])}${from(cm[0])}`; }
+  if (h.kind === "commit") { const cm = D.commits[h.i]; return `<b class="mono">${esc(String(cm[2]).slice(0, 8))}</b> ${esc(cm[3])}${from(cm[0])}`; }
   if (h.kind === "pr") { const p = D.prs[h.i]; return `<b>${esc(p.x)}</b><div class="k">${p.m != null ? `merged after ${fmtDur(p.m - p.a)}` : p.c != null ? "closed" : "open"}</div>${from(p.a)}`; }
   if (h.kind === "release") return `<b>${esc(D.releases[h.i].g)}</b>${from(D.releases[h.i].t)}`;
   if (h.kind === "run") return `<b>Ran ${fmtDur(h.r[1] - h.r[0])}</b>${h.r[2] ? `<div class="k">Still open</div>` : ""}${from(h.r[0])}`;
@@ -1450,7 +1459,7 @@ function storeOrder() {
   if (!$("ordPop").hidden) renderOrder();
 }
 function renderOrder() {
-  const moved = kind => order[kind]?.length ? `<div class="moved"><span>Lanes moved by hand keep their place</span><button class="btn" data-clear="${kind}">Put back</button></div>` : "";
+  const moved = kind => order[kind]?.length ? `<div class="moved"><span>Lanes moved by hand keep their place</span><button class="btn" data-clear="${esc(kind)}">Put back</button></div>` : "";
   const groups = ordered(Object.keys(SORTS), k => "g:" + k, order.groups).map(k => SORTS[k].name).join(", ");
   $("ordPop").innerHTML = `<p class="note">Each group's lanes follow the order picked here. A lane dragged by its name keeps its place on top of it.</p>` +
     `<ul class="list"><li><div><span>Groups</span><span class="moved">${esc(groups)}</span></div>${order.groups?.length ? `<div class="moved"><span>Moved by hand</span><button class="btn" data-clear="groups">Put back</button></div>` : ""}</li>` +
@@ -1855,7 +1864,7 @@ addEventListener("keyup", e => { if (!multiKey(e) && !e.shiftKey) setSoloPick(fa
 addEventListener("blur", () => setSoloPick(false));
 const reportBtnBox = (L, y) => [GUTTER - 3 * HIDE - 14, y + 3];
 function drawReportButton(top) {
-  const L = lanes[state.gut]; if (!REPORTS || !L || L.type !== "session") return;
+  const L = lanes[state.gut]; if (!REPORTS || !L || L.type !== "session" || !reportCommand(L.s)) return;
   const [x, y] = reportBtnBox(L, L.y - top + AXIS), on = state.hover && state.hover.kind === "report";
   ctx.fillStyle = colors.surface; ctx.fillRect(x - 6, y - 1, 6, HIDE + 2);
   ctx.fillStyle = on ? colors.hover : colors.surface; ctx.strokeStyle = colors.border;
@@ -2540,7 +2549,7 @@ function hit(e) {
   if (laneKey(L) && x < cardEnd(L)) {
     const [bx, by] = hideBox(L, L.y + AXIS), yy = dy + L.y + AXIS;
     if (x >= bx - 2 && x <= bx + HIDE + 2 && yy >= by - 2 && yy <= by + HIDE + 2) return { kind: "hide", key: laneKey(L) };
-    if (REPORTS && L.type === "session") { const [rx, ry] = reportBtnBox(L, L.y + AXIS); if (x >= rx - 2 && x <= rx + HIDE + 2 && yy >= ry - 2 && yy <= ry + HIDE + 2) return { kind: "report", s: L.s }; }
+    if (REPORTS && L.type === "session" && reportCommand(L.s)) { const [rx, ry] = reportBtnBox(L, L.y + AXIS); if (x >= rx - 2 && x <= rx + HIDE + 2 && yy >= ry - 2 && yy <= ry + HIDE + 2) return { kind: "report", s: L.s }; }
     const g = L.type === "group" ? (L.solo ? L.key : null) : laneGroup(L);
     if (g) { const [sx, sy] = soloBox(L, L.y + AXIS); if (x >= sx - 2 && x <= sx + HIDE + 2 && yy >= sy - 2 && yy <= sy + HIDE + 2) return { kind: "solo", g, key: L.type === "group" ? null : laneKey(L) }; }
   }
@@ -2682,7 +2691,7 @@ function compactionHtml(j) {
 function apiErrorHtml(j) {
   const [t, s, attempt, retries, reason] = API_ERRORS[j];
   return `<b>API error</b> <span class="k">· ${esc(apiReason(reason))} · ${dfFullSec.format(dateOf(t))}</span>` +
-    (attempt ? `<div class="k">attempt ${attempt}${retries ? ` of ${retries} retries` : ""}</div>` : "") + `<div class="k">${esc(sessionName(s))}</div>`;
+    (attempt ? `<div class="k">attempt ${esc(attempt)}${retries ? ` of ${esc(retries)} retries` : ""}</div>` : "") + `<div class="k">${esc(sessionName(s))}</div>`;
 }
 // What the agent wrote at a message's tick: its answer, or its messages of
 // that second.
@@ -2708,7 +2717,7 @@ function hover(e) {
   if (!h) { hideTip(); tl.style.cursor = grab ? "grab" : ""; return; }
   tl.style.cursor = h.kind === "edge" ? "ns-resize" : grab ? "grab" : h.kind === "step" && !stepOk(h) ? "" : "pointer";
   let html = "";
-  if (h.kind === "ctx") { const p = P[h.k]; html = `<b>${p.cx.toLocaleString()} tokens of context</b> <span class="k">· ${fmt(p.t)}</span><div class="k">This turn's largest request; the page's largest is ${CTX_MAX.toLocaleString()}.</div><div class="k">${esc(sessionName(p.s))}</div>`; }
+  if (h.kind === "ctx") { const p = P[h.k]; html = `<b>${esc(p.cx.toLocaleString())} tokens of context</b> <span class="k">· ${fmt(p.t)}</span><div class="k">This turn's largest request; the page's largest is ${CTX_MAX.toLocaleString()}.</div><div class="k">${esc(sessionName(p.s))}</div>`; }
   else if (h.kind === "axis") html = `<b>Put the playhead here</b><div class="k">Space plays from it.</div>`;
   else if (h.kind === "edge") html = `<b>Drag for taller or shorter rows</b><div class="k">This session's only; double-click to give it the size of the others.</div>`;
   else if (h.kind === "marker") { const m = markers[h.m]; html = `<b>${esc(m.n)}</b> <span class="k">· marker ${h.m + 1}</span><div class="k">${esc(dfFullSec.format(dateOf(m.t - T0)))}</div><div class="k">Click to centre the view on it; “,” and “.” go from one to the next. Locations, at the top, renames or deletes it.</div>`; }
@@ -2732,10 +2741,10 @@ function hover(e) {
       `<div class="k">${counted(n, "tool call")} · ${fmtDur(apEnd[h.i] - p.t)} · click for its turn</div>`;
   } else if (h.kind === "commit") {
     const c = D.commits[h.i];
-    html = `<b>${esc(c[3])}</b><div class="k mono">${esc(repoNames[c[1]])} ${c[2].slice(0, 8)}</div><div class="k">${fmt(c[0])}${c[6] != null ? " · rewritten " + fmt(c[6]) : ""}${c[4] >= 0 ? " · " + esc(sessionName(c[4])) : " · no session found"}</div>`;
+    html = `<b>${esc(c[3])}</b><div class="k mono">${esc(repoNames[c[1]])} ${esc(String(c[2]).slice(0, 8))}</div><div class="k">${fmt(c[0])}${c[6] != null ? " · rewritten " + fmt(c[6]) : ""}${c[4] >= 0 ? " · " + esc(sessionName(c[4])) : " · no session found"}</div>`;
   } else if (h.kind === "pr") {
     const p = D.prs[h.i];
-    html = `<b>${esc(p.r)}${prNum(p)}</b> ${esc(p.x)}<div class="k">opened ${fmt(p.a)}${p.m != null ? " · merged " + fmt(p.m) : p.c != null ? " · closed " + fmt(p.c) : " · open"}${p.gl ? "" : ` · +${p.ad} −${p.de}`}</div>` +
+    html = `<b>${esc(p.r)}${esc(prNum(p))}</b> ${esc(p.x)}<div class="k">opened ${fmt(p.a)}${p.m != null ? " · merged " + fmt(p.m) : p.c != null ? " · closed " + fmt(p.c) : " · open"}${p.gl ? "" : ` · +${esc(p.ad)} −${esc(p.de)}`}</div>` +
       (p.s >= 0 ? `<div class="k">${esc(sessionName(p.s))}</div>` : "");
   } else if (h.kind === "release") {
     const r = D.releases[h.i]; html = `<b>${esc(r.r)} ${esc(r.g)}</b><div class="k">${fmt(r.t)}${r.by ? " · " + esc(r.by) : ""}</div>`;
@@ -2746,11 +2755,11 @@ function hover(e) {
       meterLine(lanes.find(L => L.type === "item" && L.rt === h.rt && L.i === h.i), "call");
   } else if (h.kind === "selPr") {
     html = `<b>The selected turn's pull requests</b>` + h.list.map(i => { const p = D.prs[i];
-      return `<div class="k">${esc(p.r.split("/")[1])}${prNum(p)} ${esc(p.x.slice(0, 60))} · ${p.m != null ? "merged " + fmt(p.m) : p.c != null ? "closed " + fmt(p.c) : "open"}</div>`; }).join("");
+      return `<div class="k">${esc(p.r.split("/")[1])}${esc(prNum(p))} ${esc(p.x.slice(0, 60))} · ${p.m != null ? "merged " + fmt(p.m) : p.c != null ? "closed " + fmt(p.c) : "open"}</div>`; }).join("");
   } else if (h.kind === "prOpen") {
     const open = markedPrs.filter(p => p.a <= h.t && (p.m ?? p.c ?? nowRel) > h.t);
     html = `<b>${counted(open.length, "pull request")} open</b> <span class="k">· ${fmt(h.t)}</span>` +
-      open.slice(0, 6).map(p => `<div class="k">${esc(p.r.split("/")[1])}${prNum(p)} ${esc(p.x.slice(0, 60))}</div>`).join("") +
+      open.slice(0, 6).map(p => `<div class="k">${esc(p.r.split("/")[1])}${esc(prNum(p))} ${esc(p.x.slice(0, 60))}</div>`).join("") +
       (open.length > 6 ? `<div class="k">and ${open.length - 6} more; open the group to see each</div>` : "");
   } else if (h.kind === "running") {
     const t = RT[h.rt], n = stepAt(t.running, h.t);
@@ -2905,7 +2914,7 @@ function argsText(args) {
     : v.includes("\n") ? `${k}:\n${v.replace(/^/gm, "  ")}` : `${k}: ${v}`).join("\n");
 }
 function sec(id, title, body, tip) {
-  return `<section class="sec${shutSecs.has(id) ? " shut" : ""}" data-sec="${id}"><h3 class="tog"${tip ? ` title="${esc(tip)}"` : ""}>${title}</h3><div class="body">${body}</div></section>`;
+  return `<section class="sec${shutSecs.has(id) ? " shut" : ""}" data-sec="${esc(id)}"><h3 class="tog"${tip ? ` title="${esc(tip)}"` : ""}>${title}</h3><div class="body">${body}</div></section>`;
 }
 function wireSections() {
   panel.querySelectorAll("section.sec > h3.tog").forEach(h => h.onclick = () => {
@@ -2947,8 +2956,8 @@ function renderPanelBody() {
       part("prompts", "Prompts", qm.prompts, i => row("p", i, P[i].t, esc(P[i].x.slice(0, 140))), theirs("sessions", i => ofSession(P[i].s))) +
       part("answers", "Agent answers", qm.answers, i => row("p", i, P[i].t, esc(around(P[i].a, state.q))), theirs("sessions", i => ofSession(P[i].s))) +
       part("repos", "Repositories", qm.repos, r => row("g", r, repoLastAt(r), `${esc(repoNames[r])} <span class="meta">· ${counted((commitsBy[r] || []).length, "commit")}</span>`), own("repos", repoKey)) +
-      part("commits", "Commits", qm.commits, i => { const c = D.commits[i]; return row("c", i, c[0], `<span class="mono">${c[2].slice(0, 8)}</span> ${esc(c[3])} <span class="meta">· ${esc(short(repoNames[c[1]]))}</span>`); }, theirs("repos", i => repoKey(D.commits[i][1]))) +
-      part("prs", "Pull requests", qm.prs, i => { const p = D.prs[i]; return row("r", i, p.a, `${esc(short(p.r))}${prNum(p)} ${esc(p.x)}`); }, theirs("repos", i => repoKey(prRepo[i]))) +
+      part("commits", "Commits", qm.commits, i => { const c = D.commits[i]; return row("c", i, c[0], `<span class="mono">${esc(String(c[2]).slice(0, 8))}</span> ${esc(c[3])} <span class="meta">· ${esc(short(repoNames[c[1]]))}</span>`); }, theirs("repos", i => repoKey(D.commits[i][1]))) +
+      part("prs", "Pull requests", qm.prs, i => { const p = D.prs[i]; return row("r", i, p.a, `${esc(short(p.r))}${esc(prNum(p))} ${esc(p.x)}`); }, theirs("repos", i => repoKey(prRepo[i]))) +
       part("rels", "Releases", qm.rels, i => { const r = D.releases[i]; return row("l", i, r.t, `${esc(short(r.r))} ${esc(r.g)}`); }, theirs("repos", i => repoKey(repoOf(D.releases[i].r)))) +
       RT.map((t, rt) => part(t.key, esc(cap(t.many)), qm.res[rt], i => row("m" + rt, i, t.items[i].c, `${esc(t.items[i].n)} <span class="meta">· ${counted(t.itemCalls[i].length, "call")}</span>`), own(t.key, i => itemKey(t, i)))).join("") +
       part("calls", "Tool calls", qm.calls, i => row("x", i, cS[i], `${esc(D.tools[cT[i]])}${D.details[cDe[i]] ? ` <span class="mono">${esc(D.details[cDe[i]].slice(0, 100))}</span>` : ""}`), theirs("sessions", i => ofSession(cSe[i])))].join("");
@@ -3040,7 +3049,7 @@ function mixerHtml() {
     return `<div class="mixg"><div class="mixh">${esc(title)} · ${rows.length.toLocaleString()} <span class="meta">by ${by}</span></div>` + rows.slice(0, MIX_MAX).map(r => {
       const on = soloed(g) && solo[g].has(r.key), safe = soloSafe.has(r.key);
       return `<div class="mix${soloOn(g, r.key) ? "" : " off"}"><span class="nm click" data-mgo="${r.go}" data-i="${r.i}" title="Open this ${esc(one)}">${esc(r.name)}</span>` +
-        `<button class="mb${on ? " on" : ""}${safe ? " safe" : ""}" data-mg="${g}" data-mk="${esc(r.key)}" title="Solo: show only this ${esc(one)} among the ${esc(groupNames(g)[1])}; ${MAC ? "⌘" : "Ctrl"}-click to add it, ${alt}-click for solo safe">S</button>` +
+        `<button class="mb${on ? " on" : ""}${safe ? " safe" : ""}" data-mg="${esc(g)}" data-mk="${esc(r.key)}" title="Solo: show only this ${esc(one)} among the ${esc(groupNames(g)[1])}; ${MAC ? "⌘" : "Ctrl"}-click to add it, ${alt}-click for solo safe">S</button>` +
         `<button class="mb" data-mh="${esc(r.key)}" title="Mute: hide this ${esc(one)}, as its ×; “Hidden” at the top brings it back">×</button>` +
         `<span class="lv"><i style="width:${Math.max(r.level ? 2 : 0, r.level / top * 100)}%"></i></span><span class="fg">${r.figs.join(" · ")}</span></div>`;
     }).join("") + (rows.length > MIX_MAX ? `<p class="meta">And ${(rows.length - MIX_MAX).toLocaleString()} quieter.</p>` : "") + `</div>`;
@@ -3080,7 +3089,7 @@ function failuresHtml(failed, calls, tools) {
   }
   const q = state.fsel || {};
   const bar = (key, v, label, n, max, tip, color) =>
-    `<span class="lbl pick${q[key] === v ? " on" : ""}" data-fs="${key}:${v}"${tip ? ` title="${esc(tip)}"` : ""}>${esc(label)}</span>` +
+    `<span class="lbl pick${q[key] === v ? " on" : ""}" data-fs="${esc(key)}:${esc(v)}"${tip ? ` title="${esc(tip)}"` : ""}>${esc(label)}</span>` +
     `<div class="track"><div class="fill" style="width:${n / max * 100}%;background:${color}"></div></div><span class="n">${n.toLocaleString()}</span>`;
   const cls = [...byCls].sort((a, b) => b[1] - a[1]), cmax = Math.max(1, ...cls.map(x => x[1]));
   const mmax = Math.max(1, ...moves.map(x => x[0]));
@@ -3093,8 +3102,8 @@ function failuresHtml(failed, calls, tools) {
     sec("next", "After a failure", `<div class="bars wide">${moves.map(([n, ok], m) => n ? bar("n", m, NEXT[m], n, mmax, m === 6 ? "No further call in the turn" : `${ok} of ${n} then succeeded`, "var(--ink-3)") : "").join("")}</div>` +
     `<p class="meta">${counted(main, "failure")} of the main agent; ${rescued.toLocaleString()} ${noun(rescued, "was", "were")} followed by a call that succeeded.</p>`,
       "What the main agent's next call in the same turn was, after each of its failed calls") +
-    sec("failtools", "Failing most", `<ul class="list">${tl.map(([t, n]) => `<li class="click${q.t === t ? " on" : ""}" data-fs="t:${t}"><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto" title="${n} of ${counted(tools.get(t), "call")} failed">${n.toLocaleString()} · ${Math.round(n / tools.get(t) * 100)}%</span></li>`).join("")}</ul>`) +
-    sec("coming", "Repeated failures", `<ul class="list">${pats.map(([p, n]) => `<li class="click stack${q.p === p ? " on" : ""}" data-fs="p:${p}"><div><span class="when">${n.toLocaleString()}×</span><span class="what">${esc(D.tools[patTool(p)])}</span><span class="chip" style="margin-left:auto">${esc(FC[fCls[failed.map(i => cFail[i]).find(f => f >= 0 && fPat[f] === p)]])}</span></div><span class="msg mono">${esc(FPAT[p])}</span></li>`).join("")}</ul>`, "Failed calls that gave the same error message, once names, paths and numbers are taken out of it");
+    sec("failtools", "Failing most", `<ul class="list">${tl.map(([t, n]) => `<li class="click${q.t === t ? " on" : ""}" data-fs="t:${esc(t)}"><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto" title="${n} of ${counted(tools.get(t), "call")} failed">${n.toLocaleString()} · ${Math.round(n / tools.get(t) * 100)}%</span></li>`).join("")}</ul>`) +
+    sec("coming", "Repeated failures", `<ul class="list">${pats.map(([p, n]) => `<li class="click stack${q.p === p ? " on" : ""}" data-fs="p:${esc(p)}"><div><span class="when">${n.toLocaleString()}×</span><span class="what">${esc(D.tools[patTool(p)])}</span><span class="chip" style="margin-left:auto">${esc(FC[fCls[failed.map(i => cFail[i]).find(f => f >= 0 && fPat[f] === p)]])}</span></div><span class="msg mono">${esc(FPAT[p])}</span></li>`).join("")}</ul>`, "Failed calls that gave the same error message, once names, paths and numbers are taken out of it");
   if (state.fsel) {
     const picked = failed.filter(failMatch), shown = picked.slice(-60).reverse();
     const what = q.c != null ? `: ${esc(FC[q.c])}` : q.p != null ? " with the same message" : q.t != null ? ` of ${esc(D.tools[q.t])}` : `, then: ${esc(NEXT[q.n])}`;
@@ -3108,11 +3117,11 @@ function failuresHtml(failed, calls, tools) {
 // A turn's messages before its answer, each with its time; a click selects
 // one.
 const msgsSec = (id, p, tip) => p.mx && p.mx.length ? sec(id, `Messages · ${p.mx.length}`, `<ul class="list">${p.mx.slice(0, 200).map(([off, text]) =>
-  `<li class="stack click" data-msg="${off}" title="Select it on the timeline"><span class="when">${dfSec.format(dateOf(p.t + off))}</span><span class="said">${esc(text)}</span></li>`).join("")}</ul>` +
+  `<li class="stack click" data-msg="${esc(off)}" title="Select it on the timeline"><span class="when">${dfSec.format(dateOf(p.t + off))}</span><span class="said">${esc(text)}</span></li>`).join("")}</ul>` +
   (p.mx.length > 200 ? `<p class="meta">The first 200 are listed.</p>` : ""), tip) : "";
 // The answer, which a click selects; the subagents a turn told, each opening
 // its turn.
-const answerText = p => `<div class="text answer go" data-msg="${p.aa?.[0] ?? 0}" data-ans="1" title="Select it on the timeline">${esc(p.a)}</div>`;
+const answerText = p => `<div class="text answer go" data-msg="${esc(p.aa?.[0] ?? 0)}" data-ans="1" title="Select it on the timeline">${esc(p.a)}</div>`;
 const subsSec = (id, js) => listSec(id, "Subagents", js, j => `<li class="click" data-pk="aprompt:${j}"><span class="when">${dfSec.format(dateOf(AP[j].t))}</span>` +
   `<span class="what">↳ ${esc(agentName(AP[j].g))}${AP[j].x ? ` <span class="meta">${esc(AP[j].x.slice(0, 120))}</span>` : ""}</span></li>`);
 // The message selected, on the timeline and in the panel: kind "msg" for
@@ -3151,7 +3160,7 @@ function renderPrompt(k) {
   const tk = p.tk || [0, 0, 0, 0, 0];
   const commits = pCommits[k], prs = pPrs[k], turns = turnSteps(k);
   panel.innerHTML =
-    `<h2><span class="go" data-pk="session:${p.s}">${esc(sessionName(p.s))}</span></h2><p class="meta">${esc(D.projects[s.p])}${p.br ? " · " + esc(p.br) : ""} · ${PROMPT_KINDS[p.k]} · ${fmt(p.t)}</p>` +
+    `<h2><span class="go" data-pk="session:${esc(p.s)}">${esc(sessionName(p.s))}</span></h2><p class="meta">${esc(D.projects[s.p])}${p.br ? " · " + esc(p.br) : ""} · ${PROMPT_KINDS[p.k]} · ${fmt(p.t)}</p>` +
     `<div class="row"><button class="btn" id="pv" title="The turn before, whatever started it: your prompt, a notification, another session's message (←)"${turns.at <= 0 ? " disabled" : ""}>← Previous</button>` +
     `<button class="btn" id="nx" title="The turn after, whatever started it (→)"${turns.at >= turns.all.length - 1 ? " disabled" : ""}>Next →</button>` +
     `<button class="btn" id="pp" title="Your prompt before, past the notifications and other sessions' messages (⇧←)"${turns.mi <= 0 ? " disabled" : ""}>← Prompt</button>` +
@@ -3163,16 +3172,16 @@ function renderPrompt(k) {
       : `<p class="meta">${leftOut("answers") ? "Left out of this export." : "None: the agent wrote nothing after its last call."}</p>`,
       "What the agent wrote after its last call in the turn") +
     `<div class="facts"><div><span>Turn</span><b>${fmtDur(pEnd[k] - p.t)}</b></div><div><span>Tool calls</span><b>${calls.length.toLocaleString()}</b>${pSide[k] ? ` <span class="meta">(${pSide[k]} by subagents)</span>` : ""}</div>` +
-    `<div><span>Failed calls</span><b>${pErr[k]}</b></div><div><span>Model requests</span><b>${tk[4].toLocaleString()}</b></div>` +
+    `<div><span>Failed calls</span><b>${pErr[k]}</b></div><div><span>Model requests</span><b>${esc(tk[4].toLocaleString())}</b></div>` +
     `<div><span>Output tokens</span><b>${fmtN(tk[1])}</b></div><div><span>Input tokens</span><b>${fmtN(tk[0] + tk[3])}</b> <span class="meta">+ ${fmtN(tk[2])} from cache</span></div>` +
     (p.mr && Object.keys(p.mr).length > 1 ? "" : `<div><span>Model</span><b>${esc(p.m || "—")}</b></div>`) + `<div><span>At API prices</span><b>${fmtUsd(p.c || 0)}</b></div>` +
     workFacts(work(p.t, pEnd[k], null, k), pEnd[k] - p.t).join("") + `</div>` +
     sec("t-kinds", "Calls by kind", kindBars(pKinds[k])) +
     (top.length ? sec("t-tools", "Tools", `<ul class="list">${top.map(([t, n]) => `<li><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto">${n}</span></li>`).join("")}</ul>`) : "") +
-    RT.map((t, rt) => items[rt].size ? sec("t-" + t.key, esc(t.name), `<ul class="list">${[...items[rt]].map(([i, n]) => `<li class="click" data-pk="item:${rt}:${i}"><span class="what">${esc(t.items[i].n)}</span><span class="when" style="margin-left:auto">${n}</span></li>`).join("")}</ul>`) : "").join("") +
-    (commits.length ? sec("t-commits", "Commits", `<ul class="list">${commits.map(i => { const c = D.commits[i]; return `<li class="click" data-pk="commit:${i}"><span class="when mono">${c[2].slice(0, 7)}</span><span class="what" title="${esc(c[3])}">${esc(repoNames[c[1]])}: ${esc(c[3])}</span></li>`; }).join("")}</ul>`) : "") +
+    RT.map((t, rt) => items[rt].size ? sec("t-" + t.key, esc(t.name), `<ul class="list">${[...items[rt]].map(([i, n]) => `<li class="click" data-pk="item:${esc(rt)}:${i}"><span class="what">${esc(t.items[i].n)}</span><span class="when" style="margin-left:auto">${n}</span></li>`).join("")}</ul>`) : "").join("") +
+    (commits.length ? sec("t-commits", "Commits", `<ul class="list">${commits.map(i => { const c = D.commits[i]; return `<li class="click" data-pk="commit:${i}"><span class="when mono">${esc(String(c[2]).slice(0, 7))}</span><span class="what" title="${esc(c[3])}">${esc(repoNames[c[1]])}: ${esc(c[3])}</span></li>`; }).join("")}</ul>`) : "") +
     subsSec("t-subs", turnAP[k]) +
-    (prs.length ? sec("t-prs", "Pull requests", `<ul class="list">${prs.map(i => { const q = D.prs[i]; return `<li class="click" data-pk="pr:${i}"><span class="what">${webUrl(q.u) ? `<a href="${esc(q.u)}" target="_blank" rel="noopener">${esc(q.r)}${prNum(q)}</a>` : esc(q.r) + prNum(q)} ${esc(q.x)}</span></li>`; }).join("")}</ul>`) : "") +
+    (prs.length ? sec("t-prs", "Pull requests", `<ul class="list">${prs.map(i => { const q = D.prs[i]; return `<li class="click" data-pk="pr:${i}"><span class="what">${webUrl(q.u) ? `<a href="${esc(q.u)}" target="_blank" rel="noopener">${esc(q.r)}${esc(prNum(q))}</a>` : esc(q.r + prNum(q))} ${esc(q.x)}</span></li>`; }).join("")}</ul>`) : "") +
     callsSec("t-calls", calls);
   wireSections();
   $("pv").onclick = () => stepPrompt(-1); $("nx").onclick = () => stepPrompt(1);
@@ -3240,7 +3249,7 @@ function stepPick(d) {
   const q = state.pick, list = pickSiblings(q), at = list.indexOf(q.i), j = at + d;
   if (at >= 0 && j >= 0 && j < list.length) pick(q.k, list[j], "out", q.rt);
 }
-const goSession = s => `<span class="go" data-pk="session:${s}">${esc(sessionName(s))}</span>`;
+const goSession = s => `<span class="go" data-pk="session:${esc(s)}">${esc(sessionName(s))}</span>`;
 // The release a commit or a merge went out in.
 const relFact = q => { const k = releaseOf(q); return fact("Released in", k >= 0 ? `<span class="go" data-pk="release:${k}">${esc(D.releases[k].g)}</span> <span class="meta">· ${fmtIn(D.releases[k].t)}</span>` : "no release since"); };
 // A subagent by the first prompt it was told.
@@ -3277,8 +3286,8 @@ function turnCard(k, title = "Its turn") {
   return sec("v-turn", title, `<p class="meta">${PROMPT_KINDS[p.k]} · ${fmt(p.t)} · ${counted(pCalls[k].length, "call")} · ${fmtDur(pEnd[k] - p.t)}</p>` +
     `<div class="text go" data-pk="turn:${k}" title="Open the turn">${p.x ? esc(p.x.slice(0, 600)) + (p.x.length > 600 ? "…" : "") : `<span class="meta">${leftOut("prompts") ? "Text left out of this export" : "No text"}</span>`}</div>`);
 }
-const commitRow = i => { const c = D.commits[i]; return `<li class="click" data-pk="commit:${i}"><span class="when mono">${c[2].slice(0, 7)}</span><span class="what" title="${esc(c[3])}">${esc(c[3])}</span></li>`; };
-const prRow = i => { const p = D.prs[i]; return `<li class="click" data-pk="pr:${i}"><span class="when">${p.m != null ? "merged" : p.c != null ? "closed" : "open"}</span><span class="what">${esc(p.r.split("/").pop())}${prNum(p)} ${esc(p.x)}</span></li>`; };
+const commitRow = i => { const c = D.commits[i]; return `<li class="click" data-pk="commit:${i}"><span class="when mono">${esc(String(c[2]).slice(0, 7))}</span><span class="what" title="${esc(c[3])}">${esc(c[3])}</span></li>`; };
+const prRow = i => { const p = D.prs[i]; return `<li class="click" data-pk="pr:${i}"><span class="when">${p.m != null ? "merged" : p.c != null ? "closed" : "open"}</span><span class="what">${esc(p.r.split("/").pop())}${esc(prNum(p))} ${esc(p.x)}</span></li>`; };
 const listSec = (id, title, list, row, max = 60) => list.length ? sec(id, `${title} · ${list.length.toLocaleString()}`,
   `<ul class="list">${list.slice(0, max).map(row).join("")}</ul>` + (list.length > max ? `<p class="meta">The first ${max} are listed.</p>` : "")) : "";
 function renderPick() {
@@ -3293,9 +3302,9 @@ function renderPick() {
   } else if (q.k === "pr") {
     const p = D.prs[q.i], end = p.m ?? p.c;
     link = p.u;
-    title = p.x ? esc(p.x) : leftOut("subjects") ? "Title left out of this export" : "No title"; meta = `${p.gl ? "Merge request" : "Pull request"} · ${esc(p.r)}${prNum(p)}`;
+    title = p.x ? esc(p.x) : leftOut("subjects") ? "Title left out of this export" : "No title"; meta = `${p.gl ? "Merge request" : "Pull request"} · ${esc(p.r)}${esc(prNum(p))}`;
     facts = [fact("Opened", fmtIn(p.a)), fact(p.m != null ? "Merged" : p.c != null ? "Closed" : p.dr ? "Draft" : "Open", end != null ? fmtIn(end) : "still open"),
-      fact(end != null ? "Open for" : "Open so far", fmtDur((end ?? nowRel) - p.a)), !p.gl && fact("Lines", `+${p.ad.toLocaleString()} −${p.de.toLocaleString()}`),
+      fact(end != null ? "Open for" : "Open so far", fmtDur((end ?? nowRel) - p.a)), !p.gl && fact("Lines", `+${esc(p.ad.toLocaleString())} −${esc(p.de.toLocaleString())}`),
       fact("Session", p.s >= 0 ? goSession(p.s) : "none found"), p.m != null && relFact(q)];
     body = turn >= 0 ? turnCard(turn, "The turn that opened it") : "";
   } else if (q.k === "release") {
@@ -3314,7 +3323,7 @@ function renderPick() {
     facts = [fact("Started", dfFullSec.format(dateOf(cS[i]))), fact("Took", f & 4 ? "no result" : fmtDur(cD[i])),
       fact("Session", goSession(cSe[i])), spawnOf[i] >= 0 && fact("Subagent", goAgent(spawnOf[i])),
       ...RT.map((t, rt) => { const m = t.callItem[i], how = t.how[t.callHow[i]];
-        return m >= 0 && fact(esc(cap(t.one)), `<span class="go" data-pk="item:${rt}:${m}">${esc(t.items[m].n)}</span>${how ? ` <span class="meta">(${esc(how)})</span>` : ""}`); })];
+        return m >= 0 && fact(esc(cap(t.one)), `<span class="go" data-pk="item:${esc(rt)}:${esc(m)}">${esc(t.items[m].n)}</span>${how ? ` <span class="meta">(${esc(how)})</span>` : ""}`); })];
     body = (d ? `<div class="text mono">${esc(d)}</div>` : leftOut("details") ? `<p class="meta">Its details are left out of this export.</p>` : "") +
       (leftOut("depth") ? `<p class="meta">Its arguments and answer are left out of this report.</p>` : "") +
       // The page of all sessions holds no call's arguments: its session's report does.
@@ -3398,8 +3407,10 @@ function renderPick() {
 // report, which the command line makes from the transcripts, holds its
 // arguments and answer. A report or an export has no command to give.
 const REPORTS = !D.depth && !D.span;
-const reportCommand = s => `coding-agent-timeline report --session ${S[s].id} --open`;
-const reportBox = s => `<div class="cmd"><div class="text mono">${esc(reportCommand(s))}</div><button class="btn" data-copy="${esc(reportCommand(s))}">Copy</button></div>` +
+// A session id goes into a command the user pastes into a shell: only one
+// shaped as the agents write them.
+const reportCommand = s => /^[\w-]+$/.test(S[s].id) ? `coding-agent-timeline report --session ${S[s].id} --open` : "";
+const reportBox = s => !reportCommand(s) ? "" : `<div class="cmd"><div class="text mono">${esc(reportCommand(s))}</div><button class="btn" data-copy="${esc(reportCommand(s))}">Copy</button></div>` +
   `<p class="meta">Run it in this page's folder: it writes report-${esc(S[s].id)}.html, the session with each call's arguments and answer, and opens it.</p>`;
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; } catch {}
@@ -3467,7 +3478,7 @@ function renderHidden() {
   if (!n) { $("hidPop").hidden = true; $("hidBtn").setAttribute("aria-expanded", "false"); }
   const keys = [...hiddenLanes].sort();
   $("hidPop").innerHTML = `<ul class="list">${keys.map(k => { const [kind, name] = hiddenName(k);
-    return `<li><span class="kind">${kind}</span><span class="what" title="${esc(name)}">${esc(name)}</span><button class="btn" data-k="${esc(k)}">Show</button></li>`; }).join("")}</ul>` +
+    return `<li><span class="kind">${esc(kind)}</span><span class="what" title="${esc(name)}">${esc(name)}</span><button class="btn" data-k="${esc(k)}">Show</button></li>`; }).join("")}</ul>` +
     `<div class="row"><button class="btn" id="showAll">Show all</button></div>`;
   $("hidPop").querySelectorAll("[data-k]").forEach(b => b.onclick = () => setHidden(b.dataset.k, false));
   $("showAll").onclick = () => { hiddenLanes.clear(); setHidden("", false); };
@@ -3676,7 +3687,7 @@ const exportName = () => { const st = t => toInput(t).replace(/[-:]/g, "").repla
 const BLANKED = /\[redacted (?:secret|email|user|host)\]/g;
 function renderExport() {
   const d = exportData(), n = d.calls.length / 8, file = exportFile = exportHtml(d).then(html => ({ html, name: exportName() }));
-  const count = (v, w) => `<li><span class="what">${w}</span><span class="when" style="margin-left:auto">${v.toLocaleString()}</span></li>`;
+  const count = (v, w) => `<li><span class="what">${esc(w)}</span><span class="when" style="margin-left:auto">${v.toLocaleString()}</span></li>`;
   const texts = { prompts: d.prompts.filter(p => p.k < 3).length, answers: exportCounts.answers, titles: d.sessions.length,
     branches: exportCounts.branches, subjects: d.commits.length + d.prs.length, details: d.details.length - 1, fails: d.failMsgs.length,
     search: "“" + state.q + "”", depth: exportCounts.depth, logs: exportCounts.logs };
@@ -3688,7 +3699,7 @@ function renderExport() {
     // A report holds one session, and no commits, pull requests or releases.
     `<ul class="list">${REPORT ? "" : count(d.sessions.length, "Sessions")}${count(d.prompts.length, "Prompts")}${count(n, "Tool calls")}` +
     `${REPORT ? "" : count(d.commits.length, "Commits") + count(d.prs.length, "Pull requests") + count(d.releases.length, "Releases")}` +
-    `${Object.values(d.plugins).flatMap(p => p.resources).map(t => count(t.items.length, esc(t.name))).join("")}</ul>` +
+    `${Object.values(d.plugins).flatMap(p => p.resources).map(t => count(t.items.length, t.name)).join("")}</ul>` +
     `<p class="note">Projects: ${d.projects.map(esc).join(", ") || "none"}${d.repos.length || d.prs.length ? ` · Repositories: ${[...new Set([...d.repos, ...d.prs.map(p => p.r), ...d.releases.map(r => r.r)])].map(r => esc(r.split("/").pop())).join(", ")}` : ""}</p>` +
     `<fieldset><legend>Keep</legend>${Object.entries(EXPORT_KEEP).filter(([k]) => keepable(k) && (!REPORT || texts[k])).map(([k, label]) =>
       `<label><input type="checkbox" data-keep="${k}"${exportKeep[k] ? " checked" : ""}> ${esc(label)} <span class="note">· ${esc(texts[k].toLocaleString())}</span></label>`).join("")}</fieldset>` +
