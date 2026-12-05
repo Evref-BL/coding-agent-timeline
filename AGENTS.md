@@ -2,10 +2,10 @@
 
 Read `README.md` first. The build reads one machine's coding-agent sessions,
 with the commits, pull requests and releases they led to, and writes one page.
-Plugins add a context, as `plugins/pharo.js` does; the base names none.
+Plugins add a context, as `plugins/pharo.ts` does; the base names none.
 Other tools add evidence to a session's report, through `--evidence` or the
 package's `report` function, and the timeline names none of them either:
-what `lib/index.js` exports is the package's promise to them, under semver.
+what `lib/index.ts` exports is the package's promise to them, under semver.
 
 ## What stays on the machine
 
@@ -14,22 +14,47 @@ the pages the export writes hold the user's prompts. They are git-ignored:
 never commit or push them, and never copy their text into an issue, a pull
 request, a test or a fixture. The tests make up a machine of their own.
 
+## Code
+
+The build, its plugins, scripts and tests are TypeScript, strict, in erasable
+syntax only: Node runs the sources as they are, stripping the types, from
+22.18 on; on 22.15 to 22.17, set
+`NODE_OPTIONS="--experimental-strip-types --disable-warning=ExperimentalWarning"`.
+`npm run build` compiles them into `dist/`, with their declarations, and the
+package ships `dist/`; `npm pack` builds it first. From a clone, run
+`npm run build` before `npm link`: the package runs no script when it is
+installed, which npm 12 would warn of. A test imports the package by name
+through its `timeline-source` export condition, which points at the
+sources.
+
+Oxlint checks the code with its type-aware rules, and Prettier formats it.
+Fix what Oxlint finds; turn a rule off only on its line, with the reason after
+`--`.
+
 ## Validation
 
 ```sh
 npm ci
+npm run typecheck                             # the types
+npm run lint                                  # Oxlint
+npm run format:check                          # Prettier; npm run format rewrites
 npm test                                      # the build
 npx playwright install --only-shell chromium  # once, for the page's tests
 npm run test:page                             # the page, in a headless browser
+npm run package:check                         # the package, packed and installed
 ```
 
 `npm test` runs the build as its users run it, on a machine made up for it
-by `test/fixture/make.js`: git repositories, and Claude Code transcripts that
+by `test/fixture/make.ts`: git repositories, and Claude Code transcripts that
 hold each kind of record the build reads, with stand-ins for `gh` and `glab`
 that answer from `test/fixture/forges.json`. What the build writes is
 compared with `test/fixture/expected/`. `npm run test:page` opens the page on
 that data, goes through its views and controls, and compares what it shows
-with `test/fixture/expected/page.json`.
+with `test/fixture/expected/page.json`. It runs `@playwright/test`, each test
+in a fresh browser context; a failed test keeps its trace in `test-results/`,
+which `npx playwright show-trace` opens. `npm run package:check` packs the
+package, installs it as its users do, runs its command and imports its
+library.
 
 A change meant to change what the build writes or what the page shows
 rewrites them with `UPDATE_EXPECTED=1 npm test` or
@@ -41,9 +66,10 @@ The README's picture, `docs/timeline.png`, is a made-up day the build draws
 with the same stand-ins: a change to how the page looks draws it again with
 `npm run screenshot`.
 
-CI runs `npm test` on Linux and Windows with the oldest Node the package
-supports, and the page's tests and the package's checks on Linux. Its
-`All jobs passed` check is the one a merge requires.
+CI checks the types, the lint and the formatting on every change. It runs
+`npm test` and the package check on Linux and Windows with the oldest Node the
+package supports, and the page's tests on Linux, keeping a failed test's trace
+with the run. Its `All jobs passed` check is the one a merge requires.
 
 ## Releases
 
