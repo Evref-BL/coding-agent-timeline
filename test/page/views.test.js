@@ -157,6 +157,37 @@ test("the page runs its own script, and nothing its data brings", async () => {
   errors.length = 0;
 });
 
+test("markup in a page's data shows as text, wherever the page puts it", async () => {
+  // A page someone sent can hold anything in fields the build writes as
+  // numbers or hashes.
+  const MARK = '<b class="injected">x</b>';
+  const data = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"));
+  data.built = "2026-11-05T12:00:00+00:00";
+  Object.assign(data.prs[0], { n: MARK, ad: MARK, de: MARK });
+  data.commits[0][2] = MARK;
+  const file = path.join(tmp, "sent.html");
+  writePage(tmp, JSON.stringify(data), file);
+  const main = page;
+  usePage(await open(file));
+  const shownAsText = async (where) => {
+    assert.equal(await page.locator(".injected").count(), 0, `markup from the data in ${where}`);
+    assert.ok((await page.locator("#panel").innerText()).includes(MARK), `the data's text is missing from ${where}`);
+  };
+  try {
+    await page.fill("#q", "price");
+    await page.waitForFunction(() => document.querySelector("#panel [data-go='r']"));
+    await shownAsText("the search's list");
+    await page.locator("#panel [data-go='r']").first().click();
+    await shownAsText("the pull request's panel");
+    const tip = (await tooltips()).find((t) => t.t.includes(`+${MARK}`));
+    assert.ok(tip, "no pull request tooltip shows its additions as text");
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    usePage(main);
+  }
+});
+
 test("a report opens on its session, and its call shows its arguments and answer", async () => {
   const data = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "report", "data.json"), "utf8"));
   data.built = "2026-11-05T12:00:00+00:00";
