@@ -167,6 +167,20 @@ main {
 .bars .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bars .pick { cursor: pointer; border-radius: 3px; }
 .bars .pick:hover, .bars .pick.on { color: var(--ink); text-decoration: underline; }
+.mixg + .mixg { margin-top: 10px; }
+.mixh { font-size: 11px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
+.mix { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 1px 4px; align-items: center; font-size: 12px; padding: 3px 0; border-top: 1px solid var(--border); }
+.mix.off .nm, .mix.off .fg, .mix.off .lv { opacity: .45; }
+.mix .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mix .nm:hover { text-decoration: underline; }
+.mix .lv { grid-column: 1 / -1; height: 4px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
+.mix .lv i { display: block; height: 100%; background: var(--ink-3); }
+.mix .fg { grid-column: 1 / -1; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.mix .fg .bad { color: var(--critical); }
+.mix .mb { width: 20px; height: 20px; padding: 0; font-size: 11px; line-height: 18px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.mix .mb:hover { background: var(--hover); color: var(--ink); }
+.mix .mb.on { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.mix .mb.safe:not(.on) { border-style: dashed; border-color: var(--accent); color: var(--accent); }
 .failhead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .failhead b { font-size: 20px; font-weight: 600; color: var(--critical); font-variant-numeric: tabular-nums; }
 .list li.stack { flex-direction: column; gap: 1px; }
@@ -198,13 +212,26 @@ body.top-folded .fold-top svg { transform: rotate(180deg); }
 body.top-folded .controls, body.top-folded .stats, body.top-folded .legend, body.top-folded .overview { display: none; }
 .tl-box { position: relative; flex: 1; min-width: 0; display: flex; }
 .tl-box .tl-wrap { flex: 1; }
-.fold { position: absolute; top: 3px; right: 4px; z-index: 1; width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.fold { position: absolute; top: 3px; right: 4px; z-index: 4; width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
 .fold:hover { border-color: var(--border); color: var(--ink); background: var(--hover); }
-main.panel-folded .panel { display: none; }
+.panel-box { position: relative; display: flex; flex: none; min-height: 0; }
+main.panel-folded .panel-box { display: none; }
+.colors { position: fixed; z-index: 30; display: flex; gap: 5px; align-items: center; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.14); }
+.colors[hidden] { display: none; }
+.colors .sw { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--border); cursor: pointer; padding: 0; }
+.colors .sw.on { box-shadow: 0 0 0 2px var(--ink); }
+.panel > :first-child { padding-right: 24px; }
 .cursor { position: absolute; width: 1px; background: var(--ink-3); opacity: .55; pointer-events: none; z-index: 1; }
 .cursor[hidden] { display: none; }
 .cursor span { position: absolute; top: 5px; left: 4px; padding: 0 4px; border-radius: 4px; background: var(--ink); color: var(--surface); font-size: 11px; line-height: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cursor.flip span { left: auto; right: 4px; }
+.cursor.playhead { background: var(--marker); opacity: 1; width: 2px; margin-left: -1px; z-index: 2; }
+.cursor.playhead span { background: var(--marker); top: 24px; }
+.align { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; background: var(--surface); border-radius: inherit; touch-action: none; }
+.align[hidden], .alignBar[hidden] { display: none; }
+.alignBar { position: absolute; top: 3px; left: 6px; z-index: 4; display: flex; gap: 4px; }
+.alignBar select { font: inherit; font-size: 11px; padding: 1px 2px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--ink); max-width: 112px; }
+#alignBtn[aria-pressed="true"] { color: var(--surface); background: var(--accent); border-color: var(--accent); }
 .pop h4 { margin: 8px 0 4px; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); font-weight: 600; }
 .pop h4:first-child { margin-top: 2px; }
 .pop.loc { width: 400px; }
@@ -245,6 +272,7 @@ a { color: var(--accent); }
   .tl-wrap { height: 70vh; flex: none; }
   .panel { width: auto; max-height: none; }
   .tl-box { flex: none; }
+  .panel-box .panel { flex: 1; }
   input[type=search] { width: 100%; }
   .find { width: 100%; }
   .find input[type=search] { flex: 1; width: auto; }
@@ -272,6 +300,7 @@ a { color: var(--accent); }
       <input type="datetime-local" id="to" step="60" aria-label="To" title="End of the range (Enter or leave the field to apply)">
     </div>
     <div class="seg" role="group" aria-label="Zoom"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button></div>
+    <div class="seg" role="group" aria-label="Playback"><button id="play" aria-pressed="false" title="Play: the playhead sweeps the view, which follows it (Space)">▶</button></div>
     <div class="seg" role="group" aria-label="Zoom history"><button id="zback" disabled aria-label="Zoom back">↶</button><button id="zfwd" disabled aria-label="Zoom forward">↷</button></div>
     <div class="seg" role="group" aria-label="Row height"><button id="vout" title="Shorter rows (Alt-scroll)">↕ −</button><button id="vin" title="Taller rows (Alt-scroll)">↕ +</button></div>
     <select id="project" aria-label="Project"></select>
@@ -291,6 +320,7 @@ a { color: var(--accent); }
       <button class="btn" id="locBtn" aria-expanded="false" aria-controls="locPop">Locations</button>
       <div class="pop loc" id="locPop" hidden></div>
     </div>
+    <button class="btn" id="alignBtn" aria-pressed="false" title="Align what is in view at its own start, on a ruler of time elapsed: sessions, turns, repositories or resources, to compare how long they took (Esc to leave)">Align</button>
     <div class="hid" id="ord">
       <button class="btn" id="ordBtn" aria-expanded="false" aria-controls="ordPop" title="How the lanes are ordered">Order</button>
       <div class="pop" id="ordPop" hidden></div>
@@ -308,11 +338,17 @@ a { color: var(--accent); }
   <div class="tl-box">
     <div class="tl-wrap" id="wrap"><canvas id="tl"></canvas><div id="spacer"></div></div>
     <div class="cursor" id="cursor" hidden><span id="cursorAt"></span></div>
+    <div class="cursor playhead" id="playhead" hidden><span id="playAt"></span></div>
+    <canvas class="align" id="align" hidden aria-label="What is in view, each from its own start"></canvas>
+    <div class="alignBar" id="alignBar" hidden><select id="alignBy" aria-label="What to align" title="What to align at its start"></select><select id="alignSort" aria-label="Order" title="In what order"><option value="start">By start</option><option value="length">Longest first</option></select></div>
+  </div>
+  <div class="panel-box" id="panelBox">
+    <aside class="panel" id="panel"></aside>
     <button class="fold" id="foldPanel" aria-expanded="true" aria-controls="panel" aria-label="Fold the panel">»</button>
   </div>
-  <aside class="panel" id="panel"></aside>
 </main>
 <div class="tip" id="tip" hidden></div>
+<div class="colors" id="colorPop" hidden role="dialog" aria-label="Lane colour"></div>
 <dialog class="keys" id="keys" aria-labelledby="keysTitle"></dialog>
 <script type="text/plain" id="data">/*DATA*/</script>
 <script type="module">
@@ -662,7 +698,10 @@ const state = { project: -1, side: init.side ?? true, notes: init.notes ?? false
 const MARKS_KEY = D.span ? "usage-timeline.export.marks." + (D.id || D.span.join("-")) : "usage-timeline.marks";
 let hiddenMarks = new Set(Array.isArray(init.marks) ? init.marks : []);
 try { const v = JSON.parse(localStorage.getItem(MARKS_KEY) || "null"); if (Array.isArray(v)) hiddenMarks = new Set(v); } catch {}
-const markOn = k => !hiddenMarks.has(k);
+// A mark is on unless the legend hides it; one whose key starts with "+" is
+// off until the legend shows it, kept in the same set.
+const markOn = k => k[0] === "+" ? hiddenMarks.has(k) : !hiddenMarks.has(k);
+const setMark = (k, on) => { if ((k[0] === "+") === on) hiddenMarks.add(k); else hiddenMarks.delete(k); };
 const prMark = i => { const p = D.prs[i]; return p.m != null ? "pr" : p.c != null ? "prClosed" : "prOpen"; };
 // The scope is remembered by what it leaves out, so that a kind of search
 // added later is in it; an export remembers its own.
@@ -776,6 +815,9 @@ const answerMark = `<svg width="6" height="10" viewBox="0 0 6 10"><rect x="2" y=
 const subTri = `<svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 1h8L5 8z" fill="${apKind >= 0 ? `var(--${KINDS[apKind].c})` : "var(--ink-2)"}"/></svg>`;
 const errDot = `<svg width="8" height="10" viewBox="0 0 8 10"><rect x="1" y="6" width="6" height="3" rx="1" fill="var(--critical)"/></svg>`;
 const compactMark = `<svg width="10" height="12" viewBox="0 0 10 12"><path d="M5 0v12" stroke="var(--ink-2)" stroke-dasharray="2 2"/><path d="M1.5 3.5L5 6l3.5-2.5" fill="none" stroke="var(--ink-2)"/></svg>`;
+const ctxMark = `<svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 8V6h4V3h3v5h5" fill="none" stroke="var(--ink-2)" stroke-width="1.3"/></svg>`;
+// The largest context of any turn: the scale of every session's context row.
+const CTX_MAX = P.reduce((m, p) => Math.max(m, p.cx || 0), 0);
 const apiMark = `<svg width="10" height="10" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3" fill="none" stroke="var(--critical)" stroke-width="1.4"/></svg>`;
 // Its marks by what they belong to: a session's lane, its calls, the
 // repositories, each plugin's resources. A click on a mark hides it on the
@@ -788,7 +830,8 @@ const LEGEND = [
     ["error", errDot, "Error", "A call that failed"],
     ["compaction", compactMark, "Compaction", "Where the agent's context was compacted: Claude Code summarised the conversation so far, and the agent went on from the summary"],
     ["branch", forkMark, "Branch", "Where a session branched from the one above it: a fork or a resume"],
-    ["apiError", apiMark, "API error", "A request to the model's API that failed, then was retried"]]],
+    ["apiError", apiMark, "API error", "A request to the model's API that failed, then was retried"],
+    ...(CTX_MAX ? [["+context", ctxMark, "Context", "A row under each session's calls: the size of its context turn by turn, each turn's largest request, on one scale for every session. It drops where the context was compacted. Off until clicked, as it makes every session's lane taller"]] : [])]],
   ["Calls", [...KINDS.map((k, i) => [kindMark[i], sw(`var(--${k.c})`), esc(k.n), `Tool calls of this kind. A session's ${numWord(KINDS.length)} thin rows follow this order, top to bottom`]),
     ["subagent", faded, "Subagent", "A call made by a subagent: faded in its session's rows, at full strength in a row of its own, which its session's card opens"]]],
   ["Repositories", [["commit", tick, "Commit"], ["pr", prBar, "PR", "A pull or merge request, from opened to merged"], ["prOpen", prOpen, "Open", "A PR still open"],
@@ -797,16 +840,16 @@ const LEGEND = [
     ["run:" + t.key, run(t.color), "Running", `When the ${t.one} was running`]]])];
 function renderLegend() {
   $("legend").innerHTML = LEGEND.map(([group, marks], g) => {
-    const all = marks.every(([key]) => hiddenMarks.has(key));
+    const all = marks.every(([key]) => !markOn(key));
     return `<span class="grp"><b data-grp="${g}" title="${all ? "Show" : "Hide"} all of these on the timeline">${esc(group)}</b>` +
-      marks.map(([key, icon, text, tip]) => { const off = hiddenMarks.has(key);
+      marks.map(([key, icon, text, tip]) => { const off = !markOn(key);
         return `<span data-mark="${esc(key)}"${off ? ` class="off"` : ""} title="${tip ? esc(tip) + "\n" : ""}${off ? "Hidden on the timeline: click to show" : "Click to hide on the timeline"}">${icon}${text}</span>`; }).join("") + `</span>`;
   }).join("");
 }
 $("legend").addEventListener("click", e => {
   const m = e.target.closest("[data-mark]"), g = e.target.closest("[data-grp]");
-  if (m) { if (!hiddenMarks.delete(m.dataset.mark)) hiddenMarks.add(m.dataset.mark); }
-  else if (g) { const keys = LEGEND[+g.dataset.grp][1].map(([key]) => key), all = keys.every(k => hiddenMarks.has(k)); keys.forEach(k => all ? hiddenMarks.delete(k) : hiddenMarks.add(k)); }
+  if (m) setMark(m.dataset.mark, !markOn(m.dataset.mark));
+  else if (g) { const keys = LEGEND[+g.dataset.grp][1].map(([key]) => key), off = keys.every(k => !markOn(k)); keys.forEach(k => setMark(k, off)); }
   else return;
   try { localStorage.setItem(MARKS_KEY, JSON.stringify([...hiddenMarks])); } catch {}
   state.hover = null; hideTip(); renderLegend(); buildPrSteps(); relayout();
@@ -834,7 +877,18 @@ function applySizes() {
   CROW = Math.round(Math.min(28, Math.max(16, 18 * v)));
   ITEM = Math.max(12, Math.round(16 * v));
   RUN = Math.max(28, Math.round(34 * v));
+  CTXH = markOn("+context") ? Math.max(12, Math.round(14 * v)) : 0;
 }
+// A session lane's call rows can have a height of their own, by its key,
+// as a factor of the others'; its lane takes the room they need and its
+// context row.
+let CTXH = 0;
+const HEIGHTS_KEY = D.span ? "usage-timeline.export.heights." + (D.id || D.span.join("-")) : "usage-timeline.heights";
+const laneScale = (() => { try { const v = JSON.parse(localStorage.getItem(HEIGHTS_KEY) || "null"); return v && typeof v === "object" ? v : init.heights || {}; } catch { return init.heights || {}; } })();
+const keepHeights = () => { try { localStorage.setItem(HEIGHTS_KEY, JSON.stringify(laneScale)); } catch {} };
+const laneRH = key => { const f = laneScale[key]; return f > 0 && VK.length ? Math.max(2, Math.round(RH * f)) : RH; };
+const rhOf = L => L.rh ?? RH;
+const sessionH = rh => Math.max(32, PROW + rh * VK.length + (VK.length ? 9 : 5)) + CTXH;
 function vzoom(f, anchorY) {
   const before = (wrap.scrollTop + anchorY) / Math.max(1, totalH);
   state.vz = Math.min(4, Math.max(0.6, state.vz * f));
@@ -978,6 +1032,271 @@ function placeCursor() {
   c.classList.toggle("flip", cursorX > W - 130);
   $("cursorAt").textContent = (span <= 6 * 3600 ? dfSec : dfFull).format(d);
 }
+// ---- Playback -----------------------------------------------------------------
+// Space plays: the playhead sweeps the view in PLAY_SWEEP seconds, whatever
+// its span, and the view follows it past three quarters, up to the data's
+// end. A click on the axis puts it where to play from.
+const PLAY_SWEEP = 20;
+let play = null, playT = null;
+function placePlayhead() {
+  const ph = $("playhead"), on = playT != null && playT >= view.a && playT <= view.b;
+  ph.hidden = !on; if (!on) return;
+  const x = xOf(playT);
+  ph.style.left = (wrap.clientLeft + x) + "px"; ph.style.top = wrap.clientTop + "px"; ph.style.height = wrap.clientHeight + "px";
+  ph.classList.toggle("flip", x > W - 130);
+  $("playAt").textContent = (view.b - view.a <= 6 * 3600 ? dfSec : dfFull).format(dateOf(playT));
+}
+function togglePlay() {
+  if (play) return stopPlay();
+  if (playT == null || playT < view.a || playT >= view.b || playT >= nowRel) playT = Math.max(view.a, dataStart);
+  if (playT >= nowRel) return;
+  let last = performance.now(), laid = last;
+  play = { raf: 0 }; $("play").textContent = "❚❚"; $("play").setAttribute("aria-pressed", "true");
+  const step = now => {
+    const span = view.b - view.a, dt = Math.min(.1, (now - last) / 1000); last = now;
+    playT = Math.min(nowRel, playT + span / PLAY_SWEEP * dt);
+    const follow = view.a + span * .75;
+    if (playT > follow) {
+      view.a += playT - follow; view.b += playT - follow;
+      document.querySelectorAll("#presets button").forEach(b => b.setAttribute("aria-pressed", "false"));
+      if (now - laid > 250) { laid = now; relayout(); } else draw();
+    }
+    placePlayhead();
+    if (playT >= nowRel) return stopPlay();
+    play.raf = requestAnimationFrame(step);
+  };
+  play.raf = requestAnimationFrame(step);
+}
+function stopPlay() {
+  if (!play) return;
+  cancelAnimationFrame(play.raf); play = null;
+  $("play").textContent = "▶"; $("play").setAttribute("aria-pressed", "false");
+  relayout();
+}
+$("play").onclick = togglePlay;
+// ---- Align at start -------------------------------------------------------------
+// What is in view, each from its own start, on a ruler of time elapsed: the
+// sessions, the turns, the repositories or each kind of resource, a row each.
+// A view of its own over the timeline's place, with its own zoom and scroll,
+// so that the timeline's range, counts and export stay as they were.
+const alignC = $("align"), actx = alignC.getContext("2d");
+const ALIGN_KEY = "usage-timeline.align";
+let align = null, alignPref = (() => { try { return JSON.parse(localStorage.getItem(ALIGN_KEY) || "null") || {}; } catch { return {}; } })();
+const AH_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 7 * 86400, 14 * 86400, 30 * 86400];
+const prEnd = p => p.m ?? p.c ?? nowRel;
+// Calls as a thin row per kind, from t0, between rows y0 and y0 + 4 * kinds.
+function alignCalls(c, list, t0, y0, w) {
+  for (const i of list) {
+    if ((cF[i] & 1) && !state.side) continue;
+    const r = kRow[cK[i]]; if (r < 0) continue;
+    const x1 = Math.max(GUTTER, axOf(cS[i] - t0)), x2 = axOf(cS[i] + cD[i] - t0); if (x2 < GUTTER || x1 > w) continue;
+    c.fillStyle = colors.kinds[cK[i]]; c.globalAlpha = cF[i] & 1 ? .45 : 1;
+    c.fillRect(x1, y0 + r * 4, Math.max(1, x2 - x1), 3);
+    if (cF[i] & 2) { c.fillStyle = colors.critical; c.fillRect(x1, y0 + r * 4 + 3, Math.max(1, x2 - x1), 1); }
+  }
+  c.globalAlpha = 1;
+}
+function callAt(list, t0, el, tol, kr) {
+  for (const i of list) {
+    if (kRow[cK[i]] !== kr || ((cF[i] & 1) && !state.side)) continue;
+    if (cS[i] - t0 - tol <= el && cS[i] + cD[i] - t0 + tol >= el) return i;
+  }
+  return -1;
+}
+const callTip = (i, t0) => `<b>${esc(D.tools[cT[i]])}</b> <span class="k">· ${fmtDur(cD[i])}</span>${D.details[cDe[i]] ? `<div class="mono">${esc(D.details[cDe[i]].slice(0, 100))}</div>` : ""}<div class="k">+${fmtDur(cS[i] - t0)} from its start${cF[i] & 2 ? " · failed" : ""}</div>`;
+const triangle = (c, x, y) => { c.beginPath(); c.moveTo(x - 4, y); c.lineTo(x + 4, y); c.lineTo(x, y + 7); c.closePath(); c.fill(); };
+// Each unit: what is in view, a row each, with its start, end, drawing, what
+// the pointer is on, and what a click opens.
+const ALIGN_UNITS = {
+  sessions: { name: "Sessions", h: () => 30 + VK.length * 4, rows() {
+    const out = []; S.forEach((x, i) => { if (shownSession(i) && x.a <= view.b && x.b >= view.a) out.push(i); });
+    return out.map(s => ({ s, key: "s:" + S[s].id, a: S[s].a, b: S[s].b, name: sessionName(s), meta: `${fmtDur(S[s].b - S[s].a)} · ${dfDay.format(dateOf(S[s].a))}`,
+      lane: sessionLane[s] >= 0 ? sessionLane[s] : 1e9 }));
+  },
+  draw(c, R, y, w) {
+    c.fillStyle = colors["ink-3"];
+    for (const k of sessPrompts[R.s]) { const x1 = axOf(P[k].t - R.a), x2 = axOf(wEnd[k] - R.a); if (x2 >= GUTTER && x1 <= w) c.fillRect(Math.max(GUTTER, x1), y + 12, Math.max(1, Math.min(w, x2) - Math.max(GUTTER, x1)), 2); }
+    alignCalls(c, sessCalls[R.s], R.a, y + 16, w);
+    c.fillStyle = colors.ink;
+    for (const k of sessPrompts[R.s]) { if (P[k].k === 4 && !state.notes) continue; const xx = axOf(P[k].t - R.a); if (xx > GUTTER - 4 && xx < w + 4) triangle(c, xx, y + 3); }
+  },
+  hit(R, el, dy, tol) {
+    if (dy < 12) { let best = -1, d0 = tol; for (const k of sessPrompts[R.s]) { const d = Math.abs(P[k].t - R.a - el); if (d <= d0) { d0 = d; best = k; } } if (best >= 0) return { kind: "prompt", k: best }; }
+    const i = callAt(sessCalls[R.s], R.a, el, tol, Math.floor((dy - 16) / 4)); return i >= 0 ? { kind: "call", i } : null;
+  },
+  tip: R => `<b>${esc(R.name)}</b><div class="k">${fmtDur(R.b - R.a)} long, ${fmtWork(sessionWork(R.s, R.a, R.b).work)} of worktime · started ${fmt(R.a)}</div>`,
+  open: R => pick("session", R.s) },
+  turns: { name: "Turns", h: () => 30 + VK.length * 4, rows() {
+    const out = [];
+    P.forEach((p, k) => { if (p.t >= view.a && p.t <= view.b && shownSession(p.s) && !(p.k === 4 && !state.notes)) out.push(k); });
+    return out.map(k => ({ k, key: "s:" + S[P[k].s].id, a: P[k].t, b: Math.max(pEnd[k], wEnd[k]), name: P[k].x ? P[k].x.split("\n")[0] : PROMPT_KINDS[P[k].k],
+      meta: `${fmtDur(Math.max(pEnd[k], wEnd[k]) - P[k].t)} · ${sessionName(P[k].s)}`, lane: k }));
+  },
+  draw(c, R, y, w) {
+    const k = R.k, x1 = Math.max(GUTTER, axOf(0)), x2 = axOf(wEnd[k] - R.a);
+    c.fillStyle = colors["ink-3"]; if (x2 > x1) c.fillRect(x1, y + 12, Math.min(w, x2) - x1, 2);
+    alignCalls(c, pCalls[k], R.a, y + 16, w);
+    c.fillStyle = colors.ink; const xx = axOf(0); if (xx > GUTTER - 4) triangle(c, xx, y + 3);
+    // The agent's messages, ticks along the top.
+    c.fillStyle = colors["ink-2"];
+    for (const off of P[k].am || []) { const mx = axOf(off); if (mx >= GUTTER && mx <= w) c.fillRect(mx, y + 4, 1, 5); }
+    for (const off of P[k].aa || []) { const mx = axOf(off); if (mx >= GUTTER && mx <= w) c.fillRect(mx - .5, y + 1, 2, 9); }
+  },
+  hit(R, el, dy, tol) { const i = callAt(pCalls[R.k], R.a, el, tol, Math.floor((dy - 16) / 4)); return i >= 0 ? { kind: "call", i } : null; },
+  tip: R => `<b>${esc(R.name.slice(0, 160))}</b><div class="k">${PROMPT_KINDS[P[R.k].k]} · ${fmtDur(R.b - R.a)} · ${counted(pCalls[R.k].length, "tool call")} · ${fmt(R.a)}</div><div class="k">${esc(sessionName(P[R.k].s))}</div>`,
+  open: R => select(R.k) },
+  repos: { name: "Repositories", h: () => 34, rows() {
+    const out = []; repoNames.forEach((n, r) => { if (shownRepo(r) && repoBusy(r) && isFinite(repoFirst[r])) out.push(r); });
+    return out.map(r => ({ r, key: repoKey(r), a: repoFirst[r], b: Math.max(repoLast[r], ...(prsBy[r] || []).map(i => prEnd(D.prs[i]))), name: repoNames[r],
+      meta: `since ${dfDay.format(dateOf(repoFirst[r]))}`, lane: repoFirst[r] }));
+  },
+  draw(c, R, y, w) {
+    const r = R.r;
+    (prsBy[r] || []).forEach((i, n) => { const p = D.prs[i], x1 = Math.max(GUTTER, axOf(p.a - R.a)), x2 = Math.min(w, axOf(prEnd(p) - R.a)); if (x2 < GUTTER || x1 > w) return;
+      c.fillStyle = p.m != null ? colors.pr : colors.surface; c.strokeStyle = colors.pr; c.fillRect(x1, y + 20 + (n % 2) * 5, Math.max(1, x2 - x1), 4); if (p.m == null) c.strokeRect(x1 + .5, y + 20.5 + (n % 2) * 5, Math.max(1, x2 - x1), 3); });
+    c.fillStyle = colors.ink;
+    for (const i of commitsBy[r] || []) { const x = axOf(D.commits[i][0] - R.a); if (x >= GUTTER && x <= w) c.fillRect(x - .5, y + 6, 1.5, 11); }
+    for (const i of relBy[r] || []) { const x = axOf(D.releases[i].t - R.a); if (x < GUTTER || x > w) continue; c.beginPath(); c.moveTo(x, y + 4); c.lineTo(x + 5, y + 10); c.lineTo(x, y + 16); c.lineTo(x - 5, y + 10); c.closePath(); c.fill(); }
+  },
+  hit(R, el, dy, tol) {
+    const r = R.r, near = (list, at) => { let best = -1, d0 = tol; for (const i of list) { const d = Math.abs(at(i) - R.a - el); if (d <= d0) { d0 = d; best = i; } } return best; };
+    if (dy < 19) { const l = near(relBy[R.r] || [], i => D.releases[i].t); if (l >= 0) return { kind: "release", i: l }; const cm = near(commitsBy[r] || [], i => D.commits[i][0]); if (cm >= 0) return { kind: "commit", i: cm }; return null; }
+    const pr = (prsBy[r] || []).find((i, n) => dy >= 19 + (n % 2) * 5 && dy < 25 + (n % 2) * 5 && D.prs[i].a - R.a - tol <= el && prEnd(D.prs[i]) - R.a + tol >= el);
+    return pr != null ? { kind: "pr", i: pr } : null;
+  },
+  tip: R => `<b>${esc(R.name)}</b><div class="k">First seen ${fmt(R.a)} · ${counted((commitsBy[R.r] || []).length, "commit")} · ${counted((prsBy[R.r] || []).length, "pull request")} · ${counted((relBy[R.r] || []).length, "release")}</div>`,
+  open: R => revealRepo(R.r) },
+};
+RT.forEach((t, rt) => {
+  ALIGN_UNITS["rt:" + t.key] = { name: cap(t.many), h: () => 34, rows() {
+    const out = []; t.items.forEach((it, i) => { if (it.c != null && shownItem(t, i) && it.c <= view.b && (it.d ?? it.l ?? it.c) >= view.a) out.push(i); });
+    return out.map(i => { const it = t.items[i], b = it.d ?? Math.max(it.l ?? it.c, ...it.r.map(r => r[1])); return { i, key: itemKey(t, i), a: it.c, b, name: it.n, meta: `${fmtDur(b - it.c)} · ${dfDay.format(dateOf(it.c))}`, lane: it.c }; });
+  },
+  draw(c, R, y, w) {
+    const it = t.items[R.i], x1 = Math.max(GUTTER, axOf(0)), x2 = Math.min(w, axOf(R.b - R.a));
+    c.fillStyle = colors["ink-3"]; if (x2 > x1) c.fillRect(x1, y + 10, x2 - x1, 1);
+    c.fillStyle = t.color || colors.accent; c.globalAlpha = .55;
+    for (const r of it.r) { const a = Math.max(GUTTER, axOf(r[0] - R.a)), b = Math.min(w, axOf(r[1] - R.a)); if (b > a || (b >= GUTTER && a <= w)) c.fillRect(a, y + 6, Math.max(1, b - a), 9); }
+    c.globalAlpha = 1;
+    for (const i of t.itemCalls[R.i]) { const x = axOf(cS[i] - R.a); if (x < GUTTER || x > w) continue; c.fillStyle = cF[i] & 2 ? colors.critical : colors.kinds[cK[i]]; c.fillRect(x - .5, y + 19, 1.5, 9); }
+  },
+  hit(R, el, dy, tol) {
+    if (dy >= 17) { let best = -1, d0 = tol; for (const i of t.itemCalls[R.i]) { const d = Math.abs(cS[i] - R.a - el); if (d <= d0) { d0 = d; best = i; } } return best >= 0 ? { kind: "call", i: best } : null; }
+    const r = t.items[R.i].r.find(r => r[0] - R.a - tol <= el && r[1] - R.a + tol >= el);
+    return r ? { kind: "run", r } : null;
+  },
+  tip: R => `<b>${esc(R.name)}</b><div class="k">${esc(cap(t.one))} · made ${fmt(R.a)} · ran ${times(t.items[R.i].r.length)} · ${counted(t.itemCalls[R.i].length, "call")}</div>`,
+  open: R => pick("item", R.i, false, rt) };
+});
+function openAlign(by = alignPref.by) {
+  if (!ALIGN_UNITS[by]) by = "sessions";
+  const U = ALIGN_UNITS[by], rows = U.rows();
+  const sort = alignPref.sort === "length" ? (x, y) => (y.b - y.a) - (x.b - x.a) : (x, y) => x.lane - y.lane || x.a - y.a;
+  rows.sort(sort);
+  // A little room before the start, for what happens at once.
+  const span = Math.max(60, ...rows.map(R => R.b - R.a)) * 1.04;
+  align = { by, U, rows, span, x0: -span * .015, top: 0, hover: null };
+  alignPref.by = by; try { localStorage.setItem(ALIGN_KEY, JSON.stringify(alignPref)); } catch {}
+  alignC.hidden = false; $("alignBar").hidden = false; $("alignBtn").setAttribute("aria-pressed", "true");
+  $("alignBy").innerHTML = Object.entries(ALIGN_UNITS).map(([k, u]) => `<option value="${k}"${k === by ? " selected" : ""}>${esc(u.name)} · ${(k === by ? rows.length : u.rows().length).toLocaleString()}</option>`).join("");
+  $("alignSort").value = alignPref.sort === "length" ? "length" : "start";
+  sizeAlign();
+}
+function closeAlign() { align = null; alignC.hidden = true; $("alignBar").hidden = true; hideTip(); $("alignBtn").setAttribute("aria-pressed", "false"); }
+$("alignBtn").onclick = () => align ? closeAlign() : openAlign();
+$("alignBy").onchange = e => openAlign(e.target.value);
+$("alignSort").onchange = e => { alignPref.sort = e.target.value; openAlign(align.by); };
+function sizeAlign() {
+  if (!align) return;
+  alignC.width = Math.round(alignC.clientWidth * dpr); alignC.height = Math.round(alignC.clientHeight * dpr);
+  drawAlign();
+}
+new ResizeObserver(sizeAlign).observe(alignC);
+const aW = () => alignC.clientWidth, aH = () => alignC.clientHeight;
+const axOf = e => GUTTER + (e - align.x0) / align.span * (aW() - GUTTER - 10);
+const aeOf = x => align.x0 + (x - GUTTER) / (aW() - GUTTER - 10) * align.span;
+const aMaxTop = () => Math.max(0, align.rows.length * align.U.h() - (aH() - AXIS));
+function drawAlign() {
+  if (!align) return;
+  const c = actx, w = aW(), h = aH(), row = align.U.h();
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = colors.surface; c.fillRect(0, 0, w, h);
+  const px = w - GUTTER - 10, step = AH_STEPS.find(s => px * s / align.span >= 80) || 60 * 86400;
+  c.textBaseline = "middle";
+  if (!align.rows.length) { c.fillStyle = colors["ink-3"]; c.font = "12px system-ui, -apple-system, sans-serif"; c.fillText(`No ${align.U.name.toLowerCase()} in view.`, GUTTER, AXIS + 20); }
+  for (let r = Math.floor(align.top / row); r < align.rows.length; r++) {
+    const R = align.rows[r], y = AXIS + r * row - align.top; if (y > h) break;
+    if (align.hover && align.hover.r === r) { c.fillStyle = colors.hover; c.fillRect(0, y, w, row); }
+    const lc = PALETTE[laneColors[R.key]]; if (lc) { c.fillStyle = lc; c.fillRect(0, y + 1, 4, row - 2); }
+    c.textAlign = "left"; c.fillStyle = colors.ink; c.font = "12px system-ui, -apple-system, sans-serif";
+    c.fillText(fitText(c, R.name, GUTTER - 20), 10, y + 10);
+    c.fillStyle = colors["ink-3"]; c.font = "11px system-ui, -apple-system, sans-serif";
+    c.fillText(fitText(c, R.meta, GUTTER - 20), 10, y + 24);
+    c.save(); c.beginPath(); c.rect(GUTTER, y, w - GUTTER, row); c.clip();
+    const a0 = Math.max(GUTTER, axOf(0)), b0 = Math.min(w, axOf(R.b - R.a));
+    c.fillStyle = colors["surface-2"]; if (b0 > a0) c.fillRect(a0, y + 2, b0 - a0, row - 5);
+    align.U.draw(c, R, y, w);
+    c.restore();
+    c.fillStyle = colors.grid; c.fillRect(0, y + row - 1, w, 1);
+  }
+  // The ruler.
+  c.fillStyle = colors.surface; c.fillRect(0, 0, w, AXIS);
+  c.fillStyle = colors.axis; c.fillRect(0, AXIS - 1, w, 1);
+  c.textAlign = "left"; c.font = "11px system-ui, -apple-system, sans-serif";
+  for (let t = Math.ceil(align.x0 / step) * step; t <= align.x0 + align.span; t += step) {
+    const x = axOf(t); if (x < GUTTER) continue;
+    c.fillStyle = colors.grid; c.fillRect(Math.round(x), AXIS, 1, h - AXIS);
+    c.fillStyle = colors["ink-2"]; c.fillText(t ? "+" + fmtDur(t) : "start", x + 4, AXIS / 2);
+  }
+}
+// What the pointer is on: a row, and in it what the unit says.
+function alignHit(e) {
+  const row = align.U.h(), r = Math.floor((e.offsetY - AXIS + align.top) / row);
+  if (e.offsetY < AXIS || r < 0 || r >= align.rows.length) return null;
+  const R = align.rows[r], dy = e.offsetY - AXIS + align.top - r * row;
+  if (e.offsetX < GUTTER) return { r, R, kind: "row" };
+  const el = aeOf(e.offsetX), tol = 4 / (aW() - GUTTER - 10) * align.span;
+  return { r, R, el, kind: "row", ...align.U.hit(R, el, dy, tol) };
+}
+function alignTip(h) {
+  const R = h.R, from = t => `<div class="k">+${fmtDur(t - R.a)} from its start · ${fmt(t)}</div>`;
+  if (h.kind === "prompt") return `<b>${PROMPT_KINDS[P[h.k].k]}</b><div>${esc(P[h.k].x.slice(0, 160))}</div>${from(P[h.k].t)}`;
+  if (h.kind === "call") return callTip(h.i, R.a);
+  if (h.kind === "commit") { const cm = D.commits[h.i]; return `<b class="mono">${cm[2].slice(0, 8)}</b> ${esc(cm[3])}${from(cm[0])}`; }
+  if (h.kind === "pr") { const p = D.prs[h.i]; return `<b>${esc(p.x)}</b><div class="k">${p.m != null ? `merged after ${fmtDur(p.m - p.a)}` : p.c != null ? "closed" : "open"}</div>${from(p.a)}`; }
+  if (h.kind === "release") return `<b>${esc(D.releases[h.i].g)}</b>${from(D.releases[h.i].t)}`;
+  if (h.kind === "run") return `<b>Ran ${fmtDur(h.r[1] - h.r[0])}</b>${h.r[2] ? `<div class="k">Still open</div>` : ""}${from(h.r[0])}`;
+  return align.U.tip(R) + (h.el != null && h.el >= 0 && h.el <= R.b - R.a ? `<div class="k">+${fmtDur(h.el)} from its start</div>` : "");
+}
+let aDrag = null;
+alignC.addEventListener("pointerdown", e => { if (e.button !== 0) return; aDrag = { x: e.clientX, y: e.clientY, x0: align.x0, top: align.top, moved: false }; alignC.setPointerCapture(e.pointerId); });
+alignC.addEventListener("pointermove", e => {
+  if (aDrag) {
+    const dx = e.clientX - aDrag.x, dy = e.clientY - aDrag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) aDrag.moved = true;
+    if (aDrag.moved) { align.x0 = aDrag.x0 - dx / (aW() - GUTTER - 10) * align.span; align.top = Math.max(0, Math.min(aMaxTop(), aDrag.top - dy)); hideTip(); drawAlign(); return; }
+  }
+  const h = alignHit(e); align.hover = h; drawAlign();
+  alignC.style.cursor = h ? "pointer" : "grab";
+  if (h) showTip(alignTip(h), e); else hideTip();
+});
+alignC.addEventListener("pointerup", e => {
+  const d = aDrag; aDrag = null; if (!d || d.moved) return;
+  const h = alignHit(e); if (!h) return;
+  if (h.kind === "prompt") select(h.k); else if (h.kind === "call") pick("call", h.i);
+  else if (h.kind === "commit" || h.kind === "pr" || h.kind === "release") pick(h.kind, h.i);
+  else align.U.open(h.R);
+});
+alignC.addEventListener("pointerleave", () => { if (align) { align.hover = null; hideTip(); drawAlign(); } });
+alignC.addEventListener("wheel", e => {
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey) {
+    const at = aeOf(e.offsetX), f = Math.exp(e.deltaY * 0.01);
+    align.span = Math.max(5, Math.min(90 * 86400, align.span * f)); align.x0 = at - (e.offsetX - GUTTER) / (aW() - GUTTER - 10) * align.span;
+  } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) align.x0 += (e.deltaX || e.deltaY) / (aW() - GUTTER - 10) * align.span;
+  else align.top = Math.max(0, Math.min(aMaxTop(), align.top + e.deltaY));
+  hideTip(); drawAlign();
+}, { passive: false });
 // ---- Zoom history ------------------------------------------------------------
 // Each range the view settles on, half a second after the last zoom or move:
 // a drag or a scroll is one entry. ↶ ↷, or Z and ⇧Z, go through them.
@@ -1014,12 +1333,15 @@ function openKeys() {
   $("keys").innerHTML = `<h2 id="keysTitle">Keys and gestures</h2><p class="meta">Esc closes this.</p><div class="cols">` +
     part("Moving", [["Drag, or scroll sideways", "Move in time"], [`${k("⇧")}-scroll`, "Move in time"], [`${k(mod)}-scroll, pinch, ${k("+")} ${k("−")}`, "Zoom"],
       ["Double-click", "Zoom in there"], [`${k("Z")} ${k("⇧Z")}, ↶ ↷`, "Back and forth through the ranges looked at"],
-      [`${k(alt)}-scroll, ↕ − ↕ +`, "Shorter or taller rows"], ["Drag across the strip above", "Pick a range"]]) +
+      [`${k(alt)}-scroll, ↕ − ↕ +`, "Shorter or taller rows"], ["Drag across the strip above", "Pick a range"],
+      [`${k("Space")}, ▶`, "Play: the playhead sweeps the view, which follows it"], ["Click the time axis", "Put the playhead there"]]) +
     part("Selecting", [["Click", "Open it in the panel"], [`${k("←")} ${k("→")}`, "The one before and after"], [`${k("⇧←")} ${k("⇧→")}`, "Your prompt before and after"],
       [`${MAC ? k("⌘[") + " " + k("⌘]") : k("Alt+←") + " " + k("Alt+→")}, ‹ ›`, "Back and forth through what was selected"],
       [`${k("Esc")}, Clear`, "Clear the selection, the search and the outlines"]]) +
     part("Lanes", [["Drag a card", "Move the lane"], ["S on a card", "Show it alone in its group (solo)"], [`${k(mod)}-click, ${k("⇧")}-click S`, "Add one, add a range"],
-      [`${k(mod)}- or ${k("⇧")}-scroll over the cards`, "Scroll the lanes"], ["× on a card", "Hide it (mute)"], ["A legend item", "Hide or show its marks"]]) +
+      [`${k(alt)}-click S`, "Solo safe: no solo hides it"], [`${k(mod)}- or ${k("⇧")}-scroll over the cards`, "Scroll the lanes"], ["× on a card", "Hide it (mute)"],
+      [`Drag a session card's lower edge, ${k(alt)}-scroll over it`, "Its rows taller or shorter; double-click the edge to reset"],
+      ["Right-click a card", "Give the lane a colour"], ["A legend item", "Hide or show its marks"], ["Align", `Sessions, turns, repositories or resources from their own start; ${k("Esc")} leaves`]]) +
     part("Markers and views", [[k("M"), "Drop a marker where the pointer is"], [`${k(",")} ${k(".")}`, "Go to the marker before, after"],
       [`${k("1")} … ${k("9")}`, "Bring back a saved view"], ["Locations", "Name markers, save and update views"]]) +
     part("Page", [[k("?"), "This sheet"], ["» on the axis", "Fold the panel"], ["⌃ beside the title", "Fold the header"]]) + `</div>`;
@@ -1039,7 +1361,12 @@ const repoKey = r => "r:" + repoNames[r].toLowerCase();
 // others were hidden. The page keeps them while it is open only.
 const solo = {}, soloAnchor = {};
 const soloed = g => !!(solo[g] && solo[g].size);
-const soloOn = (g, key) => !soloed(g) || solo[g].has(key);
+// A lane solo safe shows whatever its group soloes, as a DAW's track solo
+// safe keeps playing; the page keeps them.
+const SAFE_KEY = D.span ? "usage-timeline.export.soloSafe." + (D.id || D.span.join("-")) : "usage-timeline.soloSafe";
+const soloSafe = new Set((() => { try { const v = JSON.parse(localStorage.getItem(SAFE_KEY) || "null"); return Array.isArray(v) ? v : init.soloSafe || []; } catch { return init.soloSafe || []; } })());
+const keepSafe = () => { try { localStorage.setItem(SAFE_KEY, JSON.stringify([...soloSafe])); } catch {} };
+const soloOn = (g, key) => !soloed(g) || solo[g].has(key) || soloSafe.has(key);
 // While ⌘ (ctrl off a Mac) or ⇧ is held, a soloed group lays out its other
 // lanes again, dimmed, for more to be picked.
 const MAC = /Mac|iP/.test(navigator.platform);
@@ -1153,7 +1480,7 @@ function lowerBound(arr, x, key) {
   return lo;
 }
 function relayout() {
-  noteRange();
+  if (!play) noteRange();
   const a = view.a, b = view.b;
   applySizes();
   lanes = []; let y = 0;
@@ -1216,7 +1543,7 @@ function relayout() {
       if (!group("sessions", "Sessions", on.length, ss.length)) return;
       const G = lanes[lanes.length - 1];
       // All of them in one lane, their calls and prompts over each other's.
-      if (!state.open.sessions) { if (on.length) { on.forEach(i => { sessionLane[i] = lanes.length; }); add("sessionAll", SESSION, { ss: on }); } return; }
+      if (!state.open.sessions) { if (on.length) { on.forEach(i => { sessionLane[i] = lanes.length; }); add("sessionAll", sessionH(RH), { ss: on }); } return; }
       // Each session under the nearest one it branched from that is in view.
       const vis = new Set(each), kids = new Map([[-1, []]]);
       const up = i => { let f = S[i].f; while (f != null && !vis.has(f)) f = S[f].f; return f ?? -1; };
@@ -1228,7 +1555,8 @@ function relayout() {
       const emit = (i, pv) => {
         const at = lanes.length, agents = inView(i), open = agents.length > 0 && state.subs.has(S[i].id);
         const dim = !soloOn("sessions", key(i));
-        sessionLane[i] = at; add("session", SESSION, { s: i, pv, agents, open, dim });
+        const rh = laneRH(key(i));
+        sessionLane[i] = at; add("session", sessionH(rh), { s: i, pv, agents, open, dim, rh });
         if (agents.length && !open) G.more = true;
         if (open) { G.open = true; agents.forEach(g => { agentLane[g] = lanes.length; add("agent", AGENT, { a: g, s: i, dim }); }); }
         ordered(sortLanes("sessions", kids.get(i) || []), key, order.sessions).forEach(c => emit(c, i));
@@ -1238,6 +1566,12 @@ function relayout() {
     },
   };
   ordered(Object.keys(blocks), k => "g:" + k, order.groups).forEach(k => blocks[k]());
+  const most = {};
+  for (const L of lanes) {
+    L.busy = L.type === "session" ? callsIn(sessCalls[L.s]) : L.type === "item" ? callsIn(RT[L.rt].itemCalls[L.i]) : L.type === "repo" ? repoBusy(L.r) : null;
+    if (L.busy != null) most[L.type] = Math.max(most[L.type] || 0, L.busy);
+  }
+  for (const L of lanes) if (L.busy != null) L.meter = most[L.type] ? L.busy / most[L.type] : 0;
   totalH = y + AXIS + 8;
   resize();
   syncRange();
@@ -1248,7 +1582,7 @@ function resize() {
   tl.width = Math.round(W * dpr); tl.height = Math.round(H * dpr);
   tl.style.height = H + "px";
   spacer.style.height = Math.max(0, totalH - H) + "px";
-  $("foldPanel").style.right = (wrap.offsetWidth - wrap.clientWidth - wrap.clientLeft + 4) + "px";
+  placeFold();
   drawAll();
 }
 new ResizeObserver(() => { resize(); drawOverview(); }).observe(wrap);
@@ -1259,7 +1593,8 @@ const tOf = x => view.a + (x - GUTTER) / (W - GUTTER - 10) * (view.b - view.a);
 
 // ---- Drawing --------------------------------------------------------------
 const STEPS = [60, 300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 7 * 86400];
-function ellipsize(text, max) {
+function ellipsize(text, max) { return fitText(ctx, text, max); }
+function fitText(ctx, text, max) {
   if (ctx.measureText(text).width <= max) return text;
   let lo = 0, hi = text.length;
   while (lo < hi) { const m = (lo + hi + 1) >> 1; if (ctx.measureText(text.slice(0, m) + "…").width <= max) lo = m; else hi = m - 1; }
@@ -1323,8 +1658,9 @@ function draw() {
   ctx.stroke();
   ctx.restore();
 
-  // Lanes.
+  // Lanes, their colours first.
   const first = lowerBound(lanes, top - 60, l => l.y + l.h);
+  drawColors(top, first);
   ctx.save(); ctx.beginPath(); ctx.rect(0, AXIS, W, H - AXIS); ctx.clip();
   for (let li = first; li < lanes.length; li++) {
     const L = lanes[li], y = L.y - top + AXIS;
@@ -1336,6 +1672,7 @@ function draw() {
     else if (L.type === "itemAll") { drawRunning(L, y); drawUsedItem(L, y); }
   }
   drawCalls(top);
+  drawMeters(top, first);
   for (let li = first; li < lanes.length; li++) {
     const L = lanes[li], y = L.y - top + AXIS;
     if (y > H) break;
@@ -1369,17 +1706,17 @@ function draw() {
     const label = step >= 86400 || midnight ? dfDay.format(d) : dfTime.format(d);
     if (x > GUTTER - 4) ctx.fillText(label, x + 4, AXIS / 2);
   });
-  ctx.fillStyle = colors.surface; ctx.fillRect(0, 0, GUTTER - 6, AXIS - 1); ctx.fillRect(W - FOLD_W, 0, FOLD_W, AXIS - 1);
+  ctx.fillStyle = colors.surface; ctx.fillRect(0, 0, GUTTER - 6, AXIS - 1); if (folds.panel) ctx.fillRect(W - FOLD_W, 0, FOLD_W, AXIS - 1);
   ctx.fillStyle = colors["ink-2"]; ctx.font = "11px system-ui, -apple-system, sans-serif";
   ctx.fillText(ellipsize(`${dfDay.format(dateOf(view.a))} – ${dfDay.format(dateOf(view.b))} · ${fmtDur(view.b - view.a)}`, GUTTER - 16), 10, AXIS / 2);
   // A marker's flag, numbered in time order, on the axis.
   ctx.font = "600 11px system-ui, -apple-system, sans-serif";
   markers.forEach((m, i) => {
-    const x = Math.round(markerX(m)); if (x < GUTTER || x > W - FOLD_W) return;
+    const x = Math.round(markerX(m)); if (x < GUTTER || x > W - (folds.panel ? FOLD_W : 12)) return;
     const w = flagW(i); ctx.fillStyle = colors.marker; ctx.fillRect(x, 5, w, AXIS - 11);
     ctx.fillStyle = colors.surface; ctx.fillText(String(i + 1), x + 4, AXIS / 2 - 0.5);
   });
-  placeCursor();
+  placeCursor(); placePlayhead();
 }
 const flagW = i => ctx.measureText(String(i + 1)).width + 8;
 // While the pointer is on a lane's label, a × at the gutter's edge hides it.
@@ -1395,16 +1732,83 @@ function drawSoloButtons(top) {
   lanes.forEach((L, li) => {
     const y = L.y - top + AXIS; if (y + L.h < AXIS || y > H) return;
     const g = L.type === "group" ? (L.solo ? L.key : null) : laneGroup(L); if (!g) return;
-    const lit = L.type === "group" || (soloed(g) && !L.dim);
-    if (!lit && !(L.dim && soloPick) && state.gut !== li) return;
+    const safe = L.type !== "group" && soloSafe.has(laneKey(L)), lit = L.type === "group" || (soloed(g) && !L.dim && !(safe && !solo[g].has(laneKey(L))));
+    if (!lit && !safe && !(L.dim && soloPick) && state.gut !== li) return;
     const [x, by] = soloBox(L, y), on = h && h.kind === "solo" && h.g === g && h.key === (L.type === "group" ? null : laneKey(L));
     if (L.type !== "group") { ctx.fillStyle = colors.surface; ctx.fillRect(x - 6, by - 1, GUTTER - x + 5, HIDE + 2); }
-    ctx.fillStyle = lit ? colors.accent : on ? colors.hover : colors.surface; ctx.strokeStyle = lit ? colors.accent : colors.border;
-    ctx.beginPath(); ctx.roundRect(x + .5, by + .5, HIDE, HIDE, 4); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = lit ? colors.surface : on ? colors.ink : colors["ink-2"]; ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+    ctx.fillStyle = lit ? colors.accent : on ? colors.hover : colors.surface; ctx.strokeStyle = lit || safe ? colors.accent : colors.border;
+    ctx.beginPath(); ctx.roundRect(x + .5, by + .5, HIDE, HIDE, 4); ctx.fill(); if (safe && !lit) ctx.setLineDash([2, 2]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = lit ? colors.surface : safe ? colors.accent : on ? colors.ink : colors["ink-2"]; ctx.font = "700 10px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("S", x + HIDE / 2 + .5, by + HIDE / 2 + 1.5); ctx.textAlign = "left";
   });
 }
+// A session's context, turn by turn: each turn's largest request, held to the
+// next turn, on the scale of the page's largest.
+function drawContext(s, top, h) {
+  const ps = sessPrompts[s]; if (!ps.length || h < 4) return;
+  let j = Math.max(0, lowerBound(ps, view.a, k => P[k].t) - 1);
+  const line = new Path2D(), area = new Path2D(); let started = false, lastX = 0, lastY = 0;
+  for (; j < ps.length && P[ps[j]].t <= view.b; j++) {
+    const p = P[ps[j]]; if (!p.cx) continue;
+    const x1 = Math.max(GUTTER, xOf(p.t)), next = ps[j + 1] != null ? P[ps[j + 1]].t : S[s].b, x2 = Math.min(W, xOf(Math.max(next, wEnd[ps[j]])));
+    const yy = top + h - Math.max(1, p.cx / CTX_MAX * h);
+    if (!started) { line.moveTo(x1, yy); area.moveTo(x1, top + h); area.lineTo(x1, yy); started = true; }
+    else { line.lineTo(x1, lastY); line.lineTo(x1, yy); area.lineTo(x1, lastY); area.lineTo(x1, yy); }
+    line.lineTo(x2, yy); area.lineTo(x2, yy); lastX = x2; lastY = yy;
+  }
+  if (!started) return;
+  area.lineTo(lastX, top + h); area.closePath();
+  ctx.fillStyle = colors["ink-3"]; ctx.globalAlpha = .18; ctx.fill(area); ctx.globalAlpha = 1;
+  ctx.strokeStyle = colors["ink-2"]; ctx.lineWidth = 1.2; ctx.stroke(line); ctx.lineWidth = 1;
+}
+// The turn whose context is drawn at t: the last one started by then.
+function contextAt(s, t) {
+  const ps = sessPrompts[s]; let j = lowerBound(ps, t, k => P[k].t);
+  if (j >= ps.length || P[ps[j]].t > t) j--;
+  while (j >= 0 && !P[ps[j]].cx) j--;
+  return j >= 0 ? ps[j] : -1;
+}
+// A lane's colour, picked by hand: a strip along its card's edge, a faint
+// band across its lane. The page keeps them; an export starts from them.
+const PALETTE = { red: "#e5484d", orange: "#f76b15", yellow: "#e2a336", green: "#46a758", teal: "#12a594", blue: "#0090ff", purple: "#8e4ec6", pink: "#d6409f" };
+const COLORS_KEY = D.span ? "usage-timeline.export.colors." + (D.id || D.span.join("-")) : "usage-timeline.colors";
+const laneColors = (() => { try { const v = JSON.parse(localStorage.getItem(COLORS_KEY) || "null"); return v && typeof v === "object" ? v : init.colors || {}; } catch { return init.colors || {}; } })();
+const keepColors = () => { try { localStorage.setItem(COLORS_KEY, JSON.stringify(laneColors)); } catch {} };
+function drawColors(top, first) {
+  for (let li = first; li < lanes.length; li++) {
+    const L = lanes[li], y = L.y - top + AXIS; if (y > H) break;
+    const c = PALETTE[laneColors[laneKey(L)]]; if (!c || y + L.h < AXIS) continue;
+    ctx.fillStyle = c; ctx.globalAlpha = .07; ctx.fillRect(GUTTER, y, W - GUTTER, L.h);
+    ctx.globalAlpha = 1; ctx.fillRect(0, y + 1, 4, L.h - 2);
+  }
+}
+function openColors(e, key) {
+  const pop = $("colorPop");
+  pop.innerHTML = Object.entries(PALETTE).map(([n, c]) => `<button class="sw${laneColors[key] === n ? " on" : ""}" data-c="${n}" title="${cap(n)}" aria-label="${cap(n)}" style="background:${c}"></button>`).join("") +
+    `<button class="btn" data-c="" title="No colour">None</button>`;
+  pop.hidden = false;
+  pop.style.left = Math.min(innerWidth - pop.offsetWidth - 8, e.clientX) + "px"; pop.style.top = Math.min(innerHeight - pop.offsetHeight - 8, e.clientY) + "px";
+  pop.querySelectorAll("[data-c]").forEach(b => b.onclick = () => {
+    if (b.dataset.c) laneColors[key] = b.dataset.c; else delete laneColors[key];
+    keepColors(); pop.hidden = true; draw();
+  });
+}
+tl.addEventListener("contextmenu", e => {
+  const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null, key = got && laneKey(got.L);
+  if (!key) return;
+  e.preventDefault(); openColors(e, key);
+});
+// A lane's activity in view, a bar along its card's foot against its group's
+// busiest.
+function drawMeters(top, first) {
+  ctx.fillStyle = colors["ink-3"]; ctx.globalAlpha = .55;
+  for (let li = first; li < lanes.length; li++) {
+    const L = lanes[li], y = L.y - top + AXIS; if (y > H) break;
+    if (L.meter > 0 && y + L.h >= AXIS) ctx.fillRect(10, y + L.h - 3, Math.max(2, (GUTTER - 28) * L.meter), 2);
+  }
+  ctx.globalAlpha = 1;
+}
+const meterLine = (L, what) => L && L.busy != null ? `<div class="k">${counted(L.busy, what)} in view${L.meter < 1 ? `, against ${Math.round(L.busy / L.meter).toLocaleString()} for the busiest` : ", the busiest of its group"}</div>` : "";
 // The lanes not soloed, laid out while more are picked: dimmed.
 function drawDimmed(top) {
   ctx.fillStyle = colors.surface; ctx.globalAlpha = .62;
@@ -1415,12 +1819,18 @@ const groupNames = g => g === "repos" ? ["repository", "repositories"] : g === "
 function soloHtml(h) {
   const [one, many] = groupNames(h.g), add = `${MAC ? "⌘" : "Ctrl"}-click`;
   if (h.key == null) return `<b>Show all the ${esc(many)} again</b><div class="k">Only the ones soloed show now.</div>`;
-  const set = solo[h.g], mine = soloed(h.g) && set.has(h.key);
+  const set = solo[h.g], mine = soloed(h.g) && set.has(h.key), alt = MAC ? "⌥" : "Alt";
+  const safeLine = soloSafe.has(h.key) ? `<div class="k">Solo safe: no solo hides it. ${alt}-click to undo.</div>` : `<div class="k">${alt}-click: solo safe, no solo in its group hides it.</div>`;
+  return soloLines(h, set, mine) + safeLine;
+}
+function soloLines(h, set, mine) {
+  const [one, many] = groupNames(h.g), add = `${MAC ? "⌘" : "Ctrl"}-click`;
   if (mine && set.size === 1) return `<b>Show all the ${esc(many)} again</b><div class="k">${add} another to add it.</div>`;
   if (mine) return `<b>Solo</b> <span class="k">· only this ${esc(one)}</span><div class="k">${add} to take it out.</div>`;
   return `<b>Solo</b> <span class="k">· only this ${esc(one)} among the ${esc(many)}</span><div class="k">${add} to add one, ⇧-click for the ones from the last clicked; hold the key to see the others.</div>`;
 }
 function soloClick(h, e) {
+  if (e.altKey && h.key != null) { if (!soloSafe.delete(h.key)) soloSafe.add(h.key); keepSafe(); state.hover = null; hideTip(); refilter(); return; }
   const g = h.g, set = solo[g] ??= new Set();
   if (h.key == null) set.clear();
   else if (e.shiftKey && soloAnchor[g] != null) {
@@ -1686,9 +2096,10 @@ function drawUsedItem(L, y) {
 // A fork sits under its parent, indented one step per generation; its
 // subagents' rows one step more.
 const indOf = s => S[s].d ? Math.min(S[s].d - 1, 3) * (GUTTER > 150 ? 10 : 4) : 0;
-const kindNames = top => {
+const kindNames = (top, rh = RH) => {
+  if (rh < 10) return;
   ctx.font = "10px system-ui, -apple-system, sans-serif"; ctx.fillStyle = colors["ink-3"]; ctx.textAlign = "right";
-  VK.forEach((k, r) => ctx.fillText(KINDS[k].n, GUTTER - 8, top + r * RH + RH / 2));
+  VK.forEach((k, r) => ctx.fillText(KINDS[k].n, GUTTER - 8, top + r * rh + rh / 2));
   ctx.textAlign = "left";
 };
 // A session with subagents in view: the button on its card that opens their
@@ -1754,9 +2165,11 @@ function drawCalls(top) {
     label((s.d ? "↳ " : "") + sessionName(L.s), y, L.h, search()?.session[L.s] ? colors.accent : colors.ink, `${D.projects[s.p]} · ${s.id}`, room);
     ctx.restore();
     if (subs) drawSubsButton(L, y);
-    if (named) kindNames(y + PROW + 3);
+    const rh = rhOf(L), callh = rh * VK.length;
+    if (GUTTER > 150) kindNames(y + PROW + 3, rh);
     const a = Math.max(GUTTER, xOf(s.a)), b = Math.min(W, xOf(s.b));
-    ctx.fillStyle = colors["surface-2"]; if (CALLH) ctx.fillRect(a, y + PROW + 2, Math.max(1, b - a), CALLH + 2);
+    ctx.fillStyle = colors["surface-2"]; if (callh) ctx.fillRect(a, y + PROW + 2, Math.max(1, b - a), callh + 2);
+    if (CTXH) drawContext(L.s, y + PROW + 3 + callh + 2, CTXH - 3);
     hline(y + L.h);
     // Where it forked from its parent.
     if (s.f != null && s.ft >= view.a && s.ft <= view.b && markOn("branch")) {
@@ -1784,9 +2197,10 @@ function drawCalls(top) {
     const side = gl >= 0 ? 0 : cF[i] & 1;
     if (!markOn(kindMark[cK[i]]) || (side && !markOn("subagent"))) continue;
     const L = lanes[ln], y = L.y - top + AXIS; if (y + L.h < AXIS || y > H) continue;
-    const k = cK[i], x1 = Math.max(GUTTER, xOf(cS[i])), w = Math.max(1, xOf(e) - x1);
+    const k = cK[i], x1 = Math.max(GUTTER, xOf(cS[i])), w = Math.max(1, xOf(e) - x1), RH = rhOf(L);
     const ry = y + callTop(L) + kRow[k] * RH;
     const key = (ln * KINDS.length + k) * 2 + side, px = Math.floor(x1);
+    if (RH < 1) continue;
     if ((cF[i] & 2) && markOn("error")) {
       errs.rect(px, ry + RH - 1.5, Math.max(2, w), 2);
       if (state.fsel && failMatch(i)) failsPicked.rect(px - 2.5, ry - 2.5, Math.max(2, w) + 5, RH + 4);
@@ -1811,7 +2225,7 @@ function callPlaces(i, top) {
   const out = [], gl = cA[i] >= 0 ? agentLane[cA[i]] : -1, L = lanes[gl >= 0 ? gl : sessionLane[cSe[i]]];
   if (cS[i] > view.b || cS[i] + cD[i] < view.a) return out;
   const x1 = Math.max(GUTTER, xOf(cS[i])), w = Math.max(2, xOf(cS[i] + cD[i]) - x1);
-  if (L && kRow[cK[i]] >= 0 && (gl >= 0 || !(cF[i] & 1) || state.side)) out.push([x1, L.y - top + AXIS + callTop(L) + kRow[cK[i]] * RH, w, RH - 1]);
+  if (L && kRow[cK[i]] >= 0 && (gl >= 0 || !(cF[i] & 1) || state.side)) out.push([x1, L.y - top + AXIS + callTop(L) + kRow[cK[i]] * rhOf(L), w, rhOf(L) - 1]);
   if (!(cF[i] & 1) || state.side) for (const t of RT) {
     const m = t.callItem[i]; if (m < 0) continue;
     const IL = lanes.find(L => L.type === "item" && RT[L.rt] === t && L.i === m);
@@ -1972,7 +2386,16 @@ function zoomAt(t, f) { setView(t - (t - view.a) * f, t + (view.b - t) * f); }
 tl.addEventListener("wheel", e => {
   // Over the cards, the keys that pick lanes to solo scroll through them.
   if (e.offsetX < GUTTER && (multiKey(e) || e.shiftKey)) { e.preventDefault(); wrap.scrollTop += e.deltaY || e.deltaX; return; }
-  if (e.altKey) { e.preventDefault(); vzoom(Math.exp(-(e.deltaY || e.deltaX) * 0.004), e.offsetY - AXIS); return; }
+  if (e.altKey) {
+    e.preventDefault();
+    // Over a session's card, its rows only.
+    const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null;
+    if (got && got.L.type === "session" && VK.length) {
+      const key = laneKey(got.L), rh = Math.max(2, Math.min(60, rhOf(got.L) * Math.exp(-(e.deltaY || e.deltaX) * 0.004)));
+      laneScale[key] = rh / Math.max(1, RH); keepHeights(); relayout(); return;
+    }
+    vzoom(Math.exp(-(e.deltaY || e.deltaX) * 0.004), e.offsetY - AXIS); return;
+  }
   if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomAt(tOf(e.offsetX), Math.exp(e.deltaY * 0.01)); }
   else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
     e.preventDefault(); const d = (e.deltaX || e.deltaY) / (W - GUTTER) * (view.b - view.a); setView(view.a + d, view.b + d);
@@ -2015,13 +2438,18 @@ function drawLaneDrag(top) {
   const y = Math.round(d.drop.y - top + AXIS);
   ctx.fillStyle = colors.accent; ctx.fillRect(0, y - 1, W, 3);
 }
+let sizing = null;
 tl.addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;
+  const eh = e.offsetX < GUTTER ? hit(e) : null;
+  if (eh && eh.kind === "edge") { sizing = { key: eh.key, y0: e.clientY, rh0: rhOf(eh.L) }; tl.setPointerCapture(e.pointerId); return; }
   if (e.offsetX > GUTTER) { drag = { x: e.clientX, a: view.a, b: view.b, moved: false }; tl.setPointerCapture(e.pointerId); return; }
   const got = laneAt(e.offsetY), h = hit(e); if (!got || (h && ["hide", "solo", "report"].includes(h.kind))) return;
   const k = lanes.indexOf(got.L), sibs = siblingsOf(k);
   if (sibs) { laneDrag = { k, sibs, y0: e.clientY, drop: null }; tl.setPointerCapture(e.pointerId); }
 });
 tl.addEventListener("pointermove", e => {
+  if (sizing) { const rh = Math.max(2, Math.min(60, sizing.rh0 + (e.clientY - sizing.y0) / Math.max(1, VK.length))); laneScale[sizing.key] = rh / Math.max(1, RH); relayout(); return; }
   cursorX = laneDrag ? null : e.offsetX; placeCursor();
   if (laneDrag && (laneDrag.drop || Math.abs(e.clientY - laneDrag.y0) > 4)) {
     if (e.offsetY < AXIS + 24) wrap.scrollTop -= 12; else if (e.offsetY > H - 24) wrap.scrollTop += 12;
@@ -2035,11 +2463,14 @@ tl.addEventListener("pointermove", e => {
   hover(e);
 });
 tl.addEventListener("pointerup", e => {
+  if (sizing) { sizing = null; keepHeights(); return; }
   const moving = laneDrag; laneDrag = null;
   // A lane dragged opens nothing, even where it could not be dropped.
   if (moving && moving.moved) { tl.classList.remove("drag"); if (moving.drop) dropLane(moving); else draw(); return; }
   const was = drag; drag = null; tl.classList.remove("drag");
   if (was && was.moved) { relayout(); return; }
+  // Only the main button picks: the right one opens a lane's colours.
+  if (e.button !== 0) return;
   click(e);
   // What the pointer is on may have changed under it: a group stepped, a
   // lane moved. Read again once the page has drawn it, from where the
@@ -2056,6 +2487,7 @@ tl.addEventListener("pointerleave", () => { cursorX = null; placeCursor(); if (!
 // A double click zooms on the time it points at; on a card or a group's
 // header, it is two clicks on what is there.
 tl.addEventListener("dblclick", e => {
+  const eh = hit(e); if (eh && eh.kind === "edge") { delete laneScale[eh.key]; keepHeights(); relayout(); return; }
   const got = laneAt(e.offsetY);
   if (!got || e.offsetX < cardEnd(got.L) || got.L.type === "group") return;
   zoomAt(tOf(e.offsetX), 0.4);
@@ -2068,6 +2500,8 @@ document.addEventListener("keydown", e => {
   if (plain && (e.key === "m" || e.key === "M")) return addMarker(cursorX != null && cursorX > GUTTER ? tOf(cursorX) : (view.a + view.b) / 2);
   if (plain && (e.key === "," || e.key === ".")) return stepMarker(e.key === "," ? -1 : 1);
   if (plain && /^[1-9]$/.test(e.key) && views[+e.key - 1]) return recallView(views[+e.key - 1]);
+  if (plain && e.key === " ") { e.preventDefault(); if (document.activeElement?.tagName === "BUTTON") document.activeElement.blur(); return togglePlay(); }
+  if (e.key === "Escape" && align) return closeAlign();
   if (e.key === "Escape") clearHighlights();
   if ((state.pick || state.sel >= 0) && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey && !e.metaKey && !e.ctrlKey) {
     if (state.pick) stepPick(e.key === "ArrowLeft" ? -1 : 1); else stepPrompt(e.key === "ArrowLeft" ? -1 : 1, e.shiftKey);
@@ -2098,7 +2532,7 @@ function nearMsg(cands, prompt, t, tol) {
 // The turns whose messages may be near t: the one t is in, and the one before.
 const turnsNear = (list, t, at) => { const q = lowerBound(list, t + .5, at); return [list[q - 1], list[q - 2]].filter(x => x != null); };
 function hit(e) {
-  if (e.offsetY < AXIS) { const m = markerAt(e.offsetX); return m >= 0 ? { kind: "marker", m } : null; }
+  if (e.offsetY < AXIS) { const m = markerAt(e.offsetX); return m >= 0 ? { kind: "marker", m } : e.offsetX > GUTTER && e.offsetX < W - FOLD_W ? { kind: "axis", t: tOf(e.offsetX) } : null; }
   const x = e.offsetX, got = laneAt(e.offsetY); if (!got) return null;
   const { L, dy } = got, t = tOf(x), tol = 5 / (W - GUTTER - 10) * (view.b - view.a);
   if (laneKey(L) && x < cardEnd(L)) {
@@ -2114,6 +2548,7 @@ function hit(e) {
     return { kind: "group", key: L.key };
   }
   if (x < GUTTER) {
+    if (L.type === "session" && dy >= L.h - 4 && VK.length) return { kind: "edge", key: laneKey(L), L };
     if (L.type === "session" && L.agents.length) { const b = subsBox(L, L.y + AXIS); if (inBox(b.x, b.y, b.w, b.h)) return { kind: "subs", s: L.s }; }
     return L.type === "session" ? { kind: "session", s: L.s } : L.type === "agent" ? { kind: "agent", a: L.a }
       : L.type === "sessionAll" ? { kind: "sessionAll", n: L.ss.length }
@@ -2162,7 +2597,9 @@ function hit(e) {
       if (msg && (dy >= PROW * .5 || best == null) && !ev) return { kind: "msg", ...msg };
       return ev ?? (best != null ? { kind: "prompt", i: best } : null);
     }
-    const r = Math.floor((dy - PROW - 3) / RH); if (!(r >= 0 && r < VK.length)) return null;
+    const rh = rhOf(L), ctxTop = PROW + 3 + rh * VK.length + 2;
+    if (CTXH && L.type === "session" && dy >= ctxTop && dy < ctxTop + CTXH) { const k = contextAt(L.s, t); return k >= 0 ? { kind: "ctx", k } : null; }
+    const r = Math.floor((dy - PROW - 3) / rh); if (!(r >= 0 && r < VK.length)) return null;
     const k = VK[r];
     let best = null, bd = Infinity;
     for (const s of sl) {
@@ -2249,11 +2686,14 @@ function hover(e) {
   state.gut = got && laneKey(got.L) ? lanes.indexOf(got.L) : -1;
   const h = hit(e); state.hover = h; draw();
   if (!(h && h.kind === "report")) state.copied = -1;
-  const grab = state.gut >= 0 && !(h && ["hide", "solo", "report", "step", "subs"].includes(h.kind)) && siblingsOf(state.gut);
+  const grab = state.gut >= 0 && !(h && ["hide", "solo", "report", "step", "subs", "edge"].includes(h.kind)) && siblingsOf(state.gut);
   if (!h) { hideTip(); tl.style.cursor = grab ? "grab" : ""; return; }
-  tl.style.cursor = grab ? "grab" : h.kind === "step" && !stepOk(h) ? "" : "pointer";
+  tl.style.cursor = h.kind === "edge" ? "ns-resize" : grab ? "grab" : h.kind === "step" && !stepOk(h) ? "" : "pointer";
   let html = "";
-  if (h.kind === "marker") { const m = markers[h.m]; html = `<b>${esc(m.n)}</b> <span class="k">· marker ${h.m + 1}</span><div class="k">${esc(dfFullSec.format(dateOf(m.t - T0)))}</div><div class="k">Click to centre the view on it; “,” and “.” go from one to the next. Locations, at the top, renames or deletes it.</div>`; }
+  if (h.kind === "ctx") { const p = P[h.k]; html = `<b>${p.cx.toLocaleString()} tokens of context</b> <span class="k">· ${fmt(p.t)}</span><div class="k">This turn's largest request; the page's largest is ${CTX_MAX.toLocaleString()}.</div><div class="k">${esc(sessionName(p.s))}</div>`; }
+  else if (h.kind === "axis") html = `<b>Put the playhead here</b><div class="k">Space plays from it.</div>`;
+  else if (h.kind === "edge") html = `<b>Drag for taller or shorter rows</b><div class="k">This session's only; double-click to give it the size of the others.</div>`;
+  else if (h.kind === "marker") { const m = markers[h.m]; html = `<b>${esc(m.n)}</b> <span class="k">· marker ${h.m + 1}</span><div class="k">${esc(dfFullSec.format(dateOf(m.t - T0)))}</div><div class="k">Click to centre the view on it; “,” and “.” go from one to the next. Locations, at the top, renames or deletes it.</div>`; }
   else if (h.kind === "call") html = callHtml(h.i);
   else if (h.kind === "compaction") html = compactionHtml(h.i);
   else if (h.kind === "apiError") html = apiErrorHtml(h.i);
@@ -2284,7 +2724,8 @@ function hover(e) {
   } else if (h.kind === "item") {
     const t = RT[h.rt], im = t.items[h.i];
     html = `<b>${esc(im.n)}</b> <span class="k">· ${esc(D.projects[im.p])}</span><div class="k">first ${fmtIn(im.c)}${im.d != null ? " · deleted " + fmt(im.d) : " · last call " + fmtIn(im.l)}</div>` +
-      `<div class="k">${counted(t.itemCalls[h.i].length, "call")} · ran ${times(im.r.length)}, ${fmtDur(im.r.reduce((s, r) => s + r[1] - r[0], 0))} in all${im.r.some(r => r[2]) ? " (last run still open)" : ""}</div>`;
+      `<div class="k">${counted(t.itemCalls[h.i].length, "call")} · ran ${times(im.r.length)}, ${fmtDur(im.r.reduce((s, r) => s + r[1] - r[0], 0))} in all${im.r.some(r => r[2]) ? " (last run still open)" : ""}</div>` +
+      meterLine(lanes.find(L => L.type === "item" && L.rt === h.rt && L.i === h.i), "call");
   } else if (h.kind === "selPr") {
     html = `<b>The selected turn's pull requests</b>` + h.list.map(i => { const p = D.prs[i];
       return `<div class="k">${esc(p.r.split("/")[1])}${prNum(p)} ${esc(p.x.slice(0, 60))} · ${p.m != null ? "merged " + fmt(p.m) : p.c != null ? "closed " + fmt(p.c) : "open"}</div>`; }).join("");
@@ -2323,12 +2764,14 @@ function hover(e) {
     html = `<b>${esc(sessionName(h.s))}</b><div class="k">${esc(D.projects[s.p])} · ${esc(s.entry)} · ${esc(s.id)}</div><div class="k">${fmt(s.a)} – ${fmt(s.b)}</div>` +
       (s.f != null ? `<div class="k">Branched from ${esc(sessionName(s.f))} · ${fmtIn(s.ft)}</div>` : "") +
       `<div class="k">${counted(sessPrompts[h.s].filter(i => P[i].k < 3).length, "prompt")} · ${counted(sessCalls[h.s].length, "tool call")}</div>` +
-      `<div class="k">${fmtUsd(sessPrompts[h.s].reduce((sum, i) => sum + (P[i].c || 0), 0))} at API prices</div>`;
+      `<div class="k">${fmtUsd(sessPrompts[h.s].reduce((sum, i) => sum + (P[i].c || 0), 0))} at API prices</div>` + meterLine(lanes[sessionLane[h.s]], "call") +
+      `<div class="k">Drag its lower edge, or ${MAC ? "⌥" : "Alt"}-scroll here, for taller rows; right-click for a colour.</div>`;
   }
   showTip(html, e);
 }
 function click(e) {
   const h = hit(e); if (!h) return;
+  if (h.kind === "axis") { playT = h.t; placePlayhead(); return; }
   if (h.kind === "hide") { setHidden(h.key, true); return; }
   if (h.kind === "solo") { soloClick(h, e); return; }
   if (h.kind === "report") { state.copied = h.s; copyText(reportCommand(h.s)).then(ok => { if (!ok) { state.copied = -1; pick("session", h.s); } }); return; }
@@ -2352,8 +2795,8 @@ function select(k, zoom) {
   if (!(state.msgSel && state.msgSel.kind === "msg" && state.msgSel.k === k)) state.msgSel = null;
   state.sel = k; state.pick = null;
   if (zoom) {
-    const p = P[k], span = Math.max(300, (pEnd[k] - p.t) * 1.3);
-    setView(p.t - span * 0.1, p.t + span * 0.9);
+    const p = P[k];
+    setView(p.t, pEnd[k]);
     const ln = sessionLane[p.s]; if (ln >= 0) wrap.scrollTop = Math.max(0, lanes[ln].y - 80);
   } else drawAll();
   renderPanel();
@@ -2459,7 +2902,7 @@ function kindBars(counts) {
 }
 function renderPanel() {
   updateClear(); renderPanelBody();
-  foldTip();
+  foldTip(); placeFold();
   syncHistory();
 }
 // The panel's title, as the fold's tooltip and the history's buttons name it.
@@ -2516,10 +2959,10 @@ function renderPanelBody() {
     sec("kinds", "Tool calls by kind", kindBars(counts)) +
     sec("tools", "Most used tools", `<ul class="list">${top.map(([t, n]) => `<li><span class="what">${esc(D.tools[t])}</span><span class="when" style="margin-left:auto">${n.toLocaleString()} · ${fmtWork(toolTime.get(t))}</span></li>`).join("")}</ul>`,
       "Each tool's calls, and the time they took, subagents' included") +
-    failuresHtml(failed, calls, tools) + evidenceHtml() +
+    mixerHtml() + failuresHtml(failed, calls, tools) + evidenceHtml() +
     sec("howto", "How to read it", `<p class="meta">Each session is a lane: ▼ marks a prompt, a tick under it each message the agent wrote (taller for its answer), and the ${numWord(KINDS.length)} thin rows below it are the tool calls it led to, one row per kind, as wide as the call took; a red line under a call marks a failure, a dashed line across the lane a compaction of the agent's context, and a red ring on the prompt row an error of the model's API. ` +
     `Click a prompt to open its turn, or a call, a commit, a pull request, a release, a session's name or ${(one => (/^[aeiou]/i.test(one) ? "an " : "a ") + esc(one))(RT.length ? RT[0].one : "resource")}'s to open it here. Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll or ↕ for taller rows, drag across the strip above or type dates at the top to pick a range. Drag a lane by its name to move it: ${["groups", "repositories", ...RT.map(t => esc(t.many)), "and sessions with their branches"].join(", ")}; “Order” at the top sorts each group and puts lanes back. Point at a lane's name and click × to hide it; “Hidden” at the top brings it back.</p>`);
-  wireSections();
+  wireSections(); wireMixer();
   panel.querySelectorAll("[data-fs]").forEach(el => el.onclick = () => {
     const [k, v] = el.dataset.fs.split(":"), q = { [k]: +v };
     const same = state.fsel && state.fsel[k] === +v;
@@ -2528,6 +2971,71 @@ function renderPanelBody() {
   });
   panel.querySelectorAll("[data-fc]").forEach(li => li.onclick = () => pick("call", +li.dataset.fc, true));
   const clear = $("fclear"); if (clear) clear.onclick = () => { state.fsel = null; drawAll(); renderPanel(); };
+}
+// The lanes in view side by side, as a mixer's channels: each group's lanes
+// shown, busiest first, with their figures in view, a meter, their S and ×.
+const MIX_MAX = 10;
+function sessionWork(s, a, b) {
+  let turns = 0, asked = 0, cost = 0, failed = 0;
+  for (const k of sessPrompts[s]) {
+    const p = P[k], lo = Math.max(p.t, a), hi = Math.min(wEnd[k], b);
+    if (p.t >= a && p.t <= b) cost += p.c || 0;
+    if (hi > lo) turns += hi - lo;
+  }
+  const cs = sessCalls[s];
+  for (let j = lowerBound(cs, a - maxDur, i => cS[i]); j < cs.length && cS[cs[j]] <= b; j++) {
+    const i = cs[j]; if (cS[i] + cD[i] < a) continue;
+    if (cF[i] & 2) failed++;
+    const k = cP[i]; if (!(cF[i] & 8) || (cF[i] & 1) || k < 0) continue;
+    asked += Math.max(0, Math.min(cS[i] + cD[i], b, wEnd[k]) - Math.max(cS[i], a, P[k].t));
+  }
+  return { work: Math.max(0, turns - asked), cost, failed };
+}
+function mixerHtml() {
+  const a = view.a, b = view.b, groups = [];
+  // A lane a solo leaves out stays, dimmed, for its S to bring back.
+  const ss = []; S.forEach((x, i) => { if (shownSession0(i) && x.a <= b && x.b >= a) ss.push(i); });
+  groups.push(["sessions", "Sessions", ss.map(i => {
+    const w = sessionWork(i, a, b), n = callsIn(sessCalls[i]);
+    return { key: "s:" + S[i].id, go: "s", i, name: sessionName(i), level: w.work, figs: [fmtWork(w.work), counted(n, "call"), ...(w.failed ? [`<span class="bad">${w.failed.toLocaleString()} failed</span>`] : []), ...(w.cost ? [fmtUsd(w.cost)] : [])] };
+  }), "worktime"]);
+  const rs = []; repoNames.forEach((x, r) => { if (shownRepo0(r) && repoBusy(r)) rs.push(r); });
+  groups.push(["repos", "Repositories", rs.map(r => {
+    const c = (commitsBy[r] || []).filter(i => D.commits[i][0] >= a && D.commits[i][0] <= b).length;
+    const prs = (prsBy[r] || []).filter(i => { const x = D.prs[i]; return x.a <= b && (x.m ?? x.c ?? nowRel) >= a; });
+    const m = prs.filter(i => D.prs[i].m != null && D.prs[i].m >= a && D.prs[i].m <= b).length;
+    const l = (relBy[r] || []).filter(i => D.releases[i].t >= a && D.releases[i].t <= b).length;
+    const figs = [...(c ? [counted(c, "commit")] : []), ...(prs.length ? [counted(prs.length, "pull request") + (m ? ` (${m.toLocaleString()} merged)` : "")] : []), ...(l ? [counted(l, "release")] : [])];
+    return { key: repoKey(r), go: "g", i: r, name: repoNames[r], level: repoBusy(r), figs };
+  }), "activity"]);
+  RT.forEach((t, rt) => {
+    const its = []; t.items.forEach((it, i) => { if (it.c != null && shownItem0(t, i) && it.c <= b && (it.d ?? it.l ?? it.c) >= a) its.push(i); });
+    groups.push([t.key, cap(t.many), its.map(i => {
+      const list = t.itemCalls[i], n = callsIn(list);
+      let failed = 0; for (let j = lowerBound(list, a - maxDur, x => cS[x]); j < list.length && cS[list[j]] <= b; j++) if ((cF[list[j]] & 2) && cS[list[j]] + cD[list[j]] >= a) failed++;
+      return { key: itemKey(t, i), go: "m" + rt, i, name: t.items[i].n, level: n, figs: [counted(n, "call"), ...(failed ? [`<span class="bad">${failed.toLocaleString()} failed</span>`] : [])] };
+    }), "calls"]);
+  });
+  const body = groups.filter(g => g[2].length).map(([g, title, rows, by]) => {
+    rows.sort((x, y) => y.level - x.level);
+    const top = rows[0].level || 1, [one] = groupNames(g), alt = MAC ? "⌥" : "Alt";
+    return `<div class="mixg"><div class="mixh">${esc(title)} · ${rows.length.toLocaleString()} <span class="meta">by ${by}</span></div>` + rows.slice(0, MIX_MAX).map(r => {
+      const on = soloed(g) && solo[g].has(r.key), safe = soloSafe.has(r.key);
+      return `<div class="mix${soloOn(g, r.key) ? "" : " off"}"><span class="nm click" data-mgo="${r.go}" data-i="${r.i}" title="Open this ${esc(one)}">${esc(r.name)}</span>` +
+        `<button class="mb${on ? " on" : ""}${safe ? " safe" : ""}" data-mg="${g}" data-mk="${esc(r.key)}" title="Solo: show only this ${esc(one)} among the ${esc(groupNames(g)[1])}; ${MAC ? "⌘" : "Ctrl"}-click to add it, ${alt}-click for solo safe">S</button>` +
+        `<button class="mb" data-mh="${esc(r.key)}" title="Mute: hide this ${esc(one)}, as its ×; “Hidden” at the top brings it back">×</button>` +
+        `<span class="lv"><i style="width:${Math.max(r.level ? 2 : 0, r.level / top * 100)}%"></i></span><span class="fg">${r.figs.join(" · ")}</span></div>`;
+    }).join("") + (rows.length > MIX_MAX ? `<p class="meta">And ${(rows.length - MIX_MAX).toLocaleString()} quieter.</p>` : "") + `</div>`;
+  }).join("");
+  return sec("mixer", "Lanes", body || `<p class="meta">None in view.</p>`, "Each lane in view, as a mixer's channels: its figures in view and a meter against its group's busiest, with its S and ×");
+}
+function wireMixer() {
+  panel.querySelectorAll("[data-mgo]").forEach(el => el.onclick = () => {
+    const kind = el.dataset.mgo, i = +el.dataset.i;
+    if (kind === "s") pick("session", i); else if (kind[0] === "m") pick("item", i, false, +kind.slice(1)); else goTo(kind, i);
+  });
+  panel.querySelectorAll("[data-mg]").forEach(el => el.onclick = e => { openGroup(el.dataset.mg); soloClick({ g: el.dataset.mg, key: el.dataset.mk }, e); });
+  panel.querySelectorAll("[data-mh]").forEach(el => el.onclick = () => setHiddenMany([el.dataset.mh], true));
 }
 // What a report found on the machine, each section its own: facts, or a log.
 function evidenceHtml() {
@@ -2688,8 +3196,8 @@ function pick(k, i, zoom, rt) {
     // Its group opens, so that its lane is there to scroll to.
     const group = k === "commit" || k === "pr" || k === "release" ? "repos" : k === "item" ? RT[rt].key : "sessions";
     if (state.shut.has(group) || !state.open[group]) openGroup(group);
-    const span = k === "call" ? Math.max(120, (b - a) * 4) : Math.max(3600, (b - a) * 1.2), c = (a + b) / 2;
-    setView(c - span / 2, c + span / 2);
+    // To the thing exactly, a minute at least.
+    setView(a, b);
     const q = state.pick, r = k === "commit" ? D.commits[i][1] : k === "pr" ? prRepo[i] : k === "release" ? repoOf(D.releases[i].r) : -1;
     const s = k === "call" ? cSe[i] : k === "session" ? i : g >= 0 ? AG[g][0] : -1;
     const L = g >= 0 && agentLane[g] >= 0 ? lanes[agentLane[g]] : s >= 0 ? lanes[sessionLane[s]] : lanes.find(L => r >= 0 ? L.type === "repo" && L.r === r : L.type === "item" && L.rt === q.rt && L.i === q.i);
@@ -2955,6 +3463,7 @@ document.addEventListener("pointerdown", e => {
   if (!$("scopePop").hidden && !$("find").contains(e.target)) { $("scopePop").hidden = true; $("scopeBtn").setAttribute("aria-expanded", "false"); }
   if (!$("ordPop").hidden && !$("ord").contains(e.target)) { $("ordPop").hidden = true; $("ordBtn").setAttribute("aria-expanded", "false"); }
   if (!$("locPop").hidden && !$("loc").contains(e.target)) { $("locPop").hidden = true; $("locBtn").setAttribute("aria-expanded", "false"); }
+  if (!$("colorPop").hidden && !$("colorPop").contains(e.target)) $("colorPop").hidden = true;
 });
 
 // ---- Export ---------------------------------------------------------------
@@ -3114,7 +3623,7 @@ function exportData() {
       order: exportOrder(projects, sessions, repos, prs, releases, plugins, dropped), sel: state.sel >= 0 ? pMap[state.sel] : -1, pick: pickOut,
       open: Object.fromEntries(Object.entries(state.open).filter(([k]) => !dropped.has(k))), shut: [...state.shut].filter(k => !dropped.has(k)),
       subs: sessions.map(o => o.id).filter(id => state.subs.has(id)), marks: [...hiddenMarks],
-      markers: markers.filter(m => m.t >= A + T0 && m.t <= B + T0) } };
+      markers: markers.filter(m => m.t >= A + T0 && m.t <= B + T0), heights: laneScale, colors: laneColors, soloSafe: [...soloSafe] } };
 }
 // The search scope without the resources left out; everything when it held
 // only those.
@@ -3284,9 +3793,18 @@ function foldTip() {
   const b = $("foldPanel"), name = panelName();
   b.title = folds.panel ? `Unfold the panel${name ? `, open on “${name}”` : ""}` : "Fold the panel, giving its room to the timeline";
 }
+// The panel's fold sits in its corner while it is open, at the end of the
+// timeline's axis while it is folded, clear of a scrollbar that takes room.
+function placeFold() {
+  const b = $("foldPanel"), home = folds.panel ? document.querySelector(".tl-box") : $("panelBox");
+  if (b.parentNode !== home) home.appendChild(b);
+  const box = folds.panel ? wrap : panel;
+  b.style.right = (box.offsetWidth - box.clientWidth - box.clientLeft + (folds.panel ? 4 : 8)) + "px";
+  b.style.top = folds.panel ? "3px" : "8px";
+}
 function applyFolds() {
   document.querySelector("main").classList.toggle("panel-folded", folds.panel);
-  const b = $("foldPanel"); b.textContent = folds.panel ? "«" : "»";
+  const b = $("foldPanel"); placeFold(); b.textContent = folds.panel ? "«" : "»";
   b.setAttribute("aria-expanded", String(!folds.panel)); b.setAttribute("aria-label", folds.panel ? "Unfold the panel" : "Fold the panel"); foldTip();
   document.body.classList.toggle("top-folded", folds.top);
   const t = $("foldTop"), tip = folds.top ? "Unfold the header: the controls, the counts, the legend and the overview" : "Fold the header: the controls, the counts, the legend and the overview";

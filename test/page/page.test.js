@@ -459,7 +459,7 @@ const accentNear = (pts, r = 6) => page.evaluate(([pts, r]) => {
 test("the legend keeps each mark with what it belongs to", async () => {
   const groups = await page.locator("#legend .grp").evaluateAll((gs) => gs.map((g) => [g.querySelector("b").innerText, [...g.querySelectorAll(":scope > span")].map((s) => s.innerText.trim())]));
   assert.deepEqual(groups.slice(0, 3).map(([g]) => g.toLowerCase()), ["sessions", "calls", "repositories"]);
-  assert.deepEqual(groups[0][1], ["Prompt", "Subagent prompt", "Agent message", "Answer", "Error", "Compaction", "Branch", "API error"]);
+  assert.deepEqual(groups[0][1], ["Prompt", "Subagent prompt", "Agent message", "Answer", "Error", "Compaction", "Branch", "API error", "Context"]);
   assert.deepEqual(groups[2][1], ["Commit", "PR", "Open", "Closed", "Release"]);
   assert.deepEqual([groups[3][0].toLowerCase(), groups[3][1]], ["images", ["Image", "Running"]]);
 });
@@ -602,7 +602,8 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
   await mark("Prompt").click();
   assert.ok(!(await has(/^Prompt ·/)), "a prompt still answers the pointer");
   await mark("Prompt").click();
-  assert.equal(await page.locator("#legend .off").count(), 0);
+  // Context alone is off until clicked.
+  assert.deepEqual(await page.locator("#legend .off").evaluateAll((ms) => ms.map((m) => m.dataset.mark)), ["+context"]);
   assert.deepEqual(errors, []);
 });
 
@@ -757,7 +758,10 @@ test("the panel folds away, its button on the timeline naming what is open, and 
   const [w, h] = await size();
   const tips = await tooltips();
   const bash = tips.find((t) => t.t.startsWith("Bash · Shell"));
+  const home = () => page.evaluate(() => document.querySelector("#foldPanel").parentElement.className);
+  assert.equal(await home(), "panel-box", "the fold is not in the panel's corner");
   await page.locator("#foldPanel").click();
+  assert.equal(await home(), "tl-box", "the fold is not on the timeline");
   await page.mouse.click(bash.x, bash.y);
   assert.ok(await page.locator("#panel").isHidden());
   assert.equal(await page.locator("#foldPanel").getAttribute("title"), "Unfold the panel, open on “Bash”");
@@ -907,5 +911,108 @@ test("? lists the keys and gestures, and Esc closes it", async () => {
   for (const part of ["MOVING", "SELECTING", "LANES", "MARKERS AND VIEWS", "PAGE"]) assert.ok(text.includes(part), part);
   await page.keyboard.press("Escape");
   assert.ok(await sheet.isHidden());
+  assert.deepEqual(errors, []);
+});
+
+test("Context adds a row of each session's context; a card meters its calls, takes a colour, a height and solo safe", async () => {
+  await page.locator("[data-span=all]").click();
+  await page.locator('[data-mark="+context"]').click();
+  await page.fill("#from", "2026-11-02T09:58");
+  await page.fill("#to", "2026-11-02T10:25");
+  await page.locator("#to").press("Enter");
+  const tips = await tooltips();
+  assert.ok(tips.some((h) => /^5,800 tokens of context · /.test(h.t)), "no context row");
+  const card = tips.find((h) => h.t.startsWith("Price list\n"));
+  assert.match(card.t, /10 calls in view, the busiest of its group/);
+  // A colour, from a right-click on the card.
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.locator('#colorPop [data-c="green"]').click();
+  assert.ok(await page.locator("#colorPop").isHidden());
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), '{"s:aaaa1111":"green"}');
+  // Taller rows, from the card's lower edge; a double click puts it back.
+  const edge = tips.find((h) => h.t.startsWith("Drag for taller"));
+  const h0 = await page.evaluate(() => document.querySelector("#spacer").offsetHeight);
+  await page.mouse.move(edge.x, edge.y);
+  await page.mouse.down();
+  await page.mouse.move(edge.x, edge.y + 60, { steps: 4 });
+  await page.mouse.up();
+  assert.match(await page.evaluate(() => localStorage.getItem("usage-timeline.heights")), /"s:aaaa1111":/);
+  await page.mouse.dblclick(edge.x, edge.y + 60);
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.heights")), "{}");
+  assert.equal(await page.evaluate(() => document.querySelector("#spacer").offsetHeight), h0);
+  // Solo safe: ⌥-click on S, and the tooltip says it.
+  await page.locator("[data-span=all]").click();
+  const solo = (await tooltips()).find((h) => h.t.startsWith("Solo · only this session"));
+  await page.keyboard.down("Alt");
+  await page.mouse.click(solo.x, solo.y);
+  await page.keyboard.up("Alt");
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.soloSafe")), '["s:aaaa1111"]');
+  // Put back.
+  await page.keyboard.down("Alt");
+  await page.mouse.click(solo.x, solo.y);
+  await page.keyboard.up("Alt");
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.soloSafe")), "[]");
+  const card2 = (await tooltips()).find((h) => h.t.startsWith("Price list\n"));
+  await page.mouse.click(card2.x, card2.y, { button: "right" });
+  await page.locator('#colorPop [data-c=""]').click();
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), "{}");
+  await page.locator('[data-mark="+context"]').click();
+  assert.deepEqual(errors, []);
+});
+
+test("the panel's Lanes lists the lanes in view, busiest first, with their S and ×", async () => {
+  await page.locator("[data-span=all]").click();
+  const mixer = page.locator("[data-sec=mixer]");
+  const names = await mixer.locator(".nm").allInnerTexts();
+  assert.deepEqual(names.slice(0, 2), ["Parser loader", "Price list"]);
+  assert.match(await mixer.innerText(), /28 min · 13 calls · 3 failed · \$0\.14/);
+  await mixer.locator("[data-mg=sessions]").nth(1).click();
+  await page.waitForFunction(() => document.querySelector("#stats").innerText.includes("10TOOL CALLS"));
+  assert.equal(await page.locator("[data-sec=mixer] .mix.off").count(), 6, "the others are not dimmed");
+  await page.locator("[data-sec=mixer] [data-mg=sessions]").nth(1).click();
+  await page.waitForFunction(() => document.querySelector("#stats").innerText.includes("28TOOL CALLS"));
+  assert.deepEqual(errors, []);
+});
+
+test("Align lays the sessions, turns, repositories or resources in view from their own start; a click opens one, Esc leaves", async () => {
+  await page.locator("[data-span=all]").click();
+  await page.locator("#alignBtn").click();
+  assert.ok(await page.locator("#align").isVisible());
+  const box = await page.locator("#align").boundingBox();
+  await page.mouse.move(box.x + 60, box.y + 45);
+  assert.match(await page.locator("#tip").innerText(), /^Price list\n21 min 5 s long/);
+  await page.mouse.click(box.x + 60, box.y + 45);
+  assert.equal(await page.locator("#panel h2").innerText(), "Price list");
+  // Turns, repositories and resources align too.
+  assert.deepEqual(await page.locator("#alignBy option").allInnerTexts(), ["Sessions · 7", "Turns · 14", "Repositories · 4", "Images · 1"]);
+  await page.selectOption("#alignBy", "turns");
+  await page.mouse.move(box.x + 60, box.y + 45);
+  assert.match(await page.locator("#tip").innerText(), /^Add the price list/);
+  await page.selectOption("#alignBy", "repos");
+  await page.mouse.move(box.x + 60, box.y + 40);
+  assert.match(await page.locator("#tip").innerText(), /^example\/shop\nFirst seen/);
+  await page.selectOption("#alignBy", "sessions");
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#align").isHidden());
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+});
+
+test("a click on the time axis puts the playhead; Space plays it, and the view follows", async () => {
+  await page.fill("#from", "2026-11-02T09:50");
+  await page.fill("#to", "2026-11-02T10:10");
+  await page.locator("#to").press("Enter");
+  const box = await page.locator("#tl").boundingBox();
+  // 10:05, past three quarters of the view.
+  const x = await page.evaluate(() => { const tl = document.querySelector("#tl"), g = 210, w = tl.clientWidth; return g + 0.75 * (w - g - 10) + 1; });
+  await page.mouse.click(box.x + x + 20, box.y + 10);
+  assert.ok(await page.locator("#playhead").isVisible());
+  await page.locator("#tl").focus();
+  await page.keyboard.press("Space");
+  assert.equal(await page.locator("#play").getAttribute("aria-pressed"), "true");
+  await page.waitForTimeout(1200);
+  await page.keyboard.press("Space");
+  assert.equal(await page.locator("#play").getAttribute("aria-pressed"), "false");
+  assert.notEqual(await page.inputValue("#from"), "2026-11-02T09:50", "the view did not follow the playhead");
   assert.deepEqual(errors, []);
 });

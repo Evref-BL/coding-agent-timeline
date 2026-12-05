@@ -37,7 +37,19 @@ out, and ⇧-click adds the lanes from the last one clicked; while the key is
 held, the group's other lanes come back, dimmed, to be picked, and ⌘- or
 ⇧-scroll over the cards scrolls through them. The **S** on the group's header
 shows all its lanes again. Each group solos on its own: soloing sessions hides
-no repository. A reload shows every lane again.
+no repository. A reload shows every lane again. ⌥-click (Alt-click off a Mac)
+on an **S** makes its lane solo safe, drawn dashed: no solo in its group hides
+it. The page remembers solo safe lanes.
+
+A bar along the foot of each card meters its activity in view against the
+busiest lane of its group: a session's or a resource's calls, a repository's
+commits, pull requests and releases. The card's tooltip gives the figures.
+
+Drag a session card's lower edge, or ⌥-scroll over the card, to make that
+session's rows taller or shorter; double-click the edge to give it the others'
+size again. Right-click a card to give its lane a colour: a strip on the card
+and a faint band across the lane. The page remembers heights and colours, and
+an export starts from them.
 
 Point at a call to outline it in every lane that shows it: its session's or
 subagent's row, and the lane of each resource it was tied to, which lights
@@ -53,7 +65,9 @@ what happened at the same moment elsewhere. **?** lists every key and gesture.
 The legend above the timeline puts each mark with what it belongs to: a
 session's lane, its calls, the repositories, each plugin's resources. Click a
 mark to hide it on the timeline, a group's name to hide all of its marks, and
-again to show them; the counts stay as they are. A kind of call hidden gives
+again to show them; the counts stay as they are. **Context**, off until
+clicked, adds a row under each session's calls: the size of its context turn
+by turn, on one scale for every session, dropping where it was compacted. A kind of call hidden gives
 its row to the others, and with none left a session's lane keeps only its
 prompts. The page remembers what you
 hid, and an export starts from it.
@@ -75,10 +89,16 @@ Each selection is a step in the browser's history: its back and forward, or
 again, clearing included. What they go to comes into view if it is out of it,
 and a reload keeps the selection.
 
-» at the right end of the timeline's time axis folds the panel away, giving
-its room to the timeline; « brings it back, and its tooltip names what is open
-in it. The button beside ‹ › folds the header into its title line. The page
+» at the panel's top right folds it away, giving its room to the timeline;
+« at the right end of the time axis brings it back, and its tooltip names what
+is open in it. The button beside ‹ › folds the header into its title line. The page
 remembers both.
+
+**Lanes**, in the panel, lists each group's lanes in view, busiest first, as a
+mixer lists its channels: a session's worktime, calls, failures and cost, a
+repository's commits, pull requests and releases, a resource's calls, each
+with a meter, its **S** and its ×. A lane a solo hides stays listed, dimmed,
+for its **S** to bring it back. Click a name to open it.
 
 The agent's work is its worktime, the sum of its turns less the time it
 waited for your answers, beside the sessions' length; how much of it went to
@@ -139,6 +159,22 @@ legend hides, the project and the folds. **1** to **9** bring the first nine
 views back; **Update** keeps the view as it is now under the same name. The page
 remembers markers and views, and an export starts from the markers in its
 range.
+
+## Align
+
+**Align** lays what is in view from its own start, a row each, on a ruler of
+time elapsed: the sessions, the turns, the repositories (from their first
+activity) or each kind of resource (from its making), chosen at its top left,
+by start or longest first. It compares how long like work took. It has its own
+zoom and scroll, so the timeline's range, counts and export stay as they were;
+point at anything for what it is, click to open it in the panel. **Align** or
+Esc leaves.
+
+## Playback
+
+**Space**, or ▶, plays: a playhead sweeps the view in twenty seconds, and the
+view follows it past three quarters of the way, up to the data's end. Space
+again stops it. Click the time axis to put the playhead where to play from.
 
 ## Order
 
