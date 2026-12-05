@@ -1,0 +1,48 @@
+// The page: its modules, run once each in this order as it opens, then its
+// first draw. A module's `let` is set only in that module, by a setter of its
+// own when another module needs to.
+
+import { D } from "./data.ts";
+import "./format.ts";
+import "./state.ts";
+import "./search.ts";
+import { $ } from "./dom.ts";
+import "./controls.ts";
+import { buildPrSteps, relayout } from "./layout.ts";
+import { renderLocations } from "./markers.ts";
+import "./playback.ts";
+import "./align.ts";
+import { keepRange } from "./zoom.ts";
+import "./keys.ts";
+import { buildRunning } from "./lanes.ts";
+import "./draw.ts";
+import { buildOverview } from "./overview.ts";
+import "./pointer.ts";
+import "./hit.ts";
+import "./hover.ts";
+import { renderPanel } from "./panel.ts";
+import "./picks.ts";
+import { renderHidden } from "./stats.ts";
+import "./export.ts";
+import { HIST, applyFolds, folds, ours, restoreSel, setFold, setRestoring } from "./history.ts";
+
+$("foldPanel").onclick = () => setFold("panel", !folds.panel);
+$("foldTop").onclick = () => setFold("top", !folds.top);
+applyFolds();
+
+buildRunning();
+buildPrSteps();
+buildOverview();
+relayout();
+renderHidden();
+// A reload goes back to the entry it was on, after the default view is set.
+const reloaded = HIST && ours(history.state);
+setRestoring(reloaded);
+renderPanel();
+setRestoring(false);
+document
+  .querySelector(`#presets button[data-span="${D.span ? "all" : "604800"}"]`)
+  .setAttribute("aria-pressed", "true");
+if (reloaded) restoreSel(history.state);
+keepRange();
+renderLocations();

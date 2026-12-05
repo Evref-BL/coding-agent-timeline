@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "categories": { "correctness": "error" },
-  "ignorePatterns": ["template.html", "dist/**", "test/fixture/expected/**"],
+  "ignorePatterns": ["dist/**", "test/fixture/expected/**"],
   "rules": {
     "typescript/no-floating-promises": [
       "error",
@@ -11,5 +11,13 @@
         ]
       }
     ]
-  }
+  },
+  "overrides": [
+    {
+      // The page is type-checked without strict null checks so far, which
+      // this rule needs.
+      "files": ["page/**"],
+      "rules": { "typescript/no-useless-default-assignment": "off" }
+    }
+  ]
 }

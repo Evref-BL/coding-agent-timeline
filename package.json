@@ -38,20 +38,24 @@
     "node": ">=22.15.0"
   },
   "scripts": {
-    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node -e \"fs.copyFileSync('template.html', 'dist/template.html')\"",
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && npm run build:page",
+    "build:page": "node scripts/build-page.ts",
+    "watch:page": "node scripts/build-page.ts --watch",
     "prepare": "npm run build",
-    "typecheck": "tsc -p tsconfig.json && tsc -p test/page/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/page/tsconfig.json && tsc -p page/tsconfig.json",
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "pretest": "npm run build:page",
     "test": "node --conditions=timeline-source --test test/*.test.ts",
     "test:page": "playwright test",
     "package:check": "node scripts/check-package.ts",
-    "screenshot": "node scripts/screenshot.ts"
+    "screenshot": "npm run build:page && node scripts/screenshot.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
     "@types/node": "22.20.7",
+    "esbuild": "0.28.2",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "prettier": "3.10.2",

@@ -1,0 +1,1447 @@
+// Drawing the timeline: its lanes, calls, marks and cards.
+
+import {
+  AG,
+  AP,
+  API_ERRORS,
+  COMPACTIONS,
+  D,
+  KINDS,
+  N,
+  P,
+  RT,
+  S,
+  T0,
+  agentCalls,
+  agentEnd,
+  agentName,
+  agentPromptsOf,
+  apEnd,
+  apKind,
+  cA,
+  cD,
+  cF,
+  cK,
+  cP,
+  cS,
+  cSe,
+  cap,
+  commitsBy,
+  counted,
+  kindMark,
+  maxDur,
+  nowRel,
+  pEnd,
+  pPrs,
+  prRepo,
+  prsBy,
+  relBy,
+  repoNames,
+  repoOf,
+  sessApiErrors,
+  sessCompactions,
+  sessPrompts,
+  wEnd,
+} from "./data.ts";
+import { dateOf, dfDay, dfTime, esc, fmtDur, lowerBound, prNum } from "./format.ts";
+import { colors, failMatch, init, markOn, readColors, state, view } from "./state.ts";
+import { search, sessionName } from "./search.ts";
+import { $, ctx, tl, wrap } from "./dom.ts";
+import { CTX_MAX } from "./controls.ts";
+import {
+  AXIS,
+  CALLH,
+  CROW,
+  CTXH,
+  FOLD_W,
+  GUTTER,
+  H,
+  PRH,
+  PROW,
+  RH,
+  VK,
+  W,
+  agentLane,
+  callTop,
+  dpr,
+  kRow,
+  lanes,
+  markedPrs,
+  prSteps,
+  relayout,
+  rhOf,
+  sessionLane,
+  stepAt,
+} from "./layout.ts";
+import { markerX, markers } from "./markers.ts";
+import { placeCursor, placePlayhead } from "./playback.ts";
+import { MAC, laneKey, solo, soloPick, soloSafe, soloed } from "./lanes.ts";
+import { drawOverview } from "./overview.ts";
+import { drawLaneDrag } from "./pointer.ts";
+import { laneAt } from "./hit.ts";
+import { renderPanel } from "./panel.ts";
+import { REPORTS, picked, reportCommand } from "./picks.ts";
+import { updateStats } from "./stats.ts";
+import { folds } from "./history.ts";
+
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  readColors();
+  drawAll();
+});
+
+export const xOf = (t) => GUTTER + ((t - view.a) / (view.b - view.a)) * (W - GUTTER - 10);
+export const tOf = (x) => view.a + ((x - GUTTER) / (W - GUTTER - 10)) * (view.b - view.a);
+
+// ---- Drawing --------------------------------------------------------------
+const STEPS = [60, 300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 7 * 86400];
+function ellipsize(text, max) {
+  return fitText(ctx, text, max);
+}
+export function fitText(ctx, text, max) {
+  if (ctx.measureText(text).width <= max) return text;
+  let lo = 0,
+    hi = text.length;
+  while (lo < hi) {
+    const m = (lo + hi + 1) >> 1;
+    if (ctx.measureText(text.slice(0, m) + "…").width <= max) lo = m;
+    else hi = m - 1;
+  }
+  return text.slice(0, lo) + "…";
+}
+export function localMidnight(t) {
+  const d = dateOf(t);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime() / 1000 - T0;
+}
+function ticks() {
+  const span = view.b - view.a,
+    px = W - GUTTER - 10;
+  const step = STEPS.find((s) => (px * s) / span >= 92) || 14 * 86400;
+  const out = [];
+  let t;
+  if (step >= 86400) {
+    t = localMidnight(view.a);
+    while (t < view.a) t += 86400;
+  } else {
+    const off = -dateOf(view.a).getTimezoneOffset() * 60;
+    t = Math.ceil((view.a + T0 + off) / step) * step - T0 - off;
+  }
+  for (; t <= view.b; t += step) {
+    if (step >= 86400) {
+      t = localMidnight(t + 7200);
+      if (t < view.a) continue;
+    }
+    out.push(t);
+  }
+  return { step, out };
+}
+export function drawAll() {
+  draw();
+  drawOverview();
+  updateStats();
+  updateClear();
+}
+// What the page highlights, each left on by a click or a search until it is
+// cleared: the search's matches, the failed calls picked in the panel, and
+// what is open in it with its turn and message.
+function highlights() {
+  const h = [];
+  if (state.q) h.push(`the search “${state.q}”`);
+  if (state.fsel) h.push("the failed calls outlined");
+  if (state.pick || state.sel >= 0 || state.msgSel) h.push(state.pick ? "what is picked" : "the turn picked");
+  return h;
+}
+export function clearHighlights() {
+  state.q = "";
+  $("q").value = "";
+  state.fsel = null;
+  state.sel = -1;
+  state.pick = null;
+  state.msgSel = null;
+  drawAll();
+  renderPanel();
+}
+let clearTip = null;
+export function updateClear() {
+  const h = highlights(),
+    tip = h.length
+      ? `Clear ${h.length > 1 ? h.slice(0, -1).join(", ") + " and " + h.at(-1) : h[0]} (Esc)`
+      : "Nothing is highlighted";
+  if (tip === clearTip) return;
+  clearTip = tip;
+  const b = $("clearBtn");
+  b.disabled = !h.length;
+  b.title = tip;
+}
+$("clearBtn").onclick = clearHighlights;
+export let frames = 0;
+export function draw() {
+  frames++;
+  if (!W) return;
+  const top = wrap.scrollTop;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = colors.surface;
+  ctx.fillRect(0, 0, W, H);
+  const { step, out } = ticks();
+  // Day bands and grid.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(GUTTER, AXIS, W - GUTTER, H - AXIS);
+  ctx.clip();
+  if (step <= 12 * 3600) {
+    let d = localMidnight(view.a);
+    for (; d < view.b; d += 86400) {
+      const day = dateOf(d + 7200).getDay(),
+        m = localMidnight(d + 7200);
+      if (day === 0 || day === 6) {
+        ctx.fillStyle = colors["surface-2"];
+        ctx.fillRect(xOf(m), AXIS, xOf(m + 86400) - xOf(m), H);
+      }
+      d = m;
+    }
+  }
+  ctx.strokeStyle = colors.grid;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  out.forEach((t) => {
+    const x = Math.round(xOf(t)) + 0.5;
+    ctx.moveTo(x, AXIS);
+    ctx.lineTo(x, H);
+  });
+  ctx.stroke();
+  ctx.restore();
+
+  // Lanes, their colours first.
+  const first = lowerBound(lanes, top - 60, (l) => l.y + l.h);
+  drawColors(top, first);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, AXIS, W, H - AXIS);
+  ctx.clip();
+  for (let li = first; li < lanes.length; li++) {
+    const L = lanes[li],
+      y = L.y - top + AXIS;
+    if (y > H) break;
+    if (L.type === "group") drawGroup(L, y);
+    else if (L.type === "repo") drawRepo(L, y);
+    else if (L.type === "repoAll") drawRepo(L, y);
+    else if (L.type === "item") drawItem(L, y);
+    else if (L.type === "itemAll") {
+      drawRunning(L, y);
+      drawUsedItem(L, y);
+    }
+  }
+  drawCalls(top);
+  drawMeters(top, first);
+  for (let li = first; li < lanes.length; li++) {
+    const L = lanes[li],
+      y = L.y - top + AXIS;
+    if (y > H) break;
+    if (L.type === "session") drawSessionOverlay(L, y);
+    else if (L.type === "sessionAll") L.ss.forEach((i) => drawSessionOverlay(L, y, i));
+    else if (L.type === "agent") drawAgentOverlay(L, y);
+  }
+  drawPicked(top);
+  drawHover(top);
+  drawDimmed(top);
+  drawSoloButtons(top);
+  drawReportButton(top);
+  drawHideButton(top);
+  drawLaneDrag(top);
+  ctx.restore();
+
+  // Markers: a dashed line down the lanes.
+  if (markers.length) {
+    ctx.save();
+    ctx.strokeStyle = colors.marker;
+    ctx.setLineDash([4, 3]);
+    ctx.globalAlpha = 0.75;
+    ctx.beginPath();
+    for (const m of markers) {
+      const x = Math.round(markerX(m)) + 0.5;
+      if (x > GUTTER && x < W) {
+        ctx.moveTo(x, AXIS);
+        ctx.lineTo(x, H);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  // Axis on top.
+  ctx.fillStyle = colors.surface;
+  ctx.fillRect(0, 0, W, AXIS);
+  ctx.strokeStyle = colors.axis;
+  ctx.beginPath();
+  ctx.moveTo(0, AXIS - 0.5);
+  ctx.lineTo(W, AXIS - 0.5);
+  ctx.stroke();
+  ctx.font = "11px system-ui, -apple-system, sans-serif";
+  ctx.textBaseline = "middle";
+  out.forEach((t) => {
+    const x = xOf(t),
+      d = dateOf(t),
+      midnight = d.getHours() === 0 && d.getMinutes() === 0;
+    ctx.fillStyle = midnight ? colors.ink : colors["ink-2"];
+    ctx.font = (midnight ? "600 " : "") + "11px system-ui, -apple-system, sans-serif";
+    const label = step >= 86400 || midnight ? dfDay.format(d) : dfTime.format(d);
+    if (x > GUTTER - 4) ctx.fillText(label, x + 4, AXIS / 2);
+  });
+  ctx.fillStyle = colors.surface;
+  ctx.fillRect(0, 0, GUTTER - 6, AXIS - 1);
+  if (folds.panel) ctx.fillRect(W - FOLD_W, 0, FOLD_W, AXIS - 1);
+  ctx.fillStyle = colors["ink-2"];
+  ctx.font = "11px system-ui, -apple-system, sans-serif";
+  ctx.fillText(
+    ellipsize(
+      `${dfDay.format(dateOf(view.a))} – ${dfDay.format(dateOf(view.b))} · ${fmtDur(view.b - view.a)}`,
+      GUTTER - 16,
+    ),
+    10,
+    AXIS / 2,
+  );
+  // A marker's flag, numbered in time order, on the axis.
+  ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+  markers.forEach((m, i) => {
+    const x = Math.round(markerX(m));
+    if (x < GUTTER || x > W - (folds.panel ? FOLD_W : 12)) return;
+    const w = flagW(i);
+    ctx.fillStyle = colors.marker;
+    ctx.fillRect(x, 5, w, AXIS - 11);
+    ctx.fillStyle = colors.surface;
+    ctx.fillText(String(i + 1), x + 4, AXIS / 2 - 0.5);
+  });
+  placeCursor();
+  placePlayhead();
+}
+export const flagW = (i) => ctx.measureText(String(i + 1)).width + 8;
+// While the pointer is on a lane's label, a × at the gutter's edge hides it.
+export const HIDE = 16;
+export const hideBox = (L, y) => [
+  L.type === "group"
+    ? Math.max(GUTTER - HIDE - 6, stepBox(L, y, 1)[0] + STEP + 6 + (L.solo ? HIDE + 4 : 0))
+    : GUTTER - HIDE - 6,
+  y + (L.type === "group" ? (L.h - HIDE) / 2 : 3),
+];
+// Solo: on a repository's, a resource's or a session's card, left of the ×;
+// on a soloed group's header, between its + and its ×, to show them all again.
+export const laneGroup = (L) =>
+  L.type === "repo" ? "repos" : L.type === "item" ? RT[L.rt].key : L.type === "session" ? "sessions" : null;
+export const soloBox = (L, y) =>
+  L.type === "group" ? [stepBox(L, y, 1)[0] + STEP + 4, y + (L.h - HIDE) / 2] : [GUTTER - 2 * HIDE - 10, y + 3];
+function drawSoloButtons(top) {
+  const h = state.hover;
+  lanes.forEach((L, li) => {
+    const y = L.y - top + AXIS;
+    if (y + L.h < AXIS || y > H) return;
+    const g = L.type === "group" ? (L.solo ? L.key : null) : laneGroup(L);
+    if (!g) return;
+    const safe = L.type !== "group" && soloSafe.has(laneKey(L)),
+      lit = L.type === "group" || (soloed(g) && !L.dim && !(safe && !solo[g].has(laneKey(L))));
+    if (!lit && !safe && !(L.dim && soloPick) && state.gut !== li) return;
+    const [x, by] = soloBox(L, y),
+      on = h && h.kind === "solo" && h.g === g && h.key === (L.type === "group" ? null : laneKey(L));
+    if (L.type !== "group") {
+      ctx.fillStyle = colors.surface;
+      ctx.fillRect(x - 6, by - 1, GUTTER - x + 5, HIDE + 2);
+    }
+    ctx.fillStyle = lit ? colors.accent : on ? colors.hover : colors.surface;
+    ctx.strokeStyle = lit || safe ? colors.accent : colors.border;
+    ctx.beginPath();
+    ctx.roundRect(x + 0.5, by + 0.5, HIDE, HIDE, 4);
+    ctx.fill();
+    if (safe && !lit) ctx.setLineDash([2, 2]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = lit ? colors.surface : safe ? colors.accent : on ? colors.ink : colors["ink-2"];
+    ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("S", x + HIDE / 2 + 0.5, by + HIDE / 2 + 1.5);
+    ctx.textAlign = "left";
+  });
+}
+// A session's context, turn by turn: each turn's largest request, held to the
+// next turn, on the scale of the page's largest.
+function drawContext(s, top, h) {
+  const ps = sessPrompts[s];
+  if (!ps.length || h < 4) return;
+  let j = Math.max(0, lowerBound(ps, view.a, (k) => P[k].t) - 1);
+  const line = new Path2D(),
+    area = new Path2D();
+  let started = false,
+    lastX = 0,
+    lastY = 0;
+  for (; j < ps.length && P[ps[j]].t <= view.b; j++) {
+    const p = P[ps[j]];
+    if (!p.cx) continue;
+    const x1 = Math.max(GUTTER, xOf(p.t)),
+      next = ps[j + 1] != null ? P[ps[j + 1]].t : S[s].b,
+      x2 = Math.min(W, xOf(Math.max(next, wEnd[ps[j]])));
+    const yy = top + h - Math.max(1, (p.cx / CTX_MAX) * h);
+    if (!started) {
+      line.moveTo(x1, yy);
+      area.moveTo(x1, top + h);
+      area.lineTo(x1, yy);
+      started = true;
+    } else {
+      line.lineTo(x1, lastY);
+      line.lineTo(x1, yy);
+      area.lineTo(x1, lastY);
+      area.lineTo(x1, yy);
+    }
+    line.lineTo(x2, yy);
+    area.lineTo(x2, yy);
+    lastX = x2;
+    lastY = yy;
+  }
+  if (!started) return;
+  area.lineTo(lastX, top + h);
+  area.closePath();
+  ctx.fillStyle = colors["ink-3"];
+  ctx.globalAlpha = 0.18;
+  ctx.fill(area);
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = colors["ink-2"];
+  ctx.lineWidth = 1.2;
+  ctx.stroke(line);
+  ctx.lineWidth = 1;
+}
+// The turn whose context is drawn at t: the last one started by then.
+export function contextAt(s, t) {
+  const ps = sessPrompts[s];
+  let j = lowerBound(ps, t, (k) => P[k].t);
+  if (j >= ps.length || P[ps[j]].t > t) j--;
+  while (j >= 0 && !P[ps[j]].cx) j--;
+  return j >= 0 ? ps[j] : -1;
+}
+// A lane's colour, picked by hand: a strip along its card's edge, a faint
+// band across its lane. The page keeps them; an export starts from them.
+export const PALETTE = {
+  red: "#e5484d",
+  orange: "#f76b15",
+  yellow: "#e2a336",
+  green: "#46a758",
+  teal: "#12a594",
+  blue: "#0090ff",
+  purple: "#8e4ec6",
+  pink: "#d6409f",
+};
+const COLORS_KEY = D.span ? "usage-timeline.export.colors." + (D.id || D.span.join("-")) : "usage-timeline.colors";
+export const laneColors = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLORS_KEY) || "null");
+    return v && typeof v === "object" ? v : init.colors || {};
+  } catch {
+    return init.colors || {};
+  }
+})();
+const keepColors = () => {
+  try {
+    localStorage.setItem(COLORS_KEY, JSON.stringify(laneColors));
+  } catch {}
+};
+function drawColors(top, first) {
+  for (let li = first; li < lanes.length; li++) {
+    const L = lanes[li],
+      y = L.y - top + AXIS;
+    if (y > H) break;
+    const c = PALETTE[laneColors[laneKey(L)]];
+    if (!c || y + L.h < AXIS) continue;
+    ctx.fillStyle = c;
+    ctx.globalAlpha = 0.07;
+    ctx.fillRect(GUTTER, y, W - GUTTER, L.h);
+    ctx.globalAlpha = 1;
+    ctx.fillRect(0, y + 1, 4, L.h - 2);
+  }
+}
+function openColors(e, key) {
+  const pop = $("colorPop");
+  pop.innerHTML =
+    Object.entries(PALETTE)
+      .map(
+        ([n, c]) =>
+          `<button class="sw${laneColors[key] === n ? " on" : ""}" data-c="${n}" title="${cap(n)}" aria-label="${cap(n)}" style="background:${c}"></button>`,
+      )
+      .join("") + `<button class="btn" data-c="" title="No colour">None</button>`;
+  pop.hidden = false;
+  pop.style.left = Math.min(innerWidth - pop.offsetWidth - 8, e.clientX) + "px";
+  pop.style.top = Math.min(innerHeight - pop.offsetHeight - 8, e.clientY) + "px";
+  pop.querySelectorAll("[data-c]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        if (b.dataset.c) laneColors[key] = b.dataset.c;
+        else delete laneColors[key];
+        keepColors();
+        pop.hidden = true;
+        draw();
+      }),
+  );
+}
+tl.addEventListener("contextmenu", (e) => {
+  const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null,
+    key = got && laneKey(got.L);
+  if (!key) return;
+  e.preventDefault();
+  openColors(e, key);
+});
+// A lane's activity in view, a bar along its card's foot against its group's
+// busiest.
+function drawMeters(top, first) {
+  ctx.fillStyle = colors["ink-3"];
+  ctx.globalAlpha = 0.55;
+  for (let li = first; li < lanes.length; li++) {
+    const L = lanes[li],
+      y = L.y - top + AXIS;
+    if (y > H) break;
+    if (L.meter > 0 && y + L.h >= AXIS) ctx.fillRect(10, y + L.h - 3, Math.max(2, (GUTTER - 28) * L.meter), 2);
+  }
+  ctx.globalAlpha = 1;
+}
+export const meterLine = (L, what) =>
+  L && L.busy != null
+    ? `<div class="k">${counted(L.busy, what)} in view${L.meter < 1 ? `, against ${Math.round(L.busy / L.meter).toLocaleString()} for the busiest` : ", the busiest of its group"}</div>`
+    : "";
+// The lanes not soloed, laid out while more are picked: dimmed.
+function drawDimmed(top) {
+  ctx.fillStyle = colors.surface;
+  ctx.globalAlpha = 0.62;
+  for (const L of lanes)
+    if (L.dim) {
+      const y = L.y - top + AXIS;
+      if (y + L.h >= AXIS && y <= H) ctx.fillRect(0, y, W, L.h);
+    }
+  ctx.globalAlpha = 1;
+}
+export const groupNames = (g) =>
+  g === "repos"
+    ? ["repository", "repositories"]
+    : g === "sessions"
+      ? ["session", "sessions"]
+      : ((t) => [t.one, t.many])(RT.find((t) => t.key === g));
+export function soloHtml(h) {
+  const [, many] = groupNames(h.g);
+  if (h.key == null) return `<b>Show all the ${esc(many)} again</b><div class="k">Only the ones soloed show now.</div>`;
+  const set = solo[h.g],
+    mine = soloed(h.g) && set.has(h.key),
+    alt = MAC ? "⌥" : "Alt";
+  const safeLine = soloSafe.has(h.key)
+    ? `<div class="k">Solo safe: no solo hides it. ${alt}-click to undo.</div>`
+    : `<div class="k">${alt}-click: solo safe, no solo in its group hides it.</div>`;
+  return soloLines(h, set, mine) + safeLine;
+}
+function soloLines(h, set, mine) {
+  const [one, many] = groupNames(h.g),
+    add = `${MAC ? "⌘" : "Ctrl"}-click`;
+  if (mine && set.size === 1)
+    return `<b>Show all the ${esc(many)} again</b><div class="k">${add} another to add it.</div>`;
+  if (mine)
+    return `<b>Solo</b> <span class="k">· only this ${esc(one)}</span><div class="k">${add} to take it out.</div>`;
+  return `<b>Solo</b> <span class="k">· only this ${esc(one)} among the ${esc(many)}</span><div class="k">${add} to add one, ⇧-click for the ones from the last clicked; hold the key to see the others.</div>`;
+}
+export const reportBtnBox = (L, y) => [GUTTER - 3 * HIDE - 14, y + 3];
+function drawReportButton(top) {
+  const L = lanes[state.gut];
+  if (!REPORTS || !L || L.type !== "session" || !reportCommand(L.s)) return;
+  const [x, y] = reportBtnBox(L, L.y - top + AXIS),
+    on = state.hover && state.hover.kind === "report";
+  ctx.fillStyle = colors.surface;
+  ctx.fillRect(x - 6, y - 1, 6, HIDE + 2);
+  ctx.fillStyle = on ? colors.hover : colors.surface;
+  ctx.strokeStyle = colors.border;
+  ctx.beginPath();
+  ctx.roundRect(x + 0.5, y + 0.5, HIDE, HIDE, 4);
+  ctx.fill();
+  ctx.stroke();
+  // Two sheets, one over the other: copy.
+  ctx.strokeStyle = on ? colors.ink : colors["ink-2"];
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(x + 4.5, y + 6.5, 6.5, 6.5, 1);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x + 6.5, y + 4.5);
+  ctx.lineTo(x + 12, y + 4.5);
+  ctx.quadraticCurveTo(x + 13, y + 4.5, x + 13, y + 5.5);
+  ctx.lineTo(x + 13, y + 11);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+}
+function drawHideButton(top) {
+  const L = lanes[state.gut];
+  if (!L) return;
+  const [x, y] = hideBox(L, L.y - top + AXIS),
+    on = state.hover && state.hover.kind === "hide";
+  ctx.fillStyle = on ? colors.hover : colors.surface;
+  ctx.strokeStyle = colors.border;
+  ctx.beginPath();
+  ctx.roundRect(x + 0.5, y + 0.5, HIDE, HIDE, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = on ? colors.ink : colors["ink-2"];
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(x + 5.5, y + 5.5);
+  ctx.lineTo(x + HIDE - 4.5, y + HIDE - 4.5);
+  ctx.moveTo(x + HIDE - 4.5, y + 5.5);
+  ctx.lineTo(x + 5.5, y + HIDE - 4.5);
+  ctx.stroke();
+  ctx.lineWidth = 1;
+}
+function label(text, y, h, color = colors.ink, sub?, room = GUTTER - 18) {
+  ctx.fillStyle = color;
+  ctx.font = "12px system-ui, -apple-system, sans-serif";
+  ctx.textBaseline = "middle";
+  if (sub) {
+    ctx.fillText(ellipsize(text, room), 10, y + 10);
+    ctx.fillStyle = colors["ink-2"];
+    ctx.font = "11px system-ui, -apple-system, sans-serif";
+    ctx.fillText(ellipsize(sub, room), 10, y + 24);
+  } else ctx.fillText(ellipsize(text, room), 10, y + Math.min(h, CROW) / 2);
+}
+function drawGroup(L, y) {
+  ctx.fillStyle = colors["surface-2"];
+  ctx.fillRect(0, y, W, L.h);
+  ctx.fillStyle = colors["ink-2"];
+  ctx.font = "600 10.5px system-ui, -apple-system, sans-serif";
+  ctx.textBaseline = "middle";
+  ctx.fillText(L.label.toUpperCase(), 10, y + L.h / 2 + 1);
+  for (const d of [-1, 1]) {
+    const [x, by] = stepBox(L, y, d),
+      can = d > 0 ? L.more : L.less,
+      h = state.hover;
+    const on = can && h && h.kind === "step" && h.key === L.key && h.d === d;
+    ctx.globalAlpha = can ? 1 : 0.4;
+    ctx.fillStyle = on ? colors.hover : colors.surface;
+    ctx.strokeStyle = colors.border;
+    ctx.beginPath();
+    ctx.roundRect(x + 0.5, by + 0.5, STEP, STEP, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = on ? colors.ink : colors["ink-2"];
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    const c = STEP / 2 + 0.5;
+    ctx.moveTo(x + 4.5, by + c);
+    ctx.lineTo(x + STEP - 3.5, by + c);
+    if (d > 0) {
+      ctx.moveTo(x + c, by + 4.5);
+      ctx.lineTo(x + c, by + STEP - 3.5);
+    }
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 1;
+  }
+}
+// A group's card holds a − and a +, which collapse and expand it a step:
+// at the card's edge, left of the × that hides it, or past its name where
+// the name leaves no room, the × after them.
+export const STEP = 16;
+export function stepBox(L, y, d): [number, number] {
+  ctx.font = "600 10.5px system-ui, -apple-system, sans-serif";
+  const minus = Math.max(
+    Math.ceil(10 + ctx.measureText(L.label.toUpperCase()).width + 8),
+    GUTTER - HIDE - 16 - 2 * STEP - (L.solo ? HIDE + 4 : 0),
+  );
+  return [d < 0 ? minus : minus + STEP + 4, y + (L.h - STEP) / 2];
+}
+// What a group's step does: its header only, one lane for all, a lane each;
+// for sessions, then their subagents' rows.
+export function stepGroup(key, d) {
+  const G = lanes.find((L) => L.type === "group" && L.key === key);
+  if (!G || !(d > 0 ? G.more : G.less)) return;
+  const shown = lanes.filter((L) => L.type === "session" && L.agents.length);
+  if (d > 0) {
+    if (state.shut.has(key)) {
+      state.shut.delete(key);
+      state.open[key] = false;
+    } else if (!state.open[key]) state.open[key] = true;
+    else shown.forEach((L) => state.subs.add(S[L.s].id));
+  } else if (key === "sessions" && G.open) shown.forEach((L) => state.subs.delete(S[L.s].id));
+  else if (state.open[key]) state.open[key] = false;
+  else state.shut.add(key);
+  relayout();
+}
+// A group's header shows or hides all it holds, keeping how it held them.
+export const toggleGroup = (key) => {
+  if (!state.shut.delete(key)) state.shut.add(key);
+  relayout();
+};
+export const openGroup = (key) => {
+  state.shut.delete(key);
+  state.open[key] = true;
+};
+export const stepOk = (h) => {
+  const G = lanes.find((L) => L.type === "group" && L.key === h.key);
+  return Boolean(G && (h.d > 0 ? G.more : G.less));
+};
+export function stepHtml(h) {
+  const G = lanes.find((L) => L.type === "group" && L.key === h.key),
+    t = RT.find((t) => t.key === h.key);
+  const many = h.key === "repos" ? ["repositories", "repository"] : t ? [t.many, t.one] : ["sessions", "session"];
+  if (!G || !(h.d > 0 ? G.more : G.less))
+    return `<span class="k">${h.d > 0 ? "Fully expanded" : "Fully collapsed"}</span>`;
+  const shut = state.shut.has(h.key),
+    each = !shut && state.open[h.key];
+  const what =
+    h.d > 0
+      ? shut
+        ? `one lane for all the ${many[0]}`
+        : !each
+          ? `a lane for each ${many[1]}`
+          : "each session's subagents in rows of their own"
+      : G.open
+        ? "the sessions without their subagents' rows"
+        : each
+          ? `one lane for all the ${many[0]}`
+          : `no lane for the ${many[0]}, only this header`;
+  return `<b>${h.d > 0 ? "Expand" : "Collapse"}</b> <span class="k">· ${esc(what)}</span>`;
+}
+function hline(y) {
+  ctx.strokeStyle = colors.grid;
+  ctx.beginPath();
+  ctx.moveTo(0, Math.round(y) + 0.5);
+  ctx.lineTo(W, Math.round(y) + 0.5);
+  ctx.stroke();
+}
+export const repoCommits = (L) =>
+  L.repos
+    ? L.repos.flatMap((r) => commitsBy[r] || []).sort((x, y) => D.commits[x][0] - D.commits[y][0])
+    : commitsBy[L.r] || [];
+export const repoRels = (L) => (L.repos ? L.repos.flatMap((r) => relBy[r] || []) : relBy[L.r] || []);
+function drawSteps(steps, top, bottom, color, alpha, what) {
+  const k0 = Math.max(0, lowerBound(steps, view.a, (r) => r[0]) - 1);
+  let max = stepAt(steps, view.a);
+  for (let k = k0; k < steps.length && steps[k][0] <= view.b; k++) max = Math.max(max, steps[k][1]);
+  const scale = (bottom - top - 4) / Math.max(1, max);
+  ctx.beginPath();
+  ctx.moveTo(GUTTER, bottom);
+  let n = stepAt(steps, view.a);
+  ctx.lineTo(GUTTER, bottom - n * scale);
+  for (let k = k0; k < steps.length && steps[k][0] <= view.b; k++) {
+    const x = Math.max(GUTTER, xOf(steps[k][0]));
+    ctx.lineTo(x, bottom - n * scale);
+    n = steps[k][1];
+    ctx.lineTo(x, bottom - n * scale);
+  }
+  ctx.lineTo(W, bottom - n * scale);
+  ctx.lineTo(W, bottom);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.globalAlpha = alpha;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = colors["ink-2"];
+  ctx.font = "10.5px system-ui, sans-serif";
+  ctx.textBaseline = "top";
+  ctx.textAlign = "right";
+  ctx.fillText(max ? `max ${max}` : `no ${what}`, W - 8, top + 1);
+  ctx.textAlign = "left";
+}
+function drawRunning(L, y) {
+  const t = RT[L.rt];
+  label("Running at once", y, L.h, colors["ink-2"]);
+  hline(y + L.h);
+  if (markOn("run:" + t.key)) drawSteps(t.running, y + 2, y + L.h - 3, colors[t.color], 0.45, t.many + " running");
+}
+function drawRepo(L, y) {
+  if (L.repos) {
+    label("All repositories", y, CROW, colors["ink-2"]);
+    if (L.prRow) label("Pull requests", y + CROW - 2, L.h - CROW, colors["ink-3"]);
+  } else if (L.pack.hidden)
+    label(
+      repoNames[L.r],
+      y,
+      L.h,
+      search()?.repo[L.r] ? colors.accent : colors.ink,
+      `${counted(L.pack.hidden, "more pull request")}: zoom in`,
+    );
+  else label(repoNames[L.r], y, L.h, search()?.repo[L.r] ? colors.accent : colors.ink);
+  hline(y + L.h);
+  const a = view.a,
+    b = view.b,
+    qm = search(),
+    rl = relLinks();
+  if (L.repos && L.prRow) {
+    drawSteps(prSteps, y + CROW, y + L.h - 3, colors["ink-3"], 0.55, "pull requests open");
+    // Merges, and the selected prompt's pull requests.
+    ctx.fillStyle = colors["ink-2"];
+    let lastM = -9;
+    for (const p of markedPrs)
+      if (p.m != null && p.m >= a && p.m <= b) {
+        const x = Math.round(xOf(p.m));
+        if (x !== lastM) {
+          ctx.fillRect(x - 0.5, y + L.h - 6, 1.5, 4);
+          lastM = x;
+        }
+      }
+    if (state.sel >= 0)
+      for (const i of pPrs[state.sel]) {
+        const p = D.prs[i],
+          x1 = Math.max(GUTTER, xOf(p.a)),
+          x2 = Math.max(x1 + 3, xOf(p.m ?? p.c ?? nowRel));
+        ctx.fillStyle = colors.accent;
+        ctx.fillRect(x1, y + L.h - 7, x2 - x1, 4);
+      }
+    if (rl)
+      for (const i of rl.prs) {
+        if (!L.repos.includes(prRepo[i])) continue;
+        const p = D.prs[i],
+          x1 = Math.max(GUTTER, xOf(p.a)),
+          x2 = Math.max(x1 + 3, xOf(p.m));
+        ctx.fillStyle = colors.accent;
+        ctx.fillRect(x1, y + L.h - 7, x2 - x1, 4);
+      }
+  }
+  // Pull requests, one per row: opened to merged (filled, a mark where it
+  // merged), still open (dashed) or closed unmerged (outline).
+  const pk = L.pack || { items: [] },
+    h = PRH - 2;
+  ctx.textBaseline = "middle";
+  for (const i of pk.items) {
+    const p = D.prs[i],
+      end = p.m ?? p.c ?? nowRel,
+      r = pk.row.get(i);
+    const x1 = Math.max(GUTTER, xOf(p.a)),
+      x2 = Math.min(W + 4, Math.max(x1 + 3, xOf(end))),
+      yy = y + CROW + r * PRH;
+    ctx.beginPath();
+    ctx.roundRect(x1, yy, x2 - x1, h, Math.min(2, h / 2));
+    if (p.m != null) {
+      ctx.fillStyle = colors.pr;
+      ctx.fill();
+      if (p.m <= b) {
+        ctx.fillStyle = colors["ink-2"];
+        ctx.fillRect(x2 - 2, yy, 2, h);
+      }
+    } else {
+      ctx.strokeStyle = colors["ink-3"];
+      ctx.setLineDash(p.st === "OPEN" ? [3, 2] : []);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (h >= 9 && x2 - x1 > 40) {
+      ctx.font = `${Math.min(11, h - 1)}px system-ui, -apple-system, sans-serif`;
+      ctx.fillStyle = colors.ink;
+      const name = (L.repos ? p.r.split("/")[1] : "") + prNum(p) + " " + p.x;
+      ctx.fillText(ellipsize(name, x2 - x1 - 10), x1 + 4, yy + h / 2 + 0.5);
+    }
+    if ((state.sel >= 0 && p.k === state.sel) || (qm && qm.pr[i]) || (rl && rl.prs.has(i))) {
+      ctx.strokeStyle = colors.accent;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x1 - 2, yy - 2, x2 - x1 + 4, h + 4);
+      ctx.lineWidth = 1;
+    }
+    if (picked("pr", i)) {
+      ctx.strokeStyle = colors.ink;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x1 - 3.5, yy - 3.5, x2 - x1 + 7, h + 7);
+      ctx.lineWidth = 1;
+    }
+    if (state.hover && state.hover.kind === "pr" && state.hover.i === i) {
+      ctx.strokeStyle = colors.ink;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x1 - 1.5, yy - 1.5, x2 - x1 + 3, h + 3);
+      ctx.lineWidth = 1;
+    }
+  }
+  // Commits.
+  let last = -9;
+  for (const i of repoCommits(L)) {
+    const c = D.commits[i];
+    if (c[0] < a || c[0] > b) continue;
+    const x = Math.round(xOf(c[0]));
+    const selected = (state.sel >= 0 && c[5] === state.sel) || (qm && qm.commit[i]) || (rl && rl.commits.has(i)),
+      mine = picked("commit", i);
+    if (!mine && !markOn("commit")) continue;
+    if (x === last && !selected && !mine) continue;
+    last = x;
+    ctx.fillStyle = selected ? colors.accent : c[4] >= 0 ? colors.ink : colors["ink-3"];
+    ctx.fillRect(x - (selected ? 1 : 0.5), y + 4, selected ? 3 : 1.5, CROW - 8);
+    if (mine) {
+      ctx.strokeStyle = colors.ink;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x - 3.5, y + 1.5, 8, CROW - 3);
+      ctx.lineWidth = 1;
+    }
+  }
+  // Releases.
+  for (const i of repoRels(L)) {
+    const r = D.releases[i];
+    if (r.t < a || r.t > b || (!markOn("release") && !picked("release", i))) continue;
+    const x = xOf(r.t),
+      yy = y + CROW / 2;
+    ctx.fillStyle = (qm && qm.rel[i]) || (rl && rl.rels.has(i)) ? colors.accent : colors.ink;
+    ctx.beginPath();
+    ctx.moveTo(x, yy - 5);
+    ctx.lineTo(x + 5, yy);
+    ctx.lineTo(x, yy + 5);
+    ctx.lineTo(x - 5, yy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = colors.surface;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    if (picked("release", i)) {
+      ctx.strokeStyle = colors.ink;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x, yy - 8);
+      ctx.lineTo(x + 8, yy);
+      ctx.lineTo(x, yy + 8);
+      ctx.lineTo(x - 8, yy);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+  }
+}
+// A repository's releases in time order; what a release holds, the commits
+// written and the pull requests merged since the one before it; and the
+// release a commit or a merge went out in, the repository's next.
+const relSorted = (r) => (relBy[r] || []).slice().sort((x, y) => D.releases[x].t - D.releases[y].t);
+export function releaseParts(i) {
+  const r = D.releases[i],
+    ri = repoOf(r.r),
+    list = relSorted(ri),
+    j = list.indexOf(i),
+    prev = j > 0 ? list[j - 1] : -1;
+  const from = prev >= 0 ? D.releases[prev].t : -Infinity;
+  return {
+    prev,
+    from,
+    commits: (commitsBy[ri] || []).filter((k) => D.commits[k][0] > from && D.commits[k][0] <= r.t),
+    prs: (prsBy[ri] || []).filter((k) => D.prs[k].m != null && D.prs[k].m > from && D.prs[k].m <= r.t),
+  };
+}
+const releaseAt = (ri, t) => relSorted(ri).find((k) => D.releases[k].t >= t) ?? -1;
+export const releaseOf = (q) =>
+  q.k === "commit"
+    ? releaseAt(D.commits[q.i][1], D.commits[q.i][0])
+    : q.k === "pr" && D.prs[q.i].m != null
+      ? releaseAt(prRepo[q.i], D.prs[q.i].m)
+      : -1;
+// What the release open in the panel holds, or the release of the commit or
+// pull request open: lit on the timeline.
+let relCache = { q: undefined, v: null };
+function relLinks() {
+  const q = state.pick;
+  if (relCache.q === q) return relCache.v;
+  let v = null;
+  if (q && q.k === "release") {
+    const p = releaseParts(q.i);
+    v = { commits: new Set(p.commits), prs: new Set(p.prs), rels: new Set() };
+  } else if (q && (q.k === "commit" || q.k === "pr")) {
+    const k = releaseOf(q);
+    if (k >= 0) v = { commits: new Set(), prs: new Set(), rels: new Set([k]) };
+  }
+  relCache = { q, v };
+  return v;
+}
+// The calls open in the panel or pointed at.
+const litCalls = () =>
+  [
+    state.pick && state.pick.k === "call" ? state.pick.i : -1,
+    state.hover && state.hover.kind === "call" ? state.hover.i : -1,
+  ].filter((i) => i >= 0);
+function drawItem(L, y) {
+  const t = RT[L.rt],
+    im = t.items[L.i],
+    qm = search(),
+    on = picked("item", L.i, L.rt) || litCalls().some((i) => t.callItem[i] === L.i);
+  if (on) {
+    ctx.fillStyle = colors.band;
+    ctx.fillRect(0, y + 1, W, L.h - 2);
+  }
+  label(im.n, y, L.h, qm && qm.item[L.rt][L.i] ? colors.accent : on ? colors.ink : colors["ink-2"]);
+  const end = im.d ?? im.l;
+  const x1 = Math.max(GUTTER, xOf(im.c)),
+    x2 = Math.min(W, xOf(end));
+  const lifeOn = markOn("life:" + t.key);
+  if (lifeOn) {
+    ctx.strokeStyle = colors.axis;
+    ctx.beginPath();
+    ctx.moveTo(x1, y + L.h / 2 + 0.5);
+    ctx.lineTo(x2, y + L.h / 2 + 0.5);
+    ctx.stroke();
+  }
+  ctx.fillStyle = colors[t.color];
+  ctx.globalAlpha = 0.55;
+  if (markOn("run:" + t.key))
+    for (const r of im.r) {
+      if (r[0] > view.b || r[1] < view.a) continue;
+      const a = Math.max(GUTTER, xOf(r[0])),
+        b = Math.max(a + 2, xOf(r[1]));
+      ctx.beginPath();
+      ctx.roundRect(a, y + 4, b - a, L.h - 8, 2);
+      ctx.fill();
+    }
+  ctx.globalAlpha = 1;
+  if (lifeOn && im.d != null && im.d >= view.a && im.d <= view.b) {
+    ctx.fillStyle = colors["ink-2"];
+    ctx.fillRect(xOf(im.d) - 1, y + 3, 2, L.h - 6);
+  }
+  // Its calls, a tick each: failed ones red, the selected turn's and the ones
+  // found blue.
+  const cs = t.itemCalls[L.i];
+  let lastX = -9;
+  for (let j = lowerBound(cs, view.a, (k) => cS[k]); j < cs.length && cS[cs[j]] <= view.b; j++) {
+    const i = cs[j];
+    if ((cF[i] & 1 && !state.side) || !markOn(kindMark[cK[i]])) continue;
+    const x = Math.round(xOf(cS[i])),
+      hot = (state.sel >= 0 && cP[i] === state.sel) || (qm && qm.call[i]),
+      bad = cF[i] & 2 && markOn("error");
+    if (x === lastX && !hot && !bad) continue;
+    lastX = x;
+    ctx.fillStyle = hot ? colors.accent : bad ? colors.critical : colors.ink;
+    ctx.globalAlpha = hot || bad ? 1 : 0.55;
+    ctx.fillRect(x - 0.5, y + 2, 1.5, L.h - 4);
+  }
+  ctx.globalAlpha = 1;
+}
+// Where all the resources share a lane, the one a lit call used, named at
+// the call.
+function drawUsedItem(L, y) {
+  const t = RT[L.rt];
+  for (const i of new Set(litCalls())) {
+    const m = t.callItem[i];
+    if (m < 0 || cS[i] < view.a || cS[i] > view.b) continue;
+    const x = Math.round(xOf(cS[i]));
+    if (x < GUTTER) continue;
+    ctx.fillStyle = colors.ink;
+    ctx.fillRect(x - 0.5, y + 2, 1.5, L.h - 4);
+    ctx.font = "11px system-ui, -apple-system, sans-serif";
+    ctx.textBaseline = "top";
+    const w = ctx.measureText(t.items[m].n).width,
+      tx = x + 5 + w > W - 4 ? x - 5 - w : x + 5;
+    ctx.fillStyle = colors.surface;
+    ctx.fillRect(tx - 2, y + 3, w + 4, 14);
+    ctx.fillStyle = colors.ink;
+    ctx.fillText(t.items[m].n, tx, y + 5);
+  }
+}
+// A fork sits under its parent, indented one step per generation; its
+// subagents' rows one step more.
+const indOf = (s) => (S[s].d ? Math.min(S[s].d - 1, 3) * (GUTTER > 150 ? 10 : 4) : 0);
+const kindNames = (top, rh = RH) => {
+  if (rh < 10) return;
+  ctx.font = "10px system-ui, -apple-system, sans-serif";
+  ctx.fillStyle = colors["ink-3"];
+  ctx.textAlign = "right";
+  VK.forEach((k, r) => ctx.fillText(KINDS[k].n, GUTTER - 8, top + r * rh + rh / 2));
+  ctx.textAlign = "left";
+};
+// A session with subagents in view: the button on its card that opens their
+// rows, under its name where the lane has room, else beside its project.
+export function subsBox(L, y) {
+  ctx.font = "10.5px system-ui, -apple-system, sans-serif";
+  const text = `${L.open ? "▾" : "▸"} ${counted(L.agents.length, "subagent")}`,
+    w = Math.ceil(ctx.measureText(text).width) + 12,
+    below = L.h >= 46;
+  return { text, w, h: 14, x: below ? 10 + indOf(L.s) : GUTTER - 8 - w, y: below ? y + 31 : y + 17, below };
+}
+function drawSubsButton(L, y) {
+  const b = subsBox(L, y),
+    h = state.hover,
+    on = h && h.kind === "subs" && h.s === L.s;
+  ctx.fillStyle = on ? colors.hover : L.open ? colors["surface-2"] : colors.surface;
+  ctx.strokeStyle = colors.border;
+  ctx.beginPath();
+  ctx.roundRect(b.x + 0.5, b.y + 0.5, b.w, b.h, 7);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = on || L.open ? colors.ink : colors["ink-2"];
+  ctx.textBaseline = "middle";
+  ctx.fillText(b.text, b.x + 6, b.y + b.h / 2 + 1);
+  return b;
+}
+function drawCalls(top) {
+  // Session backgrounds first, and their subagents'.
+  const named = RH >= 10 && GUTTER > 150;
+  for (let li = 0; li < lanes.length; li++) {
+    const L = lanes[li];
+    if (L.type !== "session" && L.type !== "agent" && L.type !== "sessionAll") continue;
+    const y = L.y - top + AXIS;
+    if (y + L.h < AXIS || y > H) continue;
+    if (L.type === "sessionAll") {
+      label("All sessions", y, L.h, colors.ink, counted(L.ss.length, "session"), named ? GUTTER - 70 : GUTTER - 18);
+      if (named) kindNames(y + PROW + 3);
+      ctx.fillStyle = colors["surface-2"];
+      for (const i of L.ss) {
+        const a = Math.max(GUTTER, xOf(S[i].a)),
+          b = Math.min(W, xOf(S[i].b));
+        if (b > a && CALLH) ctx.fillRect(a, y + PROW + 2, b - a, CALLH + 2);
+      }
+      hline(y + L.h);
+      if (state.sel >= 0 && L.ss.includes(P[state.sel].s)) {
+        const p = P[state.sel],
+          x1 = Math.max(GUTTER, xOf(p.t)),
+          x2 = Math.max(x1 + 2, xOf(pEnd[state.sel]));
+        ctx.fillStyle = colors.band;
+        ctx.fillRect(x1, y + 1, x2 - x1, L.h - 2);
+      }
+      continue;
+    }
+    if (L.type === "agent") {
+      const g = L.a,
+        cs = agentCalls[g],
+        ind = indOf(L.s) + (GUTTER > 150 ? 12 : 6),
+        room = (named ? GUTTER - 70 : GUTTER - 18) - ind;
+      const known = AG[g][1] >= 0;
+      ctx.save();
+      ctx.translate(ind, 0);
+      label(
+        "↳ " + agentName(g),
+        y,
+        L.h,
+        colors.ink,
+        L.h >= 34
+          ? `${known ? "Subagent · " : ""}${counted(cs.length, "call")} · ${fmtDur(agentEnd[g] - cS[cs[0]])}`
+          : null,
+        room,
+      );
+      ctx.restore();
+      if (named) kindNames(y + callTop(L));
+      const a = Math.max(GUTTER, xOf(cS[cs[0]])),
+        b = Math.min(W, xOf(agentEnd[g]));
+      ctx.fillStyle = colors["surface-2"];
+      if (CALLH) ctx.fillRect(a, y + callTop(L) - 1, Math.max(1, b - a), CALLH + 2);
+      hline(y + L.h);
+      // The selected turn, where it holds the subagent's calls.
+      if (state.sel >= 0 && P[state.sel].s === L.s && cs.some((i) => cP[i] === state.sel)) {
+        const p = P[state.sel],
+          x1 = Math.max(GUTTER, xOf(p.t)),
+          x2 = Math.max(x1 + 2, xOf(Math.max(pEnd[state.sel], agentEnd[g])));
+        ctx.fillStyle = colors.band;
+        ctx.fillRect(x1, y + 1, x2 - x1, L.h - 2);
+      }
+      // The subagent's turn open in the panel.
+      if (state.pick && state.pick.k === "aprompt" && AP[state.pick.i].g === g) {
+        const j = state.pick.i,
+          x1 = Math.max(GUTTER, xOf(AP[j].t)),
+          x2 = Math.max(x1 + 2, xOf(apEnd[j]));
+        ctx.fillStyle = colors.band;
+        ctx.fillRect(x1, y + 1, x2 - x1, L.h - 2);
+      }
+      continue;
+    }
+    const s = S[L.s];
+    const ind = indOf(L.s),
+      subs = L.agents.length ? subsBox(L, y) : null;
+    const room = (named ? GUTTER - 70 : GUTTER - 18) - ind - (subs && !subs.below ? subs.w + 6 : 0);
+    ctx.save();
+    ctx.translate(ind, 0);
+    label(
+      (s.d ? "↳ " : "") + sessionName(L.s),
+      y,
+      L.h,
+      search()?.session[L.s] ? colors.accent : colors.ink,
+      `${D.projects[s.p]} · ${s.id}`,
+      room,
+    );
+    ctx.restore();
+    if (subs) drawSubsButton(L, y);
+    const rh = rhOf(L),
+      callh = rh * VK.length;
+    if (GUTTER > 150) kindNames(y + PROW + 3, rh);
+    const a = Math.max(GUTTER, xOf(s.a)),
+      b = Math.min(W, xOf(s.b));
+    ctx.fillStyle = colors["surface-2"];
+    if (callh) ctx.fillRect(a, y + PROW + 2, Math.max(1, b - a), callh + 2);
+    if (CTXH) drawContext(L.s, y + PROW + 3 + callh + 2, CTXH - 3);
+    hline(y + L.h);
+    // Where it forked from its parent.
+    if (s.f != null && s.ft >= view.a && s.ft <= view.b && markOn("branch")) {
+      const x = Math.round(xOf(s.ft)) + 0.5,
+        r = Math.min(4, PROW * 0.32);
+      ctx.strokeStyle = colors["ink-2"];
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y + PROW / 2 - r);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(x, y + PROW / 2, r, 0, 2 * Math.PI);
+      ctx.stroke();
+    }
+    // The session open in the panel, and the selected prompt's turn.
+    if (picked("session", L.s)) {
+      ctx.fillStyle = colors.band;
+      ctx.fillRect(a, y + 1, Math.max(1, b - a), L.h - 2);
+    }
+    if (state.sel >= 0 && P[state.sel].s === L.s) {
+      const p = P[state.sel],
+        x1 = Math.max(GUTTER, xOf(p.t)),
+        x2 = Math.max(x1 + 2, xOf(pEnd[state.sel]));
+      ctx.fillStyle = colors.band;
+      ctx.fillRect(x1, y + 1, x2 - x1, L.h - 2);
+    }
+  }
+  const lo = lowerBound(cS, view.a - maxDur, (v) => v);
+  const paths = [[], []].map(() => colors.kinds.map(() => new Path2D()));
+  const errs = new Path2D(),
+    failsPicked = new Path2D(),
+    found = new Path2D(),
+    qm = search();
+  const lastX = new Map();
+  for (let i = lo; i < N && cS[i] <= view.b; i++) {
+    // A subagent's call in its own row where it has one, at full strength.
+    const gl = cA[i] >= 0 ? agentLane[cA[i]] : -1,
+      ln = gl >= 0 ? gl : sessionLane[cSe[i]];
+    if (ln < 0) continue;
+    const e = cS[i] + cD[i];
+    if (e < view.a) continue;
+    if (cF[i] & 1 && !state.side) continue;
+    const side = gl >= 0 ? 0 : cF[i] & 1;
+    if (!markOn(kindMark[cK[i]]) || (side && !markOn("subagent"))) continue;
+    const L = lanes[ln],
+      y = L.y - top + AXIS;
+    if (y + L.h < AXIS || y > H) continue;
+    const k = cK[i],
+      x1 = Math.max(GUTTER, xOf(cS[i])),
+      w = Math.max(1, xOf(e) - x1),
+      RH = rhOf(L);
+    const ry = y + callTop(L) + kRow[k] * RH;
+    const key = (ln * KINDS.length + k) * 2 + side,
+      px = Math.floor(x1);
+    if (RH < 1) continue;
+    if (cF[i] & 2 && markOn("error")) {
+      errs.rect(px, ry + RH - 1.5, Math.max(2, w), 2);
+      if (state.fsel && failMatch(i)) failsPicked.rect(px - 2.5, ry - 2.5, Math.max(2, w) + 5, RH + 4);
+    }
+    if (qm && qm.call[i]) found.rect(px - 2.5, ry - 2.5, Math.max(2, w) + 5, RH + 4);
+    if (w < 1.5 && lastX.get(key) === px) continue;
+    lastX.set(key, px);
+    paths[side][k].rect(x1, ry, w, RH - 1);
+  }
+  for (let side = 0; side < 2; side++) {
+    ctx.globalAlpha = side ? 0.42 : 1;
+    paths[side].forEach((p, k) => {
+      ctx.fillStyle = colors.kinds[k];
+      ctx.fill(p);
+    });
+  }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = colors.critical;
+  ctx.fill(errs);
+  if (state.fsel) {
+    ctx.strokeStyle = colors.critical;
+    ctx.lineWidth = 1.5;
+    ctx.stroke(failsPicked);
+    ctx.lineWidth = 1;
+  }
+  if (qm) {
+    ctx.strokeStyle = colors.accent;
+    ctx.lineWidth = 1.5;
+    ctx.stroke(found);
+    ctx.lineWidth = 1;
+  }
+}
+// Where a call is drawn, [x, y, w, h] each: in its session's or its
+// subagent's lane, and a tick in the lane of each resource it was tied to.
+function callPlaces(i, top) {
+  const out = [],
+    gl = cA[i] >= 0 ? agentLane[cA[i]] : -1,
+    L = lanes[gl >= 0 ? gl : sessionLane[cSe[i]]];
+  if (cS[i] > view.b || cS[i] + cD[i] < view.a) return out;
+  const x1 = Math.max(GUTTER, xOf(cS[i])),
+    w = Math.max(2, xOf(cS[i] + cD[i]) - x1);
+  if (L && kRow[cK[i]] >= 0 && (gl >= 0 || !(cF[i] & 1) || state.side))
+    out.push([x1, L.y - top + AXIS + callTop(L) + kRow[cK[i]] * rhOf(L), w, rhOf(L) - 1]);
+  if (!(cF[i] & 1) || state.side)
+    for (const t of RT) {
+      const m = t.callItem[i];
+      if (m < 0) continue;
+      const IL = lanes.find((L) => L.type === "item" && RT[L.rt] === t && L.i === m);
+      if (IL && cS[i] >= view.a) out.push([Math.round(xOf(cS[i])) - 0.5, IL.y - top + AXIS + 2, 1.5, IL.h - 4]);
+    }
+  return out;
+}
+// The call open in the panel, in every lane that shows it; the message
+// selected.
+function drawPicked(top) {
+  ctx.lineWidth = 2;
+  if (state.pick && state.pick.k === "call") {
+    ctx.strokeStyle = colors.ink;
+    for (const [x, y, w, h] of callPlaces(state.pick.i, top)) ctx.strokeRect(x - 3.5, y - 3.5, w + 7, h + 7);
+  }
+  const m = state.msgSel;
+  if (m && (m.kind === "msg" ? !state.pick && state.sel === m.k : picked("aprompt", m.k))) {
+    const p = m.kind === "msg" ? P[m.k] : AP[m.k],
+      L = lanes[m.kind === "msg" ? sessionLane[p.s] : agentLane[p.g]];
+    if (L) {
+      const x = Math.round(xOf(p.t + m.off)),
+        th = m.ans ? 7 : 4;
+      ctx.strokeStyle = colors.accent;
+      ctx.strokeRect(x - 4, L.y - top + AXIS + PROW - th - 2.5, 8, th + 6);
+    }
+  }
+  ctx.lineWidth = 1;
+}
+function drawSessionOverlay(L, y, s = L.s) {
+  const ps = sessPrompts[s],
+    qm = search();
+  // Where its context was compacted: a dashed line across the lane, a
+  // chevron on the prompt row. Where the API failed: a red ring.
+  ctx.strokeStyle = colors["ink-2"];
+  ctx.lineWidth = 1;
+  if (markOn("compaction"))
+    for (const j of sessCompactions[s]) {
+      const t = COMPACTIONS[j][0];
+      if (t < view.a || t > view.b) continue;
+      const x = Math.round(xOf(t)) + 0.5;
+      if (x < GUTTER) continue;
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath();
+      ctx.moveTo(x, y + PROW * 0.55);
+      ctx.lineTo(x, y + L.h - 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.moveTo(x - 3.5, y + PROW * 0.2);
+      ctx.lineTo(x, y + PROW * 0.5);
+      ctx.lineTo(x + 3.5, y + PROW * 0.2);
+      ctx.stroke();
+    }
+  ctx.strokeStyle = colors.critical;
+  ctx.lineWidth = 1.4;
+  if (markOn("apiError"))
+    for (const j of sessApiErrors[s]) {
+      const t = API_ERRORS[j][0];
+      if (t < view.a || t > view.b) continue;
+      const x = xOf(t);
+      if (x < GUTTER) continue;
+      ctx.beginPath();
+      ctx.arc(x, y + PROW / 2, 3, 0, 7);
+      ctx.stroke();
+    }
+  ctx.lineWidth = 1;
+  const k0 = lowerBound(ps, view.a, (j) => P[j].t);
+  drawMessages(ps.length, (q) => P[ps[q]], k0, y);
+  let lastX = -9;
+  for (let q = k0; q < ps.length; q++) {
+    const i = ps[q],
+      p = P[i];
+    if (p.t > view.b) break;
+    if ((p.k === 4 && !state.notes) || (!markOn("prompt") && i !== state.sel)) continue;
+    const x = xOf(p.t),
+      selected = i === state.sel;
+    const match = qm && qm.prompt[i];
+    if (Math.abs(x - lastX) < 1 && !selected && !match) continue;
+    lastX = x;
+    if (p.k <= 2) {
+      ctx.strokeStyle = colors.ink;
+      ctx.globalAlpha = selected ? 0.9 : 0.22;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(x) + 0.5, y + PROW);
+      ctx.lineTo(Math.round(x) + 0.5, y + L.h - 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      const hw = Math.min(7, PROW * 0.42);
+      ctx.beginPath();
+      ctx.moveTo(x - hw, y + 1);
+      ctx.lineTo(x + hw, y + 1);
+      ctx.lineTo(x, y + PROW - 1);
+      ctx.closePath();
+      if (p.k === 0) {
+        ctx.fillStyle = selected ? colors.accent : colors.ink;
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = selected ? colors.accent : colors.ink;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.lineWidth = 1;
+      }
+    } else {
+      ctx.strokeStyle = p.k === 3 ? colors.ink : colors["ink-3"];
+      ctx.beginPath();
+      ctx.arc(x, y + PROW / 2, 2.6, 0, 7);
+      ctx.stroke();
+    }
+    if (match) {
+      ctx.strokeStyle = colors.accent;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y + PROW / 2, 7, 0, 7);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+  }
+}
+// The agent's messages, under the prompts: a short tick each, a taller one
+// where it answered. The lane's n prompts in time order, at(q) the q-th,
+// from k0 the first in view.
+function drawMessages(n, at, k0, y) {
+  for (const [key, h, color, mark] of [
+    ["am", 4, colors["ink-2"], "msg"],
+    ["aa", 7, colors.ink, "answer"],
+  ]) {
+    if (!markOn(mark)) continue;
+    ctx.fillStyle = color;
+    let lastM = -9;
+    for (let q = Math.max(0, k0 - 1); q < n && at(q).t <= view.b; q++) {
+      const p = at(q);
+      if (!p[key]) continue;
+      for (const off of p[key]) {
+        const x = Math.round(xOf(p.t + off));
+        if (x === lastM || x < GUTTER || x > W) continue;
+        lastM = x;
+        ctx.fillRect(x - (h > 4 ? 1 : 0.75), y + PROW + 1 - h, h > 4 ? 2 : 1.5, h);
+      }
+    }
+  }
+}
+// A subagent's prompts: a ▼ in the colour of the calls that start
+// subagents, its messages under it.
+function drawAgentOverlay(L, y) {
+  if (!AP.length) return;
+  const js = agentPromptsOf[L.a],
+    k0 = lowerBound(js, view.a, (j) => AP[j].t);
+  drawMessages(js.length, (q) => AP[js[q]], k0, y);
+  const fill = apKind >= 0 ? colors.kinds[apKind] : colors["ink-2"],
+    hw = Math.min(7, PROW * 0.42);
+  let lastX = -9;
+  for (let q = k0; q < js.length && AP[js[q]].t <= view.b; q++) {
+    const x = xOf(AP[js[q]].t),
+      on = picked("aprompt", js[q]);
+    if ((Math.abs(x - lastX) < 1 || !markOn("aprompt")) && !on) continue;
+    lastX = x;
+    ctx.strokeStyle = colors.ink;
+    ctx.globalAlpha = on ? 0.9 : 0.22;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(x) + 0.5, y + PROW);
+    ctx.lineTo(Math.round(x) + 0.5, y + L.h - 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.moveTo(x - hw, y + 1);
+    ctx.lineTo(x + hw, y + 1);
+    ctx.lineTo(x, y + PROW - 1);
+    ctx.closePath();
+    ctx.fillStyle = on ? colors.accent : fill;
+    ctx.fill();
+  }
+}
+function drawHover(top) {
+  const h = state.hover;
+  if (!h) return;
+  ctx.strokeStyle = colors.ink;
+  ctx.lineWidth = 1.5;
+  // A message's tick.
+  if (h.kind === "msg" || h.kind === "amsg") {
+    const p = h.kind === "msg" ? P[h.k] : AP[h.k],
+      L = lanes[h.kind === "msg" ? sessionLane[p.s] : agentLane[p.g]];
+    if (L) {
+      const x = Math.round(xOf(p.t + h.off)),
+        th = h.ans ? 7 : 4;
+      ctx.strokeRect(x - 3, L.y - top + AXIS + PROW - th - 1.5, 6, th + 4);
+    }
+  }
+  // A call, in every lane that shows it.
+  if (h.kind === "call")
+    for (const [x, y, w, hh] of callPlaces(h.i, top)) ctx.strokeRect(x - 1.5, y - 1.5, w + 3, hh + 3);
+  ctx.lineWidth = 1;
+}

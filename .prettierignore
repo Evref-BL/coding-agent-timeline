@@ -1,7 +1,7 @@
-# What Prettier leaves as it is: the page's template, whose script the build
-# hashes, the outputs the tests compare byte for byte, what is generated, and
-# the workflows pharo-release-tools writes.
-template.html
+# What Prettier leaves as it is: the page's shell, whose markup's spaces the
+# page shows, the outputs the tests compare byte for byte, what is generated,
+# and the workflows pharo-release-tools writes.
+page/index.html
 test/fixture/expected/
 dist/
 test-results/
