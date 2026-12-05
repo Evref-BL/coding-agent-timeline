@@ -189,7 +189,18 @@ main {
 code, .mono { font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
 .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 a.btn { text-decoration: none; display: inline-block; }
-.btn:disabled { opacity: .4; cursor: default; background: var(--surface); color: var(--ink-2); }
+.btn:disabled, .seg button:disabled { opacity: .4; cursor: default; background: var(--surface); color: var(--ink-2); }
+.nav { margin-left: auto; display: flex; gap: 8px; align-self: center; }
+.nav .seg button { font-size: 15px; line-height: 1; padding-inline: 10px; }
+.fold-top { display: inline-flex; align-items: center; padding-inline: 8px; }
+.fold-top svg { transition: transform .15s; }
+body.top-folded .fold-top svg { transform: rotate(180deg); }
+body.top-folded .controls, body.top-folded .stats, body.top-folded .legend, body.top-folded .overview { display: none; }
+.tl-box { position: relative; flex: 1; min-width: 0; display: flex; }
+.tl-box .tl-wrap { flex: 1; }
+.fold { position: absolute; top: 3px; right: 4px; z-index: 1; width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.fold:hover { border-color: var(--border); color: var(--ink); background: var(--hover); }
+main.panel-folded .panel { display: none; }
 .go { cursor: pointer; color: var(--accent); }
 .go:hover { text-decoration: underline; }
 .text.go { color: inherit; }
@@ -209,6 +220,7 @@ a { color: var(--accent); }
   main { flex-direction: column; }
   .tl-wrap { height: 70vh; flex: none; }
   .panel { width: auto; max-height: none; }
+  .tl-box { flex: none; }
   input[type=search] { width: 100%; }
   .find { width: 100%; }
   .find input[type=search] { flex: 1; width: auto; }
@@ -220,6 +232,10 @@ a { color: var(--accent); }
   <div class="title">
     <h1>Coding agent timeline</h1>
     <p class="sub" id="sub"></p>
+    <div class="nav">
+      <div class="seg" role="group" aria-label="Selection history"><button id="back" disabled aria-label="Back">‹</button><button id="fwd" disabled aria-label="Forward">›</button></div>
+      <button class="btn fold-top" id="foldTop" aria-expanded="true" aria-label="Fold the header"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
   </div>
   <div class="controls">
     <div class="seg" id="presets" role="group" aria-label="Range">
@@ -259,7 +275,10 @@ a { color: var(--accent); }
 <div class="legend" id="legend"></div>
 <div class="overview"><canvas id="ov" aria-label="Activity over the whole period; drag to choose a range"></canvas></div>
 <main>
-  <div class="tl-wrap" id="wrap"><canvas id="tl"></canvas><div id="spacer"></div></div>
+  <div class="tl-box">
+    <div class="tl-wrap" id="wrap"><canvas id="tl"></canvas><div id="spacer"></div></div>
+    <button class="fold" id="foldPanel" aria-expanded="true" aria-controls="panel" aria-label="Fold the panel">»</button>
+  </div>
   <aside class="panel" id="panel"></aside>
 </main>
 <div class="tip" id="tip" hidden></div>
@@ -755,7 +774,7 @@ $("legend").addEventListener("click", e => {
 renderLegend();
 
 // ---- Layout ---------------------------------------------------------------
-let GUTTER = 210; const AXIS = 28, GROUP = 22;
+let GUTTER = 210; const AXIS = 28, GROUP = 22, FOLD_W = 32;
 let ITEM = 16, PROW = 11, KROW = 5, SESSION = 50, AGENT = 38, PRH = 6, CROW = 18, RUN = 34;
 // The kinds of call shown, a row each: the rows of those the legend hides go
 // to the others, which share the room all the kinds' rows take. kRow[k] is
@@ -842,6 +861,11 @@ const soloOn = (g, key) => !soloed(g) || solo[g].has(key);
 // While ⌘ (ctrl off a Mac) or ⇧ is held, a soloed group lays out its other
 // lanes again, dimmed, for more to be picked.
 const MAC = /Mac|iP/.test(navigator.platform);
+// The buttons that have a gesture say it, in the platform's own keys.
+$("zin").title = `Zoom in (${MAC ? "⌘" : "Ctrl"}-scroll or pinch, or double-click the timeline)`;
+$("zout").title = `Zoom out (${MAC ? "⌘" : "Ctrl"}-scroll or pinch)`;
+$("vout").title = `Shorter rows (${MAC ? "⌥" : "Alt"}-scroll)`;
+$("vin").title = `Taller rows (${MAC ? "⌥" : "Alt"}-scroll)`;
 const multiKey = e => MAC ? e.metaKey : e.ctrlKey;
 let soloPick = false;
 const shownSession0 = i => visibleProject(S[i].p) && !hiddenLanes.has("g:sessions") && !hiddenLanes.has("s:" + S[i].id);
@@ -1041,6 +1065,7 @@ function resize() {
   tl.width = Math.round(W * dpr); tl.height = Math.round(H * dpr);
   tl.style.height = H + "px";
   spacer.style.height = Math.max(0, totalH - H) + "px";
+  $("foldPanel").style.right = (wrap.offsetWidth - wrap.clientWidth - wrap.clientLeft + 4) + "px";
   drawAll();
 }
 new ResizeObserver(() => { resize(); drawOverview(); }).observe(wrap);
@@ -1155,7 +1180,7 @@ function draw() {
     const label = step >= 86400 || midnight ? dfDay.format(d) : dfTime.format(d);
     if (x > GUTTER - 4) ctx.fillText(label, x + 4, AXIS / 2);
   });
-  ctx.fillStyle = colors.surface; ctx.fillRect(0, 0, GUTTER - 6, AXIS - 1);
+  ctx.fillStyle = colors.surface; ctx.fillRect(0, 0, GUTTER - 6, AXIS - 1); ctx.fillRect(W - FOLD_W, 0, FOLD_W, AXIS - 1);
   ctx.fillStyle = colors["ink-2"]; ctx.font = "11px system-ui, -apple-system, sans-serif";
   ctx.fillText(ellipsize(`${dfDay.format(dateOf(view.a))} – ${dfDay.format(dateOf(view.b))} · ${fmtDur(view.b - view.a)}`, GUTTER - 16), 10, AXIS / 2);
 }
@@ -1839,7 +1864,7 @@ tl.addEventListener("dblclick", e => {
 document.addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || document.querySelector(".expView")) return;
   if (e.key === "Escape") clearHighlights();
-  if ((state.pick || state.sel >= 0) && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+  if ((state.pick || state.sel >= 0) && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey && !e.metaKey && !e.ctrlKey) {
     if (state.pick) stepPick(e.key === "ArrowLeft" ? -1 : 1); else stepPrompt(e.key === "ArrowLeft" ? -1 : 1, e.shiftKey);
     e.preventDefault();
   }
@@ -2175,7 +2200,16 @@ function kindBars(counts) {
   return `<div class="bars">` + KINDS.map((k, i) => `<span>${esc(k.n)}</span><div class="track"><div class="fill" style="width:${counts[i] / max * 100}%;background:${colors.kinds[i]}"></div></div><span class="n">${counts[i].toLocaleString()}</span>`).join("") + `</div>`;
 }
 function renderPanel() {
-  updateClear();
+  updateClear(); renderPanelBody();
+  foldTip();
+  syncHistory();
+}
+// The panel's title, as the fold's tooltip and the history's buttons name it.
+function panelName() {
+  const h = panel.querySelector("h2"), t = h ? h.textContent.replace(/\s+/g, " ").trim() : "";
+  return t.length > 60 ? t.slice(0, 59) + "…" : t;
+}
+function renderPanelBody() {
   if (state.pick) return renderPick();
   if (state.sel >= 0) return renderPrompt(state.sel);
   const qm = search();
@@ -2297,6 +2331,7 @@ function wireMsgs(kind, k) {
     markMsg(false);
     const t = (kind === "msg" ? P[k] : AP[k]).t + state.msgSel.off, span = view.b - view.a;
     if (t < view.a || t > view.b) setView(t - span / 2, t + span / 2); else drawAll();
+    syncHistory();
   });
   markMsg(state.msgScroll); state.msgScroll = false;
 }
@@ -2329,7 +2364,7 @@ function renderPrompt(k) {
     `<button class="btn" id="nx" title="The turn after, whatever started it (→)"${turns.at >= turns.all.length - 1 ? " disabled" : ""}>Next →</button>` +
     `<button class="btn" id="pp" title="Your prompt before, past the notifications and other sessions' messages (⇧←)"${turns.mi <= 0 ? " disabled" : ""}>← Prompt</button>` +
     `<button class="btn" id="np" title="Your prompt after (⇧→)"${turns.mi >= turns.mine.length - 1 ? " disabled" : ""}>Prompt →</button>` +
-    `<button class="btn" id="zt">Zoom to turn</button><button class="btn" id="cl">Close</button></div>` +
+    `<button class="btn" id="zt">Zoom to turn</button><button class="btn" id="cl" title="Close it (Esc, which clears the other highlights too)">Close</button></div>` +
     `<div class="text">${p.x ? esc(p.x) : leftOut("prompts") ? `<span class="meta">Text left out of this export</span>` : ""}</div>` +
     msgsSec("t-msgs", p, "What the agent wrote before its last call in the turn") +
     sec("t-answer", "Answer", p.a ? answerText(p)
@@ -2547,11 +2582,11 @@ function renderPick() {
   }
   const step = PICK_STEPS[q.k] || `this project's ${esc(RT[q.rt].many)}`;
   panel.innerHTML = `<h2>${title}</h2><p class="meta">${meta}</p>` +
-    `<div class="row"><button class="btn" id="pv" title="The one before, among ${step}"${j <= 0 ? " disabled" : ""}>← Previous</button>` +
-    `<button class="btn" id="nx" title="The one after, among ${step}"${j < 0 || j >= list.length - 1 ? " disabled" : ""}>Next →</button>` +
+    `<div class="row"><button class="btn" id="pv" title="The one before, among ${step} (←)"${j <= 0 ? " disabled" : ""}>← Previous</button>` +
+    `<button class="btn" id="nx" title="The one after, among ${step} (→)"${j < 0 || j >= list.length - 1 ? " disabled" : ""}>Next →</button>` +
     (webUrl(link) ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">${forgeOf(link)} ↗</a>` : "") +
     (turn >= 0 ? `<button class="btn" data-pk="turn:${turn}">Its turn</button>` : "") +
-    `<button class="btn" id="zt">Zoom to it</button><button class="btn" id="cl">Close</button></div>` +
+    `<button class="btn" id="zt">Zoom to it</button><button class="btn" id="cl" title="Close it (Esc, which clears the other highlights too)">Close</button></div>` +
     `<div class="facts">${facts.filter(Boolean).join("")}</div>` + body;
   wireSections(); wirePicks(); if (q.k === "aprompt") wireMsgs("amsg", q.i);
   $("pv").onclick = () => stepPick(-1); $("nx").onclick = () => stepPick(1);
@@ -2916,13 +2951,88 @@ for (const id of ["from", "to"]) {
   $(id).addEventListener("blur", syncRange);
 }
 
+// ---- Selection history ------------------------------------------------------
+// Each selection is an entry of the browser's history, the page's address
+// unchanged: its back and forward, and ‹ › beside the title, go through them,
+// bringing what they go to into view when it is out of it. An entry names the
+// build it was made in: after a reload, one of another build is left alone,
+// its numbers pointing at other things. An export's preview, in a frame of
+// the page, keeps none, its entries would mix with the page's.
+const HIST = window.parent === window, BUILD = `${D.built || ""}|${D.id || ""}`;
+// What each entry selected, by number, and the last one: the tab keeps them
+// through a reload, for the buttons' tooltips and for forward.
+let { trail, histTop } = (() => { try { const v = JSON.parse(sessionStorage.getItem("usage-timeline.trail") || "{}"); if (v.b === BUILD && Array.isArray(v.trail)) return { trail: v.trail, histTop: +v.top || 0 }; } catch {} return { trail: [], histTop: 0 }; })();
+let restoring = false;
+const keepTrail = () => { try { sessionStorage.setItem("usage-timeline.trail", JSON.stringify({ b: BUILD, top: histTop, trail })); } catch {} };
+const selNow = () => ({ sel: state.sel, pick: state.pick, msg: state.msgSel && { kind: state.msgSel.kind, k: state.msgSel.k, off: state.msgSel.off, ans: !!state.msgSel.ans } });
+const selKey = s => JSON.stringify([s.sel ?? -1, s.pick ?? null, s.msg ? [s.msg.kind, s.msg.k, s.msg.off, !!s.msg.ans] : null]);
+const ours = s => !!s && s.tl === 1 && s.b === BUILD;
+const selName = () => state.msgSel ? `a message of “${panelName()}”` : state.pick || state.sel >= 0 ? `“${panelName()}”` : "nothing selected";
+function syncHistory() {
+  if (!HIST || restoring) return;
+  const cur = history.state, now = selNow();
+  if (ours(cur) && selKey(cur) === selKey(now)) { if (trail[cur.n] == null) { trail[cur.n] = selName(); keepTrail(); } return updateHistory(); }
+  const n = ours(cur) ? cur.n + 1 : 0, entry = { tl: 1, b: BUILD, n, ...now };
+  try { if (n) history.pushState(entry, ""); else history.replaceState(entry, ""); } catch { return; }
+  histTop = n; trail.length = n; trail[n] = selName(); keepTrail();
+  updateHistory();
+}
+const BACK_KEYS = MAC ? ["⌘[", "⌘]"] : ["Alt+←", "Alt+→"];
+function updateHistory() {
+  const n = HIST && ours(history.state) ? history.state.n : 0, back = $("back"), fwd = $("fwd");
+  back.disabled = n <= 0; fwd.disabled = !HIST || n >= histTop;
+  back.title = n > 0 ? `Back to ${trail[n - 1] ?? "what was selected before"} (${BACK_KEYS[0]})` : "Back: nothing was selected before";
+  fwd.title = !fwd.disabled ? `Forward to ${trail[n + 1] ?? "what was selected next"} (${BACK_KEYS[1]})` : "Forward: nothing to go forward to";
+}
+function restoreSel(s) {
+  restoring = true;
+  try {
+    state.msgSel = s.msg; state.msgScroll = !!s.msg;
+    if (s.pick) pick(s.pick.k, s.pick.i, "out", s.pick.rt);
+    else if (s.sel >= 0 && P[s.sel]) select(s.sel, !(P[s.sel].t >= view.a && P[s.sel].t <= view.b));
+    else { state.sel = -1; state.pick = null; state.msgSel = null; drawAll(); renderPanel(); }
+  } finally { restoring = false; }
+  histTop = Math.max(histTop, s.n); trail[s.n] ??= selName(); keepTrail();
+  updateHistory();
+}
+addEventListener("popstate", e => { if (HIST && ours(e.state)) restoreSel(e.state); else updateHistory(); });
+$("back").onclick = () => history.back();
+$("fwd").onclick = () => history.forward();
+
+// ---- Folds -------------------------------------------------------------------
+// The panel folds away, its button left on the timeline's right edge, naming
+// what is open in it; the header folds into its title. The page keeps both.
+const folds = (() => { try { const v = JSON.parse(localStorage.getItem("usage-timeline.folds") || "{}"); return { panel: v.panel === true, top: v.top === true }; } catch { return { panel: false, top: false }; } })();
+function foldTip() {
+  const b = $("foldPanel"), name = panelName();
+  b.title = folds.panel ? `Unfold the panel${name ? `, open on “${name}”` : ""}` : "Fold the panel, giving its room to the timeline";
+}
+function applyFolds() {
+  document.querySelector("main").classList.toggle("panel-folded", folds.panel);
+  const b = $("foldPanel"); b.textContent = folds.panel ? "«" : "»";
+  b.setAttribute("aria-expanded", String(!folds.panel)); b.setAttribute("aria-label", folds.panel ? "Unfold the panel" : "Fold the panel"); foldTip();
+  document.body.classList.toggle("top-folded", folds.top);
+  const t = $("foldTop"), tip = folds.top ? "Unfold the header: the controls, the counts, the legend and the overview" : "Fold the header: the controls, the counts, the legend and the overview";
+  t.setAttribute("aria-expanded", String(!folds.top)); t.title = tip; t.setAttribute("aria-label", folds.top ? "Unfold the header" : "Fold the header");
+}
+function setFold(k, v) {
+  folds[k] = v; applyFolds();
+  try { localStorage.setItem("usage-timeline.folds", JSON.stringify(folds)); } catch {}
+}
+$("foldPanel").onclick = () => setFold("panel", !folds.panel);
+$("foldTop").onclick = () => setFold("top", !folds.top);
+applyFolds();
+
 buildRunning();
 buildPrSteps();
 buildOverview();
 relayout();
 renderHidden();
-renderPanel();
+// A reload goes back to the entry it was on, after the default view is set.
+const reloaded = HIST && ours(history.state);
+restoring = reloaded; renderPanel(); restoring = false;
 document.querySelector(`#presets button[data-span="${D.span ? "all" : "604800"}"]`).setAttribute("aria-pressed", "true");
+if (reloaded) restoreSel(history.state);
 </script>
 </body>
 </html>

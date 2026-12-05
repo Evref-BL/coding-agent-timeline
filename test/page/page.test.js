@@ -723,3 +723,66 @@ test("the header's Clear takes off what a click or a search left highlighted, wh
   assert.ok(await clear.isDisabled(), "Escape left the failed calls outlined");
   assert.deepEqual(errors, []);
 });
+
+test("back and forward go through what was selected, ‹ › as the browser's own", async () => {
+  await page.keyboard.press("Escape");
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  const title = () => page.locator("#panel h2").first().innerText();
+  const tips = await tooltips();
+  const bash = tips.find((h) => h.t.startsWith("Bash · Shell")), read = tips.find((h) => h.t.startsWith("Read"));
+  await page.mouse.click(bash.x, bash.y);
+  await page.mouse.click(read.x, read.y);
+  assert.equal(await title(), "Read");
+  assert.match(await page.locator("#back").getAttribute("title"), /^Back to “Bash”/);
+  assert.ok(await page.locator("#fwd").isDisabled());
+  await page.locator("#back").click();
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Bash");
+  assert.match(await page.locator("#fwd").getAttribute("title"), /^Forward to “Read”/);
+  await page.locator("#fwd").click();
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Read");
+  // Clearing is an entry too: the browser's back brings the selection back.
+  await page.keyboard.press("Escape");
+  assert.equal(await title(), "In view");
+  await page.goBack();
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Read");
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+});
+
+test("the panel folds away, its button on the timeline naming what is open, and the header folds into its title", async () => {
+  const size = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() =>
+    done([document.querySelector("#tl").clientWidth, document.querySelector("#tl").clientHeight])))));
+  const [w, h] = await size();
+  const tips = await tooltips();
+  const bash = tips.find((t) => t.t.startsWith("Bash · Shell"));
+  await page.locator("#foldPanel").click();
+  await page.mouse.click(bash.x, bash.y);
+  assert.ok(await page.locator("#panel").isHidden());
+  assert.equal(await page.locator("#foldPanel").getAttribute("title"), "Unfold the panel, open on “Bash”");
+  assert.ok((await size())[0] > w + 380, "the timeline did not take all the panel's room");
+  await page.locator("#foldTop").click();
+  assert.ok(await page.locator("#from").isHidden() && await page.locator("#legend").isHidden());
+  const h1 = (await size())[1];
+  assert.ok(h1 > h + 80, `the timeline did not take the header's room: ${h} to ${h1}`);
+  await page.locator("#foldPanel").click();
+  await page.locator("#foldTop").click();
+  assert.ok(await page.locator("#panel").isVisible() && await page.locator("#from").isVisible());
+  assert.deepEqual(await size(), [w, h]);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+});
+
+test("the buttons that have a gesture or a key say it", async () => {
+  const mod = await page.evaluate(() => /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl");
+  assert.match(await page.locator("#zin").getAttribute("title"), new RegExp(`^Zoom in \\(${mod}-scroll or pinch`));
+  assert.match(await page.locator("#zout").getAttribute("title"), new RegExp(`^Zoom out \\(${mod}-scroll or pinch`));
+  const tips = await tooltips();
+  const read = tips.find((t) => t.t.startsWith("Read"));
+  await page.mouse.click(read.x, read.y);
+  assert.match(await page.locator("#nx").getAttribute("title"), /\(→\)$/);
+  assert.match(await page.locator("#cl").getAttribute("title"), /^Close it \(Esc/);
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+});

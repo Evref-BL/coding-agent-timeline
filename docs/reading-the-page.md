@@ -67,6 +67,16 @@ calls outlined, what is open in the panel, the search's matches. **Clear**,
 beside the search, or Esc takes them all off; its tooltip names what it will
 clear.
 
+Each selection is a step in the browser's history: its back and forward, or
+‹ and › beside the title, go back to what you selected before and forth
+again, clearing included. What they go to comes into view if it is out of it,
+and a reload keeps the selection.
+
+» at the right end of the timeline's time axis folds the panel away, giving
+its room to the timeline; « brings it back, and its tooltip names what is open
+in it. The button beside ‹ › folds the header into its title line. The page
+remembers both.
+
 The agent's work is its worktime, the sum of its turns less the time it
 waited for your answers, beside the sessions' length; how much of it went to
 the main agent's tool calls; the models it ran; the largest context it sent;
