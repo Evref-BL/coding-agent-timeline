@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="/*POLICY*/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coding Agent Timeline</title>
+<style></style>
+</head>
+<body>
+<header class="top">
+  <div class="title">
+    <h1>Coding agent timeline</h1>
+    <p class="sub" id="sub"></p>
+    <div class="nav">
+      <button class="btn" id="keysBtn" aria-haspopup="dialog" title="Keys and gestures (?)">?</button>
+      <div class="seg" role="group" aria-label="Selection history"><button id="back" disabled aria-label="Back">‹</button><button id="fwd" disabled aria-label="Forward">›</button></div>
+      <button class="btn fold-top" id="foldTop" aria-expanded="true" aria-label="Fold the header"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
+  </div>
+  <div class="controls">
+    <div class="seg" id="presets" role="group" aria-label="Range">
+      <button data-span="all">All</button><button data-span="604800">Week</button><button data-span="86400">Day</button><button data-span="3600">Hour</button>
+    </div>
+    <div class="range" role="group" aria-label="Exact range">
+      <input type="datetime-local" id="from" step="60" aria-label="From" title="Start of the range (Enter or leave the field to apply)">
+      <span>–</span>
+      <input type="datetime-local" id="to" step="60" aria-label="To" title="End of the range (Enter or leave the field to apply)">
+    </div>
+    <div class="seg" role="group" aria-label="Zoom"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button></div>
+    <div class="seg" role="group" aria-label="Playback"><button id="play" aria-pressed="false" title="Play: the playhead sweeps the view, which follows it (Space)">▶</button></div>
+    <div class="seg" role="group" aria-label="Zoom history"><button id="zback" disabled aria-label="Zoom back">↶</button><button id="zfwd" disabled aria-label="Zoom forward">↷</button></div>
+    <div class="seg" role="group" aria-label="Row height"><button id="vout" title="Shorter rows (Alt-scroll)">↕ −</button><button id="vin" title="Taller rows (Alt-scroll)">↕ +</button></div>
+    <select id="project" aria-label="Project"></select>
+    <label class="tog"><input type="checkbox" id="side" checked> Subagents</label>
+    <label class="tog"><input type="checkbox" id="notes"> Notifications</label>
+    <div class="find hid" id="find">
+      <input type="search" id="q" placeholder="Search everything" aria-label="Search">
+      <button class="btn" id="scopeBtn" aria-expanded="false" aria-controls="scopePop" title="What to search in">Everything</button>
+      <div class="pop" id="scopePop" hidden></div>
+    </div>
+    <button class="btn" id="clearBtn" disabled title="Nothing is highlighted">Clear</button>
+    <div class="hid" id="hid" hidden>
+      <button class="btn" id="hidBtn" aria-expanded="false" aria-controls="hidPop"></button>
+      <div class="pop" id="hidPop" hidden></div>
+    </div>
+    <div class="hid" id="loc">
+      <button class="btn" id="locBtn" aria-expanded="false" aria-controls="locPop">Locations</button>
+      <div class="pop loc" id="locPop" hidden></div>
+    </div>
+    <button class="btn" id="alignBtn" aria-pressed="false" title="Align what is in view at its own start, on a ruler of time elapsed: sessions, turns, repositories or resources, to compare how long they took (Esc to leave)">Align</button>
+    <div class="hid" id="ord">
+      <button class="btn" id="ordBtn" aria-expanded="false" aria-controls="ordPop" title="How the lanes are ordered">Order</button>
+      <div class="pop" id="ordPop" hidden></div>
+    </div>
+    <div class="hid" id="exp">
+      <button class="btn" id="expBtn" aria-expanded="false" aria-controls="expPop" title="Save this view as a page of its own, holding only what it shows">Export view</button>
+      <div class="pop" id="expPop" hidden></div>
+    </div>
+  </div>
+</header>
+<section class="stats" id="stats" aria-live="polite"></section>
+<div class="legend" id="legend"></div>
+<div class="overview"><canvas id="ov" aria-label="Activity over the whole period; drag to choose a range"></canvas></div>
+<main>
+  <div class="tl-box">
+    <div class="tl-wrap" id="wrap"><canvas id="tl"></canvas><div id="spacer"></div></div>
+    <div class="cursor" id="cursor" hidden><span id="cursorAt"></span></div>
+    <div class="cursor playhead" id="playhead" hidden><span id="playAt"></span></div>
+    <canvas class="align" id="align" hidden aria-label="What is in view, each from its own start"></canvas>
+    <div class="alignBar" id="alignBar" hidden><select id="alignBy" aria-label="What to align" title="What to align at its start"></select><select id="alignSort" aria-label="Order" title="In what order"><option value="start">By start</option><option value="length">Longest first</option></select></div>
+  </div>
+  <div class="panel-box" id="panelBox">
+    <aside class="panel" id="panel"></aside>
+    <button class="fold" id="foldPanel" aria-expanded="true" aria-controls="panel" aria-label="Fold the panel">»</button>
+  </div>
+</main>
+<div class="tip" id="tip" hidden></div>
+<div class="colors" id="colorPop" hidden role="dialog" aria-label="Lane colour"></div>
+<dialog class="keys" id="keys" aria-labelledby="keysTitle"></dialog>
+<script type="text/plain" id="data">/*DATA*/</script>
+<script type="module"></script>
+</body>
+</html>

@@ -1224,20 +1224,32 @@ function report(data: PageData, inDepth: InDepth, redact: Redactor, keep: Iterab
  * page someone sent, runs nothing and sends nothing. */
 function policy(template: string): string {
   const script = /<script type="module">([^]*?)<\/script>/.exec(template)?.[1];
-  if (script == null) throw new Error('template.html is to hold its script in <script type="module">');
+  if (script == null) throw new Error('the template is to hold its script in <script type="module">');
   const hash = crypto.createHash("sha256").update(script, "utf8").digest("base64");
   return `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`;
 }
+
+/** The page's template, which `npm run build:page` builds from page/: beside
+ * the built library in the package, in dist/ for the sources. */
+const TEMPLATE = new URL(
+  import.meta.url.endsWith(".ts") ? "../dist/template.html" : "../template.html",
+  import.meta.url,
+);
 
 /** timeline.html in `dir`, or `out`: the page, with the data packed into it.
  * Answers the path written. */
 export function writePage(dir: string, blob: string, out = path.join(dir, "timeline.html")): string {
   if (!blob.startsWith('{"v":2,')) throw new BuildError(".data.json is from an older build: run it without --reuse");
-  const template = fs.readFileSync(new URL("../template.html", import.meta.url), "utf8");
+  let template: string;
+  try {
+    template = fs.readFileSync(TEMPLATE, "utf8");
+  } catch {
+    throw new BuildError("the page's template is not built: run npm run build:page");
+  }
   const held = template.split("/*POLICY*/");
-  if (held.length !== 2) throw new Error("template.html is to hold /*POLICY*/ once");
+  if (held.length !== 2) throw new Error("the template is to hold /*POLICY*/ once");
   const parts = held.join(policy(template)).split("/*DATA*/");
-  if (parts.length !== 2) throw new Error("template.html is to hold /*DATA*/ once");
+  if (parts.length !== 2) throw new Error("the template is to hold /*DATA*/ once");
   // The data packed: gzip, in base64, which the page unpacks as it opens. It
   // is about a third of its JSON, and no text in it can close its element.
   const packed = zlib.gzipSync(Buffer.from(blob, "utf8"), { level: 9 }).toString("base64");

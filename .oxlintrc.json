@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "categories": { "correctness": "error" },
-  "ignorePatterns": ["template.html", "dist/**", "test/fixture/expected/**"],
+  "ignorePatterns": ["page/**", "dist/**", "test/fixture/expected/**"],
   "rules": {
     "typescript/no-floating-promises": [
       "error",
