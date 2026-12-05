@@ -2,7 +2,7 @@
 // colours, meters, the context row and the panel's Lanes.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setUp, page, errors, context, open, view, tooltips, press, saveExport } from "./helpers.ts";
+import { setUp, page, errors, view, tooltips, press, saveExport } from "./helpers.ts";
 
 setUp();
 
@@ -80,9 +80,9 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
   await page.mouse.dblclick(plus.x, plus.y);
   assert.deepEqual((await view()).range, range);
   await tap("Collapse · one lane for all the repositories");
-  for (const [one, many, all] of [
-    ["repository", "repositories", "All repositories"],
-    ["image", "images", "Running at once"],
+  for (const [one, many] of [
+    ["repository", "repositories"],
+    ["image", "images"],
   ]) {
     await tap(`Expand · a lane for each ${one}`);
     await tap(`Collapse · one lane for all the ${many}`);
@@ -243,7 +243,7 @@ test("Context adds a row of each session's context; a card meters its calls, tak
   await page.locator("#to").press("Enter");
   const tips = await tooltips();
   assert.ok(
-    tips.some((h) => /^5,800 tokens of context · /.test(h.t)),
+    tips.some((h) => h.t.startsWith("5,800 tokens of context · ")),
     "no context row",
   );
   const card = tips.find((h) => h.t.startsWith("Price list\n"));

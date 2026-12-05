@@ -84,9 +84,9 @@ export function clipEnds(s: string, n = 4000): string {
 /** What reads calls with the plugins' help: their labels, details and fields. */
 /** What reads calls with the plugins' help. */
 export interface CallReader {
-  toolLabel(name: string): string;
-  detailOf(name: string, inp: unknown): string;
-  pluginFields(name: string, inp: unknown): Record<string, unknown> | null;
+  toolLabel: (name: string) => string;
+  detailOf: (name: string, inp: unknown) => string;
+  pluginFields: (name: string, inp: unknown) => Record<string, unknown> | null;
 }
 
 export function callReader(plugins: Plugin[]): CallReader {

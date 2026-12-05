@@ -98,9 +98,9 @@ export interface Redactor {
   /** How many strings it blanked. */
   count: number;
   /** A value, its strings blanked. */
-  deep<T>(v: T): T;
+  deep: <T>(v: T) => T;
   /** A call's arguments, blanked, and a property's value too when its name says it is a secret. */
-  args(v: unknown, key?: string): unknown;
+  args: (v: unknown, key?: string) => unknown;
 }
 
 /** The entropy of a string, in bits per character. */

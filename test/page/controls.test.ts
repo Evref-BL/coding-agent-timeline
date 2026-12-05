@@ -205,7 +205,7 @@ test("M drops a marker where the pointer is; Locations names it, and saves views
   await page.mouse.move(box.x + box.width * 0.6, box.y + 200);
   await page.keyboard.press("m");
   assert.equal(await page.locator("#locBtn").innerText(), "Locations · 1");
-  const flag = (await tooltips()).find((h) => /^Marker 1 · marker 1\n/.test(h.t));
+  const flag = (await tooltips()).find((h) => h.t.startsWith("Marker 1 · marker 1\n"));
   assert.ok(flag, "no marker's flag on the axis");
   await page.locator("#locBtn").click();
   await page.locator("#locPop [data-mk] input").fill("Lunch");
@@ -223,7 +223,7 @@ test("M drops a marker where the pointer is; Locations names it, and saves views
   assert.deepEqual(await range(), kept);
   assert.ok(await page.locator("#hid").isHidden(), "the view did not bring the hidden lane back");
   assert.ok(
-    (await tooltips()).some((h) => /^Lunch · marker 1\n/.test(h.t)),
+    (await tooltips()).some((h) => h.t.startsWith("Lunch · marker 1\n")),
     "the marker kept its old name",
   );
   // Deleted, they leave the page.

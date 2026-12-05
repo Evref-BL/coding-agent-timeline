@@ -2,7 +2,7 @@
 // releases, costs and a call's panel.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setUp, page, errors, context, open, view, tooltips, accentNear } from "./helpers.ts";
+import { setUp, page, errors, context, view, tooltips, accentNear } from "./helpers.ts";
 
 setUp();
 

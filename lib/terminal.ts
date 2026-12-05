@@ -34,6 +34,7 @@ export function linkTo(
 ): string {
   if (!showsLinks(stream, env, platform)) return file;
   // An escape in the path would end the link early: such a path stays text.
+  // oxlint-disable-next-line no-control-regex -- the control characters are what it looks for
   if (/[\x00-\x1f\x7f]/.test(file)) return file;
   return `\x1b]8;;${pathToFileURL(file).href}\x1b\\${file}\x1b]8;;\x1b\\`;
 }

@@ -48,8 +48,8 @@ interface OtlpSpan {
 export interface SpanInput extends Pick<Transcripts, "sessions" | "calls" | "results" | "usage" | "usageAgent"> {
   sids: string[];
   plist: Prompt[];
-  promptAt(sid: string, t: number): number;
-  failClass(msg: string): string;
+  promptAt: (sid: string, t: number) => number;
+  failClass: (msg: string) => string;
 }
 
 const id = (parts: unknown[], n = 32) =>

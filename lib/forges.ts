@@ -164,8 +164,8 @@ export function readGithub(since: string, localRepos: Repo[], user: string): [Gi
   return [prs, releases];
 }
 
-function glabApi(host: string, p: string, timeout = 60): any {
-  // oxlint-disable-line no-explicit-any -- glab's JSON, read where it is used
+/** What GitLab's API answers at `p`, as JSON: its shape is the caller's to say. */
+function glabApi(host: string, p: string, timeout = 60): unknown {
   const r = run("glab", ["api", "--hostname", host, p], { timeout });
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error(strip(r.stderr || r.stdout).slice(0, 200));
@@ -203,10 +203,10 @@ export function readGitlab(since: string, localRepos: Repo[], host: string, dir:
   try {
     glabApi(host, "version", 20);
     for (let page = 1; ; page++) {
-      const got: GitlabMr[] = glabApi(
+      const got = glabApi(
         host,
         `merge_requests?scope=created_by_me&state=all&created_after=${since}T00:00:00Z` + `&per_page=100&page=${page}`,
-      );
+      ) as GitlabMr[];
       mrs.push(...got);
       if (got.length < 100) break;
     }
@@ -251,7 +251,7 @@ export function readGitlab(since: string, localRepos: Repo[], host: string, dir:
   for (const p of sorted(paths)) {
     let rels: { released_at?: string; created_at?: string; tag_name: string; author?: { username?: string } }[];
     try {
-      rels = glabApi(host, `projects/${quote(p)}/releases?per_page=100`);
+      rels = glabApi(host, `projects/${quote(p)}/releases?per_page=100`) as typeof rels;
     } catch {
       continue;
     }

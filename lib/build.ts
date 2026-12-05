@@ -1278,6 +1278,6 @@ export function openPage(file: string, out: string): string {
   }
   if (!isDict(data) || !Number.isInteger(data.v)) throw new BuildError(`${file} is not a page of the timeline`);
   if (data.v !== 2)
-    throw new BuildError(`${file} is from another version of the timeline, whose data is v${data.v}, not v2`);
+    throw new BuildError(`${file} is from another version of the timeline, whose data is v${String(data.v)}, not v2`);
   return writePage(path.dirname(out), JSON.stringify({ v: 2, ...data }), out);
 }

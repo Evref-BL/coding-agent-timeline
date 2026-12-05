@@ -14,6 +14,7 @@ import zlib from "node:zlib";
 import type { PageData } from "../lib/build.ts";
 import { waitsForUser } from "../lib/calls.ts";
 import { opener } from "../lib/terminal.ts";
+import { compare } from "../lib/text.ts";
 import { errorReason } from "../lib/transcripts.ts";
 import { makeFixture, session, text, write } from "./fixture/make.ts";
 
@@ -373,12 +374,12 @@ test("--open opens the page written with the system's opener, or says it cannot"
   for (let i = 0; i < 400 && lines().length < 2; i++) await new Promise((done) => setTimeout(done, 25));
   assert.deepEqual(
     lines()
-      .map((l) => JSON.parse(l))
-      .sort(),
+      .map((l): string[] => JSON.parse(l))
+      .sort(compare),
     [
       [command, page],
       [command, path.join(opened.dir, "opened-report-cccc3333.html")],
-    ].sort(),
+    ].sort(compare),
   );
   // Where no opener runs, the page is written all the same.
   const none = run(["report", "--session", "cccc", "--open"], {

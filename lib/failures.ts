@@ -140,7 +140,10 @@ const HEX = new Pattern(String.raw`\b[0-9a-f]{7,}\b`);
 const NUMBER = new Pattern(String.raw`\d+(?:[.,:]\d+)*`);
 
 /** The failure rules, each class's with what the plugins add to it. */
-export function failures(plugins: Plugin[]): { failClass(msg: string): string; failPattern(msg: string): string } {
+export function failures(plugins: Plugin[]): {
+  failClass: (msg: string) => string;
+  failPattern: (msg: string) => string;
+} {
   const extra = new Map<string, string[]>();
   for (const p of plugins) {
     for (const [cls, pat] of Object.entries(p.FAIL_PATTERNS ?? {})) {

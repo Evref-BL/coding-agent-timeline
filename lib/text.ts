@@ -148,6 +148,7 @@ export function roundEven(x: number): number {
 /** A number to n decimals, an exact half to the even digit. */
 export function roundTo(x: number, n: number): number {
   if (!Number.isFinite(x) || x === 0 || Math.abs(x) >= 1e21) return x;
+  // oxlint-disable-next-line number-arg-out-of-range -- toFixed takes up to 100 digits since ES2018
   const exact = Math.abs(x).toFixed(100).split(".");
   const frac = exact[1];
   if (frac[n] !== "5" || !/^0*$/.test(frac.slice(n + 1))) return Number(x.toFixed(n));
@@ -262,6 +263,7 @@ export function dumps(v: unknown, { ascii = true }: { ascii?: boolean } = {}): s
     if (!Number.isFinite(v)) return v > 0 ? "Infinity" : "-Infinity";
     return numberText(v);
   }
+  // oxlint-disable-next-line no-control-regex -- JSON escapes the control characters
   if (typeof v === "string") return '"' + v.replace(ascii ? /[\\"]|[^\x20-\x7e]/g : /[\x00-\x1f\\"]/g, escape) + '"';
   if (Array.isArray(v)) return "[" + v.map((x) => dumps(x, { ascii })).join(", ") + "]";
   return (
