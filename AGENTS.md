@@ -21,9 +21,11 @@ syntax only: Node runs the sources as they are, stripping the types, from
 22.18 on; on 22.15 to 22.17, set
 `NODE_OPTIONS="--experimental-strip-types --disable-warning=ExperimentalWarning"`.
 `npm run build` compiles them into `dist/`, with their declarations, and the
-package ships `dist/`; npm builds it on install and before packing. A test
-imports the package by name through its `timeline-source` export condition, which points
-at the sources.
+package ships `dist/`; `npm pack` builds it first. From a clone, run
+`npm run build` before `npm link`: the package runs no script when it is
+installed, which npm 12 would warn of. A test imports the package by name
+through its `timeline-source` export condition, which points at the
+sources.
 
 Oxlint checks the code with its type-aware rules, and Prettier formats it.
 Fix what Oxlint finds; turn a rule off only on its line, with the reason after
