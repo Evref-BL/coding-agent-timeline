@@ -101,7 +101,7 @@ const keepable = (k) =>
   (k !== "logs" || EVIDENCE.some(isLog)) &&
   !leftOut(k);
 const keptEvidence = (list) => (exportKeep.logs ? list : list.filter((x) => !isLog(x)));
-let exportCounts = {};
+let exportCounts: Record<string, number> = {};
 const exportPlugins = Object.fromEntries(PLUGINS.map(([name]) => [name, true]));
 function exportData() {
   const A = Math.floor(view.a),
@@ -149,7 +149,7 @@ function exportData() {
     if (!used[i]) return;
     sMap[i] = sessions.length;
     const whole = s.a >= A && s.b <= B;
-    const o = {
+    const o: Record<string, any> = {
       id: s.id,
       title: keep.titles ? s.title : "Session " + s.id,
       p: proj(s.p),
@@ -320,10 +320,10 @@ function exportData() {
   });
   // The plugins kept: their kinds' calls and their resources in range on the
   // lanes shown, re-indexed.
-  const plugins = {},
+  const plugins: Record<string, any> = {},
     dropped = new Set(RT.filter((t) => !exportPlugins[t.plugin]).map((t) => t.key));
   const q = state.pick;
-  let pickOut = !q
+  let pickOut: any = !q
     ? null
     : q.k === "item"
       ? null
@@ -440,7 +440,7 @@ function exportScope(dropped) {
 }
 // The lane order, for the export's lanes only: the others' keys would name
 // them, and so would the sorts of the resources left out.
-function exportOrder(projects, sessions, repos, prs, releases, plugins, dropped) {
+function exportOrder(projects, sessions, repos, prs, releases, plugins: Record<string, any>, dropped) {
   const types = Object.values(plugins).flatMap((p) => p.resources);
   const keep = new Set([
     "g:repos",
@@ -462,7 +462,7 @@ function exportOrder(projects, sessions, repos, prs, releases, plugins, dropped)
   );
 }
 async function exportHtml(data) {
-  const doc = SKELETON.cloneNode(true);
+  const doc = SKELETON.cloneNode(true) as HTMLElement;
   doc.querySelector("#data").textContent = await pack(JSON.stringify(data));
   return "<!doctype html>\n" + doc.outerHTML;
 }
@@ -505,7 +505,7 @@ function renderExport() {
     // A report holds one session, and no commits, pull requests or releases.
     `<ul class="list">${REPORT ? "" : count(d.sessions.length, "Sessions")}${count(d.prompts.length, "Prompts")}${count(n, "Tool calls")}` +
     `${REPORT ? "" : count(d.commits.length, "Commits") + count(d.prs.length, "Pull requests") + count(d.releases.length, "Releases")}` +
-    `${Object.values(d.plugins)
+    `${Object.values<any>(d.plugins)
       .flatMap((p) => p.resources)
       .map((t) => count(t.items.length, t.name))
       .join("")}</ul>` +
@@ -527,7 +527,7 @@ function renderExport() {
       : "") +
     `<div class="row"><button class="btn" id="expPreview">Preview</button><button class="btn" id="expSave">Save…</button>` +
     `<span class="note" id="expSize" style="margin-left:auto;align-self:center">…</span></div>`;
-  file.then((f) => {
+  void file.then((f) => {
     if (file === exportFile && $("expSize")) $("expSize").textContent = fmtSize(f.html.length);
   });
   $("expPop")
@@ -568,9 +568,9 @@ async function previewExport() {
   frame.srcdoc = html;
   box.append(frame);
   document.body.append(box);
-  box.querySelector('[data-a="save"]').onclick = () => saveExport(html, name);
+  box.querySelector<HTMLElement>('[data-a="save"]').onclick = () => saveExport(html, name);
   // The frame shares this page's storage: what it kept goes with it.
-  box.querySelector('[data-a="close"]').onclick = () => {
+  box.querySelector<HTMLElement>('[data-a="close"]').onclick = () => {
     box.remove();
     try {
       for (const k of ["order", "hidden", "scopeOff"]) localStorage.removeItem(`usage-timeline.export.${k}.${data.id}`);

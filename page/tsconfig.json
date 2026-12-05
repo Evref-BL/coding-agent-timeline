@@ -1,0 +1,14 @@
+{
+  // The page's type check: browser code, bundled by scripts/build-page.ts.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "types": [],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "customConditions": [],
+    "strict": false
+  },
+  "include": ["."],
+  "exclude": []
+}

@@ -48,7 +48,7 @@ export function buildRunning() {
 // An export keeps its own, under the id it was made with, and only those
 // naming one of its lanes.
 export const HIDDEN_KEY = D.span ? "usage-timeline.export.hidden." + EXPORT_ID : "usage-timeline.hidden";
-export let hiddenLanes = new Set();
+export let hiddenLanes = new Set<string>();
 export function setHiddenLanes(s) {
   hiddenLanes = s;
 }
@@ -60,7 +60,7 @@ export const repoKey = (r) => "r:" + repoNames[r].toLowerCase();
 // Lanes soloed, by group ("repos", a resource type's key, "sessions"): a
 // group with some soloed shows only those, and counts only those, as if the
 // others were hidden. The page keeps them while it is open only.
-export const solo = {},
+export const solo: Record<string, Set<string>> = {},
   soloAnchor = {};
 export const soloed = (g) => !!(solo[g] && solo[g].size);
 // A lane solo safe shows whatever its group soloes, as a DAW's track solo
@@ -119,7 +119,7 @@ if (D.span) {
 // placed keeps its default place among the others. An export starts from the
 // order it was made with and keeps its own.
 const ORDER_KEY = D.span ? "usage-timeline.export.order." + EXPORT_ID : "usage-timeline.order";
-export let order = {};
+export let order: Record<string, any> = {};
 try {
   order = JSON.parse(localStorage.getItem(ORDER_KEY) || "null") || init.order || {};
 } catch {
@@ -151,7 +151,7 @@ export const repoBusy = (r) =>
     return p.a <= view.b && (p.m ?? p.c ?? nowRel) >= view.a;
   }).length +
   (relBy[r] || []).filter((i) => D.releases[i].t >= view.a && D.releases[i].t <= view.b).length;
-export const SORTS = {
+export const SORTS: Record<string, any> = {
   repos: {
     name: "Repositories",
     by: {
@@ -202,7 +202,7 @@ export function sortLanes(kind, list) {
 }
 export function ordered(list, keyOf, saved) {
   if (!saved || !saved.length) return list;
-  const pos = new Map(saved.map((k, i) => [k, i])),
+  const pos = new Map<string, number>(saved.map((k, i) => [k, i])),
     slots = [];
   list.forEach((x, i) => {
     if (pos.has(keyOf(x))) slots.push(i);
@@ -244,7 +244,7 @@ function renderOrder() {
       .map(
         ([kind, { name, by }]) =>
           `<li><div><span>${esc(name)}</span><select data-sort="${esc(kind)}" aria-label="Order of the ${esc(name.toLowerCase())}">` +
-          Object.entries(by)
+          Object.entries<any>(by)
             .map(
               ([k, [label]], j) =>
                 `<option value="${k}"${sortOf(kind) === k ? " selected" : ""}>${label}${j ? "" : " (default)"}</option>`,
@@ -346,7 +346,10 @@ function setSoloPick(on) {
   relayout();
 }
 addEventListener("keydown", (e) => {
-  if (!e.target.closest?.("input, textarea, select") && (e.key === "Shift" || e.key === (MAC ? "Meta" : "Control")))
+  if (
+    !(e.target as Element).closest?.("input, textarea, select") &&
+    (e.key === "Shift" || e.key === (MAC ? "Meta" : "Control"))
+  )
     setSoloPick(true);
 });
 addEventListener("keyup", (e) => {

@@ -202,7 +202,7 @@ export function wireLaneSets() {
       (b.onclick = () => {
         const by = laneSets[+b.dataset.ls];
         if (b.dataset.act === "hide") return setHiddenMany(Object.values(by).flat(), true);
-        for (const [g, keys] of Object.entries(by)) {
+        for (const [g, keys] of Object.entries<string[]>(by)) {
           solo[g] = new Set(keys);
           delete soloAnchor[g];
           openGroup(g);
@@ -228,7 +228,7 @@ export function argsText(args) {
     )
     .join("\n");
 }
-export function sec(id, title, body, tip) {
+export function sec(id, title, body, tip?) {
   return `<section class="sec${shutSecs.has(id) ? " shut" : ""}" data-sec="${esc(id)}"><h3 class="tog"${tip ? ` title="${esc(tip)}"` : ""}>${title}</h3><div class="body">${body}</div></section>`;
 }
 export function wireSections() {

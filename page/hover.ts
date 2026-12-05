@@ -303,7 +303,7 @@ export function click(e) {
   }
   if (h.kind === "report") {
     state.copied = h.s;
-    copyText(reportCommand(h.s)).then((ok) => {
+    void copyText(reportCommand(h.s)).then((ok) => {
       if (!ok) {
         state.copied = -1;
         pick("session", h.s);
@@ -344,7 +344,7 @@ export function click(e) {
   else if (h.kind === "session") pick("session", h.s);
   else if (h.kind === "item") pick("item", h.i, false, h.rt);
 }
-export function select(k, zoom) {
+export function select(k, zoom?) {
   if (!(state.msgSel && state.msgSel.kind === "msg" && state.msgSel.k === k)) state.msgSel = null;
   state.sel = k;
   state.pick = null;
@@ -362,7 +362,7 @@ export function turnSteps(k) {
     mine = all.filter((i) => P[i].k < 3 || i === k);
   return { all, mine, at: all.indexOf(k), mi: mine.indexOf(k) };
 }
-export function stepPrompt(d, mine) {
+export function stepPrompt(d, mine?) {
   const st = turnSteps(state.sel),
     ps = mine ? st.mine : st.all,
     j = (mine ? st.mi : st.at) + d;

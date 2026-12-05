@@ -17,7 +17,7 @@ export function failMatch(i) {
 }
 export const repoInProject = (r) => state.project < 0 || repoProj[r].has(state.project);
 // The scope says which kinds it looks in: all of them, or any few.
-export const SCOPES = {
+export const SCOPES: Record<string, [string, string]> = {
   sessions: ["Sessions", "name, project or id"],
   prompts: ["Prompts", "text"],
   answers: ["Agent answers", "text"],
@@ -34,7 +34,29 @@ export const view = D.span
   ? { a: D.span[0], b: D.span[1] }
   : { a: Math.max(dataStart, nowRel - 7 * 86400), b: nowRel + 1800 };
 export const init = D.init || {};
-export const state = {
+/** What the page shows: its project, selection, search, panel and rows. */
+interface State {
+  project: number;
+  side: boolean;
+  notes: boolean;
+  q: string;
+  sel: number;
+  pick: any;
+  hover: any;
+  gut: number;
+  copied: number;
+  open: Record<string, boolean>;
+  shut: Set<string>;
+  scope: Set<string>;
+  subs: Set<string>;
+  // Set as the page runs: the failure picked in the panel, the message
+  // selected and whether to scroll to it, and the vertical zoom.
+  fsel?: any;
+  msgSel?: any;
+  msgScroll?: boolean;
+  vz?: number;
+}
+export const state: State = {
   project: -1,
   side: init.side ?? true,
   notes: init.notes ?? false,
@@ -83,7 +105,7 @@ try {
   const off = JSON.parse(localStorage.getItem(SCOPE_KEY) || "null");
   if (Array.isArray(off)) state.scope = new Set(Object.keys(SCOPES).filter((k) => !off.includes(k)));
 } catch {}
-export let colors = {};
+export let colors: Record<string, any> = {};
 export function readColors() {
   const cs = getComputedStyle(document.documentElement);
   for (const k of [

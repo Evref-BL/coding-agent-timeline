@@ -123,7 +123,7 @@ export function vzoom(f, anchorY) {
   const before = (wrap.scrollTop + anchorY) / Math.max(1, totalH);
   state.vz = Math.min(4, Math.max(0.6, state.vz * f));
   try {
-    localStorage.setItem("usage-timeline.vz", state.vz);
+    localStorage.setItem("usage-timeline.vz", String(state.vz));
   } catch {}
   relayout();
   wrap.scrollTop = Math.max(0, before * totalH - anchorY);

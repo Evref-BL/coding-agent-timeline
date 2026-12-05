@@ -31,7 +31,7 @@ const NUMS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eigh
 export const numWord = (n) => NUMS[n] ?? String(n);
 // A count's noun, and the count with it: "1 call", "2 calls".
 export const noun = (n, one, many = one + "s") => (n === 1 ? one : many);
-export const counted = (n, one, many) => {
+export const counted = (n, one, many?) => {
   n = +n || 0;
   return `${n.toLocaleString()} ${noun(n, one, many)}`;
 };
@@ -68,7 +68,7 @@ for (let i = 0, j = 0; i < N; i++, j += 8) {
 // Plugins: a context's data under its own name, drawn by the base. Their
 // kinds come first, in the plugins' order, then the base's; a call's kind is
 // the last plugin's that takes it, else the base's.
-export const PLUGINS = Object.entries(D.plugins || {});
+export const PLUGINS: [string, any][] = Object.entries(D.plugins || {});
 export const KINDS = [...PLUGINS.flatMap(([, p]) => p.kinds || []), ...D.kinds].map((k) => ({ ...k, c: token(k.c) }));
 export const kindMark = KINDS.map((k) => "kind:" + k.n);
 export const PK = KINDS.length - D.kinds.length;
@@ -184,7 +184,7 @@ export const apKind = ((a) => (a ? cK[a[1]] : -1))(AG.find(([, c]) => c >= 0));
 
 // Per prompt: its calls, by kind, errors, when its turn ends.
 export const pCalls = P.map(() => []),
-  pKinds = P.map(() => new Array(KINDS.length).fill(0)),
+  pKinds = P.map(() => Array.from({ length: KINDS.length }, () => 0)),
   pErr = new Int32Array(P.length),
   pEnd = P.map((p) => p.e ?? p.t),
   pSide = new Int32Array(P.length);

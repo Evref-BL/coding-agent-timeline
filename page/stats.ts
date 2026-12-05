@@ -24,7 +24,7 @@ export function updateStats() {
       rel = 0,
       out = 0,
       cost = 0;
-    const byKind = new Array(PK).fill(0);
+    const byKind = Array.from({ length: PK }, () => 0);
     for (const p of P)
       if (p.t >= view.a && p.t <= view.b && shownSession(p.s)) {
         if (p.k < 3) prompts++;

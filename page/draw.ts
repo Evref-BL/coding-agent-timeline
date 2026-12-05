@@ -520,8 +520,7 @@ export const groupNames = (g) =>
       ? ["session", "sessions"]
       : ((t) => [t.one, t.many])(RT.find((t) => t.key === g));
 export function soloHtml(h) {
-  const [one, many] = groupNames(h.g),
-    add = `${MAC ? "⌘" : "Ctrl"}-click`;
+  const [, many] = groupNames(h.g);
   if (h.key == null) return `<b>Show all the ${esc(many)} again</b><div class="k">Only the ones soloed show now.</div>`;
   const set = solo[h.g],
     mine = soloed(h.g) && set.has(h.key),
@@ -589,7 +588,7 @@ function drawHideButton(top) {
   ctx.stroke();
   ctx.lineWidth = 1;
 }
-function label(text, y, h, color = colors.ink, sub, room = GUTTER - 18) {
+function label(text, y, h, color = colors.ink, sub?, room = GUTTER - 18) {
   ctx.fillStyle = color;
   ctx.font = "12px system-ui, -apple-system, sans-serif";
   ctx.textBaseline = "middle";
@@ -638,7 +637,7 @@ function drawGroup(L, y) {
 // at the card's edge, left of the × that hides it, or past its name where
 // the name leaves no room, the × after them.
 export const STEP = 16;
-export function stepBox(L, y, d) {
+export function stepBox(L, y, d): [number, number] {
   ctx.font = "600 10.5px system-ui, -apple-system, sans-serif";
   const minus = Math.max(
     Math.ceil(10 + ctx.measureText(L.label.toUpperCase()).width + 8),
@@ -705,7 +704,6 @@ function hline(y) {
   ctx.lineTo(W, Math.round(y) + 0.5);
   ctx.stroke();
 }
-const repoPrs = (L) => (L.repos ? L.repos.flatMap((r) => prsBy[r] || []) : prsBy[L.r] || []);
 export const repoCommits = (L) =>
   L.repos
     ? L.repos.flatMap((r) => commitsBy[r] || []).sort((x, y) => D.commits[x][0] - D.commits[y][0])

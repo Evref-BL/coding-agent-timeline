@@ -42,7 +42,7 @@
     "build:page": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/build-page.ts",
     "watch:page": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/build-page.ts --watch",
     "prepack": "npm run build",
-    "typecheck": "tsc -p tsconfig.json && tsc -p test/page/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/page/tsconfig.json && tsc -p page/tsconfig.json",
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
