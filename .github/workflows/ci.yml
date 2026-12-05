@@ -13,6 +13,12 @@ on:
 permissions:
   contents: read
 
+# Node 22.15 to 22.17 run TypeScript behind a flag, which every job needs:
+# npm ci builds the page with scripts/build-page.ts, and the build's own
+# processes inherit it.
+env:
+  NODE_OPTIONS: --experimental-strip-types --disable-warning=ExperimentalWarning
+
 # A pull request's new push replaces its run; runs on main all finish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -42,9 +48,7 @@ jobs:
       - run: npm run format:check
 
   # The build, and the package as its users get it, on Linux, and Windows for
-  # its paths and line ends, on the oldest Node the package supports. Node
-  # 22.15 to 22.17 run the TypeScript sources behind a flag, which the
-  # build's own processes inherit.
+  # its paths and line ends, on the oldest Node the package supports.
   test:
     name: Test (${{ matrix.os }})
     needs: changes
@@ -55,8 +59,6 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
-    env:
-      NODE_OPTIONS: --experimental-strip-types --disable-warning=ExperimentalWarning
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

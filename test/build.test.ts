@@ -124,7 +124,7 @@ test("the page, its data and the spans stay what they were", () => {
   expect(r.log, "local", "build.log");
   const [packed, rest, policy] = unpack(r.page!);
   assert.equal(packed, r.data);
-  assert.equal(rest, fs.readFileSync(path.join(ROOT, "template.html"), "utf8"));
+  assert.equal(rest, fs.readFileSync(path.join(ROOT, "dist", "template.html"), "utf8"));
   // The page runs its own script, and loads nothing from elsewhere.
   const script = /<script type="module">([^]*?)<\/script>/.exec(rest)![1];
   const hash = crypto.createHash("sha256").update(script).digest("base64");
@@ -291,7 +291,7 @@ test("a report holds one session, with each call's arguments and answer", () => 
   assert.equal(r.status, 0, r.log);
   assert.deepEqual(fs.readdirSync(r.dir), ["report-cccc3333.html"]);
   const [packed, rest] = unpack(fs.readFileSync(path.join(r.dir, "report-cccc3333.html"), "utf8"));
-  assert.equal(rest, fs.readFileSync(path.join(ROOT, "template.html"), "utf8"));
+  assert.equal(rest, fs.readFileSync(path.join(ROOT, "dist", "template.html"), "utf8"));
   expect(stable(packed), "report", "data.json");
   expect(r.log, "report", "build.log");
   const data = parse(packed);
