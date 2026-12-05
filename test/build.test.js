@@ -452,6 +452,27 @@ process.exitCode = await report(process.argv.slice(2), { command: "lab report", 
   assert.match(wrong.log, /^lab report: no option --since; --help says more$/m);
 });
 
+test("a tool names the folder its reports go to, made if missing, and --out still names the page", () => {
+  const bin = path.join(tmp, "lab-folder.mjs"), folder = path.join(tmp, "lab-reports", "new");
+  fs.writeFileSync(bin, `import { report } from ${JSON.stringify(pathToFileURL(path.join(ROOT, "lib", "index.js")).href)};
+process.exitCode = await report(process.argv.slice(2), { command: "lab report", folder: process.env.LAB_REPORTS });\n`);
+  const env = { LAB_REPORTS: folder };
+  const r = run(["--session", "cccc", "--keep", "none"], { config: null, bin, env });
+  assert.equal(r.status, 0, r.log);
+  assert.deepEqual(fs.readdirSync(r.dir), []);
+  assert.deepEqual(fs.readdirSync(folder), ["report-cccc3333.html"]);
+  assert.equal(r.last, `wrote ${path.join(folder, "report-cccc3333.html")} (… MB)`);
+  const out = run(["--session", "cccc", "--keep", "none", "--out", "mine.html"], { config: null, bin, env });
+  assert.equal(out.status, 0, out.log);
+  assert.deepEqual(fs.readdirSync(out.dir), ["mine.html"]);
+  assert.deepEqual(fs.readdirSync(folder), ["report-cccc3333.html"]);
+  // Without it, the current folder, as before.
+  const here = run(["--session", "cccc", "--keep", "none"], { config: null, bin });
+  assert.equal(here.status, 0, here.log);
+  assert.deepEqual(fs.readdirSync(here.dir), ["report-cccc3333.html"]);
+  assert.ok(run(["--help"], { config: null, bin, env }).stdout.replace(/\s+/g, " ").includes(`as report-<id>.html in ${folder}.`));
+});
+
 test("a report blanks secrets and emails, and writes the home folder ~", () => {
   const config = path.join(tmp, "secrets"), cwd = path.join(machine.HOME, "work", "lab"), env = path.join(cwd, ".env");
   const sid = "eeee9999-0000-4000-8000-000000000009", token = "ghp_" + "a1B2c3D4e5F6".repeat(3);

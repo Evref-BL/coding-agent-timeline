@@ -68,6 +68,10 @@ process.exitCode = await report(process.argv.slice(2), {
 - `plugins` names the timeline's plugins to build in when `--plugin` names
   none, such as `["pharo"]`. Your command reads no `config.json`: the folder
   it runs in may hold another tool's.
+- `folder` names the folder the page is written to, as `report-<id>.html`,
+  instead of the current one, which may be the user's checkout: the page
+  holds their prompts. It is made if missing. `--out FILE` still writes the
+  page there.
 - It answers the exit status: 0, 1 when the report could not be built, 2 for
   a mistake in the arguments. It rejects only on an error nobody foresaw,
   which is a bug to report.
