@@ -1636,7 +1636,9 @@ function updateClear() {
   clearTip = tip; const b = $("clearBtn"); b.disabled = !h.length; b.title = tip;
 }
 $("clearBtn").onclick = clearHighlights;
+let frames = 0;
 function draw() {
+  frames++;
   if (!W) return;
   const top = wrap.scrollTop;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -2648,12 +2650,18 @@ function hit(e) {
 }
 const tip = $("tip");
 function hideTip() { tip.hidden = true; }
+// The tooltip's size is read once per content; following the pointer only
+// moves it.
+let tipW = 0, tipH = 0;
 function showTip(html, e) {
   tip.innerHTML = html; tip.hidden = false;
-  const r = tip.getBoundingClientRect();
+  const r = tip.getBoundingClientRect(); tipW = r.width; tipH = r.height;
+  placeTip(e);
+}
+function placeTip(e) {
   let x = e.clientX + 14, y = e.clientY + 14;
-  if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14;
-  if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14;
+  if (x + tipW > innerWidth - 8) x = e.clientX - tipW - 14;
+  if (y + tipH > innerHeight - 8) y = e.clientY - tipH - 14;
   tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
 }
 function callHtml(i) {
@@ -2681,10 +2689,20 @@ function apiErrorHtml(j) {
 const saidAt = (p, h) => h.ans ? p.a || "" : (p.mx || []).filter(m => m[0] === h.off).map(m => m[1]).join("\n\n");
 // An API error's reason: its HTTP status, or the connection's error code.
 const apiReason = r => /^\d{3}$/.test(r) ? "HTTP " + r : r === "error" ? "no reason given" : r;
+// What the pointer was on when the timeline was last drawn for it: a move
+// that stays on the same thing, with nothing drawn since, draws nothing and
+// only moves the tooltip.
+let hoverWas = { key: null, frame: -1 };
+// A message's distance to the pointer changes at each move; its message does
+// not.
+const hoverKey = h => state.gut + "|" + state.copied + "|" + (h ? JSON.stringify(h.kind === "msg" || h.kind === "amsg" ? { ...h, d: 0 } : h, (k, v) => k === "L" ? undefined : v) : "");
 function hover(e) {
   const at = laneAt(e.offsetY), got = at && e.offsetX < cardEnd(at.L) ? at : null;
   state.gut = got && laneKey(got.L) ? lanes.indexOf(got.L) : -1;
-  const h = hit(e); state.hover = h; draw();
+  const h = hit(e), key = hoverKey(h);
+  state.hover = h;
+  if (key === hoverWas.key && frames === hoverWas.frame) { if (!tip.hidden) placeTip(e); return; }
+  draw(); hoverWas = { key, frame: frames };
   if (!(h && h.kind === "report")) state.copied = -1;
   const grab = state.gut >= 0 && !(h && ["hide", "solo", "report", "step", "subs", "edge"].includes(h.kind)) && siblingsOf(state.gut);
   if (!h) { hideTip(); tl.style.cursor = grab ? "grab" : ""; return; }

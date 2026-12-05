@@ -1,0 +1,233 @@
+// The lanes and their cards: groups stepped, solo, solo safe, heights,
+// colours, meters, the context row and the panel's Lanes.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setUp, page, errors, context, open, view, tooltips, press, saveExport } from "./helpers.js";
+
+setUp();
+
+test("the cards' buttons collapse and expand each group a step, and open a session's subagents", async () => {
+  // Session A's first hour, its subagent's call among its own.
+  await page.fill("#from", "2026-11-02T09:58");
+  await page.fill("#to", "2026-11-02T10:30");
+  await page.locator("#to").press("Enter");
+  // The tooltips on the cards, where the buttons are.
+  const cards = () => tooltips({ width: 420, dx: 4, changes: true });
+  const says = async (said) => (await cards()).some((h) => h.t.includes(said));
+  const tap = async (said) => {
+    const at = (await cards()).find((h) => h.t.includes(said));
+    assert.ok(at, `no card's tooltip says ${said}`);
+    await page.mouse.click(at.x, at.y);
+  };
+  await tap("Open its subagents' rows");
+  assert.ok(await says("Look around · subagent of Price list"), "no row for the subagent");
+  assert.ok((await tooltips()).some((h) => h.t.startsWith("Grep · Files · subagent")), "the subagent's call is not in view");
+  // What it was told, marked in its row, opens its turn.
+  const told = (await tooltips()).find((h) => h.t.startsWith("Subagent prompt"));
+  assert.ok(told, "no subagent prompt in its row");
+  assert.match(told.t, /Look around[^]*Find the totals[^]*The totals are in prices\.md\./);
+  await page.mouse.click(told.x, told.y);
+  assert.match(await page.locator("#panel").innerText(), /^↳ Look around\n+Subagent prompt[^]*Find the totals[^]*The totals are in prices\.md\.[^]*Grep/);
+  await page.keyboard.press("Escape");
+  // Its card opens the call that started it.
+  await tap("Look around · subagent of Price list");
+  assert.match(await page.locator("#panel").innerText(), /Agent[^]*Look around/);
+  // Its arguments and answer are in its session's report.
+  assert.match(await page.locator("#panel").innerText(), /Its session's report holds them\.\n+coding-agent-timeline report --session aaaa1111 --open/);
+  await page.keyboard.press("Escape");
+  // The exports keep its rows open.
+  await page.click("#expBtn");
+  const [data] = await saveExport("subagents.html");
+  assert.deepEqual([data.init.subs, data.agents.length, data.callAgents.filter(Boolean).length], [["aaaa1111"], 1, 1]);
+  await page.keyboard.press("Escape");
+  if (await page.locator("#expPop").isVisible()) await page.click("#expBtn");
+  // Sessions: their subagents' rows, a lane each, one lane for all, the
+  // header only, and back.
+  await tap("Collapse · the sessions without their subagents' rows");
+  assert.equal(await says("subagent of"), false);
+  await tap("Collapse · one lane for all the sessions");
+  assert.equal(await says("Open its subagents' rows"), false);
+  assert.ok(await says("All sessions · 1 session in view"));
+  assert.ok((await tooltips()).some((h) => h.t.startsWith("Grep · Files · subagent")), "the joined lane holds no call");
+  await tap("Collapse · no lane for the sessions, only this header");
+  assert.equal(await says("All sessions"), false);
+  assert.ok(await says("Fully collapsed"));
+  // The header brings back what the group held.
+  await tap("Expand this group");
+  assert.ok(await says("All sessions · 1 session in view"));
+  await tap("Expand · a lane for each session");
+  await tap("Expand · each session's subagents in rows of their own");
+  assert.ok(await says("Look around · subagent of Price list"));
+  assert.ok(await says("Fully expanded"));
+  await tap("Collapse · the sessions without their subagents' rows");
+  // The repositories and the images: one lane for all, a lane each. A
+  // double click on a button is two clicks, and zooms nothing.
+  await press("All");
+  const range = (await view()).range, plus = (await cards()).find((h) => h.t.includes("Expand · a lane for each repository"));
+  await page.mouse.dblclick(plus.x, plus.y);
+  assert.deepEqual((await view()).range, range);
+  await tap("Collapse · one lane for all the repositories");
+  for (const [one, many, all] of [["repository", "repositories", "All repositories"], ["image", "images", "Running at once"]]) {
+    await tap(`Expand · a lane for each ${one}`);
+    await tap(`Collapse · one lane for all the ${many}`);
+    assert.ok(await says(`Expand · a lane for each ${one}`));
+    // Only its header, as the sessions'.
+    const lanes = (await cards()).length;
+    await tap(`Collapse · no lane for the ${many}, only this header`);
+    assert.ok(await says(`Expand · one lane for all the ${many}`));
+    assert.ok((await cards()).length < lanes, `the ${many} still show a lane`);
+    await tap(`Expand · one lane for all the ${many}`);
+    assert.ok(await says(`Expand · a lane for each ${one}`));
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("the legend keeps each mark with what it belongs to", async () => {
+  const groups = await page.locator("#legend .grp").evaluateAll((gs) => gs.map((g) => [g.querySelector("b").innerText, [...g.querySelectorAll(":scope > span")].map((s) => s.innerText.trim())]));
+  assert.deepEqual(groups.slice(0, 3).map(([g]) => g.toLowerCase()), ["sessions", "calls", "repositories"]);
+  assert.deepEqual(groups[0][1], ["Prompt", "Subagent prompt", "Agent message", "Answer", "Error", "Compaction", "Branch", "API error", "Context"]);
+  assert.deepEqual(groups[2][1], ["Commit", "PR", "Open", "Closed", "Release"]);
+  assert.deepEqual([groups[3][0].toLowerCase(), groups[3][1]], ["images", ["Image", "Running"]]);
+});
+
+test("a card's tooltip follows the click that changes it", async () => {
+  await page.fill("#from", "2026-11-02T09:58");
+  await page.fill("#to", "2026-11-02T10:30");
+  await page.locator("#to").press("Enter");
+  const at = await page.evaluate(() => {
+    const tl = document.querySelector("#tl"), tip = document.querySelector("#tip"), box = tl.getBoundingClientRect();
+    for (let y = box.top + 2; y < box.bottom; y += 3) for (let x = box.left + 2; x < box.left + 420; x += 4) {
+      tl.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+      if (!tip.hidden && tip.innerText.startsWith("Collapse")) return { x, y, t: tip.innerText };
+    }
+  });
+  assert.ok(at, "no card says Collapse");
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down(); await page.mouse.up();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const now = await page.locator("#tip").innerText();
+  assert.notEqual(now, at.t, "the tooltip still says what the click changed");
+  assert.match(now, /^(Collapse|Expand)/);
+  assert.deepEqual(errors, []);
+});
+
+test("a card's solo button shows its lane alone in its group, ⌘ or ctrl adds one, and the header shows them all again", async () => {
+  await page.keyboard.press("Escape");
+  await page.fill("#from", "2026-11-02T09:58");
+  await page.fill("#to", "2026-11-02T18:30");
+  await page.locator("#to").press("Enter");
+  const mod = await page.evaluate(() => /Mac|iP/.test(navigator.platform) ? "Meta" : "Control");
+  const cards = () => page.evaluate(() => {
+    const tl = document.querySelector("#tl"), tip = document.querySelector("#tip"), box = tl.getBoundingClientRect(), found = [];
+    for (let y = box.top + 2; y < box.bottom; y += 3) for (let x = box.left + 2; x < box.left + 230; x += 3) {
+      tl.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+      if (!tip.hidden && tip.innerText && found.at(-1)?.t !== tip.innerText) found.push({ x, y, t: tip.innerText });
+    }
+    tl.dispatchEvent(new PointerEvent("pointerleave"));
+    return found;
+  });
+  const names = async () => (await cards()).map((h) => h.t.split("\n")[0]);
+  const { stats } = await view();
+  let c = await cards();
+  assert.ok(c.some((h) => h.t.startsWith("Price list")), "the first session is not in view");
+  const last = c.filter((h) => h.t.startsWith("Solo · only this session among the sessions")).at(-1);
+  await page.mouse.click(last.x, last.y);
+  assert.ok(!(await names()).includes("Price list"), "the other sessions still show");
+  assert.notEqual((await view()).stats, stats, "the counts did not follow the solo");
+  // While the key is held the others come back, to add one.
+  await page.keyboard.down(mod);
+  c = await cards();
+  const add = c.find((h) => h.t.startsWith("Solo · only this session among the sessions"));
+  assert.ok(add, "holding the key does not show the others");
+  await page.mouse.click(add.x, add.y);
+  await page.keyboard.up(mod);
+  const now = await names();
+  assert.ok(now.includes("Price list") && now.filter((t) => t === "Solo · only this session").length >= 1, "the session ⌘-clicked was not added");
+  // Over the cards, the key's scroll moves no time.
+  const range = (await view()).range;
+  await page.evaluate(() => { const tl = document.querySelector("#tl"), box = tl.getBoundingClientRect();
+    tl.dispatchEvent(new WheelEvent("wheel", { clientX: box.left + 40, clientY: box.top + 120, deltaY: 120, metaKey: true, ctrlKey: !/Mac|iP/.test(navigator.platform), bubbles: true, cancelable: true })); });
+  assert.deepEqual((await view()).range, range, "scrolling over the cards with the key zoomed");
+  // The group's own solo button shows them all again.
+  const all = (await cards()).find((h) => h.t.startsWith("Show all the sessions again"));
+  await page.mouse.click(all.x, all.y);
+  assert.equal((await view()).stats, stats);
+  assert.ok(!(await names()).some((t) => t.startsWith("Show all the sessions")), "a solo is left");
+  assert.deepEqual(errors, []);
+});
+
+test("a lane's row with nothing shown leaves: how many images ran, once the legend hides their runs", async () => {
+  await page.fill("#from", "2026-11-03T14:55");
+  await page.fill("#to", "2026-11-03T16:45");
+  await page.locator("#to").press("Enter");
+  const join = (await tooltips()).find((h) => /^(Collapse|Expand) · one lane for all the images/.test(h.t));
+  if (join) await page.mouse.click(join.x, join.y);
+  const running = async () => (await tooltips()).some((h) => /^\d+ (image|images) running/.test(h.t));
+  assert.ok(await running(), "no lane says how many images ran");
+  const mark = page.locator("#legend [data-mark]", { hasText: /^Running$/ });
+  await mark.click();
+  assert.ok(!(await running()), "the lane stayed with its runs hidden");
+  await mark.click();
+  assert.deepEqual(errors, []);
+});
+
+test("Context adds a row of each session's context; a card meters its calls, takes a colour, a height and solo safe", async () => {
+  await page.locator("[data-span=all]").click();
+  await page.locator('[data-mark="+context"]').click();
+  await page.fill("#from", "2026-11-02T09:58");
+  await page.fill("#to", "2026-11-02T10:25");
+  await page.locator("#to").press("Enter");
+  const tips = await tooltips();
+  assert.ok(tips.some((h) => /^5,800 tokens of context · /.test(h.t)), "no context row");
+  const card = tips.find((h) => h.t.startsWith("Price list\n"));
+  assert.match(card.t, /10 calls in view, the busiest of its group/);
+  // A colour, from a right-click on the card.
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.locator('#colorPop [data-c="green"]').click();
+  assert.ok(await page.locator("#colorPop").isHidden());
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), '{"s:aaaa1111":"green"}');
+  // Taller rows, from the card's lower edge; a double click puts it back.
+  const edge = tips.find((h) => h.t.startsWith("Drag for taller"));
+  const h0 = await page.evaluate(() => document.querySelector("#spacer").offsetHeight);
+  await page.mouse.move(edge.x, edge.y);
+  await page.mouse.down();
+  await page.mouse.move(edge.x, edge.y + 60, { steps: 4 });
+  await page.mouse.up();
+  assert.match(await page.evaluate(() => localStorage.getItem("usage-timeline.heights")), /"s:aaaa1111":/);
+  await page.mouse.dblclick(edge.x, edge.y + 60);
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.heights")), "{}");
+  assert.equal(await page.evaluate(() => document.querySelector("#spacer").offsetHeight), h0);
+  // Solo safe: ⌥-click on S, and the tooltip says it.
+  await page.locator("[data-span=all]").click();
+  const solo = (await tooltips()).find((h) => h.t.startsWith("Solo · only this session"));
+  await page.keyboard.down("Alt");
+  await page.mouse.click(solo.x, solo.y);
+  await page.keyboard.up("Alt");
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.soloSafe")), '["s:aaaa1111"]');
+  // Put back.
+  await page.keyboard.down("Alt");
+  await page.mouse.click(solo.x, solo.y);
+  await page.keyboard.up("Alt");
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.soloSafe")), "[]");
+  const card2 = (await tooltips()).find((h) => h.t.startsWith("Price list\n"));
+  await page.mouse.click(card2.x, card2.y, { button: "right" });
+  await page.locator('#colorPop [data-c=""]').click();
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), "{}");
+  await page.locator('[data-mark="+context"]').click();
+  assert.deepEqual(errors, []);
+});
+
+test("the panel's Lanes lists the lanes in view, busiest first, with their S and ×", async () => {
+  await page.locator("[data-span=all]").click();
+  await page.waitForFunction(() => document.querySelector("[data-sec=mixer] .nm")?.textContent === "Parser loader");
+  const mixer = page.locator("[data-sec=mixer]");
+  const names = await mixer.locator(".nm").allInnerTexts();
+  assert.deepEqual(names.slice(0, 2), ["Parser loader", "Price list"]);
+  assert.match(await mixer.innerText(), /28 min · 13 calls · 3 failed · \$0\.14/);
+  await mixer.locator("[data-mg=sessions]").nth(1).click();
+  await page.waitForFunction(() => document.querySelector("#stats").innerText.includes("10TOOL CALLS"));
+  assert.equal(await page.locator("[data-sec=mixer] .mix.off").count(), 6, "the others are not dimmed");
+  await page.locator("[data-sec=mixer] [data-mg=sessions]").nth(1).click();
+  await page.waitForFunction(() => document.querySelector("#stats").innerText.includes("28TOOL CALLS"));
+  assert.deepEqual(errors, []);
+});
