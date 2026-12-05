@@ -1,14 +1,15 @@
 // Why a call failed: its message on one line, the class read from it, and
 // the pattern that groups the calls that gave the same error.
-import { BuildError } from "./errors.js";
-import { Pattern, cut, dumps, isDict, or, splitLines, strip } from "./text.js";
+import { BuildError } from "./errors.ts";
+import { Pattern, cut, dumps, isDict, or, splitLines, strip } from "./text.ts";
+import type { Plugin } from "./types.ts";
 
 // The first five follow pharo-agent-analytics's error kinds where a call's
 // text says which; the rest are what only the host sees.
 export const FAIL_CLASSES = ["exception", "compilation", "input schema", "domain", "timeout", "unreachable",
   "refused by the host", "declined", "exit code", "other"];
 
-const FAIL_BASE = [
+const FAIL_BASE: [cls: string, pattern: string, flags: string][] = [
   ["declined", String.raw`user doesn't want to proceed|user (?:rejected|declined|denied)|denied by the user|` +
     String.raw`request interrupted by user|tool use was rejected|tool call interrupted`, "i"],
   ["exit code", String.raw`^Exit code \d+`, ""],
@@ -36,7 +37,7 @@ const FAIL_BASE = [
 export const FAIL_MSG_MAX = 300;
 
 /** The text blocks of a message's content. */
-export function textOf(content) {
+export function textOf(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
     return content.filter((x) => isDict(x) && x.type === "text").map((x) => ("text" in x ? x.text : "")).join("\n");
@@ -53,25 +54,26 @@ const SPACES = new Pattern(String.raw`\s+`);
 /** What a failed call answered, on one line: the first line that says
  * something, the summary of a JSON answer, a shell's exit code with what it
  * printed first. */
-export function failMessage(content) {
+export function failMessage(content: unknown): string {
   let text = textOf(content);
   if (!text && Array.isArray(content)) text = cut(dumps(content), 2000);
   let raw = strip(text);
   const host = raw.startsWith("<tool_use_error>");
   raw = strip(TAG.sub("", raw));
   if (raw.startsWith("{")) {
-    let j, parsed = true;
+    let j: unknown, parsed = true;
     try {
       j = JSON.parse(raw);
     } catch {
       parsed = false;
     }
     if (parsed) {
+      let got: unknown = raw;
       if (isDict(j)) {
         const err = j.error ?? null;
-        raw = or(j.summary, isDict(err) ? err.message : err, j.message, raw);
+        got = or(j.summary, isDict(err) ? err.message : err, j.message, raw);
       }
-      if (typeof raw !== "string") raw = dumps(raw ?? null);
+      raw = typeof got === "string" ? got : dumps(got ?? null);
     } else {
       const m = JSON_FIELD.search(raw);
       if (m) raw = m[1].replaceAll("\\n", " ").replaceAll('\\"', '"');
@@ -96,28 +98,28 @@ const HEX = new Pattern(String.raw`\b[0-9a-f]{7,}\b`);
 const NUMBER = new Pattern(String.raw`\d+(?:[.,:]\d+)*`);
 
 /** The failure rules, each class's with what the plugins add to it. */
-export function failures(plugins) {
-  const extra = new Map();
+export function failures(plugins: Plugin[]): { failClass(msg: string): string; failPattern(msg: string): string } {
+  const extra = new Map<string, string[]>();
   for (const p of plugins) {
     for (const [cls, pat] of Object.entries(p.FAIL_PATTERNS ?? {})) {
       if (!FAIL_BASE.some(([c]) => c === cls)) {
         throw new BuildError(`plugin ${p.NAME} adds to the failure class ${JSON.stringify(cls)}, which does not exist`);
       }
       if (!extra.has(cls)) extra.set(cls, []);
-      extra.get(cls).push(pat);
+      extra.get(cls)!.push(pat);
     }
   }
-  const rules = FAIL_BASE.map(([cls, pat, flags]) => [cls, new Pattern([pat, ...(extra.get(cls) ?? [])].join("|"), flags)]);
-  const subs = plugins.flatMap((p) => (p.FAIL_SUBS ?? []).map(([pat, repl]) => [new Pattern(pat), repl]));
+  const rules = FAIL_BASE.map(([cls, pat, flags]): [string, Pattern] => [cls, new Pattern([pat, ...(extra.get(cls) ?? [])].join("|"), flags)]);
+  const subs = plugins.flatMap((p) => (p.FAIL_SUBS ?? []).map(([pat, repl]): [Pattern, string] => [new Pattern(pat), repl]));
 
-  function failClass(msg) {
+  function failClass(msg: string) {
     for (const [cls, rule] of rules) if (rule.search(msg)) return cls;
     return "other";
   }
 
   /** A failure's message with what varies from one call to the next taken
    * out, so that the same trouble groups. */
-  function failPattern(msg) {
+  function failPattern(msg: string) {
     let p = LEADING_TAG.sub("", msg);
     p = SIGNALER.sub("", p);
     p = QUOTED.sub("…", p);

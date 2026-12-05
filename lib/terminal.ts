@@ -10,7 +10,10 @@ import { pathToFileURL } from "node:url";
  * them, as `ls --hyperlink=auto` does; on Windows only Windows Terminal and
  * VS Code's.
  */
-export function showsLinks(stream = process.stderr, env = process.env, platform = process.platform) {
+/** What showsLinks reads of a stream. */
+export type Stream = { isTTY?: boolean };
+
+export function showsLinks(stream: Stream = process.stderr, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): boolean {
   const forced = env.FORCE_HYPERLINK;
   if (forced !== undefined && forced !== "") return forced !== "0" && forced.toLowerCase() !== "false";
   if (!stream.isTTY || env.TERM === "dumb" || env.CI) return false;
@@ -19,7 +22,7 @@ export function showsLinks(stream = process.stderr, env = process.env, platform 
 }
 
 /** A file's path, as a link to it where `stream` shows links. */
-export function linkTo(file, stream = process.stderr, env = process.env, platform = process.platform) {
+export function linkTo(file: string, stream: Stream = process.stderr, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
   if (!showsLinks(stream, env, platform)) return file;
   // An escape in the path would end the link early: such a path stays text.
   if (/[\x00-\x1f\x7f]/.test(file)) return file;
@@ -28,7 +31,7 @@ export function linkTo(file, stream = process.stderr, env = process.env, platfor
 
 /** The command, and its arguments, that opens a file in the app the system
  * opens its kind with: for a page, the browser, as a rule. */
-export function opener(file, platform = process.platform) {
+export function opener(file: string, platform: NodeJS.Platform = process.platform): [command: string, args: string[]] {
   if (platform === "darwin") return ["open", [file]];
   if (platform === "win32") return ["explorer.exe", [file]];
   return ["xdg-open", [file]];
@@ -40,7 +43,7 @@ export function opener(file, platform = process.platform) {
  * then is the system's, and explorer.exe ends with status 1 when it opened
  * the file.
  */
-export function openFile(file, [command, args] = opener(file)) {
+export function openFile(file: string, [command, args]: [string, string[]] = opener(file)): Promise<boolean> {
   return new Promise((resolve) => {
     const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true });
     child.once("error", () => resolve(false));

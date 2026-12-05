@@ -2,7 +2,7 @@
 // colours, meters, the context row and the panel's Lanes.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setUp, page, errors, context, open, view, tooltips, press, saveExport } from "./helpers.js";
+import { setUp, page, errors, context, open, view, tooltips, press, saveExport } from "./helpers.ts";
 
 setUp();
 

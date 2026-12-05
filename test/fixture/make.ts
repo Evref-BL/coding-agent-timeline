@@ -6,11 +6,15 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const AUTHOR = ["Test Author", "author@example.com"];
+/** A transcript's record, or a line of it that is not JSON. */
+type Rec = Record<string, unknown>;
+type Line = Rec | string;
+
+const AUTHOR: [name: string, email: string] = ["Test Author", "author@example.com"];
 
 /** Makes the machine under `root`, which exists and is empty, and answers
  * the environment a build reads it with. */
-export function makeFixture(root) {
+export function makeFixture(root: string): Record<string, string> {
   root = fs.realpathSync.native(root);
   const home = path.join(root, "home"), work = path.join(home, "work"), config = path.join(root, "claude");
   fs.mkdirSync(work, { recursive: true });
@@ -31,7 +35,7 @@ export function makeFixture(root) {
 
 /** What a tool says of the machine, as `report --evidence` reads it: its
  * version, a path in the home folder, and a log. */
-function toolEvidence(root, home) {
+function toolEvidence(root: string, home: string): void {
   fs.writeFileSync(path.join(root, "evidence.json"), JSON.stringify({ source: "lab-tools", sections: [
     { title: "Versions", facts: [["lab-tools", "2.0.1"], ["Image", `${home.replaceAll("\\", "/")}/.lab/images/dev/dev.image`]] },
     { title: "Debug log", text: "MessageNotUnderstood: Parser>>tokens\n3 November 2026 3:02:01.25 pm\n\n" +
@@ -39,11 +43,12 @@ function toolEvidence(root, home) {
   ] }));
 }
 
-function repositories(work, env) {
+function repositories(work: string, env: Record<string, string>): { prices: string; parser: string } {
   const gitEnv = { ...process.env, ...env };
-  const git = (cwd, ...args) => execFileSync("git", ["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", ...args],
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", ...args],
     { cwd, env: gitEnv, encoding: "utf8" }).trim();
-  const commit = (repo, file, text, message, { by = AUTHOR, at, committed = at } = {}) => {
+  const commit = (repo: string, file: string, text: string, message: string,
+    { by = AUTHOR, at, committed = at }: { by?: [string, string]; at: string; committed?: string }) => {
     fs.writeFileSync(path.join(repo, file), text);
     git(repo, "add", file);
     execFileSync("git", ["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message], {
@@ -53,7 +58,7 @@ function repositories(work, env) {
     });
     return git(repo, "rev-parse", "HEAD");
   };
-  const repo = (name, origin) => {
+  const repo = (name: string, origin: string | null) => {
     const dir = path.join(work, name);
     fs.mkdirSync(dir);
     git(dir, "init", "-q", "-b", "main");
@@ -95,7 +100,7 @@ const SID = { a: "aaaa1111-0000-4000-8000-000000000001", b: "bbbb2222-0000-4000-
 let order = 0;
 
 /** Writes a transcript, its creation after those written before it. */
-export function write(file, lines, eol = "\n") {
+export function write(file: string, lines: (Line | Buffer)[], eol = "\n"): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const parts = lines.map((l) => (Buffer.isBuffer(l) ? l : Buffer.from(typeof l === "string" ? l : JSON.stringify(l))));
   fs.writeFileSync(file, Buffer.concat(parts.flatMap((p) => [p, Buffer.from(eol)])));
@@ -107,19 +112,19 @@ export function write(file, lines, eol = "\n") {
 }
 
 /** A session's records, in the order its agent wrote them. */
-export function session(sid, cwd, { entry = "cli", version = "2.1.0", branch = "main", tag = "u" } = {}) {
-  const lines = [];
+export function session(sid: string, cwd: string, { entry = "cli", version = "2.1.0", branch = "main", tag = "u" } = {}): SessionWriter {
+  const lines: Line[] = [];
   let n = 0;
-  const base = (t, extra = {}) => ({ sessionId: sid, timestamp: t, cwd, gitBranch: branch, entrypoint: entry, version, ...extra });
+  const base = (t: string) => ({ sessionId: sid, timestamp: t, cwd, gitBranch: branch, entrypoint: entry, version });
   const uuid = () => `${sid.slice(0, 8)}-${tag}${String(++n).padStart(3, "0")}`;
-  const s = {
+  const s: SessionWriter = {
     lines,
     prompt(t, content, extra = {}) {
       lines.push({ type: "user", uuid: uuid(), ...base(t), message: { role: "user", content }, ...extra });
       return s;
     },
     /** The agent's message, written once per block, each with its usage so far. */
-    say(t, blocks, { model = "claude-opus-4-5-20251101", usage = {}, id = uuid(), sidechain = false } = {}) {
+    say(t, blocks, { model = "claude-opus-4-5-20251101", usage = {}, id = uuid(), sidechain = false }: SayOptions = {}) {
       blocks.forEach((b, k) => {
         const last = k === blocks.length - 1;
         const u = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, ...usage };
@@ -145,24 +150,43 @@ export function session(sid, cwd, { entry = "cli", version = "2.1.0", branch = "
   return s;
 }
 
-export const text = (t) => ({ type: "text", text: t });
+/** What an agent's message is written with: its model, usage, id, and
+ * whether a subagent wrote it. */
+interface SayOptions {
+  model?: string;
+  usage?: Rec;
+  id?: string;
+  sidechain?: boolean;
+}
+
+/** A session's records, and how to add to them. */
+export interface SessionWriter {
+  lines: Line[];
+  prompt(t: string, content: unknown, extra?: Rec): SessionWriter;
+  say(t: string, blocks: Rec[], opts?: SayOptions): SessionWriter;
+  call(t: string, id: string, name: string, input: unknown, opts?: SayOptions): SessionWriter;
+  result(t: string, id: string, content: unknown, isError?: boolean, extra?: Rec): SessionWriter;
+  raw(...records: Line[]): SessionWriter;
+}
+
+export const text = (t: string) => ({ type: "text", text: t });
 /** Claude Code's record of a context compaction, which holds the turn's prompt. */
-const compacted = (sid, uuid, t, trigger, preTokens, extra = {}) => ({ type: "system", subtype: "compact_boundary", uuid, sessionId: sid,
+const compacted = (sid: string, uuid: string, t: string, trigger: string, preTokens: number, extra: Rec = {}) => ({ type: "system", subtype: "compact_boundary", uuid, sessionId: sid,
   timestamp: t, level: "info", content: "Conversation compacted",
   compactMetadata: { trigger, preTokens, postTokens: 9000, runningTurnPrompt: "The words of the compacted turn" }, ...extra });
 /** Claude Code's record of a failed API request it retries, with its message. */
-const apiError = (sid, uuid, t, attempt, error, extra = {}) => ({ type: "system", subtype: "api_error", uuid, sessionId: sid,
+const apiError = (sid: string, uuid: string, t: string, attempt: number, error: Rec, extra: Rec = {}) => ({ type: "system", subtype: "api_error", uuid, sessionId: sid,
   timestamp: t, level: "error", error: { message: "Connection error to the private host", ...error },
   retryAttempt: attempt, maxRetries: 10, retryInMs: 500, ...extra });
-const opus = (i, o, extra = {}) => ({ usage: { input_tokens: i, output_tokens: o, cache_read_input_tokens: 4000,
+const opus = (i: number, o: number, extra: Rec = {}) => ({ usage: { input_tokens: i, output_tokens: o, cache_read_input_tokens: 4000,
   cache_creation_input_tokens: 600, ...extra } });
 
-function transcripts(config, work, home, sha) {
+function transcripts(config: string, work: string, home: string, sha: { prices: string; parser: string }): void {
   const projects = path.join(config, "projects");
   const shop = path.join(work, "shop"), lab = path.join(work, "lab");
   // Claude Code names a session's folder after its own: the fixture's names
   // stay the same wherever it is made.
-  const dirOf = (cwd) => "-Users-x-work-" + path.basename(cwd);
+  const dirOf = (cwd: string) => "-Users-x-work-" + path.basename(cwd);
 
   // A: a session in shop, with each kind of prompt, calls of each kind, a
   // commit, a pull request, a subagent and a failure.
@@ -229,7 +253,7 @@ function transcripts(config, work, home, sha) {
 
   // B: a fork of A. Its file starts with copies of A's first records, then
   // its own, with Windows line ends and a byte that is no UTF-8.
-  const copied = a.lines.filter((l) => typeof l === "object" && l.type !== "file-history-snapshot").slice(0, 4);
+  const copied = a.lines.filter((l): l is Rec => typeof l === "object" && l.type !== "file-history-snapshot").slice(0, 4);
   const b = session(SID.b, shop, { branch: "layout" })
     .raw(...copied)
     .prompt("2026-11-02T10:30:00.000Z", "Fix the totals ")
@@ -241,7 +265,7 @@ function transcripts(config, work, home, sha) {
     .say("2026-11-02T11:40:20.000Z", [text("Renamed.")], opus(100, 10));
   const bLines = b.lines.map((l) => {
     const json = JSON.stringify(l), at = json.indexOf("Fix the totals ");
-    if (at < 0 || l.type !== "user") return json;
+    if (at < 0 || typeof l === "string" || l.type !== "user") return json;
     return Buffer.concat([Buffer.from(json.slice(0, at + 15)), Buffer.from([0xff]), Buffer.from(json.slice(at + 15))]);
   });
   write(path.join(projects, dirOf(shop), `${SID.b}.jsonl`), bLines, "\r\n");
@@ -256,7 +280,7 @@ function transcripts(config, work, home, sha) {
 
   // C: Pharo in lab, from the desktop app: an image's life, calls naming it,
   // calls naming none, failures, a merge request.
-  const P = (tool) => `mcp__plugin_pharo-agent_pharo__${tool}`;
+  const P = (tool: string) => `mcp__plugin_pharo-agent_pharo__${tool}`;
   const c = session(SID.c, lab, { entry: "claude-desktop" })
     .prompt("2026-11-03T14:00:00.000Z", "Load the parser in an image")
     .call("2026-11-03T14:00:05.000Z", "toolu_c01", P("image_create"), { name: "lab-dev" },

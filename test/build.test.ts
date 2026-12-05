@@ -11,13 +11,14 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
-import { waitsForUser } from "../lib/calls.js";
-import { opener } from "../lib/terminal.js";
-import { errorReason } from "../lib/transcripts.js";
-import { makeFixture, session, text, write } from "./fixture/make.js";
+import type { PageData } from "../lib/build.ts";
+import { waitsForUser } from "../lib/calls.ts";
+import { opener } from "../lib/terminal.ts";
+import { errorReason } from "../lib/transcripts.ts";
+import { makeFixture, session, text, write } from "./fixture/make.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const BIN = path.join(ROOT, "bin", "coding-agent-timeline.js");
+const BIN = path.join(ROOT, "bin", "coding-agent-timeline.ts");
 const STUBS = path.join(ROOT, "test", "fixture", "bin");
 const EXPECTED = path.join(ROOT, "test", "fixture", "expected");
 const UPDATE = process.env.UPDATE_EXPECTED === "1";
@@ -27,7 +28,11 @@ const FORGES = { ...LOCAL, github: { user: "tester" }, gitlab: { host: "gitlab.e
 // gh and glab are scripts here, which Windows does not run as commands.
 const scripts = process.platform === "win32" && "the gh and glab of the fixture are scripts, which Windows runs only through a shell";
 
-let tmp, machine;
+/** The data of a page, a report's parts with it. */
+type Data = PageData & Required<Pick<PageData, "evidence" | "depth" | "left" | "span">>;
+const parse = (text: string | null): Data => JSON.parse(text!);
+
+let tmp: string, machine: Record<string, string>;
 before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-")));
   fs.mkdirSync(path.join(tmp, "machine"));
@@ -37,42 +42,46 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 /** Runs the CLI, or `bin`, in a folder holding `config` (none for null), a
  * new one unless `dir` names one, and answers what it printed and wrote. */
-function run(args, { config = LOCAL, env = {}, dir = fs.mkdtempSync(path.join(tmp, "folder-")), bin = BIN } = {}) {
+function run(args: string[], { config = LOCAL, env = {}, dir = fs.mkdtempSync(path.join(tmp, "folder-")), bin = BIN }:
+  { config?: object | string | null; env?: Record<string, string>; dir?: string; bin?: string } = {}) {
   if (config !== null) fs.writeFileSync(path.join(dir, "config.json"), typeof config === "string" ? config : JSON.stringify(config));
   const r = spawnSync(process.execPath, [bin, ...args], { cwd: dir, encoding: "utf8",
     env: { ...process.env, ...machine, PATH: STUBS + path.delimiter + process.env.PATH, FORCE_HYPERLINK: "", ...env } });
-  const read = (f) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null);
+  const read = (f: string) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null);
   // Where the file system keeps no creation time, the build says so. A
   // page's size moves with the template and the length of the machine's
   // paths; the page itself is compared whole.
   const log = r.stderr.split("\n").filter((l) => !l.startsWith("no creation time for ")).join("\n").replaceAll(dir + path.sep, "")
     .replace(/ \(\d+(?:\.\d+)? MB\)$/gm, " (… MB)");
-  return { dir, status: r.status, stdout: r.stdout, stderr: r.stderr, log, last: log.trim().split("\n").at(-1),
+  return { dir, status: r.status, stdout: r.stdout, stderr: r.stderr, log, last: log.trim().split("\n").at(-1)!,
     data: read(".data.json"), page: read("timeline.html"), spans: read(path.join("spans", "host.jsonl")) };
 }
 
+/** What run answers. */
+type RunResult = ReturnType<typeof run>;
+
 /** The data as the expected files hold it: without when it was built. */
-function stable(text) {
-  const data = JSON.parse(text);
+function stable(text: string | null): string {
+  const data: Partial<PageData> = parse(text);
   delete data.built;
   delete data.id; // a report's, made at random
   // A report's facts about the machine building it.
-  for (const x of data.evidence ?? []) if (x.title === "This machine") x.facts = x.facts.map(([l, v]) => [l, l === "Agent" ? v : "…"]);
+  for (const x of data.evidence ?? []) if (x.title === "This machine") x.facts = x.facts!.map(([l, v]) => [l, l === "Agent" ? v : "…"]);
   return JSON.stringify(data, null, 1) + "\n";
 }
 
-function expect(got, ...file) {
+function expect(got: string | null, ...file: string[]) {
   const f = path.join(EXPECTED, ...file);
-  if (UPDATE) fs.writeFileSync(f, got);
+  if (UPDATE) fs.writeFileSync(f, got!);
   else assert.equal(got, fs.readFileSync(f, "utf8"), `${path.relative(ROOT, f)} differs`);
 }
 
 /** The data packed in a page, the page without it or its policy, and the
  * policy. */
-function unpack(page) {
+function unpack(page: string): [data: string, rest: string, policy: string] {
   const [head, rest] = page.split('<script type="text/plain" id="data">');
   const end = rest.indexOf("</script>");
-  const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(head)[1];
+  const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(head)![1];
   return [zlib.gunzipSync(Buffer.from(rest.slice(0, end), "base64")).toString("utf8"),
     `${head.replace(policy, "/*POLICY*/")}<script type="text/plain" id="data">/*DATA*/${rest.slice(end)}`, policy];
 }
@@ -83,11 +92,11 @@ test("the page, its data and the spans stay what they were", () => {
   expect(stable(r.data), "local", "data.json");
   expect(r.spans, "local", "host.jsonl");
   expect(r.log, "local", "build.log");
-  const [packed, rest, policy] = unpack(r.page);
+  const [packed, rest, policy] = unpack(r.page!);
   assert.equal(packed, r.data);
   assert.equal(rest, fs.readFileSync(path.join(ROOT, "template.html"), "utf8"));
   // The page runs its own script, and loads nothing from elsewhere.
-  const script = /<script type="module">([^]*?)<\/script>/.exec(rest)[1];
+  const script = /<script type="module">([^]*?)<\/script>/.exec(rest)![1];
   const hash = crypto.createHash("sha256").update(script).digest("base64");
   assert.equal(policy, `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`);
 });
@@ -111,7 +120,7 @@ test("--reuse makes the page again from the last data, reading nothing else", ()
   const again = run(["--reuse"], { dir: first.dir, env: { CLAUDE_CONFIG_DIR: path.join(tmp, "nowhere"), PATH: "" } });
   assert.equal(again.status, 0, again.log);
   assert.match(again.log, /^wrote timeline\.html \(… MB\)\n$/);
-  assert.equal(unpack(again.page)[0], first.data);
+  assert.equal(unpack(again.page!)[0], first.data);
 });
 
 test("when GitLab does not answer, its last answer is taken again", { skip: scripts }, () => {
@@ -126,7 +135,7 @@ test("when GitLab never answered, its merge requests are left out", { skip: scri
   const r = run([], { config: FORGES, env: { FIXTURE_GITLAB: "down" } });
   assert.equal(r.status, 0, r.log);
   assert.match(r.log, /^GitLab unreachable \(dial tcp: connect: connection refused\): merge requests skipped$/m);
-  const data = JSON.parse(r.data);
+  const data = parse(r.data);
   assert.deepEqual(data.prs.map((p) => `${p.r}#${p.n}`), ["example/shop#7", "example/shop#8", "example/tea#3"]);
   assert.deepEqual(data.releases.map((x) => x.g), ["v1.0"]);
 });
@@ -134,30 +143,30 @@ test("when GitLab never answered, its merge requests are left out", { skip: scri
 test("without gh, GitHub is left out", { skip: scripts }, () => {
   // A PATH with git and the fixture's glab, and no gh.
   const bin = fs.mkdtempSync(path.join(tmp, "bin-"));
-  const git = process.env.PATH.split(path.delimiter).map((d) => path.join(d, "git")).find((p) => fs.existsSync(p));
-  fs.symlinkSync(git, path.join(bin, "git"));
+  const git = process.env.PATH!.split(path.delimiter).map((d) => path.join(d, "git")).find((p) => fs.existsSync(p));
+  fs.symlinkSync(git!, path.join(bin, "git"));
   fs.symlinkSync(path.join(STUBS, "glab"), path.join(bin, "glab"));
   fs.symlinkSync(process.execPath, path.join(bin, "node"));
   const r = run([], { config: FORGES, env: { PATH: bin } });
   assert.equal(r.status, 0, r.log);
   assert.match(r.log, /^gh is not installed: GitHub's pull requests and releases skipped$/m);
-  assert.deepEqual(JSON.parse(r.data).prs.map((p) => `${p.r}!${p.n}`), ["sub/lab!3", "sub/lab!4"]);
+  assert.deepEqual(parse(r.data).prs.map((p) => `${p.r}!${p.n}`), ["sub/lab!3", "sub/lab!4"]);
 });
 
 test("a folder with no config.json takes git's own author", () => {
   const r = run([], { config: null, env: { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "user.name", GIT_CONFIG_VALUE_0: "Test Author" } });
   assert.equal(r.status, 0, r.log);
-  assert.deepEqual(JSON.parse(r.data).commits, JSON.parse(run([]).data).commits);
+  assert.deepEqual(parse(r.data).commits, parse(run([]).data).commits);
 });
 
 test("--since bounds the commits, before config.json's `since`", () => {
-  const subjects = (r) => JSON.parse(r.data).commits.map((c) => c[3]);
+  const subjects = (r: RunResult) => parse(r.data).commits.map((c) => c[3]);
   assert.deepEqual(subjects(run([], { config: { ...LOCAL, since: "2026-11-03" } })), ["Load the parser", "Add the runner"]);
   assert.deepEqual(subjects(run(["--since", "2026-11-04"], { config: { ...LOCAL, since: "2026-11-03" } })), ["Add the runner"]);
 });
 
 test("what the CLI says when it cannot build", async (t) => {
-  const cases = [
+  const cases: [args: string[], config: object | string, said: string | RegExp][] = [
     [["--since", "2026-13-01"], LOCAL, '--since is to be a day such as 2026-10-01, not "2026-13-01"'],
     [[], { ...LOCAL, since: "yesterday" }, 'config.json: `since` is to be a day such as 2026-10-01, not "yesterday"'],
     [["--reuse"], LOCAL, "no data to reuse yet: run it without --reuse first"],
@@ -203,7 +212,7 @@ test("what the CLI says when it cannot build", async (t) => {
 
 /** The data of the page `file` a run wrote. */
 const evidenceFile = () => path.join(tmp, "machine", "evidence.json");
-const reportData = (r, file) => JSON.parse(unpack(fs.readFileSync(path.join(r.dir, file), "utf8"))[0]);
+const reportData = (r: RunResult, file: string) => parse(unpack(fs.readFileSync(path.join(r.dir, file), "utf8"))[0]);
 
 test("report lists the recent sessions, the last active first", () => {
   const r = run(["report"], { config: null });
@@ -220,7 +229,7 @@ test("a report holds one session, with each call's arguments and answer", () => 
   assert.equal(rest, fs.readFileSync(path.join(ROOT, "template.html"), "utf8"));
   expect(stable(packed), "report", "data.json");
   expect(r.log, "report", "build.log");
-  const data = JSON.parse(packed);
+  const data = parse(packed);
   assert.deepEqual(data.sessions.map((s) => s.id), ["cccc3333"]);
   assert.equal(data.depth.args.length, data.calls.length / 8);
   assert.equal(data.depth.answers.length, data.calls.length / 8);
@@ -228,14 +237,15 @@ test("a report holds one session, with each call's arguments and answer", () => 
 });
 
 test("a report takes config.json's plugins, unless --plugin names others", () => {
-  const plugins = (r) => Object.keys(reportData(r, "report-cccc3333.html").plugins);
+  const plugins = (r: RunResult) => Object.keys(reportData(r, "report-cccc3333.html").plugins);
   assert.deepEqual(plugins(run(["report", "--session", "cccc"])), ["pharo"]);
   assert.deepEqual(plugins(run(["report", "--session", "cccc"], { config: null })), []);
 });
 
 test("a fork's report holds its own records, not those it copied", () => {
   // B copied A's first records; F's copies name F, and their uuids are A's.
-  for (const [id, prompts] of [["bbbb2222", ["Fix the totals \ufffd", "Rename the list"]], ["ffff6666", ["Another way to list the prices"]]]) {
+  const forks: [string, string[]][] = [["bbbb2222", ["Fix the totals \ufffd", "Rename the list"]], ["ffff6666", ["Another way to list the prices"]]];
+  for (const [id, prompts] of forks) {
     const r = run(["report", "--session", id], { config: null });
     assert.equal(r.status, 0, r.log);
     const data = reportData(r, `report-${id}.html`);
@@ -289,7 +299,7 @@ test("--open opens the page written with the system's opener, or says it cannot"
 
 test("the recent sessions and latest go by last activity, not by when a transcript last changed", () => {
   const config = path.join(tmp, "renamed"), cwd = path.join(machine.HOME, "work", "lab");
-  const transcript = (sid) => path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`);
+  const transcript = (sid: string) => path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`);
   const active = "a1a1a1a1-0000-4000-8000-000000000001", renamed = "b2b2b2b2-0000-4000-8000-000000000002";
   write(transcript(active), session(active, cwd).prompt("2026-11-05T10:00:00.000Z", "Still at work").lines);
   write(transcript(renamed), session(renamed, cwd).prompt("2026-11-04T10:00:00.000Z", "Done yesterday").lines);
@@ -315,7 +325,9 @@ test("--from and --to narrow a report to what ran between them, cut at its edges
   assert.deepEqual(data.sessions.map((s) => [s.a, s.b]), [[60, 630]]);
   assert.deepEqual(data.prompts.map((p) => [p.t, p.e, p.aa]), [[60, 630, undefined]]);
   assert.deepEqual(data.calls.filter((_, i) => i % 8 === 0), [60, 120, 180, 240, 600]);
-  assert.deepEqual(data.depth.args.map((a) => a.code ?? a.name ?? a.classes?.[0] ?? a.class), ['| a | "sum" a := 3 + 4.\n a', "Parser", "ParserTest", "1 + 1", "lab-dev"]);
+  type Args = { code?: string; name?: string; classes?: string[]; class?: string };
+  assert.deepEqual((data.depth.args as Args[]).map((a) => a.code ?? a.name ?? a.classes?.[0] ?? a.class),
+    ['| a | "sum" a := 3 + 4.\n a', "Parser", "ParserTest", "1 + 1", "lab-dev"]);
   assert.deepEqual(data.failMsgs, ["Error: MessageNotUnderstood: Parser>>tokens"]);
   assert.deepEqual([data.compactions, data.apiErrors], [[], []]);
   assert.match(r.log, /^session cccc3333: 1 prompt, 5 tool calls, from 15:01 to 2026-11-03T15:10:30$/m);
@@ -324,13 +336,13 @@ test("--from and --to narrow a report to what ran between them, cut at its edges
 test("the main agent's compactions and the API's errors keep their numbers and codes, not their text", () => {
   const r = run([]);
   assert.equal(r.status, 0, r.log);
-  const data = JSON.parse(r.data);
+  const data = parse(r.data);
   // A's compaction, not its subagent's; C's, asked for. A's errors, its
   // subagent's among them, and C's.
   assert.deepEqual(data.compactions, [[901, 0, 0, 168000], [105090, 3, 1, 120000]]);
   assert.deepEqual(data.apiErrors, [[43, 0, 1, 10, "ENOTFOUND"], [320, 0, 2, 10, "529"], [105630, 3, 1, 10, "ECONNRESET"]]);
-  assert.equal(r.data.includes("The words of the compacted turn"), false);
-  assert.equal(r.data.includes("private host"), false);
+  assert.equal(r.data!.includes("The words of the compacted turn"), false);
+  assert.equal(r.data!.includes("private host"), false);
   // A report narrowed to them keeps them.
   const w = run(["report", "--session", "cccc", "--from", "15:11", "--to", "15:21"], { config: null });
   assert.equal(w.status, 0, w.log);
@@ -341,7 +353,7 @@ test("the main agent's compactions and the API's errors keep their numbers and c
 test("each call says which subagent made it, and each subagent the call that started it", () => {
   const r = run([]);
   assert.equal(r.status, 0, r.log);
-  const data = JSON.parse(r.data), call = (i, f) => data.calls[i * 8 + f];
+  const data = parse(r.data), call = (i: number, f: number) => data.calls[i * 8 + f];
   assert.equal(data.callAgents.length, data.calls.length / 8);
   // A's subagent, started by the Agent call whose answer names its transcript.
   assert.deepEqual(data.agents.map(([s, c]) => [data.sessions[s].id, data.tools[call(c, 5)], data.details[call(c, 6)]]),
@@ -374,7 +386,7 @@ test("an API error's reason is its HTTP status or its connection's code, never i
 });
 
 test("--keep leaves the other parts out of a report, and the page says which", () => {
-  const keep = (parts) => {
+  const keep = (parts: string): [Data, string] => {
     const r = run(["report", "--session", "cccc", "--keep", parts], { config: null });
     assert.equal(r.status, 0, r.log);
     return [reportData(r, "report-cccc3333.html"), r.log];
@@ -397,15 +409,15 @@ test("--keep leaves the other parts out of a report, and the page says which", (
 });
 
 test("a report holds the evidence it is given, its logs only when kept", () => {
-  const report = (keep) => {
+  const report = (keep: string) => {
     const r = run(["report", "--session", "cccc", "--evidence", evidenceFile(), "--keep", keep], { config: null });
     assert.equal(r.status, 0, r.log);
     return reportData(r, "report-cccc3333.html");
   };
-  const titles = (data) => data.evidence.map((x) => [x.source ?? "", x.title]);
+  const titles = (data: Data) => data.evidence.map((x) => [x.source ?? "", x.title]);
   const facts = report("details");
   assert.deepEqual(titles(facts), [["", "This machine"], ["lab-tools", "Versions"]]);
-  assert.deepEqual(facts.evidence[1].facts[1], ["Image", "~/.lab/images/dev/dev.image"]);
+  assert.deepEqual(facts.evidence[1].facts![1], ["Image", "~/.lab/images/dev/dev.image"]);
   assert.ok(facts.left.includes("logs"));
   assert.deepEqual(titles(report("logs")), [["", "This machine"], ["lab-tools", "Versions"], ["lab-tools", "Debug log"]]);
 });
@@ -413,7 +425,7 @@ test("a report holds the evidence it is given, its logs only when kept", () => {
 test("a tool makes its own report command, its evidence read for the session's range", async () => {
   assert.deepEqual(Object.keys(await import("@evref-bl/coding-agent-timeline")), ["report"]);
   const bin = path.join(tmp, "lab-report.mjs");
-  fs.writeFileSync(bin, `import { report } from ${JSON.stringify(pathToFileURL(path.join(ROOT, "lib", "index.js")).href)};
+  fs.writeFileSync(bin, `import { report } from ${JSON.stringify(pathToFileURL(path.join(ROOT, "lib", "index.ts")).href)};
 process.exitCode = await report(process.argv.slice(2), { command: "lab report", plugins: "pharo", evidence: [
   ({ cwd, start, end, resources }) => ({ source: "lab-tools", sections: [{ title: "Range", facts: [["Folder", cwd],
     ["From", new Date(start * 1000).toISOString()], ["To", new Date(end * 1000).toISOString()], ["Runs", 2],
@@ -465,7 +477,7 @@ test("a report blanks secrets and emails, and writes the home folder ~", () => {
   assert.equal(r.status, 0, r.log);
   const packed = unpack(fs.readFileSync(path.join(r.dir, "report-eeee9999.html"), "utf8"))[0];
   for (const secret of [token, "jane.doe@", "hunter22", machine.HOME, JSON.stringify(machine.HOME).slice(1, -1)]) assert.ok(!packed.includes(secret), secret);
-  const data = JSON.parse(packed), home = env.replace(machine.HOME, "~");
+  const data = parse(packed), home = env.replace(machine.HOME, "~");
   assert.deepEqual(data.prompts.map((p) => [p.x, p.a]), [["Push with [redacted secret], then mail [redacted email]", `Read ${home}.`]]);
   assert.deepEqual(data.details, ["", `cat ${home}`]);
   assert.deepEqual(data.depth, { args: [{ command: `cat ${home}` }], answers: ["GITHUB_TOKEN=[redacted secret]\nDB_PASSWORD=[redacted secret]"] });
@@ -505,11 +517,11 @@ test("open writes a page someone sent into this version's, reading only its data
 });
 
 test("what open says of a file that is not a page of the timeline", async (t) => {
-  const page = (blob) => `<script type="text/plain" id="data">${zlib.gzipSync(blob).toString("base64")}</script>`;
+  const page = (blob: string) => `<script type="text/plain" id="data">${zlib.gzipSync(blob).toString("base64")}</script>`;
   const files = { notes: "<p>notes</p>", older: page('{"v":1}'), two: page('{"v":2}') + page('{"v":2}'), list: page("[2]") };
   for (const [name, html] of Object.entries(files)) fs.writeFileSync(path.join(tmp, `${name}.html`), html);
-  const at = (name) => path.join(tmp, `${name}.html`);
-  const cases = [
+  const at = (name: string) => path.join(tmp, `${name}.html`);
+  const cases: [args: string[], status: number, said: string][] = [
     [["open"], 2, "coding-agent-timeline: open takes the page to open, one file; --help says more"],
     [["open", "a.html", "b.html"], 2, "coding-agent-timeline: open takes the page to open, one file, not 2; --help says more"],
     [["open", "a.html", "--session", "cccc"], 2, "coding-agent-timeline: --session is not open's; --help says more"],
@@ -530,7 +542,7 @@ test("what open says of a file that is not a page of the timeline", async (t) =>
 });
 
 test("what report says when it cannot build", async (t) => {
-  const cases = [
+  const cases: [args: string[], status: number, said: string][] = [
     [["report", "--session", "zz"], 1, 'no session\'s id starts with "zz": run report without --session to list the recent ones'],
     [["report", "--session", "a"], 1, 'several sessions\' ids start with "a": abcd7777-0000-4000-8000-000000000007, aaaa1111-0000-4000-8000-000000000001'],
     [["report", "--since", "2026-11-01"], 2, "coding-agent-timeline: --since is not report's; --help says more"],

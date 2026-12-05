@@ -8,8 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, beforeEach } from "node:test";
 import zlib from "node:zlib";
-import { chromium } from "playwright";
-import { writePage } from "../../lib/build.js";
+import { chromium } from "@playwright/test";
+import { writePage } from "../../lib/build.ts";
 
 export const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const EXPECTED = path.join(ROOT, "test", "fixture", "expected", "page.json");

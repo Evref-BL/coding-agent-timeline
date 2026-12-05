@@ -9,34 +9,63 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { dumps, roundEven, show } from "./text.js";
+import { dumps, roundEven, show } from "./text.ts";
+import type { Transcripts } from "./transcripts.ts";
+import type { Prompt } from "./types.ts";
 
 const SCOPE = "coding-agent-timeline";
-const FAIL_TYPES = { "input schema": "input_schema", "refused by the host": "refused_by_host", "exit code": "exit_code" };
+const FAIL_TYPES: Record<string, string> = { "input schema": "input_schema", "refused by the host": "refused_by_host", "exit code": "exit_code" };
 
-const id = (parts, n = 32) => crypto.createHash("md5").update(parts.map(show).join("\0")).digest("hex").slice(0, n);
+/** A span as collected: start, end, name, attributes and status. */
+type Span = [start: number, end: number, name: string, attrs: Record<string, unknown>, status: { code?: number; message?: string }];
 
-const value = (v) => (typeof v === "boolean" ? { boolValue: v }
+/** A span as OTLP JSON writes it. */
+interface OtlpSpan {
+  traceId: string;
+  spanId: string;
+  parentSpanId?: string;
+  name: string;
+  kind: number;
+  startTimeUnixNano: string;
+  endTimeUnixNano: string;
+  attributes: ReturnType<typeof attrs>;
+  status?: Span[4];
+}
+
+/** What writeSpans reads: the sessions to write, the transcripts' sessions,
+ * calls and usage, the prompts in order, the prompt a time in a session
+ * belongs to, and a failure's class. */
+export interface SpanInput extends Pick<Transcripts, "sessions" | "calls" | "results" | "usage" | "usageAgent"> {
+  sids: string[];
+  plist: Prompt[];
+  promptAt(sid: string, t: number): number;
+  failClass(msg: string): string;
+}
+
+const id = (parts: unknown[], n = 32) => crypto.createHash("md5").update(parts.map(show).join("\0")).digest("hex").slice(0, n);
+
+const value = (v: unknown) => (typeof v === "boolean" ? { boolValue: v }
   : Number.isInteger(v) ? { intValue: String(v) } : { stringValue: show(v) });
 
-const attrs = (d) => Object.entries(d).filter(([, v]) => v != null && v !== "").map(([key, v]) => ({ key, value: value(v) }));
+const attrs = (d: Record<string, unknown>) => Object.entries(d).filter(([, v]) => v != null && v !== "").map(([key, v]) => ({ key, value: value(v) }));
 
-function nanos(t) {
+function nanos(t: number): string {
   const x = t * 1e9;
   return BigInt(Number.isInteger(x) ? x : roundEven(x)).toString();
 }
 
 /** A call's tool as its server names it: Claude Code calls an MCP tool
  * mcp__<server>__<tool>. */
-const toolName = (name) => (name.startsWith("mcp__") ? [name.split("__").at(-1), "extension"] : [name, "function"]);
+const toolName = (name: string): [tool: string, type: string] =>
+  (name.startsWith("mcp__") ? [name.split("__").at(-1)!, "extension"] : [name, "function"]);
 
-const least = (xs) => xs.reduce((m, x) => (x < m ? x : m), Infinity);
+const least = (xs: number[]) => xs.reduce((m, x) => (x < m ? x : m), Infinity);
 
 /** Writes the spans to `file`, and answers how many. */
-export function writeSpans(file, { sids, sessions, plist, promptAt, calls, results, usage, usageAgent, failClass }) {
+export function writeSpans(file: string, { sids, sessions, plist, promptAt, calls, results, usage, usageAgent, failClass }: SpanInput): number {
   const known = new Set(sids);
-  const traces = new Map(); // sid, agent, turn -> {sid, agent, turn, spans: [[start, end, name, attrs, status]]}
-  const add = (sid, agent, turn, span) => {
+  const traces = new Map<string, { sid: string; agent: string; turn: number; spans: Span[] }>(); // keyed by sid, agent and turn
+  const add = (sid: string, agent: string, turn: number, span: Span) => {
     const key = JSON.stringify([sid, agent, turn]);
     let tr = traces.get(key);
     if (!tr) traces.set(key, (tr = { sid, agent, turn, spans: [] }));
@@ -49,14 +78,14 @@ export function writeSpans(file, { sids, sessions, plist, promptAt, calls, resul
     const res = results.get(cid);
     const end = res ? Math.max(c.t, res[0]) : c.t;
     const [tool, kind] = toolName(c.name);
-    const a = { "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": tool, "gen_ai.tool.type": kind,
+    const a: Record<string, unknown> = { "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": tool, "gen_ai.tool.type": kind,
       "gen_ai.tool.call.id": cid };
     if (c.inp != null) a["gen_ai.tool.call.arguments"] = dumps(c.inp, { ascii: false });
-    let status = {};
+    let status: Span[4] = {};
     if (res && res[1]) {
-      const cls = failClass(res[2]);
+      const cls = failClass(res[2]!);
       a["error.type"] = FAIL_TYPES[cls] ?? cls;
-      status = { code: 2, message: res[2] };
+      status = { code: 2, message: res[2]! };
     }
     add(c.sid, agent, turn, [c.t, end, `execute_tool ${tool}`, a, status]);
   }
@@ -85,7 +114,7 @@ export function writeSpans(file, { sids, sessions, plist, promptAt, calls, resul
       const end = spans.reduce((m, s) => (s[1] > m ? s[1] : m), -Infinity);
       const name = agent ? "subagent" : "main";
       const common = { "session.id": sessionId, "gen_ai.conversation.id": sid };
-      const out = [{ traceId: trace, spanId: root, name: `invoke_agent ${name}`, kind: 1,
+      const out: OtlpSpan[] = [{ traceId: trace, spanId: root, name: `invoke_agent ${name}`, kind: 1,
         startTimeUnixNano: nanos(start), endTimeUnixNano: nanos(end),
         attributes: attrs({ "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": name, ...common }) }];
       [...spans].sort((x, y) => x[0] - y[0]).forEach(([s, e, title, a, status], i) => {
@@ -94,7 +123,7 @@ export function writeSpans(file, { sids, sessions, plist, promptAt, calls, resul
           startTimeUnixNano: nanos(s), endTimeUnixNano: nanos(e),
           attributes: attrs({ ...a, ...common }), status });
       });
-      const resource = { "service.name": "claude-code", "service.version": sessions.get(sid).version ?? null };
+      const resource = { "service.name": "claude-code", "service.version": sessions.get(sid)!.version ?? null };
       fs.writeSync(fd, dumps({ resourceSpans: [{ resource: { attributes: attrs(resource) },
         scopeSpans: [{ scope: { name: SCOPE }, spans: out }] }] }, { ascii: false }) + "\n");
       n += out.length;

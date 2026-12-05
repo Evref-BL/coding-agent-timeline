@@ -3,4 +3,4 @@
  * function, for a tool to make its own report command of, giving the
  * evidence it knows of this machine. The command line is the rest.
  */
-export { report } from "./cli.js";
+export { report } from "./cli.ts";

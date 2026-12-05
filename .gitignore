@@ -9,3 +9,4 @@ spans/
 
 # The tests' own dependencies.
 node_modules/
+dist/

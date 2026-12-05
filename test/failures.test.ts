@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { failMessage, failures } from "../lib/failures.js";
-import * as pharo from "../plugins/pharo.js";
+import { failMessage, failures } from "../lib/failures.ts";
+import * as pharo from "../plugins/pharo.ts";
 
 test("a failure's message is its first line that says something", () => {
   assert.equal(failMessage("\n  Exit code 1\nfatal: not a git repository\n"), "Exit code 1 · fatal: not a git repository");
@@ -28,5 +28,5 @@ test("a failure's class and pattern take the plugins' rules", () => {
 });
 
 test("a plugin cannot add to a class that does not exist", () => {
-  assert.throws(() => failures([{ NAME: "x", FAIL_PATTERNS: { nope: "a" } }]), /does not exist/);
+  assert.throws(() => failures([{ NAME: "x", LABEL: "X", FAIL_PATTERNS: { nope: "a" } }]), /does not exist/);
 });

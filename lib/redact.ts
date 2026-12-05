@@ -46,9 +46,27 @@ const GENERIC = new Set(["root", "user", "admin", "administrator", "ubuntu", "ru
   "guest", "dev", "node", "app", "docker", "default", "test", "localhost", "mac", "macbook", "macbook-pro", "macbook-air",
   "imac", "mac-mini", "mac-studio", "mac-pro", "pc", "desktop", "laptop", "linux", "debian", "fedora", "raspberrypi", "windows"]);
 
+/** What a report blanks: the home folder, the user's names and the machine's. */
+export interface Who {
+  home?: string;
+  users?: string[];
+  host?: string;
+}
+
+/** A function blanking a string, which leaves anything else as it is. */
+export interface Redactor {
+  <T>(s: T): T;
+  /** How many strings it blanked. */
+  count: number;
+  /** A value, its strings blanked. */
+  deep<T>(v: T): T;
+  /** A call's arguments, blanked, and a property's value too when its name says it is a secret. */
+  args(v: unknown, key?: string): unknown;
+}
+
 /** The entropy of a string, in bits per character. */
-export function entropy(s) {
-  const n = new Map();
+export function entropy(s: string): number {
+  const n = new Map<string, number>();
   for (const c of s) n.set(c, (n.get(c) ?? 0) + 1);
   let h = 0;
   for (const k of n.values()) h -= (k / s.length) * Math.log2(k / s.length);
@@ -57,21 +75,21 @@ export function entropy(s) {
 
 // Code rather than a value: a path, or a name such as this.data.token with
 // no digit in it.
-const codeLike = (v) => /^[./~]/.test(v) || (/^[A-Za-z_$][\w$.]*$/.test(v) && !/\d/.test(v));
+const codeLike = (v: string) => /^[./~]/.test(v) || (/^[A-Za-z_$][\w$.]*$/.test(v) && !/\d/.test(v));
 
 /** Whether a value under `name` is to be blanked. */
-function secretValue(name, value) {
+function secretValue(name: string, value: string): boolean {
   if (codeLike(value)) return false;
   if (PASSWORD.test(name)) return value.length >= 6;
   return KEYISH.test(name) && value.length >= 16 && entropy(value) >= 3.5;
 }
 
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // A name standing on its own: not part of a longer name, path or address.
-const word = (s) => new RegExp(`(?<![\\w.-])${escape(s)}(?![\\w-]|\\.\\w)`, "gi");
+const word = (s: string) => new RegExp(`(?<![\\w.-])${escape(s)}(?![\\w-]|\\.\\w)`, "gi");
 
 /** What identifies this machine and its user, which a report blanks. */
-export function identity() {
+export function identity(): Required<Who> {
   let name = "";
   try {
     name = execFileSync("git", ["config", "--get", "user.name"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
@@ -81,16 +99,13 @@ export function identity() {
   return { home: os.homedir(), users: [user, name], host: os.hostname() };
 }
 
-/**
- * A function blanking what identifies `home`, `users` and `host`, and secrets,
- * in a string, which counts what it blanked in `redact.count`.
- * @param {{home?: string, users?: string[], host?: string}} who
- */
-export function redactor({ home = "", users = [], host = "" } = {}) {
+/** A function blanking what identifies `home`, `users` and `host`, and
+ * secrets, in a string, which counts what it blanked in `redact.count`. */
+export function redactor({ home = "", users = [], host = "" }: Who = {}): Redactor {
   // The home folder as paths write it: with either slash, doubled in JSON,
   // as Git Bash writes a Windows drive, and as Claude Code names a project's
   // folder after it, each character but letters and digits a dash.
-  const homes = new Set();
+  const homes = new Set<string>();
   let dashed = "";
   if (home.length > 1) {
     const fwd = home.replaceAll("\\", "/");
@@ -107,7 +122,7 @@ export function redactor({ home = "", users = [], host = "" } = {}) {
     const parts = u.trim().split(/[\s._-]+/).filter(Boolean);
     return parts.length < 2 ? [u.trim()] : [" ", ".", "-", "_", ""].map((j) => parts.join(j));
   }).filter((u) => u.length >= 3 && !GENERIC.has(u.toLowerCase())))];
-  const hostNames = new Set();
+  const hostNames = new Set<string>();
   if (host) {
     const h = host.replace(/\.(?:local|lan|home|localdomain)$/i, "");
     for (const x of [host, h]) if (x.length >= 3 && !GENERIC.has(x.toLowerCase())) hostNames.add(x);
@@ -115,13 +130,14 @@ export function redactor({ home = "", users = [], host = "" } = {}) {
   const people = names.sort((a, b) => b.length - a.length).map(word);
   const machines = [...hostNames].sort((a, b) => b.length - a.length).map(word);
 
-  const redact = (s) => {
-    if (typeof s !== "string" || !s) return s;
-    const blank = (what) => () => { redact.count++; return `[redacted ${what}]`; };
+  const redact = ((v: unknown) => {
+    if (typeof v !== "string" || !v) return v;
+    let s = v;
+    const blank = (what: string) => () => { redact.count++; return `[redacted ${what}]`; };
     for (const re of TOKENS) s = s.replace(re, blank("secret"));
-    s = s.replace(SCHEME, (m, scheme, space) => { redact.count++; return `${scheme}${space}[redacted secret]`; });
-    s = s.replace(USERINFO, (m, scheme) => { redact.count++; return `${scheme}[redacted secret]@`; });
-    s = s.replace(NAMED, (m, name, sep, value) => {
+    s = s.replace(SCHEME, (_: string, scheme: string, space: string) => { redact.count++; return `${scheme}${space}[redacted secret]`; });
+    s = s.replace(USERINFO, (_: string, scheme: string) => { redact.count++; return `${scheme}[redacted secret]@`; });
+    s = s.replace(NAMED, (m: string, name: string, sep: string, value: string) => {
       if (value.startsWith("[redacted") || !secretValue(name, value)) return m;
       redact.count++;
       return `${name}${sep}[redacted secret]`;
@@ -131,13 +147,11 @@ export function redactor({ home = "", users = [], host = "" } = {}) {
     for (const re of people) s = s.replace(re, blank("user"));
     for (const re of machines) s = s.replace(re, blank("host"));
     return s;
-  };
+  }) as Redactor;
   redact.count = 0;
-  /** A value, its strings redacted. */
-  redact.deep = (v) => typeof v === "string" ? redact(v) : Array.isArray(v) ? v.map(redact.deep)
-    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redact.deep(x)])) : v;
-  /** A call's arguments, redacted, and a property's value too when its name says it is a secret. */
-  redact.args = (v, key = "") => {
+  redact.deep = <T,>(v: T): T => (typeof v === "string" ? redact(v) : Array.isArray(v) ? v.map(redact.deep)
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redact.deep(x)])) : v) as T;
+  redact.args = (v: unknown, key = ""): unknown => {
     if (typeof v === "string") {
       if (key && !v.startsWith("[redacted") && secretValue(key, v)) { redact.count++; return "[redacted secret]"; }
       return redact(v);

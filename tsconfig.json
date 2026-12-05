@@ -1,0 +1,24 @@
+{
+  // The type check of the build, its plugins and their tests: `npm run
+  // typecheck`. What drives a browser, the page's tests and scripts/, runs
+  // code in the page too: test/page/tsconfig.json adds the DOM for it.
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["es2023"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "customConditions": ["timeline-source"],
+    "types": ["node"],
+    "strict": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["lib", "plugins", "bin", "test"],
+  "exclude": ["test/page", "test/fixture/expected"]
+}

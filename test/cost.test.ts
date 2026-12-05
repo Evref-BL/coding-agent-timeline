@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { costOf, pricesOf } from "../lib/cost.js";
+import { costOf, pricesOf } from "../lib/cost.ts";
 
 test("a request costs its tokens at its model's list prices, the cache's writes and fast mode included", () => {
   assert.equal(costOf("claude-opus-4-5-20251101", 1e6, 1e6, 1e6, 0, 0, 0, false), 5 + 25 + .5);

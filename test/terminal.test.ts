@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { linkTo, openFile, opener, showsLinks } from "../lib/terminal.js";
+import { linkTo, openFile, opener, showsLinks } from "../lib/terminal.ts";
 
 const tty = { isTTY: true }, pipe = { isTTY: false };
 

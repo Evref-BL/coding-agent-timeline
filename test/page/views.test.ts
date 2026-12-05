@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { writePage } from "../../lib/build.js";
-import { setUp, page, errors, tmp, usePage, open, view, expectView, tooltips, press, saveExport, ROOT } from "./helpers.js";
+import { writePage } from "../../lib/build.ts";
+import { setUp, page, errors, tmp, usePage, open, view, expectView, tooltips, press, saveExport, ROOT } from "./helpers.ts";
 
 setUp();
 

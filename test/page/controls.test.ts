@@ -3,7 +3,7 @@
 // sheet, Align and playback.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setUp, page, errors, tooltips } from "./helpers.js";
+import { setUp, page, errors, tooltips } from "./helpers.ts";
 
 setUp();
 

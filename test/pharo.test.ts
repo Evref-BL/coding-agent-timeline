@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { callDetail, callFields, listing, resources, selectorOf } from "../plugins/pharo.js";
+import type { Plugin } from "../lib/types.ts";
+import * as pharo from "../plugins/pharo.ts";
+import { callDetail, callFields, listing, resources, selectorOf } from "../plugins/pharo.ts";
+import type { PharoFields } from "../plugins/pharo.ts";
 
-const tool = (name) => `mcp__plugin_pharo-agent_pharo__${name}`;
+const tool = (name: string) => `mcp__plugin_pharo-agent_pharo__${name}`;
+
+test("the plugin exports what the build reads of a plugin", () => {
+  const plugin: Plugin<PharoFields> = pharo;
+  assert.equal(plugin.NAME, "pharo");
+});
 
 test("a method's selector comes from its pattern", () => {
   assert.equal(selectorOf("at: i put: x\n  ^ self"), "at:put:");
@@ -33,7 +41,7 @@ test("a Pharo call keeps the image it names", () => {
 });
 
 test("an image runs from its start to its stop, and takes the calls naming none", () => {
-  const call = (i, t, name, image, ok = true) =>
+  const call = (i: number, t: number, name: string, image: string | null, ok = true) =>
     ({ i, t, end: t + 1, name: `mcp__pharo__${name}`, ok, project: 0, cwd: "", fields: { image, all: false } });
   const [images] = resources([call(0, 100, "image_start", "dev"), call(1, 200, "evaluate", null),
     call(2, 300, "image_stop", "dev"), call(3, 400, "evaluate", null)], 0);

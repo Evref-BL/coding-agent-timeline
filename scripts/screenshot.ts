@@ -2,13 +2,14 @@
 // of work on a made-up machine, built by the build itself. Nobody's sessions
 // are in it, and the same seed draws the same day.
 //   npm run screenshot
+import { chromium } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { chromium } from "playwright";
-import { writePage } from "../lib/build.js";
-import { session, text, write } from "../test/fixture/make.js";
+import { writePage } from "../lib/build.ts";
+import { session, text, write } from "../test/fixture/make.ts";
+import type { SessionWriter } from "../test/fixture/make.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const DAY = "2026-11-02";
@@ -22,23 +23,23 @@ const random = () => {
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
-const between = (a, b) => a + random() * (b - a);
-const pick = (weighted) => {
+const between = (a: number, b: number) => a + random() * (b - a);
+const pick = <T,>(weighted: [T, number][]): T => {
   let r = random() * weighted.reduce((n, [, w]) => n + w, 0);
   for (const [x, w] of weighted) if ((r -= w) < 0) return x;
-  return weighted.at(-1)[0];
+  return weighted.at(-1)![0];
 };
-const at = (seconds) => new Date(Date.parse(`${DAY}T00:00:00Z`) + seconds * 1000).toISOString();
-const clock = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return (h - 1) * 3600 + m * 60; }; // Paris, UTC+1
+const at = (seconds: number) => new Date(Date.parse(`${DAY}T00:00:00Z`) + seconds * 1000).toISOString();
+const clock = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); return (h - 1) * 3600 + m * 60; }; // Paris, UTC+1
 
-const P = (tool) => `mcp__plugin_pharo-agent_pharo__${tool}`;
+const P = (tool: string) => `mcp__plugin_pharo-agent_pharo__${tool}`;
 const FILES = ["src/cart.ts", "src/checkout.ts", "src/prices.ts", "test/cart.test.ts", "README.md", "src/api.ts"];
-const TOOLS = {
+const TOOLS: Record<string, [string, number][]> = {
   web: [["Read", 8], ["Edit", 6], ["Grep", 3], ["Glob", 1], ["Bash", 6], ["WebFetch", 1], ["Write", 1]],
   pharo: [[P("evaluate"), 6], [P("method_compile"), 5], [P("class_get"), 3], [P("test_run"), 3], [P("method_search"), 2],
     ["Read", 1], ["Bash", 1]],
 };
-const inputOf = (name, image) => {
+const inputOf = (name: string, image?: string) => {
   const file = FILES[Math.floor(random() * FILES.length)];
   switch (name) {
     case "Read": case "Write": return { file_path: file };
@@ -58,12 +59,24 @@ const inputOf = (name, image) => {
 const usage = () => ({ usage: { input_tokens: Math.round(between(200, 3000)), output_tokens: Math.round(between(40, 400)),
   cache_read_input_tokens: Math.round(between(8000, 60000)), cache_creation_input_tokens: Math.round(between(200, 3000)) } });
 
+/** A made-up session: its title and prompts, the tools it calls, the image
+ * it works in, and by prompt what it commits and opens. */
+interface Plan {
+  title: string;
+  turns: string[];
+  tools: [string, number][];
+  image?: string;
+  commits?: (string | null)[];
+  prs?: (string | null)[];
+  subagent?: boolean;
+}
+
 let ids = 0;
 /** A session: its prompts, each with the calls it led to, and what it
  * committed and opened. Answers the session and when it ended. */
-function work(s, { start, turns, tools, image, repo, commits = [], prs = [], subagent = false }) {
+function work(s: SessionWriter, { start, turns, tools, image, repo, commits = [], prs = [], subagent = false }: Plan & { start: number; repo: string }) {
   let t = start;
-  const commitAt = [], prAt = [];
+  const commitAt: [t: number, message: string, id: string][] = [], prAt: [t: number, title: string, id: string][] = [];
   turns.forEach((words, k) => {
     s.prompt(at(t), words);
     t += between(3, 8);
@@ -105,16 +118,16 @@ function work(s, { start, turns, tools, image, repo, commits = [], prs = [], sub
   return { end: t, commitAt, prAt, repo };
 }
 
-function machine(root) {
+function machine(root: string): Record<string, string> {
   const home = path.join(root, "home"), work_ = path.join(home, "work"), config = path.join(root, "claude");
   const gitconfig = path.join(root, "gitconfig");
   fs.mkdirSync(work_, { recursive: true });
   fs.writeFileSync(gitconfig, "");
   const env = { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: config, TZ: "Europe/Paris",
     GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: "1" };
-  const git = (cwd, args, extra = {}) => execFileSync("git", ["-c", "commit.gpgsign=false", ...args],
+  const git = (cwd: string, args: string[], extra: Record<string, string> = {}) => execFileSync("git", ["-c", "commit.gpgsign=false", ...args],
     { cwd, encoding: "utf8", env: { ...process.env, ...env, ...extra } }).trim();
-  const repos = {};
+  const repos: Record<string, { dir: string; origin: string }> = {};
   for (const [name, origin] of [["shop-web", "example/shop-web"], ["shop-api", "example/shop-api"], ["price-rules", "example/price-rules"]]) {
     const dir = path.join(work_, name);
     fs.mkdirSync(dir);
@@ -123,9 +136,9 @@ function machine(root) {
     repos[name] = { dir, origin };
   }
   const projects = path.join(config, "projects");
-  const dirOf = (cwd) => "-home-ada-work-" + path.basename(cwd);
-  const sid = (n) => `${String(n).repeat(8)}-0000-4000-8000-00000000000${n}`;
-  const plan = [
+  const dirOf = (cwd: string) => "-home-ada-work-" + path.basename(cwd);
+  const sid = (n: number) => `${String(n).repeat(8)}-0000-4000-8000-00000000000${n}`;
+  const plan: [n: number, repo: string, start: string, spec: Plan][] = [
     [1, "shop-web", "09:05", { title: "Cart total", turns: ["Show the cart's total under the list", "Round the total to cents", "Add a test for an empty cart", "Keep the total in view when the list scrolls"],
       tools: TOOLS.web, commits: ["Show the cart's total", null, "Test an empty cart"], prs: [null, null, "Show the cart's total"], subagent: true }],
     [2, "shop-api", "09:25", { title: "Checkout endpoint", turns: ["Add the checkout endpoint", "Validate the payment fields", "Return 422 on a bad card", "Log the failed payments"],
@@ -139,7 +152,7 @@ function machine(root) {
     [6, "shop-api", "15:10", { title: "Release 1.2", turns: ["Release the checkout", "Write the release notes"],
       tools: TOOLS.web, commits: ["Prepare 1.2"], prs: [] }],
   ];
-  const prs = [], releases = { "example/shop-api": [], "example/shop-web": [], "example/price-rules": [] };
+  const prs: object[] = [], releases: Record<string, object[]> = { "example/shop-api": [], "example/shop-web": [], "example/price-rules": [] };
   let prNumber = 10;
   for (const [n, repo, start, spec] of plan) {
     const s = session(sid(n), repos[repo].dir, { entry: n % 2 ? "cli" : "claude-desktop" })
@@ -158,10 +171,11 @@ function machine(root) {
     // The calls' results name what they made: the commit's hash, the pull request's address.
     const hashes = git(repos[repo].dir, ["log", "--format=%h %s", "--reverse"]).split("\n");
     for (const line of s.lines) {
-      const c = line.message?.content?.[0];
+      const message = typeof line === "string" ? undefined : (line.message as { content?: Record<string, unknown>[] } | undefined);
+      const c = message?.content?.[0];
       if (c?.type !== "tool_result") continue;
       const commit = done.commitAt.find(([, , id]) => id === c.tool_use_id);
-      if (commit) c.content = `[main ${hashes.find((h) => h.endsWith(" " + commit[1])).split(" ")[0]}] ${commit[1]}`;
+      if (commit) c.content = `[main ${hashes.find((h) => h.endsWith(" " + commit[1]))!.split(" ")[0]}] ${commit[1]}`;
       const pr = done.prAt.find(([, , id]) => id === c.tool_use_id);
       if (pr) c.content = `https://github.com/${repos[repo].origin}/pull/${prNumber + 1}\n`;
     }
@@ -187,7 +201,7 @@ try {
   const out = path.join(tmp, "out");
   fs.mkdirSync(out);
   fs.writeFileSync(path.join(out, "config.json"), JSON.stringify({ author: AUTHOR[0], github: { user: "ada" }, plugins: ["pharo"] }));
-  execFileSync(process.execPath, [path.join(ROOT, "bin", "coding-agent-timeline.js")], { cwd: out, stdio: ["ignore", "ignore", "inherit"],
+  execFileSync(process.execPath, [path.join(ROOT, "bin", "coding-agent-timeline.ts")], { cwd: out, stdio: ["ignore", "ignore", "inherit"],
     env: { ...process.env, ...env, PATH: path.join(ROOT, "test", "fixture", "bin") + path.delimiter + process.env.PATH } });
   // Built that evening, not today.
   const data = JSON.parse(fs.readFileSync(path.join(out, ".data.json"), "utf8"));
@@ -199,7 +213,7 @@ try {
       locale: "en-GB", timezoneId: "Europe/Paris", colorScheme: "light" });
     await page.clock.setFixedTime(new Date(`${DAY}T16:45:00Z`));
     await page.goto("file://" + path.join(out, "timeline.html"));
-    await page.waitForFunction(() => document.querySelector("#stats").textContent.length > 0);
+    await page.waitForFunction(() => document.querySelector("#stats")!.textContent!.length > 0);
     await page.fill("#from", `${DAY}T08:55`);
     await page.fill("#to", `${DAY}T16:40`);
     await page.locator("#to").press("Enter");

@@ -2,10 +2,10 @@
 // so that no scanner takes this file for one holding secrets.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BLANKED, entropy, redactor } from "../lib/redact.js";
+import { BLANKED, entropy, redactor } from "../lib/redact.ts";
 
 const SECRET = "[redacted secret]";
-const random = (n, chars = "aZ3kQ9xP2mW7vB5nR8tL4yD6") => Array.from({ length: n }, (_, i) => chars[(i * 7 + (i >> 2)) % chars.length]).join("");
+const random = (n: number, chars = "aZ3kQ9xP2mW7vB5nR8tL4yD6") => Array.from({ length: n }, (_, i) => chars[(i * 7 + (i >> 2)) % chars.length]).join("");
 
 test("the home folder reads ~, however a path writes it", () => {
   const mac = redactor({ home: "/Users/jane.doe" });
@@ -60,7 +60,7 @@ test("a value named like a secret is blanked when it looks like one", () => {
 test("each blank leaves a mark the page counts", () => {
   const r = redactor({ users: ["jdoe"], host: "box1" });
   const s = r(`jdoe@box1 jdoe box1 ${"ghp_" + random(36)}`);
-  assert.equal(s.match(BLANKED).length, r.count);
+  assert.equal(s.match(BLANKED)!.length, r.count);
   assert.equal(r.deep({ a: ["jdoe", 3, null], b: { c: "box1" } }).b.c, "[redacted host]");
 });
 

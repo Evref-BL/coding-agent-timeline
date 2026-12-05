@@ -4,11 +4,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { REPORT_PARTS, build, checkEvidence, openPage } from "./build.js";
-import { BuildError } from "./errors.js";
-import { openFile, opener } from "./terminal.js";
-import { cut } from "./text.js";
-import { findSession, recentSessions } from "./transcripts.js";
+import type { ParseArgsOptionsConfig } from "node:util";
+import { REPORT_PARTS, build, checkEvidence, openPage } from "./build.ts";
+import type { Evidence, EvidenceGiven } from "./build.ts";
+import { BuildError } from "./errors.ts";
+import { openFile, opener } from "./terminal.ts";
+import { cut } from "./text.ts";
+import { findSession, recentSessions } from "./transcripts.ts";
 
 const TIMELINE = "coding-agent-timeline";
 
@@ -19,7 +21,7 @@ const TIMELINE_OPTIONS = {
   spans: { type: "boolean" },
   open: { type: "boolean" },
   help: { type: "boolean", short: "h" },
-};
+} as const satisfies ParseArgsOptionsConfig;
 const REPORT_OPTIONS = {
   session: { type: "string" },
   from: { type: "string" },
@@ -30,28 +32,28 @@ const REPORT_OPTIONS = {
   out: { type: "string" },
   open: { type: "boolean" },
   help: { type: "boolean", short: "h" },
-};
+} as const satisfies ParseArgsOptionsConfig;
 const OPEN_OPTIONS = {
   out: { type: "string" },
   open: { type: "boolean" },
   help: { type: "boolean", short: "h" },
-};
+} as const satisfies ParseArgsOptionsConfig;
 
-const reportSynopsis = (command, indent) => `${command} [--session ID] [--from TIME] [--to TIME] [--keep PARTS]
+const reportSynopsis = (command: string, indent: number) => `${command} [--session ID] [--from TIME] [--to TIME] [--keep PARTS]
 ${" ".repeat(indent + command.length + 1)}[--evidence FILE]... [--plugin NAME]... [--out FILE] [--open]`;
 const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [--reuse] [--spans] [--open]
        ${reportSynopsis(`${TIMELINE} report`, 7)}
        ${TIMELINE} open FILE [--out FILE] [--open]`;
 
 /** Text cut into lines of `width` at most, at spaces. */
-const wrap = (text, width = 78) => text.split(" ").reduce((lines, w) => {
+const wrap = (text: string, width = 78) => text.split(" ").reduce((lines: string[], w) => {
   const last = lines.at(-1);
   if (last && last.length + 1 + w.length <= width) lines[lines.length - 1] = `${last} ${w}`;
   else lines.push(w);
   return lines;
 }, []).join("\n");
 
-const reportHelp = (name, plugins = null) => `${wrap(`${name} builds the page of one session, with each call's arguments and \
+const reportHelp = (name: string, plugins: string[] | null = null) => `${wrap(`${name} builds the page of one session, with each call's arguments and \
 answer, as report-<id>.html in the current folder. It also holds what this machine runs: its system, its \
 processor and the agent's version, and what the tools that ran say of it, such as their versions and logs. \
 The home folder reads ~ in it, and strings shaped like secrets, emails, your name and the machine's are \
@@ -112,22 +114,25 @@ its own script and nothing else: nothing the sender wrote runs on your machine."
   --open           open it once written, in the app that opens .html files`;
 
 /** A command's answer to a mistake in its arguments: status 2. */
-function usageError(synopsis, command, message) {
+function usageError(synopsis: string, command: string, message: string): number {
   process.stderr.write(`${synopsis}\n${command}: ${message}; --help says more\n`);
   return 2;
 }
 
 /** The option an unknown-option error names, or null. */
-const unknownOption = (e) => (e.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? /'([^']+)'/.exec(e.message)?.[1] ?? null : null);
+const unknownOption = (e: unknown) => {
+  const { code, message } = e as NodeJS.ErrnoException;
+  return code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? /'([^']+)'/.exec(message)?.[1] ?? null : null;
+};
 
 /** Opens the page written, as --open asks, or says it cannot: the page is
  * written all the same. */
-async function show(page) {
+async function show(page: string): Promise<void> {
   if (!(await openFile(page))) process.stderr.write(`cannot open the page: ${opener(page)[0]} did not start; open it in a browser\n`);
 }
 
 /** Runs what failed with a BuildError as a message and status 1. */
-async function running(work) {
+async function running(work: () => Promise<void>): Promise<number> {
   try {
     await work();
     return 0;
@@ -141,15 +146,14 @@ async function running(work) {
 /**
  * The timeline's command line: `argv` without node and the script. Answers
  * the exit status.
- * @param {string[]} argv
  */
-export async function main(argv) {
+export async function main(argv: string[]): Promise<number> {
   let tokens;
   try {
     ({ tokens } = parseArgs({ args: argv, options: { ...TIMELINE_OPTIONS, ...REPORT_OPTIONS },
       allowPositionals: true, strict: false, tokens: true }));
   } catch (e) {
-    return usageError(timelineSynopsis(), TIMELINE, e.message);
+    return usageError(timelineSynopsis(), TIMELINE, (e as Error).message);
   }
   const first = tokens.find((t) => t.kind === "positional");
   if (first?.value === "report") {
@@ -163,7 +167,7 @@ export async function main(argv) {
     const option = unknownOption(e);
     const name = option?.replace(/^-+/, "");
     return usageError(timelineSynopsis(), TIMELINE, name && Object.hasOwn(REPORT_OPTIONS, name)
-      ? `${option} is not an option of the timeline; report takes it` : e.message);
+      ? `${option} is not an option of the timeline; report takes it` : (e as Error).message);
   }
   if (args.help) {
     process.stdout.write(timelineHelp() + "\n");
@@ -177,14 +181,14 @@ export async function main(argv) {
 }
 
 /** The open command: `argv` its arguments, after its name. */
-function open(argv) {
-  const fail = (message) => usageError(timelineSynopsis(), TIMELINE, message);
+function open(argv: string[]): number | Promise<number> {
+  const fail = (message: string) => usageError(timelineSynopsis(), TIMELINE, message);
   let args, positionals;
   try {
     ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: OPEN_OPTIONS }));
   } catch (e) {
     const option = unknownOption(e);
-    return fail(option ? `${option} is not open's` : e.message);
+    return fail(option ? `${option} is not open's` : (e as Error).message);
   }
   if (args.help) {
     process.stdout.write(timelineHelp() + "\n");
@@ -198,6 +202,16 @@ function open(argv) {
   });
 }
 
+/** What report takes beside its arguments: see report. `synopsisIndent`
+ * and `own` are the timeline's own report command's. */
+export interface ReportOptions {
+  command?: string;
+  evidence?: EvidenceGiven;
+  plugins?: string[] | null;
+  synopsisIndent?: number;
+  own?: boolean;
+}
+
 /**
  * The report command: `argv` its arguments, after the command's own name.
  * Answers the exit status. `command` is its name in its help and messages;
@@ -206,14 +220,13 @@ function open(argv) {
  * one, called with the session's folder and range once it is picked (see
  * build); `plugins` the plugins built in when no --plugin is given, instead
  * of config.json's.
- * @param {string[]} argv
- * @param {{command?: string, evidence?: object | Function | Array<object | Function>, plugins?: string[]}} [options]
  */
-export async function report(argv, { command = `${TIMELINE} report`, evidence = [], plugins = null, synopsisIndent, own = false } = {}) {
+export async function report(argv: string[], { command = `${TIMELINE} report`, evidence = [], plugins = null, synopsisIndent, own = false }:
+  ReportOptions = {}): Promise<number> {
   // Another tool's report reads no config.json, which may be that tool's.
   plugins = plugins == null ? (own ? null : []) : [plugins].flat();
   const synopsis = own ? timelineSynopsis() : `usage: ${reportSynopsis(command, synopsisIndent ?? 7)}`;
-  const fail = (message) => usageError(synopsis, own ? TIMELINE : command, message);
+  const fail = (message: string) => usageError(synopsis, own ? TIMELINE : command, message);
   let args, positionals;
   try {
     ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: REPORT_OPTIONS }));
@@ -221,7 +234,7 @@ export async function report(argv, { command = `${TIMELINE} report`, evidence = 
     const option = unknownOption(e);
     const name = option?.replace(/^-+/, "");
     if (own && name && Object.hasOwn(TIMELINE_OPTIONS, name)) return fail(`${option} is not report's`);
-    return fail(option ? `no option ${option}` : e.message);
+    return fail(option ? `no option ${option}` : (e as Error).message);
   }
   if (args.help) {
     process.stdout.write(own ? timelineHelp() + "\n" : `${synopsis}\n\n${reportHelp(command, plugins)}\n`);
@@ -231,7 +244,7 @@ export async function report(argv, { command = `${TIMELINE} report`, evidence = 
   const narrowing = ["from", "to", "keep", "evidence", "out"].find((o) => o in args);
   if (narrowing && args.session === undefined) return fail(`--${narrowing} needs --session, which names the session to report`);
   // The parts kept: names with commas or spaces between them, in any case.
-  let keep = null;
+  let keep: string[] | null = null;
   if (args.keep) {
     const names = args.keep.flatMap((k) => k.toLowerCase().split(/[\s,]+/)).filter(Boolean);
     const bad = names.find((k) => !REPORT_PARTS.includes(k) && k !== "all" && k !== "none");
@@ -260,23 +273,24 @@ export async function report(argv, { command = `${TIMELINE} report`, evidence = 
 
 /** A file's text: UTF-8, or UTF-16 after its byte-order mark, which
  * Windows PowerShell 5.1 writes when it redirects a command's output. */
-function text(bytes) {
+function text(bytes: Buffer): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString("utf16le");
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(2)).swap16().toString("utf16le");
   return bytes.toString("utf8").replace(/^\uFEFF/, "");
 }
 
 /** The evidence a file holds, checked. */
-function evidenceFile(file) {
-  let given;
+function evidenceFile(file: string): Evidence[] {
+  let given: unknown;
   try {
     given = JSON.parse(text(fs.readFileSync(file)));
   } catch (e) {
-    throw new BuildError(`--evidence ${file}: ${e.code === "ENOENT" ? "no such file" : e.message}`);
+    const err = e as NodeJS.ErrnoException;
+    throw new BuildError(`--evidence ${file}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
   }
   try {
     return checkEvidence(given);
   } catch (e) {
-    throw new BuildError(`--evidence ${file}: ${e.message}`);
+    throw new BuildError(`--evidence ${file}: ${(e as Error).message}`);
   }
 }

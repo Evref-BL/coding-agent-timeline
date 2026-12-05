@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clipEnds, firstLine } from "../lib/calls.js";
-import { Pattern, compareStrings, cut, dumps, length, or, roundEven, roundTo, show, splitLines, strip, truthy } from "../lib/text.js";
+import { clipEnds, firstLine } from "../lib/calls.ts";
+import { Pattern, compareStrings, cut, dumps, length, or, roundEven, roundTo, show, splitLines, strip, truthy } from "../lib/text.ts";
 
 test("strip takes off Unicode whitespace, and no byte-order mark", () => {
   assert.equal(strip("　\x1c a b \n"), "a b");
@@ -37,7 +37,7 @@ test("numbers round half to even, on their exact value", () => {
 test("a value is true as JSON data has it", () => {
   for (const v of [null, undefined, "", 0, false, [], {}]) assert.equal(truthy(v), false);
   for (const v of ["a", 1, true, [0], { a: 0 }]) assert.equal(truthy(v), true);
-  assert.deepEqual(or([], "", { a: 1 }), { a: 1 });
+  assert.deepEqual(or<unknown>([], "", { a: 1 }), { a: 1 });
   assert.equal(or(null, ""), "");
 });
 
@@ -53,7 +53,7 @@ test("dumps puts a space after separators and escapes past ASCII", () => {
 });
 
 test("patterns read words, digits and spaces of any script", () => {
-  assert.equal(new Pattern(String.raw`/[\w.]+`).search("in /Téléchargements/x")[0], "/Téléchargements");
+  assert.equal(new Pattern(String.raw`/[\w.]+`).search("in /Téléchargements/x")![0], "/Téléchargements");
   assert.ok(new Pattern(String.raw`\bno\b`).search("é no"));
   assert.equal(new Pattern(String.raw`\bno\b`).search("éno"), null);
   assert.ok(new Pattern(String.raw`\d+`).fullmatch("٣٤"));
@@ -72,7 +72,7 @@ test("match is anchored at the start, sub replaces every match", () => {
   assert.equal(new Pattern("b").match("ab"), null);
   assert.ok(new Pattern("a").match("ab"));
   assert.equal(new Pattern("(o)").sub("[\\1]", "foo"), "f[o][o]");
-  assert.equal(new Pattern(String.raw`\-\"`).search('a-"')[0], '-"');
+  assert.equal(new Pattern(String.raw`\-\"`).search('a-"')![0], '-"');
 });
 
 test("clipEnds keeps a text's head and end, and says how much it cut", () => {
