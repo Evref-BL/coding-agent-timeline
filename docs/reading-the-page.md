@@ -62,6 +62,11 @@ calls by kind, the tools used most with the time they took, and the failed
 calls, by class, by what the agent did next, by tool, and by error message
 when the same one repeats. Click one to outline its calls and list them.
 
+What a click or a search lights stays lit while you move around: the failed
+calls outlined, what is open in the panel, the search's matches. **Clear**,
+beside the search, or Esc takes them all off; its tooltip names what it will
+clear.
+
 The agent's work is its worktime, the sum of its turns less the time it
 waited for your answers, beside the sessions' length; how much of it went to
 the main agent's tool calls; the models it ran; the largest context it sent;

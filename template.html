@@ -240,6 +240,7 @@ a { color: var(--accent); }
       <button class="btn" id="scopeBtn" aria-expanded="false" aria-controls="scopePop" title="What to search in">Everything</button>
       <div class="pop" id="scopePop" hidden></div>
     </div>
+    <button class="btn" id="clearBtn" disabled title="Nothing is highlighted">Clear</button>
     <div class="hid" id="hid" hidden>
       <button class="btn" id="hidBtn" aria-expanded="false" aria-controls="hidPop"></button>
       <div class="pop" id="hidPop" hidden></div>
@@ -1070,7 +1071,28 @@ function ticks() {
   }
   return { step, out };
 }
-function drawAll() { draw(); drawOverview(); updateStats(); }
+function drawAll() { draw(); drawOverview(); updateStats(); updateClear(); }
+// What the page highlights, each left on by a click or a search until it is
+// cleared: the search's matches, the failed calls picked in the panel, and
+// what is open in it with its turn and message.
+function highlights() {
+  const h = [];
+  if (state.q) h.push(`the search “${state.q}”`);
+  if (state.fsel) h.push("the failed calls outlined");
+  if (state.pick || state.sel >= 0 || state.msgSel) h.push(state.pick ? "what is picked" : "the turn picked");
+  return h;
+}
+function clearHighlights() {
+  state.q = ""; $("q").value = ""; state.fsel = null; state.sel = -1; state.pick = null; state.msgSel = null;
+  drawAll(); renderPanel();
+}
+let clearTip = null;
+function updateClear() {
+  const h = highlights(), tip = h.length ? `Clear ${h.length > 1 ? h.slice(0, -1).join(", ") + " and " + h.at(-1) : h[0]} (Esc)` : "Nothing is highlighted";
+  if (tip === clearTip) return;
+  clearTip = tip; const b = $("clearBtn"); b.disabled = !h.length; b.title = tip;
+}
+$("clearBtn").onclick = clearHighlights;
 function draw() {
   if (!W) return;
   const top = wrap.scrollTop;
@@ -1816,7 +1838,7 @@ tl.addEventListener("dblclick", e => {
 });
 document.addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || document.querySelector(".expView")) return;
-  if (e.key === "Escape") { state.sel = -1; state.pick = null; drawAll(); renderPanel(); }
+  if (e.key === "Escape") clearHighlights();
   if ((state.pick || state.sel >= 0) && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
     if (state.pick) stepPick(e.key === "ArrowLeft" ? -1 : 1); else stepPrompt(e.key === "ArrowLeft" ? -1 : 1, e.shiftKey);
     e.preventDefault();
@@ -2153,6 +2175,7 @@ function kindBars(counts) {
   return `<div class="bars">` + KINDS.map((k, i) => `<span>${esc(k.n)}</span><div class="track"><div class="fill" style="width:${counts[i] / max * 100}%;background:${colors.kinds[i]}"></div></div><span class="n">${counts[i].toLocaleString()}</span>`).join("") + `</div>`;
 }
 function renderPanel() {
+  updateClear();
   if (state.pick) return renderPick();
   if (state.sel >= 0) return renderPrompt(state.sel);
   const qm = search();

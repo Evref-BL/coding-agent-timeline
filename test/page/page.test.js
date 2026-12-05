@@ -696,3 +696,30 @@ test("a call's panel says the page keeps its summary only, and a session's card 
   await page.keyboard.press("Escape");
   assert.deepEqual(errors, []);
 });
+
+test("the header's Clear takes off what a click or a search left highlighted, wherever the panel is", async () => {
+  await page.keyboard.press("Escape");
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  const clear = page.locator("#clearBtn");
+  assert.ok(await clear.isDisabled(), "Clear is on with nothing highlighted");
+  await page.locator("#panel [data-fs]").first().click();
+  assert.equal(await clear.getAttribute("title"), "Clear the failed calls outlined (Esc)");
+  // A failed call's panel has no clear of its own; the outline stays.
+  await page.locator("#panel [data-fc]").first().click();
+  assert.equal(await page.locator("#fclear").count(), 0);
+  await page.fill("#q", "price");
+  await page.waitForFunction(() => document.querySelector("#clearBtn").title.startsWith("Clear the search"));
+  assert.equal(await clear.getAttribute("title"), "Clear the search “price”, the failed calls outlined and what is picked (Esc)");
+  await clear.click();
+  assert.ok(await clear.isDisabled(), "Clear stayed on after clearing");
+  assert.equal(await page.inputValue("#q"), "");
+  assert.equal(await page.locator("#fpicked").count(), 0, "the failed calls are still picked");
+  // Escape does the same.
+  await page.locator("#panel [data-fs]").first().click();
+  await page.locator("#tl").focus();
+  await page.keyboard.press("Escape");
+  assert.ok(await clear.isDisabled(), "Escape left the failed calls outlined");
+  assert.deepEqual(errors, []);
+});
