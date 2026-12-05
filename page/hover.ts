@@ -5,6 +5,7 @@ import { dateOf, dfFullSec, esc, fmt, fmtDur, fmtIn, fmtN, fmtUsd, prNum } from 
 import { state, view } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { tip, tl, wrap } from "./dom.ts";
+import { CTX_MAX } from "./controls.ts";
 import { lanes, markedPrs, relayout, sessionLane, stepAt } from "./layout.ts";
 import { markers } from "./markers.ts";
 import { placePlayhead, setPlayT } from "./playback.ts";
@@ -12,7 +13,9 @@ import { MAC, laneKey, soloClick } from "./lanes.ts";
 import { draw, drawAll, frames, meterLine, soloHtml, stepGroup, stepHtml, stepOk, toggleGroup } from "./draw.ts";
 import { setView, siblingsOf } from "./pointer.ts";
 import { cardEnd, hit, laneAt } from "./hit.ts";
-import { CTX_MAX, copyText, pick, renderPanel, reportCommand, setHidden } from "./main.ts";
+import { renderPanel } from "./panel.ts";
+import { copyText, pick, reportCommand } from "./picks.ts";
+import { setHidden } from "./stats.ts";
 
 export function hideTip() { tip.hidden = true; }
 // The tooltip's size is read once per content; following the pointer only

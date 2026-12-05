@@ -10,7 +10,7 @@ import { noteRange } from "./zoom.ts";
 import { callsIn, itemKey, order, ordered, repoBusy, repoKey, shownItem0, shownRepo, shownRepo0, shownSession0, soloOn, soloPick, soloed, sortLanes } from "./lanes.ts";
 import { draw, drawAll } from "./draw.ts";
 import { drawOverview } from "./overview.ts";
-import { placeFold, syncRange } from "./main.ts";
+import { placeFold, syncRange } from "./history.ts";
 
 // ---- Layout ---------------------------------------------------------------
 export let GUTTER = 210;

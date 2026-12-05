@@ -5,6 +5,7 @@ import { dateOf, dfDay, dfTime, esc, fmtDur, lowerBound, prNum } from "./format.
 import { colors, failMatch, init, markOn, readColors, state, view } from "./state.ts";
 import { search, sessionName } from "./search.ts";
 import { $, ctx, tl, wrap } from "./dom.ts";
+import { CTX_MAX } from "./controls.ts";
 import { AXIS, CALLH, CROW, CTXH, FOLD_W, GUTTER, H, PRH, PROW, RH, VK, W, agentLane, callTop, dpr, kRow, lanes, markedPrs, prSteps, relayout, rhOf, sessionLane, stepAt } from "./layout.ts";
 import { markerX, markers } from "./markers.ts";
 import { placeCursor, placePlayhead } from "./playback.ts";
@@ -12,7 +13,10 @@ import { MAC, laneKey, solo, soloPick, soloSafe, soloed } from "./lanes.ts";
 import { drawOverview } from "./overview.ts";
 import { drawLaneDrag } from "./pointer.ts";
 import { laneAt } from "./hit.ts";
-import { CTX_MAX, REPORTS, folds, picked, renderPanel, reportCommand, updateStats } from "./main.ts";
+import { renderPanel } from "./panel.ts";
+import { REPORTS, picked, reportCommand } from "./picks.ts";
+import { updateStats } from "./stats.ts";
+import { folds } from "./history.ts";
 
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { readColors(); drawAll(); });
 

@@ -8,7 +8,7 @@ import { AXIS, CROW, CTXH, FOLD_W, GUTTER, PRH, PROW, RH, VK, W, agentLane, call
 import { markerAt } from "./markers.ts";
 import { laneKey } from "./lanes.ts";
 import { HIDE, STEP, contextAt, hideBox, laneGroup, repoCommits, repoRels, reportBtnBox, soloBox, stepBox, subsBox, tOf } from "./draw.ts";
-import { REPORTS, reportCommand } from "./main.ts";
+import { REPORTS, reportCommand } from "./picks.ts";
 
 // ---- Hit testing ----------------------------------------------------------
 export function laneAt(y) {

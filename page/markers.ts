@@ -4,10 +4,12 @@ import { D, T0 } from "./data.ts";
 import { dateOf, dfDay, dfFull, esc } from "./format.ts";
 import { EXPORT_ID, MARKS_KEY, hiddenMarks, init, setHiddenMarks, state, view } from "./state.ts";
 import { $, projSel } from "./dom.ts";
+import { placePop, refilter, renderLegend } from "./controls.ts";
 import { HIDDEN_KEY, hiddenLanes, setHiddenLanes, solo } from "./lanes.ts";
 import { draw, flagW, xOf } from "./draw.ts";
 import { setView } from "./pointer.ts";
-import { folds, placePop, refilter, renderHidden, renderLegend, setFold } from "./main.ts";
+import { renderHidden } from "./stats.ts";
+import { folds, setFold } from "./history.ts";
 
 // ---- Markers and saved views ------------------------------------------------
 // Markers keep their time, not their place in the data, so that a page built

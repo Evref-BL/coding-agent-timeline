@@ -6,10 +6,10 @@ import { esc, lowerBound } from "./format.ts";
 import { EXPORT_ID, init, repoInProject, state, view, visibleProject } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $ } from "./dom.ts";
+import { placePop, refilter } from "./controls.ts";
 import { lanes, relayout } from "./layout.ts";
 import { laneGroup } from "./draw.ts";
 import { hideTip } from "./hover.ts";
-import { placePop, refilter } from "./main.ts";
 
 // How many items of each resource type ran at once, as steps [t, count], for
 // the projects shown.
