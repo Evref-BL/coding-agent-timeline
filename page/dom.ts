@@ -1,10 +1,14 @@
 // The page's own elements, found once.
 
-
-export const $ = id => document.getElementById(id);
+export const $ = (id) => document.getElementById(id);
 export const projSel = $("project");
-export const wrap = $("wrap"), tl = $("tl"), spacer = $("spacer"), ctx = tl.getContext("2d");
-export const alignC = $("align"), actx = alignC.getContext("2d");
-export const ov = $("ov"), octx = ov.getContext("2d");
+export const wrap = $("wrap"),
+  tl = $("tl"),
+  spacer = $("spacer"),
+  ctx = tl.getContext("2d");
+export const alignC = $("align"),
+  actx = alignC.getContext("2d");
+export const ov = $("ov"),
+  octx = ov.getContext("2d");
 export const tip = $("tip");
 export const panel = $("panel");

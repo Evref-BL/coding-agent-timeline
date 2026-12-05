@@ -1,6 +1,31 @@
 // Align at start: what is in view, each from its own start.
 
-import { D, P, PROMPT_KINDS, RT, S, cD, cDe, cF, cK, cS, cT, cap, commitsBy, counted, nowRel, pCalls, pEnd, prsBy, relBy, repoNames, sessCalls, sessPrompts, times, wEnd } from "./data.ts";
+import {
+  D,
+  P,
+  PROMPT_KINDS,
+  RT,
+  S,
+  cD,
+  cDe,
+  cF,
+  cK,
+  cS,
+  cT,
+  cap,
+  commitsBy,
+  counted,
+  nowRel,
+  pCalls,
+  pEnd,
+  prsBy,
+  relBy,
+  repoNames,
+  sessCalls,
+  sessPrompts,
+  times,
+  wEnd,
+} from "./data.ts";
 import { dateOf, dfDay, esc, fmt, fmtDur, fmtWork } from "./format.ts";
 import { colors, state, view } from "./state.ts";
 import { sessionName } from "./search.ts";
@@ -18,219 +43,534 @@ import { pick } from "./picks.ts";
 // A view of its own over the timeline's place, with its own zoom and scroll,
 // so that the timeline's range, counts and export stay as they were.
 const ALIGN_KEY = "usage-timeline.align";
-export let align = null, alignPref = (() => { try { return JSON.parse(localStorage.getItem(ALIGN_KEY) || "null") || {}; } catch { return {}; } })();
-const AH_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 7 * 86400, 14 * 86400, 30 * 86400];
-const prEnd = p => p.m ?? p.c ?? nowRel;
+export let align = null,
+  alignPref = (() => {
+    try {
+      return JSON.parse(localStorage.getItem(ALIGN_KEY) || "null") || {};
+    } catch {
+      return {};
+    }
+  })();
+const AH_STEPS = [
+  1,
+  2,
+  5,
+  10,
+  15,
+  30,
+  60,
+  120,
+  300,
+  600,
+  900,
+  1800,
+  3600,
+  7200,
+  3 * 3600,
+  6 * 3600,
+  12 * 3600,
+  86400,
+  2 * 86400,
+  7 * 86400,
+  14 * 86400,
+  30 * 86400,
+];
+const prEnd = (p) => p.m ?? p.c ?? nowRel;
 // Calls as a thin row per kind, from t0, between rows y0 and y0 + 4 * kinds.
 function alignCalls(c, list, t0, y0, w) {
   for (const i of list) {
-    if ((cF[i] & 1) && !state.side) continue;
-    const r = kRow[cK[i]]; if (r < 0) continue;
-    const x1 = Math.max(GUTTER, axOf(cS[i] - t0)), x2 = axOf(cS[i] + cD[i] - t0); if (x2 < GUTTER || x1 > w) continue;
-    c.fillStyle = colors.kinds[cK[i]]; c.globalAlpha = cF[i] & 1 ? .45 : 1;
+    if (cF[i] & 1 && !state.side) continue;
+    const r = kRow[cK[i]];
+    if (r < 0) continue;
+    const x1 = Math.max(GUTTER, axOf(cS[i] - t0)),
+      x2 = axOf(cS[i] + cD[i] - t0);
+    if (x2 < GUTTER || x1 > w) continue;
+    c.fillStyle = colors.kinds[cK[i]];
+    c.globalAlpha = cF[i] & 1 ? 0.45 : 1;
     c.fillRect(x1, y0 + r * 4, Math.max(1, x2 - x1), 3);
-    if (cF[i] & 2) { c.fillStyle = colors.critical; c.fillRect(x1, y0 + r * 4 + 3, Math.max(1, x2 - x1), 1); }
+    if (cF[i] & 2) {
+      c.fillStyle = colors.critical;
+      c.fillRect(x1, y0 + r * 4 + 3, Math.max(1, x2 - x1), 1);
+    }
   }
   c.globalAlpha = 1;
 }
 function callAt(list, t0, el, tol, kr) {
   for (const i of list) {
-    if (kRow[cK[i]] !== kr || ((cF[i] & 1) && !state.side)) continue;
+    if (kRow[cK[i]] !== kr || (cF[i] & 1 && !state.side)) continue;
     if (cS[i] - t0 - tol <= el && cS[i] + cD[i] - t0 + tol >= el) return i;
   }
   return -1;
 }
-const callTip = (i, t0) => `<b>${esc(D.tools[cT[i]])}</b> <span class="k">· ${fmtDur(cD[i])}</span>${D.details[cDe[i]] ? `<div class="mono">${esc(D.details[cDe[i]].slice(0, 100))}</div>` : ""}<div class="k">+${fmtDur(cS[i] - t0)} from its start${cF[i] & 2 ? " · failed" : ""}</div>`;
-const triangle = (c, x, y) => { c.beginPath(); c.moveTo(x - 4, y); c.lineTo(x + 4, y); c.lineTo(x, y + 7); c.closePath(); c.fill(); };
+const callTip = (i, t0) =>
+  `<b>${esc(D.tools[cT[i]])}</b> <span class="k">· ${fmtDur(cD[i])}</span>${D.details[cDe[i]] ? `<div class="mono">${esc(D.details[cDe[i]].slice(0, 100))}</div>` : ""}<div class="k">+${fmtDur(cS[i] - t0)} from its start${cF[i] & 2 ? " · failed" : ""}</div>`;
+const triangle = (c, x, y) => {
+  c.beginPath();
+  c.moveTo(x - 4, y);
+  c.lineTo(x + 4, y);
+  c.lineTo(x, y + 7);
+  c.closePath();
+  c.fill();
+};
 // Each unit: what is in view, a row each, with its start, end, drawing, what
 // the pointer is on, and what a click opens.
 const ALIGN_UNITS = {
-  sessions: { name: "Sessions", h: () => 30 + VK.length * 4, rows() {
-    const out = []; S.forEach((x, i) => { if (shownSession(i) && x.a <= view.b && x.b >= view.a) out.push(i); });
-    return out.map(s => ({ s, key: "s:" + S[s].id, a: S[s].a, b: S[s].b, name: sessionName(s), meta: `${fmtDur(S[s].b - S[s].a)} · ${dfDay.format(dateOf(S[s].a))}`,
-      lane: sessionLane[s] >= 0 ? sessionLane[s] : 1e9 }));
+  sessions: {
+    name: "Sessions",
+    h: () => 30 + VK.length * 4,
+    rows() {
+      const out = [];
+      S.forEach((x, i) => {
+        if (shownSession(i) && x.a <= view.b && x.b >= view.a) out.push(i);
+      });
+      return out.map((s) => ({
+        s,
+        key: "s:" + S[s].id,
+        a: S[s].a,
+        b: S[s].b,
+        name: sessionName(s),
+        meta: `${fmtDur(S[s].b - S[s].a)} · ${dfDay.format(dateOf(S[s].a))}`,
+        lane: sessionLane[s] >= 0 ? sessionLane[s] : 1e9,
+      }));
+    },
+    draw(c, R, y, w) {
+      c.fillStyle = colors["ink-3"];
+      for (const k of sessPrompts[R.s]) {
+        const x1 = axOf(P[k].t - R.a),
+          x2 = axOf(wEnd[k] - R.a);
+        if (x2 >= GUTTER && x1 <= w)
+          c.fillRect(Math.max(GUTTER, x1), y + 12, Math.max(1, Math.min(w, x2) - Math.max(GUTTER, x1)), 2);
+      }
+      alignCalls(c, sessCalls[R.s], R.a, y + 16, w);
+      c.fillStyle = colors.ink;
+      for (const k of sessPrompts[R.s]) {
+        if (P[k].k === 4 && !state.notes) continue;
+        const xx = axOf(P[k].t - R.a);
+        if (xx > GUTTER - 4 && xx < w + 4) triangle(c, xx, y + 3);
+      }
+    },
+    hit(R, el, dy, tol) {
+      if (dy < 12) {
+        let best = -1,
+          d0 = tol;
+        for (const k of sessPrompts[R.s]) {
+          const d = Math.abs(P[k].t - R.a - el);
+          if (d <= d0) {
+            d0 = d;
+            best = k;
+          }
+        }
+        if (best >= 0) return { kind: "prompt", k: best };
+      }
+      const i = callAt(sessCalls[R.s], R.a, el, tol, Math.floor((dy - 16) / 4));
+      return i >= 0 ? { kind: "call", i } : null;
+    },
+    tip: (R) =>
+      `<b>${esc(R.name)}</b><div class="k">${fmtDur(R.b - R.a)} long, ${fmtWork(sessionWork(R.s, R.a, R.b).work)} of worktime · started ${fmt(R.a)}</div>`,
+    open: (R) => pick("session", R.s),
   },
-  draw(c, R, y, w) {
-    c.fillStyle = colors["ink-3"];
-    for (const k of sessPrompts[R.s]) { const x1 = axOf(P[k].t - R.a), x2 = axOf(wEnd[k] - R.a); if (x2 >= GUTTER && x1 <= w) c.fillRect(Math.max(GUTTER, x1), y + 12, Math.max(1, Math.min(w, x2) - Math.max(GUTTER, x1)), 2); }
-    alignCalls(c, sessCalls[R.s], R.a, y + 16, w);
-    c.fillStyle = colors.ink;
-    for (const k of sessPrompts[R.s]) { if (P[k].k === 4 && !state.notes) continue; const xx = axOf(P[k].t - R.a); if (xx > GUTTER - 4 && xx < w + 4) triangle(c, xx, y + 3); }
+  turns: {
+    name: "Turns",
+    h: () => 30 + VK.length * 4,
+    rows() {
+      const out = [];
+      P.forEach((p, k) => {
+        if (p.t >= view.a && p.t <= view.b && shownSession(p.s) && !(p.k === 4 && !state.notes)) out.push(k);
+      });
+      return out.map((k) => ({
+        k,
+        key: "s:" + S[P[k].s].id,
+        a: P[k].t,
+        b: Math.max(pEnd[k], wEnd[k]),
+        name: P[k].x ? P[k].x.split("\n")[0] : PROMPT_KINDS[P[k].k],
+        meta: `${fmtDur(Math.max(pEnd[k], wEnd[k]) - P[k].t)} · ${sessionName(P[k].s)}`,
+        lane: k,
+      }));
+    },
+    draw(c, R, y, w) {
+      const k = R.k,
+        x1 = Math.max(GUTTER, axOf(0)),
+        x2 = axOf(wEnd[k] - R.a);
+      c.fillStyle = colors["ink-3"];
+      if (x2 > x1) c.fillRect(x1, y + 12, Math.min(w, x2) - x1, 2);
+      alignCalls(c, pCalls[k], R.a, y + 16, w);
+      c.fillStyle = colors.ink;
+      const xx = axOf(0);
+      if (xx > GUTTER - 4) triangle(c, xx, y + 3);
+      // The agent's messages, ticks along the top.
+      c.fillStyle = colors["ink-2"];
+      for (const off of P[k].am || []) {
+        const mx = axOf(off);
+        if (mx >= GUTTER && mx <= w) c.fillRect(mx, y + 4, 1, 5);
+      }
+      for (const off of P[k].aa || []) {
+        const mx = axOf(off);
+        if (mx >= GUTTER && mx <= w) c.fillRect(mx - 0.5, y + 1, 2, 9);
+      }
+    },
+    hit(R, el, dy, tol) {
+      const i = callAt(pCalls[R.k], R.a, el, tol, Math.floor((dy - 16) / 4));
+      return i >= 0 ? { kind: "call", i } : null;
+    },
+    tip: (R) =>
+      `<b>${esc(R.name.slice(0, 160))}</b><div class="k">${PROMPT_KINDS[P[R.k].k]} · ${fmtDur(R.b - R.a)} · ${counted(pCalls[R.k].length, "tool call")} · ${fmt(R.a)}</div><div class="k">${esc(sessionName(P[R.k].s))}</div>`,
+    open: (R) => select(R.k),
   },
-  hit(R, el, dy, tol) {
-    if (dy < 12) { let best = -1, d0 = tol; for (const k of sessPrompts[R.s]) { const d = Math.abs(P[k].t - R.a - el); if (d <= d0) { d0 = d; best = k; } } if (best >= 0) return { kind: "prompt", k: best }; }
-    const i = callAt(sessCalls[R.s], R.a, el, tol, Math.floor((dy - 16) / 4)); return i >= 0 ? { kind: "call", i } : null;
+  repos: {
+    name: "Repositories",
+    h: () => 34,
+    rows() {
+      const out = [];
+      repoNames.forEach((n, r) => {
+        if (shownRepo(r) && repoBusy(r) && isFinite(repoFirst[r])) out.push(r);
+      });
+      return out.map((r) => ({
+        r,
+        key: repoKey(r),
+        a: repoFirst[r],
+        b: Math.max(repoLast[r], ...(prsBy[r] || []).map((i) => prEnd(D.prs[i]))),
+        name: repoNames[r],
+        meta: `since ${dfDay.format(dateOf(repoFirst[r]))}`,
+        lane: repoFirst[r],
+      }));
+    },
+    draw(c, R, y, w) {
+      const r = R.r;
+      (prsBy[r] || []).forEach((i, n) => {
+        const p = D.prs[i],
+          x1 = Math.max(GUTTER, axOf(p.a - R.a)),
+          x2 = Math.min(w, axOf(prEnd(p) - R.a));
+        if (x2 < GUTTER || x1 > w) return;
+        c.fillStyle = p.m != null ? colors.pr : colors.surface;
+        c.strokeStyle = colors.pr;
+        c.fillRect(x1, y + 20 + (n % 2) * 5, Math.max(1, x2 - x1), 4);
+        if (p.m == null) c.strokeRect(x1 + 0.5, y + 20.5 + (n % 2) * 5, Math.max(1, x2 - x1), 3);
+      });
+      c.fillStyle = colors.ink;
+      for (const i of commitsBy[r] || []) {
+        const x = axOf(D.commits[i][0] - R.a);
+        if (x >= GUTTER && x <= w) c.fillRect(x - 0.5, y + 6, 1.5, 11);
+      }
+      for (const i of relBy[r] || []) {
+        const x = axOf(D.releases[i].t - R.a);
+        if (x < GUTTER || x > w) continue;
+        c.beginPath();
+        c.moveTo(x, y + 4);
+        c.lineTo(x + 5, y + 10);
+        c.lineTo(x, y + 16);
+        c.lineTo(x - 5, y + 10);
+        c.closePath();
+        c.fill();
+      }
+    },
+    hit(R, el, dy, tol) {
+      const r = R.r,
+        near = (list, at) => {
+          let best = -1,
+            d0 = tol;
+          for (const i of list) {
+            const d = Math.abs(at(i) - R.a - el);
+            if (d <= d0) {
+              d0 = d;
+              best = i;
+            }
+          }
+          return best;
+        };
+      if (dy < 19) {
+        const l = near(relBy[R.r] || [], (i) => D.releases[i].t);
+        if (l >= 0) return { kind: "release", i: l };
+        const cm = near(commitsBy[r] || [], (i) => D.commits[i][0]);
+        if (cm >= 0) return { kind: "commit", i: cm };
+        return null;
+      }
+      const pr = (prsBy[r] || []).find(
+        (i, n) =>
+          dy >= 19 + (n % 2) * 5 &&
+          dy < 25 + (n % 2) * 5 &&
+          D.prs[i].a - R.a - tol <= el &&
+          prEnd(D.prs[i]) - R.a + tol >= el,
+      );
+      return pr != null ? { kind: "pr", i: pr } : null;
+    },
+    tip: (R) =>
+      `<b>${esc(R.name)}</b><div class="k">First seen ${fmt(R.a)} · ${counted((commitsBy[R.r] || []).length, "commit")} · ${counted((prsBy[R.r] || []).length, "pull request")} · ${counted((relBy[R.r] || []).length, "release")}</div>`,
+    open: (R) => revealRepo(R.r),
   },
-  tip: R => `<b>${esc(R.name)}</b><div class="k">${fmtDur(R.b - R.a)} long, ${fmtWork(sessionWork(R.s, R.a, R.b).work)} of worktime · started ${fmt(R.a)}</div>`,
-  open: R => pick("session", R.s) },
-  turns: { name: "Turns", h: () => 30 + VK.length * 4, rows() {
-    const out = [];
-    P.forEach((p, k) => { if (p.t >= view.a && p.t <= view.b && shownSession(p.s) && !(p.k === 4 && !state.notes)) out.push(k); });
-    return out.map(k => ({ k, key: "s:" + S[P[k].s].id, a: P[k].t, b: Math.max(pEnd[k], wEnd[k]), name: P[k].x ? P[k].x.split("\n")[0] : PROMPT_KINDS[P[k].k],
-      meta: `${fmtDur(Math.max(pEnd[k], wEnd[k]) - P[k].t)} · ${sessionName(P[k].s)}`, lane: k }));
-  },
-  draw(c, R, y, w) {
-    const k = R.k, x1 = Math.max(GUTTER, axOf(0)), x2 = axOf(wEnd[k] - R.a);
-    c.fillStyle = colors["ink-3"]; if (x2 > x1) c.fillRect(x1, y + 12, Math.min(w, x2) - x1, 2);
-    alignCalls(c, pCalls[k], R.a, y + 16, w);
-    c.fillStyle = colors.ink; const xx = axOf(0); if (xx > GUTTER - 4) triangle(c, xx, y + 3);
-    // The agent's messages, ticks along the top.
-    c.fillStyle = colors["ink-2"];
-    for (const off of P[k].am || []) { const mx = axOf(off); if (mx >= GUTTER && mx <= w) c.fillRect(mx, y + 4, 1, 5); }
-    for (const off of P[k].aa || []) { const mx = axOf(off); if (mx >= GUTTER && mx <= w) c.fillRect(mx - .5, y + 1, 2, 9); }
-  },
-  hit(R, el, dy, tol) { const i = callAt(pCalls[R.k], R.a, el, tol, Math.floor((dy - 16) / 4)); return i >= 0 ? { kind: "call", i } : null; },
-  tip: R => `<b>${esc(R.name.slice(0, 160))}</b><div class="k">${PROMPT_KINDS[P[R.k].k]} · ${fmtDur(R.b - R.a)} · ${counted(pCalls[R.k].length, "tool call")} · ${fmt(R.a)}</div><div class="k">${esc(sessionName(P[R.k].s))}</div>`,
-  open: R => select(R.k) },
-  repos: { name: "Repositories", h: () => 34, rows() {
-    const out = []; repoNames.forEach((n, r) => { if (shownRepo(r) && repoBusy(r) && isFinite(repoFirst[r])) out.push(r); });
-    return out.map(r => ({ r, key: repoKey(r), a: repoFirst[r], b: Math.max(repoLast[r], ...(prsBy[r] || []).map(i => prEnd(D.prs[i]))), name: repoNames[r],
-      meta: `since ${dfDay.format(dateOf(repoFirst[r]))}`, lane: repoFirst[r] }));
-  },
-  draw(c, R, y, w) {
-    const r = R.r;
-    (prsBy[r] || []).forEach((i, n) => { const p = D.prs[i], x1 = Math.max(GUTTER, axOf(p.a - R.a)), x2 = Math.min(w, axOf(prEnd(p) - R.a)); if (x2 < GUTTER || x1 > w) return;
-      c.fillStyle = p.m != null ? colors.pr : colors.surface; c.strokeStyle = colors.pr; c.fillRect(x1, y + 20 + (n % 2) * 5, Math.max(1, x2 - x1), 4); if (p.m == null) c.strokeRect(x1 + .5, y + 20.5 + (n % 2) * 5, Math.max(1, x2 - x1), 3); });
-    c.fillStyle = colors.ink;
-    for (const i of commitsBy[r] || []) { const x = axOf(D.commits[i][0] - R.a); if (x >= GUTTER && x <= w) c.fillRect(x - .5, y + 6, 1.5, 11); }
-    for (const i of relBy[r] || []) { const x = axOf(D.releases[i].t - R.a); if (x < GUTTER || x > w) continue; c.beginPath(); c.moveTo(x, y + 4); c.lineTo(x + 5, y + 10); c.lineTo(x, y + 16); c.lineTo(x - 5, y + 10); c.closePath(); c.fill(); }
-  },
-  hit(R, el, dy, tol) {
-    const r = R.r, near = (list, at) => { let best = -1, d0 = tol; for (const i of list) { const d = Math.abs(at(i) - R.a - el); if (d <= d0) { d0 = d; best = i; } } return best; };
-    if (dy < 19) { const l = near(relBy[R.r] || [], i => D.releases[i].t); if (l >= 0) return { kind: "release", i: l }; const cm = near(commitsBy[r] || [], i => D.commits[i][0]); if (cm >= 0) return { kind: "commit", i: cm }; return null; }
-    const pr = (prsBy[r] || []).find((i, n) => dy >= 19 + (n % 2) * 5 && dy < 25 + (n % 2) * 5 && D.prs[i].a - R.a - tol <= el && prEnd(D.prs[i]) - R.a + tol >= el);
-    return pr != null ? { kind: "pr", i: pr } : null;
-  },
-  tip: R => `<b>${esc(R.name)}</b><div class="k">First seen ${fmt(R.a)} · ${counted((commitsBy[R.r] || []).length, "commit")} · ${counted((prsBy[R.r] || []).length, "pull request")} · ${counted((relBy[R.r] || []).length, "release")}</div>`,
-  open: R => revealRepo(R.r) },
 };
 RT.forEach((t, rt) => {
-  ALIGN_UNITS["rt:" + t.key] = { name: cap(t.many), h: () => 34, rows() {
-    const out = []; t.items.forEach((it, i) => { if (it.c != null && shownItem(t, i) && it.c <= view.b && (it.d ?? it.l ?? it.c) >= view.a) out.push(i); });
-    return out.map(i => { const it = t.items[i], b = it.d ?? Math.max(it.l ?? it.c, ...it.r.map(r => r[1])); return { i, key: itemKey(t, i), a: it.c, b, name: it.n, meta: `${fmtDur(b - it.c)} · ${dfDay.format(dateOf(it.c))}`, lane: it.c }; });
-  },
-  draw(c, R, y, w) {
-    const it = t.items[R.i], x1 = Math.max(GUTTER, axOf(0)), x2 = Math.min(w, axOf(R.b - R.a));
-    c.fillStyle = colors["ink-3"]; if (x2 > x1) c.fillRect(x1, y + 10, x2 - x1, 1);
-    c.fillStyle = t.color || colors.accent; c.globalAlpha = .55;
-    for (const r of it.r) { const a = Math.max(GUTTER, axOf(r[0] - R.a)), b = Math.min(w, axOf(r[1] - R.a)); if (b > a || (b >= GUTTER && a <= w)) c.fillRect(a, y + 6, Math.max(1, b - a), 9); }
-    c.globalAlpha = 1;
-    for (const i of t.itemCalls[R.i]) { const x = axOf(cS[i] - R.a); if (x < GUTTER || x > w) continue; c.fillStyle = cF[i] & 2 ? colors.critical : colors.kinds[cK[i]]; c.fillRect(x - .5, y + 19, 1.5, 9); }
-  },
-  hit(R, el, dy, tol) {
-    if (dy >= 17) { let best = -1, d0 = tol; for (const i of t.itemCalls[R.i]) { const d = Math.abs(cS[i] - R.a - el); if (d <= d0) { d0 = d; best = i; } } return best >= 0 ? { kind: "call", i: best } : null; }
-    const r = t.items[R.i].r.find(r => r[0] - R.a - tol <= el && r[1] - R.a + tol >= el);
-    return r ? { kind: "run", r } : null;
-  },
-  tip: R => `<b>${esc(R.name)}</b><div class="k">${esc(cap(t.one))} · made ${fmt(R.a)} · ran ${times(t.items[R.i].r.length)} · ${counted(t.itemCalls[R.i].length, "call")}</div>`,
-  open: R => pick("item", R.i, false, rt) };
+  ALIGN_UNITS["rt:" + t.key] = {
+    name: cap(t.many),
+    h: () => 34,
+    rows() {
+      const out = [];
+      t.items.forEach((it, i) => {
+        if (it.c != null && shownItem(t, i) && it.c <= view.b && (it.d ?? it.l ?? it.c) >= view.a) out.push(i);
+      });
+      return out.map((i) => {
+        const it = t.items[i],
+          b = it.d ?? Math.max(it.l ?? it.c, ...it.r.map((r) => r[1]));
+        return {
+          i,
+          key: itemKey(t, i),
+          a: it.c,
+          b,
+          name: it.n,
+          meta: `${fmtDur(b - it.c)} · ${dfDay.format(dateOf(it.c))}`,
+          lane: it.c,
+        };
+      });
+    },
+    draw(c, R, y, w) {
+      const it = t.items[R.i],
+        x1 = Math.max(GUTTER, axOf(0)),
+        x2 = Math.min(w, axOf(R.b - R.a));
+      c.fillStyle = colors["ink-3"];
+      if (x2 > x1) c.fillRect(x1, y + 10, x2 - x1, 1);
+      c.fillStyle = t.color || colors.accent;
+      c.globalAlpha = 0.55;
+      for (const r of it.r) {
+        const a = Math.max(GUTTER, axOf(r[0] - R.a)),
+          b = Math.min(w, axOf(r[1] - R.a));
+        if (b > a || (b >= GUTTER && a <= w)) c.fillRect(a, y + 6, Math.max(1, b - a), 9);
+      }
+      c.globalAlpha = 1;
+      for (const i of t.itemCalls[R.i]) {
+        const x = axOf(cS[i] - R.a);
+        if (x < GUTTER || x > w) continue;
+        c.fillStyle = cF[i] & 2 ? colors.critical : colors.kinds[cK[i]];
+        c.fillRect(x - 0.5, y + 19, 1.5, 9);
+      }
+    },
+    hit(R, el, dy, tol) {
+      if (dy >= 17) {
+        let best = -1,
+          d0 = tol;
+        for (const i of t.itemCalls[R.i]) {
+          const d = Math.abs(cS[i] - R.a - el);
+          if (d <= d0) {
+            d0 = d;
+            best = i;
+          }
+        }
+        return best >= 0 ? { kind: "call", i: best } : null;
+      }
+      const r = t.items[R.i].r.find((r) => r[0] - R.a - tol <= el && r[1] - R.a + tol >= el);
+      return r ? { kind: "run", r } : null;
+    },
+    tip: (R) =>
+      `<b>${esc(R.name)}</b><div class="k">${esc(cap(t.one))} · made ${fmt(R.a)} · ran ${times(t.items[R.i].r.length)} · ${counted(t.itemCalls[R.i].length, "call")}</div>`,
+    open: (R) => pick("item", R.i, false, rt),
+  };
 });
 function openAlign(by = alignPref.by) {
   if (!ALIGN_UNITS[by]) by = "sessions";
-  const U = ALIGN_UNITS[by], rows = U.rows();
-  const sort = alignPref.sort === "length" ? (x, y) => (y.b - y.a) - (x.b - x.a) : (x, y) => x.lane - y.lane || x.a - y.a;
+  const U = ALIGN_UNITS[by],
+    rows = U.rows();
+  const sort = alignPref.sort === "length" ? (x, y) => y.b - y.a - (x.b - x.a) : (x, y) => x.lane - y.lane || x.a - y.a;
   rows.sort(sort);
   // A little room before the start, for what happens at once.
-  const span = Math.max(60, ...rows.map(R => R.b - R.a)) * 1.04;
-  align = { by, U, rows, span, x0: -span * .015, top: 0, hover: null };
-  alignPref.by = by; try { localStorage.setItem(ALIGN_KEY, JSON.stringify(alignPref)); } catch {}
-  alignC.hidden = false; $("alignBar").hidden = false; $("alignBtn").setAttribute("aria-pressed", "true");
-  $("alignBy").innerHTML = Object.entries(ALIGN_UNITS).map(([k, u]) => `<option value="${esc(k)}"${k === by ? " selected" : ""}>${esc(u.name)} · ${(k === by ? rows.length : u.rows().length).toLocaleString()}</option>`).join("");
+  const span = Math.max(60, ...rows.map((R) => R.b - R.a)) * 1.04;
+  align = { by, U, rows, span, x0: -span * 0.015, top: 0, hover: null };
+  alignPref.by = by;
+  try {
+    localStorage.setItem(ALIGN_KEY, JSON.stringify(alignPref));
+  } catch {}
+  alignC.hidden = false;
+  $("alignBar").hidden = false;
+  $("alignBtn").setAttribute("aria-pressed", "true");
+  $("alignBy").innerHTML = Object.entries(ALIGN_UNITS)
+    .map(
+      ([k, u]) =>
+        `<option value="${esc(k)}"${k === by ? " selected" : ""}>${esc(u.name)} · ${(k === by ? rows.length : u.rows().length).toLocaleString()}</option>`,
+    )
+    .join("");
   $("alignSort").value = alignPref.sort === "length" ? "length" : "start";
   sizeAlign();
 }
-export function closeAlign() { align = null; alignC.hidden = true; $("alignBar").hidden = true; hideTip(); $("alignBtn").setAttribute("aria-pressed", "false"); }
-$("alignBtn").onclick = () => align ? closeAlign() : openAlign();
-$("alignBy").onchange = e => openAlign(e.target.value);
-$("alignSort").onchange = e => { alignPref.sort = e.target.value; openAlign(align.by); };
+export function closeAlign() {
+  align = null;
+  alignC.hidden = true;
+  $("alignBar").hidden = true;
+  hideTip();
+  $("alignBtn").setAttribute("aria-pressed", "false");
+}
+$("alignBtn").onclick = () => (align ? closeAlign() : openAlign());
+$("alignBy").onchange = (e) => openAlign(e.target.value);
+$("alignSort").onchange = (e) => {
+  alignPref.sort = e.target.value;
+  openAlign(align.by);
+};
 function sizeAlign() {
   if (!align) return;
-  alignC.width = Math.round(alignC.clientWidth * dpr); alignC.height = Math.round(alignC.clientHeight * dpr);
+  alignC.width = Math.round(alignC.clientWidth * dpr);
+  alignC.height = Math.round(alignC.clientHeight * dpr);
   drawAlign();
 }
 new ResizeObserver(sizeAlign).observe(alignC);
-const aW = () => alignC.clientWidth, aH = () => alignC.clientHeight;
-const axOf = e => GUTTER + (e - align.x0) / align.span * (aW() - GUTTER - 10);
-const aeOf = x => align.x0 + (x - GUTTER) / (aW() - GUTTER - 10) * align.span;
+const aW = () => alignC.clientWidth,
+  aH = () => alignC.clientHeight;
+const axOf = (e) => GUTTER + ((e - align.x0) / align.span) * (aW() - GUTTER - 10);
+const aeOf = (x) => align.x0 + ((x - GUTTER) / (aW() - GUTTER - 10)) * align.span;
 const aMaxTop = () => Math.max(0, align.rows.length * align.U.h() - (aH() - AXIS));
 function drawAlign() {
   if (!align) return;
-  const c = actx, w = aW(), h = aH(), row = align.U.h();
+  const c = actx,
+    w = aW(),
+    h = aH(),
+    row = align.U.h();
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  c.fillStyle = colors.surface; c.fillRect(0, 0, w, h);
-  const px = w - GUTTER - 10, step = AH_STEPS.find(s => px * s / align.span >= 80) || 60 * 86400;
+  c.fillStyle = colors.surface;
+  c.fillRect(0, 0, w, h);
+  const px = w - GUTTER - 10,
+    step = AH_STEPS.find((s) => (px * s) / align.span >= 80) || 60 * 86400;
   c.textBaseline = "middle";
-  if (!align.rows.length) { c.fillStyle = colors["ink-3"]; c.font = "12px system-ui, -apple-system, sans-serif"; c.fillText(`No ${align.U.name.toLowerCase()} in view.`, GUTTER, AXIS + 20); }
+  if (!align.rows.length) {
+    c.fillStyle = colors["ink-3"];
+    c.font = "12px system-ui, -apple-system, sans-serif";
+    c.fillText(`No ${align.U.name.toLowerCase()} in view.`, GUTTER, AXIS + 20);
+  }
   for (let r = Math.floor(align.top / row); r < align.rows.length; r++) {
-    const R = align.rows[r], y = AXIS + r * row - align.top; if (y > h) break;
-    if (align.hover && align.hover.r === r) { c.fillStyle = colors.hover; c.fillRect(0, y, w, row); }
-    const lc = PALETTE[laneColors[R.key]]; if (lc) { c.fillStyle = lc; c.fillRect(0, y + 1, 4, row - 2); }
-    c.textAlign = "left"; c.fillStyle = colors.ink; c.font = "12px system-ui, -apple-system, sans-serif";
+    const R = align.rows[r],
+      y = AXIS + r * row - align.top;
+    if (y > h) break;
+    if (align.hover && align.hover.r === r) {
+      c.fillStyle = colors.hover;
+      c.fillRect(0, y, w, row);
+    }
+    const lc = PALETTE[laneColors[R.key]];
+    if (lc) {
+      c.fillStyle = lc;
+      c.fillRect(0, y + 1, 4, row - 2);
+    }
+    c.textAlign = "left";
+    c.fillStyle = colors.ink;
+    c.font = "12px system-ui, -apple-system, sans-serif";
     c.fillText(fitText(c, R.name, GUTTER - 20), 10, y + 10);
-    c.fillStyle = colors["ink-3"]; c.font = "11px system-ui, -apple-system, sans-serif";
+    c.fillStyle = colors["ink-3"];
+    c.font = "11px system-ui, -apple-system, sans-serif";
     c.fillText(fitText(c, R.meta, GUTTER - 20), 10, y + 24);
-    c.save(); c.beginPath(); c.rect(GUTTER, y, w - GUTTER, row); c.clip();
-    const a0 = Math.max(GUTTER, axOf(0)), b0 = Math.min(w, axOf(R.b - R.a));
-    c.fillStyle = colors["surface-2"]; if (b0 > a0) c.fillRect(a0, y + 2, b0 - a0, row - 5);
+    c.save();
+    c.beginPath();
+    c.rect(GUTTER, y, w - GUTTER, row);
+    c.clip();
+    const a0 = Math.max(GUTTER, axOf(0)),
+      b0 = Math.min(w, axOf(R.b - R.a));
+    c.fillStyle = colors["surface-2"];
+    if (b0 > a0) c.fillRect(a0, y + 2, b0 - a0, row - 5);
     align.U.draw(c, R, y, w);
     c.restore();
-    c.fillStyle = colors.grid; c.fillRect(0, y + row - 1, w, 1);
+    c.fillStyle = colors.grid;
+    c.fillRect(0, y + row - 1, w, 1);
   }
   // The ruler.
-  c.fillStyle = colors.surface; c.fillRect(0, 0, w, AXIS);
-  c.fillStyle = colors.axis; c.fillRect(0, AXIS - 1, w, 1);
-  c.textAlign = "left"; c.font = "11px system-ui, -apple-system, sans-serif";
+  c.fillStyle = colors.surface;
+  c.fillRect(0, 0, w, AXIS);
+  c.fillStyle = colors.axis;
+  c.fillRect(0, AXIS - 1, w, 1);
+  c.textAlign = "left";
+  c.font = "11px system-ui, -apple-system, sans-serif";
   for (let t = Math.ceil(align.x0 / step) * step; t <= align.x0 + align.span; t += step) {
-    const x = axOf(t); if (x < GUTTER) continue;
-    c.fillStyle = colors.grid; c.fillRect(Math.round(x), AXIS, 1, h - AXIS);
-    c.fillStyle = colors["ink-2"]; c.fillText(t ? "+" + fmtDur(t) : "start", x + 4, AXIS / 2);
+    const x = axOf(t);
+    if (x < GUTTER) continue;
+    c.fillStyle = colors.grid;
+    c.fillRect(Math.round(x), AXIS, 1, h - AXIS);
+    c.fillStyle = colors["ink-2"];
+    c.fillText(t ? "+" + fmtDur(t) : "start", x + 4, AXIS / 2);
   }
 }
 // What the pointer is on: a row, and in it what the unit says.
 function alignHit(e) {
-  const row = align.U.h(), r = Math.floor((e.offsetY - AXIS + align.top) / row);
+  const row = align.U.h(),
+    r = Math.floor((e.offsetY - AXIS + align.top) / row);
   if (e.offsetY < AXIS || r < 0 || r >= align.rows.length) return null;
-  const R = align.rows[r], dy = e.offsetY - AXIS + align.top - r * row;
+  const R = align.rows[r],
+    dy = e.offsetY - AXIS + align.top - r * row;
   if (e.offsetX < GUTTER) return { r, R, kind: "row" };
-  const el = aeOf(e.offsetX), tol = 4 / (aW() - GUTTER - 10) * align.span;
+  const el = aeOf(e.offsetX),
+    tol = (4 / (aW() - GUTTER - 10)) * align.span;
   return { r, R, el, kind: "row", ...align.U.hit(R, el, dy, tol) };
 }
 function alignTip(h) {
-  const R = h.R, from = t => `<div class="k">+${fmtDur(t - R.a)} from its start · ${fmt(t)}</div>`;
-  if (h.kind === "prompt") return `<b>${PROMPT_KINDS[P[h.k].k]}</b><div>${esc(P[h.k].x.slice(0, 160))}</div>${from(P[h.k].t)}`;
+  const R = h.R,
+    from = (t) => `<div class="k">+${fmtDur(t - R.a)} from its start · ${fmt(t)}</div>`;
+  if (h.kind === "prompt")
+    return `<b>${PROMPT_KINDS[P[h.k].k]}</b><div>${esc(P[h.k].x.slice(0, 160))}</div>${from(P[h.k].t)}`;
   if (h.kind === "call") return callTip(h.i, R.a);
-  if (h.kind === "commit") { const cm = D.commits[h.i]; return `<b class="mono">${esc(String(cm[2]).slice(0, 8))}</b> ${esc(cm[3])}${from(cm[0])}`; }
-  if (h.kind === "pr") { const p = D.prs[h.i]; return `<b>${esc(p.x)}</b><div class="k">${p.m != null ? `merged after ${fmtDur(p.m - p.a)}` : p.c != null ? "closed" : "open"}</div>${from(p.a)}`; }
+  if (h.kind === "commit") {
+    const cm = D.commits[h.i];
+    return `<b class="mono">${esc(String(cm[2]).slice(0, 8))}</b> ${esc(cm[3])}${from(cm[0])}`;
+  }
+  if (h.kind === "pr") {
+    const p = D.prs[h.i];
+    return `<b>${esc(p.x)}</b><div class="k">${p.m != null ? `merged after ${fmtDur(p.m - p.a)}` : p.c != null ? "closed" : "open"}</div>${from(p.a)}`;
+  }
   if (h.kind === "release") return `<b>${esc(D.releases[h.i].g)}</b>${from(D.releases[h.i].t)}`;
-  if (h.kind === "run") return `<b>Ran ${fmtDur(h.r[1] - h.r[0])}</b>${h.r[2] ? `<div class="k">Still open</div>` : ""}${from(h.r[0])}`;
-  return align.U.tip(R) + (h.el != null && h.el >= 0 && h.el <= R.b - R.a ? `<div class="k">+${fmtDur(h.el)} from its start</div>` : "");
+  if (h.kind === "run")
+    return `<b>Ran ${fmtDur(h.r[1] - h.r[0])}</b>${h.r[2] ? `<div class="k">Still open</div>` : ""}${from(h.r[0])}`;
+  return (
+    align.U.tip(R) +
+    (h.el != null && h.el >= 0 && h.el <= R.b - R.a ? `<div class="k">+${fmtDur(h.el)} from its start</div>` : "")
+  );
 }
 let aDrag = null;
-alignC.addEventListener("pointerdown", e => { if (e.button !== 0) return; aDrag = { x: e.clientX, y: e.clientY, x0: align.x0, top: align.top, moved: false }; alignC.setPointerCapture(e.pointerId); });
-alignC.addEventListener("pointermove", e => {
-  if (aDrag) {
-    const dx = e.clientX - aDrag.x, dy = e.clientY - aDrag.y;
-    if (Math.abs(dx) + Math.abs(dy) > 3) aDrag.moved = true;
-    if (aDrag.moved) { align.x0 = aDrag.x0 - dx / (aW() - GUTTER - 10) * align.span; align.top = Math.max(0, Math.min(aMaxTop(), aDrag.top - dy)); hideTip(); drawAlign(); return; }
-  }
-  const h = alignHit(e); align.hover = h; drawAlign();
-  alignC.style.cursor = h ? "pointer" : "grab";
-  if (h) showTip(alignTip(h), e); else hideTip();
+alignC.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  aDrag = { x: e.clientX, y: e.clientY, x0: align.x0, top: align.top, moved: false };
+  alignC.setPointerCapture(e.pointerId);
 });
-alignC.addEventListener("pointerup", e => {
-  const d = aDrag; aDrag = null; if (!d || d.moved) return;
-  const h = alignHit(e); if (!h) return;
-  if (h.kind === "prompt") select(h.k); else if (h.kind === "call") pick("call", h.i);
+alignC.addEventListener("pointermove", (e) => {
+  if (aDrag) {
+    const dx = e.clientX - aDrag.x,
+      dy = e.clientY - aDrag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) aDrag.moved = true;
+    if (aDrag.moved) {
+      align.x0 = aDrag.x0 - (dx / (aW() - GUTTER - 10)) * align.span;
+      align.top = Math.max(0, Math.min(aMaxTop(), aDrag.top - dy));
+      hideTip();
+      drawAlign();
+      return;
+    }
+  }
+  const h = alignHit(e);
+  align.hover = h;
+  drawAlign();
+  alignC.style.cursor = h ? "pointer" : "grab";
+  if (h) showTip(alignTip(h), e);
+  else hideTip();
+});
+alignC.addEventListener("pointerup", (e) => {
+  const d = aDrag;
+  aDrag = null;
+  if (!d || d.moved) return;
+  const h = alignHit(e);
+  if (!h) return;
+  if (h.kind === "prompt") select(h.k);
+  else if (h.kind === "call") pick("call", h.i);
   else if (h.kind === "commit" || h.kind === "pr" || h.kind === "release") pick(h.kind, h.i);
   else align.U.open(h.R);
 });
-alignC.addEventListener("pointerleave", () => { if (align) { align.hover = null; hideTip(); drawAlign(); } });
-alignC.addEventListener("wheel", e => {
-  e.preventDefault();
-  if (e.ctrlKey || e.metaKey) {
-    const at = aeOf(e.offsetX), f = Math.exp(e.deltaY * 0.01);
-    align.span = Math.max(5, Math.min(90 * 86400, align.span * f)); align.x0 = at - (e.offsetX - GUTTER) / (aW() - GUTTER - 10) * align.span;
-  } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) align.x0 += (e.deltaX || e.deltaY) / (aW() - GUTTER - 10) * align.span;
-  else align.top = Math.max(0, Math.min(aMaxTop(), align.top + e.deltaY));
-  hideTip(); drawAlign();
-}, { passive: false });
+alignC.addEventListener("pointerleave", () => {
+  if (align) {
+    align.hover = null;
+    hideTip();
+    drawAlign();
+  }
+});
+alignC.addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      const at = aeOf(e.offsetX),
+        f = Math.exp(e.deltaY * 0.01);
+      align.span = Math.max(5, Math.min(90 * 86400, align.span * f));
+      align.x0 = at - ((e.offsetX - GUTTER) / (aW() - GUTTER - 10)) * align.span;
+    } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))
+      align.x0 += ((e.deltaX || e.deltaY) / (aW() - GUTTER - 10)) * align.span;
+    else align.top = Math.max(0, Math.min(aMaxTop(), align.top + e.deltaY));
+    hideTip();
+    drawAlign();
+  },
+  { passive: false },
+);
