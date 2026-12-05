@@ -1,371 +1,13 @@
-// The data sits in its own element, packed (JSON, gzip, base64), read once and
-// emptied: the page as it was served, data aside, is what an export clones
-// (see Export).
-async function unpack(text) {
-  const bin = atob(text.trim()), bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
-}
-async function pack(text) {
-  const bytes = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
-}
-const dataEl = document.getElementById("data");
-const D = JSON.parse(await unpack(dataEl.textContent));
-dataEl.textContent = "";
-const SKELETON = document.documentElement.cloneNode(true);
-const T0 = D.t0;
-const PROMPT_KINDS = ["Prompt", "Command", "Shell", "From another session", "Notification"];
-const cap = s => s ? s[0].toUpperCase() + s.slice(1) : "";
-const NUMS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
-const numWord = n => NUMS[n] ?? String(n);
-// A count's noun, and the count with it: "1 call", "2 calls".
-const noun = (n, one, many = one + "s") => n === 1 ? one : many;
-const counted = (n, one, many) => { n = +n || 0; return `${n.toLocaleString()} ${noun(n, one, many)}`; };
-const times = n => n === 1 ? "once" : counted(n, "time");
-// A colour named by the data is one of the page's tokens.
-const token = c => /^[\w-]+$/.test(c || "") ? c : "ink-2";
+// The page: its modules, run once each in this order as it opens, then its
+// first draw. A module's `let` is set only in that module, by a setter of its
+// own when another module needs to.
 
-// ---- Decoding -------------------------------------------------------------
-// A call is 8 integers: start, duration in tenths, the base's kind, session,
-// flags (1 subagent, 2 error, 4 no result, 8 waits for the user's answer),
-// tool, detail, prompt.
-const N = (D.calls.length / 8) | 0;
-const cS = new Int32Array(N), cD = new Float32Array(N), cK = new Uint8Array(N), cSe = new Int32Array(N),
-  cF = new Uint8Array(N), cT = new Int32Array(N), cDe = new Int32Array(N), cP = new Int32Array(N);
-let maxDur = 0;
-for (let i = 0, j = 0; i < N; i++, j += 8) {
-  const a = D.calls;
-  cS[i] = a[j]; cD[i] = a[j + 1] / 10; cK[i] = a[j + 2]; cSe[i] = a[j + 3]; cF[i] = a[j + 4];
-  cT[i] = a[j + 5]; cDe[i] = a[j + 6]; cP[i] = a[j + 7];
-  if (cD[i] > maxDur) maxDur = cD[i];
-}
-// Plugins: a context's data under its own name, drawn by the base. Their
-// kinds come first, in the plugins' order, then the base's; a call's kind is
-// the last plugin's that takes it, else the base's.
-const PLUGINS = Object.entries(D.plugins || {});
-const KINDS = [...PLUGINS.flatMap(([, p]) => p.kinds || []), ...D.kinds].map(k => ({ ...k, c: token(k.c) }));
-const kindMark = KINDS.map(k => "kind:" + k.n);
-const PK = KINDS.length - D.kinds.length;
-for (let i = 0; i < N; i++) cK[i] += PK;
-{ let k = 0; for (const [, p] of PLUGINS) for (const kind of p.kinds || []) { for (const i of kind.calls) cK[i] = k; k++; } }
-// Resources: what the agents create, run and send calls to, by type, drawn in
-// the colour of their plugin's first kind. Each item's calls in time order,
-// and each call's item and how it was tied to it.
-// A resource key names lanes, storage keys and markup. The build makes each
-// a word of its own (checkResources); a sent page whose key is not gets one.
-const PAGE_KEYS = ["repos", "sessions", "groups", "sort", "prompts", "commits", "prs", "rels", "calls", "kinds", "tools"], resKeys = new Set();
-const resourceKey = k => {
-  let key = typeof k === "string" && /^[A-Za-z][\w-]*$/.test(k) && !PAGE_KEYS.includes(k) && !resKeys.has(k) ? k : null;
-  for (let n = 0; key == null; n++) if (!resKeys.has("res" + n) && !PAGE_KEYS.includes("res" + n)) key = "res" + n;
-  resKeys.add(key);
-  return key;
-};
-const RT = PLUGINS.flatMap(([plugin, p]) => (p.resources || []).map(r => {
-  const t = { key: resourceKey(r.key), name: r.name, one: r.one, many: r.many, how: r.how || [], items: r.items, tied: r.calls, plugin,
-    color: token(p.kinds?.[0]?.c), itemCalls: r.items.map(() => []), callItem: new Int32Array(N).fill(-1), callHow: new Uint8Array(N), running: [] };
-  for (let j = 0; j < t.tied.length; j += 3) { const i = t.tied[j], m = t.tied[j + 1]; t.itemCalls[m].push(i); t.callItem[i] = m; t.callHow[i] = t.tied[j + 2]; }
-  return t;
-}));
-const S = D.sessions, P = D.prompts;
-const sessCalls = S.map(() => []);
-for (let i = 0; i < N; i++) sessCalls[cSe[i]].push(i);
-const sessPrompts = S.map(() => []);
-P.forEach((p, i) => sessPrompts[p.s].push(i));
-// Subagents: which made each call (-1 the main agent), each one's session and
-// the call that started it (-1 for none known), its calls and when they end.
-const AG = Array.isArray(D.agents) ? D.agents : [], cA = new Int32Array(N).fill(-1);
-if (Array.isArray(D.callAgents) && D.callAgents.length === N) for (let i = 0; i < N; i++) cA[i] = D.callAgents[i] - 1;
-const agentCalls = AG.map(() => []), agentEnd = new Float64Array(AG.length).fill(-Infinity);
-for (let i = 0; i < N; i++) { const a = cA[i]; if (a >= 0) { agentCalls[a].push(i); agentEnd[a] = Math.max(agentEnd[a], cS[i] + cD[i]); } }
-const sessAgents = S.map(() => []);
-AG.forEach(([s], a) => { if (agentCalls[a].length) sessAgents[s].push(a); });
-const agentName = a => { const c = AG[a][1]; return (c >= 0 && D.details[cDe[c]]) || "Subagent"; };
-// What subagents were told: the prompt that started each and those sent to
-// it after, in time order, with its answer and the times of its messages.
-// Each subagent's prompts, and each prompt's calls and end. Their mark takes
-// the colour of the calls that start subagents.
-const AP = Array.isArray(D.agentPrompts) ? D.agentPrompts.filter(p => p.g >= 0 && p.g < AG.length) : [];
-const agentPromptsOf = AG.map(() => []), apCalls = AP.map(() => []), apEnd = AP.map(p => p.t + Math.max(0, ...(p.am || []), ...(p.aa || [])));
-AP.forEach((p, j) => agentPromptsOf[p.g].push(j));
-agentPromptsOf.forEach((js, g) => {
-  let q = 0;
-  for (const i of agentCalls[g]) {
-    while (q + 1 < js.length && AP[js[q + 1]].t <= cS[i] + 1) q++;
-    const j = js[q]; if (j == null || AP[j].t > cS[i] + 1) continue;
-    apCalls[j].push(i); apEnd[j] = Math.max(apEnd[j], cS[i] + cD[i]);
-  }
-});
-const apKind = (a => a ? cK[a[1]] : -1)(AG.find(([, c]) => c >= 0));
+import { AG, AP, API_ERRORS, API_ERROR_TURN, COMPACTIONS, COMPACTION_TURN, D, EVIDENCE, EXPORT_KEEP, FAIL_TIPS, FC, FMSG, FPAT, KINDS, N, NEXT, P, PK, PLUGINS, PROMPT_KINDS, REPORT, RT, S, SKELETON, T0, agentCalls, agentEnd, agentName, agentPromptsOf, apCalls, apEnd, apKind, cA, cD, cDe, cF, cFail, cK, cNext, cP, cS, cSe, cT, cap, commitsBy, counted, dataStart, fCls, fMsg, fPat, isLog, kindMark, leftOut, maxDur, nextMove, noun, nowRel, numWord, pCalls, pCommits, pEnd, pErr, pKinds, pPrs, pSide, pack, prRepo, prsBy, relBy, repoIdx, repoNames, repoOf, repoProj, sessAgents, sessApiErrors, sessCalls, sessCompactions, sessPrompts, spawnOf, times, turnAP, turnAt, wEnd, work } from "./data.ts";
+import { COST_TIP, WORK_TIP, dateOf, dfDay, dfFull, dfFullSec, dfSec, dfTime, esc, fmt, fmtDur, fmtIn, fmtN, fmtUsd, fmtWork, lowerBound, prNum, priceTip, webUrl } from "./format.ts";
+import { EXPORT_ID, MARKS_KEY, SCOPES, SCOPE_KEY, colors, failMatch, hiddenMarks, init, markOn, prMark, readColors, repoInProject, setHiddenMarks, setMark, state, view, visibleProject } from "./state.ts";
+import { allScopes, scopeLabel, search, sessionName } from "./search.ts";
+import { $, actx, alignC, ctx, octx, ov, panel, projSel, spacer, tip, tl, wrap } from "./dom.ts";
 
-// Per prompt: its calls, by kind, errors, when its turn ends.
-const pCalls = P.map(() => []), pKinds = P.map(() => new Array(KINDS.length).fill(0)), pErr = new Int32Array(P.length),
-  pEnd = P.map(p => p.e ?? p.t), pSide = new Int32Array(P.length);
-for (let i = 0; i < N; i++) {
-  const k = cP[i]; if (k < 0) continue;
-  pCalls[k].push(i); pKinds[k][cK[i]]++;
-  if (cF[i] & 2) pErr[k]++;
-  if (cF[i] & 1) pSide[k]++;
-  const e = cS[i] + cD[i]; if (e > pEnd[k]) pEnd[k] = e;
-}
-// Where the main agent's work in each turn ends: its last message or the end
-// of its last call, whichever is later, and never past the session's next
-// prompt. A subagent's calls do not stretch it: one working in the
-// foreground is in the call that started it.
-const wEnd = P.map(p => p.e ?? p.t);
-for (let i = 0; i < N; i++) { const k = cP[i]; if (k >= 0 && !(cF[i] & 1)) wEnd[k] = Math.max(wEnd[k], cS[i] + cD[i]); }
-sessPrompts.forEach(ps => ps.forEach((k, j) => { if (j + 1 < ps.length) wEnd[k] = Math.min(wEnd[k], Math.max(P[k].t, P[ps[j + 1]].t)); }));
-// The main agent's context compactions, [time, session, asked for, tokens
-// before], and the API's errors, [time, session, attempt, retries allowed,
-// reason], in time order; and the turn each came in.
-const COMPACTIONS = D.compactions || [], API_ERRORS = D.apiErrors || [];
-const turnAt = (s, t) => { const ps = sessPrompts[s], j = lowerBound(ps, t + .5, k => P[k].t) - 1; return j >= 0 ? ps[j] : -1; };
-// A turn lasts until the subagents it sent prompts to have answered them.
-// Each turn's subagent prompts, and the subagent each call started.
-const turnAP = P.map(() => []), spawnOf = new Int32Array(N).fill(-1);
-AP.forEach((p, j) => { const k = turnAt(AG[p.g][0], p.t); if (k >= 0) { pEnd[k] = Math.max(pEnd[k], apEnd[j]); turnAP[k].push(j); } });
-AG.forEach(([, c], g) => { if (c >= 0) spawnOf[c] = g; });
-const eTurn = list => list.map(e => turnAt(e[1], e[0]));
-const COMPACTION_TURN = eTurn(COMPACTIONS), API_ERROR_TURN = eTurn(API_ERRORS);
-const sessCompactions = S.map(() => []), sessApiErrors = S.map(() => []);
-COMPACTIONS.forEach((e, j) => sessCompactions[e[1]].push(j));
-API_ERRORS.forEach((e, j) => sessApiErrors[e[1]].push(j));
-// The agents' work between a and b, in the sessions shown, or in one turn:
-// the turns, to wEnd, less the calls that wait for the user's answer, and
-// the main agent's other calls in them, those that ran at once counted once;
-// the model
-// requests by model, the largest context sent, the compactions and the
-// API's errors.
-function work(a, b, shown, turn = -1) {
-  const w = { span: 0, turns: 0, asked: 0, tools: 0, context: 0, models: new Map(), compactions: [], errors: [] };
-  P.forEach((p, k) => {
-    if (turn >= 0 ? k !== turn : !shown(p.s)) return;
-    const lo = Math.max(p.t, a), hi = Math.min(wEnd[k], b);
-    // A turn that only touches the range is not in it.
-    if (hi < lo || (hi === lo && wEnd[k] > p.t)) return;
-    w.turns += hi - lo;
-    w.context = Math.max(w.context, p.cx || 0);
-    for (const [m, n] of p.mr ? Object.entries(p.mr) : p.m ? [[p.m, p.tk ? p.tk[4] : 0]] : [])
-      w.models.set(m, (w.models.get(m) || 0) + (+n || 0));
-  });
-  const run = new Map();
-  for (let i = lowerBound(cS, a - maxDur, v => v); i < N && cS[i] <= b; i++) {
-    const k = cP[i];
-    if ((cF[i] & 1) || k < 0 || (turn >= 0 ? k !== turn : !shown(cSe[i]))) continue;
-    const x = Math.max(cS[i], a, P[k].t), y = Math.min(cS[i] + cD[i], b, wEnd[k]); if (y <= x) continue;
-    if (cF[i] & 8) { w.asked += y - x; continue; }
-    const r = run.get(cSe[i]);
-    if (r && x <= r[1]) r[1] = Math.max(r[1], y);
-    else { if (r) w.tools += r[1] - r[0]; run.set(cSe[i], [x, y]); }
-  }
-  for (const r of run.values()) w.tools += r[1] - r[0];
-  w.turns = Math.max(0, w.turns - w.asked);
-  if (turn < 0) S.forEach((s, i) => { if (shown(i)) w.span += Math.max(0, Math.min(s.b, b) - Math.max(s.a, a)); });
-  const pickE = (list, at) => list.filter((e, j) => turn >= 0 ? at[j] === turn : e[0] >= a && e[0] <= b && shown(e[1]));
-  w.compactions = pickE(COMPACTIONS, COMPACTION_TURN);
-  w.errors = pickE(API_ERRORS, API_ERROR_TURN);
-  return w;
-}
-// Failed calls: why (a class), the error message shared with others (a pattern),
-// and what the call answered. The next call the main agent made in the same
-// turn says how it went on.
-const FC = D.failClasses || [], FPAT = D.failPats || [], FMSG = D.failMsgs || [];
-const cFail = new Int32Array(N).fill(-1), fCls = [], fPat = [], fMsg = [];
-for (let j = 0, a = D.fails || []; j < a.length; j += 4) {
-  cFail[a[j]] = fCls.length; fCls.push(a[j + 1]); fPat.push(a[j + 2]); fMsg.push(a[j + 3]);
-}
-const FAIL_TIPS = {
-  exception: "The tool raised an error while it ran: an exception, an internal error",
-  compilation: "The code it was sent did not compile",
-  "input schema": "The arguments did not fit the tool's input schema",
-  domain: "The tool refused what was asked: nothing found, already there, not possible",
-  timeout: "The call ran out of time",
-  unreachable: "The server behind the tool did not answer: not running, connection refused or closed",
-  "refused by the host": "Claude Code refused the call: a permission check, a hook, a file not read first",
-  declined: "The user declined or interrupted the call",
-  "exit code": "A shell command ended with an exit code other than 0",
-  other: "None of the above",
-};
-const NEXT = ["same call again", "same tool, other arguments", "fell back to running code", "went to the shell",
-  "looked for a tool", "another tool", "ended the turn"];
-const cNext = new Int32Array(N).fill(-1);
-pCalls.forEach(cs => { let prev = -1; for (const i of cs) { if (cF[i] & 1) continue; if (prev >= 0) cNext[prev] = i; prev = i; } });
-function nextMove(i) {
-  const j = cNext[i]; if (j < 0) return 6;
-  const a = D.tools[cT[i]], b = D.tools[cT[j]];
-  if (a === b) return cDe[i] === cDe[j] ? 0 : 1;
-  if (/(?:evaluate|eval|run_code|execute_code)$/.test(b)) return 2;
-  if (b === "Bash") return 3;
-  if (/(?:tool_search|tool_get|ToolSearch)$/.test(b)) return 4;
-  return 5;
-}
-function failMatch(i) {
-  const f = cFail[i], q = state.fsel; if (f < 0 || !q) return false;
-  return q.c != null ? fCls[f] === q.c : q.p != null ? fPat[f] === q.p : q.t != null ? cT[i] === q.t : nextMove(i) === q.n && !(cF[i] & 1);
-}
-// Repositories: local ones, and those only GitHub names.
-const repoNames = [], repoIdx = new Map();
-const repoOf = name => { const k = name.toLowerCase(); if (!repoIdx.has(k)) { repoIdx.set(k, repoNames.length); repoNames.push(name); } return repoIdx.get(k); };
-D.repos.forEach(repoOf);
-const commitsBy = [], prsBy = [], relBy = [];
-const ensure = (arr, i) => (arr[i] ||= []);
-D.commits.forEach((c, i) => ensure(commitsBy, c[1]).push(i));
-D.prs.forEach((p, i) => ensure(prsBy, repoOf(p.r)).push(i));
-D.releases.forEach((r, i) => ensure(relBy, repoOf(r.r)).push(i));
-const pCommits = P.map(() => []), pPrs = P.map(() => []);
-// A repository's projects: those of the sessions that worked in it, and of
-// those that committed to it or opened its pull requests.
-const prRepo = D.prs.map(p => repoOf(p.r));
-const repoProj = repoNames.map(() => new Set());
-(D.repoProjects || []).forEach((ps, i) => ps.forEach(p => repoProj[repoOf(D.repos[i])].add(p)));
-D.commits.forEach(c => { if (c[4] >= 0) repoProj[c[1]].add(S[c[4]].p); });
-D.prs.forEach((p, i) => { if (p.s >= 0) repoProj[prRepo[i]].add(S[p.s].p); });
-const repoInProject = r => state.project < 0 || repoProj[r].has(state.project);
-D.commits.forEach((c, i) => { if (c[5] >= 0) pCommits[c[5]].push(i); });
-D.prs.forEach((p, i) => { if (p.k >= 0) pPrs[p.k].push(i); });
-
-let dataEnd = 0, dataStart = Infinity;
-S.forEach(s => { dataStart = Math.min(dataStart, s.a); dataEnd = Math.max(dataEnd, s.b); });
-D.commits.forEach(c => { dataEnd = Math.max(dataEnd, c[0]); });
-D.prs.forEach(p => { dataEnd = Math.max(dataEnd, p.m ?? p.c ?? p.a); });
-D.releases.forEach(r => { dataEnd = Math.max(dataEnd, r.t); });
-if (D.span) [dataStart, dataEnd] = D.span;
-const nowRel = D.span ? D.span[1] : Math.max(dataEnd, Math.floor(Date.now() / 1000) - T0);
-const leftOut = what => (D.left || []).includes(what);
-// What an export may leave out (see Export).
-const EXPORT_KEEP = { prompts: "Prompt text", answers: "Agent answers", titles: "Session titles", branches: "Branch names",
-  subjects: "Commit messages and pull request titles", details: "Call details: commands, paths, arguments", fails: "Failure messages", search: "Search text",
-  depth: "Each call's arguments and answer", logs: "Logs from this machine" };
-// A session's report, which the report command builds: sent privately to the
-// maintainers who ask for it, its export starts with only what holds nothing
-// private.
-const REPORT = Boolean(D.report);
-// What a report found on the machine: its own facts, then what the tools
-// that ran say of it, each section under its tool's name.
-const EVIDENCE = D.evidence || [];
-const isLog = x => typeof x.text === "string";
-
-// ---- Formatting -----------------------------------------------------------
-const dfFull = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const dfFullSec = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const dfDay = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
-const dfTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-const dfSec = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const dateOf = t => new Date((T0 + t) * 1000);
-const fmt = t => dfFull.format(dateOf(t));
-// In an export, a time at the edge of its range was clipped to it.
-const fmtIn = t => D.span && t <= D.span[0] ? "before this view" : D.span && t >= D.span[1] ? "after this view" : fmt(t);
-const fmtDur = s => {
-  if (s < 1) return s.toFixed(1) + " s";
-  if (s < 60) return Math.round(s) + " s";
-  if (s < 3600) { const m = Math.floor(s / 60), r = Math.round(s % 60); return r ? `${m} min ${r} s` : `${m} min`; }
-  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
-  return m ? `${h} h ${m} min` : `${h} h`;
-};
-const fmtWork = s => s > 0 ? fmtDur(s) : "0 s";
-const fmtUsd = c => "$" + ((c = +c || 0) >= 100 ? Math.round(c).toLocaleString() : c.toFixed(c >= 10 ? 1 : 2));
-// What a cost at API prices rests on: the list prices of the models named,
-// and where they come from.
-const WORK_TIP = "less the time the agent waited for your answers, summed over the sessions";
-const COST_TIP = "would cost at API list prices (subagents included), estimated from their token counts";
-function priceTip(models) {
-  const ms = [...models], rows = (D.prices?.rows || []).filter(([prefix]) => ms.some(m => m.startsWith(prefix)));
-  if (!rows.length) return "";
-  const usd = v => "$" + (Number.isInteger(v) ? v : v.toFixed(2));
-  return `\n\nList prices, $ per million tokens of input / output / cache read:\n` +
-    rows.map(([m, i, o, r, long, times]) => `${m}: ${usd(i)} / ${usd(o)} / ${usd(r)}${long ? `, ${times}× for a prompt over ${fmtN(long)} tokens` : ""}`).join("\n") +
-    `\nWriting to the cache costs 1.25× input for five minutes, 2× for an hour; fast mode doubles it all; a web search costs $0.01.` +
-    (D.prices.ref ? `\nFrom ${D.prices.ref}` : "");
-}
-const fmtN = n => (n = +n || 0) >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : n.toLocaleString();
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-// A link from the data opens only a web page.
-const webUrl = u => /^https?:\/\//i.test(u || "") ? u : "";
-// GitHub numbers pull requests #n, GitLab merge requests !n.
-const prNum = p => (p.gl ? "!" : "#") + p.n;
-
-// ---- Search ---------------------------------------------------------------
-// One query finds sessions (name, project or id), prompts, repositories
-// (name), commits (message or hash), pull requests (title or number),
-// releases, resources (name) and calls (tool or detail). Worked out once per
-// query and filter, then read by the drawing and the panel.
-// The scope says which kinds it looks in: all of them, or any few.
-const SCOPES = { sessions: ["Sessions", "name, project or id"], prompts: ["Prompts", "text"], answers: ["Agent answers", "text"], repos: ["Repositories", "name"],
-  commits: ["Commits", "message or hash"], prs: ["Pull requests", "title or number"],
-  rels: ["Releases", "repository or tag"], ...Object.fromEntries(RT.map(t => [t.key, [cap(t.many), "name"]])), calls: ["Tool calls", "tool or detail"] };
-const allScopes = () => Object.keys(SCOPES).every(k => state.scope.has(k));
-const scopeLabel = () => allScopes() ? "Everything" : state.scope.size ? Object.keys(SCOPES).filter(k => state.scope.has(k)).map(k => SCOPES[k][0]).join(" + ") : "Nothing";
-let QM = null;
-function search() {
-  if (!state.q) return null;
-  const key = state.q + "|" + state.project + "|" + state.side + "|" + [...state.scope].sort();
-  if (QM && QM.key === key) return QM;
-  const q = state.q, has = v => v != null && String(v).toLowerCase().includes(q), hex = /^[0-9a-f]{4,}$/.test(q), in_ = k => state.scope.has(k);
-  const m = QM = { key, sessions: [], repos: [], prompts: [], answers: [], commits: [], prs: [], rels: [], res: RT.map(() => []), calls: [],
-    session: new Uint8Array(S.length), repo: new Uint8Array(repoNames.length), prompt: new Uint8Array(P.length),
-    commit: new Uint8Array(D.commits.length), pr: new Uint8Array(D.prs.length), rel: new Uint8Array(D.releases.length),
-    item: RT.map(t => new Uint8Array(t.items.length)), call: new Uint8Array(N) };
-  if (in_("sessions")) {
-    S.forEach((x, i) => { if (visibleProject(x.p) && (has(sessionName(i)) || has(D.projects[x.p]) || has(x.id))) { m.session[i] = 1; m.sessions.push(i); } });
-    m.sessions.sort((a, b) => S[a].a - S[b].a);
-  }
-  if (in_("repos")) repoNames.forEach((n, r) => { if (repoInProject(r) && has(n)) { m.repo[r] = 1; m.repos.push(r); } });
-  if (in_("prompts")) {
-    P.forEach((p, i) => { if (p.k < 4 && visibleProject(S[p.s].p) && has(p.x)) { m.prompt[i] = 1; m.prompts.push(i); } });
-    m.prompts.sort((a, b) => P[a].t - P[b].t);
-  }
-  if (in_("answers")) P.forEach((p, i) => { if (p.a && visibleProject(S[p.s].p) && has(p.a)) { m.prompt[i] = 1; m.answers.push(i); } });
-  if (in_("commits")) D.commits.forEach((c, i) => { if (!repoInProject(c[1])) return; if (has(c[3]) || (hex && c[2].startsWith(q))) { m.commit[i] = 1; m.commits.push(i); } });
-  if (in_("prs")) {
-    D.prs.forEach((p, i) => { if (!repoInProject(prRepo[i])) return; if (has(p.x) || has(p.r.split("/")[1] + prNum(p)) || prNum(p) === q) { m.pr[i] = 1; m.prs.push(i); } });
-    m.prs.sort((a, b) => D.prs[a].a - D.prs[b].a);
-  }
-  if (in_("rels")) {
-    D.releases.forEach((r, i) => { if (!repoInProject(repoOf(r.r))) return; if (has(r.r + " " + r.g)) { m.rel[i] = 1; m.rels.push(i); } });
-    m.rels.sort((a, b) => D.releases[a].t - D.releases[b].t);
-  }
-  RT.forEach((t, rt) => {
-    if (!in_(t.key)) return;
-    t.items.forEach((it, i) => { if (it.c != null && visibleProject(it.p) && has(it.n)) { m.item[rt][i] = 1; m.res[rt].push(i); } });
-    m.res[rt].sort((a, b) => t.items[a].c - t.items[b].c);
-  });
-  if (in_("calls")) {
-    const tm = D.tools.map(has), dm = D.details.map(has);
-    for (let i = 0; i < N; i++)
-      if ((tm[cT[i]] || dm[cDe[i]]) && (state.side || !(cF[i] & 1)) && visibleProject(S[cSe[i]].p)) { m.call[i] = 1; m.calls.push(i); }
-  }
-  return m;
-}
-const sessionName = s => (S[s].title || "Untitled session") ;
-
-// ---- State ----------------------------------------------------------------
-const view = D.span ? { a: D.span[0], b: D.span[1] } : { a: Math.max(dataStart, nowRel - 7 * 86400), b: nowRel + 1800 };
-const init = D.init || {};
-const state = { project: -1, side: init.side ?? true, notes: init.notes ?? false, q: init.q ?? "", sel: init.sel ?? -1, pick: init.pick ?? null,
-  hover: null, gut: -1, copied: -1, open: init.open ?? { repos: false, ...Object.fromEntries(RT.map(t => [t.key, false])), sessions: true }, shut: new Set(init.shut ?? []), scope: new Set(Object.keys(SCOPES)),
-  // The sessions whose subagents have rows of their own, by id.
-  subs: new Set(Array.isArray(init.subs) ? init.subs : []) };
-// Marks the legend hides on the timeline, by key: prompt, msg, kind:<name>,
-// commit, run:<resource type>... An export keeps its own, starting from those
-// hidden when it was made.
-const MARKS_KEY = D.span ? "usage-timeline.export.marks." + (D.id || D.span.join("-")) : "usage-timeline.marks";
-let hiddenMarks = new Set(Array.isArray(init.marks) ? init.marks : []);
-try { const v = JSON.parse(localStorage.getItem(MARKS_KEY) || "null"); if (Array.isArray(v)) hiddenMarks = new Set(v); } catch {}
-// A mark is on unless the legend hides it; one whose key starts with "+" is
-// off until the legend shows it, kept in the same set.
-const markOn = k => k[0] === "+" ? hiddenMarks.has(k) : !hiddenMarks.has(k);
-const setMark = (k, on) => { if ((k[0] === "+") === on) hiddenMarks.add(k); else hiddenMarks.delete(k); };
-const prMark = i => { const p = D.prs[i]; return p.m != null ? "pr" : p.c != null ? "prClosed" : "prOpen"; };
-// The scope is remembered by what it leaves out, so that a kind of search
-// added later is in it; an export remembers its own.
-const SCOPE_KEY = D.span ? "usage-timeline.export.scopeOff." + (D.id || D.span.join("-")) : "usage-timeline.scopeOff";
-try {
-  if (Array.isArray(init.scope)) state.scope = new Set(init.scope.filter(k => k in SCOPES));
-  const off = JSON.parse(localStorage.getItem(SCOPE_KEY) || "null");
-  if (Array.isArray(off)) state.scope = new Set(Object.keys(SCOPES).filter(k => !off.includes(k)));
-} catch {}
 // How many items of each resource type ran at once, as steps [t, count], for
 // the projects shown.
 function buildRunning() {
@@ -376,19 +18,9 @@ function buildRunning() {
     let n = 0; t.running = ev.map(([at, d]) => [at, (n += d)]);
   });
 }
-let colors = {};
-function readColors() {
-  const cs = getComputedStyle(document.documentElement);
-  for (const k of ["pr", "surface", "surface-2", "ink", "ink-2", "ink-3", "grid", "axis", "border", "critical", "accent", "marker", "band", "hover",
-    ...KINDS.map(k => k.c), ...RT.map(t => t.color)])
-    colors[k] = cs.getPropertyValue("--" + k).trim();
-  colors.kinds = KINDS.map(k => colors[k.c] || colors["ink-2"]);
-}
-readColors();
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { readColors(); drawAll(); });
 
 // ---- Controls -------------------------------------------------------------
-const $ = id => document.getElementById(id);
 // A pop-up opens leftwards from its button, rightwards where that would leave the screen.
 function placePop(pop) {
   pop.style.left = pop.style.right = "";
@@ -408,8 +40,9 @@ function placePop(pop) {
   (D.built ? ` · built ${new Date(D.built).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "") +
   (D.span ? ` · ${REPORT ? "a session's report" : "an exported view"}${D.left?.length ? ", without " + D.left.map(k => EXPORT_KEEP[k].split(":")[0].toLowerCase()).join(", ") : ""}` : ""));
 }
-$("side").checked = state.side; $("notes").checked = state.notes; $("q").value = state.q;
-const projSel = $("project");
+$("side").checked = state.side;
+$("notes").checked = state.notes;
+$("q").value = state.q;
 projSel.innerHTML = `<option value="-1">All projects</option>` +
   D.projects.map((p, i) => [p, i]).sort((x, y) => x[0].localeCompare(y[0])).map(([p, i]) => `<option value="${i}">${esc(p)}</option>`).join("");
 projSel.onchange = () => { state.project = +projSel.value; refilter(); };
@@ -512,7 +145,8 @@ $("legend").addEventListener("click", e => {
 renderLegend();
 
 // ---- Layout ---------------------------------------------------------------
-let GUTTER = 210; const AXIS = 28, GROUP = 22, FOLD_W = 32;
+let GUTTER = 210;
+const AXIS = 28, GROUP = 22, FOLD_W = 32;
 let ITEM = 16, PROW = 11, KROW = 5, SESSION = 50, AGENT = 38, PRH = 6, CROW = 18, RUN = 34;
 // The kinds of call shown, a row each: the rows of those the legend hides go
 // to the others, which share the room all the kinds' rows take. kRow[k] is
@@ -584,18 +218,10 @@ function buildPrSteps() {
 }
 const stepsIn = (steps, a, b) => { if (stepAt(steps, a) > 0) return true; for (let k = lowerBound(steps, a, r => r[0]); k < steps.length && steps[k][0] <= b; k++) if (steps[k][1] > 0) return true; return false; };
 const stepAt = (steps, t) => { const k = lowerBound(steps, t + 1e-9, r => r[0]) - 1; return k >= 0 ? steps[k][1] : 0; };
-const wrap = $("wrap"), tl = $("tl"), spacer = $("spacer"), ctx = tl.getContext("2d");
 // Where a lane's call rows start: under its prompt row, which a subagent's
 // row has only when the data holds what subagents were told.
 const callTop = L => L.type === "agent" && !AP.length ? 4 : PROW + 3;
 let W = 0, H = 0, dpr = 1, lanes = [], sessionLane = new Int32Array(S.length), agentLane = new Int32Array(AG.length), totalH = 0;
-
-const visibleProject = p => state.project < 0 || p === state.project;
-// Lanes hidden by hand, by a key that survives a rebuild: s:<session id>,
-// r:<repository>, x:<resource type>/<project>/<item>, g:<group>.
-// An export keeps its own, under the id it was made with, and only those
-// naming one of its lanes.
-const EXPORT_ID = D.span ? D.id || D.span.join("-") : "";
 // ---- Markers and saved views ------------------------------------------------
 // Markers keep their time, not their place in the data, so that a page built
 // again keeps them; a view keeps the range, the lanes hidden and soloed, the
@@ -632,11 +258,11 @@ function viewSummary(v) {
   return [`${dfDay.format(dateOf(v.a - T0))} – ${dfDay.format(dateOf(v.b - T0))}`, v.project, hid && `${hid} hidden`, soloed && `${soloed} soloed`].filter(Boolean).join(" · ");
 }
 function recallView(v) {
-  hiddenLanes = new Set(v.hidden || []); try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenLanes])); } catch {}
+  setHiddenLanes(new Set(v.hidden || [])); try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenLanes])); } catch {}
   for (const g of Object.keys(solo)) delete solo[g];
   for (const [g, ks] of Object.entries(v.solo || {})) solo[g] = new Set(ks);
   Object.assign(state.open, v.open || {}); state.shut = new Set(v.shut || []);
-  hiddenMarks = new Set(v.marks || []); try { localStorage.setItem(MARKS_KEY, JSON.stringify([...hiddenMarks])); } catch {}
+  setHiddenMarks(new Set(v.marks || [])); try { localStorage.setItem(MARKS_KEY, JSON.stringify([...hiddenMarks])); } catch {}
   const p = v.project == null ? -1 : D.projects.indexOf(v.project); state.project = p; projSel.value = String(p);
   if (v.folds) { setFold("panel", !!v.folds.panel); setFold("top", !!v.folds.top); }
   renderLegend(); setView(v.a - T0, v.b - T0); refilter(); renderHidden();
@@ -692,7 +318,10 @@ function placeCursor() {
 // its span, and the view follows it past three quarters, up to the data's
 // end. A click on the axis puts it where to play from.
 const PLAY_SWEEP = 20;
-let play = null, playT = null;
+export let play = null, playT = null;
+export function setPlayT(t) {
+  playT = t;
+}
 function placePlayhead() {
   const ph = $("playhead"), on = playT != null && playT >= view.a && playT <= view.b;
   ph.hidden = !on; if (!on) return;
@@ -734,7 +363,6 @@ $("play").onclick = togglePlay;
 // sessions, the turns, the repositories or each kind of resource, a row each.
 // A view of its own over the timeline's place, with its own zoom and scroll,
 // so that the timeline's range, counts and export stay as they were.
-const alignC = $("align"), actx = alignC.getContext("2d");
 const ALIGN_KEY = "usage-timeline.align";
 let align = null, alignPref = (() => { try { return JSON.parse(localStorage.getItem(ALIGN_KEY) || "null") || {}; } catch { return {}; } })();
 const AH_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 7 * 86400, 14 * 86400, 30 * 86400];
@@ -955,7 +583,8 @@ alignC.addEventListener("wheel", e => {
 // ---- Zoom history ------------------------------------------------------------
 // Each range the view settles on, half a second after the last zoom or move:
 // a drag or a scroll is one entry. ↶ ↷, or Z and ⇧Z, go through them.
-const zoomHist = []; let zoomAt_ = -1, zoomTimer = 0;
+const zoomHist = [];
+let zoomAt_ = -1, zoomTimer = 0;
 function noteRange() { clearTimeout(zoomTimer); zoomTimer = setTimeout(keepRange, 500); }
 function keepRange() {
   zoomTimer = 0;
@@ -1006,8 +635,15 @@ $("keysBtn").onclick = openKeys;
 $("keys").addEventListener("click", e => { if (e.target === $("keys")) $("keys").close(); });
 $("zback").onclick = () => stepZoom(-1);
 $("zfwd").onclick = () => stepZoom(1);
+// Lanes hidden by hand, by a key that survives a rebuild: s:<session id>,
+// r:<repository>, x:<resource type>/<project>/<item>, g:<group>.
+// An export keeps its own, under the id it was made with, and only those
+// naming one of its lanes.
 const HIDDEN_KEY = D.span ? "usage-timeline.export.hidden." + EXPORT_ID : "usage-timeline.hidden";
-let hiddenLanes = new Set();
+export let hiddenLanes = new Set();
+export function setHiddenLanes(s) {
+  hiddenLanes = s;
+}
 try { hiddenLanes = new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]")); } catch {}
 const itemKey = (t, i) => "x:" + t.key + "/" + D.projects[t.items[i].p] + "/" + t.items[i].n;
 const repoKey = r => "r:" + repoNames[r].toLowerCase();
@@ -1031,7 +667,10 @@ $("zout").title = `Zoom out (${MAC ? "⌘" : "Ctrl"}-scroll or pinch)`;
 $("vout").title = `Shorter rows (${MAC ? "⌥" : "Alt"}-scroll)`;
 $("vin").title = `Taller rows (${MAC ? "⌥" : "Alt"}-scroll)`;
 const multiKey = e => MAC ? e.metaKey : e.ctrlKey;
-let soloPick = false;
+export let soloPick = false;
+export function resetSoloPick() {
+  soloPick = false;
+}
 const shownSession0 = i => visibleProject(S[i].p) && !hiddenLanes.has("g:sessions") && !hiddenLanes.has("s:" + S[i].id);
 const shownRepo0 = r => repoInProject(r) && !hiddenLanes.has("g:repos") && !hiddenLanes.has(repoKey(r));
 const shownItem0 = (t, i) => visibleProject(t.items[i].p) && !hiddenLanes.has("g:" + t.key) && !hiddenLanes.has(itemKey(t, i));
@@ -1129,11 +768,6 @@ storeOrder();
 const laneKey = L => L.type === "session" ? "s:" + S[L.s].id : L.type === "repo" ? repoKey(L.r) : L.type === "item" ? itemKey(RT[L.rt], L.i)
   : L.type === "group" ? "g:" + L.key : L.type === "repoAll" ? "g:repos" : L.type === "itemAll" ? "g:" + RT[L.rt].key
   : L.type === "sessionAll" ? "g:sessions" : null;
-function lowerBound(arr, x, key) {
-  let lo = 0, hi = arr.length;
-  while (lo < hi) { const m = (lo + hi) >> 1; if (key(arr[m]) < x) lo = m + 1; else hi = m; }
-  return lo;
-}
 function relayout() {
   if (!play) noteRange();
   const a = view.a, b = view.b;
@@ -1990,7 +1624,6 @@ function drawHover(top) {
 }
 
 // ---- Overview -------------------------------------------------------------
-const ov = $("ov"), octx = ov.getContext("2d");
 let ovBins = null, ovA = 0, ovB = 1;
 function buildOverview() {
   ovA = dataStart - 3600; ovB = nowRel + 3600;
@@ -2303,7 +1936,6 @@ function hit(e) {
   }
   return null;
 }
-const tip = $("tip");
 function hideTip() { tip.hidden = true; }
 // The tooltip's size is read once per content; following the pointer only
 // moves it.
@@ -2444,7 +2076,7 @@ function hover(e) {
 }
 function click(e) {
   const h = hit(e); if (!h) return;
-  if (h.kind === "axis") { playT = h.t; placePlayhead(); return; }
+  if (h.kind === "axis") { setPlayT(h.t); placePlayhead(); return; }
   if (h.kind === "hide") { setHidden(h.key, true); return; }
   if (h.kind === "solo") { soloClick(h, e); return; }
   if (h.kind === "report") { state.copied = h.s; copyText(reportCommand(h.s)).then(ok => { if (!ok) { state.copied = -1; pick("session", h.s); } }); return; }
@@ -2485,7 +2117,6 @@ function stepPrompt(d, mine) {
 }
 
 // ---- Panel ----------------------------------------------------------------
-const panel = $("panel");
 const shutSecs = new Set((() => { try { const v = JSON.parse(localStorage.getItem("usage-timeline.shut") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } })());
 // Some text on either side of where a search found it.
 function around(text, q, n = 70) {
@@ -2518,7 +2149,10 @@ function revealRepo(r) {
 // Lanes the panel offers to show alone in their group, as their S would, or
 // to hide, as their × would: those of what was found or picked. Lanes hidden
 // already are left out; none left, no buttons.
-let laneSets = [];
+export let laneSets = [];
+export function clearLaneSets() {
+  laneSets = [];
+}
 const laneShown = g => k => !hiddenLanes.has(k) && !hiddenLanes.has("g:" + g);
 function laneSetHtml(g, keys, whose) {
   const ks = [...new Set(keys)].filter(laneShown(g));
@@ -2548,7 +2182,7 @@ function wireLaneSets() {
     const by = laneSets[+b.dataset.ls];
     if (b.dataset.act === "hide") return setHiddenMany(Object.values(by).flat(), true);
     for (const [g, keys] of Object.entries(by)) { solo[g] = new Set(keys); delete soloAnchor[g]; openGroup(g); }
-    soloPick = false;
+    resetSoloPick();
     state.hover = null; hideTip(); refilter();
   });
 }
@@ -3028,7 +2662,7 @@ function renderPick() {
       listSec("v-runs", "Runs", im.r.slice().reverse(), r => `<li><span class="when">${dfFull.format(dateOf(r[0]))}</span><span class="what">${fmtDur(r[1] - r[0])}${r[2] ? " · still running" : ""}</span></li>`, 30);
   }
   const step = PICK_STEPS[q.k] || `this project's ${esc(RT[q.rt].many)}`;
-  laneSets = [];
+  clearLaneSets();
   const lanesOf = q.k === "session" ? laneSetHtml("sessions", ["s:" + S[q.i].id], "own")
     : q.k === "item" ? laneSetHtml(RT[q.rt].key, [itemKey(RT[q.rt], q.i)], "own")
     : q.k === "call" ? laneSetHtml("sessions", ["s:" + S[cSe[q.i]].id], "theirs")
@@ -3423,7 +3057,10 @@ const HIST = window.parent === window, BUILD = `${D.built || ""}|${D.id || ""}`;
 // What each entry selected, by number, and the last one: the tab keeps them
 // through a reload, for the buttons' tooltips and for forward.
 let { trail, histTop } = (() => { try { const v = JSON.parse(sessionStorage.getItem("usage-timeline.trail") || "{}"); if (v.b === BUILD && Array.isArray(v.trail)) return { trail: v.trail, histTop: +v.top || 0 }; } catch {} return { trail: [], histTop: 0 }; })();
-let restoring = false;
+export let restoring = false;
+export function setRestoring(on) {
+  restoring = on;
+}
 const keepTrail = () => { try { sessionStorage.setItem("usage-timeline.trail", JSON.stringify({ b: BUILD, top: histTop, trail })); } catch {} };
 const selNow = () => ({ sel: state.sel, pick: state.pick, msg: state.msgSel && { kind: state.msgSel.kind, k: state.msgSel.k, off: state.msgSel.off, ans: !!state.msgSel.ans } });
 const selKey = s => JSON.stringify([s.sel ?? -1, s.pick ?? null, s.msg ? [s.msg.kind, s.msg.k, s.msg.off, !!s.msg.ans] : null]);
@@ -3500,7 +3137,10 @@ relayout();
 renderHidden();
 // A reload goes back to the entry it was on, after the default view is set.
 const reloaded = HIST && ours(history.state);
-restoring = reloaded; renderPanel(); restoring = false;
+setRestoring(reloaded);
+renderPanel();
+setRestoring(false);
 document.querySelector(`#presets button[data-span="${D.span ? "all" : "604800"}"]`).setAttribute("aria-pressed", "true");
 if (reloaded) restoreSel(history.state);
-keepRange(); renderLocations();
+keepRange();
+renderLocations();
