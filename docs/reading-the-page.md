@@ -87,8 +87,13 @@ the one before and after it. A release lights the commits written and the
 pull requests merged since the one before it; a commit or a merged pull
 request lights the release it went out in, and names it. A session lists its
 subagents, and the call that started a subagent names it. In a session's report, a call's panel also shows
-its arguments and its answer; on the page of all sessions, it gives the command
-that makes that report.
+its arguments and its answer.
+
+The page of all sessions keeps a summary of each call: a command's first line,
+a file's name, with … where it is cut. A call's panel and a session's give the
+command that makes the session's report, with a **Copy** button, and so does
+the button beside a session card's **S**. Run it in the page's folder: it
+writes the report and opens it.
 
 ## Search
 

@@ -183,6 +183,8 @@ main {
 .list .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list .err { color: var(--critical); flex: none; }
 .list li.click { cursor: pointer; }
+.cmd { display: flex; gap: 6px; align-items: flex-start; }
+.cmd .text { flex: 1; margin: 0; }
 .list li.click:hover { background: var(--hover); }
 code, .mono { font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
 .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
@@ -591,7 +593,7 @@ const sessionName = s => (S[s].title || "Untitled session") ;
 const view = D.span ? { a: D.span[0], b: D.span[1] } : { a: Math.max(dataStart, nowRel - 7 * 86400), b: nowRel + 1800 };
 const init = D.init || {};
 const state = { project: -1, side: init.side ?? true, notes: init.notes ?? false, q: init.q ?? "", sel: init.sel ?? -1, pick: init.pick ?? null,
-  hover: null, gut: -1, open: init.open ?? { repos: false, ...Object.fromEntries(RT.map(t => [t.key, false])), sessions: true }, shut: new Set(init.shut ?? []), scope: new Set(Object.keys(SCOPES)),
+  hover: null, gut: -1, copied: -1, open: init.open ?? { repos: false, ...Object.fromEntries(RT.map(t => [t.key, false])), sessions: true }, shut: new Set(init.shut ?? []), scope: new Set(Object.keys(SCOPES)),
   // The sessions whose subagents have rows of their own, by id.
   subs: new Set(Array.isArray(init.subs) ? init.subs : []) };
 // Marks the legend hides on the timeline, by key: prompt, msg, kind:<name>,
@@ -1115,6 +1117,7 @@ function draw() {
   drawHover(top);
   drawDimmed(top);
   drawSoloButtons(top);
+  drawReportButton(top);
   drawHideButton(top);
   drawLaneDrag(top);
   ctx.restore();
@@ -1193,6 +1196,19 @@ function setSoloPick(on) {
 addEventListener("keydown", e => { if (!e.target.closest?.("input, textarea, select") && (e.key === "Shift" || e.key === (MAC ? "Meta" : "Control"))) setSoloPick(true); });
 addEventListener("keyup", e => { if (!multiKey(e) && !e.shiftKey) setSoloPick(false); });
 addEventListener("blur", () => setSoloPick(false));
+const reportBtnBox = (L, y) => [GUTTER - 3 * HIDE - 14, y + 3];
+function drawReportButton(top) {
+  const L = lanes[state.gut]; if (!REPORTS || !L || L.type !== "session") return;
+  const [x, y] = reportBtnBox(L, L.y - top + AXIS), on = state.hover && state.hover.kind === "report";
+  ctx.fillStyle = colors.surface; ctx.fillRect(x - 6, y - 1, 6, HIDE + 2);
+  ctx.fillStyle = on ? colors.hover : colors.surface; ctx.strokeStyle = colors.border;
+  ctx.beginPath(); ctx.roundRect(x + .5, y + .5, HIDE, HIDE, 4); ctx.fill(); ctx.stroke();
+  // Two sheets, one over the other: copy.
+  ctx.strokeStyle = on ? colors.ink : colors["ink-2"]; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.roundRect(x + 4.5, y + 6.5, 6.5, 6.5, 1); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x + 6.5, y + 4.5); ctx.lineTo(x + 12, y + 4.5); ctx.quadraticCurveTo(x + 13, y + 4.5, x + 13, y + 5.5); ctx.lineTo(x + 13, y + 11); ctx.stroke();
+  ctx.lineWidth = 1;
+}
 function drawHideButton(top) {
   const L = lanes[state.gut]; if (!L) return;
   const [x, y] = hideBox(L, L.y - top + AXIS), on = state.hover && state.hover.kind === "hide";
@@ -1756,7 +1772,7 @@ function drawLaneDrag(top) {
 }
 tl.addEventListener("pointerdown", e => {
   if (e.offsetX > GUTTER) { drag = { x: e.clientX, a: view.a, b: view.b, moved: false }; tl.setPointerCapture(e.pointerId); return; }
-  const got = laneAt(e.offsetY), h = hit(e); if (!got || (h && (h.kind === "hide" || h.kind === "solo"))) return;
+  const got = laneAt(e.offsetY), h = hit(e); if (!got || (h && ["hide", "solo", "report"].includes(h.kind))) return;
   const k = lanes.indexOf(got.L), sibs = siblingsOf(k);
   if (sibs) { laneDrag = { k, sibs, y0: e.clientY, drop: null }; tl.setPointerCapture(e.pointerId); }
 });
@@ -1835,6 +1851,7 @@ function hit(e) {
   if (laneKey(L) && x < cardEnd(L)) {
     const [bx, by] = hideBox(L, L.y + AXIS), yy = dy + L.y + AXIS;
     if (x >= bx - 2 && x <= bx + HIDE + 2 && yy >= by - 2 && yy <= by + HIDE + 2) return { kind: "hide", key: laneKey(L) };
+    if (REPORTS && L.type === "session") { const [rx, ry] = reportBtnBox(L, L.y + AXIS); if (x >= rx - 2 && x <= rx + HIDE + 2 && yy >= ry - 2 && yy <= ry + HIDE + 2) return { kind: "report", s: L.s }; }
     const g = L.type === "group" ? (L.solo ? L.key : null) : laneGroup(L);
     if (g) { const [sx, sy] = soloBox(L, L.y + AXIS); if (x >= sx - 2 && x <= sx + HIDE + 2 && yy >= sy - 2 && yy <= sy + HIDE + 2) return { kind: "solo", g, key: L.type === "group" ? null : laneKey(L) }; }
   }
@@ -1978,7 +1995,8 @@ function hover(e) {
   const at = laneAt(e.offsetY), got = at && e.offsetX < cardEnd(at.L) ? at : null;
   state.gut = got && laneKey(got.L) ? lanes.indexOf(got.L) : -1;
   const h = hit(e); state.hover = h; draw();
-  const grab = state.gut >= 0 && !(h && ["hide", "solo", "step", "subs"].includes(h.kind)) && siblingsOf(state.gut);
+  if (!(h && h.kind === "report")) state.copied = -1;
+  const grab = state.gut >= 0 && !(h && ["hide", "solo", "report", "step", "subs"].includes(h.kind)) && siblingsOf(state.gut);
   if (!h) { hideTip(); tl.style.cursor = grab ? "grab" : ""; return; }
   tl.style.cursor = grab ? "grab" : h.kind === "step" && !stepOk(h) ? "" : "pointer";
   let html = "";
@@ -2026,6 +2044,9 @@ function hover(e) {
     html = `<b>${n} ${esc(n === 1 ? t.one : t.many)} running</b><div class="k">${fmt(h.t)}</div><div class="k">Open the group to see each ${esc(t.one)}.</div>`;
   } else if (h.kind === "solo") {
     html = soloHtml(h);
+  } else if (h.kind === "report") {
+    html = state.copied === h.s ? `<b>Copied</b><div class="mono">${esc(reportCommand(h.s))}</div><div class="k">Run it in this page's folder: it makes the session's report and opens it.</div>`
+      : `<b>Copy the command for its report</b><div class="k">The session with each call's arguments and answer, which this page leaves out.</div>`;
   } else if (h.kind === "hide") {
     html = `<b>Hide this lane</b><div class="k">It leaves the counts too. Bring it back from “Hidden” at the top.</div>`;
   } else if (h.kind === "group") {
@@ -2056,6 +2077,7 @@ function click(e) {
   const h = hit(e); if (!h) return;
   if (h.kind === "hide") { setHidden(h.key, true); return; }
   if (h.kind === "solo") { soloClick(h, e); return; }
+  if (h.kind === "report") { state.copied = h.s; copyText(reportCommand(h.s)).then(ok => { if (!ok) { state.copied = -1; pick("session", h.s); } }); return; }
   if (h.kind === "group") { toggleGroup(h.key); return; }
   if (h.kind === "step") { stepGroup(h.key, h.d); return; }
   if (h.kind === "subs") { const id = S[h.s].id; if (!state.subs.delete(id)) state.subs.add(id); relayout(); return; }
@@ -2446,7 +2468,7 @@ function renderPick() {
     body = (d ? `<div class="text mono">${esc(d)}</div>` : leftOut("details") ? `<p class="meta">Its details are left out of this export.</p>` : "") +
       (leftOut("depth") ? `<p class="meta">Its arguments and answer are left out of this report.</p>` : "") +
       // The page of all sessions holds no call's arguments: its session's report does.
-      (!D.depth && !D.span ? `<p class="meta">Its arguments and answer are in its session's report, which this makes:</p><div class="text mono">coding-agent-timeline report --session ${esc(S[cSe[i]].id)} --open</div>` : "");
+      (REPORTS ? sec("v-report", "Its arguments and answer", `<p class="meta">Not on this page, which keeps a summary of each call: a command's first line, a file's name, with … where it is cut. Its session's report holds them.</p>` + reportBox(cSe[i])) : "");
     if (D.depth) {
       const args = D.depth.args[i], ans = D.depth.answers[i];
       body += sec("v-args", "Arguments", args == null ? `<p class="meta">None</p>` : `<div class="text mono">${esc(argsText(args))}</div>`) +
@@ -2482,7 +2504,8 @@ function renderPick() {
       s.f != null && fact("Branched from", `${goSession(s.f)} <span class="meta">· ${fmtIn(s.ft)}</span>`),
       ...workFacts(work(-Infinity, Infinity, i => i === q.i))];
     const kids = S.map((_, i) => i).filter(i => S[i].f === q.i);
-    body = sec("v-kinds", "Calls by kind", kindBars(counts)) +
+    body = (REPORTS ? sec("v-sreport", "Its report", `<p class="meta">This page keeps a summary of each call. The session's report holds each call's arguments and answer.</p>` + reportBox(q.i)) : "") +
+      sec("v-kinds", "Calls by kind", kindBars(counts)) +
       subsSec("v-ssubs", sessAgents[q.i].filter(g => agentPromptsOf[g].length).map(g => agentPromptsOf[g][0])) +
       listSec("v-branches", "Branches", kids, i => `<li class="click" data-pk="session:${i}"><span class="when">${dfDay.format(dateOf(S[i].a))}</span><span class="what">${esc(sessionName(i))}</span></li>`) +
       listSec("v-scommits", "Commits", D.commits.map((c, i) => c[4] === q.i ? i : -1).filter(i => i >= 0), commitRow) +
@@ -2513,7 +2536,26 @@ function renderPick() {
   $("cl").onclick = () => { state.pick = null; state.sel = -1; drawAll(); renderPanel(); };
 }
 // Anything marked data-pk="kind:i" (or "item:rt:i", "turn:k") opens its view.
+// The page of all sessions keeps a summary of each call; its session's
+// report, which the command line makes from the transcripts, holds its
+// arguments and answer. A report or an export has no command to give.
+const REPORTS = !D.depth && !D.span;
+const reportCommand = s => `coding-agent-timeline report --session ${S[s].id} --open`;
+const reportBox = s => `<div class="cmd"><div class="text mono">${esc(reportCommand(s))}</div><button class="btn" data-copy="${esc(reportCommand(s))}">Copy</button></div>` +
+  `<p class="meta">Run it in this page's folder: it writes report-${esc(S[s].id)}.html, the session with each call's arguments and answer, and opens it.</p>`;
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch {}
+  const ta = document.createElement("textarea"); ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand("copy"); } catch {} ta.remove(); return ok;
+}
+function wireCopies() {
+  panel.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
+    const ok = await copyText(b.dataset.copy);
+    b.textContent = ok ? "Copied" : "Select it to copy"; setTimeout(() => { b.textContent = "Copy"; }, 1800);
+  });
+}
 function wirePicks() {
+  wireCopies();
   panel.querySelectorAll("[data-pk]").forEach(el => el.onclick = e => {
     if (e.target.closest("a")) return;
     const [k, a, b] = el.dataset.pk.split(":"), zoom = el.dataset.z ? true : "out";

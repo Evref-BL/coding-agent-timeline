@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clipEnds } from "../lib/calls.js";
+import { clipEnds, firstLine } from "../lib/calls.js";
 import { Pattern, compareStrings, cut, dumps, length, or, roundEven, roundTo, show, splitLines, strip, truthy } from "../lib/text.js";
 
 test("strip takes off Unicode whitespace, and no byte-order mark", () => {
@@ -79,4 +79,12 @@ test("clipEnds keeps a text's head and end, and says how much it cut", () => {
   assert.equal(clipEnds("short", 8), "short");
   assert.equal(clipEnds("abcdefghij", 8), "abcdef\n[… 2 characters cut …]\nij");
   assert.equal(clipEnds("🍵".repeat(12), 8), "🍵".repeat(6) + "\n[… 4 characters cut …]\n" + "🍵".repeat(2));
+});
+
+test("a call's first line says where it was cut, its end or the lines after", () => {
+  assert.equal(firstLine("git status"), "git status");
+  assert.equal(firstLine("  npm test  \n"), "npm test");
+  assert.equal(firstLine("cd shop &&\nnpm test"), "cd shop &&…");
+  assert.equal(firstLine("x".repeat(95), 90), "x".repeat(90) + "…");
+  assert.equal(firstLine(""), "");
 });

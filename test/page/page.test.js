@@ -349,7 +349,7 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
   await tap("Look around · subagent of Price list");
   assert.match(await page.locator("#panel").innerText(), /Agent[^]*Look around/);
   // Its arguments and answer are in its session's report.
-  assert.match(await page.locator("#panel").innerText(), /in its session's report, which this makes:\n+coding-agent-timeline report --session aaaa1111 --open/);
+  assert.match(await page.locator("#panel").innerText(), /Its session's report holds them\.\n+coding-agent-timeline report --session aaaa1111 --open/);
   await page.keyboard.press("Escape");
   // The exports keep its rows open.
   await page.click("#expBtn");
@@ -663,5 +663,36 @@ test("a lane's row with nothing shown leaves: how many images ran, once the lege
   await mark.click();
   assert.ok(!(await running()), "the lane stayed with its runs hidden");
   await mark.click();
+  assert.deepEqual(errors, []);
+});
+
+test("a call's panel says the page keeps its summary only, and a session's card copies the command for its report", async () => {
+  await page.keyboard.press("Escape");
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  const bash = (await tooltips()).find((h) => h.t.startsWith("Bash · Shell"));
+  await page.mouse.click(bash.x, bash.y);
+  const text = await page.locator("#panel").innerText();
+  assert.match(text, /ITS ARGUMENTS AND ANSWER\n[^]*keeps a summary of each call[^]*coding-agent-timeline report --session aaaa1111 --open/);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.locator("#panel [data-copy]").click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "coding-agent-timeline report --session aaaa1111 --open");
+  await page.evaluate(() => navigator.clipboard.writeText(""));
+  // The button on the session's card, where the pointer is on it.
+  const card = await page.evaluate(() => {
+    const tl = document.querySelector("#tl"), tip = document.querySelector("#tip"), box = tl.getBoundingClientRect();
+    for (let y = box.top + 2; y < box.bottom; y += 2) for (let x = box.left + 2; x < box.left + 230; x += 2) {
+      tl.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+      if (!tip.hidden && tip.innerText.startsWith("Copy the command for its report")) return { x, y };
+    }
+  });
+  assert.ok(card, "no session's card copies its report's command");
+  await page.mouse.move(card.x, card.y);
+  await page.mouse.down(); await page.mouse.up();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.match(await page.locator("#tip").innerText(), /^Copied\ncoding-agent-timeline report --session aaaa1111 --open/);
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "coding-agent-timeline report --session aaaa1111 --open");
+  await page.keyboard.press("Escape");
   assert.deepEqual(errors, []);
 });
