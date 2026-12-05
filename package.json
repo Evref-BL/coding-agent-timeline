@@ -50,6 +50,7 @@
     "test": "node --conditions=timeline-source --test test/*.test.ts",
     "test:page": "playwright test",
     "package:check": "node scripts/check-package.ts",
+    "schema": "node scripts/data-schema.ts",
     "screenshot": "npm run build:page && node scripts/screenshot.ts"
   },
   "devDependencies": {

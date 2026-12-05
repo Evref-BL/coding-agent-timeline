@@ -137,8 +137,9 @@ tool makes its own report command of the package's `report` function.
 [Evidence from other tools](docs/evidence-from-other-tools.md) says how.
 
 A maintainer opens a report someone sent them with `open`. It reads only the
-report's data and writes it into their own copy of the page, as
-`opened-<name>`: nothing the sender wrote runs on their machine.
+report's data, checks that it holds what the page reads, and writes it into
+their own copy of the page, as `opened-<name>`: nothing the sender wrote runs
+on their machine.
 
 ```sh
 npx @evref-bl/coding-agent-timeline open report-1a2b3c4d.html
@@ -152,6 +153,8 @@ npx @evref-bl/coding-agent-timeline open report-1a2b3c4d.html
   commits, pull requests, cost and failures, and how each is tied to a session.
 - [Evidence from other tools](docs/evidence-from-other-tools.md): what a tool
   adds to a report, as JSON or through the package's `report` function.
+- [The page's data](docs/data.md): what a page holds, its contract and its
+  JSON Schema.
 - [Contributing](CONTRIBUTING.md): issues and pull requests.
 - [Building and testing](AGENTS.md): the tests, and the made-up machine they
   run the build on.
