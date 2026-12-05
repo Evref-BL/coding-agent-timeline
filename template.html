@@ -377,7 +377,7 @@ const NUMS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eigh
 const numWord = n => NUMS[n] ?? String(n);
 // A count's noun, and the count with it: "1 call", "2 calls".
 const noun = (n, one, many = one + "s") => n === 1 ? one : many;
-const counted = (n, one, many) => `${n.toLocaleString()} ${noun(n, one, many)}`;
+const counted = (n, one, many) => { n = +n || 0; return `${n.toLocaleString()} ${noun(n, one, many)}`; };
 const times = n => n === 1 ? "once" : counted(n, "time");
 // A colour named by the data is one of the page's tokens.
 const token = c => /^[\w-]+$/.test(c || "") ? c : "ink-2";
@@ -408,8 +408,17 @@ for (let i = 0; i < N; i++) cK[i] += PK;
 // Resources: what the agents create, run and send calls to, by type, drawn in
 // the colour of their plugin's first kind. Each item's calls in time order,
 // and each call's item and how it was tied to it.
+// A resource key names lanes, storage keys and markup. The build makes each
+// a word of its own (checkResources); a sent page whose key is not gets one.
+const PAGE_KEYS = ["repos", "sessions", "groups", "sort", "prompts", "commits", "prs", "rels", "calls", "kinds", "tools"], resKeys = new Set();
+const resourceKey = k => {
+  let key = typeof k === "string" && /^[A-Za-z][\w-]*$/.test(k) && !PAGE_KEYS.includes(k) && !resKeys.has(k) ? k : null;
+  for (let n = 0; key == null; n++) if (!resKeys.has("res" + n) && !PAGE_KEYS.includes("res" + n)) key = "res" + n;
+  resKeys.add(key);
+  return key;
+};
 const RT = PLUGINS.flatMap(([plugin, p]) => (p.resources || []).map(r => {
-  const t = { key: r.key, name: r.name, one: r.one, many: r.many, how: r.how || [], items: r.items, tied: r.calls, plugin,
+  const t = { key: resourceKey(r.key), name: r.name, one: r.one, many: r.many, how: r.how || [], items: r.items, tied: r.calls, plugin,
     color: token(p.kinds?.[0]?.c), itemCalls: r.items.map(() => []), callItem: new Int32Array(N).fill(-1), callHow: new Uint8Array(N), running: [] };
   for (let j = 0; j < t.tied.length; j += 3) { const i = t.tied[j], m = t.tied[j + 1]; t.itemCalls[m].push(i); t.callItem[i] = m; t.callHow[i] = t.tied[j + 2]; }
   return t;
@@ -493,7 +502,7 @@ function work(a, b, shown, turn = -1) {
     w.turns += hi - lo;
     w.context = Math.max(w.context, p.cx || 0);
     for (const [m, n] of p.mr ? Object.entries(p.mr) : p.m ? [[p.m, p.tk ? p.tk[4] : 0]] : [])
-      w.models.set(m, (w.models.get(m) || 0) + n);
+      w.models.set(m, (w.models.get(m) || 0) + (+n || 0));
   });
   const run = new Map();
   for (let i = lowerBound(cS, a - maxDur, v => v); i < N && cS[i] <= b; i++) {
@@ -610,7 +619,7 @@ const fmtDur = s => {
   return m ? `${h} h ${m} min` : `${h} h`;
 };
 const fmtWork = s => s > 0 ? fmtDur(s) : "0 s";
-const fmtUsd = c => "$" + (c >= 100 ? Math.round(c).toLocaleString() : c.toFixed(c >= 10 ? 1 : 2));
+const fmtUsd = c => "$" + ((c = +c || 0) >= 100 ? Math.round(c).toLocaleString() : c.toFixed(c >= 10 ? 1 : 2));
 // What a cost at API prices rests on: the list prices of the models named,
 // and where they come from.
 const WORK_TIP = "less the time the agent waited for your answers, summed over the sessions";
@@ -768,8 +777,8 @@ function renderScope() {
   $("scopeBtn").textContent = label; $("scopeBtn").title = "Search in: " + label.toLowerCase();
   $("q").placeholder = allScopes() ? "Search everything" : state.scope.size ? "Search " + label.toLowerCase().replace(/ \+ /g, ", ") : "Search nothing";
   $("scopePop").innerHTML = `<ul class="list"><li><label><input type="checkbox" data-scope="*"${allScopes() ? " checked" : ""}> <b>Everything</b></label></li>` +
-    Object.entries(SCOPES).map(([k, [name, what]]) => `<li><label><input type="checkbox" data-scope="${k}"${state.scope.has(k) ? " checked" : ""}> <span>${esc(name)}</span> <span class="what">${esc(what)}</span></label>` +
-      `<button class="btn only" data-only="${k}" title="Search ${esc(name.toLowerCase())} only">Only</button></li>`).join("") + `</ul>`;
+    Object.entries(SCOPES).map(([k, [name, what]]) => `<li><label><input type="checkbox" data-scope="${esc(k)}"${state.scope.has(k) ? " checked" : ""}> <span>${esc(name)}</span> <span class="what">${esc(what)}</span></label>` +
+      `<button class="btn only" data-only="${esc(k)}" title="Search ${esc(name.toLowerCase())} only">Only</button></li>`).join("") + `</ul>`;
   $("scopePop").querySelectorAll("[data-scope]").forEach(b => b.onchange = () => {
     const k = b.dataset.scope;
     if (k === "*") state.scope = new Set(b.checked ? Object.keys(SCOPES) : []);
@@ -1198,7 +1207,7 @@ function openAlign(by = alignPref.by) {
   align = { by, U, rows, span, x0: -span * .015, top: 0, hover: null };
   alignPref.by = by; try { localStorage.setItem(ALIGN_KEY, JSON.stringify(alignPref)); } catch {}
   alignC.hidden = false; $("alignBar").hidden = false; $("alignBtn").setAttribute("aria-pressed", "true");
-  $("alignBy").innerHTML = Object.entries(ALIGN_UNITS).map(([k, u]) => `<option value="${k}"${k === by ? " selected" : ""}>${esc(u.name)} · ${(k === by ? rows.length : u.rows().length).toLocaleString()}</option>`).join("");
+  $("alignBy").innerHTML = Object.entries(ALIGN_UNITS).map(([k, u]) => `<option value="${esc(k)}"${k === by ? " selected" : ""}>${esc(u.name)} · ${(k === by ? rows.length : u.rows().length).toLocaleString()}</option>`).join("");
   $("alignSort").value = alignPref.sort === "length" ? "length" : "start";
   sizeAlign();
 }
@@ -1855,7 +1864,7 @@ addEventListener("keyup", e => { if (!multiKey(e) && !e.shiftKey) setSoloPick(fa
 addEventListener("blur", () => setSoloPick(false));
 const reportBtnBox = (L, y) => [GUTTER - 3 * HIDE - 14, y + 3];
 function drawReportButton(top) {
-  const L = lanes[state.gut]; if (!REPORTS || !L || L.type !== "session") return;
+  const L = lanes[state.gut]; if (!REPORTS || !L || L.type !== "session" || !reportCommand(L.s)) return;
   const [x, y] = reportBtnBox(L, L.y - top + AXIS), on = state.hover && state.hover.kind === "report";
   ctx.fillStyle = colors.surface; ctx.fillRect(x - 6, y - 1, 6, HIDE + 2);
   ctx.fillStyle = on ? colors.hover : colors.surface; ctx.strokeStyle = colors.border;
@@ -2540,7 +2549,7 @@ function hit(e) {
   if (laneKey(L) && x < cardEnd(L)) {
     const [bx, by] = hideBox(L, L.y + AXIS), yy = dy + L.y + AXIS;
     if (x >= bx - 2 && x <= bx + HIDE + 2 && yy >= by - 2 && yy <= by + HIDE + 2) return { kind: "hide", key: laneKey(L) };
-    if (REPORTS && L.type === "session") { const [rx, ry] = reportBtnBox(L, L.y + AXIS); if (x >= rx - 2 && x <= rx + HIDE + 2 && yy >= ry - 2 && yy <= ry + HIDE + 2) return { kind: "report", s: L.s }; }
+    if (REPORTS && L.type === "session" && reportCommand(L.s)) { const [rx, ry] = reportBtnBox(L, L.y + AXIS); if (x >= rx - 2 && x <= rx + HIDE + 2 && yy >= ry - 2 && yy <= ry + HIDE + 2) return { kind: "report", s: L.s }; }
     const g = L.type === "group" ? (L.solo ? L.key : null) : laneGroup(L);
     if (g) { const [sx, sy] = soloBox(L, L.y + AXIS); if (x >= sx - 2 && x <= sx + HIDE + 2 && yy >= sy - 2 && yy <= sy + HIDE + 2) return { kind: "solo", g, key: L.type === "group" ? null : laneKey(L) }; }
   }
@@ -2905,7 +2914,7 @@ function argsText(args) {
     : v.includes("\n") ? `${k}:\n${v.replace(/^/gm, "  ")}` : `${k}: ${v}`).join("\n");
 }
 function sec(id, title, body, tip) {
-  return `<section class="sec${shutSecs.has(id) ? " shut" : ""}" data-sec="${id}"><h3 class="tog"${tip ? ` title="${esc(tip)}"` : ""}>${title}</h3><div class="body">${body}</div></section>`;
+  return `<section class="sec${shutSecs.has(id) ? " shut" : ""}" data-sec="${esc(id)}"><h3 class="tog"${tip ? ` title="${esc(tip)}"` : ""}>${title}</h3><div class="body">${body}</div></section>`;
 }
 function wireSections() {
   panel.querySelectorAll("section.sec > h3.tog").forEach(h => h.onclick = () => {
@@ -3172,7 +3181,7 @@ function renderPrompt(k) {
     RT.map((t, rt) => items[rt].size ? sec("t-" + t.key, esc(t.name), `<ul class="list">${[...items[rt]].map(([i, n]) => `<li class="click" data-pk="item:${esc(rt)}:${i}"><span class="what">${esc(t.items[i].n)}</span><span class="when" style="margin-left:auto">${n}</span></li>`).join("")}</ul>`) : "").join("") +
     (commits.length ? sec("t-commits", "Commits", `<ul class="list">${commits.map(i => { const c = D.commits[i]; return `<li class="click" data-pk="commit:${i}"><span class="when mono">${esc(String(c[2]).slice(0, 7))}</span><span class="what" title="${esc(c[3])}">${esc(repoNames[c[1]])}: ${esc(c[3])}</span></li>`; }).join("")}</ul>`) : "") +
     subsSec("t-subs", turnAP[k]) +
-    (prs.length ? sec("t-prs", "Pull requests", `<ul class="list">${prs.map(i => { const q = D.prs[i]; return `<li class="click" data-pk="pr:${i}"><span class="what">${webUrl(q.u) ? `<a href="${esc(q.u)}" target="_blank" rel="noopener">${esc(q.r)}${esc(prNum(q))}</a>` : esc(q.r) + prNum(q)} ${esc(q.x)}</span></li>`; }).join("")}</ul>`) : "") +
+    (prs.length ? sec("t-prs", "Pull requests", `<ul class="list">${prs.map(i => { const q = D.prs[i]; return `<li class="click" data-pk="pr:${i}"><span class="what">${webUrl(q.u) ? `<a href="${esc(q.u)}" target="_blank" rel="noopener">${esc(q.r)}${esc(prNum(q))}</a>` : esc(q.r + prNum(q))} ${esc(q.x)}</span></li>`; }).join("")}</ul>`) : "") +
     callsSec("t-calls", calls);
   wireSections();
   $("pv").onclick = () => stepPrompt(-1); $("nx").onclick = () => stepPrompt(1);
@@ -3398,8 +3407,10 @@ function renderPick() {
 // report, which the command line makes from the transcripts, holds its
 // arguments and answer. A report or an export has no command to give.
 const REPORTS = !D.depth && !D.span;
-const reportCommand = s => `coding-agent-timeline report --session ${S[s].id} --open`;
-const reportBox = s => `<div class="cmd"><div class="text mono">${esc(reportCommand(s))}</div><button class="btn" data-copy="${esc(reportCommand(s))}">Copy</button></div>` +
+// A session id goes into a command the user pastes into a shell: only one
+// shaped as the agents write them.
+const reportCommand = s => /^[\w-]+$/.test(S[s].id) ? `coding-agent-timeline report --session ${S[s].id} --open` : "";
+const reportBox = s => !reportCommand(s) ? "" : `<div class="cmd"><div class="text mono">${esc(reportCommand(s))}</div><button class="btn" data-copy="${esc(reportCommand(s))}">Copy</button></div>` +
   `<p class="meta">Run it in this page's folder: it writes report-${esc(S[s].id)}.html, the session with each call's arguments and answer, and opens it.</p>`;
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; } catch {}
@@ -3688,7 +3699,7 @@ function renderExport() {
     // A report holds one session, and no commits, pull requests or releases.
     `<ul class="list">${REPORT ? "" : count(d.sessions.length, "Sessions")}${count(d.prompts.length, "Prompts")}${count(n, "Tool calls")}` +
     `${REPORT ? "" : count(d.commits.length, "Commits") + count(d.prs.length, "Pull requests") + count(d.releases.length, "Releases")}` +
-    `${Object.values(d.plugins).flatMap(p => p.resources).map(t => count(t.items.length, esc(t.name))).join("")}</ul>` +
+    `${Object.values(d.plugins).flatMap(p => p.resources).map(t => count(t.items.length, t.name)).join("")}</ul>` +
     `<p class="note">Projects: ${d.projects.map(esc).join(", ") || "none"}${d.repos.length || d.prs.length ? ` · Repositories: ${[...new Set([...d.repos, ...d.prs.map(p => p.r), ...d.releases.map(r => r.r)])].map(r => esc(r.split("/").pop())).join(", ")}` : ""}</p>` +
     `<fieldset><legend>Keep</legend>${Object.entries(EXPORT_KEEP).filter(([k]) => keepable(k) && (!REPORT || texts[k])).map(([k, label]) =>
       `<label><input type="checkbox" data-keep="${k}"${exportKeep[k] ? " checked" : ""}> ${esc(label)} <span class="note">· ${esc(texts[k].toLocaleString())}</span></label>`).join("")}</fieldset>` +

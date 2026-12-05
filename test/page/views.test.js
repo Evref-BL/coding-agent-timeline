@@ -158,29 +158,48 @@ test("the page runs its own script, and nothing its data brings", async () => {
 });
 
 test("markup in a page's data shows as text, wherever the page puts it", async () => {
-  // A page someone sent can hold anything in fields the build writes as
-  // numbers or hashes.
+  // A page someone sent can hold anything, even where the build writes
+  // numbers, hashes, keys and ids.
   const MARK = '<b class="injected">x</b>';
   const data = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"));
   data.built = "2026-11-05T12:00:00+00:00";
-  Object.assign(data.prs[0], { n: MARK, ad: MARK, de: MARK });
+  Object.assign(data.prs[0], { n: MARK, ad: MARK, de: MARK, u: "" });
   data.commits[0][2] = MARK;
+  const images = Object.values(data.plugins)[0].resources[0];
+  images.key = `"${MARK}<i x="`;
+  images.name = "Tom's & Jerry's images";
+  const asked = data.prompts.find((p) => p.mr);
+  asked.mr[Object.keys(asked.mr)[0]] = MARK;
+  data.sessions[0].id = "aaaa1111; touch pwned";
   const file = path.join(tmp, "sent.html");
   writePage(tmp, JSON.stringify(data), file);
   const main = page;
   usePage(await open(file));
-  const shownAsText = async (where) => {
-    assert.equal(await page.locator(".injected").count(), 0, `markup from the data in ${where}`);
+  const none = async (where) => assert.equal(await page.locator(".injected").count(), 0, `markup from the data in ${where}`);
+  const asText = async (where) => {
+    await none(where);
     assert.ok((await page.locator("#panel").innerText()).includes(MARK), `the data's text is missing from ${where}`);
   };
   try {
+    await none("the page as it opens");
+    await page.click("#scopeBtn");
+    await none("the search's scopes");
+    await page.keyboard.press("Escape");
+    await page.locator('#presets button:text-is("All")').click();
+    await none("the agent's work");
     await page.fill("#q", "price");
     await page.waitForFunction(() => document.querySelector("#panel [data-go='r']"));
-    await shownAsText("the search's list");
+    await asText("the search's list");
     await page.locator("#panel [data-go='r']").first().click();
-    await shownAsText("the pull request's panel");
+    await asText("the pull request's panel and its turn");
+    // The session's report command is left out: its id is no session id.
+    await page.locator("#panel [data-pk='session:0']").first().click();
+    assert.ok(!(await page.locator("#panel").innerText()).includes("report --session"), "the panel offers a command with the sent id");
+    assert.equal(await page.locator("#panel [data-copy]").count(), 0);
     const tip = (await tooltips()).find((t) => t.t.includes(`+${MARK}`));
     assert.ok(tip, "no pull request tooltip shows its additions as text");
+    await page.click("#expBtn");
+    assert.match(await page.locator("#expPop").innerText(), /Tom's & Jerry's images/);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
