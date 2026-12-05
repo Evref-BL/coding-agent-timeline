@@ -564,11 +564,13 @@ const webUrl = u => /^https?:\/\//i.test(u || "") ? u : "";
 const prNum = p => (p.gl ? "!" : "#") + p.n;
 
 // ---- Search ---------------------------------------------------------------
-// One query finds prompts, commits (message or hash), pull requests (title or
-// number), releases, resources (name) and calls (tool or detail). Worked out once per
+// One query finds sessions (name, project or id), prompts, repositories
+// (name), commits (message or hash), pull requests (title or number),
+// releases, resources (name) and calls (tool or detail). Worked out once per
 // query and filter, then read by the drawing and the panel.
 // The scope says which kinds it looks in: all of them, or any few.
-const SCOPES = { prompts: ["Prompts", "text"], answers: ["Agent answers", "text"], commits: ["Commits", "message or hash"], prs: ["Pull requests", "title or number"],
+const SCOPES = { sessions: ["Sessions", "name, project or id"], prompts: ["Prompts", "text"], answers: ["Agent answers", "text"], repos: ["Repositories", "name"],
+  commits: ["Commits", "message or hash"], prs: ["Pull requests", "title or number"],
   rels: ["Releases", "repository or tag"], ...Object.fromEntries(RT.map(t => [t.key, [cap(t.many), "name"]])), calls: ["Tool calls", "tool or detail"] };
 const allScopes = () => Object.keys(SCOPES).every(k => state.scope.has(k));
 const scopeLabel = () => allScopes() ? "Everything" : state.scope.size ? Object.keys(SCOPES).filter(k => state.scope.has(k)).map(k => SCOPES[k][0]).join(" + ") : "Nothing";
@@ -578,9 +580,15 @@ function search() {
   const key = state.q + "|" + state.project + "|" + state.side + "|" + [...state.scope].sort();
   if (QM && QM.key === key) return QM;
   const q = state.q, has = v => v != null && String(v).toLowerCase().includes(q), hex = /^[0-9a-f]{4,}$/.test(q), in_ = k => state.scope.has(k);
-  const m = QM = { key, prompts: [], answers: [], commits: [], prs: [], rels: [], res: RT.map(() => []), calls: [], prompt: new Uint8Array(P.length),
+  const m = QM = { key, sessions: [], repos: [], prompts: [], answers: [], commits: [], prs: [], rels: [], res: RT.map(() => []), calls: [],
+    session: new Uint8Array(S.length), repo: new Uint8Array(repoNames.length), prompt: new Uint8Array(P.length),
     commit: new Uint8Array(D.commits.length), pr: new Uint8Array(D.prs.length), rel: new Uint8Array(D.releases.length),
     item: RT.map(t => new Uint8Array(t.items.length)), call: new Uint8Array(N) };
+  if (in_("sessions")) {
+    S.forEach((x, i) => { if (visibleProject(x.p) && (has(sessionName(i)) || has(D.projects[x.p]) || has(x.id))) { m.session[i] = 1; m.sessions.push(i); } });
+    m.sessions.sort((a, b) => S[a].a - S[b].a);
+  }
+  if (in_("repos")) repoNames.forEach((n, r) => { if (repoInProject(r) && has(n)) { m.repo[r] = 1; m.repos.push(r); } });
   if (in_("prompts")) {
     P.forEach((p, i) => { if (p.k < 4 && visibleProject(S[p.s].p) && has(p.x)) { m.prompt[i] = 1; m.prompts.push(i); } });
     m.prompts.sort((a, b) => P[a].t - P[b].t);
@@ -1354,8 +1362,8 @@ function drawRunning(L, y) {
 }
 function drawRepo(L, y) {
   if (L.repos) { label("All repositories", y, CROW, colors["ink-2"]); if (L.prRow) label("Pull requests", y + CROW - 2, L.h - CROW, colors["ink-3"]); }
-  else if (L.pack.hidden) label(repoNames[L.r], y, L.h, colors.ink, `${counted(L.pack.hidden, "more pull request")}: zoom in`);
-  else label(repoNames[L.r], y, L.h);
+  else if (L.pack.hidden) label(repoNames[L.r], y, L.h, search()?.repo[L.r] ? colors.accent : colors.ink, `${counted(L.pack.hidden, "more pull request")}: zoom in`);
+  else label(repoNames[L.r], y, L.h, search()?.repo[L.r] ? colors.accent : colors.ink);
   hline(y + L.h);
   const a = view.a, b = view.b, qm = search(), rl = relLinks();
   if (L.repos && L.prRow) {
@@ -1553,7 +1561,7 @@ function drawCalls(top) {
     const ind = indOf(L.s), subs = L.agents.length ? subsBox(L, y) : null;
     const room = (named ? GUTTER - 70 : GUTTER - 18) - ind - (subs && !subs.below ? subs.w + 6 : 0);
     ctx.save(); ctx.translate(ind, 0);
-    label((s.d ? "↳ " : "") + sessionName(L.s), y, L.h, colors.ink, `${D.projects[s.p]} · ${s.id}`, room);
+    label((s.d ? "↳ " : "") + sessionName(L.s), y, L.h, search()?.session[L.s] ? colors.accent : colors.ink, `${D.projects[s.p]} · ${s.id}`, room);
     ctx.restore();
     if (subs) drawSubsButton(L, y);
     if (named) kindNames(y + PROW + 3);
@@ -2177,6 +2185,57 @@ function goTo(kind, i) {
   if (kind === "l") return pick("release", i, true);
   if (kind[0] === "m") { const rt = +kind.slice(1); openGroup(RT[rt].key); return pick("item", i, true, rt); }
   if (kind === "x") return pick("call", i, true);
+  if (kind === "s") return pick("session", i, true);
+  if (kind === "g") return revealRepo(i);
+}
+// A repository's last work, if any.
+const repoLastAt = r => isFinite(repoLast[r]) ? repoLast[r] : null;
+// A repository's lane, in its group opened: the view moves to its last work
+// when none of it is in view.
+function revealRepo(r) {
+  openGroup("repos");
+  const find = () => lanes.find(L => L.type === "repo" && L.r === r);
+  relayout();
+  if (!find()) { const t = repoLastAt(r); if (t != null) { const span = view.b - view.a; setView(t - span * 0.8, t + span * 0.2); } }
+  const L = find(); if (L) wrap.scrollTop = Math.max(0, L.y - 80);
+  drawAll();
+}
+// Lanes the panel offers to show alone in their group, as their S would, or
+// to hide, as their × would: those of what was found or picked. Lanes hidden
+// already are left out; none left, no buttons.
+let laneSets = [];
+const laneShown = g => k => !hiddenLanes.has(k) && !hiddenLanes.has("g:" + g);
+function laneSetHtml(g, keys, whose) {
+  const ks = [...new Set(keys)].filter(laneShown(g));
+  if (!ks.length) return "";
+  const [one, many] = groupNames(g), n = ks.length, set = laneSets.push({ [g]: ks }) - 1;
+  const what = whose === "theirs" ? (n === 1 ? `its ${one}` : `their ${n} ${many}`) : whose === "own" ? (n === 1 ? `this ${one}` : `these ${n}`) : whose;
+  const solo = `Solo: the ${many} show only ${what}, until the S of their group's header shows all again`;
+  const mute = `Mute: ${what} leave${n === 1 ? "s" : ""} the timeline and the counts, as with their ×, until “Hidden” at the top brings ${n === 1 ? "it" : "them"} back`;
+  return laneButtons(set, `Show only ${what}`, `Hide ${what}`, solo, mute);
+}
+const laneButtons = (set, only, hide, soloTip, muteTip) => `<div class="row lanes"><button class="btn" data-ls="${set}" data-act="only" title="${esc(soloTip)}">${esc(only)}</button>` +
+  `<button class="btn" data-ls="${set}" data-act="hide" title="${esc(muteTip)}">${esc(hide)}</button></div>`;
+// The lanes of all that a search found, each group's: those found and those
+// holding what was found.
+function laneSetAllHtml(parts) {
+  const by = {};
+  for (const [g, keys] of parts) for (const k of keys) if (laneShown(g)(k)) (by[g] ??= new Set()).add(k);
+  const gs = Object.keys(by); if (!gs.length) return "";
+  const set = laneSets.push(Object.fromEntries(gs.map(g => [g, [...by[g]]]))) - 1;
+  const what = gs.map(g => { const n = by[g].size, [one, many] = groupNames(g); return `${n} ${n === 1 ? one : many}`; }).join(", ");
+  return laneButtons(set, "Show only all found", "Hide all found",
+    `Solo in each group the lanes found or holding what was found: ${what}; the S of a group's header shows its lanes all again`,
+    `Mute the lanes found or holding what was found: ${what}; “Hidden” at the top brings them back`);
+}
+function wireLaneSets() {
+  panel.querySelectorAll("[data-ls]").forEach(b => b.onclick = () => {
+    const by = laneSets[+b.dataset.ls];
+    if (b.dataset.act === "hide") return setHiddenMany(Object.values(by).flat(), true);
+    for (const [g, keys] of Object.entries(by)) { solo[g] = new Set(keys); delete soloAnchor[g]; openGroup(g); }
+    soloPick = false;
+    state.hover = null; hideTip(); refilter();
+  });
 }
 // A call's arguments, one per line: a text as it is, indented under its
 // name when it runs over several lines, anything else as JSON.
@@ -2215,21 +2274,29 @@ function renderPanelBody() {
   const qm = search();
   if (qm) {
     const MAX = 60, short = r => r.split("/").pop();
-    const row = (go, i, t, what) => `<li class="click" data-go="${go}" data-i="${i}"><span class="when">${dfDay.format(dateOf(t))}</span><span class="what">${what}</span></li>`;
-    const part = (id, title, list, html) => list.length ? sec("q-" + id, `${title} · ${list.length.toLocaleString()}`,
+    const row = (go, i, t, what) => `<li class="click" data-go="${go}" data-i="${i}"><span class="when">${t != null ? dfDay.format(dateOf(t)) : ""}</span><span class="what">${what}</span></li>`;
+    // lanes: the group and the lane of each found, theirs or their own.
+    laneSets = []; const found = [];
+    const part = (id, title, list, html, lanes) => (lanes && list.length && found.push([lanes[0], list.map(lanes[1])]), list.length) ? sec("q-" + id, `${title} · ${list.length.toLocaleString()}`,
+      (lanes ? laneSetHtml(lanes[0], list.map(lanes[1]), lanes[2]) : "") +
       `<ul class="list">${list.slice(-MAX).reverse().map(html).join("")}</ul>` + (list.length > MAX ? `<p class="meta">The latest ${MAX} are listed.</p>` : "")) : "";
-    const n = qm.prompts.length + qm.answers.length + qm.commits.length + qm.prs.length + qm.rels.length + qm.res.reduce((s, l) => s + l.length, 0) + qm.calls.length;
+    const ofSession = s => "s:" + S[s].id, theirs = (g, key) => [g, key, "theirs"], own = (g, key) => [g, key, "own"];
+    const n = qm.sessions.length + qm.repos.length + qm.prompts.length + qm.answers.length + qm.commits.length + qm.prs.length + qm.rels.length + qm.res.reduce((s, l) => s + l.length, 0) + qm.calls.length;
+    const parts = [
+      part("sessions", "Sessions", qm.sessions, i => row("s", i, S[i].a, `${esc(sessionName(i))} <span class="meta">· ${esc(D.projects[S[i].p])}</span>`), own("sessions", ofSession)) +
+      part("prompts", "Prompts", qm.prompts, i => row("p", i, P[i].t, esc(P[i].x.slice(0, 140))), theirs("sessions", i => ofSession(P[i].s))) +
+      part("answers", "Agent answers", qm.answers, i => row("p", i, P[i].t, esc(around(P[i].a, state.q))), theirs("sessions", i => ofSession(P[i].s))) +
+      part("repos", "Repositories", qm.repos, r => row("g", r, repoLastAt(r), `${esc(repoNames[r])} <span class="meta">· ${counted((commitsBy[r] || []).length, "commit")}</span>`), own("repos", repoKey)) +
+      part("commits", "Commits", qm.commits, i => { const c = D.commits[i]; return row("c", i, c[0], `<span class="mono">${c[2].slice(0, 8)}</span> ${esc(c[3])} <span class="meta">· ${esc(short(repoNames[c[1]]))}</span>`); }, theirs("repos", i => repoKey(D.commits[i][1]))) +
+      part("prs", "Pull requests", qm.prs, i => { const p = D.prs[i]; return row("r", i, p.a, `${esc(short(p.r))}${prNum(p)} ${esc(p.x)}`); }, theirs("repos", i => repoKey(prRepo[i]))) +
+      part("rels", "Releases", qm.rels, i => { const r = D.releases[i]; return row("l", i, r.t, `${esc(short(r.r))} ${esc(r.g)}`); }, theirs("repos", i => repoKey(repoOf(D.releases[i].r)))) +
+      RT.map((t, rt) => part(t.key, esc(cap(t.many)), qm.res[rt], i => row("m" + rt, i, t.items[i].c, `${esc(t.items[i].n)} <span class="meta">· ${counted(t.itemCalls[i].length, "call")}</span>`), own(t.key, i => itemKey(t, i)))).join("") +
+      part("calls", "Tool calls", qm.calls, i => row("x", i, cS[i], `${esc(D.tools[cT[i]])}${D.details[cDe[i]] ? ` <span class="mono">${esc(D.details[cDe[i]].slice(0, 100))}</span>` : ""}`), theirs("sessions", i => ofSession(cSe[i])))].join("");
     panel.innerHTML = `<h2>${n ? n.toLocaleString() + " found" : "Nothing found"}</h2>` +
       `<p class="meta">“${esc(state.q)}” in ${state.scope.size ? Object.keys(SCOPES).filter(k => state.scope.has(k)).map(k => esc(`${SCOPES[k][0].toLowerCase()} (${SCOPES[k][1]})`)).join(", ") : "nothing: choose what to search in beside the box"}. Blue on the timeline. Click one to go to it.</p>` +
-      part("prompts", "Prompts", qm.prompts, i => row("p", i, P[i].t, esc(P[i].x.slice(0, 140)))) +
-      part("answers", "Agent answers", qm.answers, i => row("p", i, P[i].t, esc(around(P[i].a, state.q)))) +
-      part("commits", "Commits", qm.commits, i => { const c = D.commits[i]; return row("c", i, c[0], `<span class="mono">${c[2].slice(0, 8)}</span> ${esc(c[3])} <span class="meta">· ${esc(short(repoNames[c[1]]))}</span>`); }) +
-      part("prs", "Pull requests", qm.prs, i => { const p = D.prs[i]; return row("r", i, p.a, `${esc(short(p.r))}${prNum(p)} ${esc(p.x)}`); }) +
-      part("rels", "Releases", qm.rels, i => { const r = D.releases[i]; return row("l", i, r.t, `${esc(short(r.r))} ${esc(r.g)}`); }) +
-      RT.map((t, rt) => part(t.key, esc(cap(t.many)), qm.res[rt], i => row("m" + rt, i, t.items[i].c, `${esc(t.items[i].n)} <span class="meta">· ${counted(t.itemCalls[i].length, "call")}</span>`))).join("") +
-      part("calls", "Tool calls", qm.calls, i => row("x", i, cS[i], `${esc(D.tools[cT[i]])}${D.details[cDe[i]] ? ` <span class="mono">${esc(D.details[cDe[i]].slice(0, 100))}</span>` : ""}`));
+      laneSetAllHtml(found) + parts;
     panel.querySelectorAll("[data-go]").forEach(li => li.onclick = () => goTo(li.dataset.go, +li.dataset.i));
-    wireSections();
+    wireSections(); wireLaneSets();
     return;
   }
   // The window: what happened in it.
@@ -2581,14 +2648,22 @@ function renderPick() {
       listSec("v-runs", "Runs", im.r.slice().reverse(), r => `<li><span class="when">${dfFull.format(dateOf(r[0]))}</span><span class="what">${fmtDur(r[1] - r[0])}${r[2] ? " · still running" : ""}</span></li>`, 30);
   }
   const step = PICK_STEPS[q.k] || `this project's ${esc(RT[q.rt].many)}`;
+  laneSets = [];
+  const lanesOf = q.k === "session" ? laneSetHtml("sessions", ["s:" + S[q.i].id], "own")
+    : q.k === "item" ? laneSetHtml(RT[q.rt].key, [itemKey(RT[q.rt], q.i)], "own")
+    : q.k === "call" ? laneSetHtml("sessions", ["s:" + S[cSe[q.i]].id], "theirs")
+    : q.k === "aprompt" ? laneSetHtml("sessions", ["s:" + S[AG[AP[q.i].g][0]].id], "theirs")
+    : q.k === "commit" ? laneSetHtml("repos", [repoKey(D.commits[q.i][1])], "theirs")
+    : q.k === "pr" ? laneSetHtml("repos", [repoKey(prRepo[q.i])], "theirs")
+    : q.k === "release" ? laneSetHtml("repos", [repoKey(repoOf(D.releases[q.i].r))], "theirs") : "";
   panel.innerHTML = `<h2>${title}</h2><p class="meta">${meta}</p>` +
     `<div class="row"><button class="btn" id="pv" title="The one before, among ${step} (←)"${j <= 0 ? " disabled" : ""}>← Previous</button>` +
     `<button class="btn" id="nx" title="The one after, among ${step} (→)"${j < 0 || j >= list.length - 1 ? " disabled" : ""}>Next →</button>` +
     (webUrl(link) ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">${forgeOf(link)} ↗</a>` : "") +
     (turn >= 0 ? `<button class="btn" data-pk="turn:${turn}">Its turn</button>` : "") +
     `<button class="btn" id="zt">Zoom to it</button><button class="btn" id="cl" title="Close it (Esc, which clears the other highlights too)">Close</button></div>` +
-    `<div class="facts">${facts.filter(Boolean).join("")}</div>` + body;
-  wireSections(); wirePicks(); if (q.k === "aprompt") wireMsgs("amsg", q.i);
+    lanesOf + `<div class="facts">${facts.filter(Boolean).join("")}</div>` + body;
+  wireSections(); wirePicks(); wireLaneSets(); if (q.k === "aprompt") wireMsgs("amsg", q.i);
   $("pv").onclick = () => stepPick(-1); $("nx").onclick = () => stepPick(1);
   $("zt").onclick = () => pick(q.k, q.i, true, q.rt);
   $("cl").onclick = () => { state.pick = null; state.sel = -1; drawAll(); renderPanel(); };
@@ -2646,8 +2721,9 @@ function updateStats() {
 
 // ---- Hidden lanes ---------------------------------------------------------
 const GROUPS = { repos: "Repositories", ...Object.fromEntries(RT.map(t => [t.key, t.name])), sessions: "Sessions" };
-function setHidden(key, hide) {
-  if (hide) hiddenLanes.add(key); else hiddenLanes.delete(key);
+const setHidden = (key, hide) => setHiddenMany([key], hide);
+function setHiddenMany(keys, hide) {
+  for (const key of keys) if (hide) hiddenLanes.add(key); else hiddenLanes.delete(key);
   try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenLanes])); } catch {}
   state.gut = -1; state.hover = null; hideTip();
   refilter(); renderHidden();

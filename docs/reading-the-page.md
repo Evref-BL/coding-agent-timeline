@@ -112,9 +112,17 @@ writes the report and opens it.
 
 ## Search
 
-The search looks in everything, or in the kinds chosen beside it: prompts,
-agent answers, commits, pull requests, releases, each kind of resource, tool calls, or any
+The search looks in everything, or in the kinds chosen beside it: sessions
+(by name, project or id), prompts, agent answers, repositories (by name),
+commits, pull requests, releases, each kind of resource, tool calls, or any
 few of them. What it finds is blue on the timeline and listed in the panel.
+
+Each kind found offers **Show only** and **Hide** for its lanes: its own for
+sessions, repositories and resources, their sessions for prompts, answers and
+calls, their repositories for commits, pull requests and releases. **Show only
+all found** and **Hide all found**, above them, take every kind's lanes at
+once. A panel open on one thing offers them for its lane. Show only solos the lanes in their
+group, as their **S** would; Hide hides them, as their × would.
 
 ## Order
 

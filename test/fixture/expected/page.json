@@ -74,14 +74,14 @@
  "search": {
   "sub": "7 sessions · 13 prompts · 31 min 41 s agent worktime · 28 tool calls · 7 commits · 5 PRs · 2 releases · 2,040 output tokens · $0.33 at API prices · built 5 Nov, 13:00",
   "stats": "13PROMPTS\n31 min 41 sAGENT WORKTIME\n28TOOL CALLS\n10PHARO CALLS\n5FAILED\n7COMMITS\n2PRS MERGED\n2RELEASES\n2,040OUTPUT TOKENS\n$0.33AT API PRICES",
-  "panel": "1 found\n\n“image_start” in prompts (text), agent answers (text), commits (message or hash), pull requests (title or number), releases (repository or tag), images (name), tool calls (tool or detail). Blue on the timeline. Click one to go to it.\n\nTOOL CALLS · 1\nTue 3 Nov\npharo · image_start lab-dev",
+  "panel": "1 found\n\n“image_start” in sessions (name, project or id), prompts (text), agent answers (text), repositories (name), commits (message or hash), pull requests (title or number), releases (repository or tag), images (name), tool calls (tool or detail). Blue on the timeline. Click one to go to it.\n\nShow only all found\nHide all found\nTOOL CALLS · 1\nShow only its session\nHide its session\nTue 3 Nov\npharo · image_start lab-dev",
   "range": [
    "2026-11-02T09:00",
    "2026-11-11T12:00"
   ]
  },
  "search scope": {
-  "pop": "Everything\nPrompts\ntext\nOnly\nAgent answers\ntext\nOnly\nCommits\nmessage or hash\nOnly\nPull requests\ntitle or number\nOnly\nReleases\nrepository or tag\nOnly\nImages\nname\nOnly\nTool calls\ntool or detail\nOnly"
+  "pop": "Everything\nSessions\nname, project or id\nOnly\nPrompts\ntext\nOnly\nAgent answers\ntext\nOnly\nRepositories\nname\nOnly\nCommits\nmessage or hash\nOnly\nPull requests\ntitle or number\nOnly\nReleases\nrepository or tag\nOnly\nImages\nname\nOnly\nTool calls\ntool or detail\nOnly"
  },
  "order": {
   "pop": "Each group's lanes follow the order picked here. A lane dragged by its name keeps its place on top of it.\n\nGroups\nRepositories, Pharo images, Sessions\nRepositories\nFirst active (default)\nLast active\nMost activity in view\nName\nPharo images\nCreated (default)\nCreated, newest first\nLast used\nMost calls in view\nName\nSessions\nStarted (default)\nStarted, newest first\nLast active\nMost calls in view\nCost\nProject\nTitle\nDefault order"

@@ -786,3 +786,43 @@ test("the buttons that have a gesture or a key say it", async () => {
   await page.keyboard.press("Escape");
   assert.deepEqual(errors, []);
 });
+
+test("the search finds sessions and repositories, and shows only or hides the lanes of what it found", async () => {
+  await page.keyboard.press("Escape");
+  await page.locator("[data-span=all]").click();
+  await page.fill("#q", "shop");
+  const sessions = page.locator('#panel [data-sec="q-sessions"]');
+  await sessions.waitFor();
+  assert.match(await sessions.innerText(), /^SESSIONS · 3\n/);
+  assert.match(await page.locator('#panel [data-sec="q-repos"]').innerText(), /example\/shop · 5 commits/);
+  const prompts = (n) => page.waitForFunction((n) => new RegExp(`^${n}\\s*PROMPTS`).test(document.querySelector("#stats").innerText), n);
+  await sessions.locator("[data-act=only]").click();
+  await prompts(9);
+  // A found session's panel offers its lane too; Hide hides it.
+  await sessions.locator("[data-go=s]").last().click();
+  await page.locator("#panel [data-act=hide]").click();
+  assert.match(await page.locator("#hidBtn").innerText(), /^Hidden · 1/);
+  await page.locator("#hidBtn").click();
+  await page.locator("#showAll").click();
+  await page.keyboard.press("Escape");
+  const groupSolo = (await tooltips()).find((h) => h.t.startsWith("Show all the sessions again"));
+  await page.mouse.click(groupSolo.x, groupSolo.y);
+  await page.locator("[data-span=all]").click();
+  await prompts(13);
+  // All found, each group's lanes: the sessions found or holding a prompt or
+  // call found, the repository found or holding a pull request or release.
+  await page.fill("#q", "shop");
+  const all = page.locator("#panel .lanes").first();
+  assert.equal(await all.innerText(), "Show only all found\nHide all found");
+  assert.match(await all.locator("[data-act=only]").getAttribute("title"), /: 4 sessions, 1 repository;/);
+  await all.locator("[data-act=only]").click();
+  await prompts(10);
+  // Each group's header S shows its lanes again, the layout moving after each.
+  for (const many of ["repositories", "sessions"]) {
+    const t = (await tooltips()).find((h) => h.t.startsWith(`Show all the ${many} again`));
+    await page.mouse.click(t.x, t.y);
+  }
+  await page.fill("#q", "");
+  await prompts(13);
+  assert.deepEqual(errors, []);
+});
