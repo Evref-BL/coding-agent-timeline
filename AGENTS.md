@@ -21,8 +21,8 @@ syntax only: Node runs the sources as they are, stripping the types, from
 22.18 on; on 22.15 to 22.17, set
 `NODE_OPTIONS="--experimental-strip-types --disable-warning=ExperimentalWarning"`.
 `npm run build` compiles them into `dist/`, with their declarations, and the
-package ships `dist/`; `npm pack` builds it first. The tests import the
-package by name through its `timeline-source` export condition, which points
+package ships `dist/`; npm builds it on install and before packing. A test
+imports the package by name through its `timeline-source` export condition, which points
 at the sources.
 
 Oxlint checks the code with its type-aware rules, and Prettier formats it.

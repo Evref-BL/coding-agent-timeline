@@ -115,10 +115,10 @@ export async function loadPlugins(names: unknown[], where = "config.json"): Prom
     }
     const file = new URL(`../plugins/${name}${MODULE_EXT}`, import.meta.url);
     if (!fs.existsSync(file))
-      throw new BuildError(`${where} names the plugin "${name}", and plugins/${name}.js does not exist`);
+      throw new BuildError(`${where} names the plugin "${name}", and plugins/${name}${MODULE_EXT} does not exist`);
     const mod = (await import(file.href)) as Plugin;
     if (mod.NAME !== name || !mod.LABEL)
-      throw new BuildError(`plugins/${name}.js is to export NAME = "${name}" and a LABEL`);
+      throw new BuildError(`plugins/${name}${MODULE_EXT} is to export NAME = "${name}" and a LABEL`);
     if (plugins.some((p) => p.NAME === name)) throw new BuildError(`${where} names the plugin "${name}" twice`);
     plugins.push(mod);
   }

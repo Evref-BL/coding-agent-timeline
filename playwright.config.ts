@@ -12,6 +12,9 @@ export default defineConfig({
   fullyParallel: true,
   ...(UPDATE ? { workers: 1 } : {}),
   retries: 0,
+  // The tests that read the timeline's tooltips move the pointer over all of
+  // it, which takes a minute on CI's runners.
+  timeout: 120_000,
   forbidOnly: CI,
   reporter: CI ? [["github"], ["list"]] : "list",
   use: {

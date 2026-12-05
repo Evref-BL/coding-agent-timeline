@@ -230,13 +230,14 @@ function open(argv: string[]): number | Promise<number> {
   });
 }
 
-/** What report takes beside its arguments: see report. `synopsisIndent`
- * and `own` are the timeline's own report command's. */
+/** What report takes beside its arguments: see report. */
 export interface ReportOptions {
   command?: string;
   evidence?: EvidenceGiven;
   plugins?: string[] | null;
+  /** @internal */
   synopsisIndent?: number;
+  /** @internal */
   own?: boolean;
 }
 

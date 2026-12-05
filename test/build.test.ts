@@ -231,7 +231,7 @@ test("what the CLI says when it cannot build", async (t) => {
       { github: { user: "<your GitHub login>" } },
       "config.json: `github.user` still holds the example's <your GitHub login>: put yours, or remove it",
     ],
-    [[], { ...LOCAL, plugins: ["nope"] }, 'config.json names the plugin "nope", and plugins/nope.js does not exist'],
+    [[], { ...LOCAL, plugins: ["nope"] }, 'config.json names the plugin "nope", and plugins/nope.ts does not exist'],
     [
       [],
       { ...LOCAL, plugins: ["../x"] },

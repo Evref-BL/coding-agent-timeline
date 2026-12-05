@@ -3,10 +3,12 @@
 // name with its types beside it. The command runs without NODE_OPTIONS, so
 // nothing it needs comes from a flag the tests set.
 //   npm run package:check
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { makeFixture } from "../test/fixture/make.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const NAME = "@evref-bl/coding-agent-timeline";
@@ -16,10 +18,11 @@ const plainEnv = { ...process.env };
 delete plainEnv.NODE_OPTIONS;
 
 /** Runs a command and returns what it printed; its errors show, and its
- * failure fails the check. On Windows, npm and the installed command are
- * .cmd files, which only a shell runs. */
+ * failure fails the check. On Windows the installed command is a .cmd file,
+ * which only a shell runs: by its full path, quoted, as cmd.exe finds a
+ * batch file's own folder only that way. */
 const run = (cmd: string, args: string[], cwd: string, env = process.env) => {
-  const shell = WINDOWS && cmd !== process.execPath;
+  const shell = WINDOWS && /\.cmd$/i.test(cmd);
   const quote = (s: string) => (shell ? `"${s}"` : s);
   return execFileSync(quote(cmd), args.map(quote), {
     cwd,
@@ -30,8 +33,14 @@ const run = (cmd: string, args: string[], cwd: string, env = process.env) => {
   });
 };
 
+/** Runs npm: the one running this script, through node, when there is one. */
+const npm = (args: string[], cwd: string) =>
+  process.env.npm_execpath
+    ? run(process.execPath, [process.env.npm_execpath, ...args], cwd)
+    : run(WINDOWS ? "npm.cmd" : "npm", args, cwd);
+
 try {
-  run("npm", ["pack", "--silent", "--pack-destination", tmp], ROOT);
+  npm(["pack", "--silent", "--pack-destination", tmp], ROOT);
   const tarball = path.join(
     tmp,
     fs.readdirSync(tmp).find((f) => f.endsWith(".tgz"))!,
@@ -39,7 +48,7 @@ try {
 
   // The command, as `npm install --global` gives it.
   const prefix = path.join(tmp, "prefix");
-  run("npm", ["install", "--global", "--no-audit", "--no-fund", "--prefix", prefix, tarball], tmp);
+  npm(["install", "--global", "--no-audit", "--no-fund", "--prefix", prefix, tarball], tmp);
   const bin = WINDOWS
     ? path.join(prefix, "coding-agent-timeline.cmd")
     : path.join(prefix, "bin", "coding-agent-timeline");
@@ -50,13 +59,38 @@ try {
   const project = path.join(tmp, "project");
   fs.mkdirSync(project);
   fs.writeFileSync(path.join(project, "package.json"), JSON.stringify({ private: true, type: "module" }));
-  run("npm", ["install", "--no-audit", "--no-fund", tarball], project);
+  npm(["install", "--no-audit", "--no-fund", tarball], project);
   const installed = path.join(project, "node_modules", ...NAME.split("/"));
   for (const file of ["dist/lib/index.d.ts", "dist/template.html", "config.example.json"])
     if (!fs.existsSync(path.join(installed, file))) throw new Error(`the package has no ${file}`);
   const check = `import { report } from "${NAME}"; if (typeof report !== "function") process.exit(1);`;
   run(process.execPath, ["--input-type=module", "-e", check], project, plainEnv);
-  console.log(`${path.basename(tarball)}: its command runs and its library imports`);
+  // The build, by the installed command and by the sources, on the tests'
+  // made-up machine: the same data, read with the plugin the package ships,
+  // and a page written from its template.
+  const machineDir = path.join(tmp, "machine");
+  fs.mkdirSync(machineDir);
+  const machine = makeFixture(machineDir);
+  const PATH = path.join(ROOT, "test", "fixture", "bin") + path.delimiter + process.env.PATH;
+  const build = (cmd: string, args: string[], name: string, env: NodeJS.ProcessEnv) => {
+    const dir = path.join(tmp, name);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ author: "Test Author", plugins: ["pharo"] }));
+    run(cmd, args, dir, { ...env, ...machine, PATH });
+    if (!fs.existsSync(path.join(dir, "timeline.html"))) throw new Error(`the ${name} build wrote no page`);
+    const data = JSON.parse(fs.readFileSync(path.join(dir, ".data.json"), "utf8"));
+    delete data.built;
+    return data;
+  };
+  const installedData = build(bin, [], "installed", plainEnv);
+  const sourcesData = build(
+    process.execPath,
+    [path.join(ROOT, "bin", "coding-agent-timeline.ts")],
+    "sources",
+    process.env,
+  );
+  assert.deepEqual(installedData, sourcesData, "the installed command's data differs from the sources'");
+  console.log(`${path.basename(tarball)}: its command runs and builds as the sources do, and its library imports`);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
