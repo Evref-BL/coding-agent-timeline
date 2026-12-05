@@ -45,7 +45,10 @@ up; where the resources share one lane, the call's resource is named at it.
 The call open in the panel stays outlined in all of them.
 
 Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll for
-taller rows, and drag across the strip above to pick a range.
+taller rows, and drag across the strip above to pick a range. **Z** and **⇧Z**,
+or ↶ and ↷ beside + and −, go back and forth through the ranges you looked at.
+A line follows the pointer down every lane, with its time on the axis, to read
+what happened at the same moment elsewhere. **?** lists every key and gesture.
 
 The legend above the timeline puts each mark with what it belongs to: a
 session's lane, its calls, the repositories, each plugin's resources. Click a
@@ -123,6 +126,19 @@ calls, their repositories for commits, pull requests and releases. **Show only
 all found** and **Hide all found**, above them, take every kind's lanes at
 once. A panel open on one thing offers them for its lane. Show only solos the lanes in their
 group, as their **S** would; Hide hides them, as their × would.
+
+## Markers and views
+
+**M** drops a marker where the pointer is on the timeline: a dashed line down
+the lanes, and a numbered flag on the axis that centres the view when clicked.
+**,** and **.** go to the marker before and after the middle of the view.
+
+**Locations**, at the top, renames and deletes markers, and saves the view as
+it is: its range, the lanes hidden and soloed, the groups open, the marks the
+legend hides, the project and the folds. **1** to **9** bring the first nine
+views back; **Update** keeps the view as it is now under the same name. The page
+remembers markers and views, and an export starts from the markers in its
+range.
 
 ## Order
 

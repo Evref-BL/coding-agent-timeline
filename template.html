@@ -10,7 +10,7 @@
   --page: #f9f9f9; --surface: #ffffff; --surface-2: #f2f3f5; --ink: #191919; --ink-2: #666666; --ink-3: #8f8f8f;
   --grid: #ececec; --axis: #c2c2c2; --border: rgba(11,11,11,.10); --hover: rgba(11,11,11,.05);
   --k0: #257de0; --k1: #f47230; --k2: #00b894; --k3: #f2a600; --k4: #ee7fac; --k5: #008a17;
-  --critical: #dc3c3d; --accent: #257de0; --band: rgba(37,125,224,.10); --pr: #c9cdd3;
+  --critical: #dc3c3d; --accent: #257de0; --marker: #c2410c; --band: rgba(37,125,224,.10); --pr: #c9cdd3;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -18,7 +18,7 @@
     --page: #0b0b0b; --surface: #191919; --surface-2: #222326; --ink: #efefef; --ink-2: #9c9c9c; --ink-3: #727272;
     --grid: #2a2a2a; --axis: #474747; --border: rgba(255,255,255,.10); --hover: rgba(255,255,255,.06);
     --k0: #338ced; --k1: #e76624; --k2: #00a888; --k3: #d28e05; --k4: #e24d8b; --k5: #0aac23;
-    --accent: #338ced; --band: rgba(51,140,237,.18); --pr: #4a4f57;
+    --accent: #338ced; --marker: #fb923c; --band: rgba(51,140,237,.18); --pr: #4a4f57;
     color-scheme: dark;
   }
 }
@@ -26,7 +26,7 @@
   --page: #0b0b0b; --surface: #191919; --surface-2: #222326; --ink: #efefef; --ink-2: #9c9c9c; --ink-3: #727272;
   --grid: #2a2a2a; --axis: #474747; --border: rgba(255,255,255,.10); --hover: rgba(255,255,255,.06);
   --k0: #338ced; --k1: #e76624; --k2: #00a888; --k3: #d28e05; --k4: #e24d8b; --k5: #0aac23;
-  --accent: #338ced; --band: rgba(51,140,237,.18); --pr: #4a4f57;
+  --accent: #338ced; --marker: #fb923c; --band: rgba(51,140,237,.18); --pr: #4a4f57;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -201,6 +201,30 @@ body.top-folded .controls, body.top-folded .stats, body.top-folded .legend, body
 .fold { position: absolute; top: 3px; right: 4px; z-index: 1; width: 24px; height: 24px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
 .fold:hover { border-color: var(--border); color: var(--ink); background: var(--hover); }
 main.panel-folded .panel { display: none; }
+.cursor { position: absolute; width: 1px; background: var(--ink-3); opacity: .55; pointer-events: none; z-index: 1; }
+.cursor[hidden] { display: none; }
+.cursor span { position: absolute; top: 5px; left: 4px; padding: 0 4px; border-radius: 4px; background: var(--ink); color: var(--surface); font-size: 11px; line-height: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cursor.flip span { left: auto; right: 4px; }
+.pop h4 { margin: 8px 0 4px; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); font-weight: 600; }
+.pop h4:first-child { margin-top: 2px; }
+.pop.loc { width: 400px; }
+.loc li { align-items: center; gap: 6px; }
+.loc .num { flex: none; min-width: 14px; color: var(--marker); font-weight: 600; font-variant-numeric: tabular-nums; }
+.loc .num.view { color: var(--ink-2); }
+.loc input.name { flex: 1; min-width: 0; padding: 2px 5px; border: 1px solid transparent; border-radius: 5px; background: none; }
+.loc input.name:hover, .loc input.name:focus { border-color: var(--border); background: var(--surface); }
+.loc .at { flex: none; color: var(--ink-2); font-size: 11px; }
+.loc .list button { margin-left: 0; }
+dialog.keys { max-width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 64px); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; background: var(--surface); color: var(--ink); box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+dialog.keys::backdrop { background: rgba(0,0,0,.25); }
+dialog.keys h2 { font-size: 15px; margin: 0 0 4px; }
+dialog.keys .cols { columns: 2 300px; column-gap: 28px; }
+dialog.keys section { break-inside: avoid; margin-top: 10px; }
+dialog.keys h3 { font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); margin: 0 0 4px; font-weight: 600; }
+dialog.keys dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: 12px; }
+dialog.keys dt { color: var(--ink); white-space: nowrap; }
+dialog.keys dd { margin: 0; color: var(--ink-2); }
+dialog.keys kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--surface-2); }
 .go { cursor: pointer; color: var(--accent); }
 .go:hover { text-decoration: underline; }
 .text.go { color: inherit; }
@@ -233,6 +257,7 @@ a { color: var(--accent); }
     <h1>Coding agent timeline</h1>
     <p class="sub" id="sub"></p>
     <div class="nav">
+      <button class="btn" id="keysBtn" aria-haspopup="dialog" title="Keys and gestures (?)">?</button>
       <div class="seg" role="group" aria-label="Selection history"><button id="back" disabled aria-label="Back">‹</button><button id="fwd" disabled aria-label="Forward">›</button></div>
       <button class="btn fold-top" id="foldTop" aria-expanded="true" aria-label="Fold the header"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
@@ -247,6 +272,7 @@ a { color: var(--accent); }
       <input type="datetime-local" id="to" step="60" aria-label="To" title="End of the range (Enter or leave the field to apply)">
     </div>
     <div class="seg" role="group" aria-label="Zoom"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button></div>
+    <div class="seg" role="group" aria-label="Zoom history"><button id="zback" disabled aria-label="Zoom back">↶</button><button id="zfwd" disabled aria-label="Zoom forward">↷</button></div>
     <div class="seg" role="group" aria-label="Row height"><button id="vout" title="Shorter rows (Alt-scroll)">↕ −</button><button id="vin" title="Taller rows (Alt-scroll)">↕ +</button></div>
     <select id="project" aria-label="Project"></select>
     <label class="tog"><input type="checkbox" id="side" checked> Subagents</label>
@@ -260,6 +286,10 @@ a { color: var(--accent); }
     <div class="hid" id="hid" hidden>
       <button class="btn" id="hidBtn" aria-expanded="false" aria-controls="hidPop"></button>
       <div class="pop" id="hidPop" hidden></div>
+    </div>
+    <div class="hid" id="loc">
+      <button class="btn" id="locBtn" aria-expanded="false" aria-controls="locPop">Locations</button>
+      <div class="pop loc" id="locPop" hidden></div>
     </div>
     <div class="hid" id="ord">
       <button class="btn" id="ordBtn" aria-expanded="false" aria-controls="ordPop" title="How the lanes are ordered">Order</button>
@@ -277,11 +307,13 @@ a { color: var(--accent); }
 <main>
   <div class="tl-box">
     <div class="tl-wrap" id="wrap"><canvas id="tl"></canvas><div id="spacer"></div></div>
+    <div class="cursor" id="cursor" hidden><span id="cursorAt"></span></div>
     <button class="fold" id="foldPanel" aria-expanded="true" aria-controls="panel" aria-label="Fold the panel">»</button>
   </div>
   <aside class="panel" id="panel"></aside>
 </main>
 <div class="tip" id="tip" hidden></div>
+<dialog class="keys" id="keys" aria-labelledby="keysTitle"></dialog>
 <script type="text/plain" id="data">/*DATA*/</script>
 <script type="module">
 // The data sits in its own element, packed (JSON, gzip, base64), read once and
@@ -653,7 +685,7 @@ function buildRunning() {
 let colors = {};
 function readColors() {
   const cs = getComputedStyle(document.documentElement);
-  for (const k of ["pr", "surface", "surface-2", "ink", "ink-2", "ink-3", "grid", "axis", "border", "critical", "accent", "band", "hover",
+  for (const k of ["pr", "surface", "surface-2", "ink", "ink-2", "ink-3", "grid", "axis", "border", "critical", "accent", "marker", "band", "hover",
     ...KINDS.map(k => k.c), ...RT.map(t => t.color)])
     colors[k] = cs.getPropertyValue("--" + k).trim();
   colors.kinds = KINDS.map(k => colors[k.c] || colors["ink-2"]);
@@ -855,6 +887,148 @@ const visibleProject = p => state.project < 0 || p === state.project;
 // An export keeps its own, under the id it was made with, and only those
 // naming one of its lanes.
 const EXPORT_ID = D.span ? D.id || D.span.join("-") : "";
+// ---- Markers and saved views ------------------------------------------------
+// Markers keep their time, not their place in the data, so that a page built
+// again keeps them; a view keeps the range, the lanes hidden and soloed, the
+// groups open and shut, the marks the legend hides, the project and the folds.
+// The page keeps both; an export starts from the markers in its range.
+const MARKERS_KEY = D.span ? "usage-timeline.export.markers." + EXPORT_ID : "usage-timeline.markers";
+const VIEWS_KEY = D.span ? "usage-timeline.export.views." + EXPORT_ID : "usage-timeline.views";
+const loadList = (key, none) => { try { const v = JSON.parse(localStorage.getItem(key) || "null"); return Array.isArray(v) ? v : none; } catch { return none; } };
+let markers = loadList(MARKERS_KEY, Array.isArray(init.markers) ? init.markers : []).filter(m => m && isFinite(m.t) && typeof m.n === "string").sort((a, b) => a.t - b.t);
+let views = loadList(VIEWS_KEY, []).filter(v => v && isFinite(v.a) && isFinite(v.b) && typeof v.n === "string");
+const keepMarkers = () => { markers.sort((a, b) => a.t - b.t); try { localStorage.setItem(MARKERS_KEY, JSON.stringify(markers)); } catch {} };
+const keepViews = () => { try { localStorage.setItem(VIEWS_KEY, JSON.stringify(views)); } catch {} };
+const markerX = m => xOf(m.t - T0);
+function markerAt(x) {
+  let best = -1;
+  markers.forEach((m, i) => { const mx = markerX(m); if (x >= mx - 4 && x <= mx + flagW(i) + 2) best = i; });
+  return best;
+}
+function addMarker(t) {
+  markers.push({ t: t + T0, n: `Marker ${markers.length + 1}` }); keepMarkers();
+  draw(); renderLocations();
+}
+const centreOn = t => { const span = view.b - view.a; setView(t - span / 2, t + span / 2); };
+function stepMarker(d) {
+  const c = (view.a + view.b) / 2 + T0, eps = 1e-3 * (view.b - view.a);
+  const m = d < 0 ? markers.findLast(m => m.t < c - eps) : markers.find(m => m.t > c + eps);
+  if (m) centreOn(m.t - T0);
+}
+const captureView = n => ({ n, a: view.a + T0, b: view.b + T0, hidden: [...hiddenLanes],
+  solo: Object.fromEntries(Object.entries(solo).filter(([, set]) => set.size).map(([g, set]) => [g, [...set]])),
+  open: { ...state.open }, shut: [...state.shut], marks: [...hiddenMarks], project: state.project >= 0 ? D.projects[state.project] : null, folds: { ...folds } });
+function viewSummary(v) {
+  const soloed = Object.values(v.solo || {}).reduce((n, ks) => n + ks.length, 0), hid = (v.hidden || []).length;
+  return [`${dfDay.format(dateOf(v.a - T0))} – ${dfDay.format(dateOf(v.b - T0))}`, v.project, hid && `${hid} hidden`, soloed && `${soloed} soloed`].filter(Boolean).join(" · ");
+}
+function recallView(v) {
+  hiddenLanes = new Set(v.hidden || []); try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenLanes])); } catch {}
+  for (const g of Object.keys(solo)) delete solo[g];
+  for (const [g, ks] of Object.entries(v.solo || {})) solo[g] = new Set(ks);
+  Object.assign(state.open, v.open || {}); state.shut = new Set(v.shut || []);
+  hiddenMarks = new Set(v.marks || []); try { localStorage.setItem(MARKS_KEY, JSON.stringify([...hiddenMarks])); } catch {}
+  const p = v.project == null ? -1 : D.projects.indexOf(v.project); state.project = p; projSel.value = String(p);
+  if (v.folds) { setFold("panel", !!v.folds.panel); setFold("top", !!v.folds.top); }
+  renderLegend(); setView(v.a - T0, v.b - T0); refilter(); renderHidden();
+}
+function renderLocations() {
+  const btn = $("locBtn"), n = markers.length + views.length;
+  btn.textContent = n ? `Locations · ${n}` : "Locations";
+  btn.title = "Markers and saved views: M drops a marker where the pointer is, 1 to 9 bring a view back";
+  const pop = $("locPop"); if (pop.hidden) return;
+  const x = `<button class="btn" data-del aria-label="Delete it" title="Delete it">×</button>`;
+  pop.innerHTML = `<h4>Markers</h4>` + (markers.length ? `<ul class="list">${markers.map((m, i) => `<li data-mk="${i}"><span class="num">${i + 1}</span>` +
+      `<input class="name" value="${esc(m.n)}" aria-label="Marker ${i + 1}'s name"><span class="at">${esc(dfFull.format(dateOf(m.t - T0)))}</span>` +
+      `<button class="btn" data-go title="Centre the view on it">Go</button>${x}</li>`).join("")}</ul>`
+      : `<p class="note">None yet: M drops one where the pointer is on the timeline.</p>`) +
+    `<h4>Views</h4>` + (views.length ? `<ul class="list">${views.map((v, i) => `<li data-vw="${i}"><span class="num view">${i < 9 ? i + 1 : ""}</span>` +
+      `<input class="name" value="${esc(v.n)}" aria-label="View ${i + 1}'s name"><button class="btn" data-go title="${esc(`Bring it back${i < 9 ? ` (${i + 1})` : ""}: ${viewSummary(v)}`)}">Recall</button>` +
+      `<button class="btn" data-set title="Keep the view as it is now under this name">Update</button>${x}</li>`).join("")}</ul>`
+      : `<p class="note">None yet: a view keeps the range, the lanes hidden and soloed, the groups open, the legend, the project and the folds.</p>`) +
+    `<div class="row"><button class="btn" id="vsave">Save this view</button></div>`;
+  pop.querySelectorAll("[data-mk]").forEach(li => {
+    const i = +li.dataset.mk;
+    li.querySelector("input").onchange = e => { markers[i].n = e.target.value.trim() || `Marker ${i + 1}`; keepMarkers(); draw(); };
+    li.querySelector("[data-go]").onclick = () => centreOn(markers[i].t - T0);
+    li.querySelector("[data-del]").onclick = () => { markers.splice(i, 1); keepMarkers(); draw(); renderLocations(); };
+  });
+  pop.querySelectorAll("[data-vw]").forEach(li => {
+    const i = +li.dataset.vw;
+    li.querySelector("input").onchange = e => { views[i].n = e.target.value.trim() || `View ${i + 1}`; keepViews(); };
+    li.querySelector("[data-go]").onclick = () => recallView(views[i]);
+    li.querySelector("[data-set]").onclick = () => { views[i] = captureView(views[i].n); keepViews(); renderLocations(); };
+    li.querySelector("[data-del]").onclick = () => { views.splice(i, 1); keepViews(); renderLocations(); };
+  });
+  $("vsave").onclick = () => { views.push(captureView(`View ${views.length + 1}`)); keepViews(); renderLocations(); };
+}
+$("locBtn").onclick = () => {
+  const open = $("locPop").hidden; $("locPop").hidden = !open; placePop($("locPop")); $("locBtn").setAttribute("aria-expanded", String(open));
+  renderLocations();
+};
+// ---- Cursor ------------------------------------------------------------------
+// A line down every lane where the pointer is, its time on the axis: to the
+// second over hours or less, with the day over days. Drawn over the canvas.
+let cursorX = null;
+function placeCursor() {
+  const c = $("cursor"), on = cursorX != null && cursorX > GUTTER && cursorX < W;
+  c.hidden = !on; if (!on) return;
+  const span = view.b - view.a, d = dateOf(tOf(cursorX));
+  c.style.left = (wrap.clientLeft + cursorX) + "px"; c.style.top = wrap.clientTop + "px"; c.style.height = wrap.clientHeight + "px";
+  c.classList.toggle("flip", cursorX > W - 130);
+  $("cursorAt").textContent = (span <= 6 * 3600 ? dfSec : dfFull).format(d);
+}
+// ---- Zoom history ------------------------------------------------------------
+// Each range the view settles on, half a second after the last zoom or move:
+// a drag or a scroll is one entry. ↶ ↷, or Z and ⇧Z, go through them.
+const zoomHist = []; let zoomAt_ = -1, zoomTimer = 0;
+function noteRange() { clearTimeout(zoomTimer); zoomTimer = setTimeout(keepRange, 500); }
+function keepRange() {
+  zoomTimer = 0;
+  const cur = zoomHist[zoomAt_];
+  if (!cur || Math.abs(cur[0] - view.a) > 0.5 || Math.abs(cur[1] - view.b) > 0.5) {
+    zoomHist.length = zoomAt_ + 1; zoomHist.push([view.a, view.b]);
+    if (zoomHist.length > 100) zoomHist.shift();
+    zoomAt_ = zoomHist.length - 1;
+  }
+  updateZoom();
+}
+function stepZoom(d) {
+  if (zoomTimer) { clearTimeout(zoomTimer); keepRange(); }
+  const j = zoomAt_ + d; if (j < 0 || j >= zoomHist.length) return;
+  zoomAt_ = j; setView(zoomHist[j][0], zoomHist[j][1]);
+  clearTimeout(zoomTimer); zoomTimer = 0; updateZoom();
+}
+const rangeName = ([a, b]) => `${dfFull.format(dateOf(a))} – ${dfFull.format(dateOf(b))}`;
+function updateZoom() {
+  const back = $("zback"), fwd = $("zfwd");
+  back.disabled = zoomAt_ <= 0; fwd.disabled = zoomAt_ >= zoomHist.length - 1;
+  back.title = back.disabled ? "Zoom back: no range before" : `Back to ${rangeName(zoomHist[zoomAt_ - 1])} (Z)`;
+  fwd.title = fwd.disabled ? "Zoom forward: no range after" : `Forward to ${rangeName(zoomHist[zoomAt_ + 1])} (⇧Z)`;
+}
+// ---- Keys and gestures --------------------------------------------------------
+// Every key and gesture the page has, in the platform's keys. ? opens it.
+function openKeys() {
+  const k = (...ks) => ks.map(x => `<kbd>${esc(x)}</kbd>`).join(" "), mod = MAC ? "⌘" : "Ctrl", alt = MAC ? "⌥" : "Alt";
+  const part = (title, rows) => `<section><h3>${title}</h3><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl></section>`;
+  $("keys").innerHTML = `<h2 id="keysTitle">Keys and gestures</h2><p class="meta">Esc closes this.</p><div class="cols">` +
+    part("Moving", [["Drag, or scroll sideways", "Move in time"], [`${k("⇧")}-scroll`, "Move in time"], [`${k(mod)}-scroll, pinch, ${k("+")} ${k("−")}`, "Zoom"],
+      ["Double-click", "Zoom in there"], [`${k("Z")} ${k("⇧Z")}, ↶ ↷`, "Back and forth through the ranges looked at"],
+      [`${k(alt)}-scroll, ↕ − ↕ +`, "Shorter or taller rows"], ["Drag across the strip above", "Pick a range"]]) +
+    part("Selecting", [["Click", "Open it in the panel"], [`${k("←")} ${k("→")}`, "The one before and after"], [`${k("⇧←")} ${k("⇧→")}`, "Your prompt before and after"],
+      [`${MAC ? k("⌘[") + " " + k("⌘]") : k("Alt+←") + " " + k("Alt+→")}, ‹ ›`, "Back and forth through what was selected"],
+      [`${k("Esc")}, Clear`, "Clear the selection, the search and the outlines"]]) +
+    part("Lanes", [["Drag a card", "Move the lane"], ["S on a card", "Show it alone in its group (solo)"], [`${k(mod)}-click, ${k("⇧")}-click S`, "Add one, add a range"],
+      [`${k(mod)}- or ${k("⇧")}-scroll over the cards`, "Scroll the lanes"], ["× on a card", "Hide it (mute)"], ["A legend item", "Hide or show its marks"]]) +
+    part("Markers and views", [[k("M"), "Drop a marker where the pointer is"], [`${k(",")} ${k(".")}`, "Go to the marker before, after"],
+      [`${k("1")} … ${k("9")}`, "Bring back a saved view"], ["Locations", "Name markers, save and update views"]]) +
+    part("Page", [[k("?"), "This sheet"], ["» on the axis", "Fold the panel"], ["⌃ beside the title", "Fold the header"]]) + `</div>`;
+  $("keys").showModal();
+}
+$("keysBtn").onclick = openKeys;
+$("keys").addEventListener("click", e => { if (e.target === $("keys")) $("keys").close(); });
+$("zback").onclick = () => stepZoom(-1);
+$("zfwd").onclick = () => stepZoom(1);
 const HIDDEN_KEY = D.span ? "usage-timeline.export.hidden." + EXPORT_ID : "usage-timeline.hidden";
 let hiddenLanes = new Set();
 try { hiddenLanes = new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]")); } catch {}
@@ -979,6 +1153,7 @@ function lowerBound(arr, x, key) {
   return lo;
 }
 function relayout() {
+  noteRange();
   const a = view.a, b = view.b;
   applySizes();
   lanes = []; let y = 0;
@@ -1177,6 +1352,12 @@ function draw() {
   drawLaneDrag(top);
   ctx.restore();
 
+  // Markers: a dashed line down the lanes.
+  if (markers.length) {
+    ctx.save(); ctx.strokeStyle = colors.marker; ctx.setLineDash([4, 3]); ctx.globalAlpha = .75; ctx.beginPath();
+    for (const m of markers) { const x = Math.round(markerX(m)) + .5; if (x > GUTTER && x < W) { ctx.moveTo(x, AXIS); ctx.lineTo(x, H); } }
+    ctx.stroke(); ctx.restore();
+  }
   // Axis on top.
   ctx.fillStyle = colors.surface; ctx.fillRect(0, 0, W, AXIS);
   ctx.strokeStyle = colors.axis; ctx.beginPath(); ctx.moveTo(0, AXIS - .5); ctx.lineTo(W, AXIS - .5); ctx.stroke();
@@ -1191,7 +1372,16 @@ function draw() {
   ctx.fillStyle = colors.surface; ctx.fillRect(0, 0, GUTTER - 6, AXIS - 1); ctx.fillRect(W - FOLD_W, 0, FOLD_W, AXIS - 1);
   ctx.fillStyle = colors["ink-2"]; ctx.font = "11px system-ui, -apple-system, sans-serif";
   ctx.fillText(ellipsize(`${dfDay.format(dateOf(view.a))} – ${dfDay.format(dateOf(view.b))} · ${fmtDur(view.b - view.a)}`, GUTTER - 16), 10, AXIS / 2);
+  // A marker's flag, numbered in time order, on the axis.
+  ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+  markers.forEach((m, i) => {
+    const x = Math.round(markerX(m)); if (x < GUTTER || x > W - FOLD_W) return;
+    const w = flagW(i); ctx.fillStyle = colors.marker; ctx.fillRect(x, 5, w, AXIS - 11);
+    ctx.fillStyle = colors.surface; ctx.fillText(String(i + 1), x + 4, AXIS / 2 - 0.5);
+  });
+  placeCursor();
 }
+const flagW = i => ctx.measureText(String(i + 1)).width + 8;
 // While the pointer is on a lane's label, a × at the gutter's edge hides it.
 const HIDE = 16;
 const hideBox = (L, y) => [L.type === "group" ? Math.max(GUTTER - HIDE - 6, stepBox(L, y, 1)[0] + STEP + 6 + (L.solo ? HIDE + 4 : 0)) : GUTTER - HIDE - 6,
@@ -1832,6 +2022,7 @@ tl.addEventListener("pointerdown", e => {
   if (sibs) { laneDrag = { k, sibs, y0: e.clientY, drop: null }; tl.setPointerCapture(e.pointerId); }
 });
 tl.addEventListener("pointermove", e => {
+  cursorX = laneDrag ? null : e.offsetX; placeCursor();
   if (laneDrag && (laneDrag.drop || Math.abs(e.clientY - laneDrag.y0) > 4)) {
     if (e.offsetY < AXIS + 24) wrap.scrollTop -= 12; else if (e.offsetY > H - 24) wrap.scrollTop += 12;
     laneDrag.drop = dropAt(laneDrag, e.offsetY - AXIS + wrap.scrollTop); laneDrag.moved = true;
@@ -1861,7 +2052,7 @@ tl.addEventListener("pointercancel", () => {
   if (laneDrag) { laneDrag = null; tl.classList.remove("drag"); draw(); }
   if (drag) { drag = null; tl.classList.remove("drag"); relayout(); }
 });
-tl.addEventListener("pointerleave", () => { if (!drag && !laneDrag) { state.hover = null; state.gut = -1; hideTip(); draw(); } });
+tl.addEventListener("pointerleave", () => { cursorX = null; placeCursor(); if (!drag && !laneDrag) { state.hover = null; state.gut = -1; hideTip(); draw(); } });
 // A double click zooms on the time it points at; on a card or a group's
 // header, it is two clicks on what is there.
 tl.addEventListener("dblclick", e => {
@@ -1870,7 +2061,13 @@ tl.addEventListener("dblclick", e => {
   zoomAt(tOf(e.offsetX), 0.4);
 });
 document.addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || document.querySelector(".expView")) return;
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || document.querySelector(".expView") || $("keys").open) return;
+  const plain = !e.altKey && !e.metaKey && !e.ctrlKey;
+  if (plain && e.key === "?") { e.preventDefault(); return openKeys(); }
+  if (plain && (e.key === "z" || e.key === "Z")) return stepZoom(e.shiftKey ? 1 : -1);
+  if (plain && (e.key === "m" || e.key === "M")) return addMarker(cursorX != null && cursorX > GUTTER ? tOf(cursorX) : (view.a + view.b) / 2);
+  if (plain && (e.key === "," || e.key === ".")) return stepMarker(e.key === "," ? -1 : 1);
+  if (plain && /^[1-9]$/.test(e.key) && views[+e.key - 1]) return recallView(views[+e.key - 1]);
   if (e.key === "Escape") clearHighlights();
   if ((state.pick || state.sel >= 0) && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey && !e.metaKey && !e.ctrlKey) {
     if (state.pick) stepPick(e.key === "ArrowLeft" ? -1 : 1); else stepPrompt(e.key === "ArrowLeft" ? -1 : 1, e.shiftKey);
@@ -1901,6 +2098,7 @@ function nearMsg(cands, prompt, t, tol) {
 // The turns whose messages may be near t: the one t is in, and the one before.
 const turnsNear = (list, t, at) => { const q = lowerBound(list, t + .5, at); return [list[q - 1], list[q - 2]].filter(x => x != null); };
 function hit(e) {
+  if (e.offsetY < AXIS) { const m = markerAt(e.offsetX); return m >= 0 ? { kind: "marker", m } : null; }
   const x = e.offsetX, got = laneAt(e.offsetY); if (!got) return null;
   const { L, dy } = got, t = tOf(x), tol = 5 / (W - GUTTER - 10) * (view.b - view.a);
   if (laneKey(L) && x < cardEnd(L)) {
@@ -2055,7 +2253,8 @@ function hover(e) {
   if (!h) { hideTip(); tl.style.cursor = grab ? "grab" : ""; return; }
   tl.style.cursor = grab ? "grab" : h.kind === "step" && !stepOk(h) ? "" : "pointer";
   let html = "";
-  if (h.kind === "call") html = callHtml(h.i);
+  if (h.kind === "marker") { const m = markers[h.m]; html = `<b>${esc(m.n)}</b> <span class="k">· marker ${h.m + 1}</span><div class="k">${esc(dfFullSec.format(dateOf(m.t - T0)))}</div><div class="k">Click to centre the view on it; “,” and “.” go from one to the next. Locations, at the top, renames or deletes it.</div>`; }
+  else if (h.kind === "call") html = callHtml(h.i);
   else if (h.kind === "compaction") html = compactionHtml(h.i);
   else if (h.kind === "apiError") html = apiErrorHtml(h.i);
   else if (h.kind === "prompt") {
@@ -2755,6 +2954,7 @@ document.addEventListener("pointerdown", e => {
   if (!$("expPop").hidden && !$("exp").contains(e.target)) { $("expPop").hidden = true; $("expBtn").setAttribute("aria-expanded", "false"); }
   if (!$("scopePop").hidden && !$("find").contains(e.target)) { $("scopePop").hidden = true; $("scopeBtn").setAttribute("aria-expanded", "false"); }
   if (!$("ordPop").hidden && !$("ord").contains(e.target)) { $("ordPop").hidden = true; $("ordBtn").setAttribute("aria-expanded", "false"); }
+  if (!$("locPop").hidden && !$("loc").contains(e.target)) { $("locPop").hidden = true; $("locBtn").setAttribute("aria-expanded", "false"); }
 });
 
 // ---- Export ---------------------------------------------------------------
@@ -2913,7 +3113,8 @@ function exportData() {
     init: { side: state.side, notes: state.notes, q: keep.search ? state.q : "", scope: exportScope(dropped),
       order: exportOrder(projects, sessions, repos, prs, releases, plugins, dropped), sel: state.sel >= 0 ? pMap[state.sel] : -1, pick: pickOut,
       open: Object.fromEntries(Object.entries(state.open).filter(([k]) => !dropped.has(k))), shut: [...state.shut].filter(k => !dropped.has(k)),
-      subs: sessions.map(o => o.id).filter(id => state.subs.has(id)), marks: [...hiddenMarks] } };
+      subs: sessions.map(o => o.id).filter(id => state.subs.has(id)), marks: [...hiddenMarks],
+      markers: markers.filter(m => m.t >= A + T0 && m.t <= B + T0) } };
 }
 // The search scope without the resources left out; everything when it held
 // only those.
@@ -3109,6 +3310,7 @@ const reloaded = HIST && ours(history.state);
 restoring = reloaded; renderPanel(); restoring = false;
 document.querySelector(`#presets button[data-span="${D.span ? "all" : "604800"}"]`).setAttribute("aria-pressed", "true");
 if (reloaded) restoreSel(history.state);
+keepRange(); renderLocations();
 </script>
 </body>
 </html>

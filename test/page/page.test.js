@@ -826,3 +826,86 @@ test("the search finds sessions and repositories, and shows only or hides the la
   await prompts(13);
   assert.deepEqual(errors, []);
 });
+
+test("a cursor line follows the pointer down the lanes, its time on the axis", async () => {
+  await page.keyboard.press("Escape");
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  const box = await page.locator("#tl").boundingBox();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + 200);
+  assert.ok(await page.locator("#cursor").isVisible());
+  assert.match(await page.locator("#cursorAt").innerText(), /^10:0\d:\d\d$/);
+  await page.mouse.move(box.x + 40, box.y + 200);
+  assert.ok(await page.locator("#cursor").isHidden(), "the cursor stays over the cards");
+  assert.deepEqual(errors, []);
+});
+
+test("Z and ⇧Z go back and forth through the ranges looked at", async () => {
+  const range = () => page.evaluate(() => [document.querySelector("#from").value, document.querySelector("#to").value]);
+  const settle = () => page.waitForTimeout(650);
+  await page.fill("#from", "2026-11-02T09:00");
+  await page.fill("#to", "2026-11-02T12:00");
+  await page.locator("#to").press("Enter");
+  await settle();
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  await settle();
+  assert.match(await page.locator("#zback").getAttribute("title"), /^Back to .* \(Z\)$/);
+  await page.locator("#tl").focus();
+  await page.keyboard.press("z");
+  assert.deepEqual(await range(), ["2026-11-02T09:00", "2026-11-02T12:00"]);
+  await page.keyboard.press("Shift+Z");
+  assert.deepEqual(await range(), ["2026-11-02T09:59", "2026-11-02T10:02"]);
+  assert.ok(await page.locator("#zfwd").isDisabled());
+  await page.locator("#zback").click();
+  assert.deepEqual(await range(), ["2026-11-02T09:00", "2026-11-02T12:00"]);
+  await page.locator("#zfwd").click();
+  assert.deepEqual(errors, []);
+});
+
+test("M drops a marker where the pointer is; Locations names it, and saves views that 1 to 9 bring back", async () => {
+  const range = () => page.evaluate(() => [document.querySelector("#from").value, document.querySelector("#to").value]);
+  const box = await page.locator("#tl").boundingBox();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + 200);
+  await page.keyboard.press("m");
+  assert.equal(await page.locator("#locBtn").innerText(), "Locations · 1");
+  const flag = (await tooltips()).find((h) => /^Marker 1 · marker 1\n/.test(h.t));
+  assert.ok(flag, "no marker's flag on the axis");
+  await page.locator("#locBtn").click();
+  await page.locator("#locPop [data-mk] input").fill("Lunch");
+  await page.locator("#locPop [data-mk] input").press("Enter");
+  // A view keeps the range and the lanes hidden.
+  await page.locator("#vsave").click();
+  assert.match(await page.locator("#locPop [data-vw] input").inputValue(), /^View 1$/);
+  await page.locator("#locBtn").click();
+  const kept = await range();
+  await page.locator("[data-span=all]").click();
+  const hide = (await tooltips()).find((h) => h.t.startsWith("Hide this lane"));
+  await page.mouse.click(hide.x, hide.y);
+  await page.locator("#tl").focus();
+  await page.keyboard.press("1");
+  assert.deepEqual(await range(), kept);
+  assert.ok(await page.locator("#hid").isHidden(), "the view did not bring the hidden lane back");
+  assert.ok((await tooltips()).some((h) => /^Lunch · marker 1\n/.test(h.t)), "the marker kept its old name");
+  // Deleted, they leave the page.
+  await page.locator("#locBtn").click();
+  await page.locator("#locPop [data-mk] [data-del]").click();
+  await page.locator("#locPop [data-vw] [data-del]").click();
+  await page.locator("#locBtn").click();
+  assert.equal(await page.locator("#locBtn").innerText(), "Locations");
+  assert.deepEqual(errors, []);
+});
+
+test("? lists the keys and gestures, and Esc closes it", async () => {
+  await page.locator("#tl").focus();
+  await page.keyboard.press("?");
+  const sheet = page.locator("#keys");
+  assert.ok(await sheet.isVisible());
+  const text = await sheet.innerText();
+  for (const part of ["MOVING", "SELECTING", "LANES", "MARKERS AND VIEWS", "PAGE"]) assert.ok(text.includes(part), part);
+  await page.keyboard.press("Escape");
+  assert.ok(await sheet.isHidden());
+  assert.deepEqual(errors, []);
+});
