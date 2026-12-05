@@ -8,15 +8,52 @@ it led to, one row per kind, as wide as the call took. A red line
 under a call marks a failure. A dashed line across the lane marks where the
 agent's context was compacted, and a red ring on the prompt row a request to
 the model's API that failed and was retried. A session forked or resumed from
-another sits under it, indented.
+another sits under it, indented. Point at a message's tick to read it, at the
+taller one to read the answer; click either to open its turn.
+
+A subagent's calls are drawn faded in its session's rows, over the main
+agent's. **▸ 3 subagents**, on the session's card, gives each subagent a row
+of its own under the session, its calls taken out of the session's rows. The
+row is named by the description of the call that started it; click its name
+to open that call. A ▼ in the colour of the Agents calls marks what the
+subagent was told: the prompt that started it, and each sent to it after,
+with the messages it wrote under it. Click one to open its turn.
 
 Above the sessions, the repositories, those of the project chosen if one is: their commits as ticks, their releases
 as diamonds, and their pull requests as bars from opening to merge. Each
 plugin's resources, such as Pharo images, have a group of their own: a lane
-per resource with its runs and its calls, or, folded, how many ran at once.
+per resource, with a thin line from its making to its deletion, a bar, or its
+last call, its runs over it and a tick for each of its calls; or, folded, how
+many ran at once.
+
+Each group's card has a − and a + that collapse and expand it a step: from
+its header alone to one lane for all, then to a lane each; the sessions then
+to a lane each with its subagents' rows. Point at one to see what it does.
+The group's header hides its lanes, and shows them again as they were.
+
+The **S** on a card, beside its ×, solos the lane: its group shows it alone,
+and counts only it. ⌘-click (ctrl-click off a Mac) adds a lane or takes it
+out, and ⇧-click adds the lanes from the last one clicked; while the key is
+held, the group's other lanes come back, dimmed, to be picked, and ⌘- or
+⇧-scroll over the cards scrolls through them. The **S** on the group's header
+shows all its lanes again. Each group solos on its own: soloing sessions hides
+no repository. A reload shows every lane again.
+
+Point at a call to outline it in every lane that shows it: its session's or
+subagent's row, and the lane of each resource it was tied to, which lights
+up; where the resources share one lane, the call's resource is named at it.
+The call open in the panel stays outlined in all of them.
 
 Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll for
 taller rows, and drag across the strip above to pick a range.
+
+The legend above the timeline puts each mark with what it belongs to: a
+session's lane, its calls, the repositories, each plugin's resources. Click a
+mark to hide it on the timeline, a group's name to hide all of its marks, and
+again to show them; the counts stay as they are. A kind of call hidden gives
+its row to the others, and with none left a session's lane keeps only its
+prompts. The page remembers what you
+hid, and an export starts from it.
 
 ## The panel
 
@@ -25,20 +62,43 @@ calls by kind, the tools used most with the time they took, and the failed
 calls, by class, by what the agent did next, by tool, and by error message
 when the same one repeats. Click one to outline its calls and list them.
 
+What a click or a search lights stays lit while you move around: the failed
+calls outlined, what is open in the panel, the search's matches. **Clear**,
+beside the search, or Esc takes them all off; its tooltip names what it will
+clear.
+
 The agent's work is its worktime, the sum of its turns less the time it
 waited for your answers, beside the sessions' length; how much of it went to
 the main agent's tool calls; the models it ran; the largest context it sent;
 the compactions of that context; and the API's errors. The bar above the
-timeline also counts the worktime in view.
+timeline also counts the worktime in view, the output tokens, and the cost at
+API list prices, whose tooltip gives the list prices of the models it ran and
+where they come from. The line under the title counts the same for all the
+data.
 
-Click a prompt to see its turn: the agent's answer, what it wrote after its last
-call, and the calls, tokens, time in tools, resources, commits and pull
-requests the turn led to. A compaction or an API error opens the turn it came
-in. Click anything else, a call, a commit, a pull request, a
+Click a prompt to see its turn: the agent's messages, its answer, what it
+wrote after its last call, the subagents it told, and the calls, tokens, time
+in tools, resources, commits and pull requests the turn led to. Click a
+message or the answer to mark it on the timeline, and a subagent to open what
+it was told. A turn lasts until the subagents it
+started have answered. **← Previous** and **Next →** go through every turn of
+the session, whatever started it: your prompt, a notification, another
+session's message; **← Prompt** and **Prompt →** through your prompts only.
+The arrow keys do the same, with ⇧ for your prompts. A compaction or an API
+error opens the turn it came in. Click anything else, a call, a commit, a pull request, a
 release, a session's name or a resource's, to open it in the panel: what the
 timeline knows of it, a session's work among it, a link to it on GitHub or GitLab, its turn, and ← → to
-the one before and after it. In a session's report, a call's panel also shows
+the one before and after it. A release lights the commits written and the
+pull requests merged since the one before it; a commit or a merged pull
+request lights the release it went out in, and names it. A session lists its
+subagents, and the call that started a subagent names it. In a session's report, a call's panel also shows
 its arguments and its answer.
+
+The page of all sessions keeps a summary of each call: a command's first line,
+a file's name, with … where it is cut. A call's panel and a session's give the
+command that makes the session's report, with a **Copy** button, and so does
+the button beside a session card's **S**. Run it in the page's folder: it
+writes the report and opens it.
 
 ## Search
 
@@ -75,7 +135,8 @@ the data in range on the lanes shown. Other projects, hidden lanes, and
 anything before or after the range are not in the file, so no one can read
 them from it. Folded groups are kept, and so are subagent calls and
 notifications, which their toggles only draw or hide. The export opens on the
-same range, panel, search, search scope, toggles and lane order.
+same range, panel, search, search scope, toggles, lane order and subagents'
+rows.
 
 Times in it count from the range's start, and what crosses its edges is cut
 there: a pull request merged after the range is open in the export.

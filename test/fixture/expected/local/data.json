@@ -128,6 +128,12 @@
    ],
    "aa": [
     44
+   ],
+   "mx": [
+    [
+     3,
+     "Looking at the shop first."
+    ]
    ]
   },
   {
@@ -703,6 +709,53 @@
   23,
   14
  ],
+ "agents": [
+  [
+   0,
+   6
+  ]
+ ],
+ "callAgents": [
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  1,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0
+ ],
+ "agentPrompts": [
+  {
+   "g": 0,
+   "t": 312,
+   "x": "Find the totals",
+   "a": "The totals are in prices.md.",
+   "aa": [
+    38
+   ]
+  }
+ ],
  "failClasses": [
   "exception",
   "compilation",
@@ -956,5 +1009,34 @@
     }
    ]
   }
+ },
+ "prices": {
+  "ref": "https://platform.claude.com/docs/en/about-claude/pricing",
+  "rows": [
+   [
+    "claude-opus-5-5",
+    4,
+    20,
+    0.2
+   ],
+   [
+    "claude-opus-4",
+    5,
+    25,
+    0.5
+   ],
+   [
+    "claude-sonnet-4",
+    3,
+    15,
+    0.3
+   ],
+   [
+    "claude-haiku-4-5",
+    1,
+    5,
+    0.1
+   ]
+  ]
  }
 }

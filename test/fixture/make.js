@@ -107,11 +107,11 @@ export function write(file, lines, eol = "\n") {
 }
 
 /** A session's records, in the order its agent wrote them. */
-export function session(sid, cwd, { entry = "cli", version = "2.1.0", branch = "main" } = {}) {
+export function session(sid, cwd, { entry = "cli", version = "2.1.0", branch = "main", tag = "u" } = {}) {
   const lines = [];
   let n = 0;
   const base = (t, extra = {}) => ({ sessionId: sid, timestamp: t, cwd, gitBranch: branch, entrypoint: entry, version, ...extra });
-  const uuid = () => `${sid.slice(0, 8)}-u${String(++n).padStart(3, "0")}`;
+  const uuid = () => `${sid.slice(0, 8)}-${tag}${String(++n).padStart(3, "0")}`;
   const s = {
     lines,
     prompt(t, content, extra = {}) {
@@ -189,7 +189,9 @@ function transcripts(config, work, home, sha) {
     .raw({ type: "api-request", sessionId: SID.a, timestamp: "2026-11-02T09:00:46.000Z" }, "this line is not JSON")
     .prompt("2026-11-02T09:05:00.000Z", "<command-name>/review</command-name>\n<command-args>the prices</command-args>")
     .call("2026-11-02T09:05:10.000Z", "toolu_a07", "Agent", { description: "Look around", prompt: "Find the totals" }, opus(800, 100))
-    .result("2026-11-02T09:06:00.000Z", "toolu_a07", [text("The totals are in prices.md.")])
+    // Claude Code's answer names the subagent's transcript, agent-a1b2c3.
+    .result("2026-11-02T09:06:00.000Z", "toolu_a07", [text("The totals are in prices.md.")], false,
+      { toolUseResult: { status: "completed", agentId: "a1b2c3", description: "Look around", prompt: "Find the totals" } })
     .prompt("2026-11-02T09:10:00.000Z", "<bash-input>ls</bash-input>")
     .prompt("2026-11-02T09:10:01.000Z", "<bash-stdout>README.md</bash-stdout><bash-stderr></bash-stderr>")
     .prompt("2026-11-02T09:12:00.000Z", "[Request interrupted by user]")
@@ -212,8 +214,10 @@ function transcripts(config, work, home, sha) {
       { type: "pr-link", sessionId: SID.a, prUrl: "https://github.com/example/shop/pull/8", timestamp: "2026-11-02T09:22:00.000Z" });
   write(path.join(projects, dirOf(shop), `${SID.a}.jsonl`), a.lines);
 
-  // A's subagent, in a folder of its own under the session's.
-  const sub = session(SID.a, shop)
+  // A's subagent, in a folder of its own under the session's, its records
+  // its own.
+  const sub = session(SID.a, shop, { tag: "s" })
+    .prompt("2026-11-02T09:05:12.000Z", "Find the totals", { isSidechain: true })
     .say("2026-11-02T09:05:15.000Z", [{ type: "tool_use", id: "toolu_s01", name: "Grep", input: { pattern: "total" } }],
       { model: "claude-haiku-4-5-20251001", usage: { input_tokens: 2000, output_tokens: 50 }, sidechain: true })
     .result("2026-11-02T09:05:16.000Z", "toolu_s01", "prices.md", false, { isSidechain: true })

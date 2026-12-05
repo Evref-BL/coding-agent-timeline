@@ -338,6 +338,23 @@ test("the main agent's compactions and the API's errors keep their numbers and c
   assert.deepEqual([report.compactions, report.apiErrors], [[[690, 0, 1, 120000]], [[1230, 0, 1, 10, "ECONNRESET"]]]);
 });
 
+test("each call says which subagent made it, and each subagent the call that started it", () => {
+  const r = run([]);
+  assert.equal(r.status, 0, r.log);
+  const data = JSON.parse(r.data), call = (i, f) => data.calls[i * 8 + f];
+  assert.equal(data.callAgents.length, data.calls.length / 8);
+  // A's subagent, started by the Agent call whose answer names its transcript.
+  assert.deepEqual(data.agents.map(([s, c]) => [data.sessions[s].id, data.tools[call(c, 5)], data.details[call(c, 6)]]),
+    [["aaaa1111", "Agent", "Look around"]]);
+  assert.deepEqual(data.callAgents.flatMap((a, i) => (a ? [[a - 1, data.tools[call(i, 5)]]] : [])), [[0, "Grep"]]);
+  // A subagent's calls are those flagged as a subagent's, and no others.
+  data.callAgents.forEach((a, i) => assert.equal(Boolean(a), Boolean(call(i, 4) & 1)));
+  // What it was told, and its answer: what it wrote after its last call.
+  assert.deepEqual(data.agentPrompts.map(({ g, x, a, am }) => [g, x, a, am]), [[0, "Find the totals", "The totals are in prices.md.", undefined]]);
+  // Its prompt is not the user's.
+  assert.equal(data.prompts.some((p) => p.x === "Find the totals"), false);
+});
+
 test("a question, a plan's approval and an offer wait for the user's answer; other calls do not", () => {
   assert.equal(waitsForUser("AskUserQuestion", { questions: [] }), true);
   assert.equal(waitsForUser("ExitPlanMode", {}), true);
