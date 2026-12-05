@@ -756,12 +756,13 @@ test("the panel folds away, its button on the timeline naming what is open, and 
   const size = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() =>
     done([document.querySelector("#tl").clientWidth, document.querySelector("#tl").clientHeight])))));
   const [w, h] = await size();
-  const tips = await tooltips();
-  const bash = tips.find((t) => t.t.startsWith("Bash · Shell"));
   const home = () => page.evaluate(() => document.querySelector("#foldPanel").parentElement.className);
   assert.equal(await home(), "panel-box", "the fold is not in the panel's corner");
   await page.locator("#foldPanel").click();
   assert.equal(await home(), "tl-box", "the fold is not on the timeline");
+  // The timeline takes the panel's room a frame later, and the call moves with it.
+  await size();
+  const bash = (await tooltips()).find((t) => t.t.startsWith("Bash · Shell"));
   await page.mouse.click(bash.x, bash.y);
   assert.ok(await page.locator("#panel").isHidden());
   assert.equal(await page.locator("#foldPanel").getAttribute("title"), "Unfold the panel, open on “Bash”");
