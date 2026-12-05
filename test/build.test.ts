@@ -159,6 +159,30 @@ test("--reuse makes the page again from the last data, reading nothing else", ()
   assert.equal(unpack(again.page!)[0], first.data);
 });
 
+test("--reuse says what is wrong with data the page would not read", async (t) => {
+  const data = parse(fs.readFileSync(path.join(EXPECTED, "forges", "data.json"), "utf8"));
+  data.sessions[0].id = "no id";
+  const cases: [what: string, data: string, said: string][] = [
+    [
+      "a field the page reads wrong",
+      JSON.stringify(data),
+      ".data.json is not what the page reads: run it without --reuse:\n" +
+        "  sessions[0].id: expected a session id: letters, digits, _ and -",
+    ],
+    ["no JSON", '{"v":2,', ".data.json is not JSON: run it without --reuse"],
+  ];
+  for (const [what, blob, said] of cases) {
+    await t.test(what, () => {
+      const dir = fs.mkdtempSync(path.join(tmp, "folder-"));
+      fs.writeFileSync(path.join(dir, ".data.json"), blob);
+      const r = run(["--reuse"], { dir });
+      assert.equal(r.status, 1, r.log);
+      assert.equal(r.log.trim(), said);
+      assert.equal(r.page, null);
+    });
+  }
+});
+
 test("when GitLab does not answer, its last answer is taken again", { skip: scripts }, () => {
   const first = run([], { config: FORGES });
   const again = run([], { config: FORGES, dir: first.dir, env: { FIXTURE_GITLAB: "down" } });
@@ -753,6 +777,42 @@ test("what open says of a file that is not a page of the timeline", async (t) =>
       const r = run(args, { config: null });
       assert.equal(r.status, status, r.log);
       assert.equal(r.last, said);
+      assert.deepEqual(fs.readdirSync(r.dir), []);
+    });
+  }
+});
+
+test("open refuses a page whose data the page would read wrong, naming the field", async (t) => {
+  // What a sender may put in a page: markup where the build writes numbers,
+  // hashes, keys and ids, an index out of its list, a link that runs code.
+  const MARK = '<b class="injected">x</b>';
+  const cases: [what: string, change: (d: Data) => void, field: string][] = [
+    ["a count as a string", (d) => Object.assign(d.prs[0], { ad: MARK }), "prs[0].ad"],
+    ["a hash with markup", (d) => (d.commits[0][2] = MARK), "commits[0][2]"],
+    ["an index out of its list", (d) => (d.calls[3] = d.sessions.length), "calls[3]"],
+    [
+      "a resource key that is no word",
+      (d) => (d.plugins.pharo.resources[0].key = `"${MARK}`),
+      "plugins.pharo.resources[0].key",
+    ],
+    ["a session id that is no id", (d) => (d.sessions[0].id = "aaaa1111; touch pwned"), "sessions[0].id"],
+    ["a javascript: URL", (d) => (d.prs[0].u = "javascript:alert(1)"), "prs[0].u"],
+  ];
+  for (const [what, change, field] of cases) {
+    await t.test(what, () => {
+      const data = parse(fs.readFileSync(path.join(EXPECTED, "forges", "data.json"), "utf8"));
+      change(data);
+      const file = path.join(tmp, "sent.html");
+      fs.writeFileSync(
+        file,
+        `<script type="text/plain" id="data">${zlib.gzipSync(JSON.stringify(data)).toString("base64")}</script>`,
+      );
+      const r = run(["open", file], { config: null });
+      assert.equal(r.status, 1, r.log);
+      const [said, first, ...rest] = r.log.trim().split("\n");
+      assert.equal(said, `${file} is not opened: its data is not what the page reads:`);
+      assert.ok(first.startsWith(`  ${field}: `) && first.includes("expected"), first);
+      assert.deepEqual(rest, []);
       assert.deepEqual(fs.readdirSync(r.dir), []);
     });
   }

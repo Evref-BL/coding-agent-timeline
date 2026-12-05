@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { test } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
 import type { PageData } from "../../lib/data.ts";
@@ -20,6 +21,8 @@ import {
   tooltips,
   press,
   saveExport,
+  exported,
+  context,
   ROOT,
 } from "./helpers.ts";
 
@@ -173,6 +176,7 @@ test("an export is a page of its own, holding only what its view shows", async (
   const [download] = await Promise.all([page.waitForEvent("download"), page.click("#expSave")]);
   const file = path.join(tmp, download.suggestedFilename());
   await download.saveAs(file);
+  exported(file);
   // Its preview runs in a frame over the page.
   if (!(await page.locator("#expPop").isVisible())) await page.click("#expBtn");
   await page.click("#expPreview");
@@ -221,6 +225,29 @@ test("no module reads another's value before that module has run", async () => {
   } finally {
     await page.close();
     usePage(main);
+  }
+});
+
+test("a page whose data is of another version says so, instead of drawing it", async () => {
+  const html = fs.readFileSync(path.join(tmp, "timeline.html"), "utf8"),
+    file = path.join(tmp, "v3.html");
+  fs.writeFileSync(
+    file,
+    html.replace(
+      /(<script type="text\/plain" id="data">)[^<]*/,
+      (_, el: string) => el + zlib.gzipSync('{"v":3}').toString("base64"),
+    ),
+  );
+  const other = await context.newPage();
+  try {
+    await other.goto("file://" + file);
+    await other.locator("body p").waitFor();
+    assert.equal(
+      await other.locator("body").innerText(),
+      "This page holds the timeline's data v3, and it reads v2 only: open it with the coding-agent-timeline that made it.",
+    );
+  } finally {
+    await other.close();
   }
 });
 
