@@ -3,10 +3,25 @@ import { Pattern, cut, cutEnd, isDict, length, or, show, splitLines, strip, trut
 import type { Kind, Plugin } from "./types.ts";
 
 // The base's kinds; the plugins' come before them in the page.
-export const KINDS: Kind[] = [{ n: "Shell", c: "k1" }, { n: "Files", c: "k2" }, { n: "Agents", c: "k3" },
-  { n: "Web", c: "k4" }, { n: "Other", c: "k5" }];
+export const KINDS: Kind[] = [
+  { n: "Shell", c: "k1" },
+  { n: "Files", c: "k2" },
+  { n: "Agents", c: "k3" },
+  { n: "Web", c: "k4" },
+  { n: "Other", c: "k5" },
+];
 const SHELL = new Set(["Bash", "BashOutput", "KillShell", "KillBash", "Monitor"]);
-export const FILES = new Set(["Read", "Edit", "Write", "MultiEdit", "Grep", "Glob", "NotebookEdit", "NotebookRead", "LS"]);
+export const FILES = new Set([
+  "Read",
+  "Edit",
+  "Write",
+  "MultiEdit",
+  "Grep",
+  "Glob",
+  "NotebookEdit",
+  "NotebookRead",
+  "LS",
+]);
 const AGENTS = new Set(["Agent", "Task", "Workflow", "SendMessage", "TaskStop", "TaskOutput", "ListAgents"]);
 const WEB = new Set(["WebFetch", "WebSearch"]);
 // The calls that wait for the user's answer: a question, a plan's approval,
@@ -43,7 +58,8 @@ export function baseName(p: string): string {
 export function firstLine(s: unknown, n = 90): string {
   const t = strip(truthy(s) ? show(s) : "");
   if (!t) return "";
-  const lines = splitLines(t), first = cut(lines[0], n);
+  const lines = splitLines(t),
+    first = cut(lines[0], n);
   return first.length < lines[0].length || lines.length > 1 ? first + "…" : first;
 }
 
@@ -60,7 +76,8 @@ export function clip(v: unknown, n = 2000): unknown {
 export function clipEnds(s: string, n = 4000): string {
   const len = length(s);
   if (len <= n) return s;
-  const tail = Math.floor(n / 4), head = n - tail;
+  const tail = Math.floor(n / 4),
+    head = n - tail;
   return `${cut(s, head)}\n[… ${(len - head - tail).toLocaleString("en-US")} characters cut …]\n${cutEnd(s, tail)}`;
 }
 

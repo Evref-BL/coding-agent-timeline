@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { clipEnds, firstLine } from "../lib/calls.ts";
-import { Pattern, compareStrings, cut, dumps, length, or, roundEven, roundTo, show, splitLines, strip, truthy } from "../lib/text.ts";
+import {
+  Pattern,
+  compareStrings,
+  cut,
+  dumps,
+  length,
+  or,
+  roundEven,
+  roundTo,
+  show,
+  splitLines,
+  strip,
+  truthy,
+} from "../lib/text.ts";
 
 test("strip takes off Unicode whitespace, and no byte-order mark", () => {
   assert.equal(strip("　\x1c a b \n"), "a b");
@@ -65,7 +78,10 @@ test("`$` meets the end or a last newline, `.` all but a newline", () => {
   assert.equal(new Pattern("a.b").search("a\nb"), null);
   assert.ok(new Pattern("a.b", "s").search("a\nb"));
   assert.ok(new Pattern("a.b").search("a\rb"));
-  assert.deepEqual([...new Pattern("^x", "m").all("x\nx\rx")].map((m) => m.index), [0, 2]);
+  assert.deepEqual(
+    [...new Pattern("^x", "m").all("x\nx\rx")].map((m) => m.index),
+    [0, 2],
+  );
 });
 
 test("match is anchored at the start, sub replaces every match", () => {

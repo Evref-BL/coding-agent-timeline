@@ -11,7 +11,8 @@ const fail = (msg) => {
   process.exit(1);
 };
 if (process.env.FIXTURE_GITLAB === "down") fail("dial tcp: connect: connection refused");
-if (args[0] !== "api" || args[1] !== "--hostname" || args[2] !== gitlab.host) fail(`glab fixture: no answer for ${args.join(" ")}`);
+if (args[0] !== "api" || args[1] !== "--hostname" || args[2] !== gitlab.host)
+  fail(`glab fixture: no answer for ${args.join(" ")}`);
 const p = args[3];
 if (p === "version") {
   process.stdout.write(JSON.stringify({ version: "17.0.0" }));

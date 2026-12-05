@@ -110,5 +110,15 @@ export type Result = [t: number, failed: boolean, message: string | null];
 
 /** A model request's usage: session, time, tokens in, out, read from the
  * cache, written to it, written for an hour, web searches, model, fast mode. */
-export type Usage = [sid: string, t: number, i: number, o: number, cr: number, cw: number, cw1h: number, web: number,
-  model: string, fast: boolean];
+export type Usage = [
+  sid: string,
+  t: number,
+  i: number,
+  o: number,
+  cr: number,
+  cw: number,
+  cw1h: number,
+  web: number,
+  model: string,
+  fast: boolean,
+];

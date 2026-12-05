@@ -1,6 +1,7 @@
 // Times: an ISO 8601 time as seconds since the epoch, and days.
 
-const ISO = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?)?([+-]\d{2}:?\d{2}(?::?\d{2})?)?$/;
+const ISO =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?)?([+-]\d{2}:?\d{2}(?::?\d{2})?)?$/;
 
 /** Seconds since the epoch, to the microsecond, of a time such as
  * 2026-11-29T13:34:12.345Z; a time with no offset is local. */
@@ -12,7 +13,8 @@ export function when(s: unknown): number {
   let whole;
   if (off) {
     const [, sign, oh, om, os = "0"] = /([+-])(\d{2}):?(\d{2})(?::?(\d{2}))?/.exec(off)!;
-    whole = Date.UTC(+y, +mo - 1, +d, +h, +mi, +sec) / 1000 -
+    whole =
+      Date.UTC(+y, +mo - 1, +d, +h, +mi, +sec) / 1000 -
       (sign === "-" ? -1 : 1) * (Number(oh) * 3600 + Number(om) * 60 + Number(os));
   } else {
     whole = new Date(+y, +mo - 1, +d, +h, +mi, +sec).getTime() / 1000;

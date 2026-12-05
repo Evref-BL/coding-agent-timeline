@@ -14,8 +14,19 @@ export const GIT_COMMIT = new Pattern(GIT_OPTS + String.raw`commit\b`);
 export const COMMIT_OUT = new Pattern(String.raw`^\[([^\]\n]+?) ([0-9a-f]{7,40})\] `, "m");
 
 /** A command's output, line breaks as \n, or "" when it could not run. */
-export function run(cmd: string, args: string[], { cwd, env, timeout = 60 }: { cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number } = {}) {
-  const r = spawnSync(cmd, args, { cwd, env, encoding: "utf8", timeout: timeout * 1000, maxBuffer: 1 << 30, windowsHide: true });
+export function run(
+  cmd: string,
+  args: string[],
+  { cwd, env, timeout = 60 }: { cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number } = {},
+) {
+  const r = spawnSync(cmd, args, {
+    cwd,
+    env,
+    encoding: "utf8",
+    timeout: timeout * 1000,
+    maxBuffer: 1 << 30,
+    windowsHide: true,
+  });
   return { ...r, stdout: (r.stdout ?? "").replace(/\r\n?/g, "\n"), stderr: (r.stderr ?? "").replace(/\r\n?/g, "\n") };
 }
 
@@ -44,7 +55,9 @@ export function repoName(cwd: string, depth = 0): [name: string, url: string] {
   return [m ? m[1] : baseName(cwd.replace(/\/+$/, "")), url];
 }
 
-const REMOTE = new Pattern(String.raw`^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:?#]+)(?::\d+)?[:/]([\w.~/-]+?)(?:\.git)?/?(?:[?#].*)?$`);
+const REMOTE = new Pattern(
+  String.raw`^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:?#]+)(?::\d+)?[:/]([\w.~/-]+?)(?:\.git)?/?(?:[?#].*)?$`,
+);
 
 /** Where the forge of a remote shows a commit, the hash to append, or null:
  * GitHub, or GitLab (the configured host, or one named so). */
@@ -55,7 +68,8 @@ export function commitUrl(remote: string, gitlabHost: string | undefined): strin
   let host = m[1].toLowerCase();
   const p = m[2];
   // SSH through port 443 has hosts of its own.
-  host = ({ "ssh.github.com": "github.com", "altssh.gitlab.com": "gitlab.com" } as Record<string, string>)[host] ?? host;
+  host =
+    ({ "ssh.github.com": "github.com", "altssh.gitlab.com": "gitlab.com" } as Record<string, string>)[host] ?? host;
   if (host === "github.com") return `https://${host}/${p}/commit/`;
   if (host === (gitlabHost || "").toLowerCase() || host.includes("gitlab")) return `https://${host}/${p}/-/commit/`;
   return null;
@@ -103,7 +117,8 @@ export function authorPattern(config: { author?: string }, cwd: string): Pattern
   let pat = config.author;
   if (!pat) {
     const names = ["user.name", "user.email"].map((key) => strip(git(["config", key], cwd)));
-    if (!names.some(Boolean)) throw new BuildError("config.json names no author, and git has no user.name or user.email");
+    if (!names.some(Boolean))
+      throw new BuildError("config.json names no author, and git has no user.name or user.email");
     pat = "^(?:" + names.filter(Boolean).map(escapePattern).join("|") + ")$";
   }
   return new Pattern(pat, "i");
@@ -126,10 +141,21 @@ export type Commit = [t: number, ct: number, repo: number, sha: string, subject:
 
 export function readGit(cwds: Iterable<string>, since: string, me: Pattern, skipDirs: Set<string>): [Repo[], Commit[]] {
   const repos = findRepos(cwds, skipDirs);
-  const names: Repo[] = [], nidx = new Map<string, number>(), commits: Commit[] = [], seen = new Set<string>();
+  const names: Repo[] = [],
+    nidx = new Map<string, number>(),
+    commits: Commit[] = [],
+    seen = new Set<string>();
   for (const top of repos.values()) {
-    const out = git(["log", "--exclude=refs/stash", "--all", `--since=${since}T00:00`,
-      "--format=%H%x1f%aI%x1f%cI%x1f%an%x1f%ae%x1f%s%x1e"], top);
+    const out = git(
+      [
+        "log",
+        "--exclude=refs/stash",
+        "--all",
+        `--since=${since}T00:00`,
+        "--format=%H%x1f%aI%x1f%cI%x1f%an%x1f%ae%x1f%s%x1e",
+      ],
+      top,
+    );
     const mine: [number, number, string, string][] = [];
     for (const rec of out.split("\x1e")) {
       const f = stripChars(rec, "\n").split("\x1f");

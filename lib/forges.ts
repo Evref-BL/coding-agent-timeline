@@ -54,7 +54,12 @@ export interface Release {
 
 /** A GitLab project named like a repository names its clone: its last two
  * segments. */
-export const shortRepo = (p: string) => p.replace(/^\/+|\/+$/g, "").split("/").slice(-2).join("/");
+export const shortRepo = (p: string) =>
+  p
+    .replace(/^\/+|\/+$/g, "")
+    .split("/")
+    .slice(-2)
+    .join("/");
 
 /** Where a command is on the PATH, or null. */
 function which(cmd: string): string | null {
@@ -105,8 +110,11 @@ function searchPrs(env: NodeJS.ProcessEnv, query: string): GithubPr[] {
       log(`GitHub pull requests skipped (${query}): ${strip(r.stderr).slice(0, 200)}`);
       break;
     }
-    const data: { issueCount: number; pageInfo: { hasNextPage: boolean; endCursor: string }; nodes: (GithubPr | null)[] } =
-      JSON.parse(r.stdout).data.search;
+    const data: {
+      issueCount: number;
+      pageInfo: { hasNextPage: boolean; endCursor: string };
+      nodes: (GithubPr | null)[];
+    } = JSON.parse(r.stdout).data.search;
     if (data.issueCount > 1000 && !after) log(`more than 1000 pull requests for ${query}: only 1000 kept`);
     prs.push(...data.nodes.filter((p) => p !== null));
     if (!data.pageInfo.hasNextPage) break;
@@ -139,17 +147,25 @@ export function readGithub(since: string, localRepos: Repo[], user: string): [Gi
   for (const repo of sorted(repos)) {
     const r = run("gh", ["api", `repos/${repo}/releases?per_page=100`], { env, timeout: 60 });
     if (r.error || r.status !== 0) continue;
-    const rels: { published_at?: string; tag_name: string; html_url: string; author?: { login?: string } }[] = JSON.parse(r.stdout);
+    const rels: { published_at?: string; tag_name: string; html_url: string; author?: { login?: string } }[] =
+      JSON.parse(r.stdout);
     for (const rel of rels) {
       if (rel.published_at && rel.published_at >= since) {
-        releases.push({ repo, tag: rel.tag_name, t: when(rel.published_at), url: rel.html_url, by: rel.author?.login ?? "" });
+        releases.push({
+          repo,
+          tag: rel.tag_name,
+          t: when(rel.published_at),
+          url: rel.html_url,
+          by: rel.author?.login ?? "",
+        });
       }
     }
   }
   return [prs, releases];
 }
 
-function glabApi(host: string, p: string, timeout = 60): any { // oxlint-disable-line no-explicit-any -- glab's JSON, read where it is used
+function glabApi(host: string, p: string, timeout = 60): any {
+  // oxlint-disable-line no-explicit-any -- glab's JSON, read where it is used
   const r = run("glab", ["api", "--hostname", host, p], { timeout });
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error(strip(r.stderr || r.stdout).slice(0, 200));
@@ -157,7 +173,8 @@ function glabApi(host: string, p: string, timeout = 60): any { // oxlint-disable
 }
 
 /** A path's characters escaped for a URL, `/` among them. */
-const quote = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+const quote = (s: string) =>
+  encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
 
 /** The part of a string after the first `sep`, else all of it. */
 const after = (s: string, sep: string) => {
@@ -186,27 +203,43 @@ export function readGitlab(since: string, localRepos: Repo[], host: string, dir:
   try {
     glabApi(host, "version", 20);
     for (let page = 1; ; page++) {
-      const got: GitlabMr[] = glabApi(host, `merge_requests?scope=created_by_me&state=all&created_after=${since}T00:00:00Z` +
-        `&per_page=100&page=${page}`);
+      const got: GitlabMr[] = glabApi(
+        host,
+        `merge_requests?scope=created_by_me&state=all&created_after=${since}T00:00:00Z` + `&per_page=100&page=${page}`,
+      );
       mrs.push(...got);
       if (got.length < 100) break;
     }
   } catch (e) {
     if (fs.existsSync(cache)) {
-      const got: { when: string; mrs: MergeRequest[]; releases: Release[] } = JSON.parse(fs.readFileSync(cache, "utf8"));
+      const got: { when: string; mrs: MergeRequest[]; releases: Release[] } = JSON.parse(
+        fs.readFileSync(cache, "utf8"),
+      );
       log(`GitLab unreachable: the merge requests of ${got.when} again`);
       return [got.mrs, got.releases];
     }
-    log(`GitLab unreachable (${String((e as Error).message ?? e).split(/\s+/).filter(Boolean).join(" ").slice(0, 80)}): merge requests skipped`);
+    log(
+      `GitLab unreachable (${String((e as Error).message ?? e)
+        .split(/\s+/)
+        .filter(Boolean)
+        .join(" ")
+        .slice(0, 80)}): merge requests skipped`,
+    );
     return [[], []];
   }
   const state: Record<string, string> = { opened: "OPEN", merged: "MERGED" };
   const projectOf = (url: string) => after(url.split("/-/")[0], host + "/");
   const out = mrs.map((m): MergeRequest => ({
-    repo: shortRepo(projectOf(m.web_url)), number: m.iid, title: m.title, url: m.web_url,
-    createdAt: m.created_at, mergedAt: m.merged_at ?? null,
+    repo: shortRepo(projectOf(m.web_url)),
+    number: m.iid,
+    title: m.title,
+    url: m.web_url,
+    createdAt: m.created_at,
+    mergedAt: m.merged_at ?? null,
     closedAt: m.closed_at || m.merged_at || null,
-    state: state[m.state] ?? "CLOSED", isDraft: Boolean(m.draft), gitlab: true,
+    state: state[m.state] ?? "CLOSED",
+    isDraft: Boolean(m.draft),
+    gitlab: true,
   }));
   const inUrl = new Pattern(escapePattern(host) + String.raw`[:/](.+?)(?:\.git)?/?$`);
   const paths = new Set(mrs.map((m) => projectOf(m.web_url)));
@@ -225,8 +258,13 @@ export function readGitlab(since: string, localRepos: Repo[], host: string, dir:
     for (const rel of rels) {
       const t = rel.released_at || rel.created_at;
       if (t && t >= since) {
-        releases.push({ repo: shortRepo(p), tag: rel.tag_name, t, url: `https://${host}/${p}/-/releases/${rel.tag_name}`,
-          by: rel.author?.username ?? "" });
+        releases.push({
+          repo: shortRepo(p),
+          tag: rel.tag_name,
+          t,
+          url: `https://${host}/${p}/-/releases/${rel.tag_name}`,
+          by: rel.author?.username ?? "",
+        });
       }
     }
   }

@@ -39,21 +39,31 @@ const OPEN_OPTIONS = {
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
 
-const reportSynopsis = (command: string, indent: number) => `${command} [--session ID] [--from TIME] [--to TIME] [--keep PARTS]
+const reportSynopsis = (
+  command: string,
+  indent: number,
+) => `${command} [--session ID] [--from TIME] [--to TIME] [--keep PARTS]
 ${" ".repeat(indent + command.length + 1)}[--evidence FILE]... [--plugin NAME]... [--out FILE] [--open]`;
 const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [--reuse] [--spans] [--open]
        ${reportSynopsis(`${TIMELINE} report`, 7)}
        ${TIMELINE} open FILE [--out FILE] [--open]`;
 
 /** Text cut into lines of `width` at most, at spaces. */
-const wrap = (text: string, width = 78) => text.split(" ").reduce((lines: string[], w) => {
-  const last = lines.at(-1);
-  if (last && last.length + 1 + w.length <= width) lines[lines.length - 1] = `${last} ${w}`;
-  else lines.push(w);
-  return lines;
-}, []).join("\n");
+const wrap = (text: string, width = 78) =>
+  text
+    .split(" ")
+    .reduce((lines: string[], w) => {
+      const last = lines.at(-1);
+      if (last && last.length + 1 + w.length <= width) lines[lines.length - 1] = `${last} ${w}`;
+      else lines.push(w);
+      return lines;
+    }, [])
+    .join("\n");
 
-const reportHelp = (name: string, plugins: string[] | null = null) => `${wrap(`${name} builds the page of one session, with each call's arguments and \
+const reportHelp = (
+  name: string,
+  plugins: string[] | null = null,
+) => `${wrap(`${name} builds the page of one session, with each call's arguments and \
 answer, as report-<id>.html in the current folder. It also holds what this machine runs: its system, its \
 processor and the agent's version, and what the tools that ran say of it, such as their versions and logs. \
 The home folder reads ~ in it, and strings shaped like secrets, emails, your name and the machine's are \
@@ -106,9 +116,11 @@ options:
 
 ${reportHelp("report")}
 
-${wrap("open FILE writes a page of the timeline that someone sent you, such as a session's report, as opened-<name> \
+${wrap(
+  "open FILE writes a page of the timeline that someone sent you, such as a session's report, as opened-<name> \
 in the current folder. It reads only the data the file holds, and writes it into this version's page, which runs \
-its own script and nothing else: nothing the sender wrote runs on your machine.")}
+its own script and nothing else: nothing the sender wrote runs on your machine.",
+)}
 
   --out FILE       write the page there instead
   --open           open it once written, in the app that opens .html files`;
@@ -122,13 +134,14 @@ function usageError(synopsis: string, command: string, message: string): number 
 /** The option an unknown-option error names, or null. */
 const unknownOption = (e: unknown) => {
   const { code, message } = e as NodeJS.ErrnoException;
-  return code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? /'([^']+)'/.exec(message)?.[1] ?? null : null;
+  return code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? (/'([^']+)'/.exec(message)?.[1] ?? null) : null;
 };
 
 /** Opens the page written, as --open asks, or says it cannot: the page is
  * written all the same. */
 async function show(page: string): Promise<void> {
-  if (!(await openFile(page))) process.stderr.write(`cannot open the page: ${opener(page)[0]} did not start; open it in a browser\n`);
+  if (!(await openFile(page)))
+    process.stderr.write(`cannot open the page: ${opener(page)[0]} did not start; open it in a browser\n`);
 }
 
 /** Runs what failed with a BuildError as a message and status 1. */
@@ -150,14 +163,22 @@ async function running(work: () => Promise<void>): Promise<number> {
 export async function main(argv: string[]): Promise<number> {
   let tokens;
   try {
-    ({ tokens } = parseArgs({ args: argv, options: { ...TIMELINE_OPTIONS, ...REPORT_OPTIONS },
-      allowPositionals: true, strict: false, tokens: true }));
+    ({ tokens } = parseArgs({
+      args: argv,
+      options: { ...TIMELINE_OPTIONS, ...REPORT_OPTIONS },
+      allowPositionals: true,
+      strict: false,
+      tokens: true,
+    }));
   } catch (e) {
     return usageError(timelineSynopsis(), TIMELINE, (e as Error).message);
   }
   const first = tokens.find((t) => t.kind === "positional");
   if (first?.value === "report") {
-    return report(argv.filter((_, i) => i !== first.index), { command: `${TIMELINE} report`, synopsisIndent: 7, own: true });
+    return report(
+      argv.filter((_, i) => i !== first.index),
+      { command: `${TIMELINE} report`, synopsisIndent: 7, own: true },
+    );
   }
   if (first?.value === "open") return open(argv.filter((_, i) => i !== first.index));
   let args, positionals;
@@ -166,14 +187,20 @@ export async function main(argv: string[]): Promise<number> {
   } catch (e) {
     const option = unknownOption(e);
     const name = option?.replace(/^-+/, "");
-    return usageError(timelineSynopsis(), TIMELINE, name && Object.hasOwn(REPORT_OPTIONS, name)
-      ? `${option} is not an option of the timeline; report takes it` : (e as Error).message);
+    return usageError(
+      timelineSynopsis(),
+      TIMELINE,
+      name && Object.hasOwn(REPORT_OPTIONS, name)
+        ? `${option} is not an option of the timeline; report takes it`
+        : (e as Error).message,
+    );
   }
   if (args.help) {
     process.stdout.write(timelineHelp() + "\n");
     return 0;
   }
-  if (positionals.length) return usageError(timelineSynopsis(), TIMELINE, `no command ${JSON.stringify(positionals[0])}`);
+  if (positionals.length)
+    return usageError(timelineSynopsis(), TIMELINE, `no command ${JSON.stringify(positionals[0])}`);
   return running(async () => {
     const page = await build({ since: args.since, github: !args["no-github"], reuse: args.reuse, spans: args.spans });
     if (args.open) await show(page);
@@ -194,7 +221,8 @@ function open(argv: string[]): number | Promise<number> {
     process.stdout.write(timelineHelp() + "\n");
     return 0;
   }
-  if (positionals.length !== 1) return fail(`open takes the page to open, one file${positionals.length ? `, not ${positionals.length}` : ""}`);
+  if (positionals.length !== 1)
+    return fail(`open takes the page to open, one file${positionals.length ? `, not ${positionals.length}` : ""}`);
   const [file] = positionals;
   return running(async () => {
     const page = openPage(file, path.resolve(args.out ?? `opened-${path.basename(file)}`));
@@ -221,8 +249,10 @@ export interface ReportOptions {
  * build); `plugins` the plugins built in when no --plugin is given, instead
  * of config.json's.
  */
-export async function report(argv: string[], { command = `${TIMELINE} report`, evidence = [], plugins = null, synopsisIndent, own = false }:
-  ReportOptions = {}): Promise<number> {
+export async function report(
+  argv: string[],
+  { command = `${TIMELINE} report`, evidence = [], plugins = null, synopsisIndent, own = false }: ReportOptions = {},
+): Promise<number> {
   // Another tool's report reads no config.json, which may be that tool's.
   plugins = plugins == null ? (own ? null : []) : [plugins].flat();
   const synopsis = own ? timelineSynopsis() : `usage: ${reportSynopsis(command, synopsisIndent ?? 7)}`;
@@ -242,7 +272,8 @@ export async function report(argv: string[], { command = `${TIMELINE} report`, e
   }
   if (positionals.length) return fail(`no command ${JSON.stringify(positionals[0])}`);
   const narrowing = ["from", "to", "keep", "evidence", "out"].find((o) => o in args);
-  if (narrowing && args.session === undefined) return fail(`--${narrowing} needs --session, which names the session to report`);
+  if (narrowing && args.session === undefined)
+    return fail(`--${narrowing} needs --session, which names the session to report`);
   // The parts kept: names with commas or spaces between them, in any case.
   let keep: string[] | null = null;
   if (args.keep) {
@@ -254,19 +285,37 @@ export async function report(argv: string[], { command = `${TIMELINE} report`, e
 
   return running(async () => {
     if (args.session === undefined) {
-      const day = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit",
-        hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+      const day = new Intl.DateTimeFormat("en-CA", {
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      });
       const recent = recentSessions();
       if (!recent.length) throw new BuildError("no Claude Code sessions on this machine");
-      const lines = recent.map((s) => `  ${cut(s.id, 8)}  ${day.format(new Date(s.end * 1000)).replace(",", "")}  ` +
-        `${cut(s.project, 24).padEnd(24)}  ${cut(s.title.replace(/\s+/g, " ").trim(), 60)}`);
-      process.stdout.write(`The recent sessions, the last active first:\n${lines.join("\n")}\n\n` +
-        `Build one's report: ${command} --session <id>\n`);
+      const lines = recent.map(
+        (s) =>
+          `  ${cut(s.id, 8)}  ${day.format(new Date(s.end * 1000)).replace(",", "")}  ` +
+          `${cut(s.project, 24).padEnd(24)}  ${cut(s.title.replace(/\s+/g, " ").trim(), 60)}`,
+      );
+      process.stdout.write(
+        `The recent sessions, the last active first:\n${lines.join("\n")}\n\n` +
+          `Build one's report: ${command} --session <id>\n`,
+      );
       return;
     }
     const files = (args.evidence ?? []).map(evidenceFile);
-    const page = await build({ session: findSession(args.session), out: args.out, plugins: args.plugin ?? plugins ?? undefined,
-      from: args.from, to: args.to, keep, evidence: [...files, evidence] });
+    const page = await build({
+      session: findSession(args.session),
+      out: args.out,
+      plugins: args.plugin ?? plugins ?? undefined,
+      from: args.from,
+      to: args.to,
+      keep,
+      evidence: [...files, evidence],
+    });
     if (args.open) await show(page);
   });
 }

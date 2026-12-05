@@ -3,7 +3,15 @@
   "version": "0.3.0",
   "description": "One page of the AI coding agents' sessions on a machine, with the commits, pull requests and releases they led to.",
   "license": "Apache-2.0",
-  "keywords": ["ai-coding-agents", "coding-agents", "claude-code", "timeline", "visualization", "developer-tools", "bug-report"],
+  "keywords": [
+    "ai-coding-agents",
+    "coding-agents",
+    "claude-code",
+    "timeline",
+    "visualization",
+    "developer-tools",
+    "bug-report"
+  ],
   "homepage": "https://github.com/Evref-BL/coding-agent-timeline#readme",
   "bugs": "https://github.com/Evref-BL/coding-agent-timeline/issues",
   "repository": {
@@ -33,6 +41,8 @@
     "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node -e \"fs.copyFileSync('template.html', 'dist/template.html')\"",
     "prepack": "npm run build",
     "typecheck": "tsc -p tsconfig.json",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "node --conditions=timeline-source --test test/*.test.ts",
     "test:page": "node --test test/page/*.test.ts",
     "package:check": "npm pack --dry-run",

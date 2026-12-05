@@ -21,12 +21,17 @@ test("a method's selector comes from its pattern", () => {
 
 test("names are listed to fit, the rest counted", () => {
   assert.equal(listing(["Alpha", "Beta", "", null]), "Alpha, Beta");
-  assert.equal(listing(Array.from({ length: 20 }, (_, i) => `ClassNumber${i}`)), "ClassNumber0, ClassNumber1, ClassNumber2, ClassNumber3 +16");
+  assert.equal(
+    listing(Array.from({ length: 20 }, (_, i) => `ClassNumber${i}`)),
+    "ClassNumber0, ClassNumber1, ClassNumber2, ClassNumber3 +16",
+  );
 });
 
 test("a Pharo call's detail is what it acts on", () => {
-  assert.equal(callDetail(tool("method_compile"), { class: "Foo", side: "class", source: ["bar ^ 1", "baz: x ^ x"] }),
-    "Foo class>>bar, Foo class>>baz:");
+  assert.equal(
+    callDetail(tool("method_compile"), { class: "Foo", side: "class", source: ["bar ^ 1", "baz: x ^ x"] }),
+    "Foo class>>bar, Foo class>>baz:",
+  );
   assert.equal(callDetail(tool("evaluate"), { code: '| a | "a comment" a := 3 + 4.\n a' }), "a := 3 + 4.");
   assert.equal(callDetail(tool("test_run"), { classes: ["FooTest"] }), "FooTest");
   assert.equal(callDetail(tool("method_search"), { scope: { package: "Kernel" } }), "Kernel");
@@ -41,10 +46,25 @@ test("a Pharo call keeps the image it names", () => {
 });
 
 test("an image runs from its start to its stop, and takes the calls naming none", () => {
-  const call = (i: number, t: number, name: string, image: string | null, ok = true) =>
-    ({ i, t, end: t + 1, name: `mcp__pharo__${name}`, ok, project: 0, cwd: "", fields: { image, all: false } });
-  const [images] = resources([call(0, 100, "image_start", "dev"), call(1, 200, "evaluate", null),
-    call(2, 300, "image_stop", "dev"), call(3, 400, "evaluate", null)], 0);
+  const call = (i: number, t: number, name: string, image: string | null, ok = true) => ({
+    i,
+    t,
+    end: t + 1,
+    name: `mcp__pharo__${name}`,
+    ok,
+    project: 0,
+    cwd: "",
+    fields: { image, all: false },
+  });
+  const [images] = resources(
+    [
+      call(0, 100, "image_start", "dev"),
+      call(1, 200, "evaluate", null),
+      call(2, 300, "image_stop", "dev"),
+      call(3, 400, "evaluate", null),
+    ],
+    0,
+  );
   assert.deepEqual(images.items, [{ n: "dev", p: 0, c: 100, d: null, r: [[100, 301]], l: 301 }]);
   assert.deepEqual(images.calls, [0, 0, 0, 1, 0, 2, 2, 0, 0]);
 });

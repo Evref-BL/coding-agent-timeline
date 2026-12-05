@@ -8,11 +8,21 @@
 // Whitespace: what `strip` takes off and `\s` matches.
 const SPACE = "\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 const isSpace = (c: number) =>
-  (c >= 9 && c <= 13) || (c >= 0x1c && c <= 0x20) || c === 0x85 || c === 0xa0 || c === 0x1680 ||
-  (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000;
+  (c >= 9 && c <= 13) ||
+  (c >= 0x1c && c <= 0x20) ||
+  c === 0x85 ||
+  c === 0xa0 ||
+  c === 0x1680 ||
+  (c >= 0x2000 && c <= 0x200a) ||
+  c === 0x2028 ||
+  c === 0x2029 ||
+  c === 0x202f ||
+  c === 0x205f ||
+  c === 0x3000;
 
 export function strip(s: string): string {
-  let a = 0, b = s.length;
+  let a = 0,
+    b = s.length;
   while (a < b && isSpace(s.charCodeAt(a))) a++;
   while (b > a && isSpace(s.charCodeAt(b - 1))) b--;
   return a === 0 && b === s.length ? s : s.slice(a, b);
@@ -26,20 +36,30 @@ export function lstrip(s: string): string {
 
 /** The characters given taken off both ends. */
 export function stripChars(s: string, chars: string): string {
-  let a = 0, b = s.length;
+  let a = 0,
+    b = s.length;
   while (a < b && chars.includes(s[a])) a++;
   while (b > a && chars.includes(s[b - 1])) b--;
   return s.slice(a, b);
 }
 
 const isBreak = (c: number) =>
-  c === 10 || c === 13 || c === 11 || c === 12 || c === 0x1c || c === 0x1d || c === 0x1e ||
-  c === 0x85 || c === 0x2028 || c === 0x2029;
+  c === 10 ||
+  c === 13 ||
+  c === 11 ||
+  c === 12 ||
+  c === 0x1c ||
+  c === 0x1d ||
+  c === 0x1e ||
+  c === 0x85 ||
+  c === 0x2028 ||
+  c === 0x2029;
 
 /** The lines of a text, on any line break, without a last empty one. */
 export function splitLines(s: string): string[] {
   const out: string[] = [];
-  let start = 0, i = 0;
+  let start = 0,
+    i = 0;
   while (i < s.length) {
     const c = s.charCodeAt(i);
     if (isBreak(c)) {
@@ -75,7 +95,10 @@ export function cutEnd(s: string, n: number): string {
 export function length(s: string): number {
   let n = s.length;
   for (let i = 0; i < s.length - 1; i++) {
-    if (isHigh(s.charCodeAt(i)) && isLow(s.charCodeAt(i + 1))) { n--; i++; }
+    if (isHigh(s.charCodeAt(i)) && isLow(s.charCodeAt(i + 1))) {
+      n--;
+      i++;
+    }
   }
   return n;
 }
@@ -88,7 +111,8 @@ export function compareStrings(a: string, b: string): number {
   if (a === b) return 0;
   const n = Math.min(a.length, b.length);
   for (let i = 0; i < n; i++) {
-    const x = a.charCodeAt(i), y = b.charCodeAt(i);
+    const x = a.charCodeAt(i),
+      y = b.charCodeAt(i);
     if (x !== y) return unit(x) - unit(y);
   }
   return a.length - b.length;
@@ -111,12 +135,13 @@ export function compare(a: Comparable, b: Comparable): number {
   return (a as number) < (b as number) ? -1 : (a as number) > (b as number) ? 1 : 0;
 }
 
-export const sorted = <T,>(xs: Iterable<T>, key: (x: T) => Comparable = (x) => x as Comparable): T[] =>
+export const sorted = <T>(xs: Iterable<T>, key: (x: T) => Comparable = (x) => x as Comparable): T[] =>
   [...xs].sort((a, b) => compare(key(a), key(b)));
 
 /** Numbers to the nearest whole, half to even: 0.5 to 0, 1.5 to 2. */
 export function roundEven(x: number): number {
-  const f = Math.floor(x), d = x - f;
+  const f = Math.floor(x),
+    d = x - f;
   return d > 0.5 ? f + 1 : d < 0.5 ? f : f % 2 === 0 ? f : f + 1;
 }
 
@@ -192,7 +217,14 @@ function quoted(s: string): string {
 function written(v: unknown): string {
   if (typeof v === "string") return quoted(v);
   if (Array.isArray(v)) return "[" + v.map(written).join(", ") + "]";
-  if (isDict(v)) return "{" + Object.entries(v).map(([k, x]) => `${quoted(k)}: ${written(x)}`).join(", ") + "}";
+  if (isDict(v))
+    return (
+      "{" +
+      Object.entries(v)
+        .map(([k, x]) => `${quoted(k)}: ${written(x)}`)
+        .join(", ") +
+      "}"
+    );
   return show(v);
 }
 
@@ -207,7 +239,15 @@ export function show(v: unknown): string {
   return written(v);
 }
 
-const ESCAPES: Record<string, string> = { '"': '\\"', "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f" };
+const ESCAPES: Record<string, string> = {
+  '"': '\\"',
+  "\\": "\\\\",
+  "\n": "\\n",
+  "\r": "\\r",
+  "\t": "\\t",
+  "\b": "\\b",
+  "\f": "\\f",
+};
 const escape = (ch: string) => ESCAPES[ch] ?? "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0");
 
 /** JSON with a space after each `,` and `:`, and, with `ascii`, every
@@ -224,7 +264,13 @@ export function dumps(v: unknown, { ascii = true }: { ascii?: boolean } = {}): s
   }
   if (typeof v === "string") return '"' + v.replace(ascii ? /[\\"]|[^\x20-\x7e]/g : /[\x00-\x1f\\"]/g, escape) + '"';
   if (Array.isArray(v)) return "[" + v.map((x) => dumps(x, { ascii })).join(", ") + "]";
-  return "{" + Object.entries(v as Dict).map(([k, x]) => `${dumps(k, { ascii })}: ${dumps(x, { ascii })}`).join(", ") + "}";
+  return (
+    "{" +
+    Object.entries(v as Dict)
+      .map(([k, x]) => `${dumps(k, { ascii })}: ${dumps(x, { ascii })}`)
+      .join(", ") +
+    "}"
+  );
 }
 
 // Patterns. A pattern is written in JavaScript's syntax, and reads as the
@@ -237,15 +283,22 @@ const WORD = "\\p{L}\\p{N}_";
 const DIGIT = "\\p{Nd}";
 const IN_CLASS: Record<string, string> = { w: WORD, d: DIGIT, s: SPACE };
 const OUTSIDE: Record<string, string> = {
-  w: `[${WORD}]`, W: `[^${WORD}]`, d: `[${DIGIT}]`, D: `[^${DIGIT}]`, s: `[${SPACE}]`, S: `[^${SPACE}]`,
+  w: `[${WORD}]`,
+  W: `[^${WORD}]`,
+  d: `[${DIGIT}]`,
+  D: `[^${DIGIT}]`,
+  s: `[${SPACE}]`,
+  S: `[^${SPACE}]`,
   b: `(?:(?<=[${WORD}])(?![${WORD}])|(?<![${WORD}])(?=[${WORD}]))`,
   B: `(?:(?<=[${WORD}])(?=[${WORD}])|(?<![${WORD}])(?![${WORD}]))`,
 };
 const SYNTAX = "^$\\.*+?()[]{}|/";
 
 function translate(src: string, flags: string): string {
-  const dotall = flags.includes("s"), lines = flags.includes("m");
-  let out = "", inClass = false;
+  const dotall = flags.includes("s"),
+    lines = flags.includes("m");
+  let out = "",
+    inClass = false;
   for (let i = 0; i < src.length; i++) {
     const ch = src[i];
     if (ch === "\\") {
@@ -314,6 +367,10 @@ export class Pattern {
   sub(replacement: string, s: string): string {
     this.global ??= new RegExp(this.source, this.flags + "g");
     return s.replace(this.global, (...m) =>
-      replacement.replace(/\\(?:(\d+)|g<(\d+)>)/g, (_, a?: string, b?: string) => (m[Number(a ?? b)] as string | undefined) ?? ""));
+      replacement.replace(
+        /\\(?:(\d+)|g<(\d+)>)/g,
+        (_, a?: string, b?: string) => (m[Number(a ?? b)] as string | undefined) ?? "",
+      ),
+    );
   }
 }

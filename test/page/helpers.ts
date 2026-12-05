@@ -19,21 +19,29 @@ const NOW = new Date("2026-11-05T12:00:00Z");
 export let tmp, browser, context, page, errors;
 const shown = {};
 /** Makes `p` the page the helpers and the tests act on. */
-export const usePage = (p) => { page = p; };
+export const usePage = (p) => {
+  page = p;
+};
 
 /** Registers the hooks: a file's tests each get a fresh page of the fixture. */
 export function setUp() {
   before(async () => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-page-"));
-    const data = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"));
+    const data = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+    );
     data.built = "2026-11-05T12:00:00+00:00";
     writePage(tmp, JSON.stringify(data));
     browser = await chromium.launch();
   });
   beforeEach(async () => {
     await context?.close();
-    context = await browser.newContext({ viewport: { width: 1400, height: 900 }, locale: "en-GB", timezoneId: "Europe/Paris",
-      acceptDownloads: true });
+    context = await browser.newContext({
+      viewport: { width: 1400, height: 900 },
+      locale: "en-GB",
+      timezoneId: "Europe/Paris",
+      acceptDownloads: true,
+    });
     page = await open(path.join(tmp, "timeline.html"));
   });
   // UPDATE_EXPECTED=1 rewrites the views this file recorded, and only those.
@@ -61,18 +69,25 @@ export async function open(file) {
 
 /** What the page shows outside its canvases, once the counts and search it
  * puts off a moment are done. */
-export const view = (p = page) => p.evaluate(async () => {
-  await new Promise((done) => setTimeout(done, 400));
-  await new Promise((done) => requestAnimationFrame(done));
-  const text = (sel) => document.querySelector(sel).innerText;
-  return { sub: text("#sub"), stats: text("#stats"), panel: text("#panel"), range: [document.querySelector("#from").value, document.querySelector("#to").value] };
-});
+export const view = (p = page) =>
+  p.evaluate(async () => {
+    await new Promise((done) => setTimeout(done, 400));
+    await new Promise((done) => requestAnimationFrame(done));
+    const text = (sel) => document.querySelector(sel).innerText;
+    return {
+      sub: text("#sub"),
+      stats: text("#stats"),
+      panel: text("#panel"),
+      range: [document.querySelector("#from").value, document.querySelector("#to").value],
+    };
+  });
 
 /** Records what the page shows under `name`, and checks it against page.json. */
 export async function expectView(name, got) {
   got ??= await view();
   shown[name] = got;
-  if (!UPDATE) assert.deepEqual(got, JSON.parse(fs.readFileSync(EXPECTED, "utf8"))[name], `the page's ${name} view differs`);
+  if (!UPDATE)
+    assert.deepEqual(got, JSON.parse(fs.readFileSync(EXPECTED, "utf8"))[name], `the page's ${name} view differs`);
   assert.deepEqual(errors, []);
 }
 
@@ -81,44 +96,80 @@ export async function expectView(name, got) {
  * left part, `dx` and `dy` are the steps across and down, and `changes` keeps a tooltip only
  * where it changes. A tooltip's text is read only when it changes: reading
  * it lays the page out. */
-export const tooltips = ({ width = null, dx = 6, dy = 3, changes = false } = {}) => page.evaluate(({ width, dx, dy, changes }) => {
-  const tl = document.querySelector("#tl"), tip = document.querySelector("#tip");
-  const box = tl.getBoundingClientRect(), right = width ? Math.min(box.right, box.left + width) : box.right, found = [];
-  let html = null, text = "";
-  for (let y = box.top + 2; y < box.bottom; y += dy) {
-    for (let x = box.left + 2; x < right; x += dx) {
-      tl.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
-      if (tip.hidden) continue;
-      if (tip.innerHTML !== html) { html = tip.innerHTML; text = tip.innerText; }
-      if (text && !(changes && found.at(-1)?.t === text)) found.push({ x, y, t: text });
-    }
-  }
-  tl.dispatchEvent(new PointerEvent("pointerleave"));
-  return found;
-}, { width, dx, dy, changes });
+export const tooltips = ({ width = null, dx = 6, dy = 3, changes = false } = {}) =>
+  page.evaluate(
+    ({ width, dx, dy, changes }) => {
+      const tl = document.querySelector("#tl"),
+        tip = document.querySelector("#tip");
+      const box = tl.getBoundingClientRect(),
+        right = width ? Math.min(box.right, box.left + width) : box.right,
+        found = [];
+      let html = null,
+        text = "";
+      for (let y = box.top + 2; y < box.bottom; y += dy) {
+        for (let x = box.left + 2; x < right; x += dx) {
+          tl.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+          if (tip.hidden) continue;
+          if (tip.innerHTML !== html) {
+            html = tip.innerHTML;
+            text = tip.innerText;
+          }
+          if (text && !(changes && found.at(-1)?.t === text)) found.push({ x, y, t: text });
+        }
+      }
+      tl.dispatchEvent(new PointerEvent("pointerleave"));
+      return found;
+    },
+    { width, dx, dy, changes },
+  );
 
 export const press = (name) => page.locator(`#presets button:text-is("${name}")`).click();
 
 /** The data of the export the dialog saves, and where it saved it. */
 export async function saveExport(name) {
-  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
+  await page.evaluate(() => {
+    window.showSaveFilePicker = undefined;
+  });
   const [download] = await Promise.all([page.waitForEvent("download"), page.click("#expSave")]);
   const file = path.join(tmp, name);
   await download.saveAs(file);
-  const html = fs.readFileSync(file, "utf8"), start = html.indexOf('<script type="text/plain" id="data">') + 36;
-  return [JSON.parse(zlib.gunzipSync(Buffer.from(html.slice(start, html.indexOf("</script>", start)), "base64")).toString("utf8")),
-    file, download.suggestedFilename()];
+  const html = fs.readFileSync(file, "utf8"),
+    start = html.indexOf('<script type="text/plain" id="data">') + 36;
+  return [
+    JSON.parse(
+      zlib.gunzipSync(Buffer.from(html.slice(start, html.indexOf("</script>", start)), "base64")).toString("utf8"),
+    ),
+    file,
+    download.suggestedFilename(),
+  ];
 }
 
 /** How many pixels of the accent colour each point has around it, on the
  * timeline. */
-export const accentNear = (pts, r = 6) => page.evaluate(([pts, r]) => {
-  const tl = document.querySelector("#tl"), box = tl.getBoundingClientRect(), k = tl.width / box.width, ctx = tl.getContext("2d");
-  const [ar, ag, ab] = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim().match(/\w\w/g).map((h) => parseInt(h, 16));
-  return pts.map(({ x, y }) => {
-    const d = ctx.getImageData(Math.round((x - box.left - r) * k), Math.round((y - box.top - r) * k), Math.round(2 * r * k), Math.round(2 * r * k)).data;
-    let n = 0;
-    for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - ar) < 14 && Math.abs(d[i + 1] - ag) < 14 && Math.abs(d[i + 2] - ab) < 14) n++;
-    return n;
-  });
-}, [pts, r]);
+export const accentNear = (pts, r = 6) =>
+  page.evaluate(
+    ([pts, r]) => {
+      const tl = document.querySelector("#tl"),
+        box = tl.getBoundingClientRect(),
+        k = tl.width / box.width,
+        ctx = tl.getContext("2d");
+      const [ar, ag, ab] = getComputedStyle(document.documentElement)
+        .getPropertyValue("--accent")
+        .trim()
+        .match(/\w\w/g)
+        .map((h) => parseInt(h, 16));
+      return pts.map(({ x, y }) => {
+        const d = ctx.getImageData(
+          Math.round((x - box.left - r) * k),
+          Math.round((y - box.top - r) * k),
+          Math.round(2 * r * k),
+          Math.round(2 * r * k),
+        ).data;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 4)
+          if (Math.abs(d[i] - ar) < 14 && Math.abs(d[i + 1] - ag) < 14 && Math.abs(d[i + 2] - ab) < 14) n++;
+        return n;
+      });
+    },
+    [pts, r],
+  );

@@ -14,14 +14,19 @@ export const BLANKED = /\[redacted (?:secret|email|user|host)\]/g;
 const TOKENS = [
   /-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----(?:[^]*?-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----|[A-Za-z0-9+/=\s]*)/g,
   /\b(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b/g, // AWS
-  /\bgh[pousr]_[0-9a-zA-Z]{36}\b/g, /\bgithub_pat_\w{82}\b/g, // GitHub
+  /\bgh[pousr]_[0-9a-zA-Z]{36}\b/g,
+  /\bgithub_pat_\w{82}\b/g, // GitHub
   /\bgl(?:pat|ptt|dt|rt|cbt|imt|soat|ffct|agent|oas)-[\w-]{20,}/g, // GitLab
-  /\bxox[abeoprs]-[\w-]{10,}/g, /\bxapp-\d-[\w-]{10,}/g, /hooks\.slack\.com\/(?:services|workflows|triggers)\/[\w+/]{20,}/g, // Slack
+  /\bxox[abeoprs]-[\w-]{10,}/g,
+  /\bxapp-\d-[\w-]{10,}/g,
+  /hooks\.slack\.com\/(?:services|workflows|triggers)\/[\w+/]{20,}/g, // Slack
   /\bsk-ant-[\w-]{20,}/g, // Anthropic
-  /\bsk-(?:proj|svcacct|admin)-[\w-]{20,}/g, /\bsk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}\b/g, // OpenAI
+  /\bsk-(?:proj|svcacct|admin)-[\w-]{20,}/g,
+  /\bsk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}\b/g, // OpenAI
   /\bAIza[\w-]{35}(?![\w-])/g, // Google
   /\b(?:sk|rk)_(?:test|live|prod)_[a-zA-Z0-9]{10,99}\b/g, // Stripe
-  /\bnpm_[a-zA-Z0-9]{36}\b/g, /\bpypi-AgEIcHlwaS5vcmc[\w-]{50,}/g, // npm, PyPI
+  /\bnpm_[a-zA-Z0-9]{36}\b/g,
+  /\bpypi-AgEIcHlwaS5vcmc[\w-]{50,}/g, // npm, PyPI
   /\bhf_[a-zA-Z]{34}\b/g, // Hugging Face
   /\bSG\.[\w-]{22}\.[\w-]{43}(?![\w-])/g, // SendGrid
   /\bdo[por]_v1_[a-f0-9]{64}\b/g, // DigitalOcean
@@ -35,16 +40,50 @@ const SCHEME = /\b(Bearer|Basic|ApiKey|Token)(\s+)[\w.~+/-]{16,}=*/gi;
 const USERINFO = /\b([a-z][\w+.-]{0,30}:\/\/)[^\s:@/]{1,200}:[^\s@/]{1,200}@/gi;
 // A value named like a secret: a password of six characters or more that is
 // not a word, or a key or token of sixteen or more that looks random.
-const PASSWORD = /passw(?:or)?d|pwd|passphrase/i, KEYISH = /key|secret|token|cred|auth/i;
+const PASSWORD = /passw(?:or)?d|pwd|passphrase/i,
+  KEYISH = /key|secret|token|cred|auth/i;
 // Bounded, as the email's parts below, so that a long run of letters takes
 // no more than linear time.
-const NAMED = /([\w.-]{0,40}(?:passw(?:or)?d|pwd|passphrase|key|secret|token|cred|auth)[\w.-]{0,40})(["']?[ \t]*(?:=|:=|:|=>)[ \t]*["']?)([\w.~+/=@!%^&*-]{6,300})/gi;
+const NAMED =
+  /([\w.-]{0,40}(?:passw(?:or)?d|pwd|passphrase|key|secret|token|cred|auth)[\w.-]{0,40})(["']?[ \t]*(?:=|:=|:|=>)[ \t]*["']?)([\w.~+/=@!%^&*-]{6,300})/gi;
 const EMAIL = /\b[\w.%+-]{1,64}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,8}\.[a-z]{2,24}\b/gi;
 // Account and machine names that tell nobody apart, and words a log holds
 // anyway, such as Mac in "Mac OS".
-const GENERIC = new Set(["root", "user", "admin", "administrator", "ubuntu", "runner", "runneradmin", "vagrant", "ec2-user",
-  "guest", "dev", "node", "app", "docker", "default", "test", "localhost", "mac", "macbook", "macbook-pro", "macbook-air",
-  "imac", "mac-mini", "mac-studio", "mac-pro", "pc", "desktop", "laptop", "linux", "debian", "fedora", "raspberrypi", "windows"]);
+const GENERIC = new Set([
+  "root",
+  "user",
+  "admin",
+  "administrator",
+  "ubuntu",
+  "runner",
+  "runneradmin",
+  "vagrant",
+  "ec2-user",
+  "guest",
+  "dev",
+  "node",
+  "app",
+  "docker",
+  "default",
+  "test",
+  "localhost",
+  "mac",
+  "macbook",
+  "macbook-pro",
+  "macbook-air",
+  "imac",
+  "mac-mini",
+  "mac-studio",
+  "mac-pro",
+  "pc",
+  "desktop",
+  "laptop",
+  "linux",
+  "debian",
+  "fedora",
+  "raspberrypi",
+  "windows",
+]);
 
 /** What a report blanks: the home folder, the user's names and the machine's. */
 export interface Who {
@@ -92,10 +131,16 @@ const word = (s: string) => new RegExp(`(?<![\\w.-])${escape(s)}(?![\\w-]|\\.\\w
 export function identity(): Required<Who> {
   let name = "";
   try {
-    name = execFileSync("git", ["config", "--get", "user.name"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim();
+    name = execFileSync("git", ["config", "--get", "user.name"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 5000,
+    }).trim();
   } catch {}
   let user = "";
-  try { user = os.userInfo().username; } catch {}
+  try {
+    user = os.userInfo().username;
+  } catch {}
   return { home: os.homedir(), users: [user, name], host: os.hostname() };
 }
 
@@ -114,14 +159,30 @@ export function redactor({ home = "", users = [], host = "" }: Who = {}): Redact
     if (drive) homes.add(`/${drive[1].toLowerCase()}/${fwd.slice(3)}`);
     dashed = home.replace(/[^a-zA-Z0-9]/g, "-");
   }
-  const homeRe = homes.size ? new RegExp([...[...homes].sort((a, b) => b.length - a.length).map((h) => `${escape(h)}(?![\\w.-])`),
-    `${escape(dashed)}(?![a-zA-Z0-9])`].join("|"), "gi") : null;
+  const homeRe = homes.size
+    ? new RegExp(
+        [
+          ...[...homes].sort((a, b) => b.length - a.length).map((h) => `${escape(h)}(?![\\w.-])`),
+          `${escape(dashed)}(?![a-zA-Z0-9])`,
+        ].join("|"),
+        "gi",
+      )
+    : null;
   // A name of several parts, also as handles and addresses write it:
   // jane.doe, jane-doe, jane_doe, janedoe.
-  const names = [...new Set(users.flatMap((u) => {
-    const parts = u.trim().split(/[\s._-]+/).filter(Boolean);
-    return parts.length < 2 ? [u.trim()] : [" ", ".", "-", "_", ""].map((j) => parts.join(j));
-  }).filter((u) => u.length >= 3 && !GENERIC.has(u.toLowerCase())))];
+  const names = [
+    ...new Set(
+      users
+        .flatMap((u) => {
+          const parts = u
+            .trim()
+            .split(/[\s._-]+/)
+            .filter(Boolean);
+          return parts.length < 2 ? [u.trim()] : [" ", ".", "-", "_", ""].map((j) => parts.join(j));
+        })
+        .filter((u) => u.length >= 3 && !GENERIC.has(u.toLowerCase())),
+    ),
+  ];
   const hostNames = new Set<string>();
   if (host) {
     const h = host.replace(/\.(?:local|lan|home|localdomain)$/i, "");
@@ -133,10 +194,19 @@ export function redactor({ home = "", users = [], host = "" }: Who = {}): Redact
   const redact = ((v: unknown) => {
     if (typeof v !== "string" || !v) return v;
     let s = v;
-    const blank = (what: string) => () => { redact.count++; return `[redacted ${what}]`; };
+    const blank = (what: string) => () => {
+      redact.count++;
+      return `[redacted ${what}]`;
+    };
     for (const re of TOKENS) s = s.replace(re, blank("secret"));
-    s = s.replace(SCHEME, (_: string, scheme: string, space: string) => { redact.count++; return `${scheme}${space}[redacted secret]`; });
-    s = s.replace(USERINFO, (_: string, scheme: string) => { redact.count++; return `${scheme}[redacted secret]@`; });
+    s = s.replace(SCHEME, (_: string, scheme: string, space: string) => {
+      redact.count++;
+      return `${scheme}${space}[redacted secret]`;
+    });
+    s = s.replace(USERINFO, (_: string, scheme: string) => {
+      redact.count++;
+      return `${scheme}[redacted secret]@`;
+    });
     s = s.replace(NAMED, (m: string, name: string, sep: string, value: string) => {
       if (value.startsWith("[redacted") || !secretValue(name, value)) return m;
       redact.count++;
@@ -149,15 +219,25 @@ export function redactor({ home = "", users = [], host = "" }: Who = {}): Redact
     return s;
   }) as Redactor;
   redact.count = 0;
-  redact.deep = <T,>(v: T): T => (typeof v === "string" ? redact(v) : Array.isArray(v) ? v.map(redact.deep)
-    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redact.deep(x)])) : v) as T;
+  redact.deep = <T>(v: T): T =>
+    (typeof v === "string"
+      ? redact(v)
+      : Array.isArray(v)
+        ? v.map(redact.deep)
+        : v && typeof v === "object"
+          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redact.deep(x)]))
+          : v) as T;
   redact.args = (v: unknown, key = ""): unknown => {
     if (typeof v === "string") {
-      if (key && !v.startsWith("[redacted") && secretValue(key, v)) { redact.count++; return "[redacted secret]"; }
+      if (key && !v.startsWith("[redacted") && secretValue(key, v)) {
+        redact.count++;
+        return "[redacted secret]";
+      }
       return redact(v);
     }
     if (Array.isArray(v)) return v.map((x) => redact.args(x));
-    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redact.args(x, k)]));
+    if (v && typeof v === "object")
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redact.args(x, k)]));
     return v;
   };
   return redact;

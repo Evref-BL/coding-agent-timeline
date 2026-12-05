@@ -4,7 +4,8 @@ import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { linkTo, openFile, opener, showsLinks } from "../lib/terminal.ts";
 
-const tty = { isTTY: true }, pipe = { isTTY: false };
+const tty = { isTTY: true },
+  pipe = { isTTY: false };
 
 test("a terminal shows links, unless it says it shows none; FORCE_HYPERLINK decides first", () => {
   assert.equal(showsLinks(tty, { TERM: "xterm-256color" }, "darwin"), true);
@@ -25,7 +26,8 @@ test("a terminal shows links, unless it says it shows none; FORCE_HYPERLINK deci
 test("a path is printed as it is, and links to its file URL", () => {
   const on = { FORCE_HYPERLINK: "1" };
   // A path of the machine the test runs on: on Windows, its URL holds a drive.
-  const file = path.resolve("/tmp", "my reports", "report-1.html"), url = pathToFileURL(file).href;
+  const file = path.resolve("/tmp", "my reports", "report-1.html"),
+    url = pathToFileURL(file).href;
   assert.match(url, /^file:\/\/\/.*\/my%20reports\/report-1\.html$/);
   assert.equal(linkTo(file, pipe, on, "darwin"), `\x1b]8;;${url}\x1b\\${file}\x1b]8;;\x1b\\`);
   assert.equal(linkTo("/tmp/report-1.html", pipe, {}, "darwin"), "/tmp/report-1.html");

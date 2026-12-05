@@ -13,7 +13,11 @@ import { pathToFileURL } from "node:url";
 /** What showsLinks reads of a stream. */
 export type Stream = { isTTY?: boolean };
 
-export function showsLinks(stream: Stream = process.stderr, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): boolean {
+export function showsLinks(
+  stream: Stream = process.stderr,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
   const forced = env.FORCE_HYPERLINK;
   if (forced !== undefined && forced !== "") return forced !== "0" && forced.toLowerCase() !== "false";
   if (!stream.isTTY || env.TERM === "dumb" || env.CI) return false;
@@ -22,7 +26,12 @@ export function showsLinks(stream: Stream = process.stderr, env: NodeJS.ProcessE
 }
 
 /** A file's path, as a link to it where `stream` shows links. */
-export function linkTo(file: string, stream: Stream = process.stderr, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+export function linkTo(
+  file: string,
+  stream: Stream = process.stderr,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
   if (!showsLinks(stream, env, platform)) return file;
   // An escape in the path would end the link early: such a path stays text.
   if (/[\x00-\x1f\x7f]/.test(file)) return file;

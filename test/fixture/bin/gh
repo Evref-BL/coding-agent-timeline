@@ -3,11 +3,14 @@
 // the build asks of GitHub.
 const fs = require("node:fs");
 const path = require("node:path");
-const { github } = JSON.parse(fs.readFileSync(process.env.FIXTURE_FORGES || path.join(__dirname, "..", "forges.json"), "utf8"));
+const { github } = JSON.parse(
+  fs.readFileSync(process.env.FIXTURE_FORGES || path.join(__dirname, "..", "forges.json"), "utf8"),
+);
 const args = process.argv.slice(2);
 if (process.env.FIXTURE_LOG) fs.appendFileSync(process.env.FIXTURE_LOG, JSON.stringify(["gh", ...args]) + "\n");
 const field = (name) => {
-  for (let i = 0; i < args.length - 1; i++) if (args[i] === "-f" && args[i + 1].startsWith(name + "=")) return args[i + 1].slice(name.length + 1);
+  for (let i = 0; i < args.length - 1; i++)
+    if (args[i] === "-f" && args[i + 1].startsWith(name + "=")) return args[i + 1].slice(name.length + 1);
   return null;
 };
 if (args[0] === "auth" && args[1] === "token") {
@@ -18,8 +21,17 @@ if (args[0] === "auth" && args[1] === "token") {
   const found = github.prs.filter((p) => p.createdAt.slice(0, 10) >= m[1] && p.createdAt.slice(0, 10) <= m[2]);
   const at = Number(field("after") ?? 0);
   const nodes = found.slice(at, at + 1);
-  process.stdout.write(JSON.stringify({ data: { search: { issueCount: found.length,
-    pageInfo: { hasNextPage: at + 1 < found.length, endCursor: String(at + 1) }, nodes } } }));
+  process.stdout.write(
+    JSON.stringify({
+      data: {
+        search: {
+          issueCount: found.length,
+          pageInfo: { hasNextPage: at + 1 < found.length, endCursor: String(at + 1) },
+          nodes,
+        },
+      },
+    }),
+  );
 } else if (args[0] === "api" && /^repos\/.+\/releases/.test(args[1])) {
   const repo = /^repos\/(.+)\/releases/.exec(args[1])[1];
   if (!github.releases[repo]) {

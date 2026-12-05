@@ -26,7 +26,8 @@ const UPDATE = process.env.UPDATE_EXPECTED === "1";
 const LOCAL = { author: "Test Author", plugins: ["pharo"] };
 const FORGES = { ...LOCAL, github: { user: "tester" }, gitlab: { host: "gitlab.example.com" } };
 // gh and glab are scripts here, which Windows does not run as commands.
-const scripts = process.platform === "win32" && "the gh and glab of the fixture are scripts, which Windows runs only through a shell";
+const scripts =
+  process.platform === "win32" && "the gh and glab of the fixture are scripts, which Windows runs only through a shell";
 
 /** The data of a page, a report's parts with it. */
 type Data = PageData & Required<Pick<PageData, "evidence" | "depth" | "left" | "span">>;
@@ -42,19 +43,43 @@ after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 /** Runs the CLI, or `bin`, in a folder holding `config` (none for null), a
  * new one unless `dir` names one, and answers what it printed and wrote. */
-function run(args: string[], { config = LOCAL, env = {}, dir = fs.mkdtempSync(path.join(tmp, "folder-")), bin = BIN }:
-  { config?: object | string | null; env?: Record<string, string>; dir?: string; bin?: string } = {}) {
-  if (config !== null) fs.writeFileSync(path.join(dir, "config.json"), typeof config === "string" ? config : JSON.stringify(config));
-  const r = spawnSync(process.execPath, [bin, ...args], { cwd: dir, encoding: "utf8",
-    env: { ...process.env, ...machine, PATH: STUBS + path.delimiter + process.env.PATH, FORCE_HYPERLINK: "", ...env } });
+function run(
+  args: string[],
+  {
+    config = LOCAL,
+    env = {},
+    dir = fs.mkdtempSync(path.join(tmp, "folder-")),
+    bin = BIN,
+  }: { config?: object | string | null; env?: Record<string, string>; dir?: string; bin?: string } = {},
+) {
+  if (config !== null)
+    fs.writeFileSync(path.join(dir, "config.json"), typeof config === "string" ? config : JSON.stringify(config));
+  const r = spawnSync(process.execPath, [bin, ...args], {
+    cwd: dir,
+    encoding: "utf8",
+    env: { ...process.env, ...machine, PATH: STUBS + path.delimiter + process.env.PATH, FORCE_HYPERLINK: "", ...env },
+  });
   const read = (f: string) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null);
   // Where the file system keeps no creation time, the build says so. A
   // page's size moves with the template and the length of the machine's
   // paths; the page itself is compared whole.
-  const log = r.stderr.split("\n").filter((l) => !l.startsWith("no creation time for ")).join("\n").replaceAll(dir + path.sep, "")
+  const log = r.stderr
+    .split("\n")
+    .filter((l) => !l.startsWith("no creation time for "))
+    .join("\n")
+    .replaceAll(dir + path.sep, "")
     .replace(/ \(\d+(?:\.\d+)? MB\)$/gm, " (… MB)");
-  return { dir, status: r.status, stdout: r.stdout, stderr: r.stderr, log, last: log.trim().split("\n").at(-1)!,
-    data: read(".data.json"), page: read("timeline.html"), spans: read(path.join("spans", "host.jsonl")) };
+  return {
+    dir,
+    status: r.status,
+    stdout: r.stdout,
+    stderr: r.stderr,
+    log,
+    last: log.trim().split("\n").at(-1)!,
+    data: read(".data.json"),
+    page: read("timeline.html"),
+    spans: read(path.join("spans", "host.jsonl")),
+  };
 }
 
 /** What run answers. */
@@ -66,7 +91,8 @@ function stable(text: string | null): string {
   delete data.built;
   delete data.id; // a report's, made at random
   // A report's facts about the machine building it.
-  for (const x of data.evidence ?? []) if (x.title === "This machine") x.facts = x.facts!.map(([l, v]) => [l, l === "Agent" ? v : "…"]);
+  for (const x of data.evidence ?? [])
+    if (x.title === "This machine") x.facts = x.facts!.map(([l, v]) => [l, l === "Agent" ? v : "…"]);
   return JSON.stringify(data, null, 1) + "\n";
 }
 
@@ -82,8 +108,11 @@ function unpack(page: string): [data: string, rest: string, policy: string] {
   const [head, rest] = page.split('<script type="text/plain" id="data">');
   const end = rest.indexOf("</script>");
   const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(head)![1];
-  return [zlib.gunzipSync(Buffer.from(rest.slice(0, end), "base64")).toString("utf8"),
-    `${head.replace(policy, "/*POLICY*/")}<script type="text/plain" id="data">/*DATA*/${rest.slice(end)}`, policy];
+  return [
+    zlib.gunzipSync(Buffer.from(rest.slice(0, end), "base64")).toString("utf8"),
+    `${head.replace(policy, "/*POLICY*/")}<script type="text/plain" id="data">/*DATA*/${rest.slice(end)}`,
+    policy,
+  ];
 }
 
 test("the page, its data and the spans stay what they were", () => {
@@ -98,7 +127,10 @@ test("the page, its data and the spans stay what they were", () => {
   // The page runs its own script, and loads nothing from elsewhere.
   const script = /<script type="module">([^]*?)<\/script>/.exec(rest)![1];
   const hash = crypto.createHash("sha256").update(script).digest("base64");
-  assert.equal(policy, `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`);
+  assert.equal(
+    policy,
+    `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`,
+  );
 });
 
 test("the forges add their pull requests, merge requests and releases", { skip: scripts }, () => {
@@ -136,33 +168,53 @@ test("when GitLab never answered, its merge requests are left out", { skip: scri
   assert.equal(r.status, 0, r.log);
   assert.match(r.log, /^GitLab unreachable \(dial tcp: connect: connection refused\): merge requests skipped$/m);
   const data = parse(r.data);
-  assert.deepEqual(data.prs.map((p) => `${p.r}#${p.n}`), ["example/shop#7", "example/shop#8", "example/tea#3"]);
-  assert.deepEqual(data.releases.map((x) => x.g), ["v1.0"]);
+  assert.deepEqual(
+    data.prs.map((p) => `${p.r}#${p.n}`),
+    ["example/shop#7", "example/shop#8", "example/tea#3"],
+  );
+  assert.deepEqual(
+    data.releases.map((x) => x.g),
+    ["v1.0"],
+  );
 });
 
 test("without gh, GitHub is left out", { skip: scripts }, () => {
   // A PATH with git and the fixture's glab, and no gh.
   const bin = fs.mkdtempSync(path.join(tmp, "bin-"));
-  const git = process.env.PATH!.split(path.delimiter).map((d) => path.join(d, "git")).find((p) => fs.existsSync(p));
+  const git = process.env
+    .PATH!.split(path.delimiter)
+    .map((d) => path.join(d, "git"))
+    .find((p) => fs.existsSync(p));
   fs.symlinkSync(git!, path.join(bin, "git"));
   fs.symlinkSync(path.join(STUBS, "glab"), path.join(bin, "glab"));
   fs.symlinkSync(process.execPath, path.join(bin, "node"));
   const r = run([], { config: FORGES, env: { PATH: bin } });
   assert.equal(r.status, 0, r.log);
   assert.match(r.log, /^gh is not installed: GitHub's pull requests and releases skipped$/m);
-  assert.deepEqual(parse(r.data).prs.map((p) => `${p.r}!${p.n}`), ["sub/lab!3", "sub/lab!4"]);
+  assert.deepEqual(
+    parse(r.data).prs.map((p) => `${p.r}!${p.n}`),
+    ["sub/lab!3", "sub/lab!4"],
+  );
 });
 
 test("a folder with no config.json takes git's own author", () => {
-  const r = run([], { config: null, env: { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "user.name", GIT_CONFIG_VALUE_0: "Test Author" } });
+  const r = run([], {
+    config: null,
+    env: { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "user.name", GIT_CONFIG_VALUE_0: "Test Author" },
+  });
   assert.equal(r.status, 0, r.log);
   assert.deepEqual(parse(r.data).commits, parse(run([]).data).commits);
 });
 
 test("--since bounds the commits, before config.json's `since`", () => {
   const subjects = (r: RunResult) => parse(r.data).commits.map((c) => c[3]);
-  assert.deepEqual(subjects(run([], { config: { ...LOCAL, since: "2026-11-03" } })), ["Load the parser", "Add the runner"]);
-  assert.deepEqual(subjects(run(["--since", "2026-11-04"], { config: { ...LOCAL, since: "2026-11-03" } })), ["Add the runner"]);
+  assert.deepEqual(subjects(run([], { config: { ...LOCAL, since: "2026-11-03" } })), [
+    "Load the parser",
+    "Add the runner",
+  ]);
+  assert.deepEqual(subjects(run(["--since", "2026-11-04"], { config: { ...LOCAL, since: "2026-11-03" } })), [
+    "Add the runner",
+  ]);
 });
 
 test("what the CLI says when it cannot build", async (t) => {
@@ -173,11 +225,23 @@ test("what the CLI says when it cannot build", async (t) => {
     [[], "{ author: ", /^config\.json: .*JSON/],
     [[], "[1]", "config.json is to hold an object"],
     [[], { author: 3 }, "config.json: `author` is to be a string"],
-    [[], { github: { user: "<your GitHub login>" } }, "config.json: `github.user` still holds the example's <your GitHub login>: put yours, or remove it"],
+    [
+      [],
+      { github: { user: "<your GitHub login>" } },
+      "config.json: `github.user` still holds the example's <your GitHub login>: put yours, or remove it",
+    ],
     [[], { ...LOCAL, plugins: ["nope"] }, 'config.json names the plugin "nope", and plugins/nope.js does not exist'],
-    [[], { ...LOCAL, plugins: ["../x"] }, 'config.json: the plugin "../x" is to be a plugin\'s file name in plugins/, such as "pharo"'],
+    [
+      [],
+      { ...LOCAL, plugins: ["../x"] },
+      'config.json: the plugin "../x" is to be a plugin\'s file name in plugins/, such as "pharo"',
+    ],
     [[], { ...LOCAL, plugins: ["pharo", "pharo"] }, 'config.json names the plugin "pharo" twice'],
-    [["report", "--session", "cccc", "--plugin", "pharo", "--plugin", "pharo"], LOCAL, '--plugin names the plugin "pharo" twice'],
+    [
+      ["report", "--session", "cccc", "--plugin", "pharo", "--plugin", "pharo"],
+      LOCAL,
+      '--plugin names the plugin "pharo" twice',
+    ],
     [[], { plugins: ["pharo"] }, "config.json names no author, and git has no user.name or user.email"],
   ];
   for (const [args, config, said] of cases) {
@@ -230,7 +294,10 @@ test("a report holds one session, with each call's arguments and answer", () => 
   expect(stable(packed), "report", "data.json");
   expect(r.log, "report", "build.log");
   const data = parse(packed);
-  assert.deepEqual(data.sessions.map((s) => s.id), ["cccc3333"]);
+  assert.deepEqual(
+    data.sessions.map((s) => s.id),
+    ["cccc3333"],
+  );
   assert.equal(data.depth.args.length, data.calls.length / 8);
   assert.equal(data.depth.answers.length, data.calls.length / 8);
   assert.deepEqual([data.repos, data.commits, data.prs, data.releases], [[], [], [], []]);
@@ -244,21 +311,33 @@ test("a report takes config.json's plugins, unless --plugin names others", () =>
 
 test("a fork's report holds its own records, not those it copied", () => {
   // B copied A's first records; F's copies name F, and their uuids are A's.
-  const forks: [string, string[]][] = [["bbbb2222", ["Fix the totals \ufffd", "Rename the list"]], ["ffff6666", ["Another way to list the prices"]]];
+  const forks: [string, string[]][] = [
+    ["bbbb2222", ["Fix the totals \ufffd", "Rename the list"]],
+    ["ffff6666", ["Another way to list the prices"]],
+  ];
   for (const [id, prompts] of forks) {
     const r = run(["report", "--session", id], { config: null });
     assert.equal(r.status, 0, r.log);
     const data = reportData(r, `report-${id}.html`);
-    assert.deepEqual(data.sessions.map((s) => s.id), [id]);
-    assert.deepEqual(data.prompts.map((p) => p.x), prompts);
+    assert.deepEqual(
+      data.sessions.map((s) => s.id),
+      [id],
+    );
+    assert.deepEqual(
+      data.prompts.map((p) => p.x),
+      prompts,
+    );
   }
 });
 
 test("an answer is what the call answered, failed, in parts or by a subagent", () => {
   const data = reportData(run(["report", "--session", "aaaa"], { config: null }), "report-aaaa1111.html");
   const answers = new Map(data.depth.args.map((a, i) => [JSON.stringify(a), data.depth.answers[i]]));
-  assert.equal(answers.get(JSON.stringify({ command: "npm test" })), "Exit code 1\nnpm error Missing script: \"test\"");
-  assert.equal(answers.get(JSON.stringify({ description: "Look around", prompt: "Find the totals" })), "The totals are in prices.md.");
+  assert.equal(answers.get(JSON.stringify({ command: "npm test" })), 'Exit code 1\nnpm error Missing script: "test"');
+  assert.equal(
+    answers.get(JSON.stringify({ description: "Look around", prompt: "Find the totals" })),
+    "The totals are in prices.md.",
+  );
   assert.equal(answers.get(JSON.stringify({ pattern: "total" })), "prices.md");
   assert.equal(answers.get(JSON.stringify({ url: "https://example.com/tea" })), null);
 });
@@ -266,7 +345,10 @@ test("an answer is what the call answered, failed, in parts or by a subagent", (
 test("--session latest is the session last active, and --out names the page", () => {
   const r = run(["report", "--session", "latest", "--out", path.join("reports", "mine.html")], { config: null });
   assert.equal(r.status, 0, r.log);
-  assert.deepEqual(reportData(r, path.join("reports", "mine.html")).sessions.map((s) => s.id), ["abcd7777"]);
+  assert.deepEqual(
+    reportData(r, path.join("reports", "mine.html")).sessions.map((s) => s.id),
+    ["abcd7777"],
+  );
 });
 
 test("the page's path is a link that opens it, where the terminal shows links", () => {
@@ -279,7 +361,8 @@ test("the page's path is a link that opens it, where the terminal shows links", 
 });
 
 test("--open opens the page written with the system's opener, or says it cannot", { skip: scripts }, async () => {
-  const log = path.join(tmp, "opened.log"), [command] = opener("page.html");
+  const log = path.join(tmp, "opened.log"),
+    [command] = opener("page.html");
   const report = run(["report", "--session", "cccc", "--open"], { config: null, env: { FIXTURE_LOG: log } });
   assert.equal(report.status, 0, report.log);
   const page = path.join(report.dir, "report-cccc3333.html");
@@ -288,19 +371,31 @@ test("--open opens the page written with the system's opener, or says it cannot"
   // The opener runs on once the command is done: its lines come after.
   const lines = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
   for (let i = 0; i < 400 && lines().length < 2; i++) await new Promise((done) => setTimeout(done, 25));
-  assert.deepEqual(lines().map((l) => JSON.parse(l)).sort(),
-    [[command, page], [command, path.join(opened.dir, "opened-report-cccc3333.html")]].sort());
+  assert.deepEqual(
+    lines()
+      .map((l) => JSON.parse(l))
+      .sort(),
+    [
+      [command, page],
+      [command, path.join(opened.dir, "opened-report-cccc3333.html")],
+    ].sort(),
+  );
   // Where no opener runs, the page is written all the same.
-  const none = run(["report", "--session", "cccc", "--open"], { config: null, env: { PATH: fs.mkdtempSync(path.join(tmp, "no-opener-")) } });
+  const none = run(["report", "--session", "cccc", "--open"], {
+    config: null,
+    env: { PATH: fs.mkdtempSync(path.join(tmp, "no-opener-")) },
+  });
   assert.equal(none.status, 0, none.log);
   assert.equal(none.last, `cannot open the page: ${command} did not start; open it in a browser`);
   assert.ok(fs.existsSync(path.join(none.dir, "report-cccc3333.html")));
 });
 
 test("the recent sessions and latest go by last activity, not by when a transcript last changed", () => {
-  const config = path.join(tmp, "renamed"), cwd = path.join(machine.HOME, "work", "lab");
+  const config = path.join(tmp, "renamed"),
+    cwd = path.join(machine.HOME, "work", "lab");
   const transcript = (sid: string) => path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`);
-  const active = "a1a1a1a1-0000-4000-8000-000000000001", renamed = "b2b2b2b2-0000-4000-8000-000000000002";
+  const active = "a1a1a1a1-0000-4000-8000-000000000001",
+    renamed = "b2b2b2b2-0000-4000-8000-000000000002";
   write(transcript(active), session(active, cwd).prompt("2026-11-05T10:00:00.000Z", "Still at work").lines);
   write(transcript(renamed), session(renamed, cwd).prompt("2026-11-04T10:00:00.000Z", "Done yesterday").lines);
   // A transcript changes as its session writes to it, and the renamed one
@@ -310,7 +405,13 @@ test("the recent sessions and latest go by last activity, not by when a transcri
   const env = { CLAUDE_CONFIG_DIR: config };
   const list = run(["report"], { config: null, env });
   assert.equal(list.status, 0, list.log);
-  assert.deepEqual(list.stdout.split("\n").filter((l) => /^ {2}\w{8} /.test(l)).map((l) => l.trim().slice(0, 8)), ["a1a1a1a1", "b2b2b2b2"]);
+  assert.deepEqual(
+    list.stdout
+      .split("\n")
+      .filter((l) => /^ {2}\w{8} /.test(l))
+      .map((l) => l.trim().slice(0, 8)),
+    ["a1a1a1a1", "b2b2b2b2"],
+  );
   const latest = run(["report", "--session", "latest"], { config: null, env });
   assert.equal(latest.status, 0, latest.log);
   assert.deepEqual(fs.readdirSync(latest.dir), ["report-a1a1a1a1.html"]);
@@ -322,12 +423,23 @@ test("--from and --to narrow a report to what ran between them, cut at its edges
   assert.equal(r.status, 0, r.log);
   const data = reportData(r, "report-cccc3333.html");
   assert.deepEqual(data.span, [60, 630]);
-  assert.deepEqual(data.sessions.map((s) => [s.a, s.b]), [[60, 630]]);
-  assert.deepEqual(data.prompts.map((p) => [p.t, p.e, p.aa]), [[60, 630, undefined]]);
-  assert.deepEqual(data.calls.filter((_, i) => i % 8 === 0), [60, 120, 180, 240, 600]);
+  assert.deepEqual(
+    data.sessions.map((s) => [s.a, s.b]),
+    [[60, 630]],
+  );
+  assert.deepEqual(
+    data.prompts.map((p) => [p.t, p.e, p.aa]),
+    [[60, 630, undefined]],
+  );
+  assert.deepEqual(
+    data.calls.filter((_, i) => i % 8 === 0),
+    [60, 120, 180, 240, 600],
+  );
   type Args = { code?: string; name?: string; classes?: string[]; class?: string };
-  assert.deepEqual((data.depth.args as Args[]).map((a) => a.code ?? a.name ?? a.classes?.[0] ?? a.class),
-    ['| a | "sum" a := 3 + 4.\n a', "Parser", "ParserTest", "1 + 1", "lab-dev"]);
+  assert.deepEqual(
+    (data.depth.args as Args[]).map((a) => a.code ?? a.name ?? a.classes?.[0] ?? a.class),
+    ['| a | "sum" a := 3 + 4.\n a', "Parser", "ParserTest", "1 + 1", "lab-dev"],
+  );
   assert.deepEqual(data.failMsgs, ["Error: MessageNotUnderstood: Parser>>tokens"]);
   assert.deepEqual([data.compactions, data.apiErrors], [[], []]);
   assert.match(r.log, /^session cccc3333: 1 prompt, 5 tool calls, from 15:01 to 2026-11-03T15:10:30$/m);
@@ -339,8 +451,15 @@ test("the main agent's compactions and the API's errors keep their numbers and c
   const data = parse(r.data);
   // A's compaction, not its subagent's; C's, asked for. A's errors, its
   // subagent's among them, and C's.
-  assert.deepEqual(data.compactions, [[901, 0, 0, 168000], [105090, 3, 1, 120000]]);
-  assert.deepEqual(data.apiErrors, [[43, 0, 1, 10, "ENOTFOUND"], [320, 0, 2, 10, "529"], [105630, 3, 1, 10, "ECONNRESET"]]);
+  assert.deepEqual(data.compactions, [
+    [901, 0, 0, 168000],
+    [105090, 3, 1, 120000],
+  ]);
+  assert.deepEqual(data.apiErrors, [
+    [43, 0, 1, 10, "ENOTFOUND"],
+    [320, 0, 2, 10, "529"],
+    [105630, 3, 1, 10, "ECONNRESET"],
+  ]);
   assert.equal(r.data!.includes("The words of the compacted turn"), false);
   assert.equal(r.data!.includes("private host"), false);
   // A report narrowed to them keeps them.
@@ -353,18 +472,30 @@ test("the main agent's compactions and the API's errors keep their numbers and c
 test("each call says which subagent made it, and each subagent the call that started it", () => {
   const r = run([]);
   assert.equal(r.status, 0, r.log);
-  const data = parse(r.data), call = (i: number, f: number) => data.calls[i * 8 + f];
+  const data = parse(r.data),
+    call = (i: number, f: number) => data.calls[i * 8 + f];
   assert.equal(data.callAgents.length, data.calls.length / 8);
   // A's subagent, started by the Agent call whose answer names its transcript.
-  assert.deepEqual(data.agents.map(([s, c]) => [data.sessions[s].id, data.tools[call(c, 5)], data.details[call(c, 6)]]),
-    [["aaaa1111", "Agent", "Look around"]]);
-  assert.deepEqual(data.callAgents.flatMap((a, i) => (a ? [[a - 1, data.tools[call(i, 5)]]] : [])), [[0, "Grep"]]);
+  assert.deepEqual(
+    data.agents.map(([s, c]) => [data.sessions[s].id, data.tools[call(c, 5)], data.details[call(c, 6)]]),
+    [["aaaa1111", "Agent", "Look around"]],
+  );
+  assert.deepEqual(
+    data.callAgents.flatMap((a, i) => (a ? [[a - 1, data.tools[call(i, 5)]]] : [])),
+    [[0, "Grep"]],
+  );
   // A subagent's calls are those flagged as a subagent's, and no others.
   data.callAgents.forEach((a, i) => assert.equal(Boolean(a), Boolean(call(i, 4) & 1)));
   // What it was told, and its answer: what it wrote after its last call.
-  assert.deepEqual(data.agentPrompts.map(({ g, x, a, am }) => [g, x, a, am]), [[0, "Find the totals", "The totals are in prices.md.", undefined]]);
+  assert.deepEqual(
+    data.agentPrompts.map(({ g, x, a, am }) => [g, x, a, am]),
+    [[0, "Find the totals", "The totals are in prices.md.", undefined]],
+  );
   // Its prompt is not the user's.
-  assert.equal(data.prompts.some((p) => p.x === "Find the totals"), false);
+  assert.equal(
+    data.prompts.some((p) => p.x === "Find the totals"),
+    false,
+  );
 });
 
 test("a question, a plan's approval and an offer wait for the user's answer; other calls do not", () => {
@@ -393,8 +524,14 @@ test("--keep leaves the other parts out of a report, and the page says which", (
   };
   const [some, log] = keep("details, FAILS");
   assert.deepEqual(some.left, ["prompts", "answers", "titles", "branches", "depth"]);
-  assert.deepEqual(some.prompts.map((p) => [p.x, p.a, p.br]), [["", undefined, ""]]);
-  assert.deepEqual(some.sessions.map((s) => s.title), ["Session cccc3333"]);
+  assert.deepEqual(
+    some.prompts.map((p) => [p.x, p.a, p.br]),
+    [["", undefined, ""]],
+  );
+  assert.deepEqual(
+    some.sessions.map((s) => s.title),
+    ["Session cccc3333"],
+  );
   assert.equal(some.depth, undefined);
   assert.equal(some.details[1], "lab-dev");
   assert.equal(some.failMsgs[0], "Error: MessageNotUnderstood: Parser>>tokens");
@@ -416,16 +553,25 @@ test("a report holds the evidence it is given, its logs only when kept", () => {
   };
   const titles = (data: Data) => data.evidence.map((x) => [x.source ?? "", x.title]);
   const facts = report("details");
-  assert.deepEqual(titles(facts), [["", "This machine"], ["lab-tools", "Versions"]]);
+  assert.deepEqual(titles(facts), [
+    ["", "This machine"],
+    ["lab-tools", "Versions"],
+  ]);
   assert.deepEqual(facts.evidence[1].facts![1], ["Image", "~/.lab/images/dev/dev.image"]);
   assert.ok(facts.left.includes("logs"));
-  assert.deepEqual(titles(report("logs")), [["", "This machine"], ["lab-tools", "Versions"], ["lab-tools", "Debug log"]]);
+  assert.deepEqual(titles(report("logs")), [
+    ["", "This machine"],
+    ["lab-tools", "Versions"],
+    ["lab-tools", "Debug log"],
+  ]);
 });
 
 test("a tool makes its own report command, its evidence read for the session's range", async () => {
   assert.deepEqual(Object.keys(await import("@evref-bl/coding-agent-timeline")), ["report"]);
   const bin = path.join(tmp, "lab-report.mjs");
-  fs.writeFileSync(bin, `import { report } from ${JSON.stringify(pathToFileURL(path.join(ROOT, "lib", "index.ts")).href)};
+  fs.writeFileSync(
+    bin,
+    `import { report } from ${JSON.stringify(pathToFileURL(path.join(ROOT, "lib", "index.ts")).href)};
 process.exitCode = await report(process.argv.slice(2), { command: "lab report", plugins: "pharo", evidence: [
   ({ cwd, start, end, resources }) => ({ source: "lab-tools", sections: [{ title: "Range", facts: [["Folder", cwd],
     ["From", new Date(start * 1000).toISOString()], ["To", new Date(end * 1000).toISOString()], ["Runs", 2],
@@ -436,24 +582,57 @@ process.exitCode = await report(process.argv.slice(2), { command: "lab report", 
   () => { throw Object.create(null); },
   { source: "lab-tools", title: "Secrets", facts: [["API_KEY", "q8Zr2Lm9Xw4Tp7VnB3kC"], ["password", "hunter2xyz"]],
     sections: [{ source: "lab-db", title: "Database", facts: [["Engine", "sqlite"]] }] },
-] });\n`);
+] });\n`,
+  );
   // In a folder whose config.json is another tool's.
-  const r = run(["--session", "cccc", "--from", "15:01", "--to", "15:10", "--keep", "none"], { config: '{"since": "last week"}', bin });
+  const r = run(["--session", "cccc", "--from", "15:01", "--to", "15:10", "--keep", "none"], {
+    config: '{"since": "last week"}',
+    bin,
+  });
   assert.equal(r.status, 0, r.log);
   const data = reportData(r, "report-cccc3333.html");
   assert.deepEqual(Object.keys(data.plugins), ["pharo"]);
   assert.deepEqual(data.evidence.slice(1), [
-    { source: "lab-tools", title: "Range", facts: [["Folder", path.join("~", "work", "lab")],
-      ["From", "2026-11-03T14:01:00.000Z"], ["To", "2026-11-03T14:10:00.000Z"], ["Runs", "2"],
-      ["Images", '{"pharo":{"images":["lab-dev"]}}']] },
+    {
+      source: "lab-tools",
+      title: "Range",
+      facts: [
+        ["Folder", path.join("~", "work", "lab")],
+        ["From", "2026-11-03T14:01:00.000Z"],
+        ["To", "2026-11-03T14:10:00.000Z"],
+        ["Runs", "2"],
+        ["Images", '{"pharo":{"images":["lab-dev"]}}'],
+      ],
+    },
     { title: "Evidence", facts: [["Not read", "the lab is closed"]] },
-    { source: "lab-tools", title: "Evidence", facts: [["Not read", "evidence is to be {source, sections}, each section {title, facts: [[label, value]]} or {title, text}"]] },
+    {
+      source: "lab-tools",
+      title: "Evidence",
+      facts: [
+        [
+          "Not read",
+          "evidence is to be {source, sections}, each section {title, facts: [[label, value]]} or {title, text}",
+        ],
+      ],
+    },
     { title: "Evidence", facts: [["Not read", "it threw what says nothing"]] },
     // A value whose label names a secret is blanked; a section keeps its own source.
-    { source: "lab-tools", title: "Secrets", facts: [["API_KEY", "[redacted secret]"], ["password", "[redacted secret]"]] },
-    { source: "lab-db", title: "Database", facts: [["Engine", "sqlite"]] }]);
+    {
+      source: "lab-tools",
+      title: "Secrets",
+      facts: [
+        ["API_KEY", "[redacted secret]"],
+        ["password", "[redacted secret]"],
+      ],
+    },
+    { source: "lab-db", title: "Database", facts: [["Engine", "sqlite"]] },
+  ]);
   assert.match(r.log, /^evidence not read from lab-tools: evidence is to be/m);
-  assert.deepEqual(data.left, ["prompts", "answers", "titles", "branches", "details", "fails", "depth"], "no logs were given");
+  assert.deepEqual(
+    data.left,
+    ["prompts", "answers", "titles", "branches", "details", "fails", "depth"],
+    "no logs were given",
+  );
   assert.match(r.log, /^evidence from lab-tools: Range$/m);
 
   assert.match(run(["--help"], { config: null, bin }).stdout, /\(default: pharo\)/);
@@ -465,8 +644,11 @@ process.exitCode = await report(process.argv.slice(2), { command: "lab report", 
 });
 
 test("a report blanks secrets and emails, and writes the home folder ~", () => {
-  const config = path.join(tmp, "secrets"), cwd = path.join(machine.HOME, "work", "lab"), env = path.join(cwd, ".env");
-  const sid = "eeee9999-0000-4000-8000-000000000009", token = "ghp_" + "a1B2c3D4e5F6".repeat(3);
+  const config = path.join(tmp, "secrets"),
+    cwd = path.join(machine.HOME, "work", "lab"),
+    env = path.join(cwd, ".env");
+  const sid = "eeee9999-0000-4000-8000-000000000009",
+    token = "ghp_" + "a1B2c3D4e5F6".repeat(3);
   const s = session(sid, cwd)
     .prompt("2026-11-05T10:00:00.000Z", `Push with ${token}, then mail jane.doe@example.org`)
     .call("2026-11-05T10:00:05.000Z", "toolu_s01", "Bash", { command: `cat ${env}` })
@@ -476,11 +658,19 @@ test("a report blanks secrets and emails, and writes the home folder ~", () => {
   const r = run(["report", "--session", "latest"], { config: null, env: { CLAUDE_CONFIG_DIR: config } });
   assert.equal(r.status, 0, r.log);
   const packed = unpack(fs.readFileSync(path.join(r.dir, "report-eeee9999.html"), "utf8"))[0];
-  for (const secret of [token, "jane.doe@", "hunter22", machine.HOME, JSON.stringify(machine.HOME).slice(1, -1)]) assert.ok(!packed.includes(secret), secret);
-  const data = parse(packed), home = env.replace(machine.HOME, "~");
-  assert.deepEqual(data.prompts.map((p) => [p.x, p.a]), [["Push with [redacted secret], then mail [redacted email]", `Read ${home}.`]]);
+  for (const secret of [token, "jane.doe@", "hunter22", machine.HOME, JSON.stringify(machine.HOME).slice(1, -1)])
+    assert.ok(!packed.includes(secret), secret);
+  const data = parse(packed),
+    home = env.replace(machine.HOME, "~");
+  assert.deepEqual(
+    data.prompts.map((p) => [p.x, p.a]),
+    [["Push with [redacted secret], then mail [redacted email]", `Read ${home}.`]],
+  );
   assert.deepEqual(data.details, ["", `cat ${home}`]);
-  assert.deepEqual(data.depth, { args: [{ command: `cat ${home}` }], answers: ["GITHUB_TOKEN=[redacted secret]\nDB_PASSWORD=[redacted secret]"] });
+  assert.deepEqual(data.depth, {
+    args: [{ command: `cat ${home}` }],
+    answers: ["GITHUB_TOKEN=[redacted secret]\nDB_PASSWORD=[redacted secret]"],
+  });
   assert.match(r.log, /^blanked: 4 strings shaped like a secret, an email or a name; the home folder reads ~$/m);
 });
 
@@ -494,19 +684,32 @@ test("report says it cannot write the page where --out names a folder, or a file
 
 test("report reads an evidence file in UTF-16, as Windows PowerShell 5.1 redirects it", () => {
   const file = path.join(tmp, "evidence-utf16.json");
-  fs.writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(fs.readFileSync(evidenceFile(), "utf8"), "utf16le")]));
+  fs.writeFileSync(
+    file,
+    Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(fs.readFileSync(evidenceFile(), "utf8"), "utf16le")]),
+  );
   const r = run(["report", "--session", "cccc", "--evidence", file], { config: null });
   assert.equal(r.status, 0, r.log);
-  assert.deepEqual(reportData(r, "report-cccc3333.html").evidence.slice(1).map((x) => x.title), ["Versions", "Debug log"]);
+  assert.deepEqual(
+    reportData(r, "report-cccc3333.html")
+      .evidence.slice(1)
+      .map((x) => x.title),
+    ["Versions", "Debug log"],
+  );
 });
 
 test("open writes a page someone sent into this version's, reading only its data", () => {
   const r = run(["report", "--session", "cccc"], { config: null });
-  const file = path.join(r.dir, "report-cccc3333.html"), sent = fs.readFileSync(file, "utf8");
+  const file = path.join(r.dir, "report-cccc3333.html"),
+    sent = fs.readFileSync(file, "utf8");
   // What a sender may have changed in it: a script of their own, and a
   // policy that lets it run.
-  fs.writeFileSync(file, sent.replace("<title>", '<script>alert("sent")</script><title>')
-    .replace(/script-src [^;]*;/, "script-src 'unsafe-inline';"));
+  fs.writeFileSync(
+    file,
+    sent
+      .replace("<title>", '<script>alert("sent")</script><title>')
+      .replace(/script-src [^;]*;/, "script-src 'unsafe-inline';"),
+  );
   const o = run(["open", "report-cccc3333.html"], { config: null, dir: r.dir });
   assert.equal(o.status, 0, o.log);
   assert.equal(o.last, "wrote opened-report-cccc3333.html (… MB)");
@@ -517,13 +720,23 @@ test("open writes a page someone sent into this version's, reading only its data
 });
 
 test("what open says of a file that is not a page of the timeline", async (t) => {
-  const page = (blob: string) => `<script type="text/plain" id="data">${zlib.gzipSync(blob).toString("base64")}</script>`;
-  const files = { notes: "<p>notes</p>", older: page('{"v":1}'), two: page('{"v":2}') + page('{"v":2}'), list: page("[2]") };
+  const page = (blob: string) =>
+    `<script type="text/plain" id="data">${zlib.gzipSync(blob).toString("base64")}</script>`;
+  const files = {
+    notes: "<p>notes</p>",
+    older: page('{"v":1}'),
+    two: page('{"v":2}') + page('{"v":2}'),
+    list: page("[2]"),
+  };
   for (const [name, html] of Object.entries(files)) fs.writeFileSync(path.join(tmp, `${name}.html`), html);
   const at = (name: string) => path.join(tmp, `${name}.html`);
   const cases: [args: string[], status: number, said: string][] = [
     [["open"], 2, "coding-agent-timeline: open takes the page to open, one file; --help says more"],
-    [["open", "a.html", "b.html"], 2, "coding-agent-timeline: open takes the page to open, one file, not 2; --help says more"],
+    [
+      ["open", "a.html", "b.html"],
+      2,
+      "coding-agent-timeline: open takes the page to open, one file, not 2; --help says more",
+    ],
     [["open", "a.html", "--session", "cccc"], 2, "coding-agent-timeline: --session is not open's; --help says more"],
     [["open", "nothing.html"], 1, "nothing.html: no such file"],
     [["open", at("notes")], 1, `${at("notes")} is not a page of the timeline`],
@@ -543,21 +756,59 @@ test("what open says of a file that is not a page of the timeline", async (t) =>
 
 test("what report says when it cannot build", async (t) => {
   const cases: [args: string[], status: number, said: string][] = [
-    [["report", "--session", "zz"], 1, 'no session\'s id starts with "zz": run report without --session to list the recent ones'],
-    [["report", "--session", "a"], 1, 'several sessions\' ids start with "a": abcd7777-0000-4000-8000-000000000007, aaaa1111-0000-4000-8000-000000000001'],
+    [
+      ["report", "--session", "zz"],
+      1,
+      'no session\'s id starts with "zz": run report without --session to list the recent ones',
+    ],
+    [
+      ["report", "--session", "a"],
+      1,
+      'several sessions\' ids start with "a": abcd7777-0000-4000-8000-000000000007, aaaa1111-0000-4000-8000-000000000001',
+    ],
     [["report", "--since", "2026-11-01"], 2, "coding-agent-timeline: --since is not report's; --help says more"],
-    [["--session", "cccc"], 2, "coding-agent-timeline: --session is not an option of the timeline; report takes it; --help says more"],
+    [
+      ["--session", "cccc"],
+      2,
+      "coding-agent-timeline: --session is not an option of the timeline; report takes it; --help says more",
+    ],
     [["report", "more"], 2, 'coding-agent-timeline: no command "more"; --help says more'],
     [["reports"], 2, 'coding-agent-timeline: no command "reports"; --help says more'],
-    [["report", "--session", "cccc", "--from", "25:00"], 1, '--from is to be a time such as 14:05 or 2026-11-03T14:05, not "25:00"'],
-    [["report", "--session", "cccc", "--from", "15:10", "--to", "15:05"], 1, "--to is to come after --from: 15:05 is not after 15:10"],
-    [["report", "--session", "cccc", "--from", "15:33"], 1, "session cccc3333 holds no prompt or call between 15:33 and its end"],
-    [["report", "--keep", "details"], 2, "coding-agent-timeline: --keep needs --session, which names the session to report; --help says more"],
-    [["report", "--session", "cccc", "--keep", "secrets"], 2,
-      'coding-agent-timeline: --keep takes prompts, answers, titles, branches, details, fails, depth, logs, all or none, not "secrets"; --help says more'],
-    [["--keep", "all"], 2, "coding-agent-timeline: --keep is not an option of the timeline; report takes it; --help says more"],
-    [["report", "--session", "cccc", "--evidence", path.join(ROOT, "package.json")], 1,
-      `--evidence ${path.join(ROOT, "package.json")}: evidence is to be {source, sections}, each section {title, facts: [[label, value]]} or {title, text}`],
+    [
+      ["report", "--session", "cccc", "--from", "25:00"],
+      1,
+      '--from is to be a time such as 14:05 or 2026-11-03T14:05, not "25:00"',
+    ],
+    [
+      ["report", "--session", "cccc", "--from", "15:10", "--to", "15:05"],
+      1,
+      "--to is to come after --from: 15:05 is not after 15:10",
+    ],
+    [
+      ["report", "--session", "cccc", "--from", "15:33"],
+      1,
+      "session cccc3333 holds no prompt or call between 15:33 and its end",
+    ],
+    [
+      ["report", "--keep", "details"],
+      2,
+      "coding-agent-timeline: --keep needs --session, which names the session to report; --help says more",
+    ],
+    [
+      ["report", "--session", "cccc", "--keep", "secrets"],
+      2,
+      'coding-agent-timeline: --keep takes prompts, answers, titles, branches, details, fails, depth, logs, all or none, not "secrets"; --help says more',
+    ],
+    [
+      ["--keep", "all"],
+      2,
+      "coding-agent-timeline: --keep is not an option of the timeline; report takes it; --help says more",
+    ],
+    [
+      ["report", "--session", "cccc", "--evidence", path.join(ROOT, "package.json")],
+      1,
+      `--evidence ${path.join(ROOT, "package.json")}: evidence is to be {source, sections}, each section {title, facts: [[label, value]]} or {title, text}`,
+    ],
   ];
   for (const [args, status, said] of cases) {
     await t.test(said, () => {
@@ -568,7 +819,10 @@ test("what report says when it cannot build", async (t) => {
     });
   }
   await t.test("no sessions", () => {
-    const r = run(["report", "--session", "latest"], { config: null, env: { CLAUDE_CONFIG_DIR: path.join(tmp, "nowhere") } });
+    const r = run(["report", "--session", "latest"], {
+      config: null,
+      env: { CLAUDE_CONFIG_DIR: path.join(tmp, "nowhere") },
+    });
     assert.equal(r.status, 1);
     assert.equal(r.last, `no Claude Code sessions in ${path.join(tmp, "nowhere", "projects")}`);
   });

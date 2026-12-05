@@ -7,7 +7,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { writePage } from "../../lib/build.ts";
-import { setUp, page, errors, tmp, usePage, open, view, expectView, tooltips, press, saveExport, ROOT } from "./helpers.ts";
+import {
+  setUp,
+  page,
+  errors,
+  tmp,
+  usePage,
+  open,
+  view,
+  expectView,
+  tooltips,
+  press,
+  saveExport,
+  ROOT,
+} from "./helpers.ts";
 
 setUp();
 
@@ -69,9 +82,21 @@ test("the calls' tooltips name their tool, what it acted on and why it failed", 
   await page.fill("#to", "2026-11-03T15:35");
   await page.locator("#to").press("Enter");
   const tips = (await tooltips()).map((h) => h.t).join("\n");
-  for (const said of ["pharo · evaluate · Pharo", "a := 3 + 4.", "pharo · method_compile", "Parser>>parse, Parser>>next:",
-    "MessageNotUnderstood: Parser>>tokens", "ParserTest", "image lab-dev", "glab mr create --fill", "declined",
-    "Context compacted · asked for", "120k tokens before it", "API error · ECONNRESET", "attempt 1 of 10 retries"]) {
+  for (const said of [
+    "pharo · evaluate · Pharo",
+    "a := 3 + 4.",
+    "pharo · method_compile",
+    "Parser>>parse, Parser>>next:",
+    "MessageNotUnderstood: Parser>>tokens",
+    "ParserTest",
+    "image lab-dev",
+    "glab mr create --fill",
+    "declined",
+    "Context compacted · asked for",
+    "120k tokens before it",
+    "API error · ECONNRESET",
+    "attempt 1 of 10 retries",
+  ]) {
     assert.ok(tips.includes(said), `no tooltip says ${said}`);
   }
   assert.deepEqual(errors, []);
@@ -81,10 +106,21 @@ test("the worktime ends a turn at the main agent's work, never past the next pro
   // The report's session in two turns, its second at 600 s. The first ends
   // at 590 s, but a call of its own runs to 780 s; a subagent's call of the
   // second runs to 3000 s, past the session's last message, at 1920 s.
-  const data = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "report", "data.json"), "utf8"));
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "report", "data.json"), "utf8"),
+  );
   data.built = "2026-11-05T12:00:00+00:00";
   data.prompts[0].e = 590;
-  data.prompts.push({ ...data.prompts[0], t: 600, e: 1920, x: "Start the image again", tk: [0, 0, 0, 0, 0], c: 0, mr: undefined, cx: undefined });
+  data.prompts.push({
+    ...data.prompts[0],
+    t: 600,
+    e: 1920,
+    x: "Start the image again",
+    tk: [0, 0, 0, 0, 0],
+    c: 0,
+    mr: undefined,
+    cx: undefined,
+  });
   for (let j = 0; j < data.calls.length; j += 8) if (data.calls[j] >= 600) data.calls[j + 7] = 1;
   const testRun = data.calls.findIndex((v, j) => j % 8 === 0 && v === 180);
   data.calls[testRun + 1] = 6000;
@@ -107,7 +143,10 @@ test("the worktime ends a turn at the main agent's work, never past the next pro
     await page.mouse.click(at.x, at.y);
     const panel = await page.locator("#panel").innerText();
     assert.match(panel, /^Parser loader\n[^]*Start the image again/);
-    assert.match(panel, /Agent worktime\n18 min\n[^]*Waiting for your answers\n4 min\n[^]*Compactions\n1 · asked for\n/);
+    assert.match(
+      panel,
+      /Agent worktime\n18 min\n[^]*Waiting for your answers\n4 min\n[^]*Compactions\n1 · asked for\n/,
+    );
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -122,7 +161,9 @@ test("an export is a page of its own, holding only what its view shows", async (
   const turn = (await tooltips()).find((h) => h.t.startsWith("Prompt") && h.t.includes("Add the price list 💶"));
   await page.mouse.click(turn.x, turn.y);
   // Where the browser has no save dialog, the export downloads.
-  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
+  await page.evaluate(() => {
+    window.showSaveFilePicker = undefined;
+  });
   await page.click("#expBtn");
   assert.equal(await page.locator("#expPop").isVisible(), true);
   const [download] = await Promise.all([page.waitForEvent("download"), page.click("#expSave")]);
@@ -161,7 +202,9 @@ test("markup in a page's data shows as text, wherever the page puts it", async (
   // A page someone sent can hold anything, even where the build writes
   // numbers, hashes, keys and ids.
   const MARK = '<b class="injected">x</b>';
-  const data = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"));
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  );
   data.built = "2026-11-05T12:00:00+00:00";
   Object.assign(data.prs[0], { n: MARK, ad: MARK, de: MARK, u: "" });
   data.commits[0][2] = MARK;
@@ -208,7 +251,9 @@ test("markup in a page's data shows as text, wherever the page puts it", async (
 });
 
 test("a report opens on its session, and its call shows its arguments and answer", async () => {
-  const data = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "report", "data.json"), "utf8"));
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "report", "data.json"), "utf8"),
+  );
   data.built = "2026-11-05T12:00:00+00:00";
   data.details[7] = "git commit -m '[redacted secret]'";
   const report = path.join(tmp, "report-cccc3333.html");
@@ -223,7 +268,10 @@ test("a report opens on its session, and its call shows its arguments and answer
     assert.match(opened.panel, /lab-tools · Versions\n[^]*Image\n~\/\.lab\/images\/dev\/dev\.image/i);
     assert.match(opened.panel, /lab-tools · Debug log\nMessageNotUnderstood: Parser>>tokens/i);
     // How long the agent worked, and what got in its way.
-    assert.match(opened.panel, /Agent work\nSession length\n32 min\nAgent worktime\n28 min\nIn tool calls\n1 min 48 s · 6% of it\nWaiting for your answers\n4 min\n/i);
+    assert.match(
+      opened.panel,
+      /Agent work\nSession length\n32 min\nAgent worktime\n28 min\nIn tool calls\n1 min 48 s · 6% of it\nWaiting for your answers\n4 min\n/i,
+    );
     assert.match(opened.panel, /Compactions\n1 · asked for\nAPI errors\n1 · ECONNRESET\n/i);
     assert.match(opened.stats, /\n28 min\s*agent worktime\n/i);
     const at = (await tooltips()).find((h) => h.t.includes("method_compile"));
@@ -235,24 +283,48 @@ test("a report opens on its session, and its call shows its arguments and answer
 
     // Its export keeps only what holds nothing private, unless ticked.
     await page.click("#expBtn");
-    const keep = await page.locator("#expPop [data-keep]").evaluateAll((boxes) => boxes.map((b) => [b.dataset.keep, b.checked]));
-    assert.deepEqual(keep, [["prompts", false], ["answers", false], ["titles", false], ["branches", false], ["details", true],
-      ["fails", true], ["depth", false], ["logs", false]]);
-    assert.match(await page.locator("#expPop .warn").innerText(),
-      /^A report is for the maintainers you send it to, never for a public issue, .* 1 string shaped like a secret, an email or a name is blanked: a best effort/);
+    const keep = await page
+      .locator("#expPop [data-keep]")
+      .evaluateAll((boxes) => boxes.map((b) => [b.dataset.keep, b.checked]));
+    assert.deepEqual(keep, [
+      ["prompts", false],
+      ["answers", false],
+      ["titles", false],
+      ["branches", false],
+      ["details", true],
+      ["fails", true],
+      ["depth", false],
+      ["logs", false],
+    ]);
+    assert.match(
+      await page.locator("#expPop .warn").innerText(),
+      /^A report is for the maintainers you send it to, never for a public issue, .* 1 string shaped like a secret, an email or a name is blanked: a best effort/,
+    );
     const [plain, file, name] = await saveExport("report-export.html");
     assert.match(name, /^report-cccc3333-20261103-1459-20261103-1533\.html$/);
     assert.equal(plain.report, 1);
     assert.equal(plain.calls.length, data.calls.length);
     assert.equal("depth" in plain, false);
-    assert.deepEqual(plain.prompts.map((p) => [p.x, p.a, p.br]), [["", undefined, ""]]);
-    assert.deepEqual(plain.sessions.map((s) => s.title), ["Session cccc3333"]);
+    assert.deepEqual(
+      plain.prompts.map((p) => [p.x, p.a, p.br]),
+      [["", undefined, ""]],
+    );
+    assert.deepEqual(
+      plain.sessions.map((s) => s.title),
+      ["Session cccc3333"],
+    );
     assert.deepEqual(plain.left, ["prompts", "answers", "titles", "branches", "depth", "logs"]);
-    assert.deepEqual(plain.evidence, data.evidence.filter((x) => x.facts));
+    assert.deepEqual(
+      plain.evidence,
+      data.evidence.filter((x) => x.facts),
+    );
     // The compactions and the API's errors, from the export's start.
     const shift = ([t, ...rest]) => [t - (plain.t0 - data.t0), ...rest];
     assert.deepEqual([plain.compactions, plain.apiErrors], [data.compactions.map(shift), data.apiErrors.map(shift)]);
-    assert.deepEqual(plain.prompts.map((p) => [p.mr, p.cx]), data.prompts.map((p) => [p.mr, p.cx]));
+    assert.deepEqual(
+      plain.prompts.map((p) => [p.mr, p.cx]),
+      data.prompts.map((p) => [p.mr, p.cx]),
+    );
     assert.ok(plain.details.includes("rm -rf build"));
 
     // Ticked, a call's arguments and answer go with the calls in range.
@@ -271,8 +343,10 @@ test("a report opens on its session, and its call shows its arguments and answer
 
     const shared = await open(file);
     try {
-      assert.match((await view(shared)).sub,
-        / · a session's report, without prompt text, agent answers, session titles, branch names, each call's arguments and answer, logs from this machine$/);
+      assert.match(
+        (await view(shared)).sub,
+        / · a session's report, without prompt text, agent answers, session titles, branch names, each call's arguments and answer, logs from this machine$/,
+      );
       // It opens on the call picked when it was saved.
       await shared.locator("#panel").getByText("Close", { exact: true }).click();
       assert.match((await view(shared)).panel, /Logs\n+The logs from the machine are left out of this report\./i);

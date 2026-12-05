@@ -6,32 +6,70 @@ import type { Plugin } from "./types.ts";
 
 // The first five follow pharo-agent-analytics's error kinds where a call's
 // text says which; the rest are what only the host sees.
-export const FAIL_CLASSES = ["exception", "compilation", "input schema", "domain", "timeout", "unreachable",
-  "refused by the host", "declined", "exit code", "other"];
+export const FAIL_CLASSES = [
+  "exception",
+  "compilation",
+  "input schema",
+  "domain",
+  "timeout",
+  "unreachable",
+  "refused by the host",
+  "declined",
+  "exit code",
+  "other",
+];
 
 const FAIL_BASE: [cls: string, pattern: string, flags: string][] = [
-  ["declined", String.raw`user doesn't want to proceed|user (?:rejected|declined|denied)|denied by the user|` +
-    String.raw`request interrupted by user|tool use was rejected|tool call interrupted`, "i"],
+  [
+    "declined",
+    String.raw`user doesn't want to proceed|user (?:rejected|declined|denied)|denied by the user|` +
+      String.raw`request interrupted by user|tool use was rejected|tool call interrupted`,
+    "i",
+  ],
   ["exit code", String.raw`^Exit code \d+`, ""],
-  ["input schema", String.raw`InputValidationError|invalid (?:method )?param|invalid arguments?\b|input schema|` +
-    String.raw`required (?:property|parameter|argument)|unexpected (?:property|argument)|` +
-    String.raw`must be (?:a|an|one of|of type)|MCPInvalidToolInput|is not of type|` +
-    String.raw`\b(?:is|are) required\b|also needs\b`, "i"],
-  ["refused by the host", String.raw`^<tool_use_error>|hook error|denied by (?:a |the )?(?:built-in )?Claude Code|` +
-    String.raw`auto mode classifier|^Blocked:|has not been read yet|has been modified since|` +
-    String.raw`not approved for tool access`, "i"],
-  ["compilation", String.raw`during compilation|unable to compile|compiled 0 of|syntax error|parse error|could not parse`, "i"],
+  [
+    "input schema",
+    String.raw`InputValidationError|invalid (?:method )?param|invalid arguments?\b|input schema|` +
+      String.raw`required (?:property|parameter|argument)|unexpected (?:property|argument)|` +
+      String.raw`must be (?:a|an|one of|of type)|MCPInvalidToolInput|is not of type|` +
+      String.raw`\b(?:is|are) required\b|also needs\b`,
+    "i",
+  ],
+  [
+    "refused by the host",
+    String.raw`^<tool_use_error>|hook error|denied by (?:a |the )?(?:built-in )?Claude Code|` +
+      String.raw`auto mode classifier|^Blocked:|has not been read yet|has been modified since|` +
+      String.raw`not approved for tool access`,
+    "i",
+  ],
+  [
+    "compilation",
+    String.raw`during compilation|unable to compile|compiled 0 of|syntax error|parse error|could not parse`,
+    "i",
+  ],
   ["timeout", String.raw`timed? ?out|timeout|deadline exceeded|its time limit`, "i"],
-  ["unreachable", String.raw`ECONNREFUSED|connection refused|fetch failed|not connected|socket hang up|` +
-    String.raw`could not connect|is not running|server .{0,40}(?:closed|crashed)|` +
-    String.raw`ConnectionClosed|ECONNRESET|stopped before answering`, "i"],
-  ["exception", String.raw`during execution|failed \([A-Z]\w+\)|Internal JSON-RPC error|` +
-    String.raw`Traceback \(most recent|Exception:|\bError: `, "i"],
-  ["domain", String.raw`^No |\bno (?:such|registered|MCP tool|matching|method|class|repository|package)\b|` +
-    String.raw`not found|does not exist|doesn't exist|already exists|unknown|cannot|can't|` +
-    String.raw`did not|nothing to|no changes|refus|not (?:a|an) |is not|matches no|` +
-    String.raw`verification failed|not installed|^Failed |^Unable to |requires at least|already registered|` +
-    String.raw`^There is no |^Got \d+ of \d+`, "i"],
+  [
+    "unreachable",
+    String.raw`ECONNREFUSED|connection refused|fetch failed|not connected|socket hang up|` +
+      String.raw`could not connect|is not running|server .{0,40}(?:closed|crashed)|` +
+      String.raw`ConnectionClosed|ECONNRESET|stopped before answering`,
+    "i",
+  ],
+  [
+    "exception",
+    String.raw`during execution|failed \([A-Z]\w+\)|Internal JSON-RPC error|` +
+      String.raw`Traceback \(most recent|Exception:|\bError: `,
+    "i",
+  ],
+  [
+    "domain",
+    String.raw`^No |\bno (?:such|registered|MCP tool|matching|method|class|repository|package)\b|` +
+      String.raw`not found|does not exist|doesn't exist|already exists|unknown|cannot|can't|` +
+      String.raw`did not|nothing to|no changes|refus|not (?:a|an) |is not|matches no|` +
+      String.raw`verification failed|not installed|^Failed |^Unable to |requires at least|already registered|` +
+      String.raw`^There is no |^Got \d+ of \d+`,
+    "i",
+  ],
 ];
 
 export const FAIL_MSG_MAX = 300;
@@ -40,7 +78,10 @@ export const FAIL_MSG_MAX = 300;
 export function textOf(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
-    return content.filter((x) => isDict(x) && x.type === "text").map((x) => ("text" in x ? x.text : "")).join("\n");
+    return content
+      .filter((x) => isDict(x) && x.type === "text")
+      .map((x) => ("text" in x ? x.text : ""))
+      .join("\n");
   }
   return "";
 }
@@ -61,7 +102,8 @@ export function failMessage(content: unknown): string {
   const host = raw.startsWith("<tool_use_error>");
   raw = strip(TAG.sub("", raw));
   if (raw.startsWith("{")) {
-    let j: unknown, parsed = true;
+    let j: unknown,
+      parsed = true;
     try {
       j = JSON.parse(raw);
     } catch {
@@ -109,8 +151,13 @@ export function failures(plugins: Plugin[]): { failClass(msg: string): string; f
       extra.get(cls)!.push(pat);
     }
   }
-  const rules = FAIL_BASE.map(([cls, pat, flags]): [string, Pattern] => [cls, new Pattern([pat, ...(extra.get(cls) ?? [])].join("|"), flags)]);
-  const subs = plugins.flatMap((p) => (p.FAIL_SUBS ?? []).map(([pat, repl]): [Pattern, string] => [new Pattern(pat), repl]));
+  const rules = FAIL_BASE.map(([cls, pat, flags]): [string, Pattern] => [
+    cls,
+    new Pattern([pat, ...(extra.get(cls) ?? [])].join("|"), flags),
+  ]);
+  const subs = plugins.flatMap((p) =>
+    (p.FAIL_SUBS ?? []).map(([pat, repl]): [Pattern, string] => [new Pattern(pat), repl]),
+  );
 
   function failClass(msg: string) {
     for (const [cls, rule] of rules) if (rule.search(msg)) return cls;

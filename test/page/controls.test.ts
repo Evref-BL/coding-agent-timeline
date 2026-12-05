@@ -21,7 +21,10 @@ test("the header's Clear takes off what a click or a search left highlighted, wh
   assert.equal(await page.locator("#fclear").count(), 0);
   await page.fill("#q", "price");
   await page.waitForFunction(() => document.querySelector("#clearBtn").title.startsWith("Clear the search"));
-  assert.equal(await clear.getAttribute("title"), "Clear the search “price”, the failed calls outlined and what is picked (Esc)");
+  assert.equal(
+    await clear.getAttribute("title"),
+    "Clear the search “price”, the failed calls outlined and what is picked (Esc)",
+  );
   await clear.click();
   assert.ok(await clear.isDisabled(), "Clear stayed on after clearing");
   assert.equal(await page.inputValue("#q"), "");
@@ -41,7 +44,8 @@ test("back and forward go through what was selected, ‹ › as the browser's ow
   await page.locator("#to").press("Enter");
   const title = () => page.locator("#panel h2").first().innerText();
   const tips = await tooltips();
-  const bash = tips.find((h) => h.t.startsWith("Bash · Shell")), read = tips.find((h) => h.t.startsWith("Read"));
+  const bash = tips.find((h) => h.t.startsWith("Bash · Shell")),
+    read = tips.find((h) => h.t.startsWith("Read"));
   await page.mouse.click(bash.x, bash.y);
   await page.mouse.click(read.x, read.y);
   assert.equal(await title(), "Read");
@@ -62,8 +66,17 @@ test("back and forward go through what was selected, ‹ › as the browser's ow
 });
 
 test("the panel folds away, its button on the timeline naming what is open, and the header folds into its title", async () => {
-  const size = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() =>
-    done([document.querySelector("#tl").clientWidth, document.querySelector("#tl").clientHeight])))));
+  const size = () =>
+    page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() =>
+              done([document.querySelector("#tl").clientWidth, document.querySelector("#tl").clientHeight]),
+            ),
+          ),
+        ),
+    );
   await page.fill("#from", "2026-11-02T09:59");
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
@@ -80,19 +93,19 @@ test("the panel folds away, its button on the timeline naming what is open, and 
   assert.equal(await page.locator("#foldPanel").getAttribute("title"), "Unfold the panel, open on “Bash”");
   assert.ok((await size())[0] > w + 380, "the timeline did not take all the panel's room");
   await page.locator("#foldTop").click();
-  assert.ok(await page.locator("#from").isHidden() && await page.locator("#legend").isHidden());
+  assert.ok((await page.locator("#from").isHidden()) && (await page.locator("#legend").isHidden()));
   const h1 = (await size())[1];
   assert.ok(h1 > h + 80, `the timeline did not take the header's room: ${h} to ${h1}`);
   await page.locator("#foldPanel").click();
   await page.locator("#foldTop").click();
-  assert.ok(await page.locator("#panel").isVisible() && await page.locator("#from").isVisible());
+  assert.ok((await page.locator("#panel").isVisible()) && (await page.locator("#from").isVisible()));
   assert.deepEqual(await size(), [w, h]);
   await page.keyboard.press("Escape");
   assert.deepEqual(errors, []);
 });
 
 test("the buttons that have a gesture or a key say it", async () => {
-  const mod = await page.evaluate(() => /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl");
+  const mod = await page.evaluate(() => (/Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl"));
   assert.match(await page.locator("#zin").getAttribute("title"), new RegExp(`^Zoom in \\(${mod}-scroll or pinch`));
   assert.match(await page.locator("#zout").getAttribute("title"), new RegExp(`^Zoom out \\(${mod}-scroll or pinch`));
   await page.fill("#from", "2026-11-02T09:59");
@@ -115,7 +128,8 @@ test("the search finds sessions and repositories, and shows only or hides the la
   await sessions.waitFor();
   assert.match(await sessions.innerText(), /^SESSIONS · 3\n/);
   assert.match(await page.locator('#panel [data-sec="q-repos"]').innerText(), /example\/shop · 5 commits/);
-  const prompts = (n) => page.waitForFunction((n) => new RegExp(`^${n}\\s*PROMPTS`).test(document.querySelector("#stats").innerText), n);
+  const prompts = (n) =>
+    page.waitForFunction((n) => new RegExp(`^${n}\\s*PROMPTS`).test(document.querySelector("#stats").innerText), n);
   await sessions.locator("[data-act=only]").click();
   await prompts(9);
   // A found session's panel offers its lane too; Hide hides it.
@@ -208,7 +222,10 @@ test("M drops a marker where the pointer is; Locations names it, and saves views
   await page.keyboard.press("1");
   assert.deepEqual(await range(), kept);
   assert.ok(await page.locator("#hid").isHidden(), "the view did not bring the hidden lane back");
-  assert.ok((await tooltips()).some((h) => /^Lunch · marker 1\n/.test(h.t)), "the marker kept its old name");
+  assert.ok(
+    (await tooltips()).some((h) => /^Lunch · marker 1\n/.test(h.t)),
+    "the marker kept its old name",
+  );
   // Deleted, they leave the page.
   await page.locator("#locBtn").click();
   await page.locator("#locPop [data-mk] [data-del]").click();
@@ -224,7 +241,8 @@ test("? lists the keys and gestures, and Esc closes it", async () => {
   const sheet = page.locator("#keys");
   assert.ok(await sheet.isVisible());
   const text = await sheet.innerText();
-  for (const part of ["MOVING", "SELECTING", "LANES", "MARKERS AND VIEWS", "PAGE"]) assert.ok(text.includes(part), part);
+  for (const part of ["MOVING", "SELECTING", "LANES", "MARKERS AND VIEWS", "PAGE"])
+    assert.ok(text.includes(part), part);
   await page.keyboard.press("Escape");
   assert.ok(await sheet.isHidden());
   assert.deepEqual(errors, []);
@@ -240,7 +258,12 @@ test("Align lays the sessions, turns, repositories or resources in view from the
   await page.mouse.click(box.x + 60, box.y + 45);
   assert.equal(await page.locator("#panel h2").innerText(), "Price list");
   // Turns, repositories and resources align too.
-  assert.deepEqual(await page.locator("#alignBy option").allInnerTexts(), ["Sessions · 7", "Turns · 14", "Repositories · 4", "Images · 1"]);
+  assert.deepEqual(await page.locator("#alignBy option").allInnerTexts(), [
+    "Sessions · 7",
+    "Turns · 14",
+    "Repositories · 4",
+    "Images · 1",
+  ]);
   await page.selectOption("#alignBy", "turns");
   await page.mouse.move(box.x + 60, box.y + 45);
   assert.match(await page.locator("#tip").innerText(), /^Add the price list/);
@@ -260,7 +283,12 @@ test("a click on the time axis puts the playhead; Space plays it, and the view f
   await page.locator("#to").press("Enter");
   const box = await page.locator("#tl").boundingBox();
   // 10:05, past three quarters of the view.
-  const x = await page.evaluate(() => { const tl = document.querySelector("#tl"), g = 210, w = tl.clientWidth; return g + 0.75 * (w - g - 10) + 1; });
+  const x = await page.evaluate(() => {
+    const tl = document.querySelector("#tl"),
+      g = 210,
+      w = tl.clientWidth;
+    return g + 0.75 * (w - g - 10) + 1;
+  });
   await page.mouse.click(box.x + x + 20, box.y + 10);
   assert.ok(await page.locator("#playhead").isVisible());
   await page.locator("#tl").focus();

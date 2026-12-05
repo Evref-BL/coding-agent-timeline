@@ -44,7 +44,8 @@ export const serverLabel = (server: string) => (server.includes("pharo") ? "phar
 export const FAIL_PATTERNS: Record<string, string> = {
   compilation: String.raw`OCCompilationError|OCCodeError|SyntaxErrorNotification|undeclared variable`,
   unreachable: String.raw`no image is running`,
-  exception: String.raw`\b(?:MessageNotUnderstood|ZeroDivide|SubscriptOutOfBounds|KeyNotFound|NotFound|` +
+  exception:
+    String.raw`\b(?:MessageNotUnderstood|ZeroDivide|SubscriptOutOfBounds|KeyNotFound|NotFound|` +
     String.raw`AssertionFailure|PrimitiveFailed|SubclassResponsibility|UndefinedObject|NonBooleanReceiver|` +
     String.raw`Error class)\b|doesNotUnderstand|did not understand|\w>>\w`,
   domain: String.raw`\bno image\b`,
@@ -54,8 +55,13 @@ export const FAIL_SUBS: [string, string][] = [[String.raw`(?<=[ (])[A-Z][A-Za-z0
 export const SKIP_DIRS = ["pharo-local", "images"];
 
 const HOME = os.homedir();
-const LIFECYCLE: Record<string, string> = { image_create: "create", image_add: "create", image_start: "start", image_stop: "stop",
-  image_delete: "delete" };
+const LIFECYCLE: Record<string, string> = {
+  image_create: "create",
+  image_add: "create",
+  image_start: "start",
+  image_stop: "stop",
+  image_delete: "delete",
+};
 
 /** Names joined to fit the width, the rest counted: `A, B +3`. */
 export function listing(items: unknown, width = 60): string {
@@ -107,7 +113,8 @@ function methods(cls: unknown, side: unknown, selectors: unknown[]): unknown[] {
 
 /** What a scope argument names: its first value that is a name or names. */
 function scoped(scope: unknown): unknown {
-  if (isDict(scope)) return Object.values(scope).find((v) => truthy(v) && (typeof v === "string" || Array.isArray(v))) ?? [];
+  if (isDict(scope))
+    return Object.values(scope).find((v) => truthy(v) && (typeof v === "string" || Array.isArray(v))) ?? [];
   return typeof scope === "string" || Array.isArray(scope) ? scope : [];
 }
 
@@ -197,13 +204,17 @@ const byAll = (a: Event, b: Event) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > 
  * none, to the project's default image (1); else to the project's one image
  * up then (2). */
 export function resources(calls: PluginCall<PharoFields>[], t0: number): ResourceType[] {
-  const images: Image[] = [], iidx = new Map<string, number>(), tied: [call: number, image: number, how: number][] = [];
+  const images: Image[] = [],
+    iidx = new Map<string, number>(),
+    tied: [call: number, image: number, how: number][] = [];
   // By image index, or by project for a stop of every image ("all <p>").
   const events = new Map<number | string, Event[]>();
   const unnamed: [start: number, end: number, project: number, call: number][] = []; // calls naming no image
   for (const c of calls) {
-    const f = c.fields, t = tool(c);
-    let name = f.image, how = 0;
+    const f = c.fields,
+      t = tool(c);
+    let name = f.image,
+      how = 0;
     if (!name && c.name.startsWith("mcp__plugin_pharo-agent_") && !t.startsWith("image_")) {
       name = defaultImage(c.cwd);
       how = 1;
@@ -242,14 +253,17 @@ export function resources(calls: PluginCall<PharoFields>[], t0: number): Resourc
     groupOf(stream, project).push(...evs.map(([t, what]): [number, string, number | string] => [t, what, key]));
   }
   for (const [t, end, project, i] of unnamed) groupOf(stream, project).push([t, "unnamed", [end, i]]);
-  let inferred = 0, noneUp = 0, severalUp = 0;
+  let inferred = 0,
+    noneUp = 0,
+    severalUp = 0;
   for (const evs of stream.values()) {
     const up = new Map<number, number>();
     for (const [t, what, x] of [...evs].sort(byTime)) {
       if (what === "unnamed") {
         const live = [...up].filter(([, seen]) => t - seen <= 12 * 3600).map(([img]) => img);
         if (live.length === 1) {
-          const [img] = live, [end, i] = x as [number, number];
+          const [img] = live,
+            [end, i] = x as [number, number];
           tied.push([i, img, 2]);
           groupOf(events, img).push([t, "call", end]);
           up.set(img, t);
@@ -268,8 +282,10 @@ export function resources(calls: PluginCall<PharoFields>[], t0: number): Resourc
     }
   }
   const n = (x: number) => x.toLocaleString("en-US");
-  process.stderr.write(`images: ${n(inferred)} of ${n(unnamed.length)} Pharo calls naming no image given to the one image up ` +
-    `(${n(noneUp)} with none up, ${n(severalUp)} with several)\n`);
+  process.stderr.write(
+    `images: ${n(inferred)} of ${n(unnamed.length)} Pharo calls naming no image given to the one image up ` +
+      `(${n(noneUp)} with none up, ${n(severalUp)} with several)\n`,
+  );
 
   // When each image ran: from a create, start or call to a stop or delete.
   for (const [i, im] of images.entries()) {
@@ -281,7 +297,10 @@ export function resources(calls: PluginCall<PharoFields>[], t0: number): Resourc
     const first = own.reduce((m, e) => (e[0] < m ? e[0] : m), Infinity);
     const evs = [...own, ...(events.get(`all ${im.p}`) ?? []).filter((e) => e[0] >= first)].sort(byAll);
     const runs: number[][] = [];
-    let start: number | null = null, last: number | null = null, created: number | null = null, deleted: number | null = null;
+    let start: number | null = null,
+      last: number | null = null,
+      created: number | null = null,
+      deleted: number | null = null;
     for (const [t, what, end] of evs) {
       if ((what === "create" || what === "start" || what === "call") && start === null) start = t;
       if (what === "create" && created === null) created = t;
@@ -294,11 +313,24 @@ export function resources(calls: PluginCall<PharoFields>[], t0: number): Resourc
     }
     // Each event sets last, and an image here has some.
     if (start !== null) runs.push([Math.trunc(start - t0), Math.trunc(last! - t0), 1]);
-    Object.assign(im, { c: Math.trunc((created || first) - t0), d: deleted ? Math.trunc(deleted - t0) : null,
-      r: runs, l: Math.trunc(last! - t0) });
+    Object.assign(im, {
+      c: Math.trunc((created || first) - t0),
+      d: deleted ? Math.trunc(deleted - t0) : null,
+      r: runs,
+      l: Math.trunc(last! - t0),
+    });
   }
 
   tied.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
-  return [{ key: "images", name: "Pharo images", one: "image", many: "images",
-    how: ["", "the project's default", "the one running"], items: images, calls: tied.flat() }];
+  return [
+    {
+      key: "images",
+      name: "Pharo images",
+      one: "image",
+      many: "images",
+      how: ["", "the project's default", "the one running"],
+      items: images,
+      calls: tied.flat(),
+    },
+  ];
 }

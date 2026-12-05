@@ -17,7 +17,9 @@ import type { Call, Prompt, PromptKind, Result, SessionInfo, StartedSession, Usa
 
 // What the host puts before a prompt for the agent to read, not typed.
 const CONTEXT_BLOCK = new Pattern(
-  String.raw`\s*<(system-reminder|artifact-view-context|ide_opened_file|ide_selection)\b[^>]*>.*?</\1>\s*`, "s");
+  String.raw`\s*<(system-reminder|artifact-view-context|ide_opened_file|ide_selection)\b[^>]*>.*?</\1>\s*`,
+  "s",
+);
 const SUMMARY = new Pattern(String.raw`<summary>(.*?)</summary>`, "s");
 const COMMAND_NAME = new Pattern(String.raw`<command-name>(.*?)</command-name>`, "s");
 const COMMAND_ARGS = new Pattern(String.raw`<command-args>(.*?)</command-args>`, "s");
@@ -41,7 +43,8 @@ export function classify(o: Dict, text: string): [PromptKind, string] | null {
   }
   if (okind === "peer" || turn === "peer") return ["peer", cut(s, 4000)];
   if (s.startsWith("<command-name>")) {
-    const name = COMMAND_NAME.search(s), args = COMMAND_ARGS.search(s);
+    const name = COMMAND_NAME.search(s),
+      args = COMMAND_ARGS.search(s);
     return ["command", cut(strip((name ? name[1] : "/?") + " " + (args ? args[1] : "")), 4000)];
   }
   if (s.startsWith("<bash-input>")) {
@@ -72,8 +75,10 @@ function created(paths: string[]): Map<string, number> {
   const st = new Map(paths.map((p) => [p, fs.statSync(p)]));
   const missing = paths.filter((p) => !(st.get(p)!.birthtimeMs > 0));
   if (missing.length) {
-    process.stderr.write(`no creation time for ${missing.length} transcripts: ordered by their last change, ` +
-      "a fork resumed after its parent may take some of its parent's records\n");
+    process.stderr.write(
+      `no creation time for ${missing.length} transcripts: ordered by their last change, ` +
+        "a fork resumed after its parent may take some of its parent's records\n",
+    );
   }
   return new Map(paths.map((p) => [p, st.get(p)!.birthtimeMs > 0 ? st.get(p)!.birthtimeMs : st.get(p)!.mtimeMs]));
 }
@@ -102,7 +107,8 @@ export function projectsDir(): string {
 /** The sessions' transcripts and when each last changed, in seconds since
  * the epoch, the last changed first. */
 function byLastChange(projects: string): { file: string; at: number }[] {
-  return mainTranscripts(projects).map((file) => ({ file, at: fs.statSync(file).mtimeMs / 1000 }))
+  return mainTranscripts(projects)
+    .map((file) => ({ file, at: fs.statSync(file).mtimeMs / 1000 }))
     .sort((a, b) => b.at - a.at);
 }
 
@@ -133,8 +139,16 @@ export function findSession(spec: string, projects = projectsDir()): SessionFile
   const id = strip(spec).toLowerCase();
   const found = id ? files.map(sessionOf).filter((s) => s.id.toLowerCase().startsWith(id)) : [];
   if (found.length === 1) return found[0];
-  if (!found.length) throw new BuildError(`no session's id starts with ${JSON.stringify(spec)}: run report without --session to list the recent ones`);
-  throw new BuildError(`several sessions' ids start with ${JSON.stringify(spec)}: ${found.slice(0, 5).map((s) => s.id).join(", ")}${found.length > 5 ? ", …" : ""}`);
+  if (!found.length)
+    throw new BuildError(
+      `no session's id starts with ${JSON.stringify(spec)}: run report without --session to list the recent ones`,
+    );
+  throw new BuildError(
+    `several sessions' ids start with ${JSON.stringify(spec)}: ${found
+      .slice(0, 5)
+      .map((s) => s.id)
+      .join(", ")}${found.length > 5 ? ", …" : ""}`,
+  );
 }
 
 /** The last `n` sessions active, the last first: their id, transcript,
@@ -151,9 +165,16 @@ export function recentSessions(n = 10, projects = projectsDir()): RecentSession[
     const { sessions, prompts } = readTranscripts(projects, reader, { only: (f) => wanted.has(f) });
     for (const s of batch.filter((s) => "start" in (sessions.get(s.id) ?? {}))) {
       const v = sessions.get(s.id) as StartedSession;
-      const first = [...prompts.values()].filter((p) => p.sid === s.id && p.kind === "human").sort((a, b) => a.t - b.t)[0];
-      found.push({ id: s.id, file: s.file, project: projectName(baseName(path.dirname(s.file)), v.cwd ?? ""), end: v.end,
-        title: or(v.title, v.agentName, first?.text, "") as string });
+      const first = [...prompts.values()]
+        .filter((p) => p.sid === s.id && p.kind === "human")
+        .sort((a, b) => a.t - b.t)[0];
+      found.push({
+        id: s.id,
+        file: s.file,
+        project: projectName(baseName(path.dirname(s.file)), v.cwd ?? ""),
+        end: v.end,
+        title: or(v.title, v.agentName, first?.text, "") as string,
+      });
     }
     found.sort((a, b) => b.end - a.end);
     const next = files[i + n];
@@ -193,7 +214,9 @@ const SKIPPED = [Buffer.from('{"type":"api-request'), Buffer.from('{"type":"file
  * null for a line skipped unread, which counts all the same. */
 function eachLine(file: string, fn: (line: string | null) => void): void {
   const fd = fs.openSync(file, "r");
-  let buf = Buffer.allocUnsafe(8 << 20), start = 0, end = 0;
+  let buf = Buffer.allocUnsafe(8 << 20),
+    start = 0,
+    end = 0;
   const emit = (a: number, b: number, last: boolean) => {
     if (!last && b > a && buf[b - 1] === 13) b--;
     const seg = buf.subarray(a, b);
@@ -208,7 +231,8 @@ function eachLine(file: string, fn: (line: string | null) => void): void {
     if (!last || a + from < b) line(a + from, b);
   };
   const line = (a: number, b: number) => {
-    for (const s of SKIPPED) if (b - a >= s.length && buf.compare(s, 0, s.length, a, a + s.length) === 0) return fn(null);
+    for (const s of SKIPPED)
+      if (b - a >= s.length && buf.compare(s, 0, s.length, a, a + s.length) === 0) return fn(null);
     fn(buf.toString("utf8", a, b));
   };
   try {
@@ -244,7 +268,8 @@ function eachLine(file: string, fn: (line: string | null) => void): void {
  * connection's error code, such as ECONNRESET; "error" when it has neither. */
 export function errorReason(e: unknown): string {
   if (!isDict(e)) return "error";
-  if (typeof e.status === "number" && Number.isInteger(e.status) && e.status >= 100 && e.status < 600) return String(e.status);
+  if (typeof e.status === "number" && Number.isInteger(e.status) && e.status >= 100 && e.status < 600)
+    return String(e.status);
   const code = isDict(e.connection) ? e.connection.code : undefined;
   return typeof code === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(code) ? code : "error";
 }
@@ -281,17 +306,29 @@ export interface SubPrompt {
  * `projects`, or from those `only` takes. `keepArgs` keeps each call's
  * arguments, long strings cut; `deep` keeps them, and each call's answer, for
  * the sessions it takes. The ids keying the maps are the transcripts'. */
-export function readTranscripts(projects: string, { detailOf, pluginFields }: Pick<CallReader, "detailOf" | "pluginFields">,
-  { keepArgs = false, only = () => true, deep = () => false, redact = null }: ReadOptions = {}) {
+export function readTranscripts(
+  projects: string,
+  { detailOf, pluginFields }: Pick<CallReader, "detailOf" | "pluginFields">,
+  { keepArgs = false, only = () => true, deep = () => false, redact = null }: ReadOptions = {},
+) {
   // A deep session's calls and answers are redacted as they are read, before
   // anything clips them: a path cut in two would no longer read as one.
   const blank = (sid: string) => (redact && deep(sid) ? redact : null);
-  const blankContent = (r: Redactor, v: unknown): unknown => (typeof v === "string" ? r(v) : Array.isArray(v)
-    ? v.map((b) => (isDict(b) && typeof b.text === "string" ? { ...b, text: r(b.text) } : b)) : v);
-  const sessions = new Map<string, SessionInfo>(), prompts = new Map<string, Prompt>(), calls = new Map<string, Call>();
-  const results = new Map<string, Result>(), usage = new Map<string, Usage>();
+  const blankContent = (r: Redactor, v: unknown): unknown =>
+    typeof v === "string"
+      ? r(v)
+      : Array.isArray(v)
+        ? v.map((b) => (isDict(b) && typeof b.text === "string" ? { ...b, text: r(b.text) } : b))
+        : v;
+  const sessions = new Map<string, SessionInfo>(),
+    prompts = new Map<string, Prompt>(),
+    calls = new Map<string, Call>();
+  const results = new Map<string, Result>(),
+    usage = new Map<string, Usage>();
   const answers = new Map<string, string>();
-  const usageAgent = new Map<string, string>(), commitLinks = new Map<string, string>(), prFromCalls = new Map<string, string>();
+  const usageAgent = new Map<string, string>(),
+    commitLinks = new Map<string, string>(),
+    prFromCalls = new Map<string, string>();
   const uuidOwner = new Map<string, string>();
   // the main agent's messages: uuid -> [session, time, order read, text]
   const texts = new Map<string, [sid: string, t: number, seq: number, text: string]>();
@@ -341,23 +378,35 @@ export function readTranscripts(projects: string, { detailOf, pluginFields }: Pi
         // Some forks rewrite the copied records' sessionId but keep their
         // uuids: the session that wrote a uuid first owns it.
         const u = (o.uuid ?? null) as string | null;
-        if (truthy(u) && (typ === "user" || typ === "assistant" || typ === "attachment" || typ === "system")) rsid = getOr(uuidOwner, u!, () => rsid);
+        if (truthy(u) && (typ === "user" || typ === "assistant" || typ === "attachment" || typ === "system"))
+          rsid = getOr(uuidOwner, u!, () => rsid);
         const own = rsid === sid;
         if (typ === "attachment") {
           // A prompt sent while the agent works reaches it as an attachment
           // within the turn, never as a user record. A notification that
           // arrives so starts no turn of its own.
           const a = o.attachment;
-          if (isDict(a) && a.type === "queued_command" && a.commandMode === "prompt" && truthy(o.timestamp) &&
-              !sidechainFile && !truthy(o.isSidechain) && (u === null || !prompts.has(u))) {
+          if (
+            isDict(a) &&
+            a.type === "queued_command" &&
+            a.commandMode === "prompt" &&
+            truthy(o.timestamp) &&
+            !sidechainFile &&
+            !truthy(o.isSidechain) &&
+            (u === null || !prompts.has(u))
+          ) {
             const origin: Dict = isDict(a.origin) ? a.origin : {};
             let words = textOf(a.prompt);
             if (!words && Array.isArray(a.prompt)) words = "[image]";
             const got = truthy(a.isMeta) && origin.kind !== "peer" ? null : classify(a, words);
             if (got && got[0] !== "notification") {
               prompts.set(or(u, `${show(rsid)}:${show(o.timestamp)}`) as string, {
-                sid: rsid, t: when(o.timestamp), kind: got[0], text: got[1],
-                branch: or(o.gitBranch, ""), cwd: or(o.cwd, ""),
+                sid: rsid,
+                t: when(o.timestamp),
+                kind: got[0],
+                text: got[1],
+                branch: or(o.gitBranch, ""),
+                cwd: or(o.cwd, ""),
               });
             }
           }
@@ -421,14 +470,24 @@ export function readTranscripts(projects: string, { detailOf, pluginFields }: Pi
             // A message is written once per content block, each with the
             // usage so far: keep the largest.
             const tok = use as Dict;
-            const got = [or(tok.input_tokens, 0), or(tok.output_tokens, 0), or(tok.cache_read_input_tokens, 0),
-              or(tok.cache_creation_input_tokens, 0), or((or(tok.cache_creation, {}) as Dict).ephemeral_1h_input_tokens, 0),
-              or((or(tok.server_tool_use, {}) as Dict).web_search_requests, 0)] as number[];
+            const got = [
+              or(tok.input_tokens, 0),
+              or(tok.output_tokens, 0),
+              or(tok.cache_read_input_tokens, 0),
+              or(tok.cache_creation_input_tokens, 0),
+              or((or(tok.cache_creation, {}) as Dict).ephemeral_1h_input_tokens, 0),
+              or((or(tok.server_tool_use, {}) as Dict).web_search_requests, 0),
+            ] as number[];
             const fast = tok.speed === "fast";
             const old = usage.get(mid);
             if (old) {
-              usage.set(mid, [old[0], old[1], ...(old.slice(2, 8) as number[]).map((x, i) => (got[i] > x ? got[i] : x)), old[8],
-                old[9] || fast] as Usage);
+              usage.set(mid, [
+                old[0],
+                old[1],
+                ...(old.slice(2, 8) as number[]).map((x, i) => (got[i] > x ? got[i] : x)),
+                old[8],
+                old[9] || fast,
+              ] as Usage);
             } else {
               usage.set(mid, [sid, t, ...got, "model" in m ? m.model : "", fast] as Usage);
               usageAgent.set(mid, agentId || (sideRec ? "sidechain" : ""));
@@ -436,21 +495,32 @@ export function readTranscripts(projects: string, { detailOf, pluginFields }: Pi
           }
           if (Array.isArray(content)) {
             if (m.model !== "<synthetic>") {
-              const words = content.filter((x) => isDict(x) && x.type === "text" && typeof x.text === "string" && strip(x.text))
-                .map((x) => x.text).join("\n\n");
+              const words = content
+                .filter((x) => isDict(x) && x.type === "text" && typeof x.text === "string" && strip(x.text))
+                .map((x) => x.text)
+                .join("\n\n");
               if (words) {
                 const key = or(o.uuid, `${sid}:${floatText(t)}`) as string;
                 if (!sideRec && !texts.has(key)) texts.set(key, [sid, t, seq, strip(words)]);
-                if (sideRec && !subTexts.has(key)) subTexts.set(key, [sid, agentId || "sidechain", t, seq, strip(words)]);
+                if (sideRec && !subTexts.has(key))
+                  subTexts.set(key, [sid, agentId || "sidechain", t, seq, strip(words)]);
               }
             }
             for (const x of content) {
               if (isDict(x) && x.type === "tool_use" && !calls.has((x.id ?? null) as string)) {
                 const name = ("name" in x ? x.name : "?") as string;
-                const r = blank(sid), inp = r ? r.args(or(x.input, {})) : or(x.input, {});
+                const r = blank(sid),
+                  inp = r ? r.args(or(x.input, {})) : or(x.input, {});
                 calls.set(x.id as string, {
-                  sid, t, seq, name, side: sideRec, detail: detailOf(name, inp), plugins: pluginFields(name, inp), asks: waitsForUser(name, inp),
-                  cmd: name === "Bash" && isDict(inp) ? (inp.command ?? "") as string : "",
+                  sid,
+                  t,
+                  seq,
+                  name,
+                  side: sideRec,
+                  detail: detailOf(name, inp),
+                  plugins: pluginFields(name, inp),
+                  asks: waitsForUser(name, inp),
+                  cmd: name === "Bash" && isDict(inp) ? ((inp.command ?? "") as string) : "",
                   agent: agentId || (sideRec ? "sidechain" : ""),
                   inp: keepArgs || deep(sid) ? clip(inp) : null,
                 });
@@ -466,23 +536,36 @@ export function readTranscripts(projects: string, { detailOf, pluginFields }: Pi
             const cid = (x.tool_use_id ?? null) as string;
             if (results.has(cid)) continue;
             const err = truthy(x.is_error);
-            const c = calls.get(cid), r = c && blank(c.sid), content = r ? blankContent(r, x.content ?? null) : x.content ?? null;
+            const c = calls.get(cid),
+              r = c && blank(c.sid),
+              content = r ? blankContent(r, x.content ?? null) : (x.content ?? null);
             results.set(cid, [t, err, err ? failMessage(content) : null]);
             const agentId = isDict(o.toolUseResult) ? o.toolUseResult.agentId : null;
-            if (c && (c.name === "Agent" || c.name === "Task") && typeof agentId === "string" && /^[\w-]{1,80}$/.test(agentId)) {
+            if (
+              c &&
+              (c.name === "Agent" || c.name === "Task") &&
+              typeof agentId === "string" &&
+              /^[\w-]{1,80}$/.test(agentId)
+            ) {
               spawns.set(`agent-${agentId}`, cid);
             }
             if (c && deep(c.sid)) {
               const images = Array.isArray(content) && content.some((b) => isDict(b) && b.type === "image");
               answers.set(cid, textOf(content) || (images ? "[image]" : ""));
             }
-            if (c && c.name === "Bash" && (GIT_COMMIT.search(c.cmd) || c.cmd.includes("gh pr") || c.cmd.includes("glab mr create"))) {
+            if (
+              c &&
+              c.name === "Bash" &&
+              (GIT_COMMIT.search(c.cmd) || c.cmd.includes("gh pr") || c.cmd.includes("glab mr create"))
+            ) {
               const out = textOf(x.content);
               if (GIT_COMMIT.search(c.cmd)) {
-                for (const mm of COMMIT_OUT.all(out)) if (!commitLinks.has(mm[2].slice(0, 7))) commitLinks.set(mm[2].slice(0, 7), cid);
+                for (const mm of COMMIT_OUT.all(out))
+                  if (!commitLinks.has(mm[2].slice(0, 7))) commitLinks.set(mm[2].slice(0, 7), cid);
               }
               if (c.cmd.includes("gh pr create")) {
-                for (const mm of PR_URL.all(out)) if (!prFromCalls.has(`${mm[1]}#${mm[2]}`)) prFromCalls.set(`${mm[1]}#${mm[2]}`, cid);
+                for (const mm of PR_URL.all(out))
+                  if (!prFromCalls.has(`${mm[1]}#${mm[2]}`)) prFromCalls.set(`${mm[1]}#${mm[2]}`, cid);
               }
               if (c.cmd.includes("glab mr create")) {
                 for (const mm of MR_URL.all(out)) {
@@ -498,8 +581,10 @@ export function readTranscripts(projects: string, { detailOf, pluginFields }: Pi
         if (sideRec && !truthy(o.isMeta)) {
           // A prompt to a subagent: the one that starts it, and each sent to
           // it after.
-          const words = textOf(content), uid = or(o.uuid, `${sid}:${floatText(t)}`) as string;
-          if (words && !subPrompts.has(uid)) subPrompts.set(uid, { sid, agent: agentId || "sidechain", t, text: strip(words) });
+          const words = textOf(content),
+            uid = or(o.uuid, `${sid}:${floatText(t)}`) as string;
+          if (words && !subPrompts.has(uid))
+            subPrompts.set(uid, { sid, agent: agentId || "sidechain", t, text: strip(words) });
           return;
         }
         if (sideRec || (truthy(o.isMeta) && origin.kind !== "peer")) return;
@@ -513,8 +598,24 @@ export function readTranscripts(projects: string, { detailOf, pluginFields }: Pi
       });
     }
   }
-  return { sessions, prompts, calls, results, usage, usageAgent, prlinks, commitLinks, prFromCalls, texts, answers,
-    compactions, apiErrors, spawns, subPrompts, subTexts };
+  return {
+    sessions,
+    prompts,
+    calls,
+    results,
+    usage,
+    usageAgent,
+    prlinks,
+    commitLinks,
+    prFromCalls,
+    texts,
+    answers,
+    compactions,
+    apiErrors,
+    spawns,
+    subPrompts,
+    subTexts,
+  };
 }
 
 /** What readTranscripts answers. */

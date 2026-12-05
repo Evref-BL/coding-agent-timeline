@@ -1,0 +1,11 @@
+# What Prettier leaves as it is: the page's template, whose script the build
+# hashes, the outputs the tests compare byte for byte, what is generated, and
+# the workflows pharo-release-tools writes.
+template.html
+test/fixture/expected/
+dist/
+package-lock.json
+.github/workflows/release.yml
+.github/workflows/version.yml
+.github/workflows/publish.yml
+.github/release/
