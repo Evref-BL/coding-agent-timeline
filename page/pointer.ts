@@ -15,7 +15,7 @@ import { clearHighlights, draw, tOf } from "./draw.ts";
 import { drawOverview, ovA, ovB } from "./overview.ts";
 import { cardEnd, hit, laneAt } from "./hit.ts";
 import { click, hideTip, hover, stepPrompt } from "./hover.ts";
-import { stepPick } from "./main.ts";
+import { stepPick } from "./picks.ts";
 
 export let cursorX = null;
 let ovDown = null;

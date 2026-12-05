@@ -9,7 +9,8 @@ import { AXIS, GUTTER, VK, dpr, kRow, sessionLane } from "./layout.ts";
 import { itemKey, repoBusy, repoFirst, repoKey, repoLast, shownItem, shownRepo, shownSession } from "./lanes.ts";
 import { PALETTE, fitText, laneColors } from "./draw.ts";
 import { hideTip, select, showTip } from "./hover.ts";
-import { pick, revealRepo, sessionWork } from "./main.ts";
+import { revealRepo, sessionWork } from "./panel.ts";
+import { pick } from "./picks.ts";
 
 // ---- Align at start -------------------------------------------------------------
 // What is in view, each from its own start, on a ruler of time elapsed: the
