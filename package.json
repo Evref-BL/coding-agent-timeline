@@ -46,7 +46,7 @@
     "format:check": "prettier --check .",
     "test": "node --conditions=timeline-source --test test/*.test.ts",
     "test:page": "playwright test",
-    "package:check": "npm pack --dry-run",
+    "package:check": "node scripts/check-package.ts",
     "screenshot": "node scripts/screenshot.ts"
   },
   "devDependencies": {

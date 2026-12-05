@@ -37,8 +37,9 @@ npx @evref-bl/coding-agent-timeline          # a few minutes
 npx @evref-bl/coding-agent-timeline --reuse  # the page again from the last run's data
 ```
 
-From a clone of this repository, `node bin/coding-agent-timeline.js` does the
-same in the folder it runs in. `--help` lists every option.
+From a clone of this repository, `node bin/coding-agent-timeline.ts` does the
+same in the folder it runs in, on Node.js 22.18 or later; `AGENTS.md` gives
+the flag earlier versions need. `--help` lists every option.
 
 It writes `timeline.html` and `.data.json`. Both hold your prompts in full:
 keep them on your machine, and share views through the export. `--open`
@@ -79,7 +80,7 @@ has no plugin code: it draws what the data says.
 - **pharo**: the calls to Pharo's tools as a kind, and the Pharo images they
   made and ran. It also adds Smalltalk's exceptions to the failure classes.
 
-`plugins/pharo.js` says what a plugin can bring.
+`plugins/pharo.ts` says what a plugin can bring.
 
 ## Export a view
 
