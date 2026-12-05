@@ -19,146 +19,294 @@ import { stepPick } from "./picks.ts";
 
 export let cursorX = null;
 let ovDown = null;
-ov.addEventListener("pointerdown", e => { ov.setPointerCapture(e.pointerId); ovDown = e.offsetX; });
-ov.addEventListener("pointerup", e => {
+ov.addEventListener("pointerdown", (e) => {
+  ov.setPointerCapture(e.pointerId);
+  ovDown = e.offsetX;
+});
+ov.addEventListener("pointerup", (e) => {
   if (ovDown == null) return;
-  const w = ov.clientWidth, t = x => ovA + x / w * (ovB - ovA);
-  if (Math.abs(e.offsetX - ovDown) < 4) { const c = t(e.offsetX), half = (view.b - view.a) / 2; setView(c - half, c + half); }
-  else setView(t(Math.min(ovDown, e.offsetX)), t(Math.max(ovDown, e.offsetX)));
+  const w = ov.clientWidth,
+    t = (x) => ovA + (x / w) * (ovB - ovA);
+  if (Math.abs(e.offsetX - ovDown) < 4) {
+    const c = t(e.offsetX),
+      half = (view.b - view.a) / 2;
+    setView(c - half, c + half);
+  } else setView(t(Math.min(ovDown, e.offsetX)), t(Math.max(ovDown, e.offsetX)));
   ovDown = null;
 });
 
 // ---- Navigation -----------------------------------------------------------
 export function setView(a, b) {
-  const minSpan = 60, maxSpan = (nowRel - dataStart) + 4 * 86400;
+  const minSpan = 60,
+    maxSpan = nowRel - dataStart + 4 * 86400;
   let span = Math.min(maxSpan, Math.max(minSpan, b - a));
-  const c = (a + b) / 2; view.a = c - span / 2; view.b = c + span / 2;
-  document.querySelectorAll("#presets button").forEach(btn => btn.setAttribute("aria-pressed", "false"));
+  const c = (a + b) / 2;
+  view.a = c - span / 2;
+  view.b = c + span / 2;
+  document.querySelectorAll("#presets button").forEach((btn) => btn.setAttribute("aria-pressed", "false"));
   relayout();
 }
-export function zoomAt(t, f) { setView(t - (t - view.a) * f, t + (view.b - t) * f); }
-tl.addEventListener("wheel", e => {
-  // Over the cards, the keys that pick lanes to solo scroll through them.
-  if (e.offsetX < GUTTER && (multiKey(e) || e.shiftKey)) { e.preventDefault(); wrap.scrollTop += e.deltaY || e.deltaX; return; }
-  if (e.altKey) {
-    e.preventDefault();
-    // Over a session's card, its rows only.
-    const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null;
-    if (got && got.L.type === "session" && VK.length) {
-      const key = laneKey(got.L), rh = Math.max(2, Math.min(60, rhOf(got.L) * Math.exp(-(e.deltaY || e.deltaX) * 0.004)));
-      laneScale[key] = rh / Math.max(1, RH); keepHeights(); relayout(); return;
+export function zoomAt(t, f) {
+  setView(t - (t - view.a) * f, t + (view.b - t) * f);
+}
+tl.addEventListener(
+  "wheel",
+  (e) => {
+    // Over the cards, the keys that pick lanes to solo scroll through them.
+    if (e.offsetX < GUTTER && (multiKey(e) || e.shiftKey)) {
+      e.preventDefault();
+      wrap.scrollTop += e.deltaY || e.deltaX;
+      return;
     }
-    vzoom(Math.exp(-(e.deltaY || e.deltaX) * 0.004), e.offsetY - AXIS); return;
-  }
-  if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomAt(tOf(e.offsetX), Math.exp(e.deltaY * 0.01)); }
-  else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-    e.preventDefault(); const d = (e.deltaX || e.deltaY) / (W - GUTTER) * (view.b - view.a); setView(view.a + d, view.b + d);
-  }
-}, { passive: false });
+    if (e.altKey) {
+      e.preventDefault();
+      // Over a session's card, its rows only.
+      const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null;
+      if (got && got.L.type === "session" && VK.length) {
+        const key = laneKey(got.L),
+          rh = Math.max(2, Math.min(60, rhOf(got.L) * Math.exp(-(e.deltaY || e.deltaX) * 0.004)));
+        laneScale[key] = rh / Math.max(1, RH);
+        keepHeights();
+        relayout();
+        return;
+      }
+      vzoom(Math.exp(-(e.deltaY || e.deltaX) * 0.004), e.offsetY - AXIS);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      zoomAt(tOf(e.offsetX), Math.exp(e.deltaY * 0.01));
+    } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      e.preventDefault();
+      const d = ((e.deltaX || e.deltaY) / (W - GUTTER)) * (view.b - view.a);
+      setView(view.a + d, view.b + d);
+    }
+  },
+  { passive: false },
+);
 let drag = null;
 // ---- Rearranging lanes ------------------------------------------------------
 // A lane's label drags it among its siblings: a group among the groups, a
 // repository or an item within its group, a session, its branches with it,
 // among the sessions branching from the same one.
 let laneDrag = null;
-const blockEnd = k => {
+const blockEnd = (k) => {
   const L = lanes[k];
   if (L.type !== "group") return L.end ?? k + 1;
-  let j = k + 1; while (j < lanes.length && lanes[j].type !== "group") j++; return j;
+  let j = k + 1;
+  while (j < lanes.length && lanes[j].type !== "group") j++;
+  return j;
 };
-const blockBottom = k => { const e = lanes[blockEnd(k) - 1]; return e.y + e.h; };
+const blockBottom = (k) => {
+  const e = lanes[blockEnd(k) - 1];
+  return e.y + e.h;
+};
 export function siblingsOf(k) {
-  const L = lanes[k], same = M => M.type === L.type && (L.type !== "session" || M.pv === L.pv) && (L.type !== "item" || M.rt === L.rt);
+  const L = lanes[k],
+    same = (M) => M.type === L.type && (L.type !== "session" || M.pv === L.pv) && (L.type !== "item" || M.rt === L.rt);
   if (!L || !["group", "repo", "item", "session"].includes(L.type)) return null;
-  const sibs = []; lanes.forEach((M, j) => { if (same(M)) sibs.push(j); });
+  const sibs = [];
+  lanes.forEach((M, j) => {
+    if (same(M)) sibs.push(j);
+  });
   return sibs.length > 1 ? sibs : null;
 }
 function dropAt(d, yy) {
-  const others = d.sibs.filter(j => j !== d.k);
-  let at = 0; for (const j of others) if (yy > (lanes[j].y + blockBottom(j)) / 2) at++;
+  const others = d.sibs.filter((j) => j !== d.k);
+  let at = 0;
+  for (const j of others) if (yy > (lanes[j].y + blockBottom(j)) / 2) at++;
   return { at, y: at ? blockBottom(others[at - 1]) : lanes[others[0]].y, others };
 }
 function dropLane(d) {
-  const { at, others } = d.drop, keys = others.map(j => laneKey(lanes[j]));
+  const { at, others } = d.drop,
+    keys = others.map((j) => laneKey(lanes[j]));
   keys.splice(at, 0, laneKey(lanes[d.k]));
   const L = lanes[d.k];
   saveOrder(L.type === "item" ? RT[L.rt].key : { group: "groups", repo: "repos", session: "sessions" }[L.type], keys);
   relayout();
 }
 export function drawLaneDrag(top) {
-  const d = laneDrag; if (!d || !d.drop) return;
+  const d = laneDrag;
+  if (!d || !d.drop) return;
   const L = lanes[d.k];
-  ctx.fillStyle = colors.accent; ctx.globalAlpha = .12; ctx.fillRect(0, L.y - top + AXIS, W, blockBottom(d.k) - L.y); ctx.globalAlpha = 1;
+  ctx.fillStyle = colors.accent;
+  ctx.globalAlpha = 0.12;
+  ctx.fillRect(0, L.y - top + AXIS, W, blockBottom(d.k) - L.y);
+  ctx.globalAlpha = 1;
   const y = Math.round(d.drop.y - top + AXIS);
-  ctx.fillStyle = colors.accent; ctx.fillRect(0, y - 1, W, 3);
+  ctx.fillStyle = colors.accent;
+  ctx.fillRect(0, y - 1, W, 3);
 }
 let sizing = null;
-tl.addEventListener("pointerdown", e => {
+tl.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
   const eh = e.offsetX < GUTTER ? hit(e) : null;
-  if (eh && eh.kind === "edge") { sizing = { key: eh.key, y0: e.clientY, rh0: rhOf(eh.L) }; tl.setPointerCapture(e.pointerId); return; }
-  if (e.offsetX > GUTTER) { drag = { x: e.clientX, a: view.a, b: view.b, moved: false }; tl.setPointerCapture(e.pointerId); return; }
-  const got = laneAt(e.offsetY), h = hit(e); if (!got || (h && ["hide", "solo", "report"].includes(h.kind))) return;
-  const k = lanes.indexOf(got.L), sibs = siblingsOf(k);
-  if (sibs) { laneDrag = { k, sibs, y0: e.clientY, drop: null }; tl.setPointerCapture(e.pointerId); }
+  if (eh && eh.kind === "edge") {
+    sizing = { key: eh.key, y0: e.clientY, rh0: rhOf(eh.L) };
+    tl.setPointerCapture(e.pointerId);
+    return;
+  }
+  if (e.offsetX > GUTTER) {
+    drag = { x: e.clientX, a: view.a, b: view.b, moved: false };
+    tl.setPointerCapture(e.pointerId);
+    return;
+  }
+  const got = laneAt(e.offsetY),
+    h = hit(e);
+  if (!got || (h && ["hide", "solo", "report"].includes(h.kind))) return;
+  const k = lanes.indexOf(got.L),
+    sibs = siblingsOf(k);
+  if (sibs) {
+    laneDrag = { k, sibs, y0: e.clientY, drop: null };
+    tl.setPointerCapture(e.pointerId);
+  }
 });
-tl.addEventListener("pointermove", e => {
-  if (sizing) { const rh = Math.max(2, Math.min(60, sizing.rh0 + (e.clientY - sizing.y0) / Math.max(1, VK.length))); laneScale[sizing.key] = rh / Math.max(1, RH); relayout(); return; }
-  cursorX = laneDrag ? null : e.offsetX; placeCursor();
+tl.addEventListener("pointermove", (e) => {
+  if (sizing) {
+    const rh = Math.max(2, Math.min(60, sizing.rh0 + (e.clientY - sizing.y0) / Math.max(1, VK.length)));
+    laneScale[sizing.key] = rh / Math.max(1, RH);
+    relayout();
+    return;
+  }
+  cursorX = laneDrag ? null : e.offsetX;
+  placeCursor();
   if (laneDrag && (laneDrag.drop || Math.abs(e.clientY - laneDrag.y0) > 4)) {
-    if (e.offsetY < AXIS + 24) wrap.scrollTop -= 12; else if (e.offsetY > H - 24) wrap.scrollTop += 12;
-    laneDrag.drop = dropAt(laneDrag, e.offsetY - AXIS + wrap.scrollTop); laneDrag.moved = true;
-    tl.classList.add("drag"); state.hover = null; state.gut = -1; hideTip(); draw(); return;
+    if (e.offsetY < AXIS + 24) wrap.scrollTop -= 12;
+    else if (e.offsetY > H - 24) wrap.scrollTop += 12;
+    laneDrag.drop = dropAt(laneDrag, e.offsetY - AXIS + wrap.scrollTop);
+    laneDrag.moved = true;
+    tl.classList.add("drag");
+    state.hover = null;
+    state.gut = -1;
+    hideTip();
+    draw();
+    return;
   }
   if (drag) {
-    const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) { drag.moved = true; tl.classList.add("drag"); }
-    if (drag.moved) { const d = -dx / (W - GUTTER - 10) * (drag.b - drag.a); view.a = drag.a + d; view.b = drag.b + d; draw(); drawOverview(); hideTip(); return; }
+    const dx = e.clientX - drag.x;
+    if (Math.abs(dx) > 3) {
+      drag.moved = true;
+      tl.classList.add("drag");
+    }
+    if (drag.moved) {
+      const d = (-dx / (W - GUTTER - 10)) * (drag.b - drag.a);
+      view.a = drag.a + d;
+      view.b = drag.b + d;
+      draw();
+      drawOverview();
+      hideTip();
+      return;
+    }
   }
   hover(e);
 });
-tl.addEventListener("pointerup", e => {
-  if (sizing) { sizing = null; keepHeights(); return; }
-  const moving = laneDrag; laneDrag = null;
+tl.addEventListener("pointerup", (e) => {
+  if (sizing) {
+    sizing = null;
+    keepHeights();
+    return;
+  }
+  const moving = laneDrag;
+  laneDrag = null;
   // A lane dragged opens nothing, even where it could not be dropped.
-  if (moving && moving.moved) { tl.classList.remove("drag"); if (moving.drop) dropLane(moving); else draw(); return; }
-  const was = drag; drag = null; tl.classList.remove("drag");
-  if (was && was.moved) { relayout(); return; }
+  if (moving && moving.moved) {
+    tl.classList.remove("drag");
+    if (moving.drop) dropLane(moving);
+    else draw();
+    return;
+  }
+  const was = drag;
+  drag = null;
+  tl.classList.remove("drag");
+  if (was && was.moved) {
+    relayout();
+    return;
+  }
   // Only the main button picks: the right one opens a lane's colours.
   if (e.button !== 0) return;
   click(e);
   // What the pointer is on may have changed under it: a group stepped, a
   // lane moved. Read again once the page has drawn it, from where the
   // pointer is: the event's own offsets may be stale by then.
-  const cx = e.clientX, cy = e.clientY;
-  requestAnimationFrame(() => { if (drag || laneDrag) return; const r = tl.getBoundingClientRect(); hover({ clientX: cx, clientY: cy, offsetX: cx - r.left, offsetY: cy - r.top }); });
+  const cx = e.clientX,
+    cy = e.clientY;
+  requestAnimationFrame(() => {
+    if (drag || laneDrag) return;
+    const r = tl.getBoundingClientRect();
+    hover({ clientX: cx, clientY: cy, offsetX: cx - r.left, offsetY: cy - r.top });
+  });
 });
 // A pointer the browser takes back ends a drag where it is.
 tl.addEventListener("pointercancel", () => {
-  if (laneDrag) { laneDrag = null; tl.classList.remove("drag"); draw(); }
-  if (drag) { drag = null; tl.classList.remove("drag"); relayout(); }
+  if (laneDrag) {
+    laneDrag = null;
+    tl.classList.remove("drag");
+    draw();
+  }
+  if (drag) {
+    drag = null;
+    tl.classList.remove("drag");
+    relayout();
+  }
 });
-tl.addEventListener("pointerleave", () => { cursorX = null; placeCursor(); if (!drag && !laneDrag) { state.hover = null; state.gut = -1; hideTip(); draw(); } });
+tl.addEventListener("pointerleave", () => {
+  cursorX = null;
+  placeCursor();
+  if (!drag && !laneDrag) {
+    state.hover = null;
+    state.gut = -1;
+    hideTip();
+    draw();
+  }
+});
 // A double click zooms on the time it points at; on a card or a group's
 // header, it is two clicks on what is there.
-tl.addEventListener("dblclick", e => {
-  const eh = hit(e); if (eh && eh.kind === "edge") { delete laneScale[eh.key]; keepHeights(); relayout(); return; }
+tl.addEventListener("dblclick", (e) => {
+  const eh = hit(e);
+  if (eh && eh.kind === "edge") {
+    delete laneScale[eh.key];
+    keepHeights();
+    relayout();
+    return;
+  }
   const got = laneAt(e.offsetY);
   if (!got || e.offsetX < cardEnd(got.L) || got.L.type === "group") return;
   zoomAt(tOf(e.offsetX), 0.4);
 });
-document.addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || document.querySelector(".expView") || $("keys").open) return;
+document.addEventListener("keydown", (e) => {
+  if (
+    e.target.tagName === "INPUT" ||
+    e.target.tagName === "SELECT" ||
+    document.querySelector(".expView") ||
+    $("keys").open
+  )
+    return;
   const plain = !e.altKey && !e.metaKey && !e.ctrlKey;
-  if (plain && e.key === "?") { e.preventDefault(); return openKeys(); }
+  if (plain && e.key === "?") {
+    e.preventDefault();
+    return openKeys();
+  }
   if (plain && (e.key === "z" || e.key === "Z")) return stepZoom(e.shiftKey ? 1 : -1);
-  if (plain && (e.key === "m" || e.key === "M")) return addMarker(cursorX != null && cursorX > GUTTER ? tOf(cursorX) : (view.a + view.b) / 2);
+  if (plain && (e.key === "m" || e.key === "M"))
+    return addMarker(cursorX != null && cursorX > GUTTER ? tOf(cursorX) : (view.a + view.b) / 2);
   if (plain && (e.key === "," || e.key === ".")) return stepMarker(e.key === "," ? -1 : 1);
   if (plain && /^[1-9]$/.test(e.key) && views[+e.key - 1]) return recallView(views[+e.key - 1]);
-  if (plain && e.key === " ") { e.preventDefault(); if (document.activeElement?.tagName === "BUTTON") document.activeElement.blur(); return togglePlay(); }
+  if (plain && e.key === " ") {
+    e.preventDefault();
+    if (document.activeElement?.tagName === "BUTTON") document.activeElement.blur();
+    return togglePlay();
+  }
   if (e.key === "Escape" && align) return closeAlign();
   if (e.key === "Escape") clearHighlights();
-  if ((state.pick || state.sel >= 0) && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey && !e.metaKey && !e.ctrlKey) {
-    if (state.pick) stepPick(e.key === "ArrowLeft" ? -1 : 1); else stepPrompt(e.key === "ArrowLeft" ? -1 : 1, e.shiftKey);
+  if (
+    (state.pick || state.sel >= 0) &&
+    (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
+    !e.altKey &&
+    !e.metaKey &&
+    !e.ctrlKey
+  ) {
+    if (state.pick) stepPick(e.key === "ArrowLeft" ? -1 : 1);
+    else stepPrompt(e.key === "ArrowLeft" ? -1 : 1, e.shiftKey);
     e.preventDefault();
   }
 });

@@ -40,7 +40,9 @@ const reloaded = HIST && ours(history.state);
 setRestoring(reloaded);
 renderPanel();
 setRestoring(false);
-document.querySelector(`#presets button[data-span="${D.span ? "all" : "604800"}"]`).setAttribute("aria-pressed", "true");
+document
+  .querySelector(`#presets button[data-span="${D.span ? "all" : "604800"}"]`)
+  .setAttribute("aria-pressed", "true");
 if (reloaded) restoreSel(history.state);
 keepRange();
 renderLocations();
