@@ -94,9 +94,9 @@ import {
 // A commit, pull request, release, call, session or resource clicked opens a
 // view of its own: what the timeline knows of it, a link to it on its forge,
 // its turn, and the one before and after it. Its turn stays lit.
-export const picked = (k, i, rt) =>
+export const picked = (k, i, rt?) =>
   !!state.pick && state.pick.k === k && state.pick.i === i && (rt == null || state.pick.rt === rt);
-const forgeOf = (u) => (/^https:\/\/github\.com\//.test(u) ? "GitHub" : "GitLab");
+const forgeOf = (u) => (u.startsWith("https://github.com/") ? "GitHub" : "GitLab");
 function pickTurn(q) {
   return q.k === "commit"
     ? D.commits[q.i][5]
@@ -123,7 +123,7 @@ function pickExtent(q) {
 }
 // zoom: true brings it to the middle of the view, "out" only when it is out
 // of view.
-export function pick(k, i, zoom, rt) {
+export function pick(k, i, zoom?, rt?) {
   // A subagent's prompt is drawn in its row: its session's rows open.
   const g = k === "aprompt" ? AP[i].g : -1;
   if (g >= 0 && !state.subs.has(S[AG[g][0]].id)) {

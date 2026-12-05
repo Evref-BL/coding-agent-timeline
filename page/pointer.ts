@@ -275,8 +275,8 @@ tl.addEventListener("dblclick", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (
-    e.target.tagName === "INPUT" ||
-    e.target.tagName === "SELECT" ||
+    (e.target as HTMLElement).tagName === "INPUT" ||
+    (e.target as HTMLElement).tagName === "SELECT" ||
     document.querySelector(".expView") ||
     $("keys").open
   )
@@ -293,7 +293,7 @@ document.addEventListener("keydown", (e) => {
   if (plain && /^[1-9]$/.test(e.key) && views[+e.key - 1]) return recallView(views[+e.key - 1]);
   if (plain && e.key === " ") {
     e.preventDefault();
-    if (document.activeElement?.tagName === "BUTTON") document.activeElement.blur();
+    if (document.activeElement?.tagName === "BUTTON") (document.activeElement as HTMLElement).blur();
     return togglePlay();
   }
   if (e.key === "Escape" && align) return closeAlign();

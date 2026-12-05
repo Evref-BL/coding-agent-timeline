@@ -170,7 +170,7 @@ $("q").oninput = (e) => {
     renderPanel();
   }, 150);
 };
-document.querySelectorAll("#presets button").forEach(
+document.querySelectorAll<HTMLElement>("#presets button").forEach(
   (b) =>
     (b.onclick = () => {
       if (b.dataset.span === "all") setView(dataStart - 3600, nowRel + 3600);

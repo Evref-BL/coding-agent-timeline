@@ -1,6 +1,6 @@
 // The page's own elements, found once.
 
-export const $ = (id) => document.getElementById(id);
+export const $ = (id: string): any => document.getElementById(id);
 export const projSel = $("project");
 export const wrap = $("wrap"),
   tl = $("tl"),

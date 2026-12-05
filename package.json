@@ -42,7 +42,7 @@
     "build:page": "node scripts/build-page.ts",
     "watch:page": "node scripts/build-page.ts --watch",
     "prepare": "npm run build",
-    "typecheck": "tsc -p tsconfig.json && tsc -p test/page/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/page/tsconfig.json && tsc -p page/tsconfig.json",
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

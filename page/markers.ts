@@ -85,7 +85,7 @@ const captureView = (n) => ({
   folds: { ...folds },
 });
 function viewSummary(v) {
-  const soloed = Object.values(v.solo || {}).reduce((n, ks) => n + ks.length, 0),
+  const soloed = Object.values<string[]>(v.solo || {}).reduce((n, ks) => n + ks.length, 0),
     hid = (v.hidden || []).length;
   return [
     `${dfDay.format(dateOf(v.a - T0))} – ${dfDay.format(dateOf(v.b - T0))}`,
@@ -102,7 +102,7 @@ export function recallView(v) {
     localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenLanes]));
   } catch {}
   for (const g of Object.keys(solo)) delete solo[g];
-  for (const [g, ks] of Object.entries(v.solo || {})) solo[g] = new Set(ks);
+  for (const [g, ks] of Object.entries<string[]>(v.solo || {})) solo[g] = new Set(ks);
   Object.assign(state.open, v.open || {});
   state.shut = new Set(v.shut || []);
   setHiddenMarks(new Set(v.marks || []));
