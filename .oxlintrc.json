@@ -23,6 +23,29 @@
       // this rule needs.
       "files": ["page/**"],
       "rules": { "typescript/no-useless-default-assignment": "off" }
+    },
+    {
+      // The page writes no markup from strings: its surfaces render with
+      // Preact, which escapes the text it is given. These are the names of
+      // the properties that write a string as markup, or parse it into
+      // elements, on whatever object: a guard against a mistake, which a
+      // name looked up another way passes.
+      "files": ["page/**"],
+      "rules": {
+        "eslint/no-restricted-properties": [
+          "error",
+          { "property": "innerHTML", "message": "Render the markup with Preact." },
+          { "property": "outerHTML", "message": "Render the markup with Preact." },
+          { "property": "insertAdjacentHTML", "message": "Render the markup with Preact." },
+          { "property": "setHTMLUnsafe", "message": "Render the markup with Preact." },
+          { "property": "parseHTMLUnsafe", "message": "Render the markup with Preact." },
+          { "property": "createContextualFragment", "message": "Render the markup with Preact." },
+          { "property": "parseFromString", "message": "Render the markup with Preact." },
+          { "property": "srcdoc", "message": "Render the markup with Preact." },
+          { "property": "write", "message": "Render the markup with Preact." },
+          { "property": "writeln", "message": "Render the markup with Preact." }
+        ]
+      }
     }
   ]
 }

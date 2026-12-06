@@ -24,12 +24,12 @@ import {
   fMsg,
   pEnd,
 } from "../data.ts";
-import { dateOf, dfSec, fmtN, fmtWork } from "../format.ts";
+import { apiReason, dateOf, dfSec, fmtN, fmtWork } from "../format.ts";
 import { panel } from "../dom.ts";
 import { flushRenders } from "./flush.ts";
 import { state, toggled, view } from "../state.ts";
 import { groupNames } from "../draw.ts";
-import { apiReason, select } from "../hover.ts";
+import { select } from "../hover.ts";
 import { pick } from "../picks.ts";
 import { hideLanes, selectMsg, soloLanes } from "../panel.ts";
 

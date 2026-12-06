@@ -492,6 +492,7 @@ function exportOrder(keep: ReadonlySet<string>, dropped): View["order"] {
 export async function exportHtml(data: PageData) {
   const doc = SKELETON.cloneNode(true) as HTMLElement;
   doc.querySelector("#data").textContent = await pack(JSON.stringify(data));
+  // oxlint-disable-next-line eslint/no-restricted-properties -- it reads the page's markup, writing none
   return "<!doctype html>\n" + doc.outerHTML;
 }
 export const fmtSize = (n: number) =>
@@ -513,6 +514,7 @@ export async function saveExport(html: string, name: string) {
         types: [{ description: "Web page", accept: { "text/html": [".html"] } }],
       });
       const w = await h.createWritable();
+      // oxlint-disable-next-line eslint/no-restricted-properties -- it writes the export to the file, as text
       await w.write(html);
       await w.close();
       return;

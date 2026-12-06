@@ -25,7 +25,7 @@ import { $, MAC } from "./dom.ts";
 import { refilter } from "./controls.ts";
 import { lanes, relayout } from "./layout.ts";
 import { laneGroup } from "./draw.ts";
-import { hideTip } from "./hover.ts";
+import { hideTip } from "./ui/tip.tsx";
 
 // How many items of each resource type ran at once, as steps [t, count], for
 // the projects shown.

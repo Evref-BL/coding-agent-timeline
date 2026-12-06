@@ -118,10 +118,10 @@ interface Shared {
 }
 /** `Shared`, and what stays plain: what the pointer is on, the card it is
  * over and the report whose command was copied, which each move sets or
- * clears and the canvas and the tooltip show, until the tooltip moves to
- * Preact; whether the panel's next render scrolls to the message selected, a
- * flag that render reads and clears; and the rows' vertical zoom, which no
- * surface shows. */
+ * clears and the canvas draws, the tooltip given what the pointer is on
+ * where it changes; whether the panel's next render scrolls to the message
+ * selected, a flag that render reads and clears; and the rows' vertical
+ * zoom, which no surface shows. */
 interface State extends Shared {
   hover: any;
   gut: number;

@@ -115,6 +115,98 @@ test("the calls' tooltips name their tool, what it acted on and why it failed", 
   assert.deepEqual(errors, []);
 });
 
+/** Moves the pointer to each point over the canvas `sel`, in turn: what the
+ * tooltip says there, where it is, and how many times it read its size so
+ * far. */
+const tipsAt = (sel: string, points: [number, number][]) =>
+  page.evaluate(
+    ({ sel, points }) => {
+      const canvas = document.querySelector<HTMLCanvasElement>(sel)!,
+        tip = document.querySelector<HTMLElement>("#tip")!;
+      let sized = 0;
+      // Its size, counted each time it is read.
+      tip.getBoundingClientRect = () => {
+        sized++;
+        return Element.prototype.getBoundingClientRect.call(tip);
+      };
+      try {
+        return points.map(([x, y]) => {
+          canvas.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+          return { t: tip.hidden ? "" : tip.innerText, left: parseFloat(tip.style.left), sized };
+        });
+      } finally {
+        Reflect.deleteProperty(tip, "getBoundingClientRect");
+      }
+    },
+    { sel, points },
+  );
+
+test("the tooltip says what the pointer is on, reads its size once for each, and only moves while the pointer stays on it", async () => {
+  await press("All");
+  const tips = await tooltips(),
+    on = (re: RegExp) => {
+      const h = tips.find((t) => re.test(t.t));
+      assert.ok(h, `no tooltip says ${re}`);
+      return h!;
+    };
+  const targets = [
+    on(/^Price list\nshop · cli · aaaa1111\n/),
+    on(/^Prompt · Mon 2 Nov, 10:00\nAdd the price list 💶\nAnswer\n/),
+    on(/^Bash · Shell\ngit commit -am 'Add the price list'\n/),
+    on(/^Add the price list\nexample\/shop 0882f275\n/),
+    on(/^example\/shop v1\.0\n/),
+    on(/^Collapse this group to its header$/),
+    on(/^Put the playhead here\n/),
+  ];
+  // Each, and back: each move to another reads the size once more.
+  const there = [...targets, ...targets.slice(0, -1).reverse()],
+    seen = await tipsAt(
+      "#tl",
+      there.map((h) => [h.x, h.y]),
+    );
+  seen.forEach((s, i) => {
+    assert.equal(s.t, there[i].t, `the tooltip at ${there[i].x},${there[i].y} says what another target said`);
+    assert.equal(s.sized, i + 1, "the tooltip read its size other than once for its content");
+  });
+  // Back on the session's card, and along it: the tooltip moves with the
+  // pointer, its size read no more.
+  const card = targets[0],
+    along = await tipsAt(
+      "#tl",
+      [0, 1, 2, 3].map((d) => [card.x + d, card.y]),
+    );
+  for (const [d, s] of along.entries()) {
+    assert.equal(s.t, card.t);
+    assert.equal(s.sized, 0, "the tooltip read its size again on the same card");
+    assert.equal(s.left, along[0].left + d, "the tooltip did not follow the pointer");
+  }
+  // Align's view: a row's name, then along its bar, where the tooltip says
+  // how far into it the pointer is.
+  await page.locator("#alignBtn").click();
+  const box = (await page.locator("#align").boundingBox())!,
+    name = await tipsAt(
+      "#align",
+      [0, 1, 2].map((d) => [box.x + 60 + d, box.y + 45]),
+    );
+  assert.match(name[0].t, /^Price list\n21 min 5 s long, .+ of worktime · started Mon 2 Nov, 10:00$/);
+  for (const [d, s] of name.entries()) {
+    assert.equal(s.t, name[0].t);
+    assert.equal(s.sized, 1, "Align's tooltip read its size again on the same row's name");
+    assert.equal(s.left, name[0].left + d, "Align's tooltip did not follow the pointer");
+  }
+  const bar = await tipsAt(
+    "#align",
+    [0, 40, 80].map((d) => [box.x + 300 + d, box.y + 41]),
+  );
+  bar.forEach((s, i) => {
+    assert.match(s.t, /^Price list\n21 min 5 s long, .+\n\+\d+ min \d+ s from its start$/);
+    assert.notEqual(s.t, bar[i - 1]?.t, "Align's tooltip says the same further along the row");
+    assert.equal(s.sized, i + 1, "Align's tooltip read its size other than once for its content");
+  });
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+});
+
 test("the worktime ends a turn at the main agent's work, never past the next prompt", async () => {
   // The report's session in two turns, its second at 600 s. The first ends
   // at 590 s, but a call of its own runs to 780 s; a subagent's call of the

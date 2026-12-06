@@ -59,11 +59,10 @@ and reload.
 ## The page's surfaces
 
 The timeline is canvas code. The DOM around it, the page's surfaces, is
-written with Preact, and the surfaces still built from strings of HTML move
-to it one by one, as the keys sheet, `ui/keys.tsx`, the header's totals,
+written with Preact: the keys sheet, `ui/keys.tsx`, the header's totals,
 `ui/totals.tsx`, the project, `ui/project.tsx`, the counts, `ui/stats.tsx`,
-the legend, `ui/legend.tsx`, Align's bar, `ui/align.tsx`, the toolbar's
-popovers and the panel's views did.
+the legend, `ui/legend.tsx`, Align's bar, `ui/align.tsx`, the tooltip,
+`ui/tip.tsx`, the toolbar's popovers and the panel's views.
 
 - A surface is a component in `page/ui/`, in a `.tsx` file named after it.
 - `index.html` holds an empty element where it goes, by an id of its own;
@@ -105,7 +104,15 @@ popovers and the panel's views did.
   checks that each item has one.
 - A surface writes its markup in JSX, its text and attributes as values,
   which Preact escapes: the page opens pages other people send. Oxlint
-  checks that no markup comes from a string.
+  refuses `dangerouslySetInnerHTML`, and in `page/` the names of the
+  properties that write a string as markup or parse it, on any object:
+  `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe`,
+  `parseHTMLUnsafe`, `createContextualFragment`, `parseFromString`,
+  `srcdoc`, `write` and `writeln`. It guards against a mistake and is no
+  sandbox: a name looked up another way passes it. The export reads the
+  page's `outerHTML` and writes its file by `write`, each marked where it
+  does; its preview gives the export to its frame by the `srcdoc`
+  attribute, which the rule does not read.
 - The legend's marks and its groups' names look like text and are
   buttons, which the keyboard reaches and presses as a click does. Each
   says by `aria-pressed` whether what it shows or hides shows: a group's
@@ -188,6 +195,21 @@ pointer.
 - A popover is not modal: the page's keys work while it is open, but in its
   fields.
 
+The tooltip, over the timeline and Align's view, is `ui/tip.tsx`.
+
+- `showTip` gives it what the pointer is on and the function that says what
+  it is, `timelineTip` of `ui/tip.tsx` or `alignTip` of `ui/align.tsx`, and
+  renders it before it returns, for what reads it at once, as the tests do.
+  It renders again for what `showTip` gives it only, not for the signals
+  what it says reads: by a change to those, what the pointer was on may be
+  gone, as a marker deleted, and the next move gives it what the pointer is
+  on then.
+- It reads its size as it renders, once for each content, and `placeTip`
+  only moves it: the timeline's `hover` and Align's view call `showTip`
+  only where what the tooltip says changes, `placeTip` elsewhere. Each
+  content is keyed by its count, and renders afresh: text kept from the one
+  before, moved by a fraction of a pixel, can keep its old antialiasing.
+
 The panel beside the timeline, `#panel`, shows what is in view, what a
 search found, the turn selected or what a click picked, in `ui/panel.tsx`:
 a pick's view, a commit's, a call's or a session's, in `ui/picks.tsx`, the
@@ -256,8 +278,9 @@ signals hold:
   and a layout effect runs only where the component renders, which a click
   on the message already selected does not make it do.
 - `hover`, `gut` and `copied`, which each move of the pointer sets or clears,
-  and which the canvas and the tooltip show: whether they become signals is
-  decided when the tooltip moves to Preact.
+  and which the canvas draws. The tooltip is given what the pointer is on by
+  `hover`, which shows it only where it changed: a signal would render it
+  at each move.
 - `vz`, the rows' height, which no surface shows.
 
 `view`, the range in view, is a signal read as `view.a` and `view.b`.

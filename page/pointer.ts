@@ -15,7 +15,8 @@ import { laneKey, multiKey, saveOrder } from "./lanes.ts";
 import { clearHighlights, draw, tOf } from "./draw.ts";
 import { drawOverview, ovA, ovB } from "./overview.ts";
 import { cardEnd, hit, laneAt } from "./hit.ts";
-import { click, hideTip, hover, stepPrompt } from "./hover.ts";
+import { click, hover, stepPrompt } from "./hover.ts";
+import { hideTip } from "./ui/tip.tsx";
 import { stepPick } from "./picks.ts";
 
 export let cursorX = null;
