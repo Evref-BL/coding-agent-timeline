@@ -1,8 +1,10 @@
 // A lane's colour: a dialog a right-click on the lane's card opens at the
-// pointer, a popover that shares the one open with the toolbar's. Its
-// swatches are buttons, the lane's colour pressed, or None. The focus moves
-// into it as it opens, and goes back to what had it as a choice or Esc closes
-// it; a press outside closes it too, and so does the focus leaving it.
+// pointer, and a right-click, the context menu's key or ⇧F10 on the lane's
+// name in the panel's Lanes under the name: a popover that shares the one
+// open with the toolbar's. Its swatches are buttons, the lane's colour
+// pressed, or None. The focus moves into it as it opens, and goes back to
+// what had it as a choice or Esc closes it; a press outside closes it too,
+// and so does the focus leaving it.
 
 import { render } from "preact";
 import { useCallback } from "preact/hooks";
@@ -73,6 +75,13 @@ function Colors() {
   );
 }
 
+/** Opens the colours of the lane `key` at `x`, `y` in the window: the focus
+ * goes back to `back` from them. */
+export function openColors(key: string, x: number, y: number, back: HTMLElement | null) {
+  target.value = Object.freeze({ key, x, y });
+  openPopover("color", back);
+}
+
 /** Puts the colours, closed, in their place in the page. */
 export function mountColors() {
   const host: HTMLElement = $("colors");
@@ -106,6 +115,5 @@ tl.addEventListener("contextmenu", (e) => {
     key = got && laneKey(got.L);
   if (!key) return;
   e.preventDefault();
-  target.value = Object.freeze({ key, x: e.clientX, y: e.clientY });
-  openPopover("color", before);
+  openColors(key, e.clientX, e.clientY, before);
 });

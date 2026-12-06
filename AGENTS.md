@@ -113,17 +113,23 @@ the legend, `ui/legend.tsx`, Align's bar, `ui/align.tsx`, the tooltip,
   page's `outerHTML` and writes its file by `write`, each marked where it
   does; its preview gives the export to its frame by the `srcdoc`
   attribute, which the rule does not read.
-- The legend's marks and its groups' names look like text and are
-  buttons, which the keyboard reaches and presses as a click does. Each
-  says by `aria-pressed` whether what it shows or hides shows: a group's
-  name is `mixed` while some of its marks show.
+- What a click does on a control, a key does: what a click acts on outside
+  the canvases is a button, or a field, which the keyboard reaches and
+  presses, even where it looks like text, as the legend's marks, the
+  panel's rows and the lanes' names do. The canvases draw; the keys the
+  sheet lists move through them. A control that shows or hides something,
+  or picks it in and out, says so by `aria-pressed`, as the legend's marks,
+  S and a failure's class do: a legend's group is `mixed` while some of its
+  marks show. One that folds a part of the page, as a section's title, says
+  so by `aria-expanded`.
 
 The toolbar's popovers, each a button and a box under it, are written on
 `ui/popover.tsx`: the search's scope in `ui/search.tsx`, Hidden in
 `ui/hidden.tsx`, Locations in `ui/locations.tsx`, Order in `ui/order.tsx`
 and Export in `ui/export.tsx`. So is a lane's colours, in `ui/colors.tsx`:
 a box with no button, which a right-click on the lane's card opens at the
-pointer.
+pointer, and one on the lane's name in the panel's Lanes, or the context
+menu's key or ⇧F10 there, under the name, through `openColors`.
 
 - What the box shows is in signals, set where the page sets it: the lanes'
   order is a signal of `lanes.ts`, which the layout reads too, and Hidden's
@@ -246,6 +252,14 @@ share, sections that fold, facts, bars and lists, in `ui/parts.tsx`.
   http(s) address only. The command for a session's report shows only where
   `reportCommand` takes its id for a session's, and its Copy button copies
   the same value the panel shows, and says so on itself only.
+- The panel's controls that look as text are buttons of class `plain`,
+  which the stylesheet lays out as the text was, and whose text is
+  selected as text: a row a press acts on is a `ClickRow`, or an `OpenRow`
+  that opens what it names, its button filling it. A name in a line, which
+  a button would keep from wrapping, and a box of text that scrolls, as a
+  turn's answer, take `pressable` instead: the role of a button, the
+  focus, and Enter. A row that links to a forge has its link
+  beside its button, not in it.
 - The focus never drops to the page from the panel: a button in it acts
   through `keepFocus`, in `ui/parts.tsx`, which renders what the action
   changed, and so do Esc and ← and → where the focus is in the panel,

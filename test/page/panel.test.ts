@@ -229,7 +229,7 @@ test("a pick's steps, Its turn and Close leave the focus in the panel", async ()
   assert.equal(await page.locator("#pv").isEnabled(), false);
   assert.match(await focused(), /^button/);
   // Its turn shows the turn in the pick's place.
-  await page.locator("#panel button", { hasText: "Its turn" }).focus();
+  await page.locator("#panel .row button", { hasText: "Its turn" }).focus();
   await page.keyboard.press("Enter");
   assert.equal((await page.locator("#panel [data-msg]").count()) > 0, true);
   assert.equal(await focused(), "panel");
@@ -358,5 +358,104 @@ test("failed calls picked scroll into view in the panel, listed", async () => {
       head = document.querySelector("#fpicked")?.getBoundingClientRect();
     return head && head.top >= panel.top - 1 && head.top < panel.bottom;
   });
+  assert.deepEqual(errors, []);
+});
+
+test("what a click acts on in the panel is a button, which Enter presses as a click does", async () => {
+  // The parts a click acts on that are no button and hold none, by text.
+  const loose = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("#panel li.click, #panel .pick, #panel .nm, #panel h3.tog, #panel .go")]
+        .filter((e) => !e.matches("button, [role=button][tabindex='0']") && !e.querySelector(":scope > button"))
+        .map((e) => e.textContent!.slice(0, 40)),
+    );
+  const at = () =>
+    page.evaluate(() => {
+      const a = document.activeElement as HTMLElement;
+      return a.id === "panel" ? "panel" : a.dataset.fs || a.dataset.mgo || a.textContent!.trim().slice(0, 30);
+    });
+  await press("All");
+  await page.waitForFunction(() => document.querySelector("[data-sec=mixer] .nm")?.textContent === "Parser loader");
+  assert.deepEqual(await loose(), []);
+  // A failure's class picks its calls, and picks them out again: the focus
+  // stays on it.
+  const cls = page.locator("#panel .bars [data-fs]").first(),
+    which = await cls.getAttribute("data-fs");
+  await cls.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await cls.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("#fpicked").count(), 1);
+  assert.deepEqual(await loose(), []);
+  await page.keyboard.press("Enter");
+  assert.equal(await cls.getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator("#fpicked").count(), 0);
+  assert.equal(await at(), which);
+  // A tool failing most is a row that picks its calls too.
+  const tool = page.locator("[data-sec=failtools] li button").first();
+  await tool.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await tool.getAttribute("aria-pressed"), "true");
+  await page.keyboard.press("Enter");
+  // A section's title folds it and opens it, and says which.
+  const title = page.locator("[data-sec=kinds] > h3 > button");
+  await title.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await title.getAttribute("aria-expanded"), "false");
+  assert.match((await page.locator("[data-sec=kinds]").getAttribute("class"))!, /\bshut\b/);
+  await page.keyboard.press("Enter");
+  assert.equal(await title.getAttribute("aria-expanded"), "true");
+  // S says whether its lane is soloed.
+  const s = page.locator("[data-sec=mixer] [data-mk]").first();
+  await s.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await s.getAttribute("aria-pressed"), "true");
+  await page.keyboard.press("Enter");
+  assert.equal(await s.getAttribute("aria-pressed"), "false");
+  // A lane's name opens it; the panel keeps the focus.
+  const name = page.locator("[data-sec=mixer] [data-mgo=s]").first(),
+    named = await name.textContent();
+  await name.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#panel h2").textContent(), named);
+  assert.equal(await at(), "panel");
+  assert.deepEqual(await loose(), []);
+  // A row found opens its turn.
+  await page.keyboard.press("Escape");
+  await search("price");
+  assert.deepEqual(await loose(), []);
+  await page.locator("#panel [data-go='p'] button", { hasText: "Add the price list" }).focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#panel h2").textContent(), "Price list");
+  assert.equal(await at(), "panel");
+  assert.deepEqual(await loose(), []);
+  // A message and the answer are selected; the focus stays on them.
+  await page.locator("#panel [data-msg] button").first().focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#panel li[data-msg].on button").getAttribute("aria-current"), "true");
+  await page.locator("#panel .answer").focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#panel .answer").getAttribute("aria-current"), "true");
+  assert.match(await at(), /^Done: the price list is in/);
+  // The session's name over the turn opens the session.
+  await page.locator("#panel h2 [role=button]").focus();
+  await page.keyboard.press("Enter");
+  assert.match((await page.locator("#panel .meta").first().textContent())!, /^Session · shop/);
+  assert.equal(await at(), "panel");
+  assert.deepEqual(await loose(), []);
+  // A commit's view: its turn, and its session, open by key.
+  await page.keyboard.press("Escape");
+  await search("price");
+  await page.locator("#panel [data-go='c'] button").first().focus();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await loose(), []);
+  await page.locator("#panel .text.go").focus();
+  await page.keyboard.press("Enter");
+  assert.ok((await page.locator("#panel [data-msg]").count()) > 0, "the commit's turn did not open");
+  await page.keyboard.press("Escape");
+  await search("price");
+  await page.locator("#panel [data-go='c'] button").first().click();
+  await page.locator("#panel .facts [role=button]").first().focus();
+  await page.keyboard.press("Enter");
+  assert.match((await page.locator("#panel .meta").first().textContent())!, /^Session · shop/);
   assert.deepEqual(errors, []);
 });

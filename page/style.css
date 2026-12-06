@@ -131,6 +131,25 @@ h1 {
   overflow: hidden;
   background: var(--surface);
 }
+/* A control that looks as the text it shows, as the panel's rows, its
+   bars' labels, its sections' titles and the lanes' names: a button, laid
+   out as that text, its text selected as text. */
+.plain {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-sizing: content-box;
+  text-align: inherit;
+  letter-spacing: inherit;
+  word-spacing: inherit;
+  text-transform: inherit;
+  text-indent: inherit;
+  text-shadow: inherit;
+  cursor: pointer;
+  user-select: text;
+}
 .seg button,
 .btn {
   border: 0;
@@ -543,17 +562,18 @@ main {
   color: var(--ink-2);
   font-size: 12px;
 }
-.panel h3.tog {
-  cursor: pointer;
-  user-select: none;
+/* A section's title is a button, which folds and opens it. */
+.panel h3.tog > button {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
+  user-select: none;
 }
 .panel h3.tog:hover {
   color: var(--ink);
 }
-.panel h3.tog::before {
+.panel h3.tog > button::before {
   content: "";
   flex: none;
   border-left: 4.5px solid currentColor;
@@ -562,7 +582,7 @@ main {
   transform: rotate(90deg);
   transition: transform 0.12s;
 }
-.sec.shut > h3.tog::before {
+.sec.shut > h3.tog > button::before {
   transform: none;
 }
 .sec.shut > .body {
@@ -632,6 +652,7 @@ main {
 .bars .pick {
   cursor: pointer;
   border-radius: 3px;
+  width: 100%;
 }
 .bars .pick:hover,
 .bars .pick.on {
@@ -665,6 +686,7 @@ main {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  width: 100%;
 }
 .mix .nm:hover {
   text-decoration: underline;
@@ -731,7 +753,8 @@ main {
   flex-direction: column;
   gap: 1px;
 }
-.list li > div {
+.list li > div,
+.list li > button > div {
   display: flex;
   gap: 8px;
   min-width: 0;
@@ -805,8 +828,39 @@ main {
   color: var(--critical);
   flex: none;
 }
+/* A row a press acts on is a button that fills it, laid out as the row; one
+   that links to a forge has its link beside its button. */
 .list li.click {
   cursor: pointer;
+  padding: 0;
+}
+.list li.click > button {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 0;
+  align-items: normal;
+}
+.list li.stack > button {
+  flex-direction: column;
+  gap: 1px;
+}
+.list li.linked {
+  gap: 0;
+}
+.list li.linked > a {
+  flex: none;
+  padding: 3px 0;
+  white-space: nowrap;
+}
+.list li.linked > button {
+  flex: 1;
+  width: auto;
+}
+.list li.linked .what::before {
+  content: " ";
+  white-space: pre;
 }
 .cmd {
   display: flex;
