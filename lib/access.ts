@@ -558,14 +558,15 @@ function scoped(scope: Scope, read: ReadInto, found = discoverAll()): InScope {
   }
   if (scope.project !== undefined) {
     const name = strip(scope.project).toLowerCase();
-    // A project is named after its folder, which names the host's folder,
-    // but for the longest names, which the host cuts: those are read to tell.
-    const plain = /^[\w.-]+$/.test(name) ? name.replace(/[^a-z0-9]/g, "-") : null;
-    const maybe = found.filter(
-      (s) => plain === null || s.folder.length > 200 || s.folder.toLowerCase().includes(plain),
-    );
+    const maybe = found.filter((s) => READERS[s.host].mayBelongTo(s, name));
     readNew(maybe, false);
-    return inScope(maybe, (s) => s.project.toLowerCase() === name, { project: scope.project });
+    // A session the host moved to another folder is its project's too: the
+    // others' first records, read alone, say whose they are.
+    const others = found.filter((s) => !done.has(s.locator));
+    const peek = others.length ? read(others, false) : null;
+    const moved = others.filter((s) => peek?.sessions.get(s.id)?.project.toLowerCase() === name);
+    readNew(moved, false);
+    return inScope([...maybe, ...moved], (s) => s.project.toLowerCase() === name, { project: scope.project });
   }
   const start = path.resolve(scope.cwd ?? process.cwd());
   const home = path.resolve(os.homedir());
@@ -696,6 +697,8 @@ interface Match {
   who: Who;
   kind: string;
   call: string | null;
+  /** The tool whose result it is. */
+  tool: string | null;
   locator: string;
   text: string;
 }
@@ -773,13 +776,13 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
     if (r.type === "message") {
       const who = whoOf(r);
       if (!keepPairs.has(`${who}:${r.kind}`) || !inTime(r.t) || !matchesAll(terms, r.text) || !once(r, r.id)) return;
-      add({ ...base, t: r.t, id: r.id, turn: r.turn, who, kind: r.kind, call: null, text: r.text });
+      add({ ...base, t: r.t, id: r.id, turn: r.turn, who, kind: r.kind, call: null, tool: null, text: r.text });
     } else if (r.type === "result" && tools) {
       const kind = r.outcome === "error" ? "error" : "result";
       if (!keepPairs.has(`tool:${kind}`) || !inTime(r.t)) return;
       const text = textOf(r.content);
       if (!matchesAll(terms, text) || !once(r, r.call)) return;
-      add({ ...base, t: r.t, id: r.call, turn: r.turn, who: "tool", kind, call: r.call, text });
+      add({ ...base, t: r.t, id: r.call, turn: r.turn, who: "tool", kind, call: r.call, tool: r.tool, text });
     }
   };
   try {
@@ -792,7 +795,6 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
     const all = lists.flat().sort((a, b) => b.t - a.t);
     const total = [...ids].reduce((n, id, i) => n + (id === currentId ? lists[i].length : (counts.get(id) ?? 0)), 0);
     const top = all.slice(0, limit);
-    const toolNames = tools ? callNames(found, top) : new Map<string, string>();
     const redact = secretsRedactor();
     const sessions: SearchAnswer["sessions"] = {};
     const hits = top.map((m): Hit => {
@@ -808,7 +810,7 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
         who: m.who,
         kind: m.kind,
         ...(m.agent && { subagent: m.agent }),
-        ...(m.call && toolNames.has(m.call) && { tool: toolNames.get(m.call) }),
+        ...(m.tool && { tool: m.tool }),
         ...(m.holder !== m.session && { copy: refOf(m.host, m.holder) }),
         excerpt: excerpt(redact(m.text), terms),
       };
@@ -825,28 +827,6 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
     if (e instanceof NotFound) return e.missing;
     throw e;
   }
-}
-
-/** The tools of the calls whose results are hits, read again from the
- * transcripts that hold them, only the lines that name them. */
-function callNames(found: SessionSource[], hits: Match[]): Map<string, string> {
-  const names = new Map<string, string>();
-  const want = hits.filter((h) => h.call !== null);
-  if (!want.length) return names;
-  const ids = new Set(want.map((h) => h.call!));
-  const locators = new Set(want.map((h) => h.locator));
-  const sources = found
-    .filter((s) => locators.has(s.locator) || s.subagents.some((a) => locators.has(a.locator)))
-    .map((s) => ({ ...s, subagents: s.subagents.filter((a) => locators.has(a.locator)) }));
-  const needles = [...ids];
-  readAll(
-    sources,
-    (r) => {
-      if (r.type === "call" && r.id !== null && ids.has(r.id) && r.name) names.set(r.id, r.name);
-    },
-    (loc) => (locators.has(loc) ? (line) => needles.some((id) => line.includes(id)) : false),
-  );
-  return names;
 }
 
 // --- sessions ---------------------------------------------------------------
@@ -941,23 +921,40 @@ type TurnPart = MessageRecord | CallRecord | ResultRecord;
  * read: each (session, agent)'s current turn is kept until the next opens,
  * and the one holding the record is kept whole. With no id, the record is
  * the prompt that opens `agent`'s first turn. */
-/** Whether a message opens what show calls a turn: a session's prompt that
- * opens its turn, or what a subagent was told, whose records are in the turn
- * of the call that started it. */
-const opensTurn = (r: MessageRecord) =>
-  r.agent ? r.role === "user" && r.kind === "task" : r.id !== null && r.id === r.turn;
+/** Where a record is: its transcript and line. A turn opens where its
+ * record is, and the message there is its prompt. */
+const placeOf = (r: SourceRecord) => `${r.locator}\0${r.line}`;
+
+/** Whether a message is what a subagent was told: its records are in the
+ * turn of the call that started it, and each task it is given is shown as a
+ * turn of its own. */
+const isTask = (r: MessageRecord) => r.agent !== "" && r.role === "user" && r.kind === "task" && r.id !== null;
+
+/** A turn's records, as read, and the message that opened it. */
+interface Group {
+  records: TurnPart[];
+  opener: MessageRecord | null;
+  opensAt: string | null;
+}
 
 class TurnOf {
   readonly id: string | null;
   readonly agent: string;
-  /** The record found, the turn it is in, and the turn's records. */
+  /** The record found, the turn it is in, the turn's records, and the
+   * message that opened it: a session's prompt, or a subagent's task. */
   target: TurnPart | null = null;
   turn: string | null = null;
   records: TurnPart[] = [];
+  opener: MessageRecord | null = null;
   /** The turns of `agent` read, its own, each once. */
   turns = 0;
   private turnIds = new Set<string>();
-  private live = new Map<string, { turn: string | null; records: TurnPart[] }>();
+  /** Each turn's records by session, agent, copy or not, and turn; a
+   * subagent's by its task. */
+  private groups = new Map<string, Group>();
+  private tasks = new Map<string, number>();
+  /** The turns the reference names, by their own id. */
+  private named = new Set<string>();
 
   constructor(id: string | null, agent = "") {
     this.id = id;
@@ -965,44 +962,55 @@ class TurnOf {
   }
 
   /** Whether a record is the one looked for: a message by its id, a call by
-   * its own, and a result by its call's where the call was not read. */
+   * its own, and a result by its call's where the call was not read; with
+   * no id, a subagent's first task. */
   private isTarget(r: TurnPart): boolean {
-    if (this.id === null) return r.type === "message" && r.agent === this.agent && !r.copied && opensTurn(r);
+    if (this.id === null) return r.type === "message" && r.agent === this.agent && !r.copied && isTask(r);
     return r.type === "result" ? r.call === this.id : r.id === this.id;
+  }
+
+  private count(id: string) {
+    if (this.turnIds.has(id)) return;
+    this.turnIds.add(id);
+    this.turns += 1;
   }
 
   add = (r: SourceRecord) => {
     const key = `${r.session}\0${r.agent}\0${r.copied ? 1 : 0}`;
     if (r.type === "turn") {
-      if (r.agent === this.agent && !r.copied && !this.turnIds.has(r.id)) {
-        this.turnIds.add(r.id);
-        this.turns += 1;
-      }
-      this.live.set(key, { turn: r.id, records: [] });
+      if (r.agent === this.agent && !r.copied) this.count(r.id);
+      const g = `${key}\0${r.id}`;
+      if (this.target || this.groups.has(g)) return;
+      this.groups.set(g, { records: [], opener: null, opensAt: placeOf(r) });
+      if (r.id === this.id) this.named.add(g);
       return;
     }
     if (r.type !== "message" && r.type !== "call" && r.type !== "result") return;
-    if (r.type === "message" && r.agent && !r.copied && r.id !== null && opensTurn(r)) {
-      // A subagent told what to do: its records from here on are another task's.
-      if (r.agent === this.agent && !this.turnIds.has(r.id)) {
-        this.turnIds.add(r.id);
-        this.turns += 1;
-      }
-      this.live.set(key, { turn: r.turn, records: [] });
+    const task = r.type === "message" && isTask(r);
+    if (task) {
+      if (r.agent === this.agent && !r.copied) this.count(r.id!);
+      this.tasks.set(key, (this.tasks.get(key) ?? 0) + 1);
     }
-    let cur = this.live.get(key);
-    if (!cur) this.live.set(key, (cur = { turn: r.turn, records: [] }));
-    if (cur.turn !== r.turn) {
-      // A record of a turn that has ended, as a late result.
-      if (this.target && this.turn === r.turn && r.turn !== null) this.records.push(r);
+    const g = r.agent ? `${key}\0#${this.tasks.get(key) ?? 0}` : `${key}\0${r.turn}`;
+    let group = this.groups.get(g);
+    if (this.target) {
+      // Only the target's turn is kept from here: a late record of it, as a
+      // result answered after the next prompt, joins it.
+      if (group?.records === this.records) group.records.push(r);
       return;
     }
-    cur.records.push(r);
-    // A call comes before its result, and is found first.
-    if (!this.target && this.isTarget(r)) {
+    if (!group) this.groups.set(g, (group = { records: [], opener: null, opensAt: null }));
+    group.records.push(r);
+    if (r.type === "message" && group.opener === null && (task || (!r.agent && group.opensAt === placeOf(r))))
+      group.opener = r;
+    // A call comes before its result, and is found first; a turn named by
+    // its id is found at its first record.
+    if (this.isTarget(r) || (this.named.has(g) && group.records.length === 1)) {
       this.target = r;
       this.turn = r.turn;
-      this.records = cur.records;
+      this.records = group.records;
+      this.opener = group.opener;
+      for (const [k, other] of this.groups) if (other !== group) this.groups.delete(k);
     }
   };
 
@@ -1010,17 +1018,22 @@ class TurnOf {
     this.target = null;
     this.turn = null;
     this.records = [];
+    this.opener = null;
     this.turns = 0;
     this.turnIds.clear();
-    this.live.clear();
+    this.groups.clear();
+    this.tasks.clear();
+    this.named.clear();
   }
 }
 
-/** What a session's own records say: its turns, each with its prompt. */
+/** What a session's own records say: its turns, each with its prompt, by
+ * the turn's own id; or a subagent's tasks, by their ids. */
 class Outline {
   readonly session: string;
   readonly agent: string;
   turns: { id: string; t: number; kind: string; text: string }[] = [];
+  private opensAt = new Map<string, number>();
 
   constructor(session: string, agent = "") {
     this.session = session;
@@ -1028,10 +1041,22 @@ class Outline {
   }
 
   add = (r: SourceRecord) => {
-    if (r.copied || r.session !== this.session || r.agent !== this.agent || r.type !== "message") return;
+    if (r.copied || r.session !== this.session || r.agent !== this.agent) return;
     // A turn a session wrote twice is one.
-    if (r.id !== null && opensTurn(r) && r.t !== null && !this.turns.some((x) => x.id === r.id))
-      this.turns.push({ id: r.id, t: r.t, kind: r.kind, text: r.text });
+    const has = (id: string) => this.turns.some((x) => x.id === id);
+    if (r.type === "turn") {
+      if (this.agent || r.t === null || has(r.id)) return;
+      this.opensAt.set(placeOf(r), this.turns.length);
+      this.turns.push({ id: r.id, t: r.t, kind: "", text: "" });
+      return;
+    }
+    if (r.type !== "message") return;
+    if (this.agent) {
+      if (isTask(r) && r.t !== null && !has(r.id!)) this.turns.push({ id: r.id!, t: r.t, kind: r.kind, text: r.text });
+      return;
+    }
+    const i = this.opensAt.get(placeOf(r));
+    if (i !== undefined && this.turns[i].kind === "") Object.assign(this.turns[i], { kind: r.kind, text: r.text });
   };
 }
 
@@ -1232,6 +1257,9 @@ export interface SessionBrief {
   title: string;
 }
 
+/** The fewest characters show prints, which a turn's essentials fit in. */
+export const MIN_SIZE = 1000;
+
 /** What show answers for a record: the turn it is in, as items, and what was
  * left out of them. */
 export interface TurnAnswer {
@@ -1280,6 +1308,8 @@ const LEFT = 64;
 /** The turn around what a reference names, in about `size` characters of
  * JSON; for a session or a subagent, its turns. */
 export function show(given: string, { size = 4000 }: { size?: number } = {}): TurnAnswer | OutlineAnswer | Missing {
+  // Less than a turn's prompt, record and final answer take, cut short.
+  size = Math.max(size, MIN_SIZE);
   try {
     const at = locate(given, { firstTurn: true });
     if (!at.turn) return outline(at, size);
@@ -1414,7 +1444,7 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
       const who = whoOf(r);
       // The turn's prompt, words, and what the reference names; not what
       // the host adds, nor a message that only holds calls.
-      const opener = r.id !== null && r.id === turn.turn;
+      const opener = r === turn.opener;
       if (!(opener || (r === t && !byCalls) || (who !== "host" && r.text !== ""))) continue;
       drafts.push({
         item: { ...base, who, kind: r.kind },
@@ -1633,7 +1663,7 @@ export function resolve(given: string): ResolveAnswer | Missing {
           : undefined;
     return {
       ref: refOf(host, t.session, t.agent, id),
-      type: t.type === "message" ? (t.id !== null && t.id === t.turn ? "turn" : "message") : "call",
+      type: t.type === "message" ? (t === at.turn.opener && !t.agent ? "turn" : "message") : "call",
       project: s?.project ?? "",
       title: at.firsts.title(s, t.session, redact),
       ...(t.t !== null && { t: stamp(t.t) }),

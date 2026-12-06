@@ -25,8 +25,9 @@ the current folder or under it. Where none started there, they look in the
 nearest folder above that has some, up to the folder just under the home
 folder. In the home folder, or above it, they look only at the sessions
 started in that very folder. The folder is chosen from the sessions that
-started there, whatever `--since` and `--until` say. The answer's `scope`
-says where it looked and how many of its sessions were active in the time
+started there, whatever `--since` and `--until` say; a session the host has
+moved to a folder of another name is found with `--project` or `--all`. The
+answer's `scope` says where it looked and how many of its sessions were active in the time
 asked for:
 
 ```json
@@ -120,7 +121,7 @@ or its day and hour on another. Each item's `ref` follows its session's:
 `claude:aaaa1111-…/toolu_a05`.
 
 `--size` says how many characters of JSON to print at most (4000 unless
-said). The turn's prompt, the record and the agent's final answer are always
+said, 1000 at the least). The turn's prompt, the record and the agent's final answer are always
 shown, in short at the least; the items nearest the record come next, as
 many as fit. A larger size never shows less of a text. `left` counts the
 items left out before and after those shown, and in `chars` the characters
@@ -170,12 +171,12 @@ A reference is spelled from what the host itself records: the host, the
 session's whole id, and the record's own id, with the subagent's id between
 them for a subagent's record.
 
-| Reference                     | Names                                                                                    |
-| ----------------------------- | ---------------------------------------------------------------------------------------- |
-| `claude:SESSION`              | a session                                                                                |
-| `claude:SESSION/RECORD`       | a message, by its id; a call or its result, by the call's id; a turn, by its prompt's id |
-| `claude:SESSION/AGENT`        | a subagent, such as `agent-a1b2c3`                                                       |
-| `claude:SESSION/AGENT/RECORD` | a subagent's record                                                                      |
+| Reference                     | Names                                                                                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `claude:SESSION`              | a session                                                                                                                                 |
+| `claude:SESSION/RECORD`       | a message, by its id; a call or its result, by the call's id; a turn, by the host's id for it, Claude Code's prompt id, else its prompt's |
+| `claude:SESSION/AGENT`        | a subagent, such as `agent-a1b2c3`                                                                                                        |
+| `claude:SESSION/AGENT/RECORD` | a subagent's record                                                                                                                       |
 
 None of these parts is a position, so a reference stays the same as the
 session goes on, as other sessions come, and from one build to the next. A

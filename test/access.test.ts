@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import { isMissing, parseQuery, parseRef, resolve, search, sessions, show } from "../lib/access.ts";
+import { MIN_SIZE, isMissing, parseQuery, parseRef, resolve, search, sessions, show } from "../lib/access.ts";
 import type {
   Hit,
   Item,
@@ -468,6 +468,8 @@ describe("references", () => {
     const copy = found<TurnAnswer>(show(ref(B, "aaaa1111-u001")));
     assert.equal(copy.ref, ref(A, "aaaa1111-u001"));
     assert.equal(copy.session.ref, ref(A));
+    // A's own record, read where it is: no copy is named.
+    assert.equal(copy.copy, undefined);
     assert.equal(found<ResolveAnswer>(resolve(ref(B, "toolu_a01"))).ref, ref(A, "toolu_a01"));
     // Searched together, a copy is never a hit of its own.
     const hits = found<SearchAnswer>(search({ query: '"price list"', all: true, who: ["user"] })).hits;
@@ -629,8 +631,10 @@ describe("show", () => {
     assert.equal(a.turns, 4);
     assert.deepEqual(a.subagents, ["agent-p1sub"]);
     assert.equal(a.title, "Marmalade with [redacted secret]");
-    const small = found<OutlineAnswer>(show(ref(P1), { size: 500 }));
-    assert.ok(JSON.stringify(small).length <= 500);
+    // Less than the fewest characters show prints is that many.
+    const small = found<OutlineAnswer>(show(ref(P1), { size: 300 }));
+    assert.ok(JSON.stringify(small).length <= MIN_SIZE);
+    assert.deepEqual(small, found<OutlineAnswer>(show(ref(P1), { size: MIN_SIZE })));
     assert.equal(small.items.length + (small.left?.turns ?? 0), 4);
   });
 });
@@ -802,5 +806,144 @@ describe("the command line", () => {
     );
     assert.deepEqual(said(run(["search", "pull request"], dir).json as SearchAnswer), ["open the pull request"]);
     assert.equal((run(["search", "pull", "request"], dir).json as SearchAnswer).hits.length, 2);
+  });
+});
+
+describe("turns and scopes", () => {
+  test("a session's newest hits are kept, however many it holds", () => {
+    const dir = at("kumquats");
+    const id = sid(30);
+    let s = session(id, dir);
+    for (let i = 1; i <= 30; i++) s = s.prompt(minute("2026-11-25T09:00:00.000Z", i), `kumquat number ${i}`);
+    putIn(dir, id, s.lines);
+    assert.deepEqual(said(find("kumquat", { cwd: dir, limit: 2 })), ["kumquat number 30", "kumquat number 29"]);
+  });
+
+  test("a result written after the next prompt is in its call's turn", () => {
+    const dir = at("late");
+    const id = sid(31);
+    const s = session(id, dir)
+      .prompt("2026-11-25T10:00:00.000Z", "Start the slow build", { promptId: "lp1" })
+      .call("2026-11-25T10:00:05.000Z", "toolu_late", "Bash", { command: "make slow" })
+      .prompt("2026-11-25T10:01:00.000Z", "Meanwhile, the docs", { promptId: "lp2" })
+      .result("2026-11-25T10:05:00.000Z", "toolu_late", "slow build done", false, { promptId: "lp1" });
+    putIn(dir, id, s.lines);
+    const a = found<TurnAnswer>(show(ref(id, "toolu_late")));
+    assert.ok(a.items.some((i) => i.result === "slow build done"));
+    assert.equal(a.turn, "lp1");
+  });
+
+  test("a turn is named by the host's id for it, which opens it, and listed by its prompt", () => {
+    const dir = at("prompted");
+    const id = sid(32);
+    const s = session(id, dir)
+      .prompt("2026-11-25T11:00:00.000Z", "Plant the fennel", { promptId: "p-1" })
+      .say("2026-11-25T11:00:05.000Z", [text("The fennel is planted.")])
+      .prompt("2026-11-25T12:00:00.000Z", "Water the fennel", { promptId: "p-2" });
+    putIn(
+      dir,
+      id,
+      s.lines.map((l) => (typeof l === "object" && l.type === "assistant" ? { ...l, promptId: "p-1" } : l)),
+    );
+    const o = found<OutlineAnswer>(show(ref(id)));
+    assert.deepEqual(
+      o.items.map((i) => [i.ref, i.text]),
+      [
+        ["p-1", "Plant the fennel"],
+        ["p-2", "Water the fennel"],
+      ],
+    );
+    const [hit] = found<SearchAnswer>(search({ query: "plant", cwd: dir, who: ["user"] })).hits;
+    assert.equal(found<ResolveAnswer>(resolve(hit.ref)).type, "turn");
+    const turn = found<TurnAnswer>(show(ref(id, "p-1")));
+    assert.ok(turn.items.some((i) => i.text === "The fennel is planted."));
+    assert.equal(found<ResolveAnswer>(resolve(ref(id, "p-2"))).type, "turn");
+  });
+
+  test("a background subagent's words after its caller's next prompt are found and shown", () => {
+    const dir = at("background");
+    const id = sid(33);
+    const T = (i: number) => new Date(Date.UTC(2026, 10, 25, 13, 0, i)).toISOString();
+    const main = session(id, dir)
+      .prompt(T(0), "Review the module in the background", { promptId: "b1" })
+      .call(T(1), "toolu_bg", "Agent", { prompt: "Review", run_in_background: true })
+      .result(T(2), "toolu_bg", "started", false, { promptId: "b1", toolUseResult: { agentId: "b01", isAsync: true } })
+      .prompt(T(10), "Meanwhile, fix the typo", { promptId: "b2" });
+    putIn(dir, id, main.lines);
+    const bg = session(id, dir, { tag: "b" })
+      .prompt(T(3), "Review", { isSidechain: true, promptId: "b1" })
+      .say(T(4), [text("first finding: walrus")], { sidechain: true });
+    const later = session(id, dir, { tag: "c" })
+      .say(T(11), [text("second finding: walrus")], { sidechain: true })
+      .lines.map((l) => ({ ...(l as Record<string, unknown>), promptId: "b2" }));
+    put(path.join(projects, folderOf(dir), id, "subagents", "agent-b01.jsonl"), [...bg.lines, ...later]);
+    const hits = found<SearchAnswer>(search({ query: "walrus", cwd: dir, who: ["subagent"] })).hits;
+    assert.equal(hits.length, 2);
+    for (const h of hits) {
+      const own = h.ref.slice(ref(id).length + 1);
+      assert.ok(
+        found<TurnAnswer>(show(h.ref)).items.some((i) => i.ref === own),
+        h.ref,
+      );
+      assert.equal(found<ResolveAnswer>(resolve(h.ref)).ref, h.ref);
+    }
+  });
+
+  test("a fork's copies of every turn name its parent, and stand for it once it is gone", () => {
+    const dir = at("copies");
+    const [p, f] = [sid(34), sid(35)];
+    const parent = session(p, dir)
+      .prompt("2026-11-25T14:00:00.000Z", "first turn about otters")
+      .say("2026-11-25T14:00:05.000Z", [text("Otters noted.")])
+      .prompt("2026-11-25T15:00:00.000Z", "second turn about beavers")
+      .say("2026-11-25T15:00:05.000Z", [text("Beavers noted.")]);
+    putIn(dir, p, parent.lines);
+    putIn(dir, f, [
+      ...parent.lines,
+      ...session(f, dir, { tag: "f" }).prompt("2026-11-25T16:00:00.000Z", "the fork's own").lines,
+    ]);
+    for (const w of ["otters", "beavers"]) {
+      const [h] = found<SearchAnswer>(search({ query: w, cwd: dir, who: ["user"] })).hits;
+      assert.ok(h.ref.startsWith(ref(p) + "/"), h.ref);
+      assert.equal(found<ResolveAnswer>(resolve(ref(f, h.ref.split("/").at(-1)!))).ref, h.ref);
+    }
+    fs.renameSync(transcript(dir, p), path.join(tmp, "gone.jsonl"));
+    for (const w of ["otters", "beavers"]) {
+      const [h] = found<SearchAnswer>(search({ query: w, cwd: dir, who: ["user"] })).hits;
+      assert.equal(h.copy, ref(f));
+      found<TurnAnswer>(show(h.ref));
+    }
+  });
+
+  test("a transcript last changed before --since is not read", () => {
+    const dir = at("stale");
+    const id = sid(36);
+    putIn(
+      dir,
+      id,
+      session(id, dir)
+        .prompt("2026-11-26T09:00:00.000Z", "Look out")
+        .say("2026-11-26T09:00:05.000Z", [text("quokka sighting")]).lines,
+    );
+    // Its record says later than its last change, which no host writes.
+    fs.utimesSync(transcript(dir, id), new Date("2026-11-01"), new Date("2026-11-01"));
+    const since = Date.parse("2026-11-20T00:00:00Z") / 1000;
+    // Its prompts say whether the folder has sessions; its agent's words are
+    // not read.
+    assert.deepEqual(said(find("quokka", { cwd: dir, since })), []);
+    assert.deepEqual(said(find("quokka", { cwd: dir })), ["quokka sighting"]);
+  });
+
+  test("a project's sessions are those sessions names after it, wherever the host keeps them", () => {
+    const dir = at("moved", "here");
+    const id = sid(37);
+    // Kept under another folder than the one it worked in, as a move leaves it.
+    put(
+      path.join(projects, "-elsewhere", `${id}.jsonl`),
+      session(id, dir).prompt("2026-11-26T10:00:00.000Z", "the moved one").lines,
+    );
+    const all = listed(found<SessionsAnswer>(sessions({ all: true, limit: 500 }))).find((s) => s.ref === ref(id))!;
+    const mine = listed(found<SessionsAnswer>(sessions({ project: all.project, limit: 500 }))).map((s) => s.ref);
+    assert.ok(mine.includes(ref(id)), all.project);
   });
 });

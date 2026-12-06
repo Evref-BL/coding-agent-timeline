@@ -183,7 +183,8 @@ each answers.",
   show REF         the turn around a reference: its prompt, the agent's text,
                    the calls with their arguments in short and their results;
                    for a session, its turns
-  --size CHARS     how many characters of JSON to print at most (default 4000)
+  --size CHARS     how many characters of JSON to print at most (default 4000,
+                   1000 at the least)
   resolve REF      what a reference names, and where, or why it cannot be found`;
 
 /** A command's answer to a mistake in its arguments: status 2. */
