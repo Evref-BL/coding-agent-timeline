@@ -53,7 +53,8 @@ import { sessionName } from "../search.ts";
 import { MAC, tip } from "../dom.ts";
 import { CTX_MAX } from "../controls.ts";
 import { lanes, markedPrs, sessionLane, stepAt } from "../layout.ts";
-import { markers } from "../markers.ts";
+import { markers, targetOf } from "../markers.ts";
+import { anchorText, targetName } from "../refs.ts";
 import { soloed } from "../lanes.ts";
 import { groupNames } from "../draw.ts";
 import { reportCommand } from "../picks.ts";
@@ -273,14 +274,21 @@ export function timelineTip(h): ComponentChildren {
         </>
       );
     case "marker": {
-      const m = markers.value[h.m];
+      const m = markers.value[h.m],
+        t = targetOf(m);
       return (
         <>
           <b>{m.n}</b> <span class="k">{`· marker ${h.m + 1}`}</span>
           <div class="k">{dfFullSec.format(dateOf(m.t - T0))}</div>
+          {t ? (
+            <div>{`On ${targetName(t)}`}</div>
+          ) : m.at ? (
+            <div class="k">{`Its element, ${anchorText(m.at)}, is not on this page: it marks the time only.`}</div>
+          ) : null}
+          {m.c ? <div class="comment">{m.c}</div> : null}
           <div class="k">
-            Click to centre the view on it; “,” and “.” go from one to the next. Locations, at the top, renames or
-            deletes it.
+            {t ? "Click to centre the view on it and open its element" : "Click to centre the view on it"}; “,” and “.”
+            go from one to the next. Locations, at the top, renames it, comments on it or deletes it.
           </div>
         </>
       );

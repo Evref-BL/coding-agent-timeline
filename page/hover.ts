@@ -10,9 +10,10 @@ import { draw, drawAll, frames, stepGroup, stepOk, toggleGroup } from "./draw.ts
 import { setView, siblingsOf } from "./pointer.ts";
 import { headerEnd, hit, laneAt } from "./hit.ts";
 import { renderPanel } from "./panel.ts";
-import { copyText, pick, reportCommand } from "./picks.ts";
+import { copyText, pick, reportCommand, showLaneOf } from "./picks.ts";
 import { setHidden } from "./stats.ts";
-import { centreOnMarker, keyOf, markers } from "./markers.ts";
+import { centreOnMarker, keyOf, markers, targetOf } from "./markers.ts";
+import type { Target } from "./refs.ts";
 import { hideTip, placeTip, showTip, timelineTip } from "./ui/tip.tsx";
 
 // What the pointer was on when the timeline was last drawn for it: a move
@@ -58,10 +59,14 @@ export function hover(e) {
 export function click(e) {
   const h = hit(e);
   if (!h) return;
-  // A marker's flag centres the view on it, as its Go in Locations does.
+  // A marker's flag centres the view on it, as its Go in Locations does,
+  // and opens the element it is anchored to.
   if (h.kind === "marker") {
     const m = markers.value[h.m];
-    if (m) centreOnMarker(keyOf(m));
+    if (!m) return;
+    centreOnMarker(keyOf(m));
+    const t = targetOf(m);
+    if (t) openTarget(t);
     return;
   }
   if (h.kind === "hide") {
@@ -114,6 +119,13 @@ export function click(e) {
   } else if (["call", "commit", "pr", "release", "aprompt"].includes(h.kind)) pick(h.kind, h.i);
   else if (h.kind === "session") pick("session", h.s);
   else if (h.kind === "item") pick("item", h.i, false, h.rt);
+}
+/** Opens `t` in the panel. `zoom` brings it to the middle of the view;
+ * without, the time range stays and its lane comes into sight. */
+export function openTarget(t: Target, zoom?: boolean) {
+  if (t.k === "turn") select(t.i, zoom);
+  else pick(t.k, t.i, zoom, t.rt);
+  if (!zoom) showLaneOf(t);
 }
 export function select(k, zoom?) {
   if (!(state.msgSel && state.msgSel.kind === "msg" && state.msgSel.k === k)) state.msgSel = null;

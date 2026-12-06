@@ -11,6 +11,7 @@ import { $ } from "../dom.ts";
 import { state, view } from "../state.ts";
 import {
   BLANKED,
+  exportComments,
   exportHtml,
   exportKeep,
   exportName,
@@ -19,6 +20,7 @@ import {
   keepable,
   makeExport,
   saveExport,
+  setComments,
   setKeep,
   setPlugin,
   type Keep,
@@ -29,8 +31,8 @@ import { Popover, closePopover } from "./popover.tsx";
 
 /** What the box shows of an export, and its page, packed once, with the
  * name it is saved under, taken with its data. */
-function exported(keep: Keep, plugins: Plugged) {
-  const { data: d, counts } = makeExport(keep, plugins),
+function exported(keep: Keep, plugins: Plugged, comments: boolean) {
+  const { data: d, counts } = makeExport(keep, plugins, comments),
     blanked = REPORT ? (JSON.stringify(d).match(BLANKED) || []).length : 0;
   const texts: Record<LeftOut, number | string> = {
     prompts: d.prompts.filter((p) => p.k < 3).length,
@@ -50,6 +52,7 @@ function exported(keep: Keep, plugins: Plugged) {
     texts,
     // What there is to keep, and in a report only what the export holds.
     keeps: (Object.entries(EXPORT_KEEP) as [LeftOut, string][]).filter(([k]) => keepable(k) && (!REPORT || texts[k])),
+    comments: counts.comments,
     a: fmt(view.a),
     b: fmt(view.b),
     project: state.project >= 0 ? D.projects[state.project] : null,
@@ -58,17 +61,18 @@ function exported(keep: Keep, plugins: Plugged) {
   };
 }
 
-/** The export of the view as it is now, keeping what `keep` and `plugins`
- * say, which the box shows and Save and Preview take: `changed` turns true
- * once anything it was made from changes, and `stop` stops following it. */
-function snapshot(keep: Keep, plugins: Plugged) {
+/** The export of the view as it is now, keeping what `keep`, `plugins` and
+ * `comments` say, which the box shows and Save and Preview take: `changed`
+ * turns true once anything it was made from changes, and `stop` stops
+ * following it. */
+function snapshot(keep: Keep, plugins: Plugged, comments: boolean) {
   const changed = signal(false);
   let made: ReturnType<typeof exported> | undefined;
   // The effect makes the export, following all it reads, the view's range
   // and the lanes' heights and colours with the rest. It runs again at the
   // first change, which it only notes.
   const stop = effect(() => {
-    if (made === undefined) made = exported(keep, plugins);
+    if (made === undefined) made = exported(keep, plugins, comments);
     else changed.value = true;
   });
   return { ...made, changed: changed as ReadonlySignal<boolean>, stop };
@@ -99,8 +103,9 @@ function Contents() {
   // the view changes, the box says so, and Save and Preview wait for Update.
   // Packing the page is what costs: it is not packed again on every change.
   const keep = exportKeep.value,
-    plugins = exportPlugins.value;
-  const snap = useMemo(() => snapshot(keep, plugins), [keep, plugins]);
+    plugins = exportPlugins.value,
+    comments = exportComments.value;
+  const snap = useMemo(() => snapshot(keep, plugins, comments), [keep, plugins, comments]);
   useLayoutEffect(() => snap.stop, [snap]);
   const { d, blanked, texts, keeps, a, b, project, file } = snap,
     changed = snap.changed.value;
@@ -161,6 +166,18 @@ function Contents() {
             <span class="note">{`· ${texts[k].toLocaleString()}`}</span>
           </label>
         ))}
+        {snap.comments > 0 && (
+          <label title="The comments of the markers in range: your own words, and the reason to send it">
+            <input
+              type="checkbox"
+              data-keep="comments"
+              checked={comments}
+              onChange={(e) => setComments(e.currentTarget.checked)}
+            />
+            {" Comments "}
+            <span class="note">{`· ${snap.comments.toLocaleString()}`}</span>
+          </label>
+        )}
       </fieldset>
       {PLUGINS.length > 0 && (
         <fieldset>

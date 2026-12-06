@@ -85,6 +85,38 @@ async function hideMarks(p: Page, names: string[]) {
 
 const turn = (p: Page) => find(p, "price", "p", "Add the price list");
 
+/** Markers as the page keeps them, on the fixture: one on a turn, one on a
+ * call by its time and tool, a time marker, and one whose session is not in
+ * the data, most with a comment. */
+const MARKERS = [
+  {
+    t: 1793610900,
+    n: "Catalogue",
+    c: "The catalogue's prices come from the supplier.\nCheck them before the release.",
+    at: { s: "aaaa1111-0000-4000-8000-000000000001", p: "aaaa1111-u031" },
+  },
+  { t: 1793613600, n: "Coffee break" },
+  {
+    t: 1793714405,
+    n: "Image made",
+    c: "The image the parser loads in.",
+    at: { s: "cccc3333-0000-4000-8000-000000000003", c: "@2026-11-03T14:00:05Z/image_create" },
+  },
+  {
+    t: 1793718000,
+    n: "Gone",
+    c: "A session another build left out.",
+    at: { s: "99999999-0000-4000-8000-000000000009", p: "99999999-u001" },
+  },
+];
+
+/** The page opened again holding `MARKERS`. */
+async function withMarkers(p: Page) {
+  await p.evaluate((list) => localStorage.setItem("usage-timeline.markers", JSON.stringify(list)), MARKERS);
+  await p.reload();
+  await p.waitForFunction(() => document.querySelector("#stats")?.textContent);
+}
+
 export const STATES: State[] = [
   // The fixture's page: each view and surface.
   { name: "open", page: "fixture" },
@@ -176,6 +208,31 @@ export const STATES: State[] = [
     },
   },
   { name: "locations", page: "fixture", go: (p) => p.click("#locBtn") },
+  {
+    name: "markers",
+    page: "fixture",
+    go: async (p) => {
+      await withMarkers(p);
+      await p.click("#locBtn");
+    },
+  },
+  {
+    name: "marker-turn",
+    page: "fixture",
+    go: async (p) => {
+      await turn(p);
+      await p.click("#mark");
+      await p.fill("#panel [data-sec=t-markers] textarea", "Where the prices first came in.");
+    },
+  },
+  {
+    name: "markers-in-view",
+    page: "fixture",
+    go: async (p) => {
+      await withMarkers(p);
+      await range(p, "All");
+    },
+  },
   { name: "order", page: "fixture", go: (p) => p.click("#ordBtn") },
   {
     name: "hidden",

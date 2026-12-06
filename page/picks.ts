@@ -8,8 +8,10 @@ import {
   D,
   RT,
   S,
+  P,
   agentPromptsOf,
   apEnd,
+  cA,
   cD,
   cF,
   cP,
@@ -79,25 +81,47 @@ export function pick(k, i, zoom?, rt?) {
   state.sel = pickTurn(state.pick);
   const [a, b] = pickExtent(state.pick);
   if (a != null && (zoom === true || (zoom === "out" && (b < view.a || a > view.b)))) {
-    // Its group opens, so that its lane is there to scroll to.
-    const group = k === "commit" || k === "pr" || k === "release" ? "repos" : k === "item" ? RT[rt].key : "sessions";
-    if (state.shut.has(group) || !state.open[group]) openGroup(group);
+    openGroupOf(state.pick);
     // To the thing exactly, a minute at least.
     setView(a, b);
-    const q = state.pick,
-      r = k === "commit" ? D.commits[i][1] : k === "pr" ? prRepo[i] : k === "release" ? repoOf(D.releases[i].r) : -1;
-    const s = k === "call" ? cSe[i] : k === "session" ? i : g >= 0 ? AG[g][0] : -1;
-    const L =
-      g >= 0 && agentLane[g] >= 0
-        ? lanes[agentLane[g]]
-        : s >= 0
-          ? lanes[sessionLane[s]]
-          : lanes.find((L) =>
-              r >= 0 ? L.type === "repo" && L.r === r : L.type === "item" && L.rt === q.rt && L.i === q.i,
-            );
+    const L = laneOf(state.pick);
     if (L) wrap.scrollTop = Math.max(0, L.y - 80);
   } else drawAll();
   renderPanel();
+}
+// Its group opens, so that its lane is there to scroll to; true if it was
+// shut.
+function openGroupOf(q: Readonly<Picked> | { readonly k: "turn"; readonly rt?: undefined }) {
+  const k = q.k,
+    group = k === "commit" || k === "pr" || k === "release" ? "repos" : k === "item" ? RT[q.rt].key : "sessions";
+  if (!state.shut.has(group) && state.open[group]) return false;
+  openGroup(group);
+  return true;
+}
+// The lane that draws what `q` picks, or a turn: a subagent's, its session's,
+// its repository's, the resource's.
+function laneOf(q: Readonly<Picked> | { readonly k: "turn"; readonly i: number; readonly rt?: undefined }) {
+  const { k, i } = q,
+    g = k === "aprompt" ? AP[i].g : k === "call" ? cA[i] : -1,
+    r = k === "commit" ? D.commits[i][1] : k === "pr" ? prRepo[i] : k === "release" ? repoOf(D.releases[i].r) : -1;
+  const s = k === "call" ? cSe[i] : k === "session" ? i : k === "turn" ? P[i].s : k === "aprompt" ? AG[AP[i].g][0] : -1;
+  return g >= 0 && agentLane[g] >= 0
+    ? lanes[agentLane[g]]
+    : s >= 0
+      ? lanes[sessionLane[s]]
+      : lanes.find((L) =>
+          r >= 0
+            ? (L.type === "repo" && L.r === r) || (L.type === "repoAll" && L.repos.includes(r))
+            : L.type === "item" && L.rt === q.rt && L.i === i,
+        );
+}
+/** Brings what `q` picks, or a turn, into sight without changing the time
+ * range: its group opens, and its lane scrolls into view when it is not. */
+export function showLaneOf(q: Readonly<Picked> | { readonly k: "turn"; readonly i: number; readonly rt?: undefined }) {
+  if (openGroupOf(q)) relayout();
+  const L = laneOf(q);
+  if (L && (L.y < wrap.scrollTop || L.y + L.h > wrap.scrollTop + wrap.clientHeight))
+    wrap.scrollTop = Math.max(0, L.y - 80);
 }
 /** What Previous and Next go through, from what `q` picks. */
 export function pickSiblings(q: Readonly<Picked>) {

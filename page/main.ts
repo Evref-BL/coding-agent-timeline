@@ -7,7 +7,7 @@ import "./format.ts";
 import "./state.ts";
 import "./search.ts";
 import { $ } from "./dom.ts";
-import "./controls.ts";
+import { goToRef } from "./controls.ts";
 import { buildPrSteps, relayout } from "./layout.ts";
 import "./markers.ts";
 import "./align.ts";
@@ -74,3 +74,21 @@ document
   .setAttribute("aria-pressed", "true");
 if (reloaded) restoreSel(history.state);
 keepRange();
+
+// A reference in the page's address, #ref=REF, opens what it names: as the
+// page opens, unless a reload went back to an entry, and as the address
+// changes. One that names nothing on this page is searched for.
+function openAddressRef() {
+  const m = /^#ref=(.+)$/s.exec(location.hash);
+  if (!m) return;
+  let ref: string;
+  try {
+    ref = decodeURIComponent(m[1]);
+  } catch {
+    return;
+  }
+  goToRef(ref);
+  keepRange();
+}
+if (!reloaded) openAddressRef();
+addEventListener("hashchange", openAddressRef);

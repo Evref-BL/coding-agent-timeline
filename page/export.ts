@@ -1,7 +1,7 @@
 // Export: the view as a page of its own.
 
 import { signal, type ReadonlySignal } from "@preact/signals";
-import type { LeftOut, PageData, Picked, Session, View } from "../lib/data.ts";
+import type { LeftOut, PageData, Picked, SavedMarker, Session, View } from "../lib/data.ts";
 import { VERSION } from "../lib/data-rules.ts";
 import {
   AG,
@@ -48,7 +48,7 @@ import {
 import { lowerBound } from "./format.ts";
 import { SCOPES, state, view } from "./state.ts";
 import { laneScale } from "./layout.ts";
-import { markers } from "./markers.ts";
+import { markers, targetOf } from "./markers.ts";
 import { SORTS, order, shownItem, shownRepo, shownSession } from "./lanes.ts";
 import { laneColors } from "./draw.ts";
 import { toInput } from "./history.ts";
@@ -68,6 +68,9 @@ import { toInput } from "./history.ts";
 // A report keeps the calls, their details and failures, and leaves out
 // what was written: the prompts, the answers, the titles and branches, and
 // each call's arguments and answer. Export's box makes these choices.
+// The markers in range go with it, their comments unless left out, each
+// anchored to its element where the export holds it: an anchor to anything
+// else would name what is not in the file.
 /** What an export keeps of the texts EXPORT_KEEP names, by key. */
 export type Keep = Readonly<Partial<Record<LeftOut, boolean>>>;
 /** Whether an export keeps each plugin's kinds and resources, by name. */
@@ -118,15 +121,26 @@ export const exportPlugins: ReadonlySignal<Plugged> = pluginSignal;
 export function setPlugin(name: string, on: boolean) {
   pluginSignal.value = { ...pluginSignal.value, [name]: on };
 }
+const commentsSignal = signal(true);
+/** Whether an export keeps the markers' comments: the reader's own words,
+ * and the reason to send it. */
+export const exportComments: ReadonlySignal<boolean> = commentsSignal;
+export function setComments(on: boolean) {
+  commentsSignal.value = on;
+}
 let exportCounts: Record<string, number> = {};
-/** The export of the view as it is now, keeping what `keep` and `plugged`
- * say: its data, and how many answers, branches, calls held in depth and logs
- * it may keep. */
-export function makeExport(keep: Keep = exportKeep.value, plugged: Plugged = exportPlugins.value) {
-  const data = exportData(keep, plugged);
+/** The export of the view as it is now, keeping what `keep`, `plugged` and
+ * `comments` say: its data, and how many answers, branches, calls held in
+ * depth, logs and markers' comments it may keep. */
+export function makeExport(
+  keep: Keep = exportKeep.value,
+  plugged: Plugged = exportPlugins.value,
+  comments: boolean = exportComments.value,
+) {
+  const data = exportData(keep, plugged, comments);
   return { data, counts: exportCounts };
 }
-function exportData(keep: Keep, plugged: Plugged): PageData {
+function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
   const A = Math.floor(view.a),
     B = Math.ceil(view.b);
   const keptEvidence = (list) => (keep.logs ? list : list.filter((x) => !isLog(x)));
@@ -174,6 +188,7 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
     const whole = s.a >= A && s.b <= B;
     const o: Session = {
       id: s.id,
+      ...(s.uid && { uid: s.uid }),
       title: keep.titles ? s.title : "Session " + s.id,
       p: proj(s.p),
       entry: s.entry,
@@ -207,6 +222,7 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
         .filter((x) => x >= A && x <= B)
         .map((x) => x - t);
     return {
+      ...(p.id && { id: p.id }),
       s: sMap[p.s],
       t: T(p.t),
       e: T(p.e ?? p.t),
@@ -270,7 +286,7 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
     if (g < 0) return 0;
     if (gMap[g] < 0) {
       gMap[g] = agents.length;
-      agents.push([sMap[AG[g][0]], AG[g][1] >= 0 ? cMap[AG[g][1]] : -1]);
+      agents.push([sMap[AG[g][0]], AG[g][1] >= 0 ? cMap[AG[g][1]] : -1, ...(AG[g][2] ? [AG[g][2]] : [])]);
     }
     return gMap[g] + 1;
   });
@@ -288,6 +304,7 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
           .map((x) => x - t);
     apMap[j] = agentPrompts.length;
     agentPrompts.push({
+      ...(p.id && { id: p.id }),
       g: gMap[p.g],
       t: T(p.t),
       x: keep.prompts ? p.x : "",
@@ -334,7 +351,8 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
     });
   });
   const releases = [],
-    lMap = new Map();
+    lMap = new Map(),
+    iMaps = new Map<(typeof RT)[number], Int32Array>();
   D.releases.forEach((r, i) => {
     if (r.t >= A && r.t <= B && shownRepo(repoOf(r.r))) {
       lMap.set(i, releases.length);
@@ -369,6 +387,7 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
         const iMap = new Int32Array(t.items.length).fill(-1),
           items = [],
           tied = [];
+        iMaps.set(t, iMap);
         t.items.forEach((it, i) => {
           if (it.c == null || !shownItem(t, i) || it.c > B || (it.d ?? it.l ?? it.c) < A) return;
           iMap[i] = items.length;
@@ -401,6 +420,38 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
   // And the kinds' marks the legend hides, of the kinds it holds only: a
   // plugin left out takes its kinds' names out of the file.
   const kinds = new Set([...D.kinds, ...Object.values(plugins).flatMap((p) => p.kinds)].map((k) => "kind:" + k.n));
+  // Whether the export holds the element `m` is anchored to, under the
+  // anchor it keeps: a call cut at the range's start keeps no time of its own.
+  const holds = (m: (typeof markers.value)[number]) => {
+    const t = targetOf(m);
+    if (!t) return false;
+    switch (t.k) {
+      case "session":
+        return sMap[t.i] >= 0;
+      case "turn":
+        return pMap[t.i] >= 0;
+      case "aprompt":
+        return apMap[t.i] >= 0;
+      case "call":
+        return cMap[t.i] >= 0 && (cS[t.i] > A || !m.at.c?.startsWith("@"));
+      case "commit":
+        return kMap.has(t.i);
+      case "pr":
+        return qMap.has(t.i);
+      case "release":
+        return lMap.has(t.i);
+      case "item":
+        return (iMaps.get(RT[t.rt])?.[t.i] ?? -1) >= 0;
+    }
+  };
+  const inRange = markers.value.filter((m) => m.t >= A + T0 && m.t <= B + T0);
+  exportCounts.comments = inRange.filter((m) => m.c).length;
+  const keptMarkers = inRange.map(({ t, n, c, at }, j): SavedMarker => ({
+    t,
+    n,
+    ...(comments && c && { c }),
+    ...(at && holds(inRange[j]) && { at }),
+  }));
   return {
     v: VERSION,
     t0: D.t0 + A,
@@ -430,6 +481,7 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
     ...(REPORT && { report: 1 }),
     ...(D.evidence && { evidence: keptEvidence(D.evidence) }),
     ...(D.prices && { prices: D.prices }),
+    ...(D.callIds && { callIds: calls.map((i) => D.callIds[i]) }),
     ...(D.depth &&
       keep.depth && {
         depth: { args: calls.map((i) => D.depth.args[i]), answers: calls.map((i) => D.depth.answers[i]) },
@@ -449,7 +501,7 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
       shut: [...state.shut].filter((k) => !dropped.has(k)),
       subs: sessions.map((o) => o.id).filter((id) => state.subs.has(id)),
       marks: [...state.hiddenMarks].filter((m) => !m.startsWith("kind:") || kinds.has(m)),
-      markers: markers.value.filter((m) => m.t >= A + T0 && m.t <= B + T0),
+      markers: keptMarkers,
       heights: ofLanes(laneScale.value),
       colors: ofLanes(laneColors.value),
       soloSafe: [...state.soloSafe].filter((k) => laneKeys.has(k)),

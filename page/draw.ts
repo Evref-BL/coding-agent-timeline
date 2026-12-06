@@ -73,7 +73,8 @@ import {
   sessionLane,
   stepAt,
 } from "./layout.ts";
-import { markerX, markers } from "./markers.ts";
+import { markerX, markers, targetOf } from "./markers.ts";
+import type { Target } from "./refs.ts";
 import { placeCursor } from "./cursor.ts";
 import { laneKey, soloPick, soloed } from "./lanes.ts";
 import { drawOverview } from "./overview.ts";
@@ -249,6 +250,7 @@ export function draw() {
   }
   drawPicked(top);
   drawHover(top);
+  drawMarked(top);
   drawDimmed(top);
   drawSoloButtons(top);
   drawReportButton(top);
@@ -1390,6 +1392,58 @@ function drawAgentOverlay(L, y) {
     ctx.fillStyle = on ? colors.accent : fill;
     ctx.fill();
   }
+}
+// Where an element a marker is anchored to is drawn, [x, y] on the canvas,
+// or null where it is not in view: a call's place, the middle of a prompt's
+// or a release's mark, or a session's start on its prompt row.
+function markedAt(t: Target, top: number): [number, number] | null {
+  const at = (L, time: number, dy: number): [number, number] | null =>
+    L && time >= drawn.a && time <= drawn.b ? [xOf(time), L.y - top + AXIS + dy] : null;
+  const repoLane = (r: number) =>
+    lanes.find((L) => L.type === "repo" && L.r === r) ?? lanes.find((L) => L.type === "repoAll" && L.repos.includes(r));
+  switch (t.k) {
+    case "session":
+      return at(lanes[sessionLane[t.i]], Math.max(S[t.i].a, drawn.a), PROW / 2);
+    case "turn":
+      return at(lanes[sessionLane[P[t.i].s]], P[t.i].t, PROW / 2);
+    case "aprompt": {
+      const g = AP[t.i].g;
+      return at(lanes[agentLane[g] >= 0 ? agentLane[g] : sessionLane[AG[g][0]]], AP[t.i].t, PROW / 2);
+    }
+    case "call": {
+      const p = callPlaces(t.i, top)[0];
+      return p ? [p[0], p[1] + p[3] / 2] : null;
+    }
+    case "commit":
+      return at(repoLane(D.commits[t.i][1]), D.commits[t.i][0], CROW / 2);
+    case "release":
+      return at(repoLane(repoOf(D.releases[t.i].r)), D.releases[t.i].t, CROW / 2);
+    case "pr": {
+      const L = repoLane(prRepo[t.i]),
+        row = L?.pack?.row.get(t.i);
+      return at(L, Math.max(D.prs[t.i].a, drawn.a), row != null ? CROW + row * PRH + PRH / 2 : CROW / 2);
+    }
+    case "item": {
+      const L = lanes.find((L) => L.type === "item" && L.rt === t.rt && L.i === t.i),
+        c = RT[t.rt].items[t.i].c;
+      return c == null ? null : at(L, Math.max(c, drawn.a), L ? L.h / 2 : 0);
+    }
+  }
+}
+// The elements markers are anchored to: a ring in the markers' colour.
+function drawMarked(top) {
+  if (!markers.value.length) return;
+  ctx.strokeStyle = colors.marker;
+  ctx.lineWidth = 2;
+  for (const m of markers.value) {
+    const t = targetOf(m),
+      p = t && markedAt(t, top);
+    if (!p || p[0] < GUTTER) continue;
+    ctx.beginPath();
+    ctx.arc(p[0], p[1], 6, 0, 7);
+    ctx.stroke();
+  }
+  ctx.lineWidth = 1;
 }
 function drawHover(top) {
   const h = state.hover;

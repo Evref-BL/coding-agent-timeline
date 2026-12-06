@@ -876,6 +876,104 @@ main {
 .list li.click:hover {
   background: var(--hover);
 }
+/* A reference to copy: on one line where it fits, wrapped anywhere where
+   it does not. */
+.ref {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin-top: 10px;
+}
+.ref code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  background: var(--surface-2);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.ref + .meta {
+  margin: 4px 0 0;
+}
+/* A marker in the panel: its line, then what it is on and its comment. */
+.list.markers li {
+  flex-direction: column;
+  gap: 3px;
+}
+.list.markers li > .line {
+  gap: 6px;
+  align-items: center;
+}
+.list.markers .num,
+.loc .num {
+  flex: none;
+  min-width: 14px;
+  color: var(--marker);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.list.markers input.name,
+.loc input.name {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+}
+.list.markers input.name:hover,
+.list.markers input.name:focus,
+.loc input.name:hover,
+.loc input.name:focus {
+  border-color: var(--border);
+  background: var(--surface);
+}
+.list.markers .at,
+.loc .at {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+.list.markers .btn {
+  padding: 2px 6px;
+}
+.list li > .mnote {
+  display: block;
+  flex-basis: 100%;
+  min-width: 0;
+  padding-left: 20px;
+}
+.mnote .said {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.mnote .on,
+.mnote .meta {
+  color: var(--ink-2);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+textarea.comment {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 2px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+  field-sizing: content;
+  min-height: 1.9em;
+  max-height: 12em;
+}
 code,
 .mono {
   font:
@@ -1077,39 +1175,15 @@ main.panel-folded .panel-box {
   margin-top: 2px;
 }
 .pop.loc {
-  width: 400px;
+  width: 440px;
 }
 .loc li {
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-}
-.loc .num {
-  flex: none;
-  min-width: 14px;
-  color: var(--marker);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 .loc .num.view {
   color: var(--ink-2);
-}
-.loc input.name {
-  flex: 1;
-  min-width: 0;
-  padding: 2px 5px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: none;
-}
-.loc input.name:hover,
-.loc input.name:focus {
-  border-color: var(--border);
-  background: var(--surface);
-}
-.loc .at {
-  flex: none;
-  color: var(--ink-2);
-  font-size: 11px;
 }
 .loc .list button {
   margin-left: 0;
@@ -1212,6 +1286,13 @@ a {
 }
 .tip .mono {
   overflow-wrap: anywhere;
+}
+.tip .comment {
+  margin: 3px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 14em;
+  overflow: hidden;
 }
 .empty {
   color: var(--ink-2);

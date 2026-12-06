@@ -12,6 +12,9 @@ import { buildOverview } from "./overview.ts";
 import { setView, zoomAt } from "./pointer.ts";
 import { hideTip } from "./ui/tip.tsx";
 import { renderPanel } from "./panel.ts";
+import { looksLikeRef, parseRef } from "./refs.ts";
+import { openTarget } from "./hover.ts";
+import { closePick } from "./picks.ts";
 
 // ---- Controls -------------------------------------------------------------
 $("side").checked = state.side;
@@ -69,6 +72,28 @@ export function searchNow() {
 export function clearSearch() {
   typedSignal.value = "";
   state.q = "";
+}
+/** Opens what the reference `text` names, as pasted in the search field or
+ * given in the page's address, in the middle of the view, and empties the
+ * search: false, the search left as it is, where it names nothing on this
+ * page or is no reference. */
+export function openRef(text: string): boolean {
+  const t = looksLikeRef(text) ? parseRef(text) : null;
+  if (!t) return false;
+  clearTimeout(qTimer);
+  qTimer = undefined;
+  clearSearch();
+  openTarget(t, true);
+  return true;
+}
+/** Opens what the reference `text` names, as Enter in the search field or
+ * the page's address asks: where it names nothing on this page, it is
+ * searched for, and the panel shows what was found, which says so. */
+export function goToRef(text: string) {
+  if (openRef(text)) return;
+  typeSearch(text);
+  searchNow();
+  closePick();
 }
 /** Searches in the kinds `scope` names, and keeps them. */
 export function setScope(scope: ReadonlySet<string>) {

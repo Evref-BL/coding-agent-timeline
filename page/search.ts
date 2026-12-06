@@ -50,7 +50,7 @@ export function search() {
   });
   if (in_("sessions")) {
     S.forEach((x, i) => {
-      if (visibleProject(x.p) && (has(sessionName(i)) || has(D.projects[x.p]) || has(x.id))) {
+      if (visibleProject(x.p) && (has(sessionName(i)) || has(D.projects[x.p]) || has(x.id) || (x.uid && has(x.uid)))) {
         m.session[i] = 1;
         m.sessions.push(i);
       }

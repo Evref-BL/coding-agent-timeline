@@ -56,6 +56,8 @@ import { select, stepPrompt, turnSteps } from "../hover.ts";
 import { pick } from "../picks.ts";
 import { around, clearFails, closeTurn, goTo, pickFails, repoLastAt } from "../panel.ts";
 import { Mixer } from "./mixer.tsx";
+import { typed } from "../controls.ts";
+import { looksLikeRef, parseRef } from "../refs.ts";
 import { PickView } from "./picks.tsx";
 import {
   AllFoundLanes,
@@ -65,8 +67,12 @@ import {
   Fact,
   KindBars,
   LaneSet,
+  MarkButton,
+  MarkersInView,
+  MarkersOn,
   Messages,
   OpenRow,
+  RefLine,
   Section,
   Subagents,
   failMessage,
@@ -320,6 +326,7 @@ function InView() {
     <>
       <h2>In view</h2>
       <p class="meta">{`${fmt(a)} – ${fmt(b)}`}</p>
+      <MarkersInView />
       <Section id="work" title="Agent work">
         {w.span || w.turns || w.errors.length ? (
           <div class="facts">{workFacts(w)}</div>
@@ -506,6 +513,13 @@ function Found({ qm }) {
               .join(", ")
           : "nothing: choose what to search in beside the box"
       }. Blue on the timeline. Click one to go to it.`}</p>
+      {looksLikeRef(typed.value) && (
+        <p class="meta">
+          {parseRef(typed.value)
+            ? "A reference: Enter opens what it names."
+            : "A reference to nothing on this page: an agent reads it with coding-agent-timeline show."}
+        </p>
+      )}
       <AllFoundLanes parts={found} />
       {kinds.map(
         (k) =>
@@ -559,7 +573,8 @@ function Turn({ k }: { k: number }) {
     oneModel = w.models.size <= 1;
   const commits = pCommits[k],
     prs = pPrs[k],
-    turns = turnSteps(k);
+    turns = turnSteps(k),
+    here = { k: "turn", i: k } as const;
   return (
     <>
       <h2>
@@ -604,6 +619,7 @@ function Turn({ k }: { k: number }) {
         <button class="btn" id="zt" onClick={(e) => keepFocus(e.currentTarget, "same", () => select(k, true))}>
           Zoom to turn
         </button>
+        <MarkButton t={here} />
         <button
           class="btn"
           id="cl"
@@ -613,6 +629,8 @@ function Turn({ k }: { k: number }) {
           Close
         </button>
       </div>
+      <RefLine t={here} />
+      <MarkersOn id="t-markers" t={here} />
       {/* Its boxes that scroll are the turn's own: another turn's start at their top. */}
       <div class="text" key={k}>
         {p.x ? p.x : leftOut("prompts") ? <span class="meta">Text left out of this export</span> : ""}

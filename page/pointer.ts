@@ -5,7 +5,8 @@ import { RT, dataStart, nowRel } from "./data.ts";
 import { colors, placeView, state, view } from "./state.ts";
 import { ctx, ov, tl, wrap } from "./dom.ts";
 import { AXIS, GUTTER, H, RH, VK, W, keepHeights, lanes, relayout, rhOf, setLaneScale, vzoom } from "./layout.ts";
-import { addMarker, recallView, stepMarker, views } from "./markers.ts";
+import { addMarker, markTarget, recallView, stepMarker, views } from "./markers.ts";
+import { targetOfHit } from "./refs.ts";
 import { placeCursor } from "./cursor.ts";
 import { align, closeAlign } from "./align.ts";
 import { stepZoom } from "./zoom.ts";
@@ -273,12 +274,22 @@ tl.addEventListener("dblclick", (e) => {
   if (!got || e.offsetX < headerEnd(got.L) || got.L.type === "group") return;
   zoomAt(tOf(e.offsetX), 0.4);
 });
+// M anchors a marker to what the pointer is on: an element, or a lane's
+// header for its session, subagent or resource; elsewhere, a resource's lane
+// included, it drops a time marker where the pointer is.
+function dropMarker() {
+  const h = cursorX == null ? null : state.hover,
+    t = h && !(h.kind === "item" && cursorX > GUTTER) ? targetOfHit(h) : null;
+  if (t) markTarget(t);
+  else addMarker(cursorX != null && cursorX > GUTTER ? tOf(cursorX) : (view.a + view.b) / 2);
+}
 // The page's keys wait while a field or a modal dialog has them. The DOM says
 // a dialog closed by Esc is closed at once, before its close event.
 document.addEventListener("keydown", (e) => {
   if (
     (e.target as HTMLElement).tagName === "INPUT" ||
     (e.target as HTMLElement).tagName === "SELECT" ||
+    (e.target as HTMLElement).tagName === "TEXTAREA" ||
     document.querySelector("dialog:modal")
   )
     return;
@@ -288,8 +299,7 @@ document.addEventListener("keydown", (e) => {
     return openKeys();
   }
   if (plain && (e.key === "z" || e.key === "Z")) return stepZoom(e.shiftKey ? 1 : -1);
-  if (plain && (e.key === "m" || e.key === "M"))
-    return addMarker(cursorX != null && cursorX > GUTTER ? tOf(cursorX) : (view.a + view.b) / 2);
+  if (plain && (e.key === "m" || e.key === "M")) return dropMarker();
   if (plain && (e.key === "," || e.key === ".")) return stepMarker(e.key === "," ? -1 : 1);
   if (plain && /^[1-9]$/.test(e.key) && views.value[+e.key - 1]) return recallView(views.value[+e.key - 1]);
   if (e.key === "Escape" && align) return closeAlign();
