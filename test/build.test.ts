@@ -16,7 +16,7 @@ import type { PageData } from "../lib/data.ts";
 import { waitsForUser } from "../lib/calls.ts";
 import { opener } from "../lib/terminal.ts";
 import { compare } from "../lib/text.ts";
-import { errorReason } from "../lib/transcripts.ts";
+import { errorReason } from "../lib/hosts/claude.ts";
 import { makeFixture, session, text, write } from "./fixture/make.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
