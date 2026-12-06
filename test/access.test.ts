@@ -510,6 +510,66 @@ describe("references", () => {
   });
 });
 
+describe("a call by its time and tool", () => {
+  const C = "mcp__plugin_pharo-agent_pharo__class_get";
+  let id: string;
+  before(() => {
+    const dir = at("same-second");
+    id = sid(90);
+    const s = session(id, dir)
+      .prompt("2026-11-05T09:00:00.000Z", "Look at both classes")
+      .call("2026-11-05T09:00:10.300Z", "toolu_q2", C, { name: "B" })
+      .call("2026-11-05T09:00:10.100Z", "toolu_q1", C, { name: "A" })
+      .call("2026-11-05T09:00:10.500Z", "toolu_q3", "Read", { file_path: "a.md" })
+      .result("2026-11-05T09:00:11.000Z", "toolu_q1", "A")
+      .result("2026-11-05T09:00:11.100Z", "toolu_q2", "B")
+      .result("2026-11-05T09:00:11.200Z", "toolu_q3", "a");
+    putIn(dir, id, s.lines);
+  });
+
+  test("is named by resolve as a page without call ids names it", () => {
+    const page = (r: string) => found<ResolveAnswer>(resolve(r)).page;
+    assert.equal(page(ref(id, "toolu_q1")), ref(id, "@2026-11-05T09:00:10Z", "class_get"));
+    assert.equal(page(ref(id, "toolu_q2")), ref(id, "@2026-11-05T09:00:10Z", "class_get#2"));
+    assert.equal(page(ref(id, "toolu_q3")), ref(id, "@2026-11-05T09:00:10Z", "Read"));
+    assert.equal(page(ref(P1, "toolu_p1s1")), ref(P1, "agent-p1sub", "@2026-11-10T09:02:20Z", "Glob"));
+    assert.equal(page(ref(id)), undefined);
+  });
+
+  test("opens in show and resolve, which name it by its id", () => {
+    assert.equal(found<ResolveAnswer>(resolve(ref(id, "@2026-11-05T09:00:10Z", "class_get"))).ref, ref(id, "toolu_q1"));
+    assert.equal(
+      found<ResolveAnswer>(resolve(ref(id, "@2026-11-05T09:00:10.000Z", "class_get#2"))).ref,
+      ref(id, "toolu_q2"),
+    );
+    const a = found<TurnAnswer>(show(ref(id, "@2026-11-05T09:00:10Z", "class_get#2")));
+    assert.equal(a.ref, ref(id, "toolu_q2"));
+    assert.equal(a.items.find((i) => i.at)?.ref, "toolu_q2");
+    assert.equal(
+      found<ResolveAnswer>(resolve(ref(P1, "agent-p1sub", "@2026-11-10T09:02:20Z", "Glob"))).ref,
+      ref(P1, "agent-p1sub", "toolu_p1s1"),
+    );
+  });
+
+  test("says when no call is of that tool at that time, and what the form is", () => {
+    const m = resolve(ref(id, "@2026-11-05T09:00:10Z", "class_get#3")) as Missing;
+    assert.equal(m.error, "no-record");
+    assert.match(m.message, /holds no call 3 of class_get started at 2026-11-05T10:00:10\+01:00/);
+    assert.equal((resolve(ref(id, "@2026-11-05T09:00:11Z", "Read")) as Missing).error, "no-record");
+    assert.equal((resolve(ref(id, "agent-x", "@2026-11-05T09:00:10Z", "Read")) as Missing).error, "no-record");
+    for (const bad of [
+      "@2026-11-05/Read",
+      "@2026-11-05T09:00:10Z",
+      "a/b/@2026-11-05T09:00:10Z/Read",
+      "@2026-11-05T09:00:10Z/Read#0",
+    ])
+      assert.throws(
+        () => parseRef(`claude:${id}/${bad}`),
+        /a call by its time is host:session\[\/agent\]\/@TIME\/TOOL/,
+      );
+  });
+});
+
 /** A turn of many calls, each answering a long log, and a subagent of many
  * calls; each ends with the agent's final answer. */
 function busy(): { dir: string; id: string } {

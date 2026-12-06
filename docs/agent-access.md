@@ -164,10 +164,13 @@ without its text:
 {"ref":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_a01","type":"call","project":"shop",
  "title":"Price list","t":"2026-11-02T10:00:04+01:00","who":"agent","call":"Read",
  "turn":"claude:aaaa1111-0000-4000-8000-000000000001/aaaa1111-u001",
+ "page":"claude:aaaa1111-0000-4000-8000-000000000001/@2026-11-02T09:00:04Z/Read",
  "file":"/Users/x/.claude/projects/-Users-x-work-shop/aaaa1111-0000-4000-8000-000000000001.jsonl","line":4}
 ```
 
-`type` is `session`, `subagent`, `turn`, `message` or `call`.
+`type` is `session`, `subagent`, `turn`, `message` or `call`. A call's
+`page` is its reference as the timeline page opens it, by its time and tool:
+give it to a person with the page, as `timeline.html#ref=` followed by it.
 
 ## calls
 
@@ -320,6 +323,7 @@ them for a subagent's record.
 | `claude:SESSION/RECORD`       | a message, by its id; a call or its result, by the call's id; a turn, by the host's id for it, Claude Code's prompt id, else its prompt's |
 | `claude:SESSION/AGENT`        | a subagent, such as `agent-a1b2c3`                                                                                                        |
 | `claude:SESSION/AGENT/RECORD` | a subagent's record                                                                                                                       |
+| `claude:SESSION/@TIME/TOOL`   | a call, by the second it started in, in UTC, and its tool, as the page names it                                                           |
 
 None of these parts is a position, so a reference stays the same as the
 session goes on, as other sessions come, and from one build to the next. A
@@ -328,6 +332,13 @@ its session. A turn's reference stands for its prompt, past any context
 or summary the host gave the turn before it. `show` and `resolve` also take the start of a session's id
 where no other session starts the same way, a reference without `claude:`,
 and a subagent's record named without its subagent.
+
+The page's data holds no call ids, so the page names a call by when it
+started and its tool's name, an MCP tool's own after the last `__`, such as
+`claude:aaaa1111-…/@2026-11-02T09:00:40Z/Bash`. `#N` follows the tool where
+its agent started several calls of it in that second: `#2` is the second of
+them. A subagent's call has the subagent's id before `@`. `show` and
+`resolve` take it, and answer the call by its id.
 
 A fork's transcript copies its parent's records with their ids. A copied
 record is the session's that wrote it first: its reference names that
