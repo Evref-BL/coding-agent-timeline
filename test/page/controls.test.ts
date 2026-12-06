@@ -799,6 +799,25 @@ test("the scope names what the search looks in; a press in the search field leav
   }
 });
 
+test("Export opened while a search waits for its moment runs it first, and holds it", async () => {
+  // Typed and opened in one go, well within the search's delay.
+  await page.evaluate(() => {
+    const q = document.querySelector<HTMLInputElement>("#q")!;
+    q.value = "price";
+    q.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    document.querySelector<HTMLElement>("#expBtn")!.click();
+  });
+  await page.waitForFunction(() => document.querySelector("#expSize")?.textContent !== "…");
+  assert.match(await page.locator('#expPop label:has([data-keep="search"])').innerText(), /^Search text\s+· “price”$/);
+  // Past the delay, nothing has changed since.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
+  assert.equal(await page.locator("#expUpdate").count(), 0);
+  assert.doesNotMatch(await page.locator("#expPop").innerText(), /The view changed/);
+  assert.ok(await page.locator("#expSave").isEnabled());
+  assert.ok(await page.locator("#clearBtn").isEnabled());
+  assert.deepEqual(errors, []);
+});
+
 test("the search waits for what an input method composes", async () => {
   const searching = () => page.locator("#clearBtn").isEnabled(),
     settled = () => page.evaluate(() => new Promise((done) => setTimeout(done, 400)));

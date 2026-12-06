@@ -117,8 +117,9 @@ and Export in `ui/export.tsx`.
   `state.hiddenLanes`. No module writes the button or the box: the modules
   run before the surface mounts, and would write an element not there yet.
 - The surface renders a `Popover`: its `label`, `title` and `pressed` are
-  what the button shows, each a value or a signal, and its children what
-  the box holds, rendered only while it is open: work out what the box shows
+  what the button shows, each a value or a signal, its `onOpen` runs as the
+  button opens it, as Export runs a search still waiting for its moment, and
+  its children are what the box holds, rendered only while it is open: work out what the box shows
   there, not in a handler of the button. A box that works out something
   costly, as Export packs its file, does it as it opens and again on its own
   choices only, in a `useMemo` on them, and everything its buttons act on

@@ -99,19 +99,27 @@ $("notes").onchange = (e) => {
 const typedSignal = signal<string>(state.q);
 /** What the search field holds. */
 export const typed: ReadonlySignal<string> = typedSignal;
-let qTimer;
+// The search waiting for its moment, if one is.
+let qTimer: ReturnType<typeof setTimeout> | undefined;
+function runSearch() {
+  qTimer = undefined;
+  state.q = typed.value.trim().toLowerCase();
+  drawAll();
+  renderPanel();
+}
 /** Takes what is typed in the search field, and searches for it a moment
  * after the last key: not while it is `composing`, typed with an input
  * method, which leaves it unfinished until the composition ends. */
 export function typeSearch(text: string, composing = false) {
   typedSignal.value = text;
   clearTimeout(qTimer);
-  if (composing) return;
-  qTimer = setTimeout(() => {
-    state.q = typed.value.trim().toLowerCase();
-    drawAll();
-    renderPanel();
-  }, 150);
+  qTimer = composing ? undefined : setTimeout(runSearch, 150);
+}
+/** Runs now the search a key typed a moment ago, if it is still waiting. */
+export function searchNow() {
+  if (qTimer === undefined) return;
+  clearTimeout(qTimer);
+  runSearch();
 }
 /** Empties the search field and the search. */
 export function clearSearch() {
