@@ -1,8 +1,8 @@
 // A lane's colour: a dialog a right-click on the lane's card opens at the
 // pointer, a popover that shares the one open with the toolbar's. Its
-// swatches are buttons, the lane's colour pressed. The focus moves into it as
-// it opens, and goes back to what had it as a choice or Esc closes it; a
-// press outside closes it too.
+// swatches are buttons, the lane's colour pressed, or None. The focus moves
+// into it as it opens, and goes back to what had it as a choice or Esc closes
+// it; a press outside closes it too, and so does the focus leaving it.
 
 import { render } from "preact";
 import { useCallback } from "preact/hooks";
@@ -11,9 +11,9 @@ import { cap } from "../data.ts";
 import { $, tl } from "../dom.ts";
 import { GUTTER } from "../layout.ts";
 import { laneKey } from "../lanes.ts";
-import { PALETTE, draw, laneColors, setColour } from "../draw.ts";
+import { PALETTE, draw, isColour, laneColors, setColour } from "../draw.ts";
 import { laneAt } from "../hit.ts";
-import { PopBox, closePopover, openPopover } from "./popover.tsx";
+import { PopBox, closePopover, focusBack, openPopover } from "./popover.tsx";
 
 /** The lane the colours are for, by its key, and where the pointer was. */
 interface For {
@@ -31,7 +31,8 @@ function choose(key: string, c: string) {
 }
 
 function Swatches({ at }: { at: For }) {
-  const current = laneColors.value[at.key];
+  const c = laneColors.value[at.key],
+    current = isColour(c) ? c : "";
   return (
     <>
       {Object.entries(PALETTE).map(([n, c]) => (
@@ -61,7 +62,7 @@ function Colors() {
       if (box.hidden || !at) return;
       box.style.left = Math.min(innerWidth - box.offsetWidth - 8, at.x) + "px";
       box.style.top = Math.min(innerHeight - box.offsetHeight - 8, at.y) + "px";
-      box.querySelector<HTMLElement>('[aria-pressed="true"]').focus();
+      (box.querySelector<HTMLElement>('[aria-pressed="true"]') ?? box.querySelector("button"))?.focus();
     },
     [at],
   );
@@ -74,14 +75,31 @@ function Colors() {
 
 /** Puts the colours, closed, in their place in the page. */
 export function mountColors() {
-  render(<Colors />, $("colors"));
+  const host: HTMLElement = $("colors");
+  render(<Colors />, host);
+  // The focus leaving the colours closes them, as a press outside does: for
+  // a control outside them, or by Tab out of the page, where it goes to no
+  // element. The focus the window loses goes to none too, and leaves them
+  // open, as does a choice or Esc that closes them and blurs what had it.
+  // The focusout after a Tab is the Tab's: each moves the focus.
+  let tab = false;
+  host.addEventListener("keydown", (e) => {
+    tab = e.key === "Tab";
+  });
+  host.addEventListener("focusout", (e) => {
+    const to = e.relatedTarget as Node | null,
+      tabbed = tab;
+    tab = false;
+    if (to ? !host.contains(to) : tabbed) closePopover("color");
+  });
 }
 
 // What had the focus before a press on the timeline, which moves it to the
-// page: where it goes back to from the colours.
+// page: where it goes back to from the colours. Where the press closes a
+// toolbar popover that had it in its box, which goes, it is its button.
 let before: HTMLElement | null = null;
 tl.addEventListener("pointerdown", () => {
-  if (!$("colorPop")?.contains(document.activeElement)) before = document.activeElement as HTMLElement;
+  if (!$("colorPop")?.contains(document.activeElement)) before = focusBack(document.activeElement);
 });
 tl.addEventListener("contextmenu", (e) => {
   const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null,
