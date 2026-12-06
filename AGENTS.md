@@ -60,9 +60,8 @@ and reload.
 
 The timeline is canvas code. The DOM around it, the page's surfaces, is
 written with Preact, and the surfaces still built from strings of HTML move
-to it one by one, as the keys sheet, `ui/keys.tsx`, Locations,
-`ui/locations.tsx`, Order, `ui/order.tsx`, Hidden, `ui/hidden.tsx`, and
-Export, `ui/export.tsx`, did.
+to it one by one, as the keys sheet, `ui/keys.tsx`, and the toolbar's
+popovers did.
 
 - A surface is a component in `page/ui/`, in a `.tsx` file named after it.
 - `index.html` holds an empty element where it goes, by an id of its own;
@@ -105,20 +104,22 @@ Export, `ui/export.tsx`, did.
   which Preact escapes: the page opens pages other people send. Oxlint
   checks that no markup comes from a string.
 
-The toolbar's popovers, each a button and a box under it, move to
-`ui/popover.tsx` one by one, as Locations did:
+The toolbar's popovers, each a button and a box under it, are written on
+`ui/popover.tsx`: the search's scope in `ui/search.tsx`, Hidden in
+`ui/hidden.tsx`, Locations in `ui/locations.tsx`, Order in `ui/order.tsx`
+and Export in `ui/export.tsx`.
 
-- First, what the box shows becomes signals, set where it is set today: the
-  lanes' order is a signal of `lanes.ts`, which the layout reads too, and
-  Hidden's lanes are `state.hiddenLanes`. What the button shows, a label, a
-  count or a pressed state, is worked out from them: Order's pressed state is
+- What the box shows is in signals, set where the page sets it: the lanes'
+  order is a signal of `lanes.ts`, which the layout reads too, and Hidden's
+  lanes are `state.hiddenLanes`. What the button shows, a label, a count or
+  a pressed state, is worked out from them: Order's pressed state is
   `orderChanged`, a `computed` of the order, and Hidden's count reads
-  `state.hiddenLanes`. Then every write to the button or the box, at load and
-  after, moves into the surface: the modules run before it mounts, and write
-  an element that is not there yet.
+  `state.hiddenLanes`. No module writes the button or the box: the modules
+  run before the surface mounts, and would write an element not there yet.
 - The surface renders a `Popover`: its `label`, `title` and `pressed` are
-  what the button shows, each a value or a signal, and its children what
-  the box holds, rendered only while it is open: work out what the box shows
+  what the button shows, each a value or a signal, its `onOpen` runs as the
+  button opens it, as Export runs a search still waiting for its moment, and
+  its children are what the box holds, rendered only while it is open: work out what the box shows
   there, not in a handler of the button. A box that works out something
   costly, as Export packs its file, does it as it opens and again on its own
   choices only, in a `useMemo` on them, and everything its buttons act on
@@ -137,13 +138,14 @@ The toolbar's popovers, each a button and a box under it, move to
   `Popover` that goes closes, so that it comes back closed, and no press or
   key looks for its box once it is gone.
 - `Popover` holds whether it is open: one signal names the popover open, so
-  opening one closes the other. Its button opens and closes it, a press
-  outside its place closes it, and so does Esc, before the page's keys see
-  it and doing nothing else: the next Esc is the page's, or the search
-  field's, which keeps what it holds until then. From inside the box, Esc
-  gives the focus back to the button; from elsewhere, as the search field,
-  the focus stays. The Esc that ends a composition, in a field typed with an
-  input method, is the field's. Closing blurs first the field in the box that has the focus, which commits
+  opening one closes the other, from the keyboard as with the pointer. Its
+  button opens and closes it, a press outside its place closes it, and so
+  does Esc, before the page's keys see it and doing nothing else: the next
+  Esc is the page's, or the search field's, which keeps what it holds until
+  then. From inside the box, Esc gives the focus back to the button; from
+  elsewhere, as the search field, the focus stays. The Esc that ends a
+  composition, in a field typed with an input method, is the field's.
+  Closing blurs first the field in the box that has the focus, which commits
   what was typed in it. Code that closes a popover from elsewhere, as the
   export's preview does, calls `closePopover` with its name.
 - The focus never drops to the page:
@@ -157,9 +159,6 @@ The toolbar's popovers, each a button and a box under it, move to
     all do in Hidden, calls `removePopover`, which gives the focus to the
     first control after the popover's place in the toolbar.
   - Elsewhere the focus stays where the click or the key left it.
-- Its old code goes: the button's `onclick`, the writes of `hidden` and
-  `aria-expanded`, and its lines in the `pointerdown` listener of `stats.ts`,
-  which closes the popovers not yet moved.
 - A popover is not modal: the page's keys work while it is open, but in its
   fields.
 

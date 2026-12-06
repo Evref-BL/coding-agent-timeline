@@ -79,10 +79,3 @@ export function setHiddenMany(keys, hide) {
   hideTip();
   refilter();
 }
-document.addEventListener("pointerdown", (e) => {
-  if (!$("scopePop").hidden && !$("find").contains(e.target)) {
-    $("scopePop").hidden = true;
-    $("scopeBtn").setAttribute("aria-expanded", "false");
-  }
-  if (!$("colorPop").hidden && !$("colorPop").contains(e.target)) $("colorPop").hidden = true;
-});

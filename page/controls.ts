@@ -1,6 +1,7 @@
-// The header's controls: their pop-ups, the project, the scope and the
+// The header's controls: the project, the search and its scope, and the
 // legend.
 
+import { signal, type ReadonlySignal } from "@preact/signals";
 import {
   AP,
   D,
@@ -22,8 +23,7 @@ import {
   work,
 } from "./data.ts";
 import { COST_TIP, WORK_TIP, esc, fmtN, fmtUsd, fmtWork, priceTip } from "./format.ts";
-import { MARKS_KEY, SCOPES, SCOPE_KEY, markOn, setMark, state, toggled, view } from "./state.ts";
-import { allScopes, scopeLabel } from "./search.ts";
+import { MARKS_KEY, SCOPES, SCOPE_KEY, markOn, setMark, state, view } from "./state.ts";
 import { $, projSel } from "./dom.ts";
 import { buildPrSteps, relayout, vzoom } from "./layout.ts";
 import { buildRunning } from "./lanes.ts";
@@ -32,7 +32,6 @@ import { buildOverview } from "./overview.ts";
 import { setView, zoomAt } from "./pointer.ts";
 import { hideTip } from "./hover.ts";
 import { renderPanel } from "./panel.ts";
-import { placePop } from "./ui/popover.tsx";
 
 // ---- Controls -------------------------------------------------------------
 // All the data holds, its agents' work in the same terms as the counts of
@@ -67,7 +66,6 @@ import { placePop } from "./ui/popover.tsx";
 }
 $("side").checked = state.side;
 $("notes").checked = state.notes;
-$("q").value = state.q;
 projSel.innerHTML =
   `<option value="-1">All projects</option>` +
   D.projects
@@ -96,72 +94,49 @@ $("notes").onchange = (e) => {
   state.notes = e.target.checked;
   drawAll();
 };
-let qTimer;
-function renderScope() {
-  const label = scopeLabel();
-  $("scopeBtn").textContent = label;
-  $("scopeBtn").title = "Search in: " + label.toLowerCase();
-  $("q").placeholder = allScopes()
-    ? "Search everything"
-    : state.scope.size
-      ? "Search " + label.toLowerCase().replace(/ \+ /g, ", ")
-      : "Search nothing";
-  $("scopePop").innerHTML =
-    `<ul class="list"><li><label><input type="checkbox" data-scope="*"${allScopes() ? " checked" : ""}> <b>Everything</b></label></li>` +
-    Object.entries(SCOPES)
-      .map(
-        ([k, [name, what]]) =>
-          `<li><label><input type="checkbox" data-scope="${esc(k)}"${state.scope.has(k) ? " checked" : ""}> <span>${esc(name)}</span> <span class="what">${esc(what)}</span></label>` +
-          `<button class="btn only" data-only="${esc(k)}" title="Search ${esc(name.toLowerCase())} only">Only</button></li>`,
-      )
-      .join("") +
-    `</ul>`;
-  $("scopePop")
-    .querySelectorAll("[data-scope]")
-    .forEach(
-      (b) =>
-        (b.onchange = () => {
-          const k = b.dataset.scope;
-          if (k === "*") state.scope = new Set(b.checked ? Object.keys(SCOPES) : []);
-          else state.scope = toggled(state.scope, [k], b.checked);
-          setScope();
-        }),
-    );
-  $("scopePop")
-    .querySelectorAll("[data-only]")
-    .forEach(
-      (b) =>
-        (b.onclick = () => {
-          state.scope = new Set([b.dataset.only]);
-          setScope();
-        }),
-    );
+// What is typed in the search field: the search reads it a moment after the
+// last key, trimmed and in lower case, as state.q.
+const typedSignal = signal<string>(state.q);
+/** What the search field holds. */
+export const typed: ReadonlySignal<string> = typedSignal;
+// The search waiting for its moment, if one is.
+let qTimer: ReturnType<typeof setTimeout> | undefined;
+function runSearch() {
+  qTimer = undefined;
+  state.q = typed.value.trim().toLowerCase();
+  drawAll();
+  renderPanel();
 }
-function setScope() {
+/** Takes what is typed in the search field, and searches for it a moment
+ * after the last key: not while it is `composing`, typed with an input
+ * method, which leaves it unfinished until the composition ends. */
+export function typeSearch(text: string, composing = false) {
+  typedSignal.value = text;
+  clearTimeout(qTimer);
+  qTimer = composing ? undefined : setTimeout(runSearch, 150);
+}
+/** Runs now the search a key typed a moment ago, if it is still waiting. */
+export function searchNow() {
+  if (qTimer === undefined) return;
+  clearTimeout(qTimer);
+  runSearch();
+}
+/** Empties the search field and the search. */
+export function clearSearch() {
+  typedSignal.value = "";
+  state.q = "";
+}
+/** Searches in the kinds `scope` names, and keeps them. */
+export function setScope(scope: ReadonlySet<string>) {
+  state.scope = scope;
   try {
     localStorage.setItem(SCOPE_KEY, JSON.stringify(Object.keys(SCOPES).filter((k) => !state.scope.has(k))));
   } catch {}
-  renderScope();
   if (state.q) {
     drawAll();
     renderPanel();
   }
 }
-$("scopeBtn").onclick = () => {
-  const open = $("scopePop").hidden;
-  $("scopePop").hidden = !open;
-  placePop($("scopePop"));
-  $("scopeBtn").setAttribute("aria-expanded", String(open));
-};
-renderScope();
-$("q").oninput = (e) => {
-  clearTimeout(qTimer);
-  qTimer = setTimeout(() => {
-    state.q = e.target.value.trim().toLowerCase();
-    drawAll();
-    renderPanel();
-  }, 150);
-};
 document.querySelectorAll<HTMLElement>("#presets button").forEach(
   (b) =>
     (b.onclick = () => {

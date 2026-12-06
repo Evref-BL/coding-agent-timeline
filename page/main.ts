@@ -30,6 +30,7 @@ import { mountLocations } from "./ui/locations.tsx";
 import { mountOrder } from "./ui/order.tsx";
 import { mountHidden } from "./ui/hidden.tsx";
 import { mountExport } from "./ui/export.tsx";
+import { mountSearch } from "./ui/search.tsx";
 
 // The surfaces first: a draw that throws leaves them working. The page an
 // export clones was taken before any of this ran.
@@ -38,6 +39,7 @@ mountLocations();
 mountOrder();
 mountHidden();
 mountExport();
+mountSearch();
 
 $("foldPanel").onclick = () => setFold("panel", !folds.panel);
 $("foldTop").onclick = () => setFold("top", !folds.top);

@@ -92,7 +92,7 @@ export function removePopover(remove: () => void) {
 
 /** Places a popover's box: leftwards from its button, rightwards where that
  * would leave the screen. */
-export function placePop(pop: HTMLElement) {
+function placePop(pop: HTMLElement) {
   pop.style.left = pop.style.right = "";
   if (!pop.hidden && pop.getBoundingClientRect().left < 8) {
     pop.style.left = "0";
@@ -111,6 +111,8 @@ interface PopoverProps {
   pressed?: Signalish<boolean | undefined>;
   /** The box's class, besides `pop`. */
   class?: string;
+  /** Runs as its button opens it, before its box renders. */
+  onOpen?: () => void;
   /** What the box holds, rendered while it is open. */
   children: ComponentChildren;
 }
@@ -118,7 +120,7 @@ interface PopoverProps {
 /** A popover: its button, and its box, which holds its children while it
  * is open. Both go in the element it renders into. A popover that goes, as
  * Hidden does once no lane is hidden, closes: it comes back closed. */
-export function Popover({ name, label, title, pressed, class: kind, children }: PopoverProps) {
+export function Popover({ name, label, title, pressed, class: kind, onOpen, children }: PopoverProps) {
   const box = useRef<HTMLDivElement>(null),
     shown = open.value === name;
   useLayoutEffect(() => placePop(box.current), [shown]);
@@ -137,7 +139,11 @@ export function Popover({ name, label, title, pressed, class: kind, children }: 
         aria-pressed={pressed}
         aria-controls={`${name}Pop`}
         title={title}
-        onClick={() => (shown ? close() : (open.value = name))}
+        onClick={() => {
+          if (shown) return close();
+          onOpen?.();
+          open.value = name;
+        }}
       >
         {label}
       </button>

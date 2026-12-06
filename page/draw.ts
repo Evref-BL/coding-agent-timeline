@@ -47,7 +47,7 @@ import { dateOf, dfDay, dfTime, esc, fmtDur, lowerBound, prNum } from "./format.
 import { changedView, colors, failMatch, init, markOn, readColors, state, toggled, view } from "./state.ts";
 import { search, sessionName } from "./search.ts";
 import { $, MAC, ctx, tl, wrap } from "./dom.ts";
-import { CTX_MAX } from "./controls.ts";
+import { CTX_MAX, clearSearch } from "./controls.ts";
 import {
   AXIS,
   CALLH,
@@ -153,8 +153,7 @@ function highlights() {
   return h;
 }
 export function clearHighlights() {
-  state.q = "";
-  $("q").value = "";
+  clearSearch();
   state.fsel = null;
   state.sel = -1;
   state.pick = null;
@@ -488,6 +487,11 @@ tl.addEventListener("contextmenu", (e) => {
   if (!key) return;
   e.preventDefault();
   openColors(e, key);
+});
+// A press outside the colours closes them.
+document.addEventListener("pointerdown", (e) => {
+  const pop = $("colorPop");
+  if (!pop.hidden && !pop.contains(e.target)) pop.hidden = true;
 });
 // A lane's activity in view, a bar along its card's foot against its group's
 // busiest.

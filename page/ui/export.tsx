@@ -24,6 +24,7 @@ import {
   type Keep,
   type Plugged,
 } from "../export.ts";
+import { searchNow } from "../controls.ts";
 import { Popover, closePopover } from "./popover.tsx";
 
 /** What the box shows of an export, and its page, packed once, with the
@@ -218,8 +219,14 @@ function Contents() {
   );
 }
 
+// A search typed a moment before runs first: the export holds it.
 const Export = () => (
-  <Popover name="exp" label="Export view" title="Save this view as a page of its own, holding only what it shows">
+  <Popover
+    name="exp"
+    label="Export view"
+    title="Save this view as a page of its own, holding only what it shows"
+    onOpen={searchNow}
+  >
     <Contents key={updates.value} />
   </Popover>
 );
