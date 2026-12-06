@@ -33,9 +33,10 @@ Fix what Oxlint finds; turn a rule off only on its line, with the reason after
 
 ## The page
 
-The page is `page/`: `index.html`, its shell and markup; `style.css`; and
-TypeScript modules, one per area, from the data to the export. `main.ts` is
-the entry: it imports every module, then draws. Modules run once each,
+The page is `page/`: `index.html`, its shell and markup; `style.css`;
+TypeScript modules, one per area, from the data to the export; and its
+surfaces, in `ui/`. `main.ts` is the entry: it imports every module, then
+draws. Modules run once each,
 depth first as their imports reach them, and esbuild makes their top-level
 `let`s `var`s: a module that reads another's value at its top level gets
 `undefined` if that module has not run yet. Read other modules' values in
@@ -54,6 +55,33 @@ type-checked without strict mode so far, by `page/tsconfig.json`.
 `npm run watch:page` rebuilds on each change to `page/` and writes
 `dist/dev/timeline.html`, the tests' made-up machine, to open in a browser
 and reload.
+
+## The page's surfaces
+
+The timeline is canvas code. The DOM around it, the page's surfaces, is
+written with Preact, and the surfaces still built from strings of HTML move
+to it one by one, as the keys sheet, `ui/keys.tsx`, did.
+
+- A surface is a component in `page/ui/`, in a `.tsx` file named after it.
+- `index.html` holds an empty element where it goes, by an id of its own;
+  the surface renders into it and owns everything in it. Its module exports
+  a function that mounts it, which `main.ts` calls with the first draw. An
+  export clones the page as it was served, which keeps what a surface
+  renders out of it.
+- What a surface shows is in signals, which its component reads and renders
+  again on. Its own state, such as whether it is open, is a signal in its
+  module; a value another module keeps in a `let` becomes a signal there
+  when a surface shows it. As with a `let`, the module that declares a
+  signal sets it: it exports it as a `ReadonlySignal`, with functions that
+  change it, as `keysOpen` and `openKeys`.
+- The canvas code opens and changes a surface through those functions, and
+  reads its state through those signals.
+- A surface that opens renders what it holds while it is open.
+- A surface writes its markup in JSX, its text and attributes as values,
+  which Preact escapes: the page opens pages other people send.
+
+Preact and `@preact/signals` are bundled into the template, so they are
+devDependencies: the package's users install neither.
 
 ## The data
 
