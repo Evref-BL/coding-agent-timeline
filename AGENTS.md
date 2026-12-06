@@ -104,9 +104,11 @@ the legend, `ui/legend.tsx`, Align's bar, `ui/align.tsx`, the tooltip,
   checks that each item has one.
 - A surface writes its markup in JSX, its text and attributes as values,
   which Preact escapes: the page opens pages other people send. Oxlint
-  checks that no markup comes from a string, and that no code in `page/`
-  uses `innerHTML`, `outerHTML` or `insertAdjacentHTML`: the export reads
-  the page's `outerHTML`, the one exception, marked where it does.
+  refuses `dangerouslySetInnerHTML`, and in `page/` the properties that
+  write a string as markup or parse it: `innerHTML`, `outerHTML`,
+  `insertAdjacentHTML`, `setHTMLUnsafe`, `createContextualFragment`,
+  `parseFromString`, `document.write` and `document.writeln`. The export
+  reads the page's `outerHTML`, the one exception, marked where it does.
 - The legend's marks and its groups' names look like text and are
   buttons, which the keyboard reaches and presses as a click does. Each
   says by `aria-pressed` whether what it shows or hides shows: a group's
