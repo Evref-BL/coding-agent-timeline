@@ -32,16 +32,9 @@ import { buildOverview } from "./overview.ts";
 import { setView, zoomAt } from "./pointer.ts";
 import { hideTip } from "./hover.ts";
 import { renderPanel } from "./panel.ts";
+import { placePop } from "./ui/popover.tsx";
 
 // ---- Controls -------------------------------------------------------------
-// A pop-up opens leftwards from its button, rightwards where that would leave the screen.
-export function placePop(pop) {
-  pop.style.left = pop.style.right = "";
-  if (!pop.hidden && pop.getBoundingClientRect().left < 8) {
-    pop.style.left = "0";
-    pop.style.right = "auto";
-  }
-}
 // All the data holds, its agents' work in the same terms as the counts of
 // the view.
 {

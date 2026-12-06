@@ -253,13 +253,13 @@ export function draw() {
   ctx.restore();
 
   // Markers: a dashed line down the lanes.
-  if (markers.length) {
+  if (markers.value.length) {
     ctx.save();
     ctx.strokeStyle = colors.marker;
     ctx.setLineDash([4, 3]);
     ctx.globalAlpha = 0.75;
     ctx.beginPath();
-    for (const m of markers) {
+    for (const m of markers.value) {
       const x = Math.round(markerX(m)) + 0.5;
       if (x > GUTTER && x < W) {
         ctx.moveTo(x, AXIS);
@@ -303,7 +303,7 @@ export function draw() {
   );
   // A marker's flag, numbered in time order, on the axis.
   ctx.font = "600 11px system-ui, -apple-system, sans-serif";
-  markers.forEach((m, i) => {
+  markers.value.forEach((m, i) => {
     const x = Math.round(markerX(m));
     if (x < GUTTER || x > W - (folds.panel ? FOLD_W : 12)) return;
     const w = flagW(i);

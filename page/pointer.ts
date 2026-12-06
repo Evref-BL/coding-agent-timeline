@@ -292,7 +292,7 @@ document.addEventListener("keydown", (e) => {
   if (plain && (e.key === "m" || e.key === "M"))
     return addMarker(cursorX != null && cursorX > GUTTER ? tOf(cursorX) : (view.a + view.b) / 2);
   if (plain && (e.key === "," || e.key === ".")) return stepMarker(e.key === "," ? -1 : 1);
-  if (plain && /^[1-9]$/.test(e.key) && views[+e.key - 1]) return recallView(views[+e.key - 1]);
+  if (plain && /^[1-9]$/.test(e.key) && views.value[+e.key - 1]) return recallView(views.value[+e.key - 1]);
   if (plain && e.key === " ") {
     e.preventDefault();
     if (document.activeElement?.tagName === "BUTTON") (document.activeElement as HTMLElement).blur();

@@ -1,0 +1,103 @@
+// The toolbar's popovers: a button, and a box under it that it opens and
+// closes. One is open at a time. Its button again, a press outside the
+// element that holds its button and box, or Esc closes it.
+
+import type { ComponentChildren, Signalish } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import { signal } from "@preact/signals";
+import { $ } from "../dom.ts";
+
+// The popover open, by its name, or null.
+const open = signal<string | null>(null);
+
+/** Closes the popover open. The field in its box that has the focus loses
+ * it first, which commits what was typed in it: the field goes with the box,
+ * and not every browser commits a field it takes away. */
+function close() {
+  const field = document.activeElement as HTMLElement;
+  if ($(`${open.value}Pop`).contains(field)) field.blur();
+  open.value = null;
+}
+
+// A press outside the element that holds the open popover's button and box
+// closes it: on another popover's button too, which then opens its own.
+document.addEventListener("pointerdown", (e) => {
+  if (open.value && !$(`${open.value}Pop`).parentElement.contains(e.target as Node)) close();
+});
+
+// Esc closes the popover open and gives the focus back to its button, before
+// the page's keys see it: the next Esc is the page's. A modal dialog over it
+// takes its own Esc.
+addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key !== "Escape" || !open.value || document.querySelector("dialog:modal")) return;
+    e.stopPropagation();
+    const button = $(`${open.value}Btn`);
+    close();
+    button.focus();
+  },
+  true,
+);
+
+/** Runs `remove`, which takes away the row of `button`, in a list in the
+ * open popover's box, and gives the focus to the same button in the row after
+ * it, else before it, else to the popover's button: not to the page. */
+export function removeRow(button: HTMLElement, remove: () => void) {
+  const row = button.closest("li"),
+    at = [...row.querySelectorAll("button")].indexOf(button as HTMLButtonElement),
+    next = (row.nextElementSibling ?? row.previousElementSibling)?.querySelectorAll("button")[at];
+  remove();
+  (next ?? $(`${open.value}Btn`)).focus();
+}
+
+/** Places a popover's box: leftwards from its button, rightwards where that
+ * would leave the screen. */
+export function placePop(pop: HTMLElement) {
+  pop.style.left = pop.style.right = "";
+  if (!pop.hidden && pop.getBoundingClientRect().left < 8) {
+    pop.style.left = "0";
+    pop.style.right = "auto";
+  }
+}
+
+interface PopoverProps {
+  /** Its name, which gives its button and box their ids: `${name}Btn` and
+   * `${name}Pop`. */
+  name: string;
+  /** What the button shows: its text, its tooltip and whether it is pressed,
+   * each a value or a signal, which updates the button by itself. */
+  label: ComponentChildren;
+  title?: Signalish<string | undefined>;
+  pressed?: Signalish<boolean | undefined>;
+  /** The box's class, besides `pop`. */
+  class?: string;
+  /** What the box holds, rendered while it is open. */
+  children: ComponentChildren;
+}
+
+/** A popover: its button, and its box, which holds its children while it
+ * is open. Both go in the element it renders into. */
+export function Popover({ name, label, title, pressed, class: kind, children }: PopoverProps) {
+  const box = useRef<HTMLDivElement>(null),
+    shown = open.value === name;
+  useLayoutEffect(() => placePop(box.current), [shown]);
+  return (
+    <>
+      <button
+        class="btn"
+        id={`${name}Btn`}
+        aria-expanded={shown ? "true" : "false"}
+        aria-pressed={pressed}
+        aria-controls={`${name}Pop`}
+        title={title}
+        onClick={() => (shown ? close() : (open.value = name))}
+      >
+        {label}
+      </button>
+      <div class={kind ? `pop ${kind}` : "pop"} id={`${name}Pop`} hidden={!shown} ref={box}>
+        {shown && children}
+      </div>
+    </>
+  );
+}
