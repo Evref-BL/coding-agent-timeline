@@ -133,6 +133,16 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .describe("its turn's tokens, and its model requests"),
       m: text("the model its turn used most"),
       c: z.number().min(0).describe("what its turn would cost at API list prices, in US dollars"),
+      ck: z
+        .tuple([
+          z.number().min(0).describe("input"),
+          z.number().min(0).describe("written to the cache"),
+          z.number().min(0).describe("read from the cache"),
+          z.number().min(0).describe("output"),
+        ])
+        .describe("what its turn's tokens of each kind would cost of it, in US dollars")
+        .optional(),
+      sc: z.number().min(0).describe("what its subagents' requests would cost of it, in US dollars").optional(),
       mr: z.record(z.string(), z.int().min(0)).describe("its turn's model requests, by model").optional(),
       cx: count("the largest context its turn sent, in tokens").optional(),
       ...agentText,

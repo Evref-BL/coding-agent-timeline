@@ -70,7 +70,7 @@ export function toolMatcher(given: readonly string[] = []): ((name: string) => b
 /** The records of a read that are not copies, or that stand for an original
  * no longer on this machine, each with the session whose transcript holds
  * it, which says whether it is in the scope. */
-function originals(present: Set<string>, holderOf: Map<string, string>) {
+export function originals(present: Set<string>, holderOf: Map<string, string>) {
   return (r: SourceRecord): string | null => {
     if (!r.copied) return r.session;
     return present.has(r.session) ? null : (holderOf.get(r.locator) ?? r.session);
@@ -80,7 +80,7 @@ function originals(present: Set<string>, holderOf: Map<string, string>) {
 /** The asking session's current turn, the question itself, which the
  * answers leave out: `see` each turn as it is read, then `asks` says
  * whether a record of a session, by its holder, at a time is in it. */
-function currentTurn(o: Scope) {
+export function currentTurn(o: Scope) {
   const id = o.current ? (o.current.includes(":") ? parseRef(o.current).session : o.current) : null;
   let from = Infinity;
   return {
@@ -93,7 +93,7 @@ function currentTurn(o: Scope) {
 }
 
 /** Where each transcript is, by the session it is of. */
-function holders(found: ReturnType<typeof discoverAll>) {
+export function holders(found: ReturnType<typeof discoverAll>) {
   const holderOf = new Map<string, string>();
   for (const s of found) for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) holderOf.set(loc, s.id);
   return holderOf;
@@ -187,10 +187,10 @@ interface Call {
   waits: boolean;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
+export const pad = (n: number) => String(n).padStart(2, "0");
 
 /** A time's ISO week, local, such as 2026-W49. */
-function isoWeek(t: number): string {
+export function isoWeek(t: number): string {
   const d = new Date(t * 1000);
   const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
   const dow = (day.getDay() + 6) % 7;
@@ -429,7 +429,7 @@ function rowsOf(
 }
 
 /** Names in order, in any case first. */
-const byName = (x: string, y: string) => {
+export const byName = (x: string, y: string) => {
   const a = x.toLowerCase(),
     b = y.toLowerCase();
   return a < b ? -1 : a > b ? 1 : x < y ? -1 : x > y ? 1 : 0;

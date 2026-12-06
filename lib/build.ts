@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { KINDS, callReader, clipEnds, kindOf } from "./calls.ts";
-import { PRICES_REF, costOf, priced, pricesOf } from "./cost.ts";
+import { PRICES_REF, costOf, costParts, priced, pricesOf } from "./cost.ts";
 import { PAGE_KEYS, RECORD_ID, RESOURCE_KEY, SESSION_ID, VERSION } from "./data-rules.ts";
 import { readData } from "./data.ts";
 import type {
@@ -492,6 +492,10 @@ async function written({
 
   const tokens = plist.map((): OutPrompt["tk"] => [0, 0, 0, 0, 0]),
     costs = plist.map(() => 0),
+    // What each kind of token cost, input, cache writes, reads and output;
+    // and what the subagents' requests cost of it.
+    kindCosts = plist.map((): [number, number, number, number] => [0, 0, 0, 0]),
+    subCosts = plist.map(() => 0),
     models = plist.map(() => new Map<string, number>());
   // The largest context the main agent sent in each turn: its input, read
   // from the cache or written to it.
@@ -508,7 +512,17 @@ async function written({
       tk[2] += cr;
       tk[3] += cw;
       tk[4] += 1;
-      costs[k] += costOf(model, i, o, cr, cw, cw1h, web, fast);
+      const c = costOf(model, i, o, cr, cw, cw1h, web, fast),
+        parts = costParts(model, i, o, cr, cw, cw1h, web, fast);
+      costs[k] += c;
+      if (parts) {
+        const ck = kindCosts[k];
+        ck[0] += parts.input;
+        ck[1] += parts.cacheWrite + parts.cacheWrite1h;
+        ck[2] += parts.cacheRead;
+        ck[3] += parts.output;
+      }
+      if (usageAgent.get(mid)) subCosts[k] += c;
       if (model && !model.startsWith("<")) models[k].set(model, (models[k].get(model) ?? 0) + 1);
       if (!usageAgent.get(mid)) context[k] = Math.max(context[k], i + cr + cw);
     }
@@ -593,6 +607,8 @@ async function written({
       tk: tokens[i],
       m: mostUsed(models[i]),
       c: roundTo(costs[i], 3),
+      ...(costs[i] && { ck: kindCosts[i].map((x) => roundTo(x, 3)) as OutPrompt["ck"] }),
+      ...(subCosts[i] && { sc: roundTo(subCosts[i], 3) }),
     });
     if (models[i].size) out.mr = Object.fromEntries(models[i]);
     if (context[i]) out.cx = context[i];

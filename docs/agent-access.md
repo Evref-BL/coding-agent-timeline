@@ -1,10 +1,10 @@
 # Agent access
 
-Seven commands answer an agent's questions about the sessions this machine
+Eight commands answer an agent's questions about the sessions this machine
 keeps: what was asked, what was said, what was done, and where; and of the
-work itself, the calls counted, what changed around them, and the pull
-requests they went into. Each prints one JSON object on one line. An
-eighth, `page`, writes the timeline page of what they found, for the person
+work itself, the calls counted, what the work cost, what changed around it,
+and the pull requests it went into. Each prints one JSON object on one line.
+A ninth, `page`, writes the timeline page of what they found, for the person
 to open.
 
 ```sh
@@ -13,6 +13,7 @@ coding-agent-timeline search release notes           # the messages that hold bo
 coding-agent-timeline show claude:6f0c…/toolu_01X…   # the turn around a reference
 coding-agent-timeline resolve claude:6f0c…           # what a reference names, and where
 coding-agent-timeline calls --tool LSP --by day      # the calls of a tool, counted by day
+coding-agent-timeline cost --since 2026-12-05        # what the work cost, the sessions' own agents and their subagents apart
 coding-agent-timeline events --kind plugin           # the plugins installed and updated
 coding-agent-timeline prs --state merged             # the pull requests worked on, with the work on each
 coding-agent-timeline page --repo shop --all         # the page of the work on a repository's pull requests
@@ -20,12 +21,12 @@ coding-agent-timeline page --repo shop --all         # the page of the work on a
 
 The status is 0 for an answer, 1 for a reference that cannot be found, with
 its reason in the JSON, and 2 for a mistake in the arguments, said on stderr.
-The same eight are an MCP server's tools: see [The MCP server](#the-mcp-server).
+The same nine are an MCP server's tools: see [The MCP server](#the-mcp-server).
 
 The functions behind them return the same objects: `sessions`, `search`,
 `show`, `resolve`, and `isMissing` to tell an answer from what cannot be
 found, in `lib/access.ts`; `calls`, `events` and `prs` in `lib/work.ts`;
-`page` in `lib/page.ts`.
+`cost` in `lib/spend.ts`; `page` in `lib/page.ts`.
 
 ## Hosts
 
@@ -264,6 +265,58 @@ where a session's report merges them.
 The scope is that of `search`: this folder's sessions, `--all`,
 `--project`, `--session`, `--since` and `--until`.
 
+## cost
+
+```sh
+coding-agent-timeline cost --all --since 2026-12-05T23:00
+```
+
+```json
+{"scope":{"all":true,"sessions":3},
+ "total":{"sessions":3,"requests":7667,"cost":611.1,
+          "costs":{"input":0.06,"cacheWrite":95.41,"cacheWrite1h":33.39,"cacheRead":318.22,"output":164.02},
+          "tokens":{"input":15420,"cacheWrite":19159500,"cacheWrite1h":4173419,"cacheRead":1591367368,"output":8206080},
+          "context":{"mean":210606,"max":367037},"agents":51,"fresh":7.66},
+ "rows":[{"who":"subagent","requests":5857,"cost":459.26,…,"context":{"mean":203059,"max":367037},"agents":48,"fresh":7.66},
+         {"who":"agent","requests":1810,"cost":151.84,…,"agents":3}]}
+```
+
+What the model requests would cost at API list prices, in US dollars, to
+tell why some work cost what it did. Each row and the total give:
+
+- `requests`, and their `cost`;
+- `tokens` of each kind, and what each kind cost, in `costs`: `input` neither
+  read from the cache nor written to it, `cacheWrite` written to it for five
+  minutes, `cacheWrite1h` for an hour, `cacheRead` read from it, `output`,
+  and `webSearch` where the requests searched the web. A kind with no tokens
+  is left out;
+- `context`: the mean and the largest input a request sent, in tokens: what
+  it read from the cache, wrote to it, and the rest;
+- `agents`: how many made them, the sessions' own agents and their
+  subagents; and `fresh`, what the first request of each of those agents
+  cost, where it is among them: the price of starting fresh. An agent whose
+  first request is before `--since` has none in the answer.
+
+Prices are those of `lib/cost.ts`, the models' list prices: the best measure
+of a share of a subscription's quota, which follows no published formula.
+`unpriced` names the models with no price, by how many requests they made:
+their tokens count, their cost is 0. The current turn of the session asking
+is left out, as in `calls`.
+
+- `--who agent` keeps the sessions' own agents' requests; `--who subagent`,
+  their subagents'.
+- `--by DIM` counts them by `who` (the default: `agent` or `subagent`),
+  `agent` (each agent's reference, `claude:SESSION` or
+  `claude:SESSION/AGENT`, which `show` takes), `session`, `turn`, `model`,
+  `project`, `day`, `week` or `hour`; given twice, by both, as
+  `--by session --by who`. Times come in order, the rest the costliest first.
+- `--split TIME` answers each side of a time apart, `before` and `after`,
+  each with its sessions, totals and rows.
+- `--limit N` keeps N rows (default 20); `more` counts the others.
+
+The scope is that of `search`: this folder's sessions, `--all`,
+`--project`, `--session`, `--since` and `--until`.
+
 ## events
 
 ```json
@@ -388,7 +441,7 @@ the person's own: see [References](reading-the-page.md#references).
 
 ## The MCP server
 
-`coding-agent-timeline mcp` serves the eight commands as an MCP server's
+`coding-agent-timeline mcp` serves the nine commands as an MCP server's
 tools, over stdio. `page` is the one that writes: its tool says so to the
 host, which may ask the person first. Each tool has its command's name and
 takes its options as arguments of the same names; `search` takes its words as `words`, and `show`

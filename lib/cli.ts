@@ -65,6 +65,8 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} resolve REF
        ${TIMELINE} calls [--tool NAME]... [--args WORDS]... [--who WHO] [--failed] [--by DIM]... [--split TIME]
        ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
+       ${TIMELINE} cost [--who WHO] [--by DIM]... [--split TIME]
+       ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
        ${TIMELINE} events [--kind KIND]... [--since TIME] [--until TIME] [--limit N]
        ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh]
        ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
@@ -151,7 +153,7 @@ its own script and nothing else: nothing the sender wrote runs on your machine."
   --open           open it once written, in the app that opens .html files
 
 ${wrap(
-  "sessions, search, show, resolve, calls, events and prs answer an agent's questions about this machine's past sessions, \
+  "sessions, search, show, resolve, calls, cost, events and prs answer an agent's questions about this machine's past sessions, \
 in one line of JSON. They tell the person's own words from what the host adds to them, name each session, message and call by \
 a reference that show and resolve take back, and blank strings shaped like secrets. docs/agent-access.md says what \
 each answers. page writes the timeline page of what they found, for the person to open.",
@@ -187,12 +189,20 @@ each answers. page writes the timeline page of what they found, for the person t
                    as LSP or mcp__pharo*; may be given again
   --args WORDS     calls whose arguments hold every word, matched as search
                    matches them; given again, those holding either
-  --who WHO        calls only: agent (the session's own) or subagent
+  --who WHO        calls and cost: agent (the session's own) or subagent
   --failed         only the calls that failed
   --by DIM         count the calls by tool, day, week, hour, session or
                    project instead; may be given twice, as day then tool
   --split TIME     count each side of a time apart, with its sessions and
                    turns, by tool unless --by says otherwise
+  cost             what the model requests would cost at API list prices:
+                   their tokens of each kind and what each kind cost, their
+                   context, and the agents that made them with what their
+                   first requests cost; by who made them, the sessions' own
+                   agents or their subagents
+  --by DIM         cost: count by who, agent, session, turn, model, project,
+                   day, week or hour instead; may be given twice
+  --split TIME     cost: count each side of a time apart
   events           what changed on this machine, newest first: plugins
                    installed, the host's version, settings and guidance
                    written, releases tagged
@@ -216,7 +226,7 @@ each answers. page writes the timeline page of what they found, for the person t
                    given again
   --out FILE       page only: write it there, not in this package's cache
                    folder
-  mcp              serve these eight as an MCP server's tools over stdio
+  mcp              serve these nine as an MCP server's tools over stdio
   --project-env V  mcp only: look from the folder in the variable V, such as
                    CLAUDE_PROJECT_DIR, not the folder it runs in`;
 

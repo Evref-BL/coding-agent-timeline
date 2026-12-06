@@ -27,7 +27,10 @@
   `gitlab.host`. When it does not answer, as off the network it sits on, the
   build reuses its last answer, kept in `.gitlab.json`.
 - **Cost:** each model request's tokens at API list prices (`PRICES` in
-  `lib/cost.ts`), added to its session and to the turn it belongs to. Claude
+  `lib/cost.ts`), added to its session and to the turn it belongs to, which
+  keeps it by kind (input, written to the cache, read from it, output) and
+  its subagents' part apart. A response written in several parts is counted
+  once, at the largest of each count. Claude
   Code's own counter (`cost-state`) carries a parent's cost into its forks and
   resumes, so it is not read; on unforked sessions the two agree within a few
   percent. The page holds the prices of the models the data names, and their

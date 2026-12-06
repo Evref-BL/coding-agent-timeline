@@ -7,6 +7,7 @@ import type { Scope } from "./access.ts";
 import { ArgumentError } from "./errors.ts";
 import { dayNumber, timeOf } from "./time.ts";
 import { page } from "./page.ts";
+import { cost } from "./spend.ts";
 import { calls, events, prs } from "./work.ts";
 
 /** What an argument takes: a text, a flag, a whole number of 1 or more, a
@@ -87,6 +88,20 @@ export const COMMANDS = {
       ...WHERE,
       session: SESSION,
       limit: { type: "count", help: "at most this many calls (default 20) or rows (default 50)" },
+    },
+  },
+  cost: {
+    help: "What the model requests of this machine's coding agent sessions would cost at API list prices, to tell why some work cost what it did: their tokens of each kind (input, written to the cache, read from it, output) and what each kind cost, the mean and largest context sent, and the agents that made them with what their first requests cost; counted by who made them, the sessions' own agents or their subagents, or as asked.",
+    args: {
+      who: { type: "string", help: "agent (the sessions' own requests) or subagent" },
+      by: {
+        type: "list",
+        help: "count by who, agent, session, turn, model, project, day, week or hour instead of who; two, as session then who",
+      },
+      split: { type: "time", help: "count each side of this time apart" },
+      ...WHERE,
+      session: SESSION,
+      limit: { type: "count", help: "at most this many rows (default 20)" },
     },
   },
   events: {
@@ -244,6 +259,8 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         split: time("split"),
         limit,
       });
+    case "cost":
+      return cost({ ...scope, who: str("who"), by: list("by"), split: time("split"), limit });
     case "events":
       return events({ kinds: list("kind"), since: scope.since, until: scope.until, limit });
     case "prs":
