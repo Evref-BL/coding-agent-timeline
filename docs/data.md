@@ -31,10 +31,13 @@ Its shape, in short:
 - Elements keep the ids their sources give them, which references are made
   of: a session's whole id, `uid`; a prompt's and a subagent's prompt's
   record id, `id`; a subagent's id, the third item of its `agents` entry; and,
-  in a report, each call's `tool_use` id, in `callIds`.
+  in a report and a page that `page` writes, each call's `tool_use` id, in
+  `callIds`.
 - A report adds `report`, `evidence`, `depth`, `span`, `callIds`, `id` and
   `left`; an export adds `span`, `id`, `left` and `init`, the view it opens
-  on, its markers with their anchors and comments.
+  on, its markers with their anchors and comments. A page that `page` writes
+  adds `span`, `id`, `callIds` and `init.markRefs`, the references it marks
+  as it first opens.
 
 ## What is checked
 

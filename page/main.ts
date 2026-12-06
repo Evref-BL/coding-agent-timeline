@@ -2,14 +2,17 @@
 // their imports reach them, not the order listed here; then its first draw. A module's `let` is set only in that module, by a setter of its
 // own when another module needs to.
 
-import { D } from "./data.ts";
+import { D, T0 } from "./data.ts";
 import "./format.ts";
 import "./state.ts";
 import "./search.ts";
 import { $ } from "./dom.ts";
 import { goToRef } from "./controls.ts";
 import { buildPrSteps, relayout } from "./layout.ts";
-import "./markers.ts";
+import { firstOpen, markRef } from "./markers.ts";
+import { init } from "./state.ts";
+import { setView } from "./pointer.ts";
+import { readAddress } from "./address.ts";
 import "./align.ts";
 import { keepRange } from "./zoom.ts";
 import { buildRunning } from "./lanes.ts";
@@ -75,19 +78,19 @@ document
 if (reloaded) restoreSel(history.state);
 keepRange();
 
-// A reference in the page's address, #ref=REF, opens what it names: as the
-// page opens, unless a reload went back to an entry, and as the address
-// changes. One that names nothing on this page is searched for.
+// What the data marks, marked as the page first opens.
+if (firstOpen) for (const ref of init.markRefs ?? []) markRef(ref);
+
+// The page's address marks what its references name, opens one and shows a
+// range: as the page opens, unless a reload went back to an entry, and as
+// the address changes. A reference to open that names nothing on this page
+// is searched for.
 function openAddressRef() {
-  const m = /^#ref=(.+)$/s.exec(location.hash);
-  if (!m) return;
-  let ref: string;
-  try {
-    ref = decodeURIComponent(m[1]);
-  } catch {
-    return;
-  }
-  goToRef(ref);
+  const asked = readAddress(location.hash);
+  if (!asked) return;
+  for (const ref of asked.marks) markRef(ref);
+  if (asked.ref) goToRef(asked.ref);
+  if (asked.view) setView(asked.view[0] - T0, asked.view[1] - T0);
   keepRange();
 }
 if (!reloaded) openAddressRef();

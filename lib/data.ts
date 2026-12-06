@@ -318,6 +318,10 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       heights: z.record(z.string(), z.number()).describe("lanes' row heights, as factors, by lane").optional(),
       colors: z.record(z.string(), z.string()).describe("lanes' colours, by lane").optional(),
       soloSafe: keys("the lanes solo safe").optional(),
+      markRefs: z
+        .array(text("a reference, as the agent commands and the panel give it"))
+        .describe("what the page marks as it opens, where no marker is on it yet")
+        .optional(),
     })
     .describe("an export's view: what its page opens on");
 

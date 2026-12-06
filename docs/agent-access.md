@@ -3,7 +3,9 @@
 Seven commands answer an agent's questions about the sessions this machine
 keeps: what was asked, what was said, what was done, and where; and of the
 work itself, the calls counted, what changed around them, and the pull
-requests they went into. Each prints one JSON object on one line.
+requests they went into. Each prints one JSON object on one line. An
+eighth, `page`, writes the timeline page of what they found, for the person
+to open.
 
 ```sh
 coding-agent-timeline sessions                       # this folder's sessions, the last active first
@@ -13,15 +15,17 @@ coding-agent-timeline resolve claude:6f0c…           # what a reference names,
 coding-agent-timeline calls --tool LSP --by day      # the calls of a tool, counted by day
 coding-agent-timeline events --kind plugin           # the plugins installed and updated
 coding-agent-timeline prs --state merged             # the pull requests worked on, with the work on each
+coding-agent-timeline page --repo shop --all         # the page of the work on a repository's pull requests
 ```
 
 The status is 0 for an answer, 1 for a reference that cannot be found, with
 its reason in the JSON, and 2 for a mistake in the arguments, said on stderr.
-The same seven are an MCP server's tools: see [The MCP server](#the-mcp-server).
+The same eight are an MCP server's tools: see [The MCP server](#the-mcp-server).
 
 The functions behind them return the same objects: `sessions`, `search`,
 `show`, `resolve`, and `isMissing` to tell an answer from what cannot be
-found, in `lib/access.ts`; `calls`, `events` and `prs` in `lib/work.ts`.
+found, in `lib/access.ts`; `calls`, `events` and `prs` in `lib/work.ts`;
+`page` in `lib/page.ts`.
 
 ## Hosts
 
@@ -331,7 +335,9 @@ branch.
 GitHub is asked through `gh` for the pull requests of every repository
 worked on off its trunk, the last updated first, a hundred at a time, back
 to an hour before the first call; and once more for the checks and reviews
-of those listed. Its answers are kept for fifteen minutes, and those
+of those listed, fifty at a time. `unchecked` counts those listed whose
+checks and reviews GitHub did not answer: they have no `checks` or
+`reviews`. Its answers are kept for fifteen minutes, and those
 of a pull request merged or closed for good, in
 `~/.cache/coding-agent-timeline/github-prs.json` (`XDG_CACHE_HOME` or
 `LOCALAPPDATA` where set); `--refresh` asks again. `cached` names the
@@ -343,11 +349,49 @@ pull requests; `--tool` and `--args`, as `calls` takes them, the calls
 counted; the scope, `--since`, `--until` and `--limit N` (default 10) as
 elsewhere.
 
+## page
+
+```json
+{"page":"/home/me/.cache/coding-agent-timeline/pages/shop-1a2b3c4d5e.html",
+ "open":"file:///home/me/.cache/coding-agent-timeline/pages/shop-1a2b3c4d5e.html",
+ "from":"2026-12-02T09:14:00+01:00","to":"2026-12-06T18:40:00+01:00",
+ "sessions":6,"turns":212,"calls":4810,"commits":96,"prs":52,"releases":3}
+```
+
+Writes the timeline page of the sessions in scope and answers where it is,
+the address that opens it, the window it holds and what it holds. Give the
+person the address: the page holds their prompts, and is theirs to open.
+
+- **Sessions**: Claude Code's sessions in scope, as `sessions` finds them;
+  with `--repo NAME`, owner/name or name, those whose calls ran on that
+  repository's pull requests, or created one, as `prs` places them. `codex`
+  counts the Codex threads in scope, which the page does not show yet.
+- **Window**: `--since` and `--until`, else from the start of the first of
+  those calls to the end of the last with `--repo`, else from the sessions'
+  first record to their last, a minute wider each side. The page holds what
+  ran in it, and opens on it.
+- **Git and GitHub**: of the repositories those sessions worked in, or of
+  `--repo` alone, the commits and releases in the window and the pull
+  requests open in it; the commits of git's own author, else anyone's, and
+  GitHub through `gh`, as the user it is logged in as.
+- **Markers**: `--mark REF`, given again for more, marks what each
+  reference names, named as the panel names it: as the page first opens,
+  and as `open` opens it, unless a marker is on it already.
+- **Where**: `--out FILE`, else `pages/` in the cache folder `prs` keeps
+  GitHub's answers in, named for the scope. Written again for the same
+  scope, it is the same page, and keeps the markers and views its reader
+  added.
+- `--plugin NAME`, given again for more, builds a plugin in, such as `pharo`.
+
+The page's address shows a range and marks references too, in this page or
+the person's own: see [References](reading-the-page.md#references).
+
 ## The MCP server
 
-`coding-agent-timeline mcp` serves the seven commands as an MCP server's
-tools, over stdio. Each tool has its command's name and takes its options as
-arguments of the same names; `search` takes its words as `words`, and `show`
+`coding-agent-timeline mcp` serves the eight commands as an MCP server's
+tools, over stdio. `page` is the one that writes: its tool says so to the
+host, which may ask the person first. Each tool has its command's name and
+takes its options as arguments of the same names; `search` takes its words as `words`, and `show`
 and `resolve` their reference as `ref`. Each answers its command's JSON as
 its text. A reference that cannot be found is a tool error holding the same
 JSON, and a mistake in the arguments a tool error saying what to give.

@@ -68,6 +68,8 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} events [--kind KIND]... [--since TIME] [--until TIME] [--limit N]
        ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh]
        ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
+       ${TIMELINE} page [--repo NAME] [--mark REF]... [--plugin NAME]... [--out FILE]
+       ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--since TIME] [--until TIME]
        ${TIMELINE} mcp [--project-env NAME]`;
 
 /** Text cut into lines of `width` at most, at spaces. */
@@ -152,7 +154,7 @@ ${wrap(
   "sessions, search, show, resolve, calls, events and prs answer an agent's questions about this machine's past sessions, \
 in one line of JSON. They tell the person's own words from what the host adds to them, name each session, message and call by \
 a reference that show and resolve take back, and blank strings shaped like secrets. docs/agent-access.md says what \
-each answers.",
+each answers. page writes the timeline page of what they found, for the person to open.",
 )}
 
   sessions         the sessions, the last active first: each one's reference,
@@ -200,11 +202,21 @@ each answers.",
                    first: the sessions whose calls ran on each one's branch,
                    their turns, calls, failures and seconds, and from GitHub
                    its title, state, dates, checks and reviews
-  --repo NAME      prs only: of this repository, owner/name or name
+  --repo NAME      prs and page: of this repository, owner/name or name
   --state STATE    prs only: open, merged or closed
   --refresh        prs only: ask GitHub again, not what it answered in the
                    last 15 minutes
-  mcp              serve these seven as an MCP server's tools over stdio
+  page             the timeline page of the sessions in scope, or with --repo
+                   of the work on its pull requests, cut to the window and
+                   opening on it, outside the project: its path, the address
+                   that opens it, and what it holds
+  --mark REF       page only: mark what the reference names; may be given
+                   again
+  --plugin NAME    page only: build this plugin in, such as pharo; may be
+                   given again
+  --out FILE       page only: write it there, not in this package's cache
+                   folder
+  mcp              serve these eight as an MCP server's tools over stdio
   --project-env V  mcp only: look from the folder in the variable V, such as
                    CLAUDE_PROJECT_DIR, not the folder it runs in`;
 
@@ -324,7 +336,7 @@ async function mcp(argv: string[]): Promise<number> {
 }
 
 const MCP_HELP = wrap(
-  "Serves sessions, search, show, resolve, calls, events and prs as an MCP server's tools over stdio, each answering \
+  "Serves sessions, search, show, resolve, calls, events, prs and page as an MCP server's tools over stdio, each answering \
 as the command does. They look from the folder the server runs in, or from the folder in the variable --project-env \
 names, such as CLAUDE_PROJECT_DIR.",
 );
@@ -357,7 +369,7 @@ function open(argv: string[]): number | Promise<number> {
  * of JSON on stdout. Status 1 where what it names cannot be found, which the
  * JSON says why; 2 for a mistake in its arguments.
  */
-function ask(name: CommandName, argv: string[]): number {
+function ask(name: CommandName, argv: string[]): number | Promise<number> {
   const fail = (message: string) => usageError(timelineSynopsis(), TIMELINE, message);
   let args: Given, positionals: string[];
   try {
@@ -393,16 +405,28 @@ function ask(name: CommandName, argv: string[]): number {
       );
     args.ref = positionals[0];
   }
-  let got: object;
-  try {
-    got = answer(name, args, { current: process.env.CLAUDE_CODE_SESSION_ID });
-  } catch (e) {
+  const refused = (e: unknown) => {
     if (e instanceof ArgumentError) return fail(e.worded((a) => `--${a}`));
     if (!(e instanceof BuildError)) throw e;
     return fail(e.message);
+  };
+  // A page that cannot be written: what it found to show is not there.
+  const unwritten = (e: unknown) => {
+    if (e instanceof ArgumentError || !(e instanceof BuildError)) return refused(e);
+    process.stderr.write(e.message + "\n");
+    return 1;
+  };
+  const print = (got: object) => {
+    process.stdout.write(JSON.stringify(got) + "\n");
+    return isMissing(got) ? 1 : 0;
+  };
+  let got: object | Promise<object>;
+  try {
+    got = answer(name, args, { current: process.env.CLAUDE_CODE_SESSION_ID });
+  } catch (e) {
+    return refused(e);
   }
-  process.stdout.write(JSON.stringify(got) + "\n");
-  return isMissing(got) ? 1 : 0;
+  return got instanceof Promise ? got.then(print, unwritten) : print(got);
 }
 
 /** What report takes beside its arguments: see report. */

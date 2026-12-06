@@ -4,13 +4,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { run } from "./git.ts";
 import type { Repo } from "./git.ts";
+import { log } from "./log.ts";
 import { Pattern, escapePattern, sorted, strip } from "./text.ts";
 import { dayNumber, dayText, localDay, when } from "./time.ts";
 
 export const PR_URL = new Pattern(String.raw`https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)`);
 export const MR_URL = new Pattern(String.raw`https://[\w.-]+/([\w./-]+?)/-/merge_requests/(\d+)`);
-
-const log = (s: string) => process.stderr.write(s + "\n");
 
 /** A pull request as gh's search answers it. */
 export interface GithubPr {
@@ -123,9 +122,10 @@ function searchPrs(env: NodeJS.ProcessEnv, query: string): GithubPr[] {
   return prs;
 }
 
-/** The user's pull requests, and the releases of their repositories and of
- * the local ones on GitHub. */
-export function readGithub(since: string, localRepos: Repo[], user: string): [GithubPr[], Release[]] {
+/** The user's pull requests created since `since`, and with `opened` those
+ * created before and still open or closed since; and the releases since
+ * then of their repositories and of the local ones on GitHub. */
+export function readGithub(since: string, localRepos: Repo[], user: string, opened = false): [GithubPr[], Release[]] {
   if (!which("gh")) {
     log("gh is not installed: GitHub's pull requests and releases skipped");
     return [[], []];
@@ -139,6 +139,10 @@ export function readGithub(since: string, localRepos: Repo[], user: string): [Gi
     prs.push(...searchPrs(env, `author:${user} is:pr created:${dayText(day)}..${dayText(end)}`));
     day = end + 1;
   }
+  if (opened)
+    // Those opened before and still open, or closed since.
+    for (const q of [`is:open created:<${since}`, `created:<${since} updated:>=${since}`])
+      prs.push(...searchPrs(env, `author:${user} is:pr ${q}`));
   const seen = new Set<string>();
   prs = prs.filter((p) => !seen.has(p.url) && seen.add(p.url));
   const repos = new Set(prs.map((p) => p.repository.nameWithOwner));

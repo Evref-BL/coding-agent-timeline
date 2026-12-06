@@ -9,7 +9,16 @@ import { HIDDEN_KEY } from "./lanes.ts";
 import { draw, flagW, xOf } from "./draw.ts";
 import { setView } from "./pointer.ts";
 import { folds, setFold } from "./history.ts";
-import { anchorOf, anchorText, resolveAnchor, sameTarget, targetTime, type Target } from "./refs.ts";
+import {
+  anchorOf,
+  anchorText,
+  parseRef,
+  resolveAnchor,
+  sameTarget,
+  targetName,
+  targetTime,
+  type Target,
+} from "./refs.ts";
 
 // ---- Markers and saved views ------------------------------------------------
 // Markers keep their time, not their place in the data, so that a page built
@@ -224,6 +233,24 @@ export const markersIn = (a: number, b: number) => markers.value.filter((m) => m
 /** The markers between `a` and `b` as text, one after the other. */
 export const markersText = (a: number, b: number) => markersIn(a, b).map(markerText).join("\n\n");
 /** Names a marker; a name left empty is its number's. */
+/** Whether the page kept no markers yet: what its data marks, it marks as
+ * it first opens. */
+export const firstOpen = (() => {
+  try {
+    return localStorage.getItem(MARKERS_KEY) === null;
+  } catch {
+    return true;
+  }
+})();
+/** Marks what the reference `ref` names, named as the panel names it,
+ * unless a marker is on it already: false where this page holds nothing it
+ * names. */
+export function markRef(ref: string): boolean {
+  const t = parseRef(ref);
+  if (!t) return false;
+  if (!markersOn(t).length) renameMarker(markTarget(t), targetName(t).replace(/^the /, ""));
+  return true;
+}
 export function renameMarker(key: number, name: string) {
   const list = markers.value,
     i = list.findIndex((m) => keyOf(m) === key);

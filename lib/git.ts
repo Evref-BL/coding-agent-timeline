@@ -112,11 +112,13 @@ export function findRepos(cwds: Iterable<string>, skipDirs: Set<string>): Map<st
   return repos;
 }
 
-/** config.json's `author`, else git's own user.name and user.email. */
-export function authorPattern(config: { author?: string }, cwd: string): Pattern {
+/** config.json's `author`, else git's own user.name and user.email; where
+ * neither names one, any author if `anyone`, else a BuildError. */
+export function authorPattern(config: { author?: string }, cwd: string, anyone = false): Pattern {
   let pat = config.author;
   if (!pat) {
     const names = ["user.name", "user.email"].map((key) => strip(git(["config", key], cwd)));
+    if (!names.some(Boolean) && anyone) return new Pattern("", "i");
     if (!names.some(Boolean))
       throw new BuildError("config.json names no author, and git has no user.name or user.email");
     pat = "^(?:" + names.filter(Boolean).map(escapePattern).join("|") + ")$";
@@ -134,6 +136,14 @@ export interface Repo {
   url: string;
   dirs: Set<string>;
   tops: Set<string>;
+}
+
+/** Whether a repository's name, owner/name, is the one `wanted` names, as
+ * owner/name or name, in any case. */
+export function sameRepo(name: string, wanted: string): boolean {
+  const n = name.toLowerCase(),
+    w = wanted.trim().toLowerCase();
+  return n === w || n.endsWith("/" + w);
 }
 
 /** A commit: written, committed, repository, hash, subject. */

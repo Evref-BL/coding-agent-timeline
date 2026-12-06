@@ -17,6 +17,7 @@ import { waitsForUser } from "../lib/calls.ts";
 import { opener } from "../lib/terminal.ts";
 import { compare } from "../lib/text.ts";
 import { errorReason } from "../lib/hosts/claude.ts";
+import { readGithub } from "../lib/forges.ts";
 import { makeFixture, session, text, write } from "./fixture/make.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -1075,4 +1076,199 @@ test("what report says when it cannot build", async (t) => {
     assert.equal(r.status, 1);
     assert.equal(r.last, `no Claude Code sessions in ${path.join(tmp, "nowhere", "projects")}`);
   });
+});
+
+/** page's answer, run in a new folder with no config.json, and the data of
+ * the page it wrote. */
+function pageOf(args: string[], env: Record<string, string> = {}) {
+  const cache = path.join(tmp, "cache");
+  const r = run(["page", ...args], { config: null, env: { XDG_CACHE_HOME: cache, ...env } });
+  assert.equal(r.status, 0, r.stderr);
+  const answer = JSON.parse(r.stdout);
+  const data = parse(unpack(fs.readFileSync(answer.page, "utf8"))[0]);
+  // What the page reads: each index names what is there.
+  assert.deepEqual(readData(data).problems, undefined);
+  return { r, cache, answer, data };
+}
+
+const SESSION_A = "aaaa1111-0000-4000-8000-000000000001",
+  SESSION_B = "bbbb2222-0000-4000-8000-000000000002";
+
+test(
+  "page writes the sessions in scope outside the folder, opening on them, and answers where",
+  { skip: scripts },
+  () => {
+    const { r, cache, answer, data } = pageOf(["--session", `claude:${SESSION_B}`]);
+    // Quiet but for its answer, and nothing in the folder: the page holds prompts.
+    assert.equal(r.stderr, "");
+    assert.deepEqual(fs.readdirSync(r.dir), []);
+    assert.equal(path.dirname(answer.page), path.join(cache, "coding-agent-timeline", "pages"));
+    assert.match(path.basename(answer.page), /^session-[0-9a-f]{10}\.html$/);
+    assert.equal(answer.open, pathToFileURL(answer.page).href);
+    // From the session's first record to its last, a minute wider each side.
+    assert.deepEqual(
+      [answer.from, answer.to, answer.sessions, answer.turns, answer.calls],
+      ["2026-11-02T11:29:00+01:00", "2026-11-02T12:41:20+01:00", 1, 2, 2],
+    );
+    assert.deepEqual(
+      data.sessions.map((s) => s.uid),
+      [SESSION_B],
+    );
+    // It opens on the window, as an export does, and keeps its markers by its scope.
+    assert.deepEqual(data.span, [
+      Date.parse("2026-11-02T11:29:00+01:00") / 1000 - data.t0,
+      Date.parse("2026-11-02T12:41:20+01:00") / 1000 - data.t0,
+    ]);
+    // Its calls' ids, which the agent's references name; the prices of its
+    // own models, not those of the folder's other sessions.
+    assert.equal(data.callIds!.filter(Boolean).length, 2);
+    assert.deepEqual(
+      data.prices.rows.map((row) => row[0]),
+      ["claude-opus-4"],
+    );
+    assert.equal(data.id, `page-${path.basename(answer.page).slice(8, 18)}`);
+    assert.equal(data.init, undefined);
+    // Built again, it is the same page; another scope makes another.
+    assert.equal(pageOf(["--session", `claude:${SESSION_B}`]).answer.page, answer.page);
+    assert.notEqual(pageOf(["--session", `claude:${SESSION_A}`]).answer.page, answer.page);
+  },
+);
+
+test("page cuts the sessions to the window and marks what --mark names", { skip: scripts }, () => {
+  const mark = `claude:${SESSION_A}/toolu_a04`;
+  const { r, answer, data } = pageOf([
+    "--all",
+    "--since",
+    "2026-11-02T10:00",
+    "--until",
+    "2026-11-02T10:03",
+    "--mark",
+    mark,
+    "--out",
+    "found.html",
+  ]);
+  assert.equal(answer.page, path.join(r.dir, "found.html"));
+  // The address marks it too, so that a page its reader opened already marks
+  // it anew.
+  assert.equal(answer.open, `${pathToFileURL(answer.page).href}#mark=${encodeURIComponent(mark)}`);
+  assert.deepEqual(
+    [answer.from, answer.to, answer.sessions, answer.turns, answer.calls],
+    ["2026-11-02T10:00:00+01:00", "2026-11-02T10:03:00+01:00", 1, 1, 6],
+  );
+  assert.deepEqual(
+    data.sessions.map((s) => s.uid),
+    [SESSION_A],
+  );
+  assert.equal(data.prompts.length, 1);
+  assert.deepEqual(data.init, { markRefs: [mark] });
+  assert.ok(data.callIds!.includes("toolu_a04"));
+  // A commit is tied to its turn among those the window keeps, after the
+  // turns it leaves out.
+  const cut = pageOf(["--project", "shop", "--since", "2026-11-02T10:10"]).data;
+  assert.deepEqual(
+    cut.commits.filter((c) => c[5] >= 0).map((c) => [c[0], cut.prompts[c[5]].t]),
+    [
+      [5405, 5400],
+      [7200, 9540],
+    ],
+  );
+});
+
+test("page --repo holds the sessions that worked on its pull requests, and its own alone", { skip: scripts }, () => {
+  const { answer, data } = pageOf(["--repo", "shop", "--all"]);
+  assert.deepEqual(
+    data.sessions.map((s) => s.uid),
+    [SESSION_A],
+  );
+  // The session created the pull request: the page opens a minute before
+  // that call started.
+  assert.deepEqual([answer.from, answer.prs], ["2026-11-02T09:59:30+01:00", 1]);
+  assert.deepEqual(data.repos, ["example/shop"]);
+  assert.deepEqual(
+    data.prs.map((p) => [p.r, p.n]),
+    [["example/shop", 7]],
+  );
+});
+
+test("page holds the pull requests and releases of its own repositories alone", { skip: scripts }, () => {
+  const { data } = pageOf(["--project", "lab", "--since", "2026-11-03", "--until", "2026-11-12"]);
+  assert.deepEqual(data.repos, ["sub/lab"]);
+  // The user's pull request on example/tea, in the window, is not lab's.
+  assert.deepEqual(data.prs, []);
+  assert.deepEqual(data.releases, []);
+});
+
+test("a page reads the pull requests opened before its window and open in it", { skip: scripts }, () => {
+  const was = process.env.PATH;
+  process.env.PATH = STUBS + path.delimiter + was;
+  try {
+    const urls = (opened: boolean) => readGithub("2026-11-03", [], "tester", opened)[0].map((p) => p.url);
+    assert.deepEqual(urls(false), ["https://github.com/example/tea/pull/3"]);
+    // Opened on 11-02: #8 is still open, #7 merged that day.
+    assert.deepEqual(urls(true), ["https://github.com/example/tea/pull/3", "https://github.com/example/shop/pull/8"]);
+  } finally {
+    process.env.PATH = was;
+  }
+});
+
+test("page looks from the folder it runs in, and writes each folder a page of its own", { skip: scripts }, () => {
+  const config = path.join(tmp, "folders");
+  const pages = ["one", "two"].map((name, i) => {
+    const cwd = path.join(tmp, "folders-work", name),
+      sid = `c0c0c0c${i}-0000-4000-8000-00000000000${i}`;
+    fs.mkdirSync(cwd, { recursive: true });
+    write(
+      path.join(config, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${sid}.jsonl`),
+      session(sid, cwd)
+        .prompt("2026-11-05T10:00:00.000Z", `Work in ${name}`)
+        .say("2026-11-05T10:00:05.000Z", [text("Done.")]).lines,
+    );
+    const r = run(["page"], {
+      config: null,
+      dir: cwd,
+      env: { CLAUDE_CONFIG_DIR: config, XDG_CACHE_HOME: path.join(tmp, "cache") },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const answer = JSON.parse(r.stdout);
+    return { sid, answer, data: parse(unpack(fs.readFileSync(answer.page, "utf8"))[0]) };
+  });
+  assert.notEqual(pages[0].answer.page, pages[1].answer.page);
+  assert.notEqual(pages[0].data.id, pages[1].data.id);
+  for (const p of pages)
+    assert.deepEqual(
+      p.data.sessions.map((s) => s.uid),
+      [p.sid],
+    );
+});
+
+test("what page says when its scope holds nothing to show", { skip: scripts }, async (t) => {
+  const cases: [args: string[], said: string][] = [
+    [["--project", "nowhere"], "no session in scope"],
+    [["--repo", "example/other", "--all"], "no session in scope worked on a pull request of example/other"],
+  ];
+  for (const [args, said] of cases)
+    await t.test(said, () => {
+      const r = run(["page", ...args], { config: null, env: { XDG_CACHE_HOME: path.join(tmp, "cache") } });
+      assert.equal(r.status, 1, r.log);
+      assert.equal(r.stderr, said + "\n");
+      assert.deepEqual(fs.readdirSync(r.dir), []);
+    });
+});
+
+test("what page says of a mistake in its arguments", { skip: scripts }, async (t) => {
+  const cases: [args: string[], said: string][] = [
+    [["--all", "--plugin", "nosuch"], '--plugin names the plugin "nosuch", and plugins/nosuch.ts does not exist'],
+    [["--all", "--repo="], "--repo takes a repository, owner/name or name"],
+    [
+      ["--all", "--since", "2026-11-03", "--until", "2026-11-02"],
+      "--since and --until are to make a window, the first before the second",
+    ],
+  ];
+  for (const [args, said] of cases)
+    await t.test(said, () => {
+      const r = run(["page", ...args], { config: null, env: { XDG_CACHE_HOME: path.join(tmp, "cache") } });
+      assert.equal(r.status, 2, r.log);
+      assert.equal(r.last, `coding-agent-timeline: ${said}; --help says more`);
+      assert.deepEqual(fs.readdirSync(r.dir), []);
+    });
 });
