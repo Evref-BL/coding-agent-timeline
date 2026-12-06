@@ -241,8 +241,8 @@ await main(async () => {
     const browser = await chromium.launch();
     const runs: Timed[][] = sides.map(() => []);
     try {
-      // A first run that warms the browser up, then the trees take turns,
-      // each going first as often as the others.
+      // A first run that warms the browser up, then the trees take turns
+      // going first.
       for (let r = 0; r <= runCount; r++) {
         const order = [...files.keys()];
         for (let k = 0; k < r % order.length; k++) order.push(order.shift()!);

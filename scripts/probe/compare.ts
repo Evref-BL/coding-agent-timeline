@@ -41,9 +41,12 @@ const { values, positionals } = parseArgs({
   },
 });
 
-/** The files compare writes, which a run clears from its folder first: no
- * other file there is touched. */
-const OWN = /^(report\.txt|[\w-]+\.(base|head)\.(png|txt)|[\w-]+\.diff\.png|[\w-]+\.text\.diff)$/;
+/** The files compare writes, report.txt and those named for its states,
+ * which a run clears from its folder first: no other file there is touched. */
+const OWN = new RegExp(
+  `^(report\\.txt|(${STATES.map((s) => s.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})` +
+    `\\.(base\\.png|base\\.txt|head\\.png|head\\.txt|diff\\.png|text\\.diff))$`,
+);
 
 /** What a state shows: its text, with the range, the search and the focus,
  * and its screenshot; or why it could not be brought to it. */
@@ -167,7 +170,7 @@ await main(async () => {
     const sides = [trees.checkout(base.ref, base.name), trees.checkout(head)];
     const data = generate({ sessions: +values.sessions, seed: +values.seed });
     const pages = await Promise.all(sides.map((t, k) => writePages(t, path.join(trees.tmp, `pages-${k}`), data)));
-    // The trees are built: what an earlier run wrote goes, and only that.
+    // The trees are built: compare's own files go, and only those.
     const OUT = path.resolve(values.out ?? path.join(ROOT, "probe-results", "compare"));
     fs.mkdirSync(OUT, { recursive: true });
     for (const f of fs.readdirSync(OUT, { withFileTypes: true }))

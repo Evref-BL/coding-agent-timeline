@@ -53,8 +53,8 @@ logged. For each state that differs, the folder holds both screenshots and
 texts, the text's diff, and `<state>.diff.png`: the base, the head and the
 pixels that differ in red, side by side. `--keep` keeps them for every state,
 `--out` writes them elsewhere, and `--sessions` and `--seed` size the
-generated page. A run first clears the files of these names that an earlier
-run wrote, and no other.
+generated page. A run first clears `report.txt` and the files named for its
+states, and no other.
 
 It exits with 0 when each state is the same on both sides and no page logged
 an error, 1 when a state differs or failed or a page logged one, and 2 when
@@ -95,4 +95,4 @@ that waits for the typing to pause: the work, not the wait.
 
 Each figure, in milliseconds, is the median of `--runs` runs, with the least
 and the most beside it. A first run warms the browser up and is not counted;
-the refs then take turns, each going first as often as the others.
+the refs then take turns going first.
