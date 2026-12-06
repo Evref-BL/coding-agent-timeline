@@ -1,11 +1,10 @@
 // The commands an agent asks, defined once: each one's arguments, with
 // their type and what they say, which the command line parses and the MCP
 // server advertises, and what each answers. A mistake in the arguments is
-// an ArgumentError, which each side words in its own spelling: --since on
-// the command line, since in a tool call.
+// an ArgumentError, which each side words in its own spelling.
 import { isMissing, parseRef, resolve, search, sessions, show } from "./access.ts";
 import type { Scope } from "./access.ts";
-import { BuildError } from "./errors.ts";
+import { ArgumentError } from "./errors.ts";
 import { dayNumber, timeOf } from "./time.ts";
 import { calls, events, prs } from "./work.ts";
 
@@ -26,25 +25,6 @@ export interface Command {
    * reference. */
   takes?: { name: "words" | "ref"; help: string };
   args: Record<string, Arg>;
-}
-
-/** A mistake in the arguments: `arg` names the argument, and `says` what it
- * takes, after its name. Without `arg`, `says` stands alone. */
-export class ArgumentError extends BuildError {
-  readonly says: string;
-  readonly arg: string | undefined;
-  readonly other: string | undefined;
-  constructor(says: string, arg?: string, other?: string) {
-    super(arg ? `${arg}${other ? ` and ${other}` : ""} ${says}` : says);
-    this.says = says;
-    this.arg = arg;
-    this.other = other;
-  }
-  /** Its message, the arguments named as `spell` spells them. */
-  worded(spell: (arg: string) => string): string {
-    if (!this.arg) return this.says;
-    return this.other ? `${spell(this.arg)} and ${spell(this.other)} ${this.says}` : `${spell(this.arg)} ${this.says}`;
-  }
 }
 
 const WHERE = {
@@ -105,7 +85,7 @@ export const COMMANDS = {
       split: { type: "time", help: "count each side of this time apart, with its sessions and turns" },
       ...WHERE,
       session: SESSION,
-      limit: { type: "count", help: "at most this many calls or rows (default 20)" },
+      limit: { type: "count", help: "at most this many calls (default 20) or rows (default 50)" },
     },
   },
   events: {
@@ -114,7 +94,7 @@ export const COMMANDS = {
       kind: { type: "list", help: "plugin, host, config, guidance or release" },
       since: WHERE.since,
       until: WHERE.until,
-      limit: { type: "count", help: "at most this many events (default 20)" },
+      limit: { type: "count", help: "at most this many events (default 30)" },
     },
   },
   prs: {
@@ -127,7 +107,7 @@ export const COMMANDS = {
       refresh: { type: "boolean", help: "ask GitHub again, not what it answered in the last 15 minutes" },
       ...WHERE,
       session: SESSION,
-      limit: { type: "count", help: "at most this many pull requests (default 20)" },
+      limit: { type: "count", help: "at most this many pull requests (default 10)" },
     },
   },
 } as const satisfies Record<string, Command>;
@@ -167,6 +147,18 @@ export function countArg(arg: string, value: string | number): number {
   const n = typeof value === "number" ? value : value.trim() === "" ? NaN : Number(value);
   if (!Number.isInteger(n) || n < 1) throw new ArgumentError("takes a whole number, 1 or more", arg);
   return n;
+}
+
+/** The words looked for, as a query: a text as it is, or the texts a shell
+ * passes, of which one holding a space was "a phrase" whose quotes the shell
+ * took. */
+export function wordsOf(words: Given[string]): string {
+  if (typeof words === "string") return words;
+  if (!Array.isArray(words)) return "";
+  return (words as readonly unknown[])
+    .filter((p): p is string => typeof p === "string")
+    .map((p) => (/\s/.test(p.trim()) && !p.includes('"') ? `"${p}"` : p))
+    .join(" ");
 }
 
 /**
@@ -221,11 +213,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
     case "sessions":
       return sessions({ ...scope, limit });
     case "search": {
-      const words = given.words;
-      const query = (typeof words === "string" ? [words] : Array.isArray(words) ? (words as string[]) : [])
-        // A shell passes "a phrase" as one argument, its quotes gone.
-        .map((p) => (/\s/.test(p.trim()) && !p.includes('"') ? `"${p}"` : p))
-        .join(" ");
+      const query = wordsOf(given.words);
       if (!query.trim())
         throw new ArgumentError('search takes the words to look for, such as price list or "a phrase"');
       return search({ ...scope, query, who: list("who"), kinds: list("kind"), limit });
@@ -264,4 +252,4 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
   }
 }
 
-export { isMissing };
+export { ArgumentError, isMissing };

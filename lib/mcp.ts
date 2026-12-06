@@ -8,7 +8,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod";
-import { ArgumentError, COMMANDS, answer, isMissing } from "./ask.ts";
+import { ArgumentError, COMMANDS, answer, isMissing, wordsOf } from "./ask.ts";
 import type { Arg, Command, CommandName, Context, Given } from "./ask.ts";
 import { BuildError } from "./errors.ts";
 
@@ -29,31 +29,53 @@ const INSTRUCTIONS =
   "show and resolve take back. Without all, project or session, a tool looks in the sessions started in the " +
   "working folder or under it.";
 
-/** An argument's schema, as a tool advertises it. */
-function schemaOf(a: Arg): z.ZodType {
-  switch (a.type) {
+/** What a value given in another spelling is taken as, for an argument of
+ * type `type`: a text for a list is a list of it, a text of digits a count,
+ * "true" or "false" a flag, and null no value. */
+function lenient(type: Arg["type"] | "words", v: unknown): unknown {
+  if (v === null) return undefined;
+  if (type === "list" && typeof v === "string") return [v];
+  if (type === "count" && typeof v === "string" && /^\s*\d+\s*$/.test(v)) return Number(v);
+  if (type === "boolean" && typeof v === "string" && /^\s*(true|false)\s*$/i.test(v))
+    return v.trim().toLowerCase() === "true";
+  if (type === "words" && Array.isArray(v)) return wordsOf(v as string[]);
+  return v;
+}
+
+/** An argument's schema, as a tool advertises it: its canonical type, and
+ * its other spellings taken as it. */
+function schemaOf(type: Arg["type"] | "words", help: string, optional: boolean): z.ZodType {
+  let s: z.ZodType;
+  switch (type) {
     case "boolean":
-      return z.boolean().describe(a.help);
+      s = z.boolean();
+      break;
     case "count":
       // Without the bound of a safe integer, which says nothing here.
-      return z.int().min(1).meta({ maximum: undefined }).describe(a.help);
+      s = z.int().min(1).meta({ maximum: undefined });
+      break;
     case "list":
-      return z.array(z.string()).describe(a.help);
+      s = z.array(z.string());
+      break;
     default:
-      return z.string().describe(a.help);
+      s = z.string();
   }
+  s = s.describe(help);
+  return z.preprocess((v) => lenient(type, v), optional ? s.optional() : s);
 }
 
 /** A tool's input schema: the command's arguments, none required but what
- * it takes besides them. A text given for a list is taken as a list of it. */
+ * it takes besides them. */
 export function inputSchema(name: CommandName) {
   const command: Command = COMMANDS[name];
   const shape: Record<string, z.ZodType> = {};
-  if (command.takes) shape[command.takes.name] = z.string().describe(command.takes.help);
-  for (const [k, a] of Object.entries(command.args)) {
-    const s = schemaOf(a).optional();
-    shape[k] = a.type === "list" ? z.preprocess((v) => (typeof v === "string" ? [v] : v), s) : s;
-  }
+  if (command.takes)
+    shape[command.takes.name] = schemaOf(
+      command.takes.name === "words" ? "words" : "string",
+      command.takes.help,
+      false,
+    );
+  for (const [k, a] of Object.entries(command.args)) shape[k] = schemaOf(a.type, a.help, true);
   return z.strictObject(shape);
 }
 
@@ -63,9 +85,8 @@ export function toolResult(name: CommandName, given: Given, context: Context): C
     const got = answer(name, given, context);
     return { content: [{ type: "text", text: JSON.stringify(got) }], ...(isMissing(got) && { isError: true }) };
   } catch (e) {
-    if (e instanceof ArgumentError)
-      return { content: [{ type: "text", text: `${name}: ${e.worded((a) => a)}` }], isError: true };
-    if (e instanceof BuildError) return { content: [{ type: "text", text: `${name}: ${e.message}` }], isError: true };
+    if (e instanceof ArgumentError) return { content: [{ type: "text", text: e.worded((a) => a) }], isError: true };
+    if (e instanceof BuildError) return { content: [{ type: "text", text: e.message }], isError: true };
     throw e;
   }
 }

@@ -1313,15 +1313,48 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
   };
 }
 
-/** The calls of `calls` started in `call`'s second, by its agent, of a tool
- * its reference names as it names `call`'s, as a page counts them: in the
- * order they started. */
-const sameSecond = (calls: readonly CallRecord[], t: number, agent: string, tool: string) =>
-  calls
-    .filter(
-      (r) => !r.copied && r.agent === agent && r.t !== null && Math.floor(r.t) === t && toolPart(r.name ?? "") === tool,
-    )
+/** The name a reference gives a call's tool, "?" for a call whose tool has
+ * no name, as the page names it; "" where it names none. */
+const toolOfCall = (r: CallRecord) => toolPart(r.name ?? "?");
+
+/** The calls of `calls` that `session`'s agent `agent` started in the second
+ * `t`, of a tool a reference names `tool`, as a page counts them: each once,
+ * the first read, in the order they started. */
+function sameSecond(calls: readonly CallRecord[], session: string, agent: string, t: number, tool: string) {
+  const seen = new Set<string>();
+  return calls
+    .filter((r) => {
+      if (r.session !== session || r.agent !== agent || r.t === null || Math.floor(r.t) !== t) return false;
+      if (toolOfCall(r) !== tool) return false;
+      const key = r.id ?? `${r.locator}:${r.line}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .sort((x, y) => x.t! - y.t!);
+}
+
+/** Of a read, only the lines that may hold a call: the agent's responses. */
+const callLines: LineSelection = () => (_line, holds) => holds === "response";
+
+/** The calls of a session, or of its subagent `part`, as its transcripts
+ * hold them. */
+function callsOf(src: SessionSource, part: SubagentSource | null): CallRecord[] {
+  const calls: CallRecord[] = [];
+  const whole = part ? part.locator : src.locator;
+  const got = readAll(
+    [narrowed(src, part)],
+    (r) => r.type === "call" && calls.push(r),
+    (loc) => (loc === whole ? callLines(loc) : false),
+  );
+  if (got.failed.has(whole))
+    throw new NotFound({
+      ref: refOf(src.host, src.id, part?.id ?? ""),
+      error: "unreadable",
+      message: `the transcript of session ${src.id}${part ? `'s subagent ${part.id}` : ""} is here and cannot be read: ${got.failed.get(whole)}`,
+    });
+  return calls;
+}
 
 /** The reference by its id of the call that a reference names by its time
  * and tool; a NotFound where the session holds none. */
@@ -1332,9 +1365,7 @@ function callNamed(src: SessionSource, ref: ParsedRef, given: string): string {
   const of = `session ${src.id}${agentId ? `'s subagent ${agentId}` : ""}`;
   if (agentId && !part)
     throw new NotFound({ ref: given, error: "no-record", message: `session ${src.id} has no subagent ${agentId}` });
-  const calls: CallRecord[] = [];
-  readSession(src, part, { add: (r) => r.type === "call" && calls.push(r) }, true, new Firsts());
-  const call = sameSecond(calls, at.t, agentId, at.tool)[at.n - 1];
+  const call = sameSecond(callsOf(src, part), src.id, agentId, at.t, at.tool)[at.n - 1];
   if (!call || !isPart(call.id))
     throw new NotFound({
       ref: given,
@@ -1348,16 +1379,34 @@ function callNamed(src: SessionSource, ref: ParsedRef, given: string): string {
  * call's; for a record the host wrote without one, its turn's. */
 const recordId = (r: TurnPart) => partOf(r.type === "result" ? r.call : r.id, r.turn);
 
+/** The id of the call a reference names by its time and tool, of a session
+ * whose transcript is gone, as the forks that copied it hold it; undefined
+ * where they hold none. */
+function copiedCall(holders: SessionSource[], ref: ParsedRef): string | undefined {
+  const at = ref.at!;
+  const calls: CallRecord[] = [];
+  readAll(
+    holders.map((s) => narrowed(s, null)),
+    (r) => r.type === "call" && calls.push(r),
+  );
+  const prefix = ref.session.toLowerCase();
+  const session = calls.find((r) => r.session.toLowerCase().startsWith(prefix))?.session;
+  if (!session) return undefined;
+  const id = sameSecond(calls, session, ref.rest[0] ?? "", at.t, at.tool)[at.n - 1]?.id;
+  return isPart(id) ? id : undefined;
+}
+
 /** Whether a reference's second part names a subagent of the session. */
 const isAgent = (src: SessionSource, part: string) => part === "sidechain" || src.subagents.some((s) => s.id === part);
 
 /** A record of a session whose transcript is gone, read from the forks that
  * copied it; a NotFound, naming them, where none holds it. */
 function fromCopies(found: SessionSource[], ref: ParsedRef, given: string): Located {
-  const id = ref.rest.at(-1);
   const holders = forksHolding(found, ref);
   const missing = absent(found, ref, given, holders);
-  if (!id || !holders.length) throw new NotFound(missing);
+  if (!holders.length) throw new NotFound(missing);
+  const id = ref.at ? copiedCall(holders, ref) : ref.rest.at(-1);
+  if (!id) throw new NotFound(missing);
   const turn = new TurnOf(id);
   const firsts = new Firsts();
   const { sessions } = readAll(
@@ -1808,12 +1857,15 @@ export function resolve(given: string): ResolveAnswer | Missing {
         : call
           ? (at.turn.records.find((r) => r.type === "result" && r.call === call.id) as ResultRecord | undefined)
           : undefined;
+    // The page names a call by its time and tool where its tool has a name
+    // a reference can end with, and its agent an id: an inline sidechain's
+    // calls it names by none.
     let page: string | undefined;
-    if (call?.t != null && call.name !== null) {
+    if (call?.t != null && call.agent !== "sidechain" && toolOfCall(call)) {
       const t = Math.floor(call.t),
-        tool = toolPart(call.name);
-      const calls = at.turn.records.filter((r): r is CallRecord => r.type === "call");
-      const n = sameSecond(calls, t, call.agent, tool).indexOf(call) + 1;
+        tool = toolOfCall(call);
+      const same = sameSecond(callsOf(at.src, at.part), call.session, call.agent, t, tool);
+      const n = same.findIndex((r) => r.id === call.id) + 1;
       if (n > 0) page = `${refOf(host, call.session, call.agent)}/${atPart({ t, tool, n })}`;
     }
     return {

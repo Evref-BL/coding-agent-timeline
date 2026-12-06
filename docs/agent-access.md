@@ -332,7 +332,9 @@ claude mcp add timeline -- npx -y @evref-bl/coding-agent-timeline mcp --project-
 The tools look from the folder the server runs in, as the commands look
 from the current folder. `--project-env NAME` makes it the folder in that
 variable, such as `CLAUDE_PROJECT_DIR`, which Claude Code gives the servers
-it starts, with `CLAUDE_CODE_SESSION_ID`, the session asking.
+it starts, with `CLAUDE_CODE_SESSION_ID`, the session asking. Where that
+variable is not set, the server says so in the host's log and looks from the
+folder it runs in.
 
 ## References
 

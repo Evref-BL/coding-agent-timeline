@@ -551,6 +551,50 @@ describe("a call by its time and tool", () => {
     );
   });
 
+  test("is counted as the page counts it: in its session, by its agent, each call once", () => {
+    const dir = at("same-second-turns");
+    const id2 = sid(91);
+    const w = session(id2, dir)
+      .prompt("2026-11-05T10:00:00.000Z", "Grep twice")
+      .call("2026-11-05T10:00:09.100Z", "toolu_t1", "Grep", { pattern: "a" })
+      .result("2026-11-05T10:00:09.200Z", "toolu_t1", "a")
+      .prompt("2026-11-05T10:00:09.300Z", "Now the other")
+      .call("2026-11-05T10:00:09.500Z", "toolu_t2", "Grep", { pattern: "s" }, { sidechain: true })
+      .call("2026-11-05T10:00:09.800Z", "toolu_t3", "Grep", { pattern: "b" })
+      .result("2026-11-05T10:00:09.900Z", "toolu_t3", "b")
+      .call("2026-11-05T10:00:20.000Z", "toolu_t4", "mcp__srv__get__all", {})
+      .call("2026-11-05T10:00:21.000Z", "toolu_t5", "mcp__srv__do it", {})
+      .call("2026-11-05T10:00:22.000Z", "toolu_t6", "mcp__srv__", {})
+      .call("2026-11-05T10:00:23.000Z", "toolu_t7", null as unknown as string, {});
+    // The transcript writes its first call again.
+    const again = w.lines.find((l) => JSON.stringify(l).includes("toolu_t1") && JSON.stringify(l).includes("tool_use"));
+    putIn(dir, id2, [...w.lines, again!]);
+    const page = (r: string) => found<ResolveAnswer>(resolve(r)).page;
+    const second = ref(id2, "@2026-11-05T10:00:09Z", "Grep#2");
+    assert.equal(page(ref(id2, "toolu_t3")), second);
+    assert.equal(found<ResolveAnswer>(resolve(second)).ref, ref(id2, "toolu_t3"));
+    assert.equal(page(ref(id2, "toolu_t2")), undefined, "an inline sidechain's call the page names by none");
+    assert.equal(page(ref(id2, "toolu_t4")), ref(id2, "@2026-11-05T10:00:20Z", "all"));
+    assert.equal(page(ref(id2, "toolu_t5")), ref(id2, "@2026-11-05T10:00:21Z", "do%20it"));
+    assert.equal(found<ResolveAnswer>(resolve(ref(id2, "@2026-11-05T10:00:21Z", "do%20it"))).ref, ref(id2, "toolu_t5"));
+    assert.equal(page(ref(id2, "toolu_t6")), undefined, "a tool with no name of its own");
+    assert.equal(page(ref(id2, "toolu_t7")), ref(id2, "@2026-11-05T10:00:23Z", "%3F"));
+    assert.equal(found<ResolveAnswer>(resolve(ref(id2, "@2026-11-05T10:00:23Z", "%3F"))).ref, ref(id2, "toolu_t7"));
+  });
+
+  test("opens a call of a session that is gone from the forks that copied it", () => {
+    const gone = path.join(projects, "-Users-x-work-shop", `${A}.jsonl`);
+    const kept = gone + ".kept";
+    fs.renameSync(gone, kept);
+    try {
+      const a = found<ResolveAnswer>(resolve(ref(A, "@2026-11-02T09:00:04Z", "Read")));
+      assert.deepEqual([a.ref, a.copy, a.page], [ref(A, "toolu_a01"), ref(B), ref(A, "@2026-11-02T09:00:04Z", "Read")]);
+      assert.equal((resolve(ref(A, "@2026-11-02T09:00:04Z", "Read#2")) as Missing).error, "absent");
+    } finally {
+      fs.renameSync(kept, gone);
+    }
+  });
+
   test("says when no call is of that tool at that time, and what the form is", () => {
     const m = resolve(ref(id, "@2026-11-05T09:00:10Z", "class_get#3")) as Missing;
     assert.equal(m.error, "no-record");

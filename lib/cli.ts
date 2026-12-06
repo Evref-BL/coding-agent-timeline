@@ -67,7 +67,8 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
        ${TIMELINE} events [--kind KIND]... [--since TIME] [--until TIME] [--limit N]
        ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh]
-       ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]`;
+       ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
+       ${TIMELINE} mcp [--project-env NAME]`;
 
 /** Text cut into lines of `width` at most, at spaces. */
 const wrap = (text: string, width = 78) =>
@@ -315,6 +316,8 @@ async function mcp(argv: string[]): Promise<number> {
   }
   const env = args["project-env"];
   const cwd = env ? process.env[env] || undefined : undefined;
+  // A host's log shows what a server writes on stderr.
+  if (env && !cwd) process.stderr.write(`${TIMELINE} mcp: ${env} is not set: looking from ${process.cwd()}\n`);
   const { serve } = await import("./mcp.ts");
   serve({ cwd, current: process.env.CLAUDE_CODE_SESSION_ID });
   return 0;

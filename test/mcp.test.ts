@@ -42,15 +42,17 @@ async function call(client: Client, name: string, args: Record<string, unknown>)
   return { text: r.content[0].text, error: r.isError === true };
 }
 
-/** The command line's answer to the same question. */
-function cli(cwd: string, args: string[]): string {
-  const r = spawnSync(NODE[0], [...NODE.slice(1), BIN, ...args], {
+/** The command line's run of the same question: what it printed. */
+function run(cwd: string, args: string[], more: Record<string, string> = {}) {
+  return spawnSync(NODE[0], [...NODE.slice(1), BIN, ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...env, PATH: process.env.PATH ?? "", CLAUDE_CODE_SESSION_ID: "" },
+    env: { ...env, PATH: process.env.PATH ?? "", CLAUDE_CODE_SESSION_ID: "", ...more },
   });
-  return r.stdout.trim();
 }
+
+/** The command line's answer to the same question. */
+const cli = (cwd: string, args: string[], more: Record<string, string> = {}) => run(cwd, args, more).stdout.trim();
 
 let client: Client;
 before(async () => {
@@ -107,18 +109,72 @@ describe("the MCP server", () => {
   });
 
   test("answers as the command line does, in the folder it runs in", async () => {
+    const answers = new Map<string, string>();
     for (const [name, args, line] of [
       ["sessions", {}, ["sessions"]],
-      ["search", { words: "price list", who: ["user", "agent"] }, ["search", "price list"]],
+      ["search", { words: "list price", all: true }, ["search", "list", "price", "--all"]],
+      ["search", { words: '"list price"', all: true }, ["search", "list price", "--all"]],
+      ["search", { words: "price list", who: ["user", "agent"] }, ["search", "price", "list"]],
+      ["show", { ref: `claude:${A}/toolu_a05` }, ["show", `claude:${A}/toolu_a05`]],
       ["show", { ref: `claude:${A}/toolu_a05`, size: 1000 }, ["show", `claude:${A}/toolu_a05`, "--size", "1000"]],
       ["resolve", { ref: `claude:${A}/toolu_a05` }, ["resolve", `claude:${A}/toolu_a05`]],
+      ["calls", { all: true }, ["calls", "--all"]],
       ["calls", { tool: ["Bash"], all: true }, ["calls", "--tool", "Bash", "--all"]],
+      ["calls", { tool: ["Bash", "Read"], all: true }, ["calls", "--tool", "Bash", "--tool", "Read", "--all"]],
+      ["calls", { failed: true, all: true }, ["calls", "--failed", "--all"]],
       ["calls", { by: ["tool"], all: true }, ["calls", "--by", "tool", "--all"]],
+      ["calls", { split: "2026-11-03", all: true }, ["calls", "--split", "2026-11-03", "--all"]],
+      ["events", { kind: ["release"] }, ["events", "--kind", "release"]],
     ] as const) {
       const r = await call(client, name, args);
       assert.equal(r.error, false, r.text);
-      assert.equal(r.text, cli(shop, [...line]), name);
+      assert.equal(r.text, cli(shop, [...line]), `${name} ${JSON.stringify(args)}`);
+      answers.set(`${name} ${JSON.stringify(args)}`, r.text);
     }
+    // Each argument says something: none of these answers is another's.
+    assert.equal(new Set(answers.values()).size, answers.size);
+    const hits = (k: string) => (JSON.parse(answers.get(k)!) as { hits: unknown[] }).hits.length;
+    assert.ok(hits('search {"words":"list price","all":true}') > 0);
+    assert.equal(hits('search {"words":"\\"list price\\"","all":true}'), 0);
+  });
+
+  test("takes each argument in the spellings a caller may give it", async () => {
+    for (const [args, same] of [
+      [{ limit: "2" }, { limit: 2 }],
+      [
+        { all: "true", limit: 1 },
+        { all: true, limit: 1 },
+      ],
+      [{ all: null, project: null, limit: 3 }, { limit: 3 }],
+    ] as const) {
+      const r = await call(client, "sessions", args);
+      assert.equal(r.error, false, r.text);
+      assert.equal(r.text, (await call(client, "sessions", same)).text, JSON.stringify(args));
+    }
+    const words = await call(client, "search", { words: ["list", "price"], all: true });
+    assert.equal(words.text, (await call(client, "search", { words: "list price", all: true })).text);
+    const phrase = await call(client, "search", { words: ["list price"], all: true });
+    assert.equal(phrase.text, (await call(client, "search", { words: '"list price"', all: true })).text);
+  });
+
+  test("leaves out the current turn of the session asking, as the command line does", async () => {
+    const asking = { CLAUDE_CODE_SESSION_ID: A };
+    const other = await connect(shop, [], asking);
+    try {
+      const args = { session: `claude:${A}`, limit: 50 };
+      const r = await call(other, "calls", args);
+      assert.equal(r.text, cli(shop, ["calls", "--session", `claude:${A}`, "--limit", "50"], asking));
+      assert.notEqual(r.text, (await call(client, "calls", args)).text);
+    } finally {
+      await other.close();
+    }
+  });
+
+  test("says its version, the package's", () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "package.json"), "utf8")) as {
+      version: string;
+    };
+    assert.deepEqual(client.getServerVersion(), { name: "coding-agent-timeline", version: pkg.version });
   });
 
   test("takes a text where it takes a list", async () => {
@@ -150,7 +206,11 @@ describe("the MCP server", () => {
     };
     assert.match(await said("search", { words: "x", all: true, project: "shop" }), /all and project each say where/);
     assert.match(await said("search", { words: "x", since: "yesterday" }), /since takes a day, such as 2026-11-01/);
-    assert.match(await said("calls", { by: ["moon"] }), /by takes tool, day/);
+    assert.match(await said("calls", { by: ["moon"] }), /^by takes tool, day/);
+    assert.match(await said("calls", { who: "robot" }), /^who takes agent or subagent/);
+    assert.match(await said("search", { words: " " }), /^search takes the words/);
+    assert.match(run(shop, ["calls", "--who", "robot"]).stderr, /--who takes agent or subagent/);
+    assert.match(run(shop, ["events", "--kind", "moon"]).stderr, /--kind takes plugin, host/);
     assert.match(await said("show", { ref: "claude:a b" }), /is no reference/);
     assert.match(await said("search", { words: "x", limit: 0 }), /limit/);
     assert.match(await said("search", { words: "x", colour: "red" }), /colour/);
@@ -184,6 +244,17 @@ describe("the MCP server", () => {
           ].includes(option),
         `--${option} is no argument of the tools`,
       );
+  });
+
+  test("says on stderr where it looks when the variable --project-env names is not set", () => {
+    const r = spawnSync(NODE[0], [...NODE.slice(1), BIN, "mcp", "--project-env", "NO_SUCH_VAR"], {
+      cwd: shop,
+      encoding: "utf8",
+      input: "",
+      env: { ...env, PATH: process.env.PATH ?? "" },
+      timeout: 20000,
+    });
+    assert.match(r.stderr, /NO_SUCH_VAR is not set: looking from .*shop/);
   });
 
   test("looks from the folder in the variable --project-env names", async () => {

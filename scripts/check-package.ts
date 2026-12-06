@@ -31,6 +31,8 @@ const run = (cmd: string, args: string[], cwd: string, env = process.env, input?
     shell,
     input,
     stdio: [input === undefined ? "ignore" : "pipe", "pipe", "inherit"],
+    // A server given its input ends with it; one that does not fails here.
+    ...(input !== undefined && { timeout: 60_000 }),
   });
 };
 
