@@ -87,7 +87,7 @@ import {
 /** What opens the view of `what`, as "session:3" or "item:0:2": a name in
  * a line, which a press opens. */
 const Go = ({ what, children }: { what: string; children: ComponentChildren }) => (
-  <span class="go" data-pk={what} {...pressable((e) => openRow(e, what))}>
+  <span class="go" data-pk={what} {...pressable("other", (e) => openRow(e, what))}>
     {children}
   </span>
 );
@@ -117,7 +117,12 @@ function TurnCard({ k, title = "Its turn" }: { k: number; title?: string }) {
   return (
     <Section id="v-turn" title={title}>
       <p class="meta">{`${PROMPT_KINDS[p.k]} · ${fmt(p.t)} · ${counted(pCalls[k].length, "call")} · ${fmtDur(pEnd[k] - p.t)}`}</p>
-      <div class="text go" data-pk={`turn:${k}`} title="Open the turn" {...pressable((e) => openRow(e, `turn:${k}`))}>
+      <div
+        class="text go"
+        data-pk={`turn:${k}`}
+        title="Open the turn"
+        {...pressable("other", (e) => openRow(e, `turn:${k}`))}
+      >
         {p.x ? (
           p.x.slice(0, 600) + (p.x.length > 600 ? "…" : "")
         ) : (
@@ -680,7 +685,7 @@ export function PickView({ q }: { q: Picked }) {
           id="pv"
           title={`The one before, among ${step} (←)`}
           disabled={j <= 0}
-          onClick={(e) => keepFocus(e.currentTarget, () => stepPick(-1))}
+          onClick={(e) => keepFocus(e.currentTarget, "same", () => stepPick(-1))}
         >
           ← Previous
         </button>
@@ -689,7 +694,7 @@ export function PickView({ q }: { q: Picked }) {
           id="nx"
           title={`The one after, among ${step} (→)`}
           disabled={j < 0 || j >= list.length - 1}
-          onClick={(e) => keepFocus(e.currentTarget, () => stepPick(1))}
+          onClick={(e) => keepFocus(e.currentTarget, "same", () => stepPick(1))}
         >
           Next →
         </button>
@@ -702,19 +707,23 @@ export function PickView({ q }: { q: Picked }) {
           <button
             class="btn"
             data-pk={`turn:${turn}`}
-            onClick={(e) => keepFocus(e.currentTarget, () => openRow(e, `turn:${turn}`))}
+            onClick={(e) => keepFocus(e.currentTarget, "other", () => openRow(e, `turn:${turn}`))}
           >
             Its turn
           </button>
         )}
-        <button class="btn" id="zt" onClick={(e) => keepFocus(e.currentTarget, () => pick(q.k, q.i, true, q.rt))}>
+        <button
+          class="btn"
+          id="zt"
+          onClick={(e) => keepFocus(e.currentTarget, "same", () => pick(q.k, q.i, true, q.rt))}
+        >
           Zoom to it
         </button>
         <button
           class="btn"
           id="cl"
           title="Close it (Esc, which clears the other highlights too)"
-          onClick={(e) => keepFocus(e.currentTarget, closePick)}
+          onClick={(e) => keepFocus(e.currentTarget, "other", closePick)}
         >
           Close
         </button>

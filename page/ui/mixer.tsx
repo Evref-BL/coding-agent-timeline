@@ -186,7 +186,7 @@ function Strip({ g, r, top }: { g: string; r: Channel; top: number }) {
         data-mgo={r.go}
         data-i={r.i}
         title={`Open this ${one}`}
-        onClick={(e) => keepFocus(e.currentTarget, () => open(r))}
+        onClick={(e) => keepFocus(e.currentTarget, "other", () => open(r))}
         onContextMenu={(e) => {
           e.preventDefault();
           colours(r, e.currentTarget);
@@ -206,7 +206,7 @@ function Strip({ g, r, top }: { g: string; r: Channel; top: number }) {
         data-mk={r.key}
         title={`Solo: show only this ${one} among the ${many}; ${MAC ? "⌘" : "Ctrl"}-click to add it, ${MAC ? "⌥" : "Alt"}-click for solo safe`}
         onClick={(e) =>
-          keepFocus(e.currentTarget, () => {
+          keepFocus(e.currentTarget, "same", () => {
             openGroup(g);
             soloClick({ g, key: r.key }, e);
           })
@@ -218,7 +218,7 @@ function Strip({ g, r, top }: { g: string; r: Channel; top: number }) {
         class="mb"
         data-mh={r.key}
         title={`Mute: hide this ${one}, as its ×; “Hidden” at the top brings it back`}
-        onClick={(e) => keepFocus(e.currentTarget, () => setHiddenMany([r.key], true))}
+        onClick={(e) => keepFocus(e.currentTarget, "same", () => setHiddenMany([r.key], true))}
       >
         ×
       </button>

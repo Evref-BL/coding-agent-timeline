@@ -270,7 +270,7 @@ const LaneButtons = ({
       class="btn"
       data-act="only"
       title={soloTip}
-      onClick={(e) => keepFocus(e.currentTarget, () => soloLanes(by))}
+      onClick={(e) => keepFocus(e.currentTarget, "same", () => soloLanes(by))}
     >
       {only}
     </button>
@@ -278,7 +278,7 @@ const LaneButtons = ({
       class="btn"
       data-act="hide"
       title={muteTip}
-      onClick={(e) => keepFocus(e.currentTarget, () => hideLanes(by))}
+      onClick={(e) => keepFocus(e.currentTarget, "same", () => hideLanes(by))}
     >
       {hide}
     </button>
@@ -344,30 +344,34 @@ const controls = () =>
     (c) => !(c as HTMLButtonElement).disabled && c.getClientRects().length > 0,
   );
 
+/** What a press shows in the panel, as the press says, never guessed from
+ * what the render kept: "same", the view it was in, as a step, a pick in or
+ * out, S or × do; "other", another view, as a row, a name or a link that
+ * opens an item does, and Close. */
+export type Shows = "same" | "other";
+
 /** Runs `act`, a press of `control` in the panel, and renders what it
- * changed. Where that takes the control away, disables it or hides it, the
- * focus it had goes to the control now at its place, the next one, else the
- * one before; where it shows another view, to the panel itself: not to the
- * page. */
-export function keepFocus(control: HTMLElement, act: () => void) {
+ * changed. Where it shows another view, the focus the control had goes to
+ * the panel itself; in the same view, where the press takes the control
+ * away, disables it or hides it, to the control now at its place, the next
+ * one, else the one before: never to the page. */
+export function keepFocus(control: HTMLElement, shows: Shows, act: () => void) {
   const had = document.activeElement === control,
-    before = controls(),
-    at = before.indexOf(control),
-    title = panel.querySelector("h2");
+    at = controls().indexOf(control);
   act();
   flushRenders();
-  if (!had || (control.isConnected && control.getClientRects().length > 0 && !(control as HTMLButtonElement).disabled))
-    return;
+  if (!had) return;
+  if (shows === "other") return panel.focus();
+  if (control.isConnected && control.getClientRects().length > 0 && !(control as HTMLButtonElement).disabled) return;
   const after = controls();
-  // The same view keeps its title.
-  (title?.isConnected && after.length ? after[Math.max(0, Math.min(at, after.length - 1))] : panel).focus();
+  (after.length ? after[Math.max(0, Math.min(at, after.length - 1))] : panel).focus();
 }
 
 /** Runs `act`, a key's that changes what the panel shows, as `keepFocus`
  * does where the focus is in the panel. */
-export function keyKeepsFocus(act: () => void) {
+export function keyKeepsFocus(shows: Shows, act: () => void) {
   const had = document.activeElement;
-  if (had instanceof HTMLElement && panel.contains(had)) keepFocus(had, act);
+  if (had instanceof HTMLElement && panel.contains(had)) keepFocus(had, shows, act);
   else act();
 }
 
@@ -375,10 +379,10 @@ export function keyKeepsFocus(act: () => void) {
  * line, which a button would keep from wrapping, or a box of text that
  * scrolls. The keyboard reaches it, and Enter presses it, as a
  * click does; the focus stays in the panel as what it shows changes. */
-export const pressable = (press: (e: MouseEvent) => void) => ({
+export const pressable = (shows: Shows, press: (e: MouseEvent) => void) => ({
   role: "button" as const,
   tabIndex: 0,
-  onClick: (e: MouseEvent) => keepFocus(e.currentTarget as HTMLElement, () => press(e)),
+  onClick: (e: MouseEvent) => keepFocus(e.currentTarget as HTMLElement, shows, () => press(e)),
   onKeyDown: (e: KeyboardEvent) => {
     if (e.key !== "Enter" || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
@@ -389,16 +393,17 @@ export const pressable = (press: (e: MouseEvent) => void) => ({
 // ---- Rows ---------------------------------------------------------------------
 type Data = { [data: `data-${string}`]: string | number | undefined };
 
-/** A row of a list that a press acts on, `press`: a button that fills the
- * row, laid out as the row was, its text still selected as text. `pressed`
- * says whether what it picks is picked, for a row that picks something in
- * and out; `current` that it is the one selected. The focus stays in the
- * panel as what it shows changes. */
+/** A row of a list that a press acts on, `press`, which `shows` the same
+ * view or another: a button that fills the row, laid out as the row was,
+ * its text still selected as text. `pressed` says whether what it picks is
+ * picked, for a row that picks something in and out; `current` that it is
+ * the one selected. The focus stays in the panel as what it shows changes. */
 export function ClickRow({
   class: kind,
   title,
   pressed,
   current,
+  shows,
   press,
   children,
   ...data
@@ -407,6 +412,7 @@ export function ClickRow({
   title?: string;
   pressed?: boolean;
   current?: boolean;
+  shows: Shows;
   press: (e: MouseEvent) => void;
   children: ComponentChildren;
 }) {
@@ -417,7 +423,7 @@ export function ClickRow({
         title={title}
         aria-pressed={pressed}
         aria-current={current || undefined}
-        onClick={(e) => keepFocus(e.currentTarget, () => press(e))}
+        onClick={(e) => keepFocus(e.currentTarget, shows, () => press(e))}
       >
         {children}
       </button>
@@ -425,7 +431,7 @@ export function ClickRow({
   );
 }
 
-/** A row that opens what it names, as `openRow` does `what`. */
+/** A row that opens what it names, as `openRow` does `what`: another view. */
 export const OpenRow = ({
   what,
   zoom = false,
@@ -437,7 +443,13 @@ export const OpenRow = ({
   class?: string;
   children: ComponentChildren;
 }) => (
-  <ClickRow class={kind} data-pk={what} data-z={zoom ? "1" : undefined} press={(e) => openRow(e, what, zoom)}>
+  <ClickRow
+    class={kind}
+    data-pk={what}
+    data-z={zoom ? "1" : undefined}
+    shows="other"
+    press={(e) => openRow(e, what, zoom)}
+  >
     {children}
   </ClickRow>
 );
@@ -493,6 +505,7 @@ export function Messages({
             data-msg={off}
             title="Select it on the timeline"
             current={j === on}
+            shows="same"
             press={() => selectMsg(kind, k, off, false)}
           >
             <span class="when">{dfSec.format(dateOf(p.t + off))}</span>
@@ -516,7 +529,7 @@ export function Answer({ p, kind, k }: { p: Prompt | AgentPrompt; kind: "msg" | 
       data-ans="1"
       title="Select it on the timeline"
       aria-current={on || undefined}
-      {...pressable(() => selectMsg(kind, k, off, true))}
+      {...pressable("same", () => selectMsg(kind, k, off, true))}
     >
       {p.a}
     </div>
