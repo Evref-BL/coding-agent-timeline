@@ -29,7 +29,7 @@ import {
   targetOf,
   type Marker,
 } from "../markers.ts";
-import { anchorText, refOf, sameTarget, targetName, type Target } from "../refs.ts";
+import { anchorOf, anchorText, refOf, sameTarget, targetName, type Target } from "../refs.ts";
 
 // ---- Sections ---------------------------------------------------------------
 // The sections shut, by id, which the page keeps.
@@ -626,6 +626,7 @@ export function Copy({
   title,
   id,
   disabled,
+  of,
 }: {
   text: string | (() => string);
   label?: string;
@@ -633,19 +634,23 @@ export function Copy({
   title?: string;
   id?: string;
   disabled?: boolean;
+  /** What it copies, where buttons beside it copy others: "marker 3". */
+  of?: string;
 }) {
   const [own] = useState(() => Symbol("copy")),
-    c = copied.value;
+    c = copied.value,
+    shown = c?.by !== own ? label : c.ok ? "Copied" : "Select it to copy";
   return (
     <button
       class="btn"
       id={id}
       title={title}
       disabled={disabled}
+      aria-label={of ? `${shown} ${of}` : undefined}
       {...{ ["data-" + tag]: typeof text === "string" ? text : "" }}
       onClick={() => void copy(typeof text === "string" ? text : text(), own)}
     >
-      {c?.by !== own ? label : c.ok ? "Copied" : "Select it to copy"}
+      {shown}
     </button>
   );
 }
@@ -672,6 +677,9 @@ export function RefLine({ t }: { t: Target }) {
 /** Mark, which drops a marker on what the panel shows, anchored to it, and
  * takes the focus to its comment. */
 export function MarkButton({ t }: { t: Target }) {
+  // What the page holds no id for has no marker of its own: M drops one at
+  // its time.
+  if (!anchorOf(t)) return null;
   return (
     <button
       class="btn"
@@ -757,6 +765,7 @@ function MarkerRows({ list, here, edit }: { list: readonly Marker[]; here?: Targ
               <Copy
                 text={() => markerText(markers.value.find((x) => keyOf(x) === key) ?? m)}
                 tag="mcopy"
+                of={`marker ${n}`}
                 title="Copy it as text: its number, name and time, its element's reference and its comment"
               />
               <button

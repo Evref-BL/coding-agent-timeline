@@ -971,7 +971,7 @@ export async function build({
     Object.assign(data, {
       report: 1,
       evidence,
-      id: Math.random().toString(36).slice(2, 10),
+      id: `report-${session.id}`,
       span: reportSpan(outSessions[0], given(win?.[0], Math.trunc), given(win?.[1], Math.ceil)),
       callIds,
     });

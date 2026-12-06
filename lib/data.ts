@@ -414,7 +414,12 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .optional(),
       report: z.literal(1).describe("1 for a session's report").optional(),
       evidence: z.array(section).describe("a report's evidence: its own facts, then what tools say").optional(),
-      id: z.string().describe("an export's or report's id, at random, which its stored view is kept under").optional(),
+      id: z
+        .string()
+        .describe(
+          "what an export's or report's stored view and markers are kept under: an export's at random, a report's its session's, so that a report built again keeps them",
+        )
+        .optional(),
       span: z
         .tuple([time("start"), time("end")])
         .describe("an export's or report's range")

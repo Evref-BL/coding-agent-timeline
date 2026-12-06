@@ -207,7 +207,7 @@ axis, with a name and, if you write one, a comment. To make one:
   session, a subagent's prompt, a commit, a pull request, a release or a
   resource.
 - **M** marks what the pointer is on in the timeline; where it is on no such
-  thing, it drops a marker at the pointer's time.
+  thing, such as an agent's message, it drops a marker at the pointer's time.
 
 A marker on an element keeps the element's ids, never its place in the page,
 so it stays on the element when the page is built again. It sits at the
@@ -218,7 +218,8 @@ says so in its tooltip. A flag centres the view on its marker; **,** and
 **.** go to the marker before and after the middle of the view.
 
 **Locations**, at the top, lists the markers: rename one, write its comment,
-**Go** to it, **Copy** it, or delete it. **Copy markers** copies every marker
+**Open** its element, or **Go** to a marker of a time only, **Copy** it, or
+delete it. **Copy markers** copies every marker
 in view as text, to paste into a prompt, an issue or a chat: each marker's
 number, name and time, its element's reference, and its comment. The panel
 lists the markers on what it shows under **Markers**, and In view lists those
@@ -270,8 +271,8 @@ A session's, a turn's and a call's reference take Claude Code's ids:
 - `TOOL` is the tool's name, or an MCP tool's own name: the part after the
   last `__` of `mcp__SERVER__NAME`. A character other than a letter, a digit,
   `_`, `.` and `-` is written `%` and the two hex digits of each of its UTF-8
-  bytes. `#N` follows it for the N-th call of that tool its agent started in
-  that second, in the order they started, those at the same instant in the
+  bytes. `#N` follows it for the N-th call of a tool of that name its agent
+  started in that second, in the order they started, those at the same instant in the
   order the transcript records them: `@2026-11-02T09:00:20Z/Bash#2`. The
   first has no `#N`.
 
@@ -342,7 +343,8 @@ failure messages kept unless left out too. **Preview** shows the file as
 someone opening it would. Save from a browser such as Chrome or Safari.
 
 A session's report opens on its session, and its export is the report to
-send. That export starts with what holds nothing private: the calls, their
+send, with the markers in its range. A report built again for the same
+session keeps the markers made on it. That export starts with what holds nothing private: the calls, their
 tools, times, details and failures. Prompt text, agent answers, the session's
 title, branch names and each call's arguments and answer start left out, and
 the dialog says, before anything is ticked, that the report is for the

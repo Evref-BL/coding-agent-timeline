@@ -27,7 +27,7 @@ import {
   sessPrompts,
   turnAt,
 } from "./data.ts";
-import { lowerBound, prNum, webUrl } from "./format.ts";
+import { dateOf, dfFull, lowerBound, prNum, webUrl } from "./format.ts";
 import { itemKey } from "./lanes.ts";
 
 // ---- Elements -----------------------------------------------------------------
@@ -101,27 +101,31 @@ export function targetTime(t: Target): number {
 /** What the element is, in a few words: its kind, and its title, text or
  * name, cut short. */
 export function targetName(t: Target): string {
-  const cut = (x: string, n = 50) => {
+  // Its text, quoted, after a space; nothing for none, as an export that
+  // left the text out holds.
+  const said = (x: string, n = 50) => {
     const one = (x || "").replace(/\s+/g, " ").trim();
-    return one.length > n ? one.slice(0, n - 1) + "…" : one;
+    return one ? ` “${one.length > n ? one.slice(0, n - 1) + "…" : one}”` : "";
   };
   switch (t.k) {
     case "session":
-      return `the session “${cut(S[t.i].title || S[t.i].id)}”`;
+      return `the session${said(S[t.i].title || S[t.i].id)}`;
     case "turn":
-      return `the turn “${cut(P[t.i].x)}”`;
+      return P[t.i].x ? `the turn${said(P[t.i].x)}` : `the turn at ${dfFull.format(dateOf(P[t.i].t))}`;
     case "aprompt":
-      return `the subagent's prompt “${cut(AP[t.i].x)}”`;
+      return AP[t.i].x
+        ? `the subagent's prompt${said(AP[t.i].x)}`
+        : `the subagent's prompt at ${dfFull.format(dateOf(AP[t.i].t))}`;
     case "call":
       return `the call ${D.tools[cT[t.i]] ?? ""}`.trimEnd();
     case "commit":
-      return `the commit ${D.commits[t.i][2]} “${cut(D.commits[t.i][3])}”`;
+      return `the commit ${D.commits[t.i][2]}${said(D.commits[t.i][3])}`;
     case "pr":
-      return `the pull request ${prNum(D.prs[t.i])} “${cut(D.prs[t.i].x)}”`;
+      return `the pull request ${prNum(D.prs[t.i])}${said(D.prs[t.i].x)}`;
     case "release":
       return `the release ${D.releases[t.i].g} of ${D.releases[t.i].r}`;
     case "item":
-      return `the ${RT[t.rt].one} “${cut(RT[t.rt].items[t.i].n)}”`;
+      return `the ${RT[t.rt].one}${said(RT[t.rt].items[t.i].n)}`;
   }
 }
 
@@ -154,7 +158,8 @@ const encodePart = (s: string) =>
 const second = (t: number) => new Date((T0 + t) * 1000).toISOString().slice(0, 19) + "Z";
 
 /** The calls of call `i`'s session started in the same second, by the same
- * agent, of the same tool: the call is the N-th of them. */
+ * agent, of a tool of the same name, as references write it: the call is the
+ * N-th of them. */
 function sameSecond(s: number, t: number, g: number, tool: string) {
   const cs = sessCalls[s],
     out: number[] = [];
@@ -249,17 +254,22 @@ export const looksLikeRef = (text: string) => /^(?:claude:\S+|https?:\/\/\S+)$/i
 function sessionOf(id: string): number {
   if (!id) return -1;
   let exact = -1,
+    exacts = 0,
     starts = -1,
     n = 0;
   S.forEach((s, i) => {
     const whole = typeof s.uid === "string" ? s.uid : "";
-    if (whole === id || (!whole && s.id === id)) exact = i;
-    else if ((whole || s.id).startsWith(id) || (!whole && id.startsWith(s.id))) {
+    if (whole === id || (!whole && s.id === id)) {
+      exact = i;
+      exacts++;
+    } else if ((whole || s.id).startsWith(id) || (!whole && id.startsWith(s.id))) {
       starts = i;
       n++;
     }
   });
-  return exact >= 0 ? exact : n === 1 ? starts : -1;
+  // Two sessions of older data may share the start of their ids: it names
+  // neither.
+  return exacts === 1 ? exact : exacts ? -1 : n === 1 ? starts : -1;
 }
 /** The subagent of session `s` whose id is `id`, or -1. */
 const agentOf = (s: number, id: string) => AG.findIndex((a, g) => a[0] === s && agentPart(g) === id);

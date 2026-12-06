@@ -21,6 +21,9 @@ import { hideTip } from "./ui/tip.tsx";
 import { stepPick } from "./picks.ts";
 
 export let cursorX = null;
+// Where the pointer last was on the page, which M reads again: the view may
+// have scrolled or zoomed under it since.
+let pointerAt: { cx: number; cy: number } | null = null;
 let ovDown = null;
 ov.addEventListener("pointerdown", (e) => {
   ov.setPointerCapture(e.pointerId);
@@ -171,6 +174,7 @@ tl.addEventListener("pointermove", (e) => {
     return;
   }
   cursorX = laneDrag ? null : e.offsetX;
+  pointerAt = { cx: e.clientX, cy: e.clientY };
   placeCursor();
   if (laneDrag && (laneDrag.drop || Math.abs(e.clientY - laneDrag.y0) > 4)) {
     if (e.offsetY < AXIS + 24) wrap.scrollTop -= 12;
@@ -274,14 +278,31 @@ tl.addEventListener("dblclick", (e) => {
   if (!got || e.offsetX < headerEnd(got.L) || got.L.type === "group") return;
   zoomAt(tOf(e.offsetX), 0.4);
 });
-// M anchors a marker to what the pointer is on: an element, or a lane's
-// header for its session, subagent or resource; elsewhere, a resource's lane
-// included, it drops a time marker where the pointer is.
+// M anchors a marker to what the pointer is on now: an element, or a lane's
+// header for its session, subagent or resource. Elsewhere, and on what is
+// part of a turn but no element of its own, such as an agent's message, it
+// drops a time marker where the pointer is; off the timeline, in the middle
+// of the view.
+const OWN_ELEMENT = new Set([
+  "prompt",
+  "aprompt",
+  "call",
+  "commit",
+  "pr",
+  "selPr",
+  "release",
+  "session",
+  "agent",
+  "item",
+]);
 function dropMarker() {
-  const h = cursorX == null ? null : state.hover,
-    t = h && !(h.kind === "item" && cursorX > GUTTER) ? targetOfHit(h) : null;
+  if (cursorX == null || pointerAt === null) return addMarker((view.a + view.b) / 2);
+  const r = tl.getBoundingClientRect(),
+    at = { offsetX: pointerAt.cx - r.left, offsetY: pointerAt.cy - r.top },
+    h = hit(at),
+    t = h && OWN_ELEMENT.has(h.kind) && !(h.kind === "item" && at.offsetX > GUTTER) ? targetOfHit(h) : null;
   if (t) markTarget(t);
-  else addMarker(cursorX != null && cursorX > GUTTER ? tOf(cursorX) : (view.a + view.b) / 2);
+  else addMarker(at.offsetX > GUTTER ? tOf(at.offsetX) : (view.a + view.b) / 2);
 }
 // The page's keys wait while a field or a modal dialog has them. The DOM says
 // a dialog closed by Esc is closed at once, before its close event.

@@ -94,11 +94,12 @@ function Markers() {
                   if (t) openTarget(t);
                 }}
               >
-                Go
+                {t ? "Open" : "Go"}
               </button>
               <Copy
                 text={() => markerText(markers.value.find((x) => keyOf(x) === key) ?? m)}
                 tag="mcopy"
+                of={`marker ${i + 1}`}
                 title="Copy it as text: its number, name and time, its element's reference and its comment"
               />
               <Delete label={`Delete marker ${i + 1}`} onDelete={() => deleteMarker(key)} />

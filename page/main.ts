@@ -91,4 +91,9 @@ function openAddressRef() {
   keepRange();
 }
 if (!reloaded) openAddressRef();
-addEventListener("hashchange", openAddressRef);
+// Back and Forward between the page's own entries change the address too:
+// those restore what they were on, and only a new address opens its
+// reference.
+addEventListener("hashchange", () => {
+  if (!(HIST && ours(history.state))) openAddressRef();
+});

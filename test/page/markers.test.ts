@@ -63,6 +63,15 @@ async function keep(list: unknown[], hidden: string[] = []) {
 }
 /** The markers the page keeps. */
 const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || "[]"), MARKERS_KEY);
+/** The markers the page keeps once a comment typed is saved, as the typing
+ * pauses. */
+async function storedOnceSaved(comment: string) {
+  await page.waitForFunction(
+    ([key, c]) => (localStorage.getItem(key as string) || "").includes(JSON.stringify(c).slice(1, -1)),
+    [MARKERS_KEY, comment] as const,
+  );
+  return stored();
+}
 /** Searches for `q`, what the panel showed cleared, and waits for what it
  * found. */
 async function search(q: string) {
@@ -92,7 +101,9 @@ test("a marker an older page kept, its time and name only, is a time marker; Cop
   await page.locator("#locBtn").click();
   assert.equal(await page.locator("#locPop [data-mk] input").inputValue(), "Old");
   await page.locator("#locPop [data-mk] textarea").fill("Before the totals\nand after the list");
-  assert.deepEqual(await stored(), [{ t: 1793613600, n: "Old", c: "Before the totals\nand after the list" }]);
+  assert.deepEqual(await storedOnceSaved("Before the totals\nand after the list"), [
+    { t: 1793613600, n: "Old", c: "Before the totals\nand after the list" },
+  ]);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.locator("#mcopy").click();
   assert.equal(await clipboard(), "1. Old · 2026-11-02 11:00:00 +01:00\n   Before the totals\n   and after the list");
@@ -104,7 +115,7 @@ test("Mark anchors a marker to the turn open; a page built again in another orde
   await page.click("#mark");
   // The focus goes to its comment.
   await page.keyboard.type("Prices from the supplier");
-  assert.deepEqual(await stored(), [
+  assert.deepEqual(await storedOnceSaved("Prices from the supplier"), [
     { t: 1793610900, n: "Marker 1", at: { s: UID0, p: "aaaa1111-u031" }, c: "Prices from the supplier" },
   ]);
   assert.equal(await page.locator("#panel [data-sec=t-markers] [data-marker]").count(), 1);
@@ -141,6 +152,17 @@ test("M anchors a marker to what the pointer is on, else drops a time marker whe
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height - 4);
   await page.keyboard.press("m");
   assert.equal((await stored()).filter((x: { at?: unknown }) => !x.at).length, 1);
+  // What is under the pointer now, though the view moved and it did not.
+  await page.mouse.move(bash.x, bash.y);
+  await page.fill("#from", "2026-11-04T03:00");
+  await page.fill("#to", "2026-11-04T03:02");
+  await page.locator("#to").press("Enter");
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press("m");
+  assert.deepEqual(
+    (await stored()).map((x: { at?: unknown }) => !!x.at),
+    [true, false, false],
+  );
   assert.deepEqual(errors, []);
 });
 
@@ -248,6 +270,28 @@ test("a reference pasted or entered in the search box opens what it names, as #r
   assert.equal(await ref(), call);
   await page.evaluate((r) => (location.hash = "#ref=" + encodeURIComponent(r)), `claude:${UID0}`);
   await page.waitForFunction((r) => document.querySelector("#panel .ref code")?.textContent === r, `claude:${UID0}`);
+  assert.deepEqual(errors, []);
+});
+
+test("Back and Forward after a reference in the address go to what each entry had open", async () => {
+  const waitRef = (r: string) =>
+    page.waitForFunction((r) => document.querySelector("#panel .ref code")?.textContent === r, r);
+  const session = `claude:${UID0}`,
+    catalogue = `claude:${UID0}/aaaa1111-u031`,
+    first = `claude:${UID0}/aaaa1111-u001`;
+  usePage(await open(path.join(tmp, "timeline.html") + "#ref=" + encodeURIComponent(session)));
+  await waitRef(session);
+  await page.fill("#q", catalogue);
+  await page.locator("#q").press("Enter");
+  await waitRef(catalogue);
+  await page.evaluate((r) => (location.hash = "#ref=" + encodeURIComponent(r)), first);
+  await waitRef(first);
+  await page.goBack();
+  await waitRef(catalogue);
+  await page.goBack();
+  await waitRef(session);
+  await page.goForward();
+  await waitRef(catalogue);
   assert.deepEqual(errors, []);
 });
 

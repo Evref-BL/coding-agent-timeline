@@ -118,12 +118,30 @@ const inPlaceOf = <T extends Marker | SavedView>(item: T, next: T): T => {
   keys.set(next, keyOf(item));
   return next;
 };
-function keepMarkers(next: Marker[]) {
-  markerList.value = next.sort((a, b) => a.t - b.t);
+// Markers are written to storage at once, but while a comment is typed: then
+// once the typing pauses, and as the page is left.
+let saveLater: ReturnType<typeof setTimeout> | null = null;
+function saveMarkers() {
+  if (saveLater !== null) clearTimeout(saveLater);
+  saveLater = null;
   try {
-    localStorage.setItem(MARKERS_KEY, JSON.stringify(next));
+    localStorage.setItem(MARKERS_KEY, JSON.stringify(markerList.value));
   } catch {}
-  draw();
+}
+addEventListener("pagehide", () => {
+  if (saveLater !== null) saveMarkers();
+});
+/** Keeps the markers `next`; `redraw` false for a change the timeline does
+ * not show, a comment's, which is saved once the typing pauses. */
+function keepMarkers(next: Marker[], redraw = true) {
+  markerList.value = next.sort((a, b) => a.t - b.t);
+  if (redraw) {
+    saveMarkers();
+    draw();
+  } else {
+    if (saveLater !== null) clearTimeout(saveLater);
+    saveLater = setTimeout(saveMarkers, 400);
+  }
 }
 function keepViews(next: SavedView[]) {
   viewList.value = next;
@@ -174,7 +192,10 @@ export function commentMarker(key: number, text: string) {
   const { c: _, ...rest } = list[i],
     next: Marker = text.trim() ? { ...rest, c: text } : rest;
   if (targets.has(list[i])) targets.set(next, targets.get(list[i]));
-  keepMarkers(list.map((m, j) => (j === i ? inPlaceOf(m, next) : m)));
+  keepMarkers(
+    list.map((m, j) => (j === i ? inPlaceOf(m, next) : m)),
+    false,
+  );
 }
 const pad = (n: number) => String(n).padStart(2, "0");
 /** A time in seconds since the epoch, as the page's clock reads it, with
@@ -195,7 +216,8 @@ export function markerText(m: Marker): string {
     lines = [`${n}. ${m.n} · ${localTime(m.t)}`];
   if (m.at) lines.push(anchorText(m.at));
   if (m.c) lines.push(...m.c.trimEnd().split(/\r?\n/));
-  return lines.map((l, j) => (j ? "   " + l : l)).join("\n");
+  const indent = " ".repeat(String(n).length + 2);
+  return lines.map((l, j) => (j ? indent + l : l)).join("\n");
 }
 /** The markers between `a` and `b`, in seconds from T0. */
 export const markersIn = (a: number, b: number) => markers.value.filter((m) => m.t - T0 >= a && m.t - T0 <= b);
