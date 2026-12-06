@@ -19,7 +19,7 @@ import type {
   UsageRecord,
 } from "../lib/sources.ts";
 import { length } from "../lib/text.ts";
-import { coverageLine, projectLabel, shownPrompt } from "../lib/transcripts.ts";
+import { coverageLine, projectLabel, readTranscripts, shownPrompt } from "../lib/transcripts.ts";
 import { makeFixture, session, text, write } from "./fixture/make.ts";
 
 const A = "aaaa1111-0000-4000-8000-000000000001",
@@ -582,13 +582,14 @@ test("a subagent is tied to what started it: a forked one's task, a coordinator'
     .prompt(T(13), "Check", { isSidechain: true })
     .say(T(14), [text("Checked.")], { sidechain: true });
   const sub = `-work-s/${S}/subagents`;
-  const c = readCase({
+  const files = {
     [`-work-s/${S}.jsonl`]: main.lines,
     [`${sub}/agent-f01.jsonl`]: fork.lines,
     [`${sub}/agent-c01.jsonl`]: helper.lines,
     [`${sub}/workflows/wf1/journal.jsonl`]: [{ type: "launched" }, { type: "started", agentId: "w01", key: "k" }],
     [`${sub}/workflows/wf1/agent-w01.jsonl`]: runner.lines,
-  });
+  };
+  const c = readCase(files);
   // A workflow's journal is no agent's transcript.
   assert.deepEqual(
     c.found[0].subagents.map((x) => [x.id, x.run]),
@@ -633,6 +634,128 @@ test("a subagent is tied to what started it: a forked one's task, a coordinator'
   );
   assert.ok(c.typed("turn").every((t) => t.agent === ""));
   for (const cov of c.r.coverage) assert.deepEqual([cov.unread, cov.malformed.count], [{}, 0], cov.agent);
+  // A read of what places the others still ties each subagent to its call,
+  // and gives a forked one the task its call gave.
+  const tasks = (list: SourceRecord[]) =>
+    list
+      .filter((m): m is MessageRecord => m.type === "message" && m.kind === "task")
+      .map((m) => [m.agent, m.text, m.turn]);
+  assert.deepEqual(tasks(readCase(files, () => false).got), tasks(c.got));
+});
+
+test("a subagent's result is in its call's turn, though its session moved on since", () => {
+  const S = "9c100000-0000-4000-8000-000000000001";
+  const main = session(S, "/work/m")
+    .prompt(T(0), "Review the module in the background", { promptId: "p1" })
+    .call(T(1), "toolu_bg", "Agent", { prompt: "Review", run_in_background: true })
+    .result(T(2), "toolu_bg", "started", false, { promptId: "p1", toolUseResult: { agentId: "b01", isAsync: true } })
+    .prompt(T(10), "Meanwhile, fix the typo", { promptId: "p2" });
+  // The subagent's results name the turn its session is in when written.
+  const bg = session(S, "/work/m", { tag: "b" })
+    .prompt(T(3), "Review", { isSidechain: true, promptId: "p1" })
+    .say(T(11), [{ type: "tool_use", id: "toolu_b1", name: "Bash", input: { command: "npm test" } }], {
+      sidechain: true,
+    })
+    .result(T(12), "toolu_b1", "ok", false, { isSidechain: true, promptId: "p2" });
+  const c = readCase({ [`-work-m/${S}.jsonl`]: main.lines, [`-work-m/${S}/subagents/agent-b01.jsonl`]: bg.lines });
+  assert.deepEqual(
+    c.got
+      .filter((r): r is CallRecord | ResultRecord => r.agent !== "" && (r.type === "call" || r.type === "result"))
+      .map((r) => [r.type, r.turn]),
+    [
+      ["call", "p1"],
+      ["result", "p1"],
+    ],
+  );
+});
+
+test("a transcript holding copies after records of its own is read alone with the session it copied", () => {
+  const P = "9c200000-0000-4000-8000-000000000001",
+    Q = "9c300000-0000-4000-8000-000000000002",
+    R = "9c400000-0000-4000-8000-000000000003";
+  const p = session(P, "/work/c")
+    .prompt(T(0), "First")
+    .say(T(1), [text("One.")]);
+  // Copies of P's records, given the copier's id, as some forks give them.
+  const as = (sid: string) => p.lines.map((l) => ({ ...(l as Record<string, unknown>), sessionId: sid }));
+  // Q writes them after its own prompt; R after a record of its own that
+  // opens no turn.
+  const q = session(Q, "/work/c").prompt(T(10), "Mine");
+  const r = session(R, "/work/c").raw({
+    type: "system",
+    subtype: "api_error",
+    uuid: "9c400000-e1",
+    sessionId: R,
+    timestamp: T(20),
+    error: { status: 529 },
+  });
+  const c = readCase({
+    [`-work-c/${P}.jsonl`]: p.lines,
+    [`-work-c/${Q}.jsonl`]: [...q.lines, ...as(Q), ...session(Q, "/work/c", { tag: "q" }).prompt(T(12), "Again").lines],
+    [`-work-c/${R}.jsonl`]: [...r.lines, ...as(R), ...session(R, "/work/c", { tag: "r" }).prompt(T(21), "Go").lines],
+  });
+  const times: Record<string, [number, number]> = { [P]: [at(0), at(1)], [Q]: [at(10), at(12)], [R]: [at(20), at(21)] };
+  const found = c.found.map((s) => ({ ...s, created: times[s.id][0], updated: times[s.id][1] }));
+  // P changed since the records Q and R copied, as a transcript does once
+  // they are written (the fixture dates its files before their records).
+  const pFile = found.find((s) => s.id === P)!.locator;
+  fs.utimesSync(pFile, new Date(), new Date());
+  const whole: SourceRecord[] = [];
+  const all = claude.read(found, (x) => whole.push(x));
+  for (const sid of [Q, R]) {
+    const src = found.find((s) => s.id === sid)!;
+    const got: SourceRecord[] = [];
+    const alone = claude.read([src], (x) => got.push(x));
+    const want = whole.filter((x) => x.locator === src.locator);
+    assert.ok(want.some((x) => x.copied && x.session === P));
+    assert.deepEqual(got, want);
+    const [a, w] = [alone.sessions.get(sid)!, all.sessions.get(sid)!];
+    assert.deepEqual([a.start, a.fork, a.cwds], [w.start, w.fork, w.cwds]);
+  }
+});
+
+test("the page reads every task a subagent was given, no prompt in the host's words, and a fork's title from its parent", () => {
+  const S = "9c500000-0000-4000-8000-000000000001",
+    K = "9c600000-0000-4000-8000-000000000002";
+  const main = session(S, "/work/t")
+    .prompt(T(0), "Continue from where you left off.", { turnOrigin: "host_synthetic" })
+    .prompt(T(1), "Split the work", { promptId: "p1" })
+    .call(T(2), "toolu_f", "Agent", { prompt: "Count the lines" })
+    .result(T(5), "toolu_f", [text("42")], false, { promptId: "p1", toolUseResult: { agentId: "f01" } })
+    .call(T(6), "toolu_c", "Agent", { prompt: "Help" })
+    .result(T(9), "toolu_c", [text("ok")], false, { promptId: "p1", toolUseResult: { agentId: "c01" } })
+    .raw({ type: "custom-title", customTitle: "Line count", sessionId: S });
+  const fork = session(S, "/work/t", { tag: "f" })
+    .raw({ type: "fork-context-ref", agentId: "f01", parentSessionId: S })
+    .say(T(3), [text("42 lines.")], { sidechain: true });
+  const helper = session(S, "/work/t", { tag: "c" })
+    .prompt(T(7), "Help", { isSidechain: true, promptId: "p1" })
+    .prompt(T(8), "Also check the tests", { isSidechain: true, isMeta: true, origin: { kind: "coordinator" } });
+  // K forks S after its title, and names itself nothing.
+  const k = session(K, "/work/t")
+    .raw(...main.lines)
+    .prompt(T(20), "Go on");
+  const c = readCase({
+    [`-work-t/${S}.jsonl`]: main.lines,
+    [`-work-t/${S}/subagents/agent-f01.jsonl`]: fork.lines,
+    [`-work-t/${S}/subagents/agent-c01.jsonl`]: helper.lines,
+    [`-work-t/${K}.jsonl`]: k.lines,
+  });
+  const t = readTranscripts(c.found, { detailOf: () => "", pluginFields: () => null });
+  assert.deepEqual(
+    [...t.prompts.values()].filter((x) => x.sid === S).map((x) => [x.kind, x.text]),
+    [["human", "Split the work"]],
+  );
+  assert.deepEqual(
+    [...t.subPrompts.values()].map((x) => [x.agent, x.text]),
+    [
+      ["agent-c01", "Help"],
+      ["agent-c01", "Also check the tests"],
+      ["agent-f01", "Count the lines"],
+    ],
+  );
+  const own = t.sessions.get(K)!;
+  assert.deepEqual([own.title, own.copiedTitle], [null, "Line count"]);
 });
 
 test("the host's words in the person's place, and the person's own whatever they start with", () => {
@@ -746,6 +869,21 @@ test("a selection is given each line it may leave, as written, and what it holds
     [["toolu_a05", "Bash"]],
   );
   assert.ok(got.some((x) => x.type === "message" && x.kind === "human"));
+});
+
+test("a session moved to another folder is found under that one", () => {
+  const M = "9c700000-0000-4000-8000-000000000001";
+  const c = readCase({
+    [`-work-q/${M}.jsonl`]: session(M, "/work/p")
+      .prompt(T(0), "Start here")
+      .raw({ type: "relocated", relocatedCwd: "/work/q", sessionId: M })
+      .lines.concat(session(M, "/work/q", { tag: "m" }).prompt(T(5), "Go on there").lines),
+  });
+  const [src] = c.found,
+    s = c.r.sessions.get(M)!;
+  assert.deepEqual([s.cwd, s.project, [...s.cwds]], ["/work/p", "p", ["/work/p", "/work/q"]]);
+  assert.deepEqual([claude.mayHaveStartedIn(src, "/work/q"), claude.mayBelongTo(src, "q")], [true, true]);
+  assert.deepEqual([claude.mayHaveStartedIn(src, "/work/p"), claude.mayBelongTo(src, "p")], [false, false]);
 });
 
 test("discovery tells which sessions may have started in a folder or under it", () => {

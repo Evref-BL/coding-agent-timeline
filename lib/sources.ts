@@ -332,12 +332,14 @@ export interface SourceReader {
    * changed first. */
   discover(home?: string): SessionSource[];
   /** Whether a session found may have started in the folder `dir` or one
-   * under it, as far as discovery tells: true for each that did, and maybe
-   * for others, which the session's `cwd`, once read, tells apart. */
+   * under it, as far as discovery tells: true for each that did, but one the
+   * host has moved since to a folder outside it and keeps where it moved;
+   * and maybe for others, which the session's `cwd`, once read, tells apart. */
   mayHaveStartedIn(source: SessionSource, dir: string): boolean;
   /** Whether a session found may be of the project named `project`, as far
-   * as discovery tells: true for each that is, and maybe for others, which
-   * the session's `project`, once read, tells apart. */
+   * as discovery tells: true for each that is, but one the host has moved
+   * since to another folder and keeps where it moved; and maybe for others,
+   * which the session's `project`, once read, tells apart. */
   mayBelongTo(source: SessionSource, project: string): boolean;
   /** The session this process runs in, by its id, where the host runs it and
    * says so; null where not. */
