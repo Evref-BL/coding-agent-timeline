@@ -31,7 +31,7 @@
     <div class="seg" role="group" aria-label="Playback"><button id="play" aria-pressed="false" title="Play: the playhead sweeps the view, which follows it (Space)">▶</button></div>
     <div class="seg" role="group" aria-label="Zoom history"><button id="zback" disabled aria-label="Zoom back">↶</button><button id="zfwd" disabled aria-label="Zoom forward">↷</button></div>
     <div class="seg" role="group" aria-label="Row height"><button id="vout" title="Shorter rows (Alt-scroll)">↕ −</button><button id="vin" title="Taller rows (Alt-scroll)">↕ +</button></div>
-    <select id="project" aria-label="Project"></select>
+    <span id="proj"></span>
     <label class="tog"><input type="checkbox" id="side" checked> Subagents</label>
     <label class="tog"><input type="checkbox" id="notes"> Notifications</label>
     <div class="find hid" id="find"></div>
@@ -43,7 +43,7 @@
     <div class="hid" id="exp"></div>
   </div>
 </header>
-<section class="stats" id="stats" aria-live="polite"></section>
+<section class="stats" id="stats" aria-live="polite" aria-atomic="true"></section>
 <div class="legend" id="legend"></div>
 <div class="overview"><canvas id="ov" aria-label="Activity over the whole period; drag to choose a range"></canvas></div>
 <main>
@@ -52,7 +52,7 @@
     <div class="cursor" id="cursor" hidden><span id="cursorAt"></span></div>
     <div class="cursor playhead" id="playhead" hidden><span id="playAt"></span></div>
     <canvas class="align" id="align" hidden aria-label="What is in view, each from its own start"></canvas>
-    <div class="alignBar" id="alignBar" hidden><select id="alignBy" aria-label="What to align" title="What to align at its start"></select><select id="alignSort" aria-label="Order" title="In what order"><option value="start">By start</option><option value="length">Longest first</option></select></div>
+    <div class="alignBar" id="alignBar"></div>
   </div>
   <div class="panel-box" id="panelBox">
     <aside class="panel" id="panel" tabindex="-1"></aside>

@@ -2,29 +2,10 @@
 // legend.
 
 import { signal, type ReadonlySignal } from "@preact/signals";
-import {
-  AP,
-  D,
-  EXPORT_KEEP,
-  KINDS,
-  N,
-  P,
-  REPORT,
-  RT,
-  S,
-  apKind,
-  cap,
-  counted,
-  dataStart,
-  kindMark,
-  noun,
-  nowRel,
-  numWord,
-  work,
-} from "./data.ts";
-import { COST_TIP, WORK_TIP, esc, fmtN, fmtUsd, fmtWork, priceTip } from "./format.ts";
+import { AP, KINDS, P, RT, apKind, cap, dataStart, kindMark, nowRel, numWord } from "./data.ts";
+import { esc } from "./format.ts";
 import { MARKS_KEY, SCOPES, SCOPE_KEY, markOn, setMark, state, view } from "./state.ts";
-import { $, projSel } from "./dom.ts";
+import { $ } from "./dom.ts";
 import { buildPrSteps, relayout, vzoom } from "./layout.ts";
 import { buildRunning } from "./lanes.ts";
 import { drawAll } from "./draw.ts";
@@ -34,49 +15,13 @@ import { hideTip } from "./hover.ts";
 import { renderPanel } from "./panel.ts";
 
 // ---- Controls -------------------------------------------------------------
-// All the data holds, its agents' work in the same terms as the counts of
-// the view.
-{
-  const w = work(-Infinity, Infinity, () => true),
-    out = P.reduce((sum, p) => sum + (p.tk ? p.tk[1] : 0), 0);
-  const cost = P.reduce((sum, p) => sum + (p.c || 0), 0),
-    part = (text, tip) => `<span title="${esc(tip)}">${esc(text)}</span>`;
-  $("sub").innerHTML =
-    [
-      counted(S.length, "session"),
-      counted(P.filter((p) => p.k < 3).length, "prompt"),
-      part(fmtWork(w.turns) + " agent worktime", "The turns, " + WORK_TIP),
-      counted(N, "tool call"),
-      counted(D.commits.length, "commit"),
-      counted(D.prs.length, "PR"),
-      counted(D.releases.length, "release"),
-      fmtN(out) + " " + noun(out, "output token"),
-      part(fmtUsd(cost) + " at API prices", "What the turns " + COST_TIP + priceTip(w.models.keys())),
-    ]
-      .map((x) => (x.startsWith("<span") ? x : esc(x)))
-      .join(" · ") +
-    esc(
-      (D.built
-        ? ` · built ${new Date(D.built).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`
-        : "") +
-        (D.span
-          ? ` · ${REPORT ? "a session's report" : "an exported view"}${D.left?.length ? ", without " + D.left.map((k) => EXPORT_KEEP[k].split(":")[0].toLowerCase()).join(", ") : ""}`
-          : ""),
-    );
-}
 $("side").checked = state.side;
 $("notes").checked = state.notes;
-projSel.innerHTML =
-  `<option value="-1">All projects</option>` +
-  D.projects
-    .map((p, i): [string, number] => [p, i])
-    .sort((x, y) => x[0].localeCompare(y[0]))
-    .map(([p, i]) => `<option value="${i}">${esc(p)}</option>`)
-    .join("");
-projSel.onchange = () => {
-  state.project = +projSel.value;
+/** Shows the project `p` only, or all of them with -1. */
+export function pickProject(p: number) {
+  state.project = p;
   refilter();
-};
+}
 export function refilter() {
   buildRunning();
   buildPrSteps();

@@ -185,14 +185,11 @@ function packPrs(list) {
 const repoHeight = (pack) => CROW + pack.n * PRH + (pack.n ? 4 : 0);
 // How many pull requests of the shown repositories were open at once, as
 // steps [t, count].
-// The pull requests of the repositories shown, which the counts count; of
-// those, the ones whose mark the legend shows, which the open ones' chart
-// draws.
+// The pull requests of the repositories shown whose mark the legend shows,
+// which the open ones' chart draws.
 export let prSteps = [],
-  shownPrs = [],
   markedPrs = [];
 export function buildPrSteps() {
-  shownPrs = D.prs.filter((p, i) => shownRepo(prRepo[i]));
   markedPrs = D.prs.filter((p, i) => shownRepo(prRepo[i]) && markOn(prMark(i)));
   const ev = [];
   markedPrs.forEach((p) => {

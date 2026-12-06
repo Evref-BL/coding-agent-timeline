@@ -190,6 +190,9 @@ export function placeFold() {
   b.style.right = box.offsetWidth - box.clientWidth - box.clientLeft + (folds.panel ? 4 : 8) + "px";
   b.style.top = folds.panel ? "3px" : "8px";
 }
+// The panel's scrollbar comes and goes with what it shows, which In view
+// renders on its own once the view settles: the fold follows the scrollbar.
+new ResizeObserver(() => placeFold()).observe(panel);
 export function applyFolds() {
   document.querySelector("main").classList.toggle("panel-folded", folds.panel);
   const b = $("foldPanel");

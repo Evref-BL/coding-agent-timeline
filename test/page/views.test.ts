@@ -31,6 +31,12 @@ type Report = PageData & Required<Pick<PageData, "evidence" | "depth" | "compact
 
 setUp();
 
+test("the counts are one live region, read whole where one changes", async () => {
+  const stats = page.locator("#stats");
+  assert.equal(await stats.getAttribute("aria-live"), "polite");
+  assert.equal(await stats.getAttribute("aria-atomic"), "true");
+});
+
 test("it opens on the last week, and each range shows its own counts", async () => {
   await expectView("open");
   for (const name of ["All", "Day", "Hour", "Week"]) {

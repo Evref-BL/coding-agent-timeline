@@ -26,8 +26,9 @@ import {
   times,
   wEnd,
 } from "./data.ts";
+import { signal, type ReadonlySignal } from "@preact/signals";
 import { dateOf, dfDay, esc, fmt, fmtDur, fmtWork } from "./format.ts";
-import { colors, state, view } from "./state.ts";
+import { colors, settleView, state, view, type Range } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $, actx, alignC } from "./dom.ts";
 import { AXIS, GUTTER, VK, dpr, kRow, sessionLane } from "./layout.ts";
@@ -112,16 +113,14 @@ const triangle = (c, x, y) => {
   c.closePath();
   c.fill();
 };
-// Each unit: what is in view, a row each, with its start, end, drawing, what
-// the pointer is on, and what a click opens.
+// Each unit: what is in a range, a row each, with its start, end, drawing,
+// what the pointer is on, and what a click opens.
 const ALIGN_UNITS = {
   sessions: {
     name: "Sessions",
     h: () => 30 + VK.length * 4,
-    rows() {
-      const out = [],
-        a = view.a,
-        b = view.b;
+    rows({ a, b }) {
+      const out = [];
       S.forEach((x, i) => {
         if (shownSession(i) && x.a <= b && x.b >= a) out.push(i);
       });
@@ -174,10 +173,8 @@ const ALIGN_UNITS = {
   turns: {
     name: "Turns",
     h: () => 30 + VK.length * 4,
-    rows() {
-      const out = [],
-        a = view.a,
-        b = view.b;
+    rows({ a, b }) {
+      const out = [];
       P.forEach((p, k) => {
         if (p.t >= a && p.t <= b && shownSession(p.s) && !(p.k === 4 && !state.notes)) out.push(k);
       });
@@ -223,10 +220,10 @@ const ALIGN_UNITS = {
   repos: {
     name: "Repositories",
     h: () => 34,
-    rows() {
+    rows({ a, b }) {
       const out = [];
       repoNames.forEach((n, r) => {
-        if (shownRepo(r) && repoBusy(r) && isFinite(repoFirst[r])) out.push(r);
+        if (shownRepo(r) && repoBusy(r, a, b) && isFinite(repoFirst[r])) out.push(r);
       });
       return out.map((r) => ({
         r,
@@ -306,10 +303,8 @@ RT.forEach((t, rt) => {
   ALIGN_UNITS["rt:" + t.key] = {
     name: cap(t.many),
     h: () => 34,
-    rows() {
-      const out = [],
-        a = view.a,
-        b = view.b;
+    rows({ a, b }) {
+      const out = [];
       t.items.forEach((it, i) => {
         if (it.c != null && shownItem(t, i) && it.c <= b && (it.d ?? it.l ?? it.c) >= a) out.push(i);
       });
@@ -369,44 +364,73 @@ RT.forEach((t, rt) => {
     open: (R) => pick("item", R.i, false, rt),
   };
 });
-function openAlign(by = alignPref.by) {
-  if (!ALIGN_UNITS[by]) by = "sessions";
-  const U = ALIGN_UNITS[by],
-    rows = U.rows();
-  const sort = alignPref.sort === "length" ? (x, y) => y.b - y.a - (x.b - x.a) : (x, y) => x.lane - y.lane || x.a - y.a;
-  rows.sort(sort);
+/** Align while it is open: what it aligns, and in what order. */
+interface Aligned {
+  by: string;
+  sort: "start" | "length";
+}
+const aligned = signal<Readonly<Aligned> | null>(null);
+/** What Align aligns and in what order, which the bar over its view, in
+ * ui/align.tsx, shows: null while it is closed. */
+export const alignOpen: ReadonlySignal<Readonly<Aligned> | null> = aligned;
+/** Each unit, by its key, with its name and how many it has in the range
+ * `r`. */
+export const alignUnits = (r: Range) =>
+  Object.entries(ALIGN_UNITS).map(([k, u]) => [k, u.name, u.rows(r).length] as const);
+// The rows of the unit `by` in view, in their order.
+function rowsOf(by) {
+  const rows = ALIGN_UNITS[by].rows(view);
+  rows.sort(alignPref.sort === "length" ? (x, y) => y.b - y.a - (x.b - x.a) : (x, y) => x.lane - y.lane || x.a - y.a);
+  return rows;
+}
+// Lays `rows` out from their start, the longest in the width.
+function layAlign(by, rows) {
   // A little room before the start, for what happens at once.
   const span = Math.max(60, ...rows.map((R) => R.b - R.a)) * 1.04;
-  align = { by, U, rows, span, x0: -span * 0.015, top: 0, hover: null };
+  align = { by, U: ALIGN_UNITS[by], rows, span, x0: -span * 0.015, top: 0, hover: null };
+  sizeAlign();
+}
+function openAlign(by = alignPref.by) {
+  if (!ALIGN_UNITS[by]) by = "sessions";
   alignPref.by = by;
   try {
     localStorage.setItem(ALIGN_KEY, JSON.stringify(alignPref));
   } catch {}
   alignC.hidden = false;
-  $("alignBar").hidden = false;
   $("alignBtn").setAttribute("aria-pressed", "true");
-  $("alignBy").innerHTML = Object.entries(ALIGN_UNITS)
-    .map(
-      ([k, u]) =>
-        `<option value="${esc(k)}"${k === by ? " selected" : ""}>${esc(u.name)} · ${(k === by ? rows.length : u.rows().length).toLocaleString()}</option>`,
-    )
-    .join("");
-  $("alignSort").value = alignPref.sort === "length" ? "length" : "start";
-  sizeAlign();
+  // Its bar counts what is in view as it settled: the view as it opens.
+  settleView();
+  aligned.value = Object.freeze({ by, sort: alignPref.sort === "length" ? "length" : "start" });
+  layAlign(by, rowsOf(by));
+}
+// A row by what it is: a session, a turn, a repository or a resource.
+const rowId = (R) => R.s ?? R.k ?? R.r ?? R.i;
+/** Lays Align's rows out again where what is in view changed them, the
+ * range or what the filters show, while it is open; where they are the
+ * same, it keeps its zoom and scroll. */
+export function relayAlign() {
+  if (!align) return;
+  const rows = rowsOf(align.by);
+  if (rows.length === align.rows.length && rows.every((R, i) => rowId(R) === rowId(align.rows[i]))) return;
+  hideTip();
+  layAlign(align.by, rows);
 }
 export function closeAlign() {
   align = null;
   alignC.hidden = true;
-  $("alignBar").hidden = true;
+  aligned.value = null;
   hideTip();
   $("alignBtn").setAttribute("aria-pressed", "false");
 }
-$("alignBtn").onclick = () => (align ? closeAlign() : openAlign());
-$("alignBy").onchange = (e) => openAlign(e.target.value);
-$("alignSort").onchange = (e) => {
-  alignPref.sort = e.target.value;
+/** Aligns the unit `by`: sessions, turns, repositories or a kind of
+ * resource. */
+export const alignBy = (by: string) => openAlign(by);
+/** Aligns them in the order `sort`: by start, or the longest first. */
+export function sortAlign(sort: string) {
+  alignPref.sort = sort;
   openAlign(align.by);
-};
+}
+$("alignBtn").onclick = () => (align ? closeAlign() : openAlign());
 function sizeAlign() {
   if (!align) return;
   alignC.width = Math.round(alignC.clientWidth * dpr);
