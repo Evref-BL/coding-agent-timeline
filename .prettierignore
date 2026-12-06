@@ -6,6 +6,7 @@ test/fixture/expected/
 dist/
 docs/data.schema.json
 test-results/
+probe-results/
 package-lock.json
 .github/workflows/release.yml
 .github/workflows/version.yml

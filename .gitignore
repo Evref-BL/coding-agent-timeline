@@ -11,3 +11,4 @@ spans/
 node_modules/
 dist/
 test-results/
+probe-results/

@@ -382,6 +382,11 @@ The README's picture, `docs/timeline.png`, is a made-up day the build draws
 with the same stand-ins: a change to how the page looks draws it again with
 `npm run screenshot`.
 
+- Before writing a script to probe the page, for a large page, what a change
+  does to what it shows, or how long it takes, use or extend the tools of
+  `scripts/probe/`: [Probing the page](docs/probing-the-page.md) says what
+  each does and how to add a state.
+
 CI checks the types, the lint and the formatting on every change. It runs
 `npm test` and the package check on Linux and Windows with the oldest Node the
 package supports, then audits on Linux what the package installs and what the
