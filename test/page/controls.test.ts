@@ -3,8 +3,10 @@
 // sheet, Align and playback.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import { test } from "@playwright/test";
-import { setUp, page, errors, tooltips } from "./helpers.ts";
+import { writePage } from "../../lib/build.ts";
+import { setUp, page, errors, tooltips, ROOT, open, saveExport, tmp, usePage } from "./helpers.ts";
 
 setUp();
 
@@ -410,12 +412,124 @@ test("Order shows when the lanes keep an order of their own, and puts them back;
   await button.click();
   const back = page.locator("#ordPop [data-clear]");
   assert.deepEqual(await back.evaluateAll((bs) => bs.map((b) => b.dataset.clear)), ["groups", "sessions"]);
+  // Put back goes, its row staying: the focus goes to the row's menu, else,
+  // in the groups' row, to Order's button.
+  const at = () =>
+    page.evaluate(() => (document.activeElement as HTMLElement).dataset.sort ?? document.activeElement!.id);
   await back.first().click();
   assert.deepEqual(await back.evaluateAll((bs) => bs.map((b) => b.dataset.clear)), ["sessions"]);
   assert.equal(await button.getAttribute("aria-pressed"), "true");
+  assert.equal(await at(), "ordBtn");
   await back.first().click();
   assert.equal(await back.count(), 0);
   assert.equal(await button.getAttribute("aria-pressed"), "false");
+  assert.equal(await at(), "sessions");
+  assert.deepEqual(errors, []);
+});
+
+test("a lane dragged by its name presses Order, which shows it moved", async () => {
+  const box = (await page.locator("#tl").boundingBox())!;
+  assert.equal(await page.locator("#ordBtn").getAttribute("aria-pressed"), "false");
+  // The sessions' group, by its header, above the repositories'.
+  await page.mouse.move(box.x + 60, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 60, box.y + 60, { steps: 4 });
+  await page.mouse.move(box.x + 60, box.y + 20, { steps: 4 });
+  await page.mouse.up();
+  assert.deepEqual(
+    await page.evaluate(
+      () => (JSON.parse(localStorage.getItem("usage-timeline.order")!) as { groups: unknown }).groups,
+    ),
+    ["g:sessions", "g:repos"],
+  );
+  assert.equal(await page.locator("#ordBtn").getAttribute("aria-pressed"), "true");
+  await page.locator("#ordBtn").click();
+  assert.deepEqual(await page.locator("#ordPop [data-clear]").evaluateAll((bs) => bs.map((b) => b.dataset.clear)), [
+    "groups",
+  ]);
+  assert.deepEqual(errors, []);
+});
+
+test("an export opens in the order it was made with, Order pressed", async () => {
+  await page.locator("#ordBtn").click();
+  await page.locator('#ordPop select[data-sort="repos"]').selectOption("name");
+  await page.locator("#expBtn").click();
+  const [data, file] = await saveExport("ordered.html");
+  assert.deepEqual(data.init.order?.sort, { repos: "name" });
+  usePage(await open(file));
+  assert.equal(await page.locator("#ordBtn").getAttribute("aria-pressed"), "true");
+  await page.locator("#ordBtn").click();
+  assert.equal(await page.locator('#ordPop select[data-sort="repos"]').inputValue(), "name");
+  assert.deepEqual(errors, []);
+});
+
+test("an order stored or sent that is not one loads as no order", async () => {
+  // What a page with no order of its own shows, and exports.
+  const unordered = async (what: string) => {
+    assert.deepEqual(errors, [], what);
+    assert.equal(await page.locator("#ordBtn").getAttribute("aria-pressed"), "false", what);
+    await page.locator("#ordBtn").click();
+    // Each menu on its group's default, its first sort.
+    const menus = await page
+      .locator("#ordPop select")
+      .evaluateAll((ss) => (ss as HTMLSelectElement[]).map((s) => [s.value, s.options[0].value]));
+    assert.equal(menus.length, 3, what);
+    for (const [value, first] of menus) assert.equal(value, first, what);
+    assert.equal(await page.locator("#ordPop [data-clear]").count(), 0, what);
+    await page.locator("#expBtn").click();
+    assert.ok(await page.locator("#expSave").isVisible(), what);
+  };
+  const junk = [
+    { sort: { repos: "toString", sessions: "__proto__" } },
+    { sort: null },
+    { sort: ["name"], sessions: "s:bbbb2222", groups: { a: 1 } },
+    { sessions: [1, null, "bbbb2222"] },
+    "nonsense",
+    7,
+  ];
+  for (const order of junk) {
+    await page.evaluate((o) => localStorage.setItem("usage-timeline.order", JSON.stringify(o)), order);
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
+    await unordered(JSON.stringify(order));
+  }
+  // The same, sent in a page's data.
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as { built: string; init?: unknown };
+  data.built = "2026-11-05T12:00:00+00:00";
+  data.init = { order: { sort: null, sessions: "s:bbbb2222" } };
+  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "sent.html"))));
+  await unordered("sent");
+});
+
+test("Esc closes a popover from the search field and leaves the field as it was, the focus in it", async () => {
+  const focused = () => page.evaluate(() => document.activeElement!.id);
+  await page.fill("#q", "shop");
+  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#clearBtn")!.disabled);
+  await page.locator("#ordBtn").click();
+  await page.locator("#q").focus();
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#ordPop").isHidden());
+  assert.equal(await focused(), "q");
+  assert.equal(await page.inputValue("#q"), "shop");
+  // An Esc that ends a composition, typed with an input method, is the
+  // field's: Order stays open.
+  await page.locator("#ordBtn").click();
+  await page.locator("#q").focus();
+  await page.evaluate(() => {
+    const q = document.querySelector("#q")!,
+      esc = (init: KeyboardEventInit) =>
+        q.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init }));
+    q.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    esc({ isComposing: true });
+    esc({ keyCode: 229 });
+    q.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  assert.ok(await page.locator("#ordPop").isVisible());
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#ordPop").isHidden());
+  assert.equal(await page.inputValue("#q"), "shop");
   assert.deepEqual(errors, []);
 });
 

@@ -122,17 +122,30 @@ const ORDER_KEY = D.span ? "usage-timeline.export.order." + EXPORT_ID : "usage-t
  * groups moved by hand under `groups`; and the sort each group follows, under
  * `sort`. */
 type Order = Readonly<Record<string, any>>;
+const isObject = (o: unknown): o is Record<string, unknown> => !!o && typeof o === "object" && !Array.isArray(o);
+/** The order `o` holds, read from storage or from the data: what is not
+ * shaped as an order loads as no order. */
+function readOrder(o: unknown): Order {
+  if (!isObject(o)) return {};
+  return Object.fromEntries(
+    Object.entries(o).flatMap(([kind, v]): [string, unknown][] =>
+      kind === "sort"
+        ? isObject(v)
+          ? [[kind, Object.fromEntries(Object.entries(v).filter(([, by]) => typeof by === "string"))]]
+          : []
+        : Array.isArray(v)
+          ? [[kind, v.filter((k) => typeof k === "string" && /^[srxg]:/.test(k))]]
+          : [],
+    ),
+  );
+}
 const orderSignal = signal<Order>(
   (() => {
-    let o: Record<string, any>;
+    let o: unknown;
     try {
-      o = JSON.parse(localStorage.getItem(ORDER_KEY) || "null") || init.order || {};
-    } catch {
-      o = init.order || {};
-    }
-    return Object.fromEntries(
-      Object.entries(o).map(([k, v]) => [k, Array.isArray(v) ? v.filter((x) => /^[srxg]:/.test(x)) : v]),
-    );
+      o = JSON.parse(localStorage.getItem(ORDER_KEY) || "null");
+    } catch {}
+    return readOrder(o || init.order);
   })(),
 );
 /** The lanes' order, which the layout follows and Order shows. */
@@ -200,13 +213,15 @@ export const SORTS: Record<string, any> = {
     },
   },
 };
-/** The sort a group's lanes follow: the one picked, else its default. */
-export const sortOf = (kind) => {
-  const k = order.value.sort?.[kind];
-  return k in SORTS[kind].by ? k : Object.keys(SORTS[kind].by)[0];
+/** The sort a group's lanes follow in the order `o`: the one picked, else
+ * its default. */
+export const sortOf = (o: Order, kind: string) => {
+  const k = o.sort?.[kind];
+  return Object.hasOwn(SORTS[kind].by, k) ? k : Object.keys(SORTS[kind].by)[0];
 };
-export function sortLanes(kind, list) {
-  const f = SORTS[kind].by[sortOf(kind)][1];
+/** A group's lanes, in the sort they follow in the order `o`. */
+export function sortLanes(o: Order, kind, list) {
+  const f = SORTS[kind].by[sortOf(o, kind)][1];
   return list
     .map((x, j) => [f(x), j, x])
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]))
@@ -265,7 +280,7 @@ export const orderChanged = computed(() => {
   const o = order.value;
   return (
     ["groups", ...Object.keys(SORTS)].some((k) => o[k]?.length) ||
-    Object.keys(SORTS).some((k) => sortOf(k) !== Object.keys(SORTS[k].by)[0])
+    Object.keys(SORTS).some((k) => sortOf(o, k) !== Object.keys(SORTS[k].by)[0])
   );
 });
 storeOrder();

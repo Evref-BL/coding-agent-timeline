@@ -129,16 +129,23 @@ The toolbar's popovers, each a button and a box under it, move to
   surface renders nothing, by a rule that hides it when `:empty`.
 - `Popover` holds whether it is open: one signal names the popover open, so
   opening one closes the other. Its button opens and closes it, a press
-  outside its place closes it, and so does Esc, which gives the focus back
-  to the button before the page's keys see it: the next Esc is the page's.
-  Closing blurs first the field in the box that has the focus, which commits
+  outside its place closes it, and so does Esc, before the page's keys see
+  it and doing nothing else: the next Esc is the page's, or the search
+  field's, which keeps what it holds until then. From inside the box, Esc
+  gives the focus back to the button; from elsewhere, as the search field,
+  the focus stays. The Esc that ends a composition, in a field typed with an
+  input method, is the field's. Closing blurs first the field in the box that has the focus, which commits
   what was typed in it. Code that closes a popover from elsewhere, as the
   export's preview does, calls a function of `ui/popover.tsx` that closes it
   by name: add it with the first popover that needs it.
-- A button that takes its row away, as × does in Locations, calls
-  `removeRow`, which gives the focus to the same button in the next row,
-  else the one before, else to the popover's button. Elsewhere the focus
-  stays where the click or the key left it.
+- The focus never drops to the page:
+  - A button that takes its row away, as × does in Locations, calls
+    `removeRow`, which gives the focus to the same button in the next row,
+    else the one before, else to the popover's button.
+  - A button that takes only itself away, its row staying, as Put back does
+    in Order, calls `removeSelf`, which gives the focus to the row's first
+    other control, else to the popover's button.
+  - Elsewhere the focus stays where the click or the key left it.
 - Its old code goes: the button's `onclick`, the writes of `hidden` and
   `aria-expanded`, and its lines in the `pointerdown` listener of `stats.ts`,
   which closes the popovers not yet moved.

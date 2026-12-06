@@ -285,7 +285,7 @@ export function relayout() {
       const { on, each } = split("repos", repos, repoKey);
       if (!group("repos", "Repositories", on.length, repos.length) || (!on.length && !each.length)) return;
       if (state.open.repos)
-        ordered(sortLanes("repos", each), repoKey, moved.repos).forEach((r) => {
+        ordered(sortLanes(moved, "repos", each), repoKey, moved.repos).forEach((r) => {
           const pack = packPrs((prsBy[r] || []).filter((i) => markOn(prMark(i))));
           add("repo", repoHeight(pack), { r, pack, dim: !soloOn("repos", repoKey(r)) });
         });
@@ -304,7 +304,7 @@ export function relayout() {
           const { on, each } = split(t.key, list, (i) => itemKey(t, i));
           if (!group(t.key, t.name, on.length, list.length)) return;
           if (state.open[t.key])
-            ordered(sortLanes(t.key, each), (i) => itemKey(t, i), moved[t.key]).forEach((i) =>
+            ordered(sortLanes(moved, t.key, each), (i) => itemKey(t, i), moved[t.key]).forEach((i) =>
               add("item", ITEM, { rt, i, dim: !soloOn(t.key, itemKey(t, i)) }),
             );
           // How many ran at once, where the legend shows runs and one ran in view.
@@ -365,10 +365,10 @@ export function relayout() {
             add("agent", AGENT, { a: g, s: i, dim });
           });
         }
-        ordered(sortLanes("sessions", kids.get(i) || []), key, moved.sessions).forEach((c) => emit(c, i));
+        ordered(sortLanes(moved, "sessions", kids.get(i) || []), key, moved.sessions).forEach((c) => emit(c, i));
         lanes[at].end = lanes.length;
       };
-      ordered(sortLanes("sessions", kids.get(-1)), key, moved.sessions).forEach((i) => emit(i, -1));
+      ordered(sortLanes(moved, "sessions", kids.get(-1)), key, moved.sessions).forEach((i) => emit(i, -1));
     },
   };
   ordered(Object.keys(blocks), (k) => "g:" + k, moved.groups).forEach((k) => blocks[k]());

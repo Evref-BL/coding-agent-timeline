@@ -4,14 +4,14 @@
 import { render } from "preact";
 import { $ } from "../dom.ts";
 import { SORTS, order, orderChanged, ordered, pickSort, putBack, resetOrder, sortOf } from "../lanes.ts";
-import { Popover } from "./popover.tsx";
+import { Popover, removeSelf } from "./popover.tsx";
 
 /** Under a group's row while lanes in it are moved by hand: what puts them
  * back. */
 const Moved = ({ kind, label }: { kind: string; label: string }) => (
   <div class="moved">
     <span>{label}</span>
-    <button class="btn" data-clear={kind} onClick={() => putBack(kind)}>
+    <button class="btn" data-clear={kind} onClick={(e) => removeSelf(e.currentTarget, () => putBack(kind))}>
       Put back
     </button>
   </div>
@@ -42,7 +42,7 @@ function Sorts() {
               <select
                 data-sort={kind}
                 aria-label={`Order of the ${name.toLowerCase()}`}
-                value={sortOf(kind)}
+                value={sortOf(o, kind)}
                 onChange={(e) => pickSort(kind, e.currentTarget.value)}
               >
                 {Object.entries<[string]>(by).map(([k, [label]], j) => (
