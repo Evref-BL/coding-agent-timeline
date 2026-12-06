@@ -79,10 +79,8 @@ to it one by one, as the keys sheet, `ui/keys.tsx`, and Locations,
   a surface shows of an area's data stays in that area's module, as signals:
   Locations shows the `markers` and `views` of `markers.ts`, which keeps
   them in storage, and the canvas draws the markers from the same signal.
-  State several modules write becomes signals in
-  `state.ts`, one per field, each set through a setter there: the panel's
-  move to Preact does this for `state.sel`, `state.pick`, `state.q` and
-  `state.project`.
+  State several modules write is in `state`, as
+  [the page's shared state](#the-pages-shared-state) says.
 - A signal changes by taking a new value: give it a new array or object,
   built from the old one, for it tells no one of a change made in place.
 - A surface that opens renders what it holds while it is open. A dialog
@@ -143,6 +141,27 @@ install none of them. `BUNDLED`, in `scripts/build-page.ts`, names them: the
 script opens with their licences, read from their LICENSE files, and
 `npm run audit:page` audits them, which `npm audit --omit=dev` leaves out.
 The build fails when it bundles a package `BUNDLED` does not name.
+
+## The page's shared state
+
+`state`, in `page/state.ts`, holds what the page shows: the project, the
+filters, the search, the selection and the groups' rows. The fields several
+modules set and the surfaces show, its `Shared` interface, are signals,
+which `state` reads and sets; what only the canvas reads, set as the
+pointer moves, is plain fields beside them.
+
+- Read a field as `state.sel`, anywhere: a component that reads it renders
+  again when it is set.
+- Change it by setting it, as `state.sel = k`, which sets its signal: a
+  search for `state.sel =` finds every module that changes it.
+- Give a Set or an object a new one, built from the old:
+  `state.shut = toggled(state.shut, [key], true)`, or
+  `state.open = { ...state.open, [key]: true }`. Their types are read-only,
+  so the type check refuses a change made in place.
+- Setting a field draws nothing: the code that sets it calls the draw it
+  needs.
+- A field that several modules come to set and a surface comes to show
+  joins `Shared`.
 
 ## The data
 

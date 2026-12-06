@@ -22,7 +22,7 @@ import {
   work,
 } from "./data.ts";
 import { COST_TIP, WORK_TIP, esc, fmtN, fmtUsd, fmtWork, priceTip } from "./format.ts";
-import { MARKS_KEY, SCOPES, SCOPE_KEY, hiddenMarks, markOn, setMark, state, view } from "./state.ts";
+import { MARKS_KEY, SCOPES, SCOPE_KEY, hiddenMarks, markOn, setMark, state, toggled, view } from "./state.ts";
 import { allScopes, scopeLabel } from "./search.ts";
 import { $, projSel } from "./dom.ts";
 import { buildPrSteps, relayout, vzoom } from "./layout.ts";
@@ -123,8 +123,7 @@ function renderScope() {
         (b.onchange = () => {
           const k = b.dataset.scope;
           if (k === "*") state.scope = new Set(b.checked ? Object.keys(SCOPES) : []);
-          else if (b.checked) state.scope.add(k);
-          else state.scope.delete(k);
+          else state.scope = toggled(state.scope, [k], b.checked);
           setScope();
         }),
     );

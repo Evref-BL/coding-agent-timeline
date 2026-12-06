@@ -43,7 +43,7 @@ import {
   times,
 } from "./data.ts";
 import { dateOf, dfFullSec, esc, fmt, fmtDur, fmtIn, fmtN, fmtUsd, prNum } from "./format.ts";
-import { state, view } from "./state.ts";
+import { state, toggled, view } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { MAC, tip, tl, wrap } from "./dom.ts";
 import { CTX_MAX } from "./controls.ts";
@@ -321,7 +321,7 @@ export function click(e) {
   }
   if (h.kind === "subs") {
     const id = S[h.s].id;
-    if (!state.subs.delete(id)) state.subs.add(id);
+    state.subs = toggled(state.subs, [id], !state.subs.has(id));
     relayout();
     return;
   }

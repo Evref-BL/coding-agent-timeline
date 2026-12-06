@@ -1,6 +1,7 @@
 // What the page shows and keeps: the view, the filters, the marks and the
 // colours, some of it kept in storage.
 
+import { signal } from "@preact/signals";
 import type { Picked } from "../lib/data.ts";
 import { D, KINDS, RT, cF, cFail, cT, cap, dataStart, fCls, fPat, nextMove, nowRel, repoProj } from "./data.ts";
 
@@ -35,44 +36,96 @@ export const view = D.span
   ? { a: D.span[0], b: D.span[1] }
   : { a: Math.max(dataStart, nowRel - 7 * 86400), b: nowRel + 1800 };
 export const init = D.init || {};
-/** What the page shows: its project, selection, search, panel and rows. */
-interface State {
+/** A message selected, on the timeline and in the panel: a turn's ("msg") or
+ * a subagent's ("amsg"), by its seconds after the prompt, or the answer. */
+interface MsgSel {
+  kind: "msg" | "amsg";
+  k: number;
+  off: number;
+  ans: boolean;
+}
+/** The failed calls picked in the panel: by class, pattern, tool or what
+ * came next. */
+interface FailPick {
+  c?: number;
+  p?: number;
+  t?: number;
+  n?: number;
+}
+/** What several modules set and the surfaces show: the project, the
+ * filters, the search, the selection and the groups' rows. Each field is a
+ * signal that `state` reads and sets: a component that reads one renders
+ * again when it is set. A Set or an object is replaced, never changed in
+ * place, which its type keeps to: a signal is told of a new value only. */
+interface Shared {
   project: number;
   side: boolean;
   notes: boolean;
   q: string;
   sel: number;
   pick: Picked | null;
+  msgSel: MsgSel | null;
+  fsel: FailPick | null;
+  // Each group's lanes, by key: open, a lane each, or shut to its header.
+  open: Readonly<Record<string, boolean>>;
+  shut: ReadonlySet<string>;
+  scope: ReadonlySet<string>;
+  // The sessions whose subagents have rows of their own, by id.
+  subs: ReadonlySet<string>;
+}
+/** `Shared`, and what stays out of signals: what the pointer is on, the card
+ * it is over and the report whose command was copied, which the canvas reads
+ * at each move; whether the panel's next render scrolls to the message
+ * selected; and the rows' vertical zoom. */
+interface State extends Shared {
   hover: any;
   gut: number;
   copied: number;
-  open: Record<string, boolean>;
-  shut: Set<string>;
-  scope: Set<string>;
-  subs: Set<string>;
-  // Set as the page runs: the failure picked in the panel, the message
-  // selected and whether to scroll to it, and the vertical zoom.
-  fsel?: any;
-  msgSel?: any;
   msgScroll?: boolean;
   vz?: number;
 }
-export const state: State = {
-  project: -1,
-  side: init.side ?? true,
-  notes: init.notes ?? false,
-  q: init.q ?? "",
-  sel: init.sel ?? -1,
-  pick: init.pick ?? null,
-  hover: null,
-  gut: -1,
-  copied: -1,
-  open: init.open ?? { repos: false, ...Object.fromEntries(RT.map((t) => [t.key, false])), sessions: true },
-  shut: new Set(init.shut ?? []),
-  scope: new Set(Object.keys(SCOPES)),
-  // The sessions whose subagents have rows of their own, by id.
-  subs: new Set(Array.isArray(init.subs) ? init.subs : []),
-};
+/** `fields`, each read and set through a signal of its own. */
+function signalled<T extends object>(fields: T): T {
+  // A T once the loop has defined each of its fields.
+  const out = {} as T;
+  for (const k of Object.keys(fields) as (keyof T)[]) {
+    const s = signal(fields[k]);
+    Object.defineProperty(out, k, {
+      get: () => s.value,
+      set: (v: T[keyof T]) => {
+        s.value = v;
+      },
+      enumerable: true,
+    });
+  }
+  return out;
+}
+export const state: State = Object.assign(
+  signalled<Shared>({
+    project: -1,
+    side: init.side ?? true,
+    notes: init.notes ?? false,
+    q: init.q ?? "",
+    sel: init.sel ?? -1,
+    pick: init.pick ?? null,
+    msgSel: null,
+    fsel: null,
+    open: init.open ?? { repos: false, ...Object.fromEntries(RT.map((t) => [t.key, false])), sessions: true },
+    shut: new Set(init.shut ?? []),
+    scope: new Set(Object.keys(SCOPES)),
+    subs: new Set(Array.isArray(init.subs) ? init.subs : []),
+  }),
+  { hover: null, gut: -1, copied: -1 },
+);
+/** `s` with the keys `ks` in it, or out of it: a new Set when that changes
+ * it, for a signal to take, or `s` itself. */
+export function toggled<T>(s: ReadonlySet<T>, ks: Iterable<T>, on: boolean): ReadonlySet<T> {
+  const out = new Set(s);
+  for (const k of ks)
+    if (on) out.add(k);
+    else out.delete(k);
+  return out.size === s.size ? s : out;
+}
 // Marks the legend hides on the timeline, by key: prompt, msg, kind:<name>,
 // commit, run:<resource type>... An export keeps its own, starting from those
 // hidden when it was made.

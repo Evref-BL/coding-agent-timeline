@@ -173,7 +173,7 @@ export function recallView(v) {
   } catch {}
   for (const g of Object.keys(solo)) delete solo[g];
   for (const [g, ks] of Object.entries<string[]>(v.solo || {})) solo[g] = new Set(ks);
-  Object.assign(state.open, v.open || {});
+  state.open = { ...state.open, ...v.open };
   state.shut = new Set(v.shut || []);
   setHiddenMarks(new Set(v.marks || []));
   try {

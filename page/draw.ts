@@ -44,7 +44,7 @@ import {
   wEnd,
 } from "./data.ts";
 import { dateOf, dfDay, dfTime, esc, fmtDur, lowerBound, prNum } from "./format.ts";
-import { colors, failMatch, init, markOn, readColors, state, view } from "./state.ts";
+import { colors, failMatch, init, markOn, readColors, state, toggled, view } from "./state.ts";
 import { search, sessionName } from "./search.ts";
 import { $, MAC, ctx, tl, wrap } from "./dom.ts";
 import { CTX_MAX } from "./controls.ts";
@@ -653,26 +653,27 @@ export function stepBox(L, y, d): [number, number] {
 export function stepGroup(key, d) {
   const G = lanes.find((L) => L.type === "group" && L.key === key);
   if (!G || !(d > 0 ? G.more : G.less)) return;
-  const shown = lanes.filter((L) => L.type === "session" && L.agents.length);
+  // The sessions shown that have subagents, by id.
+  const ids = lanes.filter((L) => L.type === "session" && L.agents.length).map((L) => S[L.s].id);
   if (d > 0) {
     if (state.shut.has(key)) {
-      state.shut.delete(key);
-      state.open[key] = false;
-    } else if (!state.open[key]) state.open[key] = true;
-    else shown.forEach((L) => state.subs.add(S[L.s].id));
-  } else if (key === "sessions" && G.open) shown.forEach((L) => state.subs.delete(S[L.s].id));
-  else if (state.open[key]) state.open[key] = false;
-  else state.shut.add(key);
+      state.shut = toggled(state.shut, [key], false);
+      state.open = { ...state.open, [key]: false };
+    } else if (!state.open[key]) state.open = { ...state.open, [key]: true };
+    else state.subs = toggled(state.subs, ids, true);
+  } else if (key === "sessions" && G.open) state.subs = toggled(state.subs, ids, false);
+  else if (state.open[key]) state.open = { ...state.open, [key]: false };
+  else state.shut = toggled(state.shut, [key], true);
   relayout();
 }
 // A group's header shows or hides all it holds, keeping how it held them.
 export const toggleGroup = (key) => {
-  if (!state.shut.delete(key)) state.shut.add(key);
+  state.shut = toggled(state.shut, [key], !state.shut.has(key));
   relayout();
 };
 export const openGroup = (key) => {
-  state.shut.delete(key);
-  state.open[key] = true;
+  state.shut = toggled(state.shut, [key], false);
+  state.open = { ...state.open, [key]: true };
 };
 export const stepOk = (h) => {
   const G = lanes.find((L) => L.type === "group" && L.key === h.key);
