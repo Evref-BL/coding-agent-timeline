@@ -10,29 +10,47 @@ import { END } from "./generate.ts";
 export const STEADY = ["--disable-partial-raster", "--disable-gpu-rasterization"];
 
 /** The window a page opens in. */
-export interface Window {
+export interface Viewport {
   dark?: boolean;
   width?: number;
   height?: number;
 }
 
-/** A page opened in a context of its own, and the errors it threw or logged. */
+/** A page opened in a context of its own, the errors it threw or logged, and
+ * when it first drew, in milliseconds from the start of its navigation. */
 export interface Opened {
   page: Page;
   context: BrowserContext;
   errors: string[];
+  drawn: number;
+}
+
+/** A page that did not open: why, and the errors it threw or logged. */
+export class OpenFailed extends Error {
+  readonly errors: string[];
+  constructor(message: string, errors: string[]) {
+    super(message);
+    this.errors = errors;
+  }
 }
 
 /** `file` opened, once the page has drawn, at the fixture's build time
  * unless `clock` is false. It says it runs on Linux, so that its keys read
  * the same on any machine. A page whose clock is fixed reads time to the
  * millisecond only, and a timer it sets after clearing one may wait for the
- * next event: what times the page leaves its clock be. */
+ * next event: what times the page leaves its clock be. A page that has not
+ * drawn within `timeout` milliseconds throws OpenFailed, its context closed. */
 export async function openPage(
   browser: Browser,
   file: string,
-  { dark, width = 1400, height = 900, clock = true }: Window & { clock?: boolean } = {},
-) {
+  {
+    dark,
+    width = 1400,
+    height = 900,
+    clock = true,
+    timeout = 15000,
+  }: Viewport & { clock?: boolean; timeout?: number } = {},
+): Promise<Opened> {
   const context = await browser.newContext({
     viewport: { width, height },
     deviceScaleFactor: 1,
@@ -42,6 +60,13 @@ export async function openPage(
   });
   await context.addInitScript(() => {
     Object.defineProperty(Navigator.prototype, "platform", { get: () => "Linux x86_64" });
+    // When the counts first say something: the page has drawn.
+    const seen = new MutationObserver(() => {
+      if (!document.querySelector("#stats")?.textContent) return;
+      (window as { probeDrawn?: number }).probeDrawn = performance.now();
+      seen.disconnect();
+    });
+    seen.observe(document, { subtree: true, childList: true, characterData: true });
   });
   const page = await context.newPage(),
     errors: string[] = [];
@@ -49,10 +74,18 @@ export async function openPage(
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text());
   });
-  if (clock) await page.clock.setFixedTime(new Date(END));
-  await page.goto(pathToFileURL(file).href);
-  await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
-  return { page, context, errors } satisfies Opened;
+  try {
+    if (clock) await page.clock.setFixedTime(new Date(END));
+    await page.goto(pathToFileURL(file).href, { timeout });
+    await page.waitForFunction(() => (window as { probeDrawn?: number }).probeDrawn != null, null, { timeout });
+    const drawn = await page.evaluate(() => (window as { probeDrawn?: number }).probeDrawn!);
+    return { page, context, errors, drawn };
+  } catch (e) {
+    await context.close();
+    const why =
+      (e as Error).name === "TimeoutError" ? `within ${timeout / 1000} s` : (e as Error).message.split("\n")[0];
+    throw new OpenFailed(`the page did not draw ${why}`, errors);
+  }
 }
 
 /** Waits for what the page puts off a moment, the search, the counts and the

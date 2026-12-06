@@ -121,7 +121,8 @@ jobs:
   gate:
     name: All jobs passed
     needs: [changes, check, test, page]
-    if: always()
+    # A cancelled run is superseded by the newer one: it reports nothing.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Check every job
