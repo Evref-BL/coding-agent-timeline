@@ -1,6 +1,6 @@
 // The panel beside the timeline: what its controls do, and when it renders.
-// Its views are the surface of ui/panel.tsx, with the mixer of ui/mixer.tsx;
-// a pick's view is still written by picks.ts.
+// Its views are the surface of ui/panel.tsx, with the mixer of ui/mixer.tsx
+// and a pick's view of ui/picks.tsx.
 
 import { AP, P, RT, cD, cF, cP, cS, maxDur, sessCalls, sessPrompts, wEnd } from "./data.ts";
 import { lowerBound } from "./format.ts";
@@ -12,7 +12,7 @@ import { repoLast, resetSoloPick, soloAnchor } from "./lanes.ts";
 import { drawAll, openGroup, updateClear } from "./draw.ts";
 import { setView } from "./pointer.ts";
 import { hideTip, select } from "./hover.ts";
-import { pick, renderPick } from "./picks.ts";
+import { pick } from "./picks.ts";
 import { setHiddenMany } from "./stats.ts";
 import { foldTip, placeFold, syncHistory } from "./history.ts";
 import { flushRenders } from "./ui/flush.ts";
@@ -24,7 +24,6 @@ export function renderPanel() {
   updateClear();
   settleView();
   flushRenders();
-  renderPick();
   scrollToMessage();
   foldTip();
   placeFold();
@@ -32,12 +31,11 @@ export function renderPanel() {
 }
 /** Scrolls the panel to the message selected, once, where `state.msgScroll`
  * asks it, as a click on its mark on the timeline does: after the render,
- * which reads no flag it would have to clear. A pick's view scrolls to its
- * own. */
+ * which reads no flag it would have to clear. */
 function scrollToMessage() {
-  if (!state.msgScroll || state.pick) return;
+  if (!state.msgScroll) return;
   state.msgScroll = false;
-  $("panelView").querySelector("[data-msg].on")?.scrollIntoView({ block: "nearest" });
+  panel.querySelector("[data-msg].on")?.scrollIntoView({ block: "nearest" });
 }
 // The panel's title, as the fold's tooltip and the history's buttons name it.
 export function panelName() {

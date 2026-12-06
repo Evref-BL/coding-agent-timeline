@@ -162,15 +162,12 @@ and Export in `ui/export.tsx`.
 - A popover is not modal: the page's keys work while it is open, but in its
   fields.
 
-The panel beside the timeline shows what is in view, what a search found,
-or the turn selected, in `ui/panel.tsx`, with the lanes in view as a
-mixer's channels in `ui/mixer.tsx`, and the parts they share, sections that
-fold, facts, bars and lists, in `ui/parts.tsx`. A pick's view, a commit's,
-a call's or a session's, is still written by `picks.ts`.
+The panel beside the timeline, `#panel`, shows what is in view, what a
+search found, the turn selected or what a click picked, in `ui/panel.tsx`:
+a pick's view, a commit's, a call's or a session's, in `ui/picks.tsx`, the
+lanes in view as a mixer's channels in `ui/mixer.tsx`, and the parts they
+share, sections that fold, facts, bars and lists, in `ui/parts.tsx`.
 
-- Until a pick's view moves, the panel holds two places: `#panelView`, which
-  the surface owns, and `#pickView`, which `picks.ts` writes. Each lays out
-  as if its content were the panel's own.
 - `renderPanel`, in `panel.ts`, renders the panel once the page changed what
   it shows, then reads it: its title for the history and the fold, the
   message to scroll to. Preact renders a component again on its signals in a
@@ -186,11 +183,16 @@ a call's or a session's, is still written by `picks.ts`.
 - A run of text is one string, ``{`${a} · ${b}`}``, not `{a} · {b}`: each
   part is a text node of its own, which the browser lays out apart, a pixel
   off at their joins.
-- A box that scrolls, as a turn's prompt, is keyed by what it shows: the
-  same element would keep the scroll of the turn before.
-- The focus never drops to the page from the panel's views: a button in
-  them acts through `keepFocus`, in `ui/parts.tsx`, which renders what the
-  action changed, and so do Esc and ← and → where the focus is in the panel,
+- A box that scrolls, as a turn's prompt or a call's arguments, is keyed
+  by what it shows: the same element would keep the scroll of the turn or
+  the pick before.
+- What a page someone sent links to goes through `webUrl`, which keeps an
+  http(s) address only. The command for a session's report shows only where
+  `reportCommand` takes its id for a session's, and its Copy button copies
+  the same value the panel shows.
+- The focus never drops to the page from the panel: a button in it acts
+  through `keepFocus`, in `ui/parts.tsx`, which renders what the action
+  changed, and so do Esc and ← and → where the focus is in the panel,
   through `keyKeepsFocus`. Where that took the control away, disabled it or
   hid it in a section shut, the focus goes to the control now at its place,
   the next one, else the one before; where the view changed, to the panel
@@ -217,8 +219,7 @@ signals hold:
   the timeline, to scroll to it. `renderPanel` scrolls to it after the
   render and clears it: a render that read it would write what it reads,
   and a layout effect runs only where the component renders, which a click
-  on the message already selected does not make it do. A pick's view, still
-  written by `picks.ts`, reads it as it renders.
+  on the message already selected does not make it do.
 - `hover`, `gut` and `copied`, which each move of the pointer sets or clears,
   and which the canvas and the tooltip show: whether they become signals is
   decided when the tooltip moves to Preact.
