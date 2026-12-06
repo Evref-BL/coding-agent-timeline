@@ -65,23 +65,37 @@ to it one by one, as the keys sheet, `ui/keys.tsx`, did.
 - A surface is a component in `page/ui/`, in a `.tsx` file named after it.
 - `index.html` holds an empty element where it goes, by an id of its own;
   the surface renders into it and owns everything in it. Its module exports
-  a function that mounts it, which `main.ts` calls with the first draw. An
-  export clones the page as it was served, which keeps what a surface
+  a function that mounts it, which `main.ts` calls before the first draw, so
+  that a draw that throws leaves the surfaces working. An export clones the
+  page as it was served, before any module ran, which keeps what a surface
   renders out of it.
 - What a surface shows is in signals, which its component reads and renders
-  again on. Its own state, such as whether it is open, is a signal in its
-  module; a value another module keeps in a `let` becomes a signal there
-  when a surface shows it. As with a `let`, the module that declares a
-  signal sets it: it exports it as a `ReadonlySignal`, with functions that
-  change it, as `keysOpen` and `openKeys`.
-- The canvas code opens and changes a surface through those functions, and
-  reads its state through those signals.
-- A surface that opens renders what it holds while it is open.
+  again on. As with a `let`, the module that declares a signal sets it:
+  others call the functions it exports, as `openKeys`, and read it as a
+  `ReadonlySignal` it exports.
+- A surface's own state, such as whether it is open, is a signal in its
+  module. State several modules write becomes signals in `state.ts`, one per
+  field, each set through a setter there: the panel's move to Preact does
+  this for `state.sel`, `state.pick`, `state.q` and `state.project`.
+- A signal changes by taking a new value: give it a new array or object,
+  built from the old one, for it tells no one of a change made in place.
+- A surface that opens renders what it holds while it is open. A dialog
+  opens modal, and the page's keys wait while
+  `document.querySelector("dialog:modal")` finds one, which Esc clears at
+  once. Its signal goes false on `cancel`, which Esc fires as the dialog
+  closes, and on a `close` that finds the dialog closed: `close` comes after
+  the next key, which may have opened it again.
+- A list rendered from an array gives each item a `key`: an id that names
+  it, or its place in a list that never changes order. Oxlint checks it.
 - A surface writes its markup in JSX, its text and attributes as values,
-  which Preact escapes: the page opens pages other people send.
+  which Preact escapes: the page opens pages other people send. Oxlint
+  checks that no markup comes from a string.
 
-Preact and `@preact/signals` are bundled into the template, so they are
-devDependencies: the package's users install neither.
+The packages the page bundles are devDependencies: the package's users
+install none of them. `BUNDLED`, in `scripts/build-page.ts`, names them: the
+script opens with their licences, read from their LICENSE files, and
+`npm run audit:page` audits them, which `npm audit --omit=dev` leaves out.
+The build fails when it bundles a package `BUNDLED` does not name.
 
 ## The data
 
@@ -106,6 +120,7 @@ npm test                                      # the build
 npx playwright install --only-shell chromium  # once, for the page's tests
 npm run test:page                             # the page, in a headless browser
 npm run package:check                         # the package, packed and installed
+npm run audit:page                            # the packages the page bundles
 ```
 
 `npm test` runs the build as its users run it, on a machine made up for it
@@ -132,7 +147,8 @@ with the same stand-ins: a change to how the page looks draws it again with
 
 CI checks the types, the lint and the formatting on every change. It runs
 `npm test` and the package check on Linux and Windows with the oldest Node the
-package supports, and the page's tests on Linux, keeping a failed test's trace
+package supports, then audits on Linux what the package installs and what the
+page bundles. It runs the page's tests on Linux, keeping a failed test's trace
 with the run. Its `All jobs passed` check is the one a merge requires.
 
 ## Releases
