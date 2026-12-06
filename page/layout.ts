@@ -29,7 +29,6 @@ import { lowerBound } from "./format.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
 import { init, markOn, prMark, state, view } from "./state.ts";
 import { spacer, tl, wrap } from "./dom.ts";
-import { play } from "./playback.ts";
 import { noteRange } from "./zoom.ts";
 import {
   callsIn,
@@ -221,7 +220,7 @@ export let W = 0,
   agentLane = new Int32Array(AG.length),
   totalH = 0;
 export function relayout() {
-  if (!play) noteRange();
+  noteRange();
   const a = view.a,
     b = view.b,
     moved = order.value;

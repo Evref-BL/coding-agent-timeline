@@ -5,7 +5,6 @@ import { AG, API_ERROR_TURN, COMPACTION_TURN, P, S, pEnd, sessPrompts } from "./
 import { state, toggled, view } from "./state.ts";
 import { tip, tl, wrap } from "./dom.ts";
 import { lanes, relayout, sessionLane } from "./layout.ts";
-import { placePlayhead, setPlayT } from "./playback.ts";
 import { laneKey, soloClick } from "./lanes.ts";
 import { draw, drawAll, frames, stepGroup, stepOk, toggleGroup } from "./draw.ts";
 import { setView, siblingsOf } from "./pointer.ts";
@@ -58,11 +57,6 @@ export function hover(e) {
 export function click(e) {
   const h = hit(e);
   if (!h) return;
-  if (h.kind === "axis") {
-    setPlayT(h.t);
-    placePlayhead();
-    return;
-  }
   if (h.kind === "hide") {
     setHidden(h.key, true);
     return;

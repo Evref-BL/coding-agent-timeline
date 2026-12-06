@@ -1,6 +1,6 @@
 // The page's controls: Clear, history, folds, the keys buttons name, the
 // search's lanes, the cursor, zoom history, the toolbar's popovers, the key
-// sheet, Align and playback.
+// sheet, Align, and Space.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -978,26 +978,38 @@ test("Align follows a project or a range changed while it is open", async () => 
   assert.deepEqual(errors, []);
 });
 
-test("a click on the time axis puts the playhead; Space plays it, and the view follows", async () => {
-  await page.fill("#from", "2026-11-02T09:50");
-  await page.fill("#to", "2026-11-02T10:10");
+test("Space presses the control that has the focus, as Enter does, and the page takes it for nothing else", async () => {
+  assert.equal(await page.locator("#play, #playhead").count(), 0);
+  const span = async () => Date.parse(await page.inputValue("#to")) - Date.parse(await page.inputValue("#from"));
+  await page.fill("#from", "2026-11-02T09:00");
+  await page.fill("#to", "2026-11-02T11:00");
   await page.locator("#to").press("Enter");
+  // Zoom +, a click pressed: Space presses it again.
+  await page.click("#zin");
+  const once = await span();
+  await page.keyboard.press(" ");
+  assert.ok((await span()) < once * 0.75, "Space did not press Zoom + again");
+  assert.equal(await page.evaluate(() => document.activeElement!.id), "zin");
+  // A legend's mark.
+  const shell = page.locator("#legend [data-mark]", { hasText: /^Shell$/ });
+  await shell.focus();
+  await page.keyboard.press(" ");
+  assert.equal(await shell.getAttribute("aria-pressed"), "false");
+  await page.keyboard.press(" ");
+  assert.equal(await shell.getAttribute("aria-pressed"), "true");
+  // A box of text that stands for a button: a turn's answer.
+  await page.locator("[data-span=all]").click();
+  await page.fill("#q", "price");
+  await page.waitForFunction(() => document.querySelector("#panel [data-go='p']"));
+  await page.locator("#panel [data-go='p'] button", { hasText: "Add the price list" }).click();
+  await page.locator("#panel .answer").focus();
+  await page.keyboard.press(" ");
+  assert.equal(await page.locator("#panel .answer").getAttribute("aria-current"), "true");
+  // The time axis is no control: a click there does nothing, and says
+  // nothing.
   const box = (await page.locator("#tl").boundingBox())!;
-  // 10:05, past three quarters of the view.
-  const x = await page.evaluate(() => {
-    const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
-      g = 210,
-      w = tl.clientWidth;
-    return g + 0.75 * (w - g - 10) + 1;
-  });
-  await page.mouse.click(box.x + x + 20, box.y + 10);
-  assert.ok(await page.locator("#playhead").isVisible());
-  await page.locator("#tl").focus();
-  await page.keyboard.press("Space");
-  assert.equal(await page.locator("#play").getAttribute("aria-pressed"), "true");
-  await page.waitForTimeout(1200);
-  await page.keyboard.press("Space");
-  assert.equal(await page.locator("#play").getAttribute("aria-pressed"), "false");
-  assert.notEqual(await page.inputValue("#from"), "2026-11-02T09:50", "the view did not follow the playhead");
+  await page.mouse.move(box.x + box.width / 2, box.y + 10);
+  await page.waitForTimeout(150);
+  assert.ok(await page.locator("#tip").isHidden(), "the time axis has a tooltip");
   assert.deepEqual(errors, []);
 });

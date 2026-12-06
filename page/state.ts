@@ -44,7 +44,7 @@ const range = signal<Range>(
 );
 /** The range in view, read as `view.a` and `view.b`: a component, an effect
  * or a computed that reads it follows it. `setView`, in `pointer.ts`, sets
- * it, and a drag and playback place it as they go. Code that reads it for
+ * it, and a drag places it as it goes. Code that reads it for
  * each of many things, as the draw does for each call, reads it once before:
  * a read through a signal costs more than a plain field's. */
 export const view: Range = Object.freeze({
@@ -62,7 +62,7 @@ export function placeView(a: number, b: number) {
 }
 const settledRange = signal<Range>(range.peek());
 /** The range in view as the panel last took it: what is in view follows it,
- * rendered once a drag, a wheel or playback rests, not at each move. */
+ * rendered once a drag or a wheel rests, not at each move. */
 export const settled: ReadonlySignal<Range> = settledRange;
 /** Takes the range in view as settled, as the panel renders. */
 export function settleView() {

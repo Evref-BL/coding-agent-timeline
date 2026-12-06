@@ -6,7 +6,7 @@ import { colors, placeView, state, view } from "./state.ts";
 import { ctx, ov, tl, wrap } from "./dom.ts";
 import { AXIS, GUTTER, H, RH, VK, W, keepHeights, lanes, relayout, rhOf, setLaneScale, vzoom } from "./layout.ts";
 import { addMarker, recallView, stepMarker, views } from "./markers.ts";
-import { placeCursor, togglePlay } from "./playback.ts";
+import { placeCursor } from "./cursor.ts";
 import { align, closeAlign } from "./align.ts";
 import { stepZoom } from "./zoom.ts";
 import { openKeys } from "./ui/keys.tsx";
@@ -292,11 +292,6 @@ document.addEventListener("keydown", (e) => {
     return addMarker(cursorX != null && cursorX > GUTTER ? tOf(cursorX) : (view.a + view.b) / 2);
   if (plain && (e.key === "," || e.key === ".")) return stepMarker(e.key === "," ? -1 : 1);
   if (plain && /^[1-9]$/.test(e.key) && views.value[+e.key - 1]) return recallView(views.value[+e.key - 1]);
-  if (plain && e.key === " ") {
-    e.preventDefault();
-    if (document.activeElement?.tagName === "BUTTON") (document.activeElement as HTMLElement).blur();
-    return togglePlay();
-  }
   if (e.key === "Escape" && align) return closeAlign();
   // A key that changes what the panel shows leaves the focus in it. Esc
   // goes back from a search, a pick or a turn to what is in view.
