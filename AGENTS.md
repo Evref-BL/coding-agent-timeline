@@ -34,16 +34,16 @@ Fix what Oxlint finds; turn a rule off only on its line, with the reason after
 ## The sessions' records
 
 The build reads the sessions through one boundary, `lib/sources.ts`, which
-each host's reader implements in `lib/hosts/`: Claude Code's is
-`lib/hosts/claude.ts`. A session's host is a field of it, and a host's
-format stays in its reader, so that another host's reader feeds the same
-build. A reader finds the host's sessions, `discover`: each with its host,
-its id whole, its transcript, its folder, when it last changed, its format
-and its subagents' transcripts. It reads them, `read`, handing on each
-record as it reads it: turns, messages, tool calls, their results, usage,
-compactions, failed API requests and pull requests tied to the session. It
-answers what it read of each session, and what of each transcript it did
-not read.
+each host's reader implements in `lib/hosts/`, listed by host in
+`lib/hosts/index.ts`: Claude Code's is `lib/hosts/claude.ts`. A session's
+host is a field of it, and a host's format stays in its reader, so that
+another host's reader feeds the same build. A reader finds the host's
+sessions, `discover`: each with its host, its id whole, its transcript, its
+folder, when it last changed, its format and its subagents' transcripts. It
+reads them, `read`, handing on each record as it reads it: turns, messages,
+tool calls, their results, usage, compactions, failed API requests and pull
+requests tied to the session. It answers what it read of each session, and
+what of each transcript it did not read.
 
 - A record keeps the source's own ids: the session's whole, the message's,
   the call's, which its result names. A position in a list is no id: the
@@ -52,16 +52,26 @@ not read.
   of a person, a command, a shell line, another session or a notification;
   what an agent told a subagent; the agent's own; or no one's, as the
   context the host adds, a compaction's summary, an interruption or what a
-  command printed. The page cuts a prompt as it shows it, in
-  `lib/transcripts.ts`.
-- A turn the source does not record is the reader's, marked `inferred`: a
-  prompt opens it.
-- A subagent's records carry its id, and the result of the call that started
-  it names it. A record a fork copied from its parent stays the parent's,
-  marked `copied`.
+  command printed. The page cuts a prompt as it shows it, and names a
+  session's project, in `lib/transcripts.ts`.
+- A turn is the session's, and the host's where it records it, as Claude
+  Code's promptId; where it does not, the reader's, marked `inferred`: a
+  prompt to the session's agent opens it, a queued one does not.
+- A subagent's records carry its id and are in the turn of the call that
+  started it, whose result names it, or names the workflow run whose agent
+  it is.
+- A record is `copied` when it was read before: a fork's copies of its
+  parent's, a history written again. A session read alone gives the records
+  it gives read with the others of its folder: a fork is read with the
+  sessions it may have copied, in the lines it may have copied.
+- Discovery alone tells which sessions may have started in a folder or be
+  of a project, and the reader which session this process runs in: the
+  host's folder names and environment stay in its reader.
 - A line that is no JSON, a record of a type it does not read, one with no
-  time, a transcript it cannot open: the read goes on, and its coverage says
-  so.
+  time, a transcript it cannot open: the read goes on, its coverage says
+  so, and the build's log counts them.
+- A read can leave lines unparsed that a question needs not, by their bytes:
+  its `LineSelection`.
 - The records are as the host wrote them: what leaves the process goes
   through a `Redactor` first, as a report does through `readTranscripts`'
   `redact`.

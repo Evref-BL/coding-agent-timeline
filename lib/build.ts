@@ -35,16 +35,16 @@ import type { GithubPr, MergeRequest, Release } from "./forges.ts";
 import { GIT_COMMIT, GIT_OPTS, authorPattern, commitUrl, readGit } from "./git.ts";
 import type { Commit, Repo } from "./git.ts";
 import { claude } from "./hosts/claude.ts";
+import { READERS } from "./hosts/index.ts";
 import { identity, redactor } from "./redact.ts";
 import type { Redactor, Who } from "./redact.ts";
-import { READERS } from "./sources.ts";
 import type { SessionSource } from "./sources.ts";
 import { writeSpans } from "./spans.ts";
 import { linkTo } from "./terminal.ts";
 import { Pattern, compare, cut, firstText, isDict, roundEven, roundTo, sorted } from "./text.ts";
 import type { Dict } from "./text.ts";
 import { dayNumber, localDay, when } from "./time.ts";
-import { readTranscripts, sameFolder } from "./transcripts.ts";
+import { coverageLine, projectLabel, readTranscripts, sameFolder } from "./transcripts.ts";
 import type { SubPrompt } from "./transcripts.ts";
 import type { Plugin, PluginCall, PromptKind, StartedSession } from "./types.ts";
 
@@ -302,6 +302,7 @@ export async function build({
   // a record copied from another session is that session's.
   const sources = claude.discover(projects).filter((s) => !session || sameFolder(s, session));
   const {
+    coverage,
     sessions,
     said: saidAt,
     prompts,
@@ -326,7 +327,19 @@ export async function build({
       redact,
     }),
   });
+  const late = coverage.filter((c) => c.agent === "" && c.byLastChange).length;
+  if (late)
+    log(
+      `no creation time for ${late} transcripts: ordered by their last change, ` +
+        "a fork resumed after its parent may take some of its parent's records",
+    );
   if (!session) log(`transcripts: ${sessions.size} sessions, ${prompts.size} prompts, ${calls.size} tool calls`);
+  // What could not be read: the session's own transcripts' for a report.
+  const covered = session ? coverage.filter((c) => c.session === session.id) : coverage;
+  const unreadable = session && covered.find((c) => c.agent === "" && c.error !== null);
+  if (unreadable) throw new BuildError(`session ${session.id} could not be read: ${unreadable.error}`);
+  const left = coverageLine(covered);
+  if (left) log(left);
 
   /** A session read to its end, as every session started holds. */
   const info = (s: string) => sessions.get(s) as StartedSession;
@@ -365,7 +378,7 @@ export async function build({
     outSessions: OutSession[] = [];
   for (const s of sids) {
     const v = info(s);
-    const pname = v.project;
+    const pname = projectLabel(v);
     if (!pidx.has(pname)) {
       pidx.set(pname, projectNames.length);
       projectNames.push(pname);

@@ -1,6 +1,6 @@
-// The hosts' readers, on the fixture's transcripts: what discovery finds, and
-// the records read, with their own ids, their kinds, their turns and what
-// was not read.
+// The hosts' readers, on the fixture's transcripts and on transcripts made
+// for one case each: what discovery finds, and the records read, with their
+// own ids, their kinds, their turns, their copies and what was not read.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -9,6 +9,7 @@ import { after, before, test } from "node:test";
 import { claude } from "../lib/hosts/claude.ts";
 import type {
   CallRecord,
+  LineSelection,
   MessageRecord,
   ReadResult,
   ResultRecord,
@@ -18,7 +19,7 @@ import type {
   UsageRecord,
 } from "../lib/sources.ts";
 import { length } from "../lib/text.ts";
-import { shownPrompt } from "../lib/transcripts.ts";
+import { coverageLine, projectLabel, shownPrompt } from "../lib/transcripts.ts";
 import { makeFixture, session, text, write } from "./fixture/make.ts";
 
 const A = "aaaa1111-0000-4000-8000-000000000001",
@@ -46,6 +47,23 @@ const messages = (sid: string, agent = "") =>
   of("message").filter((m) => m.session === sid && m.agent === agent && !m.copied);
 const source = (sid: string) => sources.find((s) => s.id === sid)!;
 
+let cases = 0;
+/** Reads the transcripts written under a new projects folder, by their path
+ * there: what discovery finds, and what the read hands on and answers. */
+function readCase(files: Record<string, unknown[]>, select?: LineSelection) {
+  const dir = path.join(tmp, `case-${++cases}`);
+  for (const [file, lines] of Object.entries(files)) write(path.join(dir, file), lines as string[]);
+  const found = claude.discover(dir);
+  const got: SourceRecord[] = [];
+  const r = claude.read(found, (x) => got.push(x), select);
+  const typed = <T extends SourceRecord["type"]>(type: T) =>
+    got.filter((x): x is Extract<SourceRecord, { type: T }> => x.type === type);
+  return { dir, found, got, r, typed };
+}
+/** A time of a case's day, `s` seconds after 10:00. */
+const T = (s: number) => new Date(Date.UTC(2026, 10, 6, 10, 0, s)).toISOString();
+const at = (s: number) => Date.UTC(2026, 10, 6, 10, 0, s) / 1000;
+
 test("discovery finds each session's transcript and its subagents', by their whole ids", () => {
   assert.deepEqual(sources.map((s) => s.id).sort(), [A, B, C, D, E, F, G].sort());
   for (const s of sources) {
@@ -58,7 +76,11 @@ test("discovery finds each session's transcript and its subagents', by their who
     sources.map((s) => s.updated).sort((a, b) => b - a),
   );
   assert.deepEqual(source(A).subagents, [
-    { id: "agent-a1b2c3", locator: path.join(projects, source(A).folder, A, "subagents", "agent-a1b2c3.jsonl") },
+    {
+      id: "agent-a1b2c3",
+      locator: path.join(projects, source(A).folder, A, "subagents", "agent-a1b2c3.jsonl"),
+      run: null,
+    },
   ]);
   assert.deepEqual(
     sources.filter((s) => s.subagents.length).map((s) => s.id),
@@ -195,24 +217,34 @@ test("a fork's copies of its parent's records stay the parent's", () => {
   assert.deepEqual(read.sessions.get(F)!.fork?.session, A);
 });
 
-test("turns are the reader's, each opened by a prompt", () => {
-  const turns = of("turn").filter((t) => t.session === A && !t.agent && !t.copied);
-  assert.ok(turns.every((t: TurnRecord) => t.inferred));
+test("where the host records no turns, a prompt to the session's agent opens one, but not a queued one", () => {
+  const turns = of("turn").filter((t) => t.session === A && !t.copied);
+  assert.ok(turns.every((t: TurnRecord) => t.inferred && t.prompt === null && t.agent === ""));
   const openers = messages(A).filter((m) => turns.some((t) => t.id === m.id));
   assert.deepEqual(
     openers.map((m) => m.kind),
-    ["human", "command", "shell", "human", "human", "notification", "human"],
+    ["human", "command", "shell", "human", "notification", "human"],
   );
   for (const m of openers) assert.equal(m.turn, m.id);
   const turnOf = (cid: string) => of("call").find((c) => c.id === cid)!.turn;
   assert.equal(turnOf("toolu_a07"), openers[1].id);
   assert.equal(turnOf("toolu_a08"), openers[3].id);
-  // The prompt sent while the agent worked opens a turn; what is no one's
-  // words does not.
-  assert.equal(turnOf("toolu_a09"), openers[4].id);
+  // The prompt sent while the agent worked reached it within the turn, and
+  // so did the call made at its very time; what is no one's words opens none.
+  const queued = messages(A).find((m) => m.queued)!;
+  assert.equal(queued.turn, openers[3].id);
+  assert.equal(turnOf("toolu_a09"), openers[3].id);
   assert.ok(!turns.some((t) => messages(A).find((m) => m.id === t.id)?.kind === "summary"));
-  const [subTurn] = of("turn").filter((t) => t.agent === "agent-a1b2c3");
-  assert.equal(subTurn.id, messages(A, "agent-a1b2c3")[0].id);
+  // A subagent's records are in the turn of the call that started it.
+  const sub = records.filter((r) => r.agent === "agent-a1b2c3");
+  assert.ok(!sub.some((r) => r.type === "turn"));
+  for (const r of sub) if ("turn" in r) assert.equal(r.turn, openers[1].id);
+  // A fork's records are in the turns of the records it copied until its
+  // own prompt opens one.
+  const inB = records.filter((r) => r.locator === source(B).locator && r.type === "message") as MessageRecord[];
+  assert.ok(inB.filter((m) => m.copied).every((m) => m.turn === inB[0].id));
+  const own = inB.find((m) => !m.copied)!;
+  assert.equal(own.turn, own.id);
 });
 
 test("what reading says of each session", () => {
@@ -223,8 +255,10 @@ test("what reading says of each session", () => {
   );
   assert.deepEqual(
     [s(D).project, s(E).project, s(C).project, s(A).project],
-    ["Chat scratch 2026-11-04", "Probe · work", "lab", "shop"],
+    ["scratch-2026-11-04-k2", "work", "lab", "shop"],
   );
+  // The page's names for a chat in a scratch workspace and a probe.
+  assert.deepEqual([s(D), s(E), s(C)].map(projectLabel), ["Chat scratch 2026-11-04", "Probe · work", "lab"]);
   assert.equal(s(A).source, source(A));
   assert.equal(s(A).cwd, path.join(tmp, "machine", "home", "work", "shop"));
   assert.ok(s(G).start! < s(G).end!);
@@ -287,4 +321,451 @@ test("records it does not read, or cannot place, are counted, and a transcript g
   const usage = got.find((x): x is UsageRecord => x.type === "usage")!;
   assert.deepEqual([usage.model, usage.input, usage.cacheRead], ["<synthetic>", 0, 0]);
   assert.ok(!got.some((x): x is ResultRecord => x.type === "result"));
+});
+
+test("a session read alone gives the records it gives read with the others of its folder", () => {
+  // Each fork's transcript starts with copies of A's records, which F gave
+  // its own session id, written before the transcript was created: read
+  // alone, A and the sessions before it changed since are read too, their
+  // records not handed on. (The fixture dates its transcripts' changes
+  // before their records, which some file systems take for their creation:
+  // here they changed since, as a transcript does once its records are
+  // written.)
+  const dir = path.dirname(source(F).locator),
+    files = fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl")),
+    times = files.map((f) => fs.statSync(path.join(dir, f)).mtime);
+  try {
+    for (const f of files) fs.utimesSync(path.join(dir, f), new Date(), new Date());
+    for (const sid of [F, B]) {
+      const got: SourceRecord[] = [];
+      const r = claude.read([{ ...source(sid), created: Date.now() / 1000 }], (x) => got.push(x));
+      assert.deepEqual(
+        got,
+        records.filter((x) => x.locator === source(sid).locator),
+      );
+      const alone = r.sessions.get(sid)!,
+        whole = read.sessions.get(sid)!;
+      assert.deepEqual(
+        [alone.fork, alone.start, alone.end, alone.version, alone.title, alone.copiedTitle],
+        [whole.fork, whole.start, whole.end, whole.version, whole.title, whole.copiedTitle],
+      );
+      assert.deepEqual(
+        r.coverage.map((c) => c.locator),
+        [source(sid).locator],
+      );
+    }
+  } finally {
+    files.forEach((f, i) => fs.utimesSync(path.join(dir, f), times[i], times[i]));
+  }
+  // A transcript whose first record was written as it was created copied
+  // nothing: it is read alone.
+  const X = "9e000000-0000-4000-8000-000000000001",
+    Y = "9e100000-0000-4000-8000-000000000002",
+    now = Date.now();
+  const c = readCase({
+    [`-work-x/${X}.jsonl`]: session(X, "/work/x").prompt(new Date(now).toISOString(), "First").lines,
+    [`-work-x/${Y}.jsonl`]: session(Y, "/work/x").prompt(new Date(now + 1).toISOString(), "Second").lines,
+  });
+  const y = c.found.find((s) => s.id === Y)!;
+  y.created = now / 1000;
+  assert.deepEqual([...claude.read([y], () => {}).sessions.keys()], [Y]);
+
+  // K forked P, which went on after: of P, read for K, only the lines K
+  // holds too are read, so that what the read answers of P is what those
+  // say; Q, last changed before the earliest record K holds, holds none.
+  const P = "9e200000-0000-4000-8000-000000000001",
+    Q = "9e300000-0000-4000-8000-000000000002",
+    K = "9e400000-0000-4000-8000-000000000003";
+  const p = session(P, "/work/p")
+    .prompt(T(10), "Plan")
+    .say(T(11), [text("Planned")]);
+  const copies = p.lines.map((l) => ({ ...(l as Record<string, unknown>), sessionId: K }));
+  p.prompt(T(13), "Later");
+  const k = session(K, "/work/p")
+    .raw(...copies)
+    .prompt(T(20), "Go on");
+  const d = readCase({
+    [`-work-p/${Q}.jsonl`]: session(Q, "/work/p").prompt(T(1), "Old").lines,
+    [`-work-p/${P}.jsonl`]: p.lines,
+    [`-work-p/${K}.jsonl`]: k.lines,
+  });
+  const file = (sid: string) => path.join(d.dir, "-work-p", `${sid}.jsonl`);
+  for (const [sid, s] of [
+    [Q, 2],
+    [P, 14],
+    [K, 21],
+  ] as const)
+    fs.utimesSync(file(sid), at(s), at(s));
+  const kept: SourceRecord[] = [];
+  const alone = claude.read([{ ...d.found.find((s) => s.id === K)!, updated: at(21), created: now / 1000 }], (x) =>
+    kept.push(x),
+  );
+  assert.deepEqual([...alone.sessions.keys()].sort(), [P, K]);
+  assert.equal(alone.sessions.get(P)!.end, at(11));
+  assert.deepEqual(
+    kept.filter((x) => x.type === "message").map((m) => [m.session, m.copied]),
+    [
+      [P, true],
+      [P, true],
+      [K, false],
+    ],
+  );
+});
+
+test("a record read again is a copy, in its session's transcript or a subagent's", () => {
+  // A transcript that writes its history again, from another folder and
+  // under another promptId.
+  const R = "9b000000-0000-4000-8000-000000000001";
+  const r = session(R, "/work/r")
+    .prompt(T(0), "Hello", { promptId: "p1" })
+    .say(T(1), [text("Hi")]);
+  const [prompt, answer] = r.lines as Record<string, unknown>[];
+  r.raw({ ...prompt, promptId: "p2", cwd: "/work/r2" }, { ...answer, cwd: "/work/r2" });
+  const told = session(R, "/work/r", { tag: "s" }).prompt(T(2), "Count", { isSidechain: true, promptId: "p1" }).lines;
+  const c = readCase({
+    [`-work-r/${R}.jsonl`]: r.lines,
+    [`-work-r/${R}/subagents/agent-s1.jsonl`]: told,
+    [`-work-r/${R}/subagents/agent-s2.jsonl`]: told,
+  });
+  assert.deepEqual(
+    c.typed("message").map((m) => [m.agent, m.kind, m.copied, m.session === R]),
+    [
+      ["", "human", false, true],
+      ["", "text", false, true],
+      ["", "human", true, true],
+      ["", "text", true, true],
+      ["agent-s1", "task", false, true],
+      ["agent-s2", "task", true, true],
+    ],
+  );
+  assert.deepEqual(
+    c.typed("turn").map((t) => [t.id, t.inferred]),
+    [["p1", false]],
+  );
+});
+
+test("where the host records turns, they are its: a queued prompt, a command and a late result open none", () => {
+  const P = "9a000000-0000-4000-8000-000000000001";
+  const p = session(P, "/work/p")
+    .prompt(T(0), "Look around", { promptId: "p1" })
+    .call(T(1), "toolu_p1", "Bash", { command: "sleep 9" })
+    .raw({
+      type: "attachment",
+      uuid: "9a000000-q1",
+      sessionId: P,
+      timestamp: T(2),
+      attachment: { type: "queued_command", commandMode: "prompt", prompt: "and this too" },
+    })
+    .result(T(3), "toolu_p1", "done", false, { promptId: "p1" })
+    .say(T(4), [text("Done.")])
+    // A command Claude Code runs itself takes the turn it is typed in.
+    .prompt(T(5), "<command-name>/model</command-name>", { promptId: "p1" })
+    .prompt(T(6), "<local-command-stdout>opus</local-command-stdout>", { promptId: "p1" })
+    .prompt(T(7), "Go on", { promptId: "p2" })
+    .call(T(8), "toolu_p2", "Bash", { command: "ls" })
+    // A call of the turn before, run in the background, answers now.
+    .result(T(9), "toolu_old", "late", false, { promptId: "p1" })
+    .say(T(10), [text("Listed.")])
+    .result(T(11), "toolu_p2", "a b", false, { promptId: "p2" })
+    // A command and the prompt after it under one promptId: one turn.
+    .prompt(T(12), "<command-name>/review</command-name>", { promptId: "p3" })
+    .prompt(T(13), "Review the list", { promptId: "p3" });
+  const c = readCase({ [`-work-p/${P}.jsonl`]: p.lines });
+  const turns = c.typed("turn");
+  assert.deepEqual(
+    turns.map((t) => [t.id, t.prompt, t.inferred, t.line]),
+    [
+      ["p1", "p1", false, 1],
+      ["p2", "p2", false, 8],
+      ["p3", "p3", false, 13],
+    ],
+  );
+  assert.deepEqual(
+    c.typed("message").map((m) => [m.kind, m.queued, m.turn]),
+    [
+      ["human", false, "p1"],
+      ["text", false, "p1"],
+      ["human", true, "p1"],
+      ["text", false, "p1"],
+      ["command", false, "p1"],
+      ["output", false, "p1"],
+      ["human", false, "p2"],
+      ["text", false, "p2"],
+      ["text", false, "p2"],
+      ["command", false, "p3"],
+      ["human", false, "p3"],
+    ],
+  );
+  assert.deepEqual(
+    c.typed("result").map((r) => [r.call, r.turn, r.tool]),
+    [
+      ["toolu_p1", "p1", "Bash"],
+      ["toolu_old", "p1", null],
+      ["toolu_p2", "p2", "Bash"],
+    ],
+  );
+});
+
+test("a subagent is tied to what started it: a forked one's task, a coordinator's messages, a workflow's agents", () => {
+  const S = "9c000000-0000-4000-8000-000000000001";
+  const main = session(S, "/work/s")
+    .prompt(T(0), "Split the work", { promptId: "p1" })
+    .call(T(1), "toolu_f", "Agent", { description: "Fork", prompt: "Count the lines" })
+    .result(T(5), "toolu_f", [text("42")], false, {
+      promptId: "p1",
+      toolUseResult: { status: "completed", agentId: "f01" },
+    })
+    .call(T(6), "toolu_c", "Agent", { description: "Helper", prompt: "Help" })
+    .result(T(10), "toolu_c", [text("ok")], false, { promptId: "p1", toolUseResult: { agentId: "c01" } })
+    .prompt(T(11), "Run the checks", { promptId: "p2" })
+    .call(T(12), "toolu_w", "Workflow", { name: "checks" })
+    .result(T(13), "toolu_w", "started", false, {
+      promptId: "p2",
+      toolUseResult: { runId: "wf1", transcriptDir: "elsewhere", status: "running" },
+    });
+  // A forked subagent's transcript starts with a reference to the session's
+  // records, its context, and holds no task.
+  const fork = session(S, "/work/s", { tag: "f" })
+    .raw({
+      type: "fork-context-ref",
+      agentId: "f01",
+      contextLength: 1,
+      parentSessionId: S,
+      parentLastUuid: (main.lines[0] as Record<string, unknown>).uuid,
+    })
+    .say(T(2), [{ type: "tool_use", id: "toolu_f1", name: "Bash", input: { command: "wc -l" } }], { sidechain: true })
+    .result(T(3), "toolu_f1", "42", false, { isSidechain: true, promptId: "p1" })
+    .say(T(4), [text("42 lines.")], { sidechain: true });
+  const helper = session(S, "/work/s", { tag: "c" })
+    .prompt(T(7), "Help", { isSidechain: true, promptId: "p1" })
+    .say(T(8), [text("On it.")], { sidechain: true })
+    .prompt(T(8), "Also check the tests", {
+      isSidechain: true,
+      isMeta: true,
+      origin: { kind: "coordinator" },
+      promptId: "p1",
+    })
+    .raw({
+      type: "attachment",
+      uuid: "9c000000-cq1",
+      sessionId: S,
+      isSidechain: true,
+      timestamp: T(9),
+      attachment: { type: "queued_command", prompt: "And the docs", origin: { kind: "coordinator" }, isMeta: true },
+    });
+  const runner = session(S, "/work/s", { tag: "w" })
+    .prompt(T(13), "Check", { isSidechain: true })
+    .say(T(14), [text("Checked.")], { sidechain: true });
+  const sub = `-work-s/${S}/subagents`;
+  const c = readCase({
+    [`-work-s/${S}.jsonl`]: main.lines,
+    [`${sub}/agent-f01.jsonl`]: fork.lines,
+    [`${sub}/agent-c01.jsonl`]: helper.lines,
+    [`${sub}/workflows/wf1/journal.jsonl`]: [{ type: "launched" }, { type: "started", agentId: "w01", key: "k" }],
+    [`${sub}/workflows/wf1/agent-w01.jsonl`]: runner.lines,
+  });
+  // A workflow's journal is no agent's transcript.
+  assert.deepEqual(
+    c.found[0].subagents.map((x) => [x.id, x.run]),
+    [
+      ["agent-c01", null],
+      ["agent-f01", null],
+      ["agent-w01", "wf1"],
+    ],
+  );
+  const said = (agent: string) =>
+    c
+      .typed("message")
+      .filter((m) => m.agent === agent)
+      .map((m) => [m.kind, m.text, m.queued, m.turn]);
+  assert.deepEqual(said("agent-f01"), [
+    ["task", "Count the lines", false, "p1"],
+    ["text", "", false, "p1"],
+    ["text", "42 lines.", false, "p1"],
+  ]);
+  assert.equal(c.typed("message").find((m) => m.agent === "agent-f01")!.t, at(1));
+  assert.deepEqual(said("agent-c01"), [
+    ["task", "Help", false, "p1"],
+    ["text", "On it.", false, "p1"],
+    ["task", "Also check the tests", false, "p1"],
+    ["task", "And the docs", true, "p1"],
+  ]);
+  // Its agents are the run's, which its result names, and in its turn.
+  assert.deepEqual(said("agent-w01"), [
+    ["task", "Check", false, "p2"],
+    ["text", "Checked.", false, "p2"],
+  ]);
+  assert.deepEqual(
+    c
+      .typed("result")
+      .filter((r) => !r.agent)
+      .map((r) => [r.call, r.subagent, r.run]),
+    [
+      ["toolu_f", "agent-f01", null],
+      ["toolu_c", "agent-c01", null],
+      ["toolu_w", null, "wf1"],
+    ],
+  );
+  assert.ok(c.typed("turn").every((t) => t.agent === ""));
+  for (const cov of c.r.coverage) assert.deepEqual([cov.unread, cov.malformed.count], [{}, 0], cov.agent);
+});
+
+test("the host's words in the person's place, and the person's own whatever they start with", () => {
+  const H = "9f000000-0000-4000-8000-000000000001";
+  const c = readCase({
+    [`-work-h/${H}.jsonl`]: session(H, "/work/h")
+      .prompt(T(0), "Continue from where you left off.", { turnOrigin: "host_synthetic" })
+      .prompt(T(1), "<b>bold</b> is what I mean", { origin: { kind: "human" } })
+      .prompt(T(2), "<b>bold</b> as printed")
+      .raw({ type: "user", uuid: 12345, sessionId: H, timestamp: T(3), message: { role: "user", content: "Hi" } })
+      .lines,
+  });
+  assert.deepEqual(
+    c.typed("message").map((m) => [m.kind, m.id]),
+    [
+      ["context", "9f000000-u001"],
+      ["human", "9f000000-u002"],
+      ["output", "9f000000-u003"],
+      ["human", "12345"],
+    ],
+  );
+  assert.deepEqual(
+    c.typed("turn").map((t) => t.id),
+    ["9f000000-u002", "12345"],
+  );
+});
+
+test("sessions created at the same instant are read in the order of their paths", () => {
+  const X = "9d000000-0000-4000-8000-000000000001",
+    Y = "9d100000-0000-4000-8000-000000000002";
+  const c = readCase({
+    [`-work-d/${X}.jsonl`]: session(X, "/work/d").prompt(T(0), "One").lines,
+    [`-work-d/${Y}.jsonl`]: session(Y, "/work/d").prompt(T(1), "Two").lines,
+  });
+  const order = (created: Record<string, number>) => {
+    const got: SourceRecord[] = [];
+    claude.read(
+      c.found.map((s) => ({ ...s, created: created[s.id] })),
+      (x) => got.push(x),
+    );
+    return [...new Set(got.map((x) => x.session))];
+  };
+  assert.deepEqual(order({ [X]: 5, [Y]: 5 }), [X, Y]);
+  assert.deepEqual(order({ [X]: 5, [Y]: 4 }), [Y, X]);
+});
+
+test(
+  "a transcript that cannot be read is said, with why",
+  { skip: process.platform === "win32" || process.getuid?.() === 0 },
+  () => {
+    const K = "9f100000-0000-4000-8000-000000000001";
+    const file = path.join(tmp, "locked", "-work-k", `${K}.jsonl`);
+    write(file, session(K, "/work/k").prompt(T(0), "Hello").lines);
+    fs.chmodSync(file, 0);
+    try {
+      const found = claude.discover(path.join(tmp, "locked"));
+      const r = claude.read(found, () => {});
+      assert.deepEqual(
+        r.coverage.map((c) => [c.session, c.error]),
+        [[K, "EACCES"]],
+      );
+      assert.equal(coverageLine(r.coverage), "not read: 1 transcript (EACCES)");
+    } finally {
+      fs.chmodSync(file, 0o644);
+    }
+  },
+);
+
+test("a read of what places the others alone opens the same turns, with the same prompts", () => {
+  const got: SourceRecord[] = [];
+  const r = claude.read(
+    sources,
+    (x) => got.push(x),
+    () => false,
+  );
+  const turns = (list: SourceRecord[]) => list.filter((x) => x.type === "turn");
+  const prompts = (list: SourceRecord[]) => {
+    const opened = new Set(turns(list).map((t) => `${t.session}/${t.agent}/${t.id}`));
+    return list.filter((x) => x.type === "message" && opened.has(`${x.session}/${x.agent}/${x.id}`));
+  };
+  assert.deepEqual(turns(got), turns(records));
+  assert.deepEqual(prompts(got), prompts(records));
+  assert.ok(got.some((m) => m.type === "message" && m.queued));
+  for (const [sid, s] of read.sessions)
+    assert.deepEqual(
+      [r.sessions.get(sid)!.title, r.sessions.get(sid)!.name, r.sessions.get(sid)!.start],
+      [s.title, s.name, s.start],
+    );
+  assert.ok(!got.some((x) => x.type === "call" || x.type === "result"));
+  const cov = (c: ReadResult) => c.coverage.find((x) => x.locator === source(A).locator)!;
+  assert.equal(cov(r).lines, cov(read).lines);
+  assert.ok(cov(r).unwanted > 0);
+  assert.equal(cov(read).unwanted, 0);
+});
+
+test("a selection is given each line it may leave, as written, and what it holds", () => {
+  const seen = new Set<string>();
+  const got: SourceRecord[] = [];
+  claude.read(
+    [source(A)],
+    (x) => got.push(x),
+    () => (line, holds) => {
+      seen.add(holds);
+      return holds === "result" && line.includes("toolu_a05");
+    },
+  );
+  assert.deepEqual([...seen].sort(), ["response", "result"]);
+  // The result names its call's tool, read from the call's line left.
+  assert.deepEqual(
+    got.filter((x): x is ResultRecord => x.type === "result" && !x.copied && !x.agent).map((x) => [x.call, x.tool]),
+    [["toolu_a05", "Bash"]],
+  );
+  assert.ok(got.some((x) => x.type === "message" && x.kind === "human"));
+});
+
+test("discovery tells which sessions may have started in a folder or under it", () => {
+  const a = source(A);
+  assert.equal(a.folder, "-Users-x-work-shop");
+  for (const [dir, may] of [
+    ["/Users/x/work/shop", true],
+    ["/Users/x/work", true],
+    ["/Users/x/work.shop", true], // the same folder name: the session's cwd tells them apart
+    ["/Users/x/work/sh", false],
+    ["/Users/x/work/shop/sub", false],
+  ] as const)
+    assert.equal(claude.mayHaveStartedIn(a, dir), may, dir);
+  // A folder named after a longer cwd is cut, and ends with a hash of it.
+  const long = "/Users/x/" + "deep/".repeat(45) + "shop";
+  const cut = { ...a, folder: long.replace(/[^a-zA-Z0-9]/g, "-").slice(0, 200) + "-k3h9x2" };
+  for (const [dir, may] of [
+    [long, true],
+    [long + "/sub", true], // cut at the same place: its cwd tells them apart
+    ["/Users/x/deep", true],
+    ["/Users/x/" + "deep/".repeat(20) + "other", false],
+    ["/Users/x/work/shop", false],
+  ] as const)
+    assert.equal(claude.mayHaveStartedIn(cut, dir), may, dir);
+});
+
+test("discovery tells which sessions may be of a project, and the host which session runs this", () => {
+  const a = source(A);
+  for (const [project, may] of [
+    ["shop", true],
+    ["Shop", true],
+    ["work-shop", true], // the same folder name: the session's project tells them apart
+    ["hop", false],
+    ["work", false],
+  ] as const)
+    assert.equal(claude.mayBelongTo(a, project), may, project);
+  assert.equal(claude.mayBelongTo({ ...a, folder: "-Users-x-" + "deep-".repeat(40) + "-k3h9x2" }, "work"), true);
+  const was = process.env.CLAUDE_CODE_SESSION_ID;
+  try {
+    process.env.CLAUDE_CODE_SESSION_ID = A;
+    assert.equal(claude.current(), A);
+    delete process.env.CLAUDE_CODE_SESSION_ID;
+    assert.equal(claude.current(), null);
+  } finally {
+    if (was === undefined) delete process.env.CLAUDE_CODE_SESSION_ID;
+    else process.env.CLAUDE_CODE_SESSION_ID = was;
+  }
 });

@@ -8,7 +8,7 @@
 // Nothing is blanked: what leaves the process goes through a Redactor first,
 // as readTranscripts' `redact` does for a report. A position in a list is
 // never an identity, and the page's numeric indexes stay its own packing.
-import { claude } from "./hosts/claude.ts";
+// The readers, by host, are in hosts/index.ts.
 
 /** A host whose sessions are read, by the one word that names it. */
 export type HostName = "claude";
@@ -41,10 +41,12 @@ export interface SessionSource {
   subagents: SubagentSource[];
 }
 
-/** A subagent's transcript: the subagent's id in its session, and where. */
+/** A subagent's transcript: the subagent's id in its session, where, and the
+ * workflow run it is one of the agents of, by the run's id. */
 export interface SubagentSource {
   id: string;
   locator: string;
+  run: string | null;
 }
 
 /** What reading says of a session. */
@@ -58,8 +60,8 @@ export interface Session {
   /** The host's folder of the transcript its first record with a time was
    * read from. */
   folder: string | null;
-  /** Its project's name: the folder it worked in, or what the host's
-   * folders say of it. */
+  /** Its project's name: the name of the folder it started in, or what the
+   * host's folders say of it. */
   project: string;
   /** When its first and last records were written, in seconds since the
    * epoch; null for a session with no record that has a time. */
@@ -70,7 +72,7 @@ export interface Session {
   cwds: Set<string>;
   /** The client it ran in, as the host names it, such as cli. */
   client: string | null;
-  /** The agent's version, as its last record names it. */
+  /** The agent's version, as the last record of its own transcript names it. */
   version: string | null;
   /** Its title and its agent's name, the last given; and those its
    * transcript copied from the session it was forked from. */
@@ -88,8 +90,9 @@ export type PromptKind = "human" | "command" | "shell" | "peer" | "notification"
 
 /**
  * What a message is. A user's message is a prompt of a PromptKind; `task`,
- * what an agent told a subagent; or no one's words: `context`, what the host
- * gives the agent to read, `summary`, a compaction's summary of what came
+ * what the agent running a subagent told it, when it started it or since; or
+ * no one's words: `context`, what the host gives the agent to read or wrote
+ * in the person's place, `summary`, a compaction's summary of what came
  * before, `interruption`, the host's mark of an interruption, and `output`,
  * what a command printed. An agent's message is `text`, its own words, or
  * `host`, what the host wrote in its place.
@@ -110,22 +113,36 @@ export interface RecordBase {
   /** Where it was read: its transcript, and its line there, from 1. */
   locator: string;
   line: number;
-  /** Whether it was read from another session's transcript, which copied it:
-   * the same record as the original, seen again. */
+  /** Whether it is a copy: the same record as one read before, seen again.
+   * A record is a copy when the session it names is not the one whose
+   * transcript holds it, as a fork's copies of its parent's are, or when a
+   * record with its id was read before, as when a transcript writes its
+   * history again, or two subagents' transcripts hold the same record. The
+   * record read first is the original: the sessions are read in the order
+   * they were created, each with its subagents after it. */
   copied: boolean;
 }
 
-/** A turn starting: a prompt, and what the agent did for it until the next. */
+/**
+ * A turn starting: what the session's agent was asked, and what it, and the
+ * subagents it started, did for it until the next. A turn is the session's:
+ * it opens at the first of the session's own records in it, and no copy
+ * opens one. Where the host records which turn a record is in, as Claude
+ * Code's promptId does, that is its turn. Where it does not, the reader's:
+ * a prompt to the session's agent opens one, but not a prompt queued while
+ * the agent works, which reaches it within the turn; and a subagent's
+ * records are in the turn of the call that started it.
+ */
 export interface TurnRecord extends RecordBase {
   type: "turn";
-  /** Its id: the host's where it records one, else its opening message's. */
+  /** Its id: the host's where it records one, else its opening message's,
+   * or else where that message is. */
   id: string;
   /** Whether its bounds are the reader's, from where the prompts are, rather
    * than recorded. */
   inferred: boolean;
-  /** The id the host gives its prompt, where it records one, which needs not
-   * be the turn's own: Claude Code's promptId, which a command and the prompt
-   * after it may share. */
+  /** The id the host gives its prompt, where it records one, which is then
+   * the turn's id: Claude Code's promptId. */
   prompt: string | null;
 }
 
@@ -139,9 +156,13 @@ export interface MessageRecord extends RecordBase {
   /** Its whole text. A prompt's is what its kind reads: the person's words
    * without the context the host put before them, a command's name and
    * arguments, a shell line, a notification's summary; `[image]` for images
-   * alone. Any other message's is its text as recorded. */
+   * alone. Any other message's is its text as recorded; a forked subagent's
+   * task, which its transcript holds only as a reference to the session's
+   * records, is the prompt of the call that started it, at that call's
+   * time. */
   text: string;
-  /** The turn it is in, by the turn's id. */
+  /** The turn it is in, by the turn's id, which is the session's: a fork's
+   * own records before its first turn continue the last turn it copied. */
   turn: string | null;
   /** Whether it was sent while the agent worked, and reached it within the
    * turn. */
@@ -167,11 +188,15 @@ export interface CallRecord extends RecordBase {
   turn: string | null;
 }
 
-/** A tool call's result. A result whose call is not read stays one. */
+/** A tool call's result. A result whose call is not read stays one. It has
+ * no id of its own: a call has one result, which its call's id names. */
 export interface ResultRecord extends RecordBase {
   type: "result";
   /** The call it answers, by its id. */
   call: string | null;
+  /** The tool its call called, as the call, read before it in its
+   * transcript, names it; null where none was. */
+  tool: string | null;
   outcome: "ok" | "error";
   /** What the tool answered, as recorded. Its time is when the host wrote it,
    * once the tool answered: from its call's, the time the call took,
@@ -180,6 +205,9 @@ export interface ResultRecord extends RecordBase {
   turn: string | null;
   /** The subagent the call started, by its id, where the host names it. */
   subagent: string | null;
+  /** The workflow run the call started, by its id, where the host names it:
+   * its agents are the subagents whose source has that run. */
+  run: string | null;
 }
 
 /** What a usage record's counts are of: one model response whole, one so far,
@@ -250,6 +278,12 @@ export interface Coverage {
   unread: Record<string, number>;
   /** Records left for holding no time to place them at. */
   untimed: number;
+  /** Lines left unparsed because the read's selection did not want them. */
+  unwanted: number;
+  /** Whether its session was read in the order of its last change, for want
+   * of its creation time: a fork resumed after its parent is then read
+   * before it, and some of its parent's records taken for its own. */
+  byLastChange: boolean;
   /** Why it could not be read, where it could not. */
   error: string | null;
 }
@@ -259,6 +293,22 @@ export interface ReadResult {
   sessions: Map<string, Session>;
   coverage: Coverage[];
 }
+
+/** What a line a read can do without holds: an agent's response, with its
+ * words and calls, a tool's result, or what the host attached. */
+export type LineHolds = "response" | "result" | "attachment";
+
+/**
+ * What of each transcript a read parses, by its locator: `true` all of it;
+ * `false` only the records that place the others, the prompts that open
+ * turns and the session's title and name; or a function, given each other
+ * line's bytes as the host wrote them, before they are decoded and parsed,
+ * and what it holds, that says whether to parse it. A search reads only the
+ * lines that hold its words, of the records it looks in. What a read says of
+ * a session, such as when it ended, is what the lines parsed say; a result
+ * still names its call's tool, read from the call's bytes.
+ */
+export type LineSelection = (locator: string) => boolean | ((line: Buffer, holds: LineHolds) => boolean);
 
 /** A host's reader. */
 export interface SourceReader {
@@ -270,11 +320,26 @@ export interface SourceReader {
   /** The sessions under `home`, the host's own unless given, the last
    * changed first. */
   discover(home?: string): SessionSource[];
+  /** Whether a session found may have started in the folder `dir` or one
+   * under it, as far as discovery tells: true for each that did, and maybe
+   * for others, which the session's `cwd`, once read, tells apart. */
+  mayHaveStartedIn(source: SessionSource, dir: string): boolean;
+  /** Whether a session found may be of the project named `project`, as far
+   * as discovery tells: true for each that is, and maybe for others, which
+   * the session's `project`, once read, tells apart. */
+  mayBelongTo(source: SessionSource, project: string): boolean;
+  /** The session this process runs in, by its id, where the host runs it and
+   * says so; null where not. */
+  current(): string | null;
   /** Reads the sessions' records, handing each on as it is read, in an order
    * the host's format needs: a session is read with those whose records it
-   * copied, as a fork with its parent. */
-  read(sources: SessionSource[], onRecord: (record: SourceRecord) => void): ReadResult;
+   * may have copied, as a fork with its parent, which are read whether given
+   * or not, so that a session gives the same records read alone as with the
+   * others of its folder. Only the records of the sessions given are handed
+   * on, and only their transcripts covered. Of a session read for another's
+   * sake, only the lines that may hold a record a session given holds, or
+   * name one, are read, and what the read answers of it is what those say.
+   * `select` leaves lines of the sessions given unparsed: see
+   * LineSelection. */
+  read(sources: SessionSource[], onRecord: (record: SourceRecord) => void, select?: LineSelection): ReadResult;
 }
-
-/** The readers, by host. */
-export const READERS: Record<HostName, SourceReader> = { claude };

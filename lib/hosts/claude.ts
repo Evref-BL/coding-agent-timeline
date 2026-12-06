@@ -9,8 +9,9 @@ import { baseName } from "../calls.ts";
 import { textOf } from "../failures.ts";
 import type {
   Coverage,
+  LineHolds,
+  LineSelection,
   MessageKind,
-  MessageRecord,
   ReadResult,
   Session,
   SessionSource,
@@ -19,7 +20,7 @@ import type {
   SourceRecord,
   SubagentSource,
 } from "../sources.ts";
-import { Pattern, compareStrings, cutEnd, isDict, lstrip, or, strip, truthy } from "../text.ts";
+import { Pattern, compareStrings, isDict, lstrip, or, show, strip, truthy } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
 
@@ -38,15 +39,22 @@ const ANY_TAG = new Pattern(String.raw`<[^>]+>`);
 const PASTED = new Pattern(String.raw`</?pasted_content\b[^>]*>`);
 const TAG_START = new Pattern(String.raw`<[A-Za-z]`);
 
+/** Who a record says sent it: its origin's kind, where it has one. */
+const originOf = (o: Dict) => (isDict(o.origin) ? o.origin.kind : null);
+
+/** Whether a user's record is the host's, for the agent to read: marked meta,
+ * and from no other session or agent. */
+const isContext = (o: Dict) => truthy(o.isMeta) && originOf(o) !== "peer" && originOf(o) !== "coordinator";
+
 /** A user's message in the session's own transcript: its kind, and its text
  * as that kind reads it. */
 export function classify(o: Dict, text: string): [MessageKind, string] {
-  const origin = o.origin;
-  const okind = isDict(origin) ? origin.kind : null;
+  const okind = originOf(o);
   const turn = typeof o.turnOrigin === "string" ? o.turnOrigin : null;
   let s = lstrip(text);
   for (let m; (m = CONTEXT_BLOCK.match(s));) s = s.slice(m[0].length);
-  if (!s) return ["context", text];
+  if (!s || turn === "host_synthetic") return ["context", text]; // the host's, in the person's place
+  if (okind === "coordinator") return ["task", s];
   if (truthy(o.isCompactSummary) || s.startsWith("This session is being continued")) return ["summary", s];
   if (s.startsWith("[Request interrupted by user")) return ["interruption", s];
   if (s.startsWith("<task-notification") || okind === "task-notification" || turn === "task_notification") {
@@ -65,13 +73,16 @@ export function classify(o: Dict, text: string): [MessageKind, string] {
   }
   if (s.startsWith("<side-sessions-event")) return ["notification", strip(ANY_TAG.sub(" ", s))];
   if (s.startsWith("<pasted_content")) return ["human", strip(PASTED.sub("", s))];
-  if (TAG_START.match(s)) return ["output", s]; // what a command printed, and the host's other tags
+  // What a command printed, and the host's other tags; but the person's own
+  // words where the host says so.
+  if (TAG_START.match(s)) return [okind === "human" ? "human" : "output", s];
   return ["human", s];
 }
 
-/** A user's message in a subagent's transcript: what the agent told it, or
- * the host's. Its text stays as recorded. */
+/** A user's message in a subagent's transcript: what the agent that runs it
+ * told it, or the host's. Its text stays as recorded. */
 function classifySide(o: Dict, text: string): MessageKind {
+  if (originOf(o) === "coordinator") return "task";
   if (truthy(o.isMeta)) return "context";
   const s = lstrip(text);
   if (truthy(o.isCompactSummary) || s.startsWith("This session is being continued")) return "summary";
@@ -79,17 +90,10 @@ function classifySide(o: Dict, text: string): MessageKind {
   return "task";
 }
 
-const SCRATCH_DAY = new Pattern(String.raw`scratch-(\d{4}-\d{2}-\d{2})`);
-
-/** A session's project: its folder's name. */
-function projectName(dirname: string, cwd: string): string {
-  if (dirname.includes("scratch-workspaces") || cwd.includes("/scratch-workspaces/")) {
-    const m = SCRATCH_DAY.search(dirname + cwd);
-    return "Chat scratch " + (m ? m[1] : "");
-  }
-  if (dirname.startsWith("-private-tmp")) return "Probe · " + (cwd ? baseName(cwd) : cutEnd(dirname, 20));
-  return cwd ? baseName(cwd.replace(/\/+$/, "")) : dirname.split("-").at(-1)!;
-}
+/** A session's project, as Claude Code's folders name it: the name of the
+ * folder it started in, or else the end of the host's folder's name. */
+const projectName = (dirname: string, cwd: string) =>
+  cwd ? baseName(cwd.replace(/\/+$/, "")) : dirname.split("-").at(-1)!;
 
 const visible = (dir: string): fs.Dirent[] => {
   try {
@@ -112,77 +116,199 @@ export function projectsDir(): string {
   return path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects");
 }
 
-/** A session's subagents' transcripts, at any depth under its folder. */
+/** A session's subagents' transcripts, agent-<id>.jsonl at any depth under
+ * its folder: a workflow's are in workflows/<run>/, beside its journal,
+ * which is no agent's. */
 function subagents(dir: string): SubagentSource[] {
-  const out: string[] = [];
-  const walk = (d: string) => {
+  const out: SubagentSource[] = [];
+  const walk = (d: string, run: string | null) => {
     for (const e of visible(d)) {
       const p = path.join(d, e.name);
-      if (e.name.endsWith(".jsonl")) out.push(p);
-      if (e.isDirectory() || (e.isSymbolicLink() && isDir(p))) walk(p);
+      if (e.isDirectory() || (e.isSymbolicLink() && isDir(p))) walk(p, baseName(d) === "workflows" ? e.name : run);
+      else if (e.name.startsWith("agent-") && e.name.endsWith(".jsonl"))
+        out.push({ id: e.name.slice(0, -".jsonl".length), locator: p, run });
     }
   };
-  if (isDir(dir)) walk(dir);
-  return out.sort(compareStrings).map((locator) => ({ id: path.basename(locator, ".jsonl"), locator }));
+  if (isDir(dir)) walk(dir, null);
+  return out.sort((a, b) => compareStrings(a.locator, b.locator));
 }
+
+/** The session whose transcript is <projects>/<folder>/<name>, without its
+ * subagents; null for one that is no file, or gone since it was listed. */
+function sourceOf(projects: string, folder: string, name: string): SessionSource | null {
+  const locator = path.join(projects, folder, name);
+  let st: fs.Stats;
+  try {
+    st = fs.statSync(locator);
+  } catch {
+    return null;
+  }
+  if (!st.isFile()) return null;
+  return {
+    host: "claude",
+    id: name.slice(0, -".jsonl".length),
+    locator,
+    folder,
+    updated: st.mtimeMs / 1000,
+    created: st.birthtimeMs > 0 ? st.birthtimeMs / 1000 : null,
+    format: FORMAT,
+    parent: null,
+    subagents: [],
+  };
+}
+
+const withSubagents = (s: SessionSource): SessionSource => ({
+  ...s,
+  subagents: subagents(path.join(path.dirname(s.locator), s.id)),
+});
 
 /** The sessions' own transcripts, <projects>/<folder>/<session>.jsonl, the
  * last changed first, with their subagents'. */
 function discover(projects = projectsDir()): SessionSource[] {
   const out: SessionSource[] = [];
   for (const d of visible(projects)) {
-    const dir = path.join(projects, d.name);
-    if (!isDir(dir)) continue;
-    for (const f of visible(dir)) {
+    if (!isDir(path.join(projects, d.name))) continue;
+    for (const f of visible(path.join(projects, d.name))) {
       if (!f.name.endsWith(".jsonl")) continue;
-      const locator = path.join(dir, f.name);
-      let st: fs.Stats;
-      try {
-        st = fs.statSync(locator);
-      } catch {
-        continue; // gone since the folder was listed
-      }
-      if (!st.isFile()) continue;
-      const id = f.name.slice(0, -".jsonl".length);
-      out.push({
-        host: "claude",
-        id,
-        locator,
-        folder: d.name,
-        updated: st.mtimeMs / 1000,
-        created: st.birthtimeMs > 0 ? st.birthtimeMs / 1000 : null,
-        format: FORMAT,
-        parent: null,
-        subagents: subagents(path.join(dir, id)),
-      });
+      const s = sourceOf(projects, d.name, f.name);
+      if (s) out.push(withSubagents(s));
     }
   }
   return out.sort((a, b) => b.updated - a.updated);
 }
 
+/** The longest name Claude Code gives a folder whole: a longer one it cuts
+ * there, and ends with a dash and a hash of the whole. */
+const FOLDER_CUT = 200;
+
+/** The name Claude Code gives the folder of the sessions started in `dir`,
+ * before it cuts it: each character but ASCII letters and digits a dash. */
+const folderName = (dir: string) => dir.replace(/[^a-zA-Z0-9]/g, "-");
+
+/** Whether a session may have started in `dir`, or a folder under it: its
+ * folder is named after the one it started in, which a folder under `dir`
+ * extends after a dash, and so do others; a name cut extends the cut one. */
+function mayHaveStartedIn(source: SessionSource, dir: string): boolean {
+  const head = folderName(dir).slice(0, FOLDER_CUT);
+  return source.folder === head || source.folder.startsWith(head + "-");
+}
+
+/** Whether a session may be of the project `project`, in any ASCII case: its
+ * folder's name ends with the project's, but a name cut, which may hold any. */
+function mayBelongTo(source: SessionSource, project: string): boolean {
+  const name = folderName(project).toLowerCase(),
+    folder = source.folder.toLowerCase();
+  return folder.length > FOLDER_CUT || folder === name || folder.endsWith("-" + name);
+}
+
+/** The session this process runs in, where Claude Code runs it. */
+const current = (): string | null => process.env.CLAUDE_CODE_SESSION_ID || null;
+
 // Records skipped unread, by how their line starts, which counts all the
 // same: the requests sent to the API and the files' history.
 const SKIPPED = [Buffer.from('{"type":"api-request'), Buffer.from('{"type":"file-history')];
 const SKIPPED_NAMES = ["api-request", "file-history"];
+/** The index in SKIPPED a selection's unwanted lines are counted at. */
+const UNWANTED = -2;
+
+// The lines a read can do without: an agent's response, a tool's result, and
+// an attachment but a prompt sent while the agent works. The others place the
+// rest: a prompt opens a turn, a title names the session. A line's first
+// "type" key, which its few first keys put within its first bytes, tells
+// them apart without reading on: a user's record writes its own type first,
+// a response the type of the model's message it holds, `message`, and an
+// attachment the type of what it attaches, after "attachment":{. A tool's
+// result names its call just after. Anything else is read.
+const TYPE = Buffer.from('"type":"'),
+  ATTACHED = Buffer.from('"attachment":{'),
+  TOOL_RESULT = Buffer.from('"tool_use_id"');
+const NAMES = {
+  user: Buffer.from("user"),
+  message: Buffer.from("message"),
+  assistant: Buffer.from("assistant"),
+  attachment: Buffer.from("attachment"),
+};
+const QUEUED = Buffer.from("queued_command"),
+  QUEUED_TYPE = Buffer.from('"type":"queued_command"');
+const HEAD = 2048,
+  AFTER_TYPE = 1024;
+
+/** What the line from a to b holds, where a read can do without it; null
+ * where it is to be read. */
+function optional(buf: Buffer, a: number, b: number): LineHolds | null {
+  const at = buf.subarray(a, Math.min(b, a + HEAD)).indexOf(TYPE);
+  if (at < 0) return null;
+  const from = a + at + TYPE.length,
+    end = buf.indexOf(34, from); // the closing quote
+  if (end < 0 || end > b) return null;
+  const is = (name: Buffer) => end - from === name.length && buf.compare(name, 0, name.length, from, end) === 0;
+  if (is(NAMES.message) || is(NAMES.assistant)) return "response";
+  if (is(NAMES.user)) return buf.subarray(end, Math.min(b, end + AFTER_TYPE)).includes(TOOL_RESULT) ? "result" : null;
+  if (is(NAMES.attachment)) return buf.subarray(a, b).includes(QUEUED_TYPE) ? null : "attachment";
+  const before = a + at - ATTACHED.length;
+  return before >= a && buf.compare(ATTACHED, 0, ATTACHED.length, before, a + at) === 0 && !is(QUEUED)
+    ? "attachment"
+    : null;
+}
+
+// A response's calls, as Claude Code writes each: its type, id and name
+// first, so that a response left unparsed still names the tools it called.
+const TOOL_USE = Buffer.from('"type":"tool_use","id":"'),
+  NAME_KEY = Buffer.from('","name":"');
+
+/** The calls a response's line from a to b makes, by id, with the tool each
+ * calls, read from its bytes. */
+function callsIn(buf: Buffer, a: number, b: number, fn: (id: string, name: string) => void): void {
+  const seg = buf.subarray(a, b);
+  for (let at = seg.indexOf(TOOL_USE); at >= 0; at = seg.indexOf(TOOL_USE, at + 1)) {
+    const from = at + TOOL_USE.length,
+      end = seg.indexOf(34, from);
+    if (end < 0 || seg.compare(NAME_KEY, 0, NAME_KEY.length, end, end + NAME_KEY.length) !== 0) continue;
+    const named = end + NAME_KEY.length,
+      last = seg.indexOf(34, named);
+    if (last < 0) continue;
+    fn(seg.toString("utf8", from, end), seg.toString("utf8", named, last));
+  }
+}
 
 /** Each line of a file, as read: on \n, \r\n or \r, invalid UTF-8 replaced;
  * null for a line skipped unread, with the index of the start it has in
- * SKIPPED. */
-function eachLine(file: string, fn: (line: string | null, skipped: number) => void): void {
+ * SKIPPED, or UNWANTED for one `only` or `wants` leaves unparsed: `only`
+ * looks at every line, `wants` at those a read can do without, and the calls
+ * of a response it leaves are given to `called`. `size` is the first
+ * buffer's, which grows to hold a longer line. */
+function eachLine(
+  file: string,
+  fn: (line: string | null, skipped: number) => void,
+  {
+    size = 8 << 20,
+    only = null,
+    wants = true,
+    called = () => {},
+  }: {
+    size?: number;
+    only?: ((line: Buffer) => boolean) | null;
+    wants?: boolean | ((line: Buffer, holds: LineHolds) => boolean);
+    called?: (id: string, name: string) => void;
+  } = {},
+): void {
   const fd = fs.openSync(file, "r");
-  let buf = Buffer.allocUnsafe(8 << 20),
+  let buf = Buffer.allocUnsafe(size),
     start = 0,
-    end = 0;
+    end = 0,
+    // Whether the data read holds a \r, looked for once rather than in each line.
+    cr = true;
   const emit = (a: number, b: number, last: boolean) => {
+    if (!cr) return line(a, b);
     if (!last && b > a && buf[b - 1] === 13) b--;
     const seg = buf.subarray(a, b);
-    let cr = seg.indexOf(13);
-    if (cr < 0) return line(a, b);
+    let at = seg.indexOf(13);
+    if (at < 0) return line(a, b);
     let from = 0;
-    while (cr >= 0) {
-      line(a + from, a + cr);
-      from = cr + 1;
-      cr = seg.indexOf(13, from);
+    while (at >= 0) {
+      line(a + from, a + at);
+      from = at + 1;
+      at = seg.indexOf(13, from);
     }
     if (!last || a + from < b) line(a + from, b);
   };
@@ -191,11 +317,20 @@ function eachLine(file: string, fn: (line: string | null, skipped: number) => vo
       const s = SKIPPED[i];
       if (b - a >= s.length && buf.compare(s, 0, s.length, a, a + s.length) === 0) return fn(null, i);
     }
+    if (only !== null && !only(buf.subarray(a, b))) return fn(null, UNWANTED);
+    if (wants !== true) {
+      const holds = optional(buf, a, b);
+      if (holds !== null && (wants === false || !wants(buf.subarray(a, b), holds))) {
+        if (holds === "response") callsIn(buf, a, b, called);
+        return fn(null, UNWANTED);
+      }
+    }
     fn(buf.toString("utf8", a, b), -1);
   };
   try {
     for (;;) {
       const data = buf.subarray(0, end);
+      cr = data.includes(13, start);
       for (let nl = data.indexOf(10, start); nl >= 0; nl = data.indexOf(10, start)) {
         emit(start, nl, false);
         start = nl + 1;
@@ -237,30 +372,221 @@ const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v 
 const of = (v: unknown, key: string) => (isDict(v) ? count(v[key]) : 0);
 /** A string as the transcripts hold it, or null for anything else or none. */
 const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+/** An id as the transcripts hold it: a string, or what any other value that
+ * says something reads as; null for none. */
+const idOf = (v: unknown) => (typeof v === "string" ? v : truthy(v) ? show(v) : null);
 const SUBAGENT_ID = /^[\w-]{1,80}$/;
-/** The kinds of message that open a turn. */
+/** The kinds of message that open a turn where the host records none. */
 const TURN_KINDS: ReadonlySet<MessageKind> = new Set(["human", "command", "shell", "peer", "notification", "task"]);
+/** The records whose uuid is a message's: the session that wrote it first
+ * owns it. */
+const OWNED: ReadonlySet<unknown> = new Set(["user", "assistant", "attachment", "system"]);
+
+/** The order sessions are read in: by creation, else last change, then path. */
+const byCreation = (a: SessionSource, b: SessionSource) =>
+  (a.created ?? a.updated) - (b.created ?? b.updated) || compareStrings(a.locator, b.locator);
+
+const STOP = Symbol("stop");
+
+/** A transcript's first record with a time, of those whose uuid is a
+ * message's; null for none. */
+function firstTimed(file: string): Dict | null {
+  let first: Dict | null = null;
+  try {
+    eachLine(
+      file,
+      (line) => {
+        if (line === null) return;
+        let o: unknown;
+        try {
+          o = JSON.parse(line);
+        } catch {
+          return;
+        }
+        if (isDict(o) && OWNED.has(o.type) && truthy(o.timestamp) && timeOf(o.timestamp) !== null) {
+          first = o;
+          throw STOP;
+        }
+      },
+      { size: 64 << 10 },
+    );
+  } catch (e) {
+    if (e !== STOP) throw e;
+  }
+  return first;
+}
+
+const UUID_KEY = Buffer.from('"uuid":'),
+  TIME_KEY = Buffer.from('"timestamp":'),
+  TIMED = Buffer.from('","timestamp":"'),
+  SESSION_KEY = Buffer.from('"sessionId":');
+
+/** Where the uuid of a line's record is, by the line's bytes: its first and
+ * last index, null for a line that holds none, or "each" where they do not
+ * tell it apart, and each uuid the line holds may be its. Claude Code writes
+ * a record's uuid just before its time, after the message it holds but
+ * before a tool's answer, which may hold uuids of its own: the record's is
+ * the last one followed by a time. */
+function uuidAt(line: Buffer): [number, number] | null | "each" {
+  const last = line.lastIndexOf(UUID_KEY);
+  if (last < 0) return null;
+  const v = valueAt(line, UUID_KEY, last);
+  return v !== null && line.compare(TIMED, 0, TIMED.length, v[1], v[1] + TIMED.length) === 0 ? v : "each";
+}
+
+/** The string a key has at `at` in a line, by its first and last index;
+ * null where it has none. */
+function valueAt(line: Buffer, key: Buffer, at: number): [number, number] | null {
+  const from = at + key.length + 1,
+    to = line[from - 1] === 34 ? line.indexOf(34, from) : -1;
+  return to < 0 ? null : [from, to];
+}
+
+/** Each string the key `key` has in a line, by its first and last index. */
+function eachValue(line: Buffer, key: Buffer, fn: (from: number, to: number) => void): void {
+  for (let at = line.indexOf(key); at >= 0; at = line.indexOf(key, at + 1)) {
+    const v = valueAt(line, key, at);
+    if (v !== null) fn(...v);
+  }
+}
+
+/** Each uuid a transcript's records may have, read from its bytes. */
+function uuidsIn(file: string, into: Set<string>): void {
+  const add = (line: Buffer) => (from: number, to: number) => void into.add(line.toString("latin1", from, to));
+  const only = (line: Buffer) => {
+    const at = uuidAt(line);
+    if (at === "each") eachValue(line, UUID_KEY, add(line));
+    else if (at !== null) add(line)(...at);
+    return false;
+  };
+  eachLine(file, () => {}, { only });
+}
+
+/** The earliest time a record with a uuid in a transcript has, read from its
+ * bytes; null for none. */
+function earliest(file: string): number | null {
+  let min: number | null = null;
+  const time = (line: Buffer) => (from: number, to: number) => {
+    const t = timeOf(line.toString("latin1", from, to));
+    if (t !== null && (min === null || t < min)) min = t;
+  };
+  const only = (line: Buffer) => {
+    const at = uuidAt(line);
+    if (at === "each") eachValue(line, TIME_KEY, time(line));
+    else if (at !== null) {
+      const from = at[1] + TIMED.length;
+      time(line)(from, line.indexOf(34, from));
+    }
+    return false;
+  };
+  eachLine(file, () => {}, { only });
+  return min;
+}
+
+/** Whether a line, by its bytes, may hold a record of the uuids `held` or of
+ * those `owner` says a session of `ids` owns, or name a session of `ids`.
+ * A record's sessionId is written after all it nests: the last in the line.
+ * A uuid that is no string may be any. */
+function mayCopy(line: Buffer, held: Set<string>, owner: (u: string) => string | undefined, ids: Set<string>): boolean {
+  const holds = (from: number, to: number): boolean => {
+    const u = line.toString("latin1", from, to),
+      o = owner(u);
+    return held.has(u) || (o !== undefined && ids.has(o));
+  };
+  const at = uuidAt(line);
+  if (at === "each") {
+    for (let k = line.indexOf(UUID_KEY); k >= 0; k = line.indexOf(UUID_KEY, k + 1)) {
+      const v = valueAt(line, UUID_KEY, k);
+      if (v === null || holds(...v)) return true;
+    }
+  } else if (at !== null && holds(...at)) return true;
+  const sid = line.lastIndexOf(SESSION_KEY),
+    named = sid < 0 ? null : valueAt(line, SESSION_KEY, sid);
+  return named !== null && ids.has(line.toString("latin1", ...named));
+}
+
+/** Since when a transcript holds records copied from another session, for
+ * one that starts with them, as a fork's does: its first record with a time
+ * names another session, or was written more than a second before the
+ * transcript was created, so was written elsewhere first. Its copies may be
+ * of any time it holds, its earliest. Null for one that does not start with
+ * copies; -Infinity when it may, for want of its creation time. */
+function copiedSince(src: SessionSource): number | null {
+  if (src.created === null) return -Infinity;
+  try {
+    const head = firstTimed(src.locator);
+    if (head === null) return null;
+    const named = typeof head.sessionId === "string" && head.sessionId && head.sessionId !== src.id;
+    if (!named && timeOf(head.timestamp)! >= src.created - 1) return null;
+    return earliest(src.locator) ?? -Infinity;
+  } catch {
+    return null; // unreadable: its read says why
+  }
+}
+
+/** The sessions a read of `sources` needs besides them: for a transcript that
+ * starts with copies, the others of its folder created before it whose
+ * records it may have copied, read as a read of the whole folder reads them.
+ * A record is written to a transcript once it was written, so only those
+ * changed since the earliest record it holds, give or take a second, may
+ * hold its copies. */
+function needed(sources: SessionSource[]): SessionSource[] {
+  const wanted = new Set(sources.map((s) => s.locator));
+  const out = new Map<string, SessionSource>();
+  const others = new Map<string, SessionSource[]>();
+  for (const src of sources) {
+    const dir = path.dirname(src.locator);
+    let siblings = others.get(dir);
+    if (siblings === undefined) {
+      siblings = [];
+      for (const f of visible(dir)) {
+        if (!f.name.endsWith(".jsonl") || wanted.has(path.join(dir, f.name))) continue;
+        const s = sourceOf(path.dirname(dir), src.folder, f.name);
+        if (s) siblings.push(s);
+      }
+      others.set(dir, siblings);
+    }
+    const earlier = siblings.filter((s) => !out.has(s.locator) && byCreation(s, src) < 0);
+    if (!earlier.length) continue;
+    const since = copiedSince(src);
+    if (since !== null) for (const s of earlier) if (s.updated >= since - 1) out.set(s.locator, withSubagents(s));
+  }
+  return [...out.values()];
+}
 
 /** Reads the sessions' transcripts, each session's own and then its
  * subagents', the sessions in the order they were created: a fork's
  * transcript starts with copies of its parent's records, which keep the
- * parent's uuids, so the parent is read first. */
-function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void): ReadResult {
-  const missing = sources.filter((s) => s.created === null).length;
-  if (missing) {
-    process.stderr.write(
-      `no creation time for ${missing} transcripts: ordered by their last change, ` +
-        "a fork resumed after its parent may take some of its parent's records\n",
-    );
-  }
-  const ordered = [...sources].sort(
-    (a, b) => (a.created ?? a.updated) - (b.created ?? b.updated) || compareStrings(a.locator, b.locator),
-  );
-  const byId = new Map(sources.map((s) => [s.id, s]));
+ * parent's uuids, so the parent is read first, and read too, its records not
+ * handed on, when it is not among the sources. */
+function read(
+  sources: SessionSource[],
+  onRecord: (record: SourceRecord) => void,
+  select: LineSelection = () => true,
+): ReadResult {
+  const wanted = new Set(sources.map((s) => s.locator));
+  const others = needed(sources);
+  const ordered = [...sources, ...others].sort(byCreation);
+  const byId = new Map(ordered.map((s) => [s.id, s]));
   const sessions = new Map<string, Session>();
   const coverage: Coverage[] = [];
   // The session that wrote each uuid first, which owns it.
   const uuidOwner = new Map<unknown, string>();
+  // A session read for another's sake is read only in the lines that may
+  // hold a record the sessions given hold too, or name one of them: no other
+  // line changes theirs.
+  const held = new Set<string>(),
+    ids = new Set(sources.map((s) => s.id));
+  for (const s of others.length ? sources : [])
+    for (const file of [s.locator, ...s.subagents.map((p) => p.locator)])
+      try {
+        uuidsIn(file, held);
+      } catch {
+        // Unreadable: its read says why.
+      }
+  const forOthers = (line: Buffer) => mayCopy(line, held, (u) => uuidOwner.get(u), ids);
+  // The turns each session opened.
+  const opened = new Map<string, Set<string>>();
   const session = (sid: string) => {
     let s = sessions.get(sid);
     if (s === undefined) {
@@ -291,12 +617,22 @@ function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void
 
   for (const src of ordered) {
     const fileSid = src.id;
+    // A session read for another's sake hands on no record.
+    const given = wanted.has(src.locator);
+    const emit = given ? onRecord : () => {};
     // A fork starts its file with a copy of its parent's records, which keep
     // the parent's sessionId and uuids: each record belongs to the session
     // it names, and the last copied one before the fork's own is where it
     // forked.
     let lastForeign: { session: string; t: number } | null = null;
-    for (const part of [{ id: "", locator: src.locator }, ...src.subagents]) {
+    // What started each subagent: the call, by the subagent's id, and the
+    // turn of its result, which names it; the turn of each workflow run's,
+    // by the run's id; and the task each Agent call gave, by the call's id.
+    const spawned = new Map<string, { call: string | null; turn: string | null }>();
+    const runs = new Map<string, string | null>();
+    const tasks = new Map<string, { text: string; t: number }>();
+    const parts: SubagentSource[] = [{ id: "", locator: src.locator, run: null }, ...src.subagents];
+    for (const part of parts) {
       const sidechainFile = part.id !== "";
       const locator = part.locator;
       const cov: Coverage = {
@@ -307,49 +643,81 @@ function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void
         malformed: { count: 0, lines: [] },
         unread: {},
         untimed: 0,
+        unwanted: 0,
+        byLastChange: src.created === null,
         error: null,
       };
-      coverage.push(cov);
+      if (given) coverage.push(cov);
       const unread = (what: string) => (cov.unread[what] = (cov.unread[what] ?? 0) + 1);
-      // The turn each session's agents are in, in this transcript: by
-      // session, and by session and agent for a subagent's records in it.
-      const turns = new Map<string, string>();
-      const turnKey = (sid: string, agent: string) => (agent === part.id ? sid : `${sid}\0${agent}`);
+      // The turn this transcript's records are in: its own records', from
+      // the call that started its subagent for a subagent's; and the turn of
+      // the records it copied, which its own continue until they open one.
+      let ownTurn: string | null = !sidechainFile
+        ? null
+        : part.run !== null
+          ? (runs.get(part.run) ?? null)
+          : (spawned.get(part.id)?.turn ?? null);
+      let copyTurn: string | null = null;
+      // The tool each call read calls, by the call's id, until its result.
+      const tools = new Map<string, string>();
+      const called = (cid: string, name: string) => void tools.set(cid, name);
       let line = 0;
-      /** Hands on the message record `o` holds, after the turn it opens: a
-       * prompt opens one, but a notification that arrives while the agent
-       * works. */
-      const message = (
+      /** The turn a record is in, after the turn it opens: the promptId the
+       * host gives it, else one it opens as a prompt to the session's agent,
+       * else the turn the transcript is in. A copied record opens none. A
+       * tool's result is in its call's turn, which needs not be the one the
+       * transcript is in, as a call that ran in the background may answer in
+       * a later turn: it moves the transcript to its turn only when it opens
+       * it. */
+      const place = (
         o: Dict,
         rsid: string,
         agent: string,
         at: number,
-        role: "user" | "agent",
-        kind: MessageKind,
-        text: string,
-        queued = false,
-        response: string | null = null,
-      ) => {
-        const key = turnKey(rsid, agent);
-        const copied = rsid !== fileSid;
-        const id = str(o.uuid);
-        if (TURN_KINDS.has(kind) && !(queued && kind === "notification")) {
-          const turn = id ?? `${path.basename(locator)}#${line}`;
-          turns.set(key, turn);
-          onRecord({
+        copied: boolean,
+        opens: boolean,
+        id: string | null,
+        result = false,
+      ): string | null => {
+        const pid = str(o.promptId);
+        const turn = pid ?? (opens ? id || `${path.basename(locator)}#${line}` : null);
+        if (copied) return turn === null ? copyTurn : result ? turn : (copyTurn = turn);
+        if (turn === null) return ownTurn ?? copyTurn;
+        let seen = opened.get(rsid);
+        if (seen === undefined) opened.set(rsid, (seen = new Set()));
+        if (!result || !seen.has(turn)) ownTurn = turn;
+        if (!seen.has(turn)) {
+          seen.add(turn);
+          emit({
             type: "turn",
             session: rsid,
             agent,
             t: at,
             locator,
             line,
-            copied,
+            copied: false,
             id: turn,
-            inferred: true,
-            prompt: str(o.promptId),
+            inferred: pid === null,
+            prompt: pid,
           });
         }
-        const m: MessageRecord = {
+        return turn;
+      };
+      /** Hands on the message record `o` holds, in its turn. */
+      const message = (
+        o: Dict,
+        rsid: string,
+        agent: string,
+        at: number,
+        copied: boolean,
+        turn: string | null,
+        role: "user" | "agent",
+        kind: MessageKind,
+        text: string,
+        queued = false,
+        response: string | null = null,
+      ) =>
+        emit({
           type: "message",
           session: rsid,
           agent,
@@ -357,22 +725,24 @@ function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void
           locator,
           line,
           copied,
-          id,
+          id: idOf(o.uuid),
           role,
           kind,
           text,
-          turn: turns.get(key) ?? null,
+          turn,
           queued,
           response,
           cwd: str(o.cwd),
           branch: str(o.gitBranch),
-        };
-        onRecord(m);
-      };
+        });
       const readLine = (text: string | null, skipped: number) => {
         line += 1;
         cov.lines += 1;
-        if (text === null) return void unread(SKIPPED_NAMES[skipped]);
+        if (text === null) {
+          if (skipped === UNWANTED) cov.unwanted += 1;
+          else unread(SKIPPED_NAMES[skipped]);
+          return;
+        }
         let o: unknown;
         try {
           o = JSON.parse(text);
@@ -389,49 +759,66 @@ function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void
         const at = truthy(o.timestamp) ? timeOf(o.timestamp) : null;
         let rsid = typeof o.sessionId === "string" && o.sessionId ? o.sessionId : fileSid;
         // Some forks rewrite the copied records' sessionId but keep their
-        // uuids: the session that wrote a uuid first owns it.
+        // uuids, and a transcript may write its history again: the session
+        // that wrote a uuid first owns it, and each record holding it after
+        // is a copy.
         const u = o.uuid ?? null;
-        if (truthy(u) && (typ === "user" || typ === "assistant" || typ === "attachment" || typ === "system")) {
+        let again = false;
+        if (truthy(u) && OWNED.has(typ)) {
           const owner = uuidOwner.get(u);
           if (owner === undefined) uuidOwner.set(u, rsid);
-          else rsid = owner;
+          else [rsid, again] = [owner, true];
         }
         const own = rsid === fileSid;
-        const id = str(u);
+        const id = idOf(u);
         const sideRec = sidechainFile || truthy(o.isSidechain);
         const agent = part.id || (sideRec ? "sidechain" : "");
-        const copied = !own;
+        const copied = !own || again;
         if (typ === "attachment") {
           // A prompt sent while the agent works reaches it as an attachment
-          // within the turn, never as a user record.
+          // within the turn, never as a user record; so does a message the
+          // agent running a subagent sends it.
           const a = o.attachment;
-          if (!(isDict(a) && a.type === "queued_command" && a.commandMode === "prompt")) {
+          if (!(isDict(a) && a.type === "queued_command" && (a.commandMode ?? "prompt") === "prompt")) {
             unread(`attachment:${isDict(a) ? String(a.type) : "?"}`);
             return;
           }
           if (at === null) return void (cov.untimed += 1);
-          const origin: Dict = isDict(a.origin) ? a.origin : {};
           let words = textOf(a.prompt);
           if (!words && Array.isArray(a.prompt)) words = "[image]";
           let kind: MessageKind, said: string;
           if (sideRec) [kind, said] = [classifySide(a, words), words];
-          else if (truthy(a.isMeta) && origin.kind !== "peer") [kind, said] = ["context", words];
+          else if (isContext(a)) [kind, said] = ["context", words];
           else [kind, said] = classify(a, words);
-          message(o, rsid, agent, at, "user", kind, said, true);
+          message(o, rsid, agent, at, copied, place(o, rsid, agent, at, copied, false, id), "user", kind, said, true);
           return;
         }
         if (typ === "custom-title") {
-          // A copied title is the parent's name when it was forked.
-          session(rsid)[own ? "title" : "copiedTitle"] = str(o.customTitle);
+          // A copied title is the parent's name when it was forked: the
+          // transcript's, which copied it.
+          if (own) session(rsid).title = str(o.customTitle);
+          else session(fileSid).copiedTitle = str(o.customTitle);
           return;
         }
         if (typ === "agent-name") {
           if (sidechainFile) return void unread("agent-name");
-          session(rsid)[own ? "name" : "copiedName"] = str(o.agentName);
+          if (own) session(rsid).name = str(o.agentName);
+          else session(fileSid).copiedName = str(o.agentName);
           return;
         }
         if (typ === "pr-link") {
-          onRecord({ type: "link", session: rsid, agent, t: at, locator, line, copied, url: str(o.prUrl) });
+          emit({ type: "link", session: rsid, agent, t: at, locator, line, copied, url: str(o.prUrl) });
+          return;
+        }
+        if (typ === "fork-context-ref") {
+          // A subagent forked from the session's agent: its history starts
+          // with the session's, to the record this names, and its task is
+          // the prompt of the call that started it, which its transcript
+          // holds only there.
+          if (!sidechainFile) return void unread(typ);
+          const call = spawned.get(part.id)?.call;
+          const task = call ? tasks.get(call) : undefined;
+          if (task) message(o, fileSid, agent, task.t, false, ownTurn, "user", "task", task.text);
           return;
         }
         if (typ === "system") {
@@ -440,7 +827,7 @@ function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void
           if (at === null) return void (cov.untimed += 1);
           if (o.subtype === "compact_boundary") {
             const m: Dict = isDict(o.compactMetadata) ? o.compactMetadata : {};
-            onRecord({
+            emit({
               type: "compaction",
               session: rsid,
               agent,
@@ -453,7 +840,7 @@ function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void
               tokensBefore: count(m.preTokens),
             });
           } else if (o.subtype === "api_error") {
-            onRecord({
+            emit({
               type: "api-error",
               session: rsid,
               agent,
@@ -489,19 +876,20 @@ function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void
           s.cwds.add(o.cwd);
         }
         if (typeof o.entrypoint === "string" && o.entrypoint && !sidechainFile) s.client ??= o.entrypoint;
-        if (typeof o.version === "string" && o.version && !sidechainFile) s.version = o.version;
+        // Its version is its own records': a copy read later, in a fork's
+        // transcript, may say the fork's.
+        if (typeof o.version === "string" && o.version && !sidechainFile && own) s.version = o.version;
         const m = or(o.message, {}) as Dict;
         const content = m.content;
-        const key = turnKey(rsid, agent);
         if (typ === "assistant") {
-          const mid = (or(m.id, o.requestId, o.uuid) ?? null) as unknown;
-          const response = typeof mid === "string" ? mid : null;
+          const turn = place(o, rsid, agent, t, copied, false, id);
+          const response = idOf(or(m.id, o.requestId, o.uuid));
           const use = m.usage;
           if (truthy(use)) {
             // A response is written once per content block, each with the
             // usage so far.
             const tok = use as Dict;
-            onRecord({
+            emit({
               type: "usage",
               session: rsid,
               agent,
@@ -519,7 +907,7 @@ function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void
               cacheWrite1h: of(tok.cache_creation, "ephemeral_1h_input_tokens"),
               webSearches: of(tok.server_tool_use, "web_search_requests"),
               fast: tok.speed === "fast",
-              turn: turns.get(key) ?? null,
+              turn,
             });
           }
           // Its message, with or without text: its calls are its.
@@ -530,11 +918,18 @@ function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void
                 .join("\n\n")
             : "";
           const kind = m.model === "<synthetic>" ? "host" : "text";
-          message(o, rsid, agent, t, "agent", kind, strip(words), false, response);
+          message(o, rsid, agent, t, copied, turn, "agent", kind, strip(words), false, response);
           if (Array.isArray(content)) {
             for (const x of content) {
               if (!(isDict(x) && x.type === "tool_use")) continue;
-              onRecord({
+              const cid = idOf(x.id),
+                name = typeof x.name === "string" ? x.name : null;
+              if (cid !== null && name !== null) tools.set(cid, name);
+              if (cid !== null && (name === "Agent" || name === "Task") && isDict(x.input) && !tasks.has(cid)) {
+                const told = str(x.input.prompt);
+                if (told) tasks.set(cid, { text: told, t });
+              }
+              emit({
                 type: "call",
                 session: rsid,
                 agent,
@@ -542,11 +937,11 @@ function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void
                 locator,
                 line,
                 copied,
-                id: typeof x.id === "string" ? x.id : null,
-                name: typeof x.name === "string" ? x.name : null,
+                id: cid,
+                name,
                 input: x.input,
                 message: id,
-                turn: turns.get(key) ?? null,
+                turn,
               });
             }
           }
@@ -554,11 +949,18 @@ function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void
         }
         // user
         if (Array.isArray(content) && content.some((x) => isDict(x) && x.type === "tool_result")) {
-          const agentId = isDict(o.toolUseResult) ? o.toolUseResult.agentId : null;
-          const subagent = typeof agentId === "string" && SUBAGENT_ID.test(agentId) ? `agent-${agentId}` : null;
+          const turn = place(o, rsid, agent, t, copied, false, id, true);
+          const r: Dict = isDict(o.toolUseResult) ? o.toolUseResult : {};
+          const subagent = typeof r.agentId === "string" && SUBAGENT_ID.test(r.agentId) ? `agent-${r.agentId}` : null;
+          const run = typeof r.runId === "string" && SUBAGENT_ID.test(r.runId) ? r.runId : null;
+          if (run !== null && !runs.has(run)) runs.set(run, turn);
           for (const x of content) {
             if (!(isDict(x) && x.type === "tool_result")) continue;
-            onRecord({
+            const call = idOf(x.tool_use_id);
+            const tool = call === null ? null : (tools.get(call) ?? null);
+            if (call !== null) tools.delete(call);
+            if (subagent !== null && !spawned.has(subagent)) spawned.set(subagent, { call, turn });
+            emit({
               type: "result",
               session: rsid,
               agent,
@@ -566,11 +968,13 @@ function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void
               locator,
               line,
               copied,
-              call: typeof x.tool_use_id === "string" ? x.tool_use_id : null,
+              call,
               outcome: truthy(x.is_error) ? "error" : "ok",
               content: x.content ?? null,
-              turn: turns.get(key) ?? null,
+              tool,
+              turn,
               subagent,
+              run,
             });
           }
           return;
@@ -580,18 +984,18 @@ function read(sources: SessionSource[], onRecord: (record: SourceRecord) => void
           // A prompt to a subagent: the one that starts it, and each sent to
           // it after.
           if (!words) return void unread("user:no-text");
-          message(o, rsid, agent, t, "user", classifySide(o, words), words);
+          const turn = place(o, rsid, agent, t, copied, false, id);
+          message(o, rsid, agent, t, copied, turn, "user", classifySide(o, words), words);
           return;
         }
         if (!words && Array.isArray(content) && content.some((x) => isDict(x) && x.type === "image")) words = "[image]";
         if (!words) return void unread("user:no-text");
-        const origin: Dict = isDict(o.origin) ? o.origin : {};
-        const [kind, said] =
-          truthy(o.isMeta) && origin.kind !== "peer" ? ["context" as const, words] : classify(o, words);
-        message(o, rsid, agent, t, "user", kind, said);
+        const [kind, said] = isContext(o) ? ["context" as const, words] : classify(o, words);
+        const turn = place(o, rsid, agent, t, copied, TURN_KINDS.has(kind), id);
+        message(o, rsid, agent, t, copied, turn, "user", kind, said);
       };
       try {
-        eachLine(locator, readLine);
+        eachLine(locator, readLine, given ? { wants: select(locator), called } : { only: forOthers });
       } catch (e) {
         cov.error = (e as NodeJS.ErrnoException).code ?? (e as Error).message;
       }
@@ -606,5 +1010,8 @@ export const claude: SourceReader = {
   label: "Claude Code",
   home: projectsDir,
   discover,
+  mayHaveStartedIn,
+  mayBelongTo,
+  current,
   read,
 };

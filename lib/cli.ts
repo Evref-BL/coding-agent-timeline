@@ -311,7 +311,8 @@ export async function report(
       const lines = recent.map(
         (s) =>
           `  ${cut(s.id, 8)}  ${day.format(new Date(s.end * 1000)).replace(",", "")}  ` +
-          `${cut(s.project, 24).padEnd(24)}  ${cut(s.title.replace(/\s+/g, " ").trim(), 60)}`,
+          `${cut(s.project, 24).padEnd(24)}  ` +
+          (s.error ? `could not be read: ${s.error}` : cut(s.title.replace(/\s+/g, " ").trim(), 60)),
       );
       process.stdout.write(
         `The recent sessions, the last active first:\n${lines.join("\n")}\n\n` +

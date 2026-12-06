@@ -3,26 +3,52 @@
 // the page shows them, the agent's messages, tool calls and their results,
 // and the model requests' usage, keyed by the records' own ids.
 import path from "node:path";
-import { clip, waitsForUser } from "./calls.ts";
+import { baseName, clip, waitsForUser } from "./calls.ts";
 import type { CallReader } from "./calls.ts";
 import { failMessage, textOf } from "./failures.ts";
 import { COMMIT_OUT, GIT_COMMIT } from "./git.ts";
 import { BuildError } from "./errors.ts";
 import { MR_URL, PR_URL, shortRepo } from "./forges.ts";
 import { claude } from "./hosts/claude.ts";
+import { READERS } from "./hosts/index.ts";
 import type { Redactor } from "./redact.ts";
-import { READERS } from "./sources.ts";
-import type { HostName, MessageRecord, Session, SessionSource, SourceReader, SourceRecord } from "./sources.ts";
-import { cut, firstText, floatText, isDict, or, strip } from "./text.ts";
+import type {
+  Coverage,
+  HostName,
+  MessageRecord,
+  Session,
+  SessionSource,
+  SourceReader,
+  SourceRecord,
+} from "./sources.ts";
+import { Pattern, cut, cutEnd, firstText, floatText, isDict, or, strip } from "./text.ts";
 import type { Call, Prompt, PromptKind, Result, Usage } from "./types.ts";
 
-/** A recent session, as recentSessions lists it. */
+/** A recent session, as recentSessions lists it: `error` says why its
+ * transcript could not be read, where it could not. */
 export interface RecentSession {
   id: string;
   source: SessionSource;
   project: string;
   end: number;
   title: string;
+  error: string | null;
+}
+
+const SCRATCH_DAY = new Pattern(String.raw`scratch-(\d{4}-\d{2}-\d{2})`);
+
+/** A session's project as the page names it: a chat in a scratch workspace
+ * by its day, a probe in a temporary folder by the folder it ran in, any
+ * other by its project. */
+export function projectLabel({ folder, cwd, project }: Pick<Session, "folder" | "cwd" | "project">): string {
+  const dirname = folder ?? "",
+    dir = cwd ?? "";
+  if (dirname.includes("scratch-workspaces") || dir.includes("/scratch-workspaces/")) {
+    const m = SCRATCH_DAY.search(dirname + dir);
+    return "Chat scratch " + (m ? m[1] : "");
+  }
+  if (dirname.startsWith("-private-tmp")) return "Probe · " + (dir ? baseName(dir) : cutEnd(dirname, 20));
+  return project;
 }
 
 /** The session `spec` names among the host's: `latest`, the last active, or
@@ -51,15 +77,22 @@ export function findSession(spec: string, reader: SourceReader = claude, home = 
 /** The last `n` sessions active, the last first: their id, transcript,
  * project, last activity and title, or first prompt when they have none. A
  * transcript also changes when the session is renamed, so the last changed
- * are read until none left changed after the nth session's last activity. */
+ * are read until none left changed after the nth session's last activity. A
+ * transcript that could not be read is listed by its last change, with why. */
 export function recentSessions(n = 10, reader: SourceReader = claude, home = reader.home()): RecentSession[] {
   const sources = reader.discover(home);
   const calls = { detailOf: () => "", pluginFields: () => ({}) };
   const found: RecentSession[] = [];
   for (let i = 0; i < sources.length; i += n) {
     const batch = sources.slice(i, i + n);
-    const { sessions, prompts } = readTranscripts(batch, calls);
+    const { sessions, prompts, coverage } = readTranscripts(batch, calls);
     for (const src of batch) {
+      const error = coverage.find((c) => c.locator === src.locator)?.error ?? null;
+      if (error !== null) {
+        // Its project unread, the end of the host's folder's name.
+        found.push({ id: src.id, source: src, project: cutEnd(src.folder, 24), end: src.updated, title: "", error });
+        continue;
+      }
       const v = sessions.get(src.id);
       if (!v || v.end === null) continue;
       const first = [...prompts.values()]
@@ -68,9 +101,10 @@ export function recentSessions(n = 10, reader: SourceReader = claude, home = rea
       found.push({
         id: src.id,
         source: src,
-        project: v.project,
+        project: projectLabel(v),
         end: v.end,
         title: firstText(v.title, v.name, first?.text),
+        error: null,
       });
     }
     found.sort((a, b) => b.end - a.end);
@@ -152,7 +186,7 @@ export function readTranscripts(
   const prlinks: [sid: string, url: unknown, t: number | null][] = [];
   let seq = 0;
   /** The id keying a record, or one made of its session and time. */
-  const keyOf = (id: string | null, sid: string, t: number) => id ?? `${sid}:${floatText(t)}`;
+  const keyOf = (id: string | null, sid: string, t: number) => id || `${sid}:${floatText(t)}`;
 
   const message = (m: MessageRecord) => {
     const t = m.t!,
@@ -171,9 +205,9 @@ export function readTranscripts(
     }
     if (m.agent) {
       // A prompt to a subagent: the one that starts it, and each sent to it
-      // after.
+      // after, queued while it works or not.
       const uid = keyOf(m.id, sid, t);
-      if (!m.queued && m.kind !== "context" && !subPrompts.has(uid))
+      if (m.kind !== "context" && !subPrompts.has(uid))
         subPrompts.set(uid, { sid, agent: m.agent, t, text: strip(m.text) });
       return;
     }
@@ -293,9 +327,14 @@ export function readTranscripts(
     if (list) list.push(s);
     else byHost.set(s.host, [s]);
   }
-  for (const [host, list] of byHost)
-    for (const [sid, s] of READERS[host].read(list, onRecord).sessions) sessions.set(sid, s);
+  const coverage: Coverage[] = [];
+  for (const [host, list] of byHost) {
+    const read = READERS[host].read(list, onRecord);
+    for (const [sid, s] of read.sessions) sessions.set(sid, s);
+    coverage.push(...read.coverage);
+  }
   return {
+    coverage,
     sessions,
     said,
     prompts,
@@ -323,3 +362,27 @@ export type Transcripts = ReturnType<typeof readTranscripts>;
  * share with it. */
 export const sameFolder = (a: SessionSource, b: SessionSource) =>
   a.host === b.host && path.dirname(a.locator) === path.dirname(b.locator);
+
+/** What reading left, in a line: the lines that are no JSON record, the
+ * records not read and those with no time to place them at, and the
+ * transcripts that could not be read, with why; null when it left nothing. */
+export function coverageLine(coverage: Coverage[]): string | null {
+  let malformed = 0,
+    untimed = 0;
+  const unread = new Map<string, number>(),
+    errors = new Map<string, number>();
+  for (const c of coverage) {
+    malformed += c.malformed.count;
+    untimed += c.untimed;
+    for (const [type, n] of Object.entries(c.unread)) unread.set(type, (unread.get(type) ?? 0) + n);
+    if (c.error !== null) errors.set(c.error, (errors.get(c.error) ?? 0) + 1);
+  }
+  const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const parts: string[] = [];
+  if (malformed) parts.push(plural(malformed, "malformed line"));
+  if (unread.size) parts.push(`${plural(sum(unread), "record")} of ${plural(unread.size, "type")}`);
+  if (untimed) parts.push(`${plural(untimed, "record")} with no time`);
+  if (errors.size) parts.push(`${plural(sum(errors), "transcript")} (${[...errors.keys()].sort().join(", ")})`);
+  return parts.length ? `not read: ${parts.join(", ")}` : null;
+}
