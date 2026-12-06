@@ -1,0 +1,168 @@
+// The sheet of keys and gestures: every key and gesture the page has, in the
+// platform's keys. ? and the ? button open it; Esc, or a click beside it,
+// closes it.
+
+import { render, type ComponentChildren } from "preact";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import { signal, type ReadonlySignal } from "@preact/signals";
+import { $, MAC } from "../dom.ts";
+
+const open = signal(false);
+/** Whether the sheet shows. */
+export const keysOpen: ReadonlySignal<boolean> = open;
+export function openKeys() {
+  open.value = true;
+}
+
+/** Keys, each in its cap, a space apart. */
+const k = (...keys: string[]) =>
+  keys.map((key, i) => (
+    <>
+      {i > 0 && " "}
+      <kbd>{key}</kbd>
+    </>
+  ));
+
+type Row = [gesture: ComponentChildren, meaning: ComponentChildren];
+
+function sections(): [title: string, rows: Row[]][] {
+  const mod = MAC ? "⌘" : "Ctrl",
+    alt = MAC ? "⌥" : "Alt";
+  return [
+    [
+      "Moving",
+      [
+        ["Drag, or scroll sideways", "Move in time"],
+        [<>{k("⇧")}-scroll</>, "Move in time"],
+        [
+          <>
+            {k(mod)}-scroll, pinch, {k("+", "−")}
+          </>,
+          "Zoom",
+        ],
+        ["Double-click", "Zoom in there"],
+        [<>{k("Z", "⇧Z")}, ↶ ↷</>, "Back and forth through the ranges looked at"],
+        [<>{k(alt)}-scroll, ↕ − ↕ +</>, "Shorter or taller rows"],
+        ["Drag across the strip above", "Pick a range"],
+        [<>{k("Space")}, ▶</>, "Play: the playhead sweeps the view, which follows it"],
+        ["Click the time axis", "Put the playhead there"],
+      ],
+    ],
+    [
+      "Selecting",
+      [
+        ["Click", "Open it in the panel"],
+        [k("←", "→"), "The one before and after"],
+        [k("⇧←", "⇧→"), "Your prompt before and after"],
+        [<>{MAC ? k("⌘[", "⌘]") : k("Alt+←", "Alt+→")}, ‹ ›</>, "Back and forth through what was selected"],
+        [<>{k("Esc")}, Clear</>, "Clear the selection, the search and the outlines"],
+      ],
+    ],
+    [
+      "Lanes",
+      [
+        ["Drag a card", "Move the lane"],
+        ["S on a card", "Show it alone in its group (solo)"],
+        [
+          <>
+            {k(mod)}-click, {k("⇧")}-click S
+          </>,
+          "Add one, add a range",
+        ],
+        [<>{k(alt)}-click S</>, "Solo safe: no solo hides it"],
+        [
+          <>
+            {k(mod)}- or {k("⇧")}-scroll over the cards
+          </>,
+          "Scroll the lanes",
+        ],
+        ["× on a card", "Hide it (mute)"],
+        [
+          <>Drag a session card's lower edge, {k(alt)}-scroll over it</>,
+          "Its rows taller or shorter; double-click the edge to reset",
+        ],
+        ["Right-click a card", "Give the lane a colour"],
+        ["A legend item", "Hide or show its marks"],
+        ["Align", <>Sessions, turns, repositories or resources from their own start; {k("Esc")} leaves</>],
+      ],
+    ],
+    [
+      "Markers and views",
+      [
+        [k("M"), "Drop a marker where the pointer is"],
+        [k(",", "."), "Go to the marker before, after"],
+        [
+          <>
+            {k("1")} … {k("9")}
+          </>,
+          "Bring back a saved view",
+        ],
+        ["Locations", "Name markers, save and update views"],
+      ],
+    ],
+    [
+      "Page",
+      [
+        [k("?"), "This sheet"],
+        ["» on the axis", "Fold the panel"],
+        ["⌃ beside the title", "Fold the header"],
+      ],
+    ],
+  ];
+}
+
+function Sheet() {
+  return (
+    <>
+      <h2 id="keysTitle">Keys and gestures</h2>
+      <p class="meta">Esc closes this.</p>
+      <div class="cols">
+        {sections().map(([title, rows]) => (
+          <section>
+            <h3>{title}</h3>
+            <dl>
+              {rows.map(([gesture, meaning]) => (
+                <>
+                  <dt>{gesture}</dt>
+                  <dd>{meaning}</dd>
+                </>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// The dialog shows while `open` is set, with the keys in it. Esc closes it by
+// itself, and `open` follows; a click beside it unsets `open`.
+function KeysSheet() {
+  const dialog = useRef<HTMLDialogElement>(null),
+    shown = open.value;
+  useLayoutEffect(() => {
+    if (shown && !dialog.current.open) dialog.current.showModal();
+    else if (!shown && dialog.current.open) dialog.current.close();
+  }, [shown]);
+  return (
+    <dialog
+      class="keys"
+      id="keys"
+      aria-labelledby="keysTitle"
+      ref={dialog}
+      onClose={() => (open.value = false)}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) open.value = false;
+      }}
+    >
+      {shown && <Sheet />}
+    </dialog>
+  );
+}
+
+/** Puts the sheet, closed, in its place in the page. */
+export function mountKeys() {
+  render(<KeysSheet />, $("keysSheet"));
+}
+
+$("keysBtn").onclick = openKeys;

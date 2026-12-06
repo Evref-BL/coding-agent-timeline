@@ -3,13 +3,13 @@
 
 import { RT, dataStart, nowRel } from "./data.ts";
 import { colors, state, view } from "./state.ts";
-import { $, ctx, ov, tl, wrap } from "./dom.ts";
+import { ctx, ov, tl, wrap } from "./dom.ts";
 import { AXIS, GUTTER, H, RH, VK, W, keepHeights, laneScale, lanes, relayout, rhOf, vzoom } from "./layout.ts";
 import { addMarker, recallView, stepMarker, views } from "./markers.ts";
 import { placeCursor, togglePlay } from "./playback.ts";
 import { align, closeAlign } from "./align.ts";
 import { stepZoom } from "./zoom.ts";
-import { openKeys } from "./keys.ts";
+import { keysOpen, openKeys } from "./ui/keys.tsx";
 import { laneKey, multiKey, saveOrder } from "./lanes.ts";
 import { clearHighlights, draw, tOf } from "./draw.ts";
 import { drawOverview, ovA, ovB } from "./overview.ts";
@@ -278,7 +278,7 @@ document.addEventListener("keydown", (e) => {
     (e.target as HTMLElement).tagName === "INPUT" ||
     (e.target as HTMLElement).tagName === "SELECT" ||
     document.querySelector(".expView") ||
-    $("keys").open
+    keysOpen.value
   )
     return;
   const plain = !e.altKey && !e.metaKey && !e.ctrlKey;

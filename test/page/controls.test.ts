@@ -2,6 +2,7 @@
 // search's lanes, the cursor, zoom history, markers and views, the key
 // sheet, Align and playback.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { test } from "@playwright/test";
 import { setUp, page, errors, tooltips } from "./helpers.ts";
 
@@ -251,7 +252,7 @@ test("M drops a marker where the pointer is; Locations names it, and saves views
   assert.deepEqual(errors, []);
 });
 
-test("? lists the keys and gestures, and Esc closes it", async () => {
+test("? lists the keys and gestures, and Esc closes it; an export holds none of it", async () => {
   await page.locator("#tl").focus();
   await page.keyboard.press("?");
   const sheet = page.locator("#keys");
@@ -259,7 +260,26 @@ test("? lists the keys and gestures, and Esc closes it", async () => {
   const text = await sheet.innerText();
   for (const part of ["MOVING", "SELECTING", "LANES", "MARKERS AND VIEWS", "PAGE"])
     assert.ok(text.includes(part), part);
+  // An export clones the page as it was served: the sheet's place is empty
+  // in it, even while the sheet shows. The sheet keeps the rest of the page
+  // from the pointer: the clicks are the page's own.
+  await page.evaluate(() => {
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined;
+    document.querySelector<HTMLElement>("#expBtn")!.click();
+  });
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.evaluate(() => document.querySelector<HTMLElement>("#expSave")!.click()),
+  ]);
+  const html = fs.readFileSync((await download.path())!, "utf8");
+  assert.ok(html.includes('<div id="keysSheet"></div>'), "the export does not hold the sheet's place, empty");
+  assert.doesNotMatch(html, /<dialog/);
   await page.keyboard.press("Escape");
+  assert.ok(await sheet.isHidden());
+  // The ? button opens it again, and a click beside it closes it.
+  await page.locator("#keysBtn").click();
+  assert.ok(await sheet.isVisible());
+  await page.mouse.click(10, 10);
   assert.ok(await sheet.isHidden());
   assert.deepEqual(errors, []);
 });

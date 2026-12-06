@@ -13,7 +13,6 @@ import { renderLocations } from "./markers.ts";
 import "./playback.ts";
 import "./align.ts";
 import { keepRange } from "./zoom.ts";
-import "./keys.ts";
 import { buildRunning } from "./lanes.ts";
 import "./draw.ts";
 import { buildOverview } from "./overview.ts";
@@ -25,6 +24,7 @@ import "./picks.ts";
 import { renderHidden } from "./stats.ts";
 import "./export.ts";
 import { HIST, applyFolds, folds, ours, restoreSel, setFold, setRestoring } from "./history.ts";
+import { mountKeys } from "./ui/keys.tsx";
 
 $("foldPanel").onclick = () => setFold("panel", !folds.panel);
 $("foldTop").onclick = () => setFold("top", !folds.top);
@@ -46,3 +46,4 @@ document
 if (reloaded) restoreSel(history.state);
 keepRange();
 renderLocations();
+mountKeys();
