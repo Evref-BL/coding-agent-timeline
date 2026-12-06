@@ -434,8 +434,11 @@ label.tog {
   gap: 4px 12px;
   align-items: center;
 }
-.legend [data-mark],
-.legend [data-grp] {
+/* The marks and the groups' names are buttons, laid out as text. */
+.legend button {
+  padding: 0;
+  border: 0;
+  background: none;
   cursor: pointer;
   user-select: none;
 }
@@ -447,7 +450,7 @@ label.tog {
   opacity: 0.4;
   text-decoration: line-through;
 }
-.legend .grp > b {
+.legend [data-grp] {
   font-weight: 600;
   font-size: 10.5px;
   letter-spacing: 0.04em;

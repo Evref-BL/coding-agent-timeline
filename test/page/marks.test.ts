@@ -69,6 +69,42 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
   assert.deepEqual(errors, []);
 });
 
+test("the keyboard presses the legend's marks and groups, and the focus stays on them", async () => {
+  const shell = page.locator("#legend [data-mark]", { hasText: /^Shell$/ }),
+    calls = page.locator("#legend [data-grp]", { hasText: "Calls" });
+  const focused = (l: typeof shell) => l.evaluate((b) => b === document.activeElement);
+  const pressed = (l: typeof shell) => l.getAttribute("aria-pressed");
+  assert.equal(await pressed(shell), "true");
+  assert.equal(await pressed(calls), "true");
+  await shell.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await pressed(shell), "false");
+  assert.equal(await shell.getAttribute("class"), "off");
+  assert.ok(await focused(shell), "the focus left the mark");
+  assert.deepEqual(JSON.parse((await page.evaluate(() => localStorage.getItem("usage-timeline.marks")))!), [
+    "kind:Shell",
+  ]);
+  // A group with a mark hidden is pressed in part; Enter hides all of it, then
+  // shows all of it.
+  assert.equal(await pressed(calls), "mixed");
+  await calls.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await pressed(calls), "false");
+  assert.equal(await page.locator(".grp:has([data-grp]:text-is('Calls')) [aria-pressed=true]").count(), 0);
+  assert.ok(await focused(calls), "the focus left the group's name");
+  await page.keyboard.press("Enter");
+  assert.equal(await pressed(calls), "true");
+  assert.equal(await pressed(shell), "true");
+  // Tab goes on from a group's name to its first mark.
+  await page.keyboard.press("Tab");
+  assert.equal(
+    await page.evaluate(() => document.activeElement!.closest(".grp")!.querySelector("[data-grp]")!.textContent),
+    "Calls",
+  );
+  assert.ok(await page.evaluate(() => document.activeElement!.matches("[data-mark]")));
+  assert.deepEqual(errors, []);
+});
+
 test("a release lights the commits and merges it holds, and they name their release", async () => {
   await page.keyboard.press("Escape");
   await page.fill("#from", "2026-11-02T09:58");

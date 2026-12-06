@@ -62,8 +62,8 @@ The timeline is canvas code. The DOM around it, the page's surfaces, is
 written with Preact, and the surfaces still built from strings of HTML move
 to it one by one, as the keys sheet, `ui/keys.tsx`, the header's totals,
 `ui/totals.tsx`, the project, `ui/project.tsx`, the counts, `ui/stats.tsx`,
-Align's bar, `ui/align.tsx`, the toolbar's popovers and the panel's views
-did.
+the legend, `ui/legend.tsx`, Align's bar, `ui/align.tsx`, the toolbar's
+popovers and the panel's views did.
 
 - A surface is a component in `page/ui/`, in a `.tsx` file named after it.
 - `index.html` holds an empty element where it goes, by an id of its own;
@@ -106,6 +106,10 @@ did.
 - A surface writes its markup in JSX, its text and attributes as values,
   which Preact escapes: the page opens pages other people send. Oxlint
   checks that no markup comes from a string.
+- The legend's marks and its groups' names look like text and are
+  buttons, which the keyboard reaches and presses as a click does. Each
+  says by `aria-pressed` whether what it shows or hides shows: a group's
+  name is `mixed` while some of its marks show.
 
 The toolbar's popovers, each a button and a box under it, are written on
 `ui/popover.tsx`: the search's scope in `ui/search.tsx`, Hidden in
