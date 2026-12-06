@@ -365,6 +365,74 @@ test("× in Locations gives the focus to the next row's ×, else the row before'
   assert.deepEqual(errors, []);
 });
 
+test("Order shows when the lanes keep an order of their own, and puts them back; an export holds none of it", async () => {
+  const button = page.locator("#ordBtn"),
+    repos = page.locator('#ordPop select[data-sort="repos"]'),
+    focused = () => page.evaluate(() => document.activeElement!.id);
+  assert.equal(await button.getAttribute("aria-pressed"), "false");
+  await button.click();
+  // A sort picked shows on the button and in its menu, and is kept.
+  await repos.selectOption("name");
+  assert.equal(await button.getAttribute("aria-pressed"), "true");
+  assert.equal(await repos.inputValue(), "name");
+  assert.deepEqual(
+    await page.evaluate(() => (JSON.parse(localStorage.getItem("usage-timeline.order")!) as { sort: unknown }).sort),
+    { repos: "name" },
+  );
+  // An export clones the page as it was served: Order's place is empty in
+  // it, even while Order is open. The clicks are the page's own, for a click
+  // outside would close it.
+  await page.evaluate(() => {
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined;
+    document.querySelector<HTMLElement>("#expBtn")!.click();
+  });
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.evaluate(() => document.querySelector<HTMLElement>("#expSave")!.click()),
+  ]);
+  assert.ok(await page.locator("#ordPop").isVisible());
+  const html = fs.readFileSync((await download.path())!, "utf8");
+  assert.ok(html.includes('<div class="hid" id="ord"></div>'), "the export does not hold Order's place, empty");
+  await page.locator("#ordReset").click();
+  assert.equal(await button.getAttribute("aria-pressed"), "false");
+  assert.equal(await repos.inputValue(), "first");
+  // Esc closes it and gives the focus back to its button.
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#ordPop").isHidden());
+  assert.equal(await focused(), "ordBtn");
+  // Lanes moved by hand: each group's Put back puts its own back.
+  await page.evaluate(() =>
+    localStorage.setItem("usage-timeline.order", JSON.stringify({ groups: ["g:sessions"], sessions: ["s:bbbb2222"] })),
+  );
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
+  assert.equal(await button.getAttribute("aria-pressed"), "true");
+  await button.click();
+  const back = page.locator("#ordPop [data-clear]");
+  assert.deepEqual(await back.evaluateAll((bs) => bs.map((b) => b.dataset.clear)), ["groups", "sessions"]);
+  await back.first().click();
+  assert.deepEqual(await back.evaluateAll((bs) => bs.map((b) => b.dataset.clear)), ["sessions"]);
+  assert.equal(await button.getAttribute("aria-pressed"), "true");
+  await back.first().click();
+  assert.equal(await back.count(), 0);
+  assert.equal(await button.getAttribute("aria-pressed"), "false");
+  assert.deepEqual(errors, []);
+});
+
+test("opening Locations closes Order, from the keyboard too, and the other way round", async () => {
+  await page.locator("#ordBtn").focus();
+  await page.keyboard.press("Enter");
+  assert.ok(await page.locator("#ordPop").isVisible());
+  await page.locator("#locBtn").focus();
+  await page.keyboard.press("Enter");
+  assert.ok((await page.locator("#locPop").isVisible()) && (await page.locator("#ordPop").isHidden()));
+  await page.locator("#ordBtn").focus();
+  await page.keyboard.press("Enter");
+  assert.ok((await page.locator("#ordPop").isVisible()) && (await page.locator("#locPop").isHidden()));
+  assert.equal(await page.locator("#locBtn").getAttribute("aria-expanded"), "false");
+  assert.deepEqual(errors, []);
+});
+
 test("? lists the keys and gestures, and Esc closes it; an export holds none of it", async () => {
   await page.locator("#tl").focus();
   await page.keyboard.press("?");

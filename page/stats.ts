@@ -140,9 +140,5 @@ document.addEventListener("pointerdown", (e) => {
     $("scopePop").hidden = true;
     $("scopeBtn").setAttribute("aria-expanded", "false");
   }
-  if (!$("ordPop").hidden && !$("ord").contains(e.target)) {
-    $("ordPop").hidden = true;
-    $("ordBtn").setAttribute("aria-expanded", "false");
-  }
   if (!$("colorPop").hidden && !$("colorPop").contains(e.target)) $("colorPop").hidden = true;
 });
