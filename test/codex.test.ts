@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 import { after, before, describe, test } from "node:test";
 import { calls } from "../lib/work.ts";
@@ -431,6 +432,43 @@ describe("the agent commands, on Codex's threads", () => {
       assert.match((listed as { unreadable?: string }).unreadable ?? "", /EACCES/);
     } finally {
       fs.chmodSync(file, 0o644);
+    }
+  });
+
+  test("read a folder an older Codex wrote as a file: URL as its path", () => {
+    const home = path.join(tmp, "codex-url"),
+      id = "019a0000-0000-7000-8000-00000000f11e",
+      url = pathToFileURL(shop).href;
+    const t = (s: number) => new Date(Date.parse("2026-11-22T09:00:00.000Z") + s * 1000).toISOString();
+    const lines = [
+      ["session_meta", { id, timestamp: t(0), cwd: url, originator: "codex_cli_rs", cli_version: "0.30.0" }],
+      ["turn_context", { turn_id: "turn-u", cwd: url, model: "gpt-5" }],
+      ["event_msg", { type: "task_started", turn_id: "turn-u" }],
+      [
+        "response_item",
+        { type: "message", role: "user", content: [{ type: "input_text", text: "Where?" }], id: "msg_u" },
+      ],
+      [
+        "response_item",
+        { type: "function_call", call_id: "call_u1", id: "fc_u1", name: "exec_command", arguments: '{"cmd":"pwd"}' },
+      ],
+    ].map(([type, payload], i) => ({ timestamp: t(i), type, payload }));
+    const file = path.join(home, "sessions", "2026", "11", "22", `rollout-2026-11-22T09-00-00-${id}.jsonl`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    process.env.CODEX_HOME = home;
+    try {
+      const out: SourceRecord[] = [];
+      codex.read(codex.discover(), (r) => out.push(r));
+      assert.equal(out.find((r): r is CallRecord => r.type === "call")!.cwd, shop);
+      // Started in shop: listed there, not in the folder the command runs in.
+      assert.deepEqual(
+        found<SessionsAnswer>(sessions({ cwd: shop })).sessions.map((x) => x.ref),
+        [`codex:${id}`],
+      );
+      assert.deepEqual(found<SessionsAnswer>(sessions({ cwd: process.cwd() })).sessions, []);
+    } finally {
+      process.env.CODEX_HOME = path.join(tmp, "codex");
     }
   });
 
