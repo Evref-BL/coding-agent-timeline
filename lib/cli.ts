@@ -5,15 +5,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { ParseArgsOptionsConfig } from "node:util";
-import { WHO, isMissing, parseRef, resolve, search, sessions, show as showRef } from "./access.ts";
-import type { Scope, Who } from "./access.ts";
+import { isMissing, parseRef, resolve, search, sessions, show as showRef } from "./access.ts";
+import type { Scope } from "./access.ts";
 import { REPORT_PARTS, build, checkEvidence, ensureTemplate, openPage } from "./build.ts";
 import type { Evidence, EvidenceGiven } from "./build.ts";
 import type { LeftOut } from "./data.ts";
 import { BuildError } from "./errors.ts";
 import { openFile, opener } from "./terminal.ts";
 import { cut } from "./text.ts";
-import { timeOf } from "./time.ts";
+import { dayNumber, timeOf } from "./time.ts";
 import { findSession, recentSessions } from "./transcripts.ts";
 
 const TIMELINE = "coding-agent-timeline";
@@ -167,7 +167,7 @@ each answers.",
                    title, start, end and turns
   search WORDS...  the messages that hold every word, newest first: a word
                    matches the start of a word, in any case, and "a phrase" in
-                   quotes matches as written
+                   quotes, one argument, matches as written
   --who WHO        whose words: user, agent, subagent, tool (the tools'
                    results) or host (what the host adds); may be given again
                    (default: user and agent)
@@ -176,14 +176,14 @@ each answers.",
   --all            every project's sessions, not only those started in the
                    current folder or under it
   --project NAME   the sessions of the project of this name
-  --session REF    one session's messages, and its subagents'
+  --session REF    search only: one session's messages, and its subagents'
   --since TIME     from a day, such as 2026-11-01, or a time, such as
   --until TIME     2026-11-01T14:05; and before then, the day given included
   --limit N        at most N hits (default 10) or sessions (default 20)
   show REF         the turn around a reference: its prompt, the agent's text,
                    the calls with their arguments in short and their results;
                    for a session, its turns
-  --size CHARS     about how many characters of text to show (default 4000)
+  --size CHARS     how many characters of JSON to print at most (default 4000)
   resolve REF      what a reference names, and where, or why it cannot be found`;
 
 /** A command's answer to a mistake in its arguments: status 2. */
@@ -300,9 +300,15 @@ function open(argv: string[]): number | Promise<number> {
 /** A time given to --since or --until, in seconds: a day starts at its local
  * midnight, and as an end, `until`, ends at the next. */
 function timeArg(option: string, value: string, until = false): number {
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
-  const t = timeOf(value.trim());
-  if (t === null)
+  const v = value.trim();
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const hour = /^.{10}[T ](\d{2}):(\d{2})(?::(\d{2}))?/.exec(v);
+  const t = timeOf(v);
+  if (
+    t === null ||
+    dayNumber(v.slice(0, 10)) === null ||
+    (hour !== null && (+hour[1] > 23 || +hour[2] > 59 || +(hour[3] ?? 0) > 59))
+  )
     throw new BuildError(`--${option} takes a day, such as 2026-11-01, or a time, such as 2026-11-01T14:05`);
   return until && day ? new Date(new Date(t * 1000).setDate(new Date(t * 1000).getDate() + 1)).getTime() / 1000 : t;
 }
@@ -312,20 +318,6 @@ function countArg(option: string, value: string): number {
   const n = Number(value);
   if (!Number.isInteger(n) || n < 1) throw new BuildError(`--${option} takes a whole number, 1 or more`);
   return n;
-}
-
-/** The Whos named, with commas or spaces between them, in any case: `all`
- * names each. */
-function whoArg(values: string[]): Who[] {
-  const names = values.flatMap((v) => v.toLowerCase().split(/[\s,]+/)).filter(Boolean);
-  const out: Who[] = [];
-  for (const n of names) {
-    const one = n.endsWith("s") && WHO.includes(n.slice(0, -1) as Who) ? n.slice(0, -1) : n;
-    if (one === "all") out.push(...WHO);
-    else if (WHO.includes(one as Who)) out.push(one as Who);
-    else throw new BuildError(`--who takes ${WHO.join(", ")} or all, not ${JSON.stringify(n)}`);
-  }
-  return [...new Set(out)];
 }
 
 /**
@@ -342,7 +334,7 @@ function ask(name: keyof typeof ASK, argv: string[]): number {
     positionals = parsed.positionals;
   } catch (e) {
     const option = unknownOption(e);
-    return fail(option ? `${option} is not ${name}'s` : (e as Error).message);
+    return fail(option ? `${option} is not an option of ${name}` : (e as Error).message);
   }
   if (args.help) {
     process.stdout.write(timelineHelp() + "\n");
@@ -357,6 +349,8 @@ function ask(name: keyof typeof ASK, argv: string[]): number {
       session: str("session"),
       since: str("since") === undefined ? undefined : timeArg("since", str("since")!),
       until: str("until") === undefined ? undefined : timeArg("until", str("until")!, true),
+      // The session asking, whose current turn is the question itself.
+      current: process.env.CLAUDE_CODE_SESSION_ID || undefined,
     };
     const limit = str("limit") === undefined ? undefined : countArg("limit", str("limit")!);
     const scopes = ["all", "project", "session"].filter((k) => args[k] !== undefined && args[k] !== false);
@@ -366,11 +360,10 @@ function ask(name: keyof typeof ASK, argv: string[]): number {
         return fail('search takes the words to look for, such as search price list or "a phrase"');
       answer = search({
         ...scope,
-        query: positionals.join(" "),
-        who: whoArg((args.who as string[] | undefined) ?? []),
-        kinds: ((args.kind as string[] | undefined) ?? [])
-          .flatMap((k) => k.toLowerCase().split(/[\s,]+/))
-          .filter(Boolean),
+        // A shell passes "a phrase" as one argument, its quotes gone.
+        query: positionals.map((p) => (/\s/.test(p.trim()) && !p.includes('"') ? `"${p}"` : p)).join(" "),
+        who: (args.who as string[] | undefined) ?? [],
+        kinds: (args.kind as string[] | undefined) ?? [],
         limit,
       });
     } else if (name === "sessions") {

@@ -4,7 +4,8 @@
 // answers a plain object, which the command line prints as JSON and a server
 // can send as it is: the essentials first, texts cut, and counts of what was
 // left out. The sessions are read in place through the hosts' readers
-// (lib/sources.ts), and what is printed goes through the secrets' redactor.
+// (lib/sources.ts), and what is printed goes through the secrets' redactor,
+// each text whole before it is cut.
 //
 // A reference is spelled from the source's own ids, never a position:
 // host:session, host:session/record, host:session/agent and
@@ -12,6 +13,7 @@
 // A record a fork copied keeps its parent's ids and is its parent's: its
 // reference names the session that wrote it first.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { callReader } from "./calls.ts";
 import { BuildError } from "./errors.ts";
@@ -31,7 +33,7 @@ import type {
   SourceRecord,
   SubagentSource,
 } from "./sources.ts";
-import { cut, dumps, firstText, length, strip } from "./text.ts";
+import { cut, dumps, firstText, strip } from "./text.ts";
 import { localDay } from "./time.ts";
 
 // --- References -------------------------------------------------------------
@@ -72,6 +74,13 @@ export function parseRef(text: string): ParsedRef {
 export const refOf = (host: HostName, session: string, agent = "", id = "") =>
   [`${host}:${session}`, agent, id].filter(Boolean).join("/");
 
+/** Whether an id can end a reference. A record the host wrote without an id
+ * of its own has none: it is named by its turn, else by its session. */
+const isPart = (id: string | null | undefined): id is string => typeof id === "string" && PART.test(id);
+
+/** The first of the ids that can end a reference, or "". */
+const partOf = (...ids: (string | null | undefined)[]) => ids.find(isPart) ?? "";
+
 // --- Who said it ------------------------------------------------------------
 
 /** Whose words a message is: the person's, the session's agent's, a
@@ -100,26 +109,40 @@ function whoOf(m: MessageRecord): Who {
   return USER_KINDS.has(m.kind) ? "user" : "host";
 }
 
+const names = (values: readonly string[]) => values.flatMap((v) => v.toLowerCase().split(/[\s,]+/)).filter(Boolean);
+
+/** The Whos named, with commas or spaces between them, in any case, a
+ * plural for one, `all` for each; a BuildError for a name that is none. */
+export function whoNames(values: readonly string[]): Who[] {
+  const out = new Set<Who>();
+  for (const n of names(values)) {
+    const one = n.endsWith("s") && WHO.includes(n.slice(0, -1) as Who) ? n.slice(0, -1) : n;
+    if (one === "all") for (const w of WHO) out.add(w);
+    else if (WHO.includes(one as Who)) out.add(one as Who);
+    else throw new BuildError(`who takes ${WHO.join(", ")} or all, not ${JSON.stringify(n)}`);
+  }
+  return [...out];
+}
+
 /** The pairs of Who and kind a search keeps: `who` as given, else the Whos
  * the kinds are of, else DEFAULT_WHO; `kinds` narrows them. A BuildError
- * says which kind no Who given has. */
-export function whoAndKinds(who: Who[] = [], kinds: string[] = []): Set<string> {
+ * says which name is none, or which kind no Who given has. */
+export function whoAndKinds(who: readonly string[] = [], kinds: readonly string[] = []): Set<string> {
   const known = new Set(WHO.flatMap((w) => KINDS_OF[w]));
-  for (const k of kinds)
-    if (!known.has(k)) throw new BuildError(`no kind ${JSON.stringify(k)}: ${[...known].join(", ")}`);
-  const whos = who.length
-    ? who
-    : kinds.length
-      ? WHO.filter((w) => kinds.some((k) => KINDS_OF[w].includes(k)))
+  const ks = names(kinds);
+  for (const k of ks) if (!known.has(k)) throw new BuildError(`no kind ${JSON.stringify(k)}: ${[...known].join(", ")}`);
+  const given = whoNames(who);
+  const whos = given.length
+    ? given
+    : ks.length
+      ? WHO.filter((w) => ks.some((k) => KINDS_OF[w].includes(k)))
       : DEFAULT_WHO;
-  for (const k of kinds)
+  for (const k of ks)
     if (!whos.some((w) => KINDS_OF[w].includes(k)))
       throw new BuildError(
-        `--kind ${k} is ${WHO.filter((w) => KINDS_OF[w].includes(k)).join(" or ")}'s, not ${whos.join(" or ")}'s`,
+        `kind ${k} is ${WHO.filter((w) => KINDS_OF[w].includes(k)).join(" or ")}'s, not ${whos.join(" or ")}'s`,
       );
-  return new Set(
-    whos.flatMap((w) => KINDS_OF[w].filter((k) => !kinds.length || kinds.includes(k)).map((k) => `${w}:${k}`)),
-  );
+  return new Set(whos.flatMap((w) => KINDS_OF[w].filter((k) => !ks.length || ks.includes(k)).map((k) => `${w}:${k}`)));
 }
 
 // --- Matching ---------------------------------------------------------------
@@ -155,17 +178,29 @@ export function parseQuery(query: string): Term[] {
 
 const matchesAll = (terms: Term[], text: string) => terms.every((t) => t.re.test(text));
 
+// The letters other than ASCII ones that a case-insensitive Unicode match
+// takes for an ASCII letter: the long s for s, the Kelvin sign for k, as
+// UTF-8 writes them and Latin-1 reads them.
+const FOLDS: Record<string, string> = { s: "Å¿", k: "â\u0084ª" };
+
 /** Whether a raw line holds every word of the terms, in any case: a line that
- * does not cannot match, and stays unparsed. */
+ * does not cannot match, and stays unparsed. It takes every line the terms'
+ * own matching would: it never leaves out a message that matches. */
 function lineFilter(terms: Term[]): (line: Buffer) => boolean {
-  const words = [...new Set(terms.flatMap((t) => t.raw.map((w) => w.toLowerCase())))].sort(
-    (a, b) => b.length - a.length,
-  );
-  // An ASCII word is found in any case in the line's bytes read one a
-  // character, as Latin-1 reads them, which costs less than decoding UTF-8.
+  const words = [...new Set(terms.flatMap((t) => t.raw))].sort((a, b) => b.length - a.length);
+  // ASCII words are found in the line's bytes read one a character, as
+  // Latin-1 reads them, which costs less than decoding UTF-8; any other word
+  // in the line decoded, with the matching of the terms themselves.
   // oxlint-disable-next-line no-control-regex -- the ASCII characters
   const ascii = words.every((w) => /^[\x00-\x7f]*$/.test(w));
-  const res = words.map((w) => new RegExp(escapeRe(w), ascii ? "i" : "iu"));
+  const res = words.map((w) =>
+    ascii
+      ? new RegExp(
+          Array.from(w, (c) => (FOLDS[c.toLowerCase()] ? `(?:${c}|${FOLDS[c.toLowerCase()]})` : escapeRe(c))).join(""),
+          "i",
+        )
+      : new RegExp(escapeRe(w), "iu"),
+  );
   return (line) => {
     const s = line.toString(ascii ? "latin1" : "utf8");
     return res.every((re) => re.test(s));
@@ -177,19 +212,75 @@ function lineFilter(terms: Term[]): (line: Buffer) => boolean {
 const SPACES = /\s+/gu;
 const oneLine = (s: string) => strip(s.replace(SPACES, " "));
 
-/** The characters of `s` from `a` to `b`, moved off the middle of an emoji. */
-function slice(s: string, a: number, b: number): string {
-  const low = (i: number) => i > 0 && i < s.length && /[\udc00-\udfff]/.test(s[i]);
-  if (low(a)) a--;
-  if (low(b)) b++;
-  return s.slice(a, b);
+const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
+const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+
+/** How many characters JSON writes for the character at `i` of `s`, and how
+ * many code units it takes there. */
+function widthAt(s: string, i: number): [number, number] {
+  const c = s.charCodeAt(i);
+  if (c === 34 || c === 92) return [2, 1];
+  if (c < 32) return [c === 8 || c === 9 || c === 10 || c === 12 || c === 13 ? 2 : 6, 1];
+  if (isHigh(c) && i + 1 < s.length && isLow(s.charCodeAt(i + 1))) return [2, 2];
+  if (isHigh(c) || isLow(c)) return [6, 1];
+  return [1, 1];
+}
+
+/** How long a string is once JSON writes it, its quotes left out. */
+function jsonLength(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length;) {
+    const [w, u] = widthAt(s, i);
+    n += w;
+    i += u;
+  }
+  return n;
+}
+
+/** The longest start of `s` that JSON writes in `n` characters. */
+function headIn(s: string, n: number): string {
+  let used = 0,
+    i = 0;
+  while (i < s.length) {
+    const [w, u] = widthAt(s, i);
+    if (used + w > n) break;
+    used += w;
+    i += u;
+  }
+  return s.slice(0, i);
+}
+
+/** The longest end of `s` that JSON writes in `n` characters. */
+function tailIn(s: string, n: number): string {
+  let used = 0,
+    i = s.length;
+  while (i > 0) {
+    const pair = i >= 2 && isLow(s.charCodeAt(i - 1)) && isHigh(s.charCodeAt(i - 2));
+    const at = pair ? i - 2 : i - 1;
+    const [w] = widthAt(s, at);
+    if (used + w > n) break;
+    used += w;
+    i = at;
+  }
+  return s.slice(i);
+}
+
+/** A text JSON writes in `n` characters at most: whole, or its head and an
+ * ellipsis, or for a tool's answer its head and its end, where an error
+ * usually is. */
+function clip(s: string, n: number, ends: boolean): string {
+  if (jsonLength(s) <= n) return s;
+  if (n < 1) return "";
+  if (!ends || n < 24) return headIn(s, n - 1) + "…";
+  const tail = Math.floor(n / 4);
+  return `${headIn(s, n - tail - 3)} … ${tailIn(s, tail)}`;
 }
 
 /** A text on one line, about `width` characters of it around the first
  * match of the terms, an ellipsis where it was cut. */
 export function excerpt(text: string, terms: Term[], width = 200): string {
   const s = oneLine(text);
-  if (length(s) <= width) return s;
+  if (jsonLength(s) <= width) return s;
   let at = s.length;
   for (const t of terms) {
     const m = t.re.exec(s);
@@ -197,32 +288,24 @@ export function excerpt(text: string, terms: Term[], width = 200): string {
   }
   if (at === s.length) at = 0;
   let a = Math.max(0, at - Math.floor(width / 4));
-  const b = Math.min(s.length, a + width);
-  a = Math.max(0, b - width);
-  return (a > 0 ? "…" : "") + strip(slice(s, a, b)) + (b < s.length ? "…" : "");
-}
-
-/** A text cut to `n` characters: its head, or for a tool's answer its head
- * and its end, where an error usually is. */
-function clipTo(s: string, n: number, ends: boolean): string {
-  const len = length(s);
-  if (len <= n) return s;
-  if (n < 2) return "…";
-  if (!ends) return cut(s, n - 1) + "…";
-  const tail = Math.floor(n / 4),
-    head = n - tail - 3;
-  return `${cut(s, head)} … ${Array.from(s).slice(-tail).join("")}`;
+  if (a > 0 && isLow(s.charCodeAt(a))) a--;
+  const body = headIn(s.slice(a), width - 2);
+  if (a + body.length >= s.length) {
+    // The end of the text: as much of it as the width holds.
+    const end = tailIn(s, width - 1);
+    return "…" + strip(end);
+  }
+  return (a > 0 ? "…" : "") + strip(body) + "…";
 }
 
 /** Each length given its share of `budget`, the shorter whole: what the
- * longer ones are cut to. */
+ * longer ones are cut to. A share never shrinks as the budget grows. */
 function shares(lengths: number[], budget: number): number[] {
   const out = lengths.slice();
   const order = lengths.map((_, i) => i).sort((a, b) => lengths[a] - lengths[b]);
   let left = budget;
   order.forEach((i, k) => {
-    const share = Math.floor(left / (order.length - k));
-    out[i] = Math.min(lengths[i], Math.max(share, 0));
+    out[i] = Math.min(lengths[i], Math.max(Math.floor(left / (order.length - k)), 0));
     left -= out[i];
   });
   return out;
@@ -234,19 +317,27 @@ const pad = (n: number) => String(n).padStart(2, "0");
 export function stamp(t: number): string {
   const d = new Date(Math.floor(t) * 1000);
   const off = -d.getTimezoneOffset();
-  return (
-    `${localDay(Math.floor(t))}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` +
-    `${off < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`
-  );
+  return `${clock(t, "")}` + `${off < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
+}
+
+/** A time in seconds, local: its hour alone on the day `day`, else its day
+ * and hour. */
+function clock(t: number, day: string): string {
+  const d = new Date(Math.floor(t) * 1000);
+  const hour = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const today = localDay(Math.floor(t));
+  return today === day ? hour : `${today}T${hour}`;
 }
 
 // --- Where to look ----------------------------------------------------------
 
 /** Which sessions an operation reads: those started in `cwd`, the current
  * folder unless given, or a folder under it, else in the nearest folder
- * above it that has some; `all` of them; a `project`'s, by its name; or one
- * `session` by its reference. `since` and `until` keep what was written
- * from then on, and before then, in seconds. */
+ * above it that has some, below the home folder; `all` of them; a
+ * `project`'s, by its name; or one `session` by its reference. `since` and
+ * `until` keep what was written from then on, and before then, in seconds.
+ * `current` names the session asking, whose current turn is the question
+ * itself. */
 export interface Scope {
   all?: boolean;
   project?: string;
@@ -254,20 +345,25 @@ export interface Scope {
   since?: number;
   until?: number;
   cwd?: string;
+  current?: string;
 }
 
-/** The scope an answer names: where it looked, and how many sessions it
- * read there. */
+/** The scope an answer names: where it looked, how many sessions it read
+ * there in the time asked for, the session asking where it is one of them,
+ * and what to do where there is none. */
 export type ScopeAnswer = ({ dir: string } | { all: true } | { project: string } | { session: string }) & {
   sessions: number;
+  current?: string;
+  note?: string;
 };
 
 /** An answer for what cannot be found, and why: `absent`, no transcript of
  * that session on this machine; `no-record`, its session holds no record of
- * that id; `ambiguous`, the start of an id that several sessions share. */
+ * that id; `ambiguous`, the start of an id that several sessions share;
+ * `unreadable`, its transcript is here and cannot be read. */
 export interface Missing {
   ref: string;
-  error: "absent" | "no-record" | "ambiguous";
+  error: "absent" | "no-record" | "ambiguous" | "unreadable";
   message: string;
   candidates?: string[];
   copies?: string[];
@@ -288,30 +384,34 @@ const discoverAll = (): SessionSource[] =>
     .flatMap((r) => r.discover())
     .sort((a, b) => b.updated - a.updated);
 
+/** What reading sources says: their sessions, and the transcripts that could
+ * not be read, by locator, with why. */
+interface Read {
+  sessions: Map<string, Session>;
+  failed: Map<string, string>;
+}
+
 /** Reads sources of any host, handing on each record. */
-function readAll(
-  sources: SessionSource[],
-  onRecord: (r: SourceRecord) => void,
-  select?: LineSelection,
-): { sessions: Map<string, Session>; unreadable: number } {
+function readAll(sources: SessionSource[], onRecord: (r: SourceRecord) => void, select?: LineSelection): Read {
   const sessions = new Map<string, Session>();
-  let unreadable = 0;
+  const failed = new Map<string, string>();
   const byHost = new Map<HostName, SessionSource[]>();
   for (const s of sources) byHost.set(s.host, [...(byHost.get(s.host) ?? []), s]);
   for (const [host, list] of byHost) {
     const got = READERS[host].read(list, onRecord, select);
     for (const [id, s] of got.sessions) sessions.set(id, s);
-    unreadable += got.coverage.filter((c) => c.error !== null).length;
+    for (const c of got.coverage) if (c.error !== null) failed.set(c.locator, c.error);
   }
-  return { sessions, unreadable };
+  return { sessions, failed };
 }
 
 const under = (cwd: string | null, dir: string) =>
   cwd !== null && (cwd === dir || cwd.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep));
 
 /** The session a reference or the start of its id names among those found;
- * a NotFound where none or several do. */
-function findSource(found: SessionSource[], ref: ParsedRef, given: string): SessionSource {
+ * a NotFound where none or several do, which names the forks holding copies
+ * of an absent one's records, unless `copies` is false. */
+function findSource(found: SessionSource[], ref: ParsedRef, given: string, copies = true): SessionSource {
   const id = ref.session.toLowerCase();
   const exact = found.filter((s) => s.host === ref.host && s.id.toLowerCase() === id);
   const matches = exact.length ? exact : found.filter((s) => s.host === ref.host && s.id.toLowerCase().startsWith(id));
@@ -324,72 +424,175 @@ function findSource(found: SessionSource[], ref: ParsedRef, given: string): Sess
       candidates: matches.slice(0, 5).map((s) => refOf(s.host, s.id)),
     });
   }
-  throw new NotFound(absent(found, ref, given));
+  throw new NotFound(absent(found, ref, given, copies ? forksHolding(found, ref) : []));
 }
 
+// How many forks an answer names, at most.
+const COPIES = 5;
+
 /** Why a session is not here, and the forks that hold copies of its records. */
-function absent(found: SessionSource[], ref: ParsedRef, given: string, copies: SessionSource[] = []): Missing {
+function absent(found: SessionSource[], ref: ParsedRef, given: string, copies: SessionSource[]): Missing {
   const oldest = found.reduce((t, s) => Math.min(t, s.updated), Infinity);
   return {
     ref: given,
     error: "absent",
     message:
       `no transcript of session ${ref.session} on this machine: ` +
-      (copies.length ? "the forks named in copies hold some of its records; " : "") +
+      (copies.length
+        ? `${copies.length === 1 ? "a fork holds" : `${copies.length} forks hold`} copies of some of its records; `
+        : "") +
       (found.length
         ? `the oldest here was last active on ${localDay(oldest)}, and the host deletes them after a while;`
         : "there is none here;") +
       " a session of another machine is not here",
-    ...(copies.length && { copies: copies.map((s) => refOf(s.host, s.id)) }),
+    ...(copies.length && { copies: copies.slice(0, COPIES).map((s) => refOf(s.host, s.id)) }),
   };
 }
 
-/** The sources a scope reads, what it says of itself, and which of the
- * sessions read are in it. `dir` scopes are tried from the folder up, by
- * `run`, until one holds sessions. */
-function scoped<T>(
-  scope: Scope,
-  run: (sources: SessionSource[], keep: (s: Session) => boolean) => { answer: T; sessions: number },
-): { answer: T; scope: ScopeAnswer } {
-  const found = discoverAll();
-  // A transcript last changed before `since` holds nothing from then on. Its
-  // creation time says nothing of `until`: a copied file is created anew.
-  const inTime = (list: SessionSource[]) => list.filter((s) => scope.since === undefined || s.updated >= scope.since);
+// What of a transcript is looked at for the session a fork copied: a fork's
+// transcript starts with its parent's records.
+const HEAD = 1 << 20;
+
+/** Whether the first bytes of a file hold `needle`. */
+function headHolds(file: string, needle: Buffer): boolean {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, "r");
+  } catch {
+    return false;
+  }
+  try {
+    const buf = Buffer.allocUnsafe(HEAD);
+    const n = fs.readSync(fd, buf, 0, HEAD, 0);
+    return buf.subarray(0, n).includes(needle);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** The forks whose transcripts hold copies of records of the session a
+ * reference names, the first created first: their records read, not only
+ * their bytes, so that a session that merely names it is none. */
+function forksHolding(found: SessionSource[], ref: ParsedRef): SessionSource[] {
+  const id = ref.session.toLowerCase();
+  const needle = Buffer.from(ref.session);
+  const candidates = found.filter((s) => s.host === ref.host && headHolds(s.locator, needle));
+  if (!candidates.length) return [];
+  const byLocator = new Map(candidates.map((s) => [s.locator, s]));
+  const holders = new Set<SessionSource>();
+  readAll(
+    candidates.map((s) => narrowed(s, null)),
+    (r) => {
+      if (r.copied && r.session.toLowerCase().startsWith(id)) holders.add(byLocator.get(r.locator)!);
+    },
+    () => false,
+  );
+  return [...holders].sort((a, b) => (a.created ?? a.updated) - (b.created ?? b.updated));
+}
+
+/** How an operation reads sources into its own state: with what it wants
+ * of them, or, for those that hold nothing of the time asked for, only what
+ * places the records. */
+type ReadInto = (sources: SessionSource[], wanted: boolean) => Read;
+
+/** A session read, with a transcript of its own and a first record. */
+type Found = Session & { source: SessionSource; start: number };
+
+/** The sessions of a scope, read: what it names, every session read by
+ * id, those in it whatever their time, and those of its transcripts that
+ * could not be read, with why. */
+interface InScope {
+  scope: { dir: string } | { all: true } | { project: string } | { session: string };
+  known: Map<string, Session>;
+  sessions: Found[];
+  failed: { source: SessionSource; error: string }[];
+  note?: string;
+}
+
+/**
+ * Reads a scope's sources, each once, and tells which sessions are in it.
+ * The folder is chosen from the sessions that started there, whatever their
+ * time: from `cwd` up, the first folder with some, below the home folder.
+ * In the home folder or above it, only those started in that very folder.
+ * A transcript last changed before `since` holds nothing from then on, and
+ * is read only where it says whether a folder has sessions.
+ */
+function scoped(scope: Scope, read: ReadInto, found = discoverAll()): InScope {
+  const known = new Map<string, Session>();
+  const failed = new Map<string, string>();
+  const done = new Set<string>();
+  const recent = (s: SessionSource) => scope.since === undefined || s.updated >= scope.since;
+  const readNew = (list: SessionSource[], old: boolean) => {
+    const fresh = list.filter((s) => !done.has(s.locator) && (old || recent(s)));
+    for (const s of fresh) done.add(s.locator);
+    for (const wanted of [true, false]) {
+      const part = fresh.filter((s) => recent(s) === wanted);
+      if (!part.length) continue;
+      const got = read(part, wanted);
+      for (const [id, s] of got.sessions) {
+        const had = known.get(id);
+        if (!had || (had.source === null && s.source !== null)) known.set(id, s);
+      }
+      for (const [loc, e] of got.failed) failed.set(loc, e);
+    }
+  };
+  const inScope = (list: SessionSource[], keep: (s: Session) => boolean, named: InScope["scope"]): InScope => {
+    const ids = new Set(list.map((s) => s.id));
+    return {
+      scope: named,
+      known,
+      sessions: [...known.values()].filter(
+        (s): s is Found => s.source !== null && s.start !== null && ids.has(s.id) && keep(s),
+      ),
+      failed: list.filter((s) => failed.has(s.locator)).map((s) => ({ source: s, error: failed.get(s.locator)! })),
+    };
+  };
   if (scope.session !== undefined) {
-    const ref = parseRef(scope.session);
-    const src = findSource(found, ref, scope.session);
-    const r = run(inTime([src]), (s) => s.id === src.id);
-    return { answer: r.answer, scope: { session: refOf(src.host, src.id), sessions: r.sessions } };
+    const src = findSource(found, parseRef(scope.session), scope.session);
+    readNew([src], false);
+    return inScope([src], (s) => s.id === src.id, { session: refOf(src.host, src.id) });
   }
   if (scope.all) {
-    const r = run(inTime(found), () => true);
-    return { answer: r.answer, scope: { all: true, sessions: r.sessions } };
+    readNew(found, false);
+    return inScope(found, () => true, { all: true });
   }
   if (scope.project !== undefined) {
     const name = strip(scope.project).toLowerCase();
-    // A project is named after its folder, which names the host's folder.
+    // A project is named after its folder, which names the host's folder,
+    // but for the longest names, which the host cuts: those are read to tell.
     const plain = /^[\w.-]+$/.test(name) ? name.replace(/[^a-z0-9]/g, "-") : null;
-    const r = run(
-      inTime(found.filter((s) => plain === null || s.folder.toLowerCase().includes(plain))),
-      (s) => s.project.toLowerCase() === name,
+    const maybe = found.filter(
+      (s) => plain === null || s.folder.length > 200 || s.folder.toLowerCase().includes(plain),
     );
-    return { answer: r.answer, scope: { project: scope.project, sessions: r.sessions } };
+    readNew(maybe, false);
+    return inScope(maybe, (s) => s.project.toLowerCase() === name, { project: scope.project });
   }
   const start = path.resolve(scope.cwd ?? process.cwd());
-  let first: { answer: T; scope: ScopeAnswer } | null = null;
+  const home = path.resolve(os.homedir());
+  const high = (dir: string) =>
+    dir === home || path.dirname(dir) === dir || home.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
   for (let dir = start; ;) {
+    const top = high(dir);
+    const keep = top ? (s: Session) => s.cwd === dir : (s: Session) => under(s.cwd, dir);
     const here = found.filter((s) => READERS[s.host].mayHaveStartedIn(s, dir));
-    if (here.length) {
-      const r = run(inTime(here), (s) => under(s.cwd, dir));
-      const got = { answer: r.answer, scope: { dir, sessions: r.sessions } };
-      first ??= got;
-      if (r.sessions) return got;
+    readNew(here, false);
+    let got = inScope(here, keep, { dir });
+    if (!got.sessions.length && here.some((s) => !done.has(s.locator))) {
+      // None in the time asked for: whether any started here at all says
+      // whether to look higher.
+      readNew(here, true);
+      got = inScope(here, keep, { dir });
     }
     const up = path.dirname(dir);
-    if (up === dir) break;
+    if (got.sessions.length || top || high(up))
+      return got.sessions.length
+        ? got
+        : {
+            ...inScope([], () => false, { dir: start }),
+            note: `no session started in ${start}${top ? "" : " or under it"}: --all looks in every session on this machine`,
+          };
     dir = up;
   }
-  return first ?? { answer: run([], () => false).answer, scope: { dir: start, sessions: 0 } };
 }
 
 /** When a session was last active: its last record read, or its
@@ -399,9 +602,47 @@ function lastActive(s: Session | null, src: SessionSource | null = s?.source ?? 
   return Math.max(s?.end ?? 0, src?.updated ?? 0);
 }
 
-/** A session's title: its own, its agent's name, else its first prompt. */
-const titleOf = (s: Session | undefined, firstPrompt: string | undefined) =>
-  cut(oneLine(firstText(s?.title, s?.name, firstPrompt, s?.copiedTitle)), 80);
+/** Whether a session was active in the time asked for. */
+const inWindow = (s: Found, o: Scope) =>
+  (o.until === undefined || s.start < o.until) && (o.since === undefined || lastActive(s) >= o.since);
+
+/** The session asking, by its id, among those read. */
+function currentOf(o: Scope, sessions: Found[]): Found | undefined {
+  if (!o.current) return undefined;
+  const id = o.current.includes(":") ? parseRef(o.current).session : o.current;
+  return sessions.find((s) => s.id === id);
+}
+
+/** The scope as an answer names it. */
+function scopeAnswer(got: InScope, sessions: number, current: Found | undefined): ScopeAnswer {
+  return {
+    ...got.scope,
+    sessions,
+    ...(current && { current: refOf(current.host, current.id) }),
+    ...(got.note && { note: got.note }),
+  };
+}
+
+/** Each session's first prompt, the person's own words, which titles it
+ * where it has no title: from its own transcript, else from a fork's
+ * copies. Every operation titles a session with it. */
+class Firsts {
+  private own = new Map<string, string>();
+  private copied = new Map<string, string>();
+
+  add = (r: SourceRecord) => {
+    if (r.type !== "message" || r.role !== "user" || r.agent !== "" || r.kind !== "human") return;
+    const m = r.copied ? this.copied : this.own;
+    if (!m.has(r.session)) m.set(r.session, r.text);
+  };
+
+  /** A session's title: its own, its agent's name, else its first prompt,
+   * blanked whole, then cut. */
+  title(s: Session | undefined, id: string, redact: Redactor): string {
+    const text = firstText(s?.title, s?.name, this.own.get(id) ?? this.copied.get(id), s?.copiedTitle);
+    return cut(oneLine(redact(text)), 80);
+  }
+}
 
 // --- search -----------------------------------------------------------------
 
@@ -409,8 +650,8 @@ const titleOf = (s: Session | undefined, firstPrompt: string | undefined) =>
  * hits at most, and where. */
 export interface SearchOptions extends Scope {
   query: string;
-  who?: Who[];
-  kinds?: string[];
+  who?: readonly string[];
+  kinds?: readonly string[];
   limit?: number;
 }
 
@@ -418,47 +659,52 @@ export interface SearchOptions extends Scope {
 export interface Hit {
   ref: string;
   t: string;
-  project: string;
-  title: string;
   who: Who;
   kind: string;
   /** The subagent that wrote it, or was told it, by its id. */
   subagent?: string;
   /** The tool whose result it is. */
   tool?: string;
+  /** The fork whose copy was read, where the session that wrote it is gone. */
+  copy?: string;
   excerpt: string;
 }
 
-/** What search answers: where it looked, the hits newest first, and how
- * many more matched past the limit. */
+/** What search answers: where it looked, each hit's session once, by its
+ * reference, which starts each hit's, the hits newest first, and how many
+ * more matched past the limit. */
 export interface SearchAnswer {
   scope: ScopeAnswer;
+  sessions: Record<string, { project: string; title: string }>;
   hits: Hit[];
   more: number;
   /** Transcripts that could not be read. */
   unreadable?: number;
 }
 
-/** A hit before it is printed: its text near the match, kept as read. */
-interface Found {
+/** A hit before it is printed: its whole text, as read. */
+interface Match {
   t: number;
   host: HostName;
+  /** The session that wrote it, and the one whose transcript it was read
+   * from, which differ for a copy. */
   session: string;
+  holder: string;
   agent: string;
   id: string | null;
   turn: string | null;
   who: Who;
   kind: string;
   call: string | null;
+  locator: string;
   text: string;
 }
 
-// What of a text a hit keeps, around its first match, to redact before it
-// is cut: a secret runs over the excerpt's ends, rarely past this.
-const KEPT = 2000;
-
 /** The messages of the scope that hold every word of `query`, newest first:
- * the person's and the agent's unless `who` or `kinds` say otherwise. */
+ * the person's and the agent's unless `who` or `kinds` say otherwise. A
+ * record a fork copied is its parent's, and a hit of the fork's only where
+ * the parent's transcript is gone. The current turn of the session asking
+ * is left out. */
 export function search(o: SearchOptions): SearchAnswer | Missing {
   const terms = parseQuery(o.query);
   if (!terms.length) throw new BuildError("search takes words to look for");
@@ -470,114 +716,110 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
   const responses = [...keepPairs].some((p) => /^(?:agent|subagent):text$|^host:host$/.test(p));
   const wanted = (line: Buffer, holds: LineHolds) =>
     (holds === "result" ? tools : holds === "response" && responses) && words(line);
+  const inTime = (t: number | null): t is number =>
+    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+  const found = discoverAll();
+  const present = new Set(found.map((s) => s.id));
+  const hostOf = new Map(found.map((s) => [s.id, s.host]));
+  const holderOf = new Map<string, string>();
+  for (const s of found) for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) holderOf.set(loc, s.id);
+  const currentId = o.current ? (o.current.includes(":") ? parseRef(o.current).session : o.current) : null;
+  // Each session's newest hits, `limit` at most but the asking session's,
+  // whose current turn is known only once read; and how many matched.
+  const best = new Map<string, Match[]>();
+  const counts = new Map<string, number>();
+  const add = (m: Match) => {
+    let list = best.get(m.holder);
+    if (!list) best.set(m.holder, (list = []));
+    list.push(m);
+    if (m.holder !== currentId && list.length > 2 * limit + 8) {
+      list.sort((a, b) => b.t - a.t);
+      list.length = limit;
+    }
+    counts.set(m.holder, (counts.get(m.holder) ?? 0) + 1);
+  };
+  // A record a session wrote twice, as one that writes its history again
+  // does, or two forks copied, is a hit once.
+  const seen = new Set<string>();
+  const once = (r: SourceRecord, id: string | null) => {
+    if (id === null) return true;
+    const key = `${r.session}\0${r.agent}\0${id}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  };
+  const firsts = new Firsts();
+  let currentTurn = -Infinity;
+  const onRecord = (r: SourceRecord) => {
+    firsts.add(r);
+    if (r.type === "turn") {
+      if (r.session === currentId && r.agent === "" && !r.copied && r.t !== null)
+        currentTurn = Math.max(currentTurn, r.t);
+      return;
+    }
+    let holder = r.session;
+    if (r.copied) {
+      // The original is read where it is; a copy stands for it where gone.
+      if (present.has(r.session)) return;
+      holder = holderOf.get(r.locator) ?? r.session;
+    }
+    const base = {
+      host: hostOf.get(holder) ?? "claude",
+      session: r.session,
+      holder,
+      agent: r.agent,
+      locator: r.locator,
+    };
+    if (r.type === "message") {
+      const who = whoOf(r);
+      if (!keepPairs.has(`${who}:${r.kind}`) || !inTime(r.t) || !matchesAll(terms, r.text) || !once(r, r.id)) return;
+      add({ ...base, t: r.t, id: r.id, turn: r.turn, who, kind: r.kind, call: null, text: r.text });
+    } else if (r.type === "result" && tools) {
+      const kind = r.outcome === "error" ? "error" : "result";
+      if (!keepPairs.has(`tool:${kind}`) || !inTime(r.t)) return;
+      const text = textOf(r.content);
+      if (!matchesAll(terms, text) || !once(r, r.call)) return;
+      add({ ...base, t: r.t, id: r.call, turn: r.turn, who: "tool", kind, call: r.call, text });
+    }
+  };
   try {
-    const { answer, scope } = scoped<{ hits: Hit[]; more: number; unreadable: number }>(o, (sources, keep) => {
-      // Each session's newest hits, `limit` at most, and how many matched.
-      const best = new Map<string, Found[]>();
-      const firstPrompt = new Map<string, string>();
-      const add = (f: Found) => {
-        let list = best.get(f.session);
-        if (!list) best.set(f.session, (list = []));
-        list.push(f);
-        if (list.length > 2 * limit + 8) {
-          list.sort((a, b) => b.t - a.t);
-          list.length = limit;
-        }
-        counts.set(f.session, (counts.get(f.session) ?? 0) + 1);
+    const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? () => wanted : () => false), found);
+    const current = currentOf(o, got.sessions);
+    const ids = new Set(got.sessions.map((s) => s.id));
+    // The asking session's current turn is the question itself.
+    const kept = (m: Match) => !(m.holder === currentId && m.t >= currentTurn);
+    const lists = [...ids].map((id) => (best.get(id) ?? []).filter(kept));
+    const all = lists.flat().sort((a, b) => b.t - a.t);
+    const total = [...ids].reduce((n, id, i) => n + (id === currentId ? lists[i].length : (counts.get(id) ?? 0)), 0);
+    const top = all.slice(0, limit);
+    const toolNames = tools ? callNames(found, top) : new Map<string, string>();
+    const redact = secretsRedactor();
+    const sessions: SearchAnswer["sessions"] = {};
+    const hits = top.map((m): Hit => {
+      const key = refOf(m.host, m.session);
+      if (!Object.hasOwn(sessions, key)) {
+        const s = got.known.get(m.session);
+        const project = s?.project || got.known.get(m.holder)?.project || "";
+        sessions[key] = { project, title: firsts.title(s, m.session, redact) };
+      }
+      return {
+        ref: refOf(m.host, m.session, m.agent, partOf(m.id, m.turn)),
+        t: stamp(m.t),
+        who: m.who,
+        kind: m.kind,
+        ...(m.agent && { subagent: m.agent }),
+        ...(m.call && toolNames.has(m.call) && { tool: toolNames.get(m.call) }),
+        ...(m.holder !== m.session && { copy: refOf(m.host, m.holder) }),
+        excerpt: excerpt(redact(m.text), terms),
       };
-      const counts = new Map<string, number>();
-      const inTime = (t: number | null): t is number =>
-        t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
-      const near = (text: string) => {
-        let at = text.length;
-        for (const t of terms) {
-          const m = t.re.exec(text);
-          if (m && m.index < at) at = m.index;
-        }
-        return text.length <= 2 * KEPT ? text : slice(text, Math.max(0, at - KEPT), at + KEPT);
-      };
-      // A record a session wrote twice, as one that writes its history again
-      // does, is a hit once: the reader marks only another session's copies.
-      const seen = new Set<string>();
-      const once = (r: SourceRecord, id: string | null) => {
-        if (id === null) return true;
-        const key = `${r.session}\0${r.agent}\0${id}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      };
-      const hosts = new Map(sources.map((s) => [s.id, s.host]));
-      const host = (r: SourceRecord): HostName => hosts.get(r.session) ?? "claude";
-      const { sessions, unreadable } = readAll(
-        sources,
-        (r) => {
-          if (r.copied) return;
-          if (r.type === "message") {
-            if (r.role === "user" && r.agent === "" && r.kind === "human" && !firstPrompt.has(r.session))
-              firstPrompt.set(r.session, cut(r.text, 200));
-            const who = whoOf(r);
-            if (!keepPairs.has(`${who}:${r.kind}`) || !inTime(r.t) || !matchesAll(terms, r.text) || !once(r, r.id))
-              return;
-            add({
-              t: r.t,
-              host: host(r),
-              session: r.session,
-              agent: r.agent,
-              id: r.id,
-              turn: r.turn,
-              who,
-              kind: r.kind,
-              call: null,
-              text: near(r.text),
-            });
-          } else if (r.type === "result" && tools) {
-            const kind = r.outcome === "error" ? "error" : "result";
-            if (!keepPairs.has(`tool:${kind}`) || !inTime(r.t)) return;
-            const text = textOf(r.content);
-            if (!matchesAll(terms, text) || !once(r, r.call)) return;
-            add({
-              t: r.t,
-              host: host(r),
-              session: r.session,
-              agent: r.agent,
-              id: r.call,
-              turn: r.turn,
-              who: "tool",
-              kind,
-              call: r.call,
-              text: near(text),
-            });
-          }
-        },
-        () => wanted,
-      );
-      const inScope = [...sessions.values()].filter((s) => s.source !== null && s.start !== null && keep(s));
-      const all = inScope.flatMap((s) => best.get(s.id) ?? []).sort((a, b) => b.t - a.t);
-      const total = inScope.reduce((n, s) => n + (counts.get(s.id) ?? 0), 0);
-      const top = all.slice(0, limit);
-      const names = tools ? callNames(sources, top) : new Map<string, string>();
-      const redact = secretsRedactor();
-      const hits = top.map((f): Hit => {
-        const s = sessions.get(f.session);
-        return {
-          ref: refOf(f.host, f.session, f.agent, f.id ?? f.turn ?? ""),
-          t: stamp(f.t),
-          project: s?.project ?? "",
-          title: redact(titleOf(s, firstPrompt.get(f.session))),
-          who: f.who,
-          kind: f.kind,
-          ...(f.agent && { subagent: f.agent }),
-          ...(f.call && names.has(f.call) && { tool: names.get(f.call) }),
-          excerpt: excerpt(redact(f.text), terms),
-        };
-      });
-      return { answer: { hits, more: total - hits.length, unreadable }, sessions: inScope.length };
     });
+    const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
     return {
-      scope,
-      hits: answer.hits,
-      more: answer.more,
-      ...(answer.unreadable && { unreadable: answer.unreadable }),
+      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, current),
+      sessions,
+      hits,
+      more: total - hits.length,
+      ...(unreadable && { unreadable }),
     };
   } catch (e) {
     if (e instanceof NotFound) return e.missing;
@@ -587,19 +829,22 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
 
 /** The tools of the calls whose results are hits, read again from the
  * transcripts that hold them, only the lines that name them. */
-function callNames(sources: SessionSource[], hits: Found[]): Map<string, string> {
-  const ids = new Set(hits.map((h) => h.call).filter((c): c is string => c !== null));
+function callNames(found: SessionSource[], hits: Match[]): Map<string, string> {
   const names = new Map<string, string>();
-  if (!ids.size) return names;
-  const files = new Set(hits.map((h) => h.session));
-  const list = sources.filter((s) => files.has(s.id));
+  const want = hits.filter((h) => h.call !== null);
+  if (!want.length) return names;
+  const ids = new Set(want.map((h) => h.call!));
+  const locators = new Set(want.map((h) => h.locator));
+  const sources = found
+    .filter((s) => locators.has(s.locator) || s.subagents.some((a) => locators.has(a.locator)))
+    .map((s) => ({ ...s, subagents: s.subagents.filter((a) => locators.has(a.locator)) }));
   const needles = [...ids];
   readAll(
-    list,
+    sources,
     (r) => {
       if (r.type === "call" && r.id !== null && ids.has(r.id) && r.name) names.set(r.id, r.name);
     },
-    () => (line) => needles.some((id) => line.includes(id)),
+    (loc) => (locators.has(loc) ? (line) => needles.some((id) => line.includes(id)) : false),
   );
   return names;
 }
@@ -622,11 +867,19 @@ export interface SessionLine {
   fork?: string;
 }
 
+/** A session whose transcript is here and cannot be read: why, and when it
+ * last changed. */
+export interface UnreadableLine {
+  ref: string;
+  end: string;
+  unreadable: string;
+}
+
 /** What sessions answers: where it looked, the sessions the last active
  * first, and how many more past the limit. */
 export interface SessionsAnswer {
   scope: ScopeAnswer;
-  sessions: SessionLine[];
+  sessions: (SessionLine | UnreadableLine)[];
   more: number;
 }
 
@@ -634,49 +887,46 @@ export interface SessionsAnswer {
  * prompts and titles tells. */
 export function sessions(o: Scope & { limit?: number }): SessionsAnswer | Missing {
   const limit = o.limit ?? 20;
+  const turns = new Map<string, number>();
+  const firsts = new Firsts();
+  // A turn a session wrote twice counts once.
+  const seen = new Set<string>();
+  const onRecord = (r: SourceRecord) => {
+    firsts.add(r);
+    if (r.copied || r.agent !== "" || r.type !== "turn" || seen.has(`${r.session}\0${r.id}`)) return;
+    seen.add(`${r.session}\0${r.id}`);
+    turns.set(r.session, (turns.get(r.session) ?? 0) + 1);
+  };
   try {
-    const { answer, scope } = scoped<{ list: SessionLine[]; more: number }>(o, (sources, keep) => {
-      const turns = new Map<string, number>();
-      const firstPrompt = new Map<string, string>();
-      // A turn a session wrote twice counts once.
-      const seen = new Set<string>();
-      const { sessions } = readAll(
-        sources,
-        (r) => {
-          if (r.copied || r.agent !== "") return;
-          if (r.type === "turn" && !seen.has(`${r.session}\0${r.id}`)) {
-            seen.add(`${r.session}\0${r.id}`);
-            turns.set(r.session, (turns.get(r.session) ?? 0) + 1);
-          }
-          if (r.type === "message" && r.role === "user" && r.kind === "human" && !firstPrompt.has(r.session))
-            firstPrompt.set(r.session, cut(r.text, 200));
-        },
-        () => false,
-      );
-      const inScope = [...sessions.values()]
-        .filter(
-          (s): s is Session & { source: SessionSource; start: number } =>
-            s.source !== null &&
-            s.start !== null &&
-            keep(s) &&
-            (o.until === undefined || s.start < o.until) &&
-            (o.since === undefined || lastActive(s) >= o.since),
-        )
-        .sort((a, b) => lastActive(b) - lastActive(a));
-      const redact = secretsRedactor();
-      const list = inScope.slice(0, limit).map((s): SessionLine => ({
+    const got = scoped(o, (sources) => readAll(sources, onRecord, () => false));
+    const inWin = got.sessions.filter((s) => inWindow(s, o));
+    const redact = secretsRedactor();
+    const lines: { at: number; line: SessionLine | UnreadableLine }[] = inWin.map((s) => ({
+      at: lastActive(s),
+      line: {
         ref: refOf(s.host, s.id),
         project: s.project,
-        title: redact(titleOf(s, firstPrompt.get(s.id))),
+        title: firsts.title(s, s.id, redact),
         start: stamp(s.start),
         end: stamp(lastActive(s)),
         turns: turns.get(s.id) ?? 0,
         ...(s.source.subagents.length && { subagents: s.source.subagents.length }),
         ...(s.fork && { fork: refOf(s.host, s.fork.session) }),
-      }));
-      return { answer: { list, more: inScope.length - list.length }, sessions: inScope.length };
-    });
-    return { scope, sessions: answer.list, more: answer.more };
+      },
+    }));
+    for (const { source, error } of got.failed)
+      if (o.since === undefined || source.updated >= o.since)
+        lines.push({
+          at: source.updated,
+          line: { ref: refOf(source.host, source.id), end: stamp(source.updated), unreadable: error },
+        });
+    lines.sort((a, b) => b.at - a.at);
+    const list = lines.slice(0, limit).map((x) => x.line);
+    return {
+      scope: scopeAnswer(got, inWin.length, currentOf(o, got.sessions)),
+      sessions: list,
+      more: lines.length - list.length,
+    };
   } catch (e) {
     if (e instanceof NotFound) return e.missing;
     throw e;
@@ -752,8 +1002,7 @@ class TurnOf {
   }
 }
 
-/** What a session's own records say: its turns, each with its prompt, and
- * what the first prompt was. */
+/** What a session's own records say: its turns, each with its prompt. */
 class Outline {
   readonly session: string;
   readonly agent: string;
@@ -808,19 +1057,34 @@ const narrowed = (src: SessionSource, part: SubagentSource | null): SessionSourc
 
 /**
  * Reads a session, and one of its subagents' transcripts, handing the
- * records to `sink`: the subagent's whole, or the session's own where `full`
- * and none is given, and of the others only what places the rest. A fork's
- * records copied from its parent are the parent's, marked `copied`, read
- * alone as with its folder.
+ * records to `sink` and to `firsts`: the subagent's whole, or the session's
+ * own where `full` and none is given, and of the others only what places the
+ * rest.
  */
 function readSession(
   src: SessionSource,
   part: SubagentSource | null,
   sink: { add: (r: SourceRecord) => void },
   full: boolean,
-): Map<string, Session> {
+  firsts: Firsts,
+): Read {
   const whole = part ? part.locator : full ? src.locator : null;
-  return readAll([narrowed(src, part)], sink.add, (loc) => loc === whole).sessions;
+  const got = readAll(
+    [narrowed(src, part)],
+    (r) => {
+      firsts.add(r);
+      sink.add(r);
+    },
+    (loc) => loc === whole,
+  );
+  for (const loc of [src.locator, part?.locator])
+    if (loc && got.failed.has(loc))
+      throw new NotFound({
+        ref: refOf(src.host, src.id, part?.id ?? ""),
+        error: "unreadable",
+        message: `the transcript of session ${src.id}${part ? `'s subagent ${part.id}` : ""} is here and cannot be read: ${got.failed.get(loc)}`,
+      });
+  return got;
 }
 
 /** What a reference names, found: the session, its subagent where it names
@@ -831,6 +1095,7 @@ interface Located {
   part: SubagentSource | null;
   agent: string;
   turn: TurnOf | null;
+  firsts: Firsts;
   /** The fork whose copy it was read from, where its own transcript is gone. */
   copy: SessionSource | null;
 }
@@ -842,7 +1107,7 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
   const found = discoverAll();
   let src: SessionSource;
   try {
-    src = findSource(found, ref, given);
+    src = findSource(found, ref, given, false);
   } catch (e) {
     if (e instanceof NotFound && e.missing.error === "absent") return fromCopies(found, ref, given);
     throw e;
@@ -853,9 +1118,11 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
   const part = src.subagents.find((s) => s.id === agentId) ?? null;
   if (agentId && !part && agentId !== "sidechain")
     throw new NotFound({ ref: given, error: "no-record", message: `session ${src.id} has no subagent ${agentId}` });
-  if (!id && !(agentId && firstTurn)) return { src, session: undefined, part, agent: agentId, turn: null, copy: null };
+  const firsts = new Firsts();
+  if (!id && !(agentId && firstTurn))
+    return { src, session: undefined, part, agent: agentId, turn: null, firsts, copy: null };
   const turn = new TurnOf(id || null, agentId);
-  let sessions = readSession(src, part, turn, true);
+  let { sessions } = readSession(src, part, turn, true, firsts);
   let where = part;
   if (!turn.target && !agentId && src.subagents.length) {
     // A subagent's record named without its subagent.
@@ -866,7 +1133,7 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
     where = src.subagents.find((s) => s.locator === files[0]) ?? null;
     if (where) {
       turn.reset();
-      sessions = readSession(src, where, turn, true);
+      ({ sessions } = readSession(src, where, turn, true, firsts));
     }
   }
   const t = turn.target;
@@ -882,39 +1149,51 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
     // A copy: the record is the session's that wrote it first.
     return locate(refOf(src.host, t.session, t.agent, recordId(t)), { depth: depth + 1 });
   }
-  return { src, session: sessions.get(t.session), part: where, agent: t.agent, turn, copy: t.copied ? src : null };
+  return {
+    src,
+    session: sessions.get(t.session),
+    part: where,
+    agent: t.agent,
+    turn,
+    firsts,
+    copy: t.copied ? src : null,
+  };
 }
 
 /** A record's own id, which its reference ends with: a result's is its
- * call's. */
-const recordId = (r: TurnPart) => (r.type === "result" ? r.call : r.id) ?? r.turn ?? "";
+ * call's; for a record the host wrote without one, its turn's. */
+const recordId = (r: TurnPart) => partOf(r.type === "result" ? r.call : r.id, r.turn);
 
 /** Whether a reference's second part names a subagent of the session. */
 const isAgent = (src: SessionSource, part: string) => part === "sidechain" || src.subagents.some((s) => s.id === part);
 
 /** A record of a session whose transcript is gone, read from the forks that
- * copied it; a NotFound where none holds it. */
+ * copied it; a NotFound, naming them, where none holds it. */
 function fromCopies(found: SessionSource[], ref: ParsedRef, given: string): Located {
   const id = ref.rest.at(-1);
-  const holders = found
-    .filter((s) => s.host === ref.host && holding([s.locator], [id ?? ref.session]).length)
-    .sort((a, b) => (a.created ?? a.updated) - (b.created ?? b.updated));
-  if (!id || !holders.length) throw new NotFound(absent(found, ref, given, holders));
+  const holders = forksHolding(found, ref);
+  const missing = absent(found, ref, given, holders);
+  if (!id || !holders.length) throw new NotFound(missing);
   const turn = new TurnOf(id);
+  const firsts = new Firsts();
   const { sessions } = readAll(
     holders.map((s) => narrowed(s, null)),
-    turn.add,
+    (r) => {
+      firsts.add(r);
+      turn.add(r);
+    },
   );
   const t = turn.target;
-  if (!t || !t.session.toLowerCase().startsWith(ref.session.toLowerCase()))
-    throw new NotFound(absent(found, ref, given, holders));
+  if (!t || !t.session.toLowerCase().startsWith(ref.session.toLowerCase())) throw new NotFound(missing);
   const copy = holders.find((s) => s.locator === t.locator)!;
-  return { src: copy, session: sessions.get(t.session), part: null, agent: t.agent, turn, copy };
+  return { src: copy, session: sessions.get(t.session), part: null, agent: t.agent, turn, firsts, copy };
 }
 
 // --- show -------------------------------------------------------------------
 
-/** A part of what show prints: a message, or a call with its result. */
+/** A part of what show prints: a message, or a call with its result. Its
+ * reference follows its session's, and its time is its hour on the day of
+ * the answer's `t`, else its day and hour. */
 export interface Item {
   ref: string;
   t: string;
@@ -926,7 +1205,7 @@ export interface Item {
   args?: string;
   result?: string;
   error?: true;
-  /** The subagent the call started, by its reference. */
+  /** The subagent the call started, by its id. */
   subagent?: string;
   /** The item the reference names. */
   at?: true;
@@ -943,18 +1222,21 @@ export interface SessionBrief {
  * left out of them. */
 export interface TurnAnswer {
   ref: string;
+  t: string;
   session: SessionBrief;
   turn?: string;
   /** A subagent's turns, where it had more than the one shown. */
   turns?: number;
   items: Item[];
+  /** The items left out before and after those shown, and the characters
+   * of text not shown, theirs and what was cut of the others. */
   left?: { before?: number; after?: number; chars?: number };
   /** The fork whose copy was read, where the record's own transcript is gone. */
   copy?: string;
 }
 
 /** What show answers for a session or a subagent: its turns, by their
- * prompts. */
+ * prompts, and its subagents, their references following its own. */
 export interface OutlineAnswer {
   ref: string;
   project: string;
@@ -968,13 +1250,21 @@ export interface OutlineAnswer {
   left?: { turns?: number; subagents?: number };
 }
 
-// What show gives each item at least, and a call's arguments at most.
-const ITEM_CHARS = 100;
+// What show gives a text at least, the record's, the prompt's and the final
+// answer's, then each other item's, before it gives any of them more; a
+// call's arguments at most; and a turn's prompt in a session's outline.
+const MIN_TEXT = 40;
+const TARGET_CAP = 1500;
+const MUST_CAP = 500;
+const ITEM_CAP = 160;
 const ARGS_CHARS = 120;
 const PROMPT_CHARS = 160;
+const SUBAGENTS = 10;
+// What `left` takes, at most.
+const LEFT = 64;
 
-/** The turn around what a reference names, its items' text cut to about
- * `size` characters; for a session or a subagent, its turns. */
+/** The turn around what a reference names, in about `size` characters of
+ * JSON; for a session or a subagent, its turns. */
 export function show(given: string, { size = 4000 }: { size?: number } = {}): TurnAnswer | OutlineAnswer | Missing {
   try {
     const at = locate(given, { firstTurn: true });
@@ -986,46 +1276,57 @@ export function show(given: string, { size = 4000 }: { size?: number } = {}): Tu
   }
 }
 
-/** The turns of a session or a subagent, each by its prompt. */
+/** The turns of a session or a subagent, each by its prompt: the first and
+ * the last, then those next to them, as many as `size` holds. */
 function outline(at: Located, size: number): OutlineAnswer {
   const o = new Outline(at.src.id, at.agent);
-  const sessions = readSession(at.src, at.part, o, false);
+  const { sessions } = readSession(at.src, at.part, o, false, at.firsts);
   const s = sessions.get(at.src.id);
   const redact = secretsRedactor();
   const host = at.src.host;
-  const firstPrompt = o.turns.find((x) => x.kind === "human")?.text;
-  const turnItems = o.turns.map((x): Item => ({
-    ref: refOf(host, at.src.id, at.agent, x.id),
-    t: stamp(x.t),
-    who: at.agent ? "subagent" : USER_KINDS.has(x.kind) ? "user" : "host",
-    kind: x.kind,
-    text: clipTo(oneLine(redact(x.text)), PROMPT_CHARS, false),
-  }));
-  const room = Math.max(2, Math.floor(size / (PROMPT_CHARS + 60)));
-  const head = Math.ceil(room / 2);
-  const items =
-    turnItems.length <= room
-      ? turnItems
-      : [...turnItems.slice(0, head), ...turnItems.slice(turnItems.length - (room - head))];
-  const subs = at.agent ? [] : at.src.subagents.map((x) => refOf(host, at.src.id, x.id));
-  const shownSubs = subs.slice(0, Math.max(5, room));
-  const left = {
-    ...(turnItems.length > items.length && { turns: turnItems.length - items.length }),
-    ...(subs.length > shownSubs.length && { subagents: subs.length - shownSubs.length }),
-  };
   const times = o.turns.map((x) => x.t);
-  return {
+  const day = times.length ? localDay(Math.min(...times)) : "";
+  const subs = at.agent ? [] : at.src.subagents.map((x) => x.id);
+  const shownSubs = subs.slice(0, SUBAGENTS);
+  const base: OutlineAnswer = {
     ref: refOf(host, at.src.id, at.agent),
     project: s?.project ?? "",
-    title: redact(titleOf(s, firstPrompt)),
+    title: at.firsts.title(s, at.src.id, redact),
     ...(times.length && { start: stamp(Math.min(...times)) }),
     end: stamp(at.part ? Math.max(fileTime(at.part.locator), ...times) : lastActive(s ?? null, at.src)),
     turns: o.turns.length,
     ...(!at.agent && s?.fork && { fork: refOf(host, s.fork.session) }),
-    items,
+    items: [],
     ...(shownSubs.length && { subagents: shownSubs }),
-    ...(Object.keys(left).length && { left }),
   };
+  const turnItem = (x: Outline["turns"][number]): Item => ({
+    ref: partOf(x.id),
+    t: clock(x.t, day),
+    who: at.agent ? "subagent" : USER_KINDS.has(x.kind) ? "user" : "host",
+    kind: x.kind,
+    text: clip(oneLine(redact(x.text)), PROMPT_CHARS, false),
+  });
+  let budget = size - JSON.stringify(base).length - LEFT;
+  const n = o.turns.length;
+  const order: number[] = [];
+  for (let i = 0; order.length < n; i++) {
+    order.push(i);
+    if (order.length < n) order.push(n - 1 - i);
+  }
+  const shown = new Map<number, Item>();
+  for (const i of order) {
+    const item = turnItem(o.turns[i]);
+    const cost = JSON.stringify(item).length + 1;
+    if (cost > budget && shown.size) break;
+    shown.set(i, item);
+    budget -= cost;
+  }
+  const items = [...shown.keys()].sort((a, b) => a - b).map((i) => shown.get(i)!);
+  const left = {
+    ...(n > items.length && { turns: n - items.length }),
+    ...(subs.length > shownSubs.length && { subagents: subs.length - shownSubs.length }),
+  };
+  return { ...base, items, ...(Object.keys(left).length && { left }) };
 }
 
 const fileTime = (file: string) => {
@@ -1038,20 +1339,50 @@ const fileTime = (file: string) => {
 
 const calls = callReader([]);
 
-/** A call's arguments in short: what the build shows of it, else its JSON. */
+// How much of a call's arguments, on one line, is blanked before it is cut:
+// what is printed is its head.
+const ARGS_READ = 4000;
+
+/** A call's arguments in short, blanked: what the build shows of it, else
+ * its JSON. */
 function argsOf(redact: Redactor, name: string, input: unknown): string {
   const inp = redact.args(input);
   const detail = calls.detailOf(name, inp);
-  return clipTo(oneLine(detail || dumps(inp, { ascii: false })), ARGS_CHARS, false);
+  return clip(oneLine(cut(detail || dumps(inp, { ascii: false }), ARGS_READ)), ARGS_CHARS, false);
 }
 
-/** The turn a record is in, as items cut to about `size` characters. */
+/** An item of a turn, before it is cut: its texts whole, not blanked yet. */
+interface Draft {
+  item: Item;
+  /** Its texts as recorded, and what JSON writes of each. */
+  fields: { name: "text" | "result"; raw: string; length: number }[];
+  /** The call's arguments, blanked when the item is shown, and about how
+   * long JSON writes them then. */
+  input?: { name: string; value: unknown; estimate: number };
+}
+
+// What blanking may add to a call's arguments in short: a short secret
+// becomes "[redacted secret]".
+const BLANKING = 24;
+
+/** About how long JSON writes a call's arguments in short, blanked, from
+ * what they say unblanked, which is not printed. */
+function argsLength(name: string, input: unknown): number {
+  const detail = calls.detailOf(name, input) || (JSON.stringify(input) ?? "");
+  return Math.min(ARGS_CHARS, jsonLength(oneLine(cut(detail, 4 * ARGS_CHARS))) + BLANKING);
+}
+
+/** The turn a record is in, as items in `size` characters of JSON: the
+ * turn's prompt, the record and the final answer, then the items nearest the
+ * record, as many as fit; each text cut to its share, which never shrinks as
+ * the size grows. */
 function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
   const t = turn.target!;
   const host = at.src.host;
   const session = t.session;
   const redact = secretsRedactor();
-  const ref = (agent: string, id: string | null) => refOf(host, session, agent, id ?? turn.turn ?? "");
+  const rel = (agent: string, id: string | null) => [agent, partOf(id, turn.turn)].filter(Boolean).join("/");
+  const day = t.t !== null ? localDay(Math.floor(t.t)) : "";
   const results = new Map<string, ResultRecord>();
   for (const r of turn.records) if (r.type === "result" && r.call !== null) results.set(r.call, r);
   const called = new Set(turn.records.filter((r) => r.type === "call").map((r) => r.id));
@@ -1059,107 +1390,177 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
   // stand for it.
   const byCalls = t.type === "message" && !t.text && turn.records.some((r) => r.type === "call" && r.message === t.id);
   const isAt = (r: TurnPart) => r === t || (byCalls && r.type === "call" && r.message === t.id);
-  // Each item, with its texts whole, to be cut once all are known.
-  const items: {
-    item: Omit<Item, "at" | "error"> & { at: boolean; error?: boolean };
-    text?: string;
-    result?: string;
-  }[] = [];
+  const drafts: (Draft & { at: boolean; opener: boolean; final: boolean })[] = [];
+  const field = (name: "text" | "result", raw: string) => ({ name, raw, length: jsonLength(raw) });
+  const speaker = t.agent ? "subagent" : "agent";
   for (const r of turn.records) {
     if (r.t === null) continue;
+    const base = { ref: rel(r.agent, r.type === "result" ? r.call : r.id), t: clock(r.t, day) };
     if (r.type === "message") {
       const who = whoOf(r);
       // The turn's prompt, words, and what the reference names; not what
       // the host adds, nor a message that only holds calls.
-      const shown = r.id === turn.turn || (r === t && !byCalls) || (who !== "host" && r.text !== "");
-      if (!shown) continue;
-      items.push({
-        item: { ref: ref(r.agent, r.id), t: stamp(r.t), who, kind: r.kind, at: isAt(r) },
-        text: redact(r.text),
+      const opener = r.id !== null && r.id === turn.turn;
+      if (!(opener || (r === t && !byCalls) || (who !== "host" && r.text !== ""))) continue;
+      drafts.push({
+        item: { ...base, who, kind: r.kind },
+        fields: [field("text", r.text)],
+        at: isAt(r),
+        opener,
+        final: who === speaker && r.kind === "text" && r.agent === t.agent,
       });
     } else if (r.type === "call") {
       const res = r.id !== null ? results.get(r.id) : undefined;
-      items.push({
+      drafts.push({
         item: {
-          ref: ref(r.agent, r.id),
-          t: stamp(r.t),
+          ...base,
           who: r.agent ? "subagent" : "agent",
           call: r.name ?? "?",
-          args: argsOf(redact, r.name ?? "", r.input),
-          error: res?.outcome === "error",
-          ...(res?.subagent && { subagent: refOf(host, session, res.subagent) }),
-          at: isAt(r),
+          ...(res?.outcome === "error" && { error: true as const }),
+          ...(res?.subagent && { subagent: res.subagent }),
         },
-        ...(res && { result: redact(answerOf(res.content)) }),
+        fields: res ? [field("result", answerOf(res.content))] : [],
+        input: { name: r.name ?? "", value: r.input, estimate: argsLength(r.name ?? "", r.input) },
+        at: isAt(r),
+        opener: false,
+        final: false,
       });
     } else if (!called.has(r.call)) {
       // A result whose call is not in the turn.
-      items.push({
-        item: {
-          ref: ref(r.agent, r.call),
-          t: stamp(r.t),
-          who: "tool",
-          kind: r.outcome === "error" ? "error" : "result",
-          at: isAt(r),
-        },
-        result: redact(answerOf(r.content)),
+      drafts.push({
+        item: { ...base, who: "tool", kind: r.outcome === "error" ? "error" : "result" },
+        fields: [field("result", answerOf(r.content))],
+        at: isAt(r),
+        opener: false,
+        final: false,
       });
     }
   }
-  // The turn's first item, and a window around the record, as many items as
-  // the size holds.
-  const room = Math.max(3, Math.floor(size / ITEM_CHARS));
   const target = Math.max(
     0,
-    items.findIndex((x) => x.item.at),
+    drafts.findIndex((d) => d.at),
   );
-  let from = 1,
-    to = items.length;
-  if (items.length > room) {
-    from = Math.max(1, Math.min(target - Math.floor((room - 1) / 2), items.length - (room - 1)));
-    to = from + room - 1;
-  }
-  const kept = items.length ? [items[0], ...items.slice(from, to)] : [];
-  // The texts share what the arguments leave of the size.
-  const lens = kept.flatMap((x) => [x.text, x.result].filter((v) => v !== undefined).map(length));
-  const args = kept.reduce((n, x) => n + (x.item.args ? length(x.item.args) : 0), 0);
-  const allowed = shares(lens, Math.max(0, size - args));
-  let k = 0,
-    chars = 0;
-  const clip = (s: string, ends: boolean) => {
-    chars += Math.max(0, lens[k] - allowed[k]);
-    return clipTo(s, allowed[k++], ends);
-  };
-  const out = kept.map(({ item, text, result }): Item => {
-    const said = text !== undefined ? clip(text, false) : undefined;
-    const answered = result !== undefined ? clip(result, true) : undefined;
-    return {
-      ref: item.ref,
-      t: item.t,
-      who: item.who,
-      ...(item.kind && { kind: item.kind }),
-      ...(said !== undefined && { text: said }),
-      ...(item.call && { call: item.call, args: item.args }),
-      ...(answered !== undefined && { result: answered }),
-      ...(item.error && { error: true as const }),
-      ...(item.subagent && { subagent: item.subagent }),
-      ...(item.at && { at: true as const }),
-    };
-  });
-  const before = from - 1,
-    after = items.length - to;
-  const left = { ...(before > 0 && { before }), ...(after > 0 && { after }), ...(chars && { chars }) };
-  const s = at.session;
-  const prompt = turn.records.find((r) => r.type === "message" && r.kind === "human") as MessageRecord | undefined;
-  return {
-    ref: ref(t.agent, recordId(t)),
-    session: { ref: refOf(host, session), project: s?.project ?? "", title: redact(titleOf(s, prompt?.text)) },
-    ...(turn.turn && { turn: ref(t.agent, turn.turn) }),
+  const prompt = Math.max(
+    0,
+    drafts.findIndex((d) => d.opener),
+  );
+  const finalAt = drafts.findLastIndex((d) => d.final);
+  const envelope: Omit<TurnAnswer, "items"> & { items: Item[] } = {
+    ref: refOf(host, session, t.agent, recordId(t)),
+    t: t.t !== null ? stamp(t.t) : "",
+    session: {
+      ref: refOf(host, session),
+      project: at.session?.project ?? "",
+      title: at.firsts.title(at.session, session, redact),
+    },
+    ...(turn.turn && isPart(turn.turn) && { turn: rel(t.agent, turn.turn) }),
     ...(turn.id === null && turn.turns > 1 && { turns: turn.turns }),
-    items: out,
-    ...(Object.keys(left).length && { left }),
+    items: [],
     ...(at.copy && { copy: refOf(host, at.copy.id) }),
   };
+  const must = [...new Set([target, prompt, finalAt].filter((i) => i >= 0 && i < drafts.length))];
+  const near: number[] = [];
+  for (let d = 1; d < drafts.length; d++)
+    for (const i of [target - d, target + d]) if (i >= 0 && i < drafts.length && !must.includes(i)) near.push(i);
+  // What JSON writes of an item but its texts, its arguments about as long
+  // as once blanked.
+  const skeleton = (d: Draft) =>
+    JSON.stringify({
+      ...d.item,
+      ...Object.fromEntries(d.fields.map((f) => [f.name, ""])),
+      ...(d.input && { args: "" }),
+      at: true,
+    }).length +
+    1 +
+    (d.input?.estimate ?? 0);
+  const plan = (budget: number) => {
+    const allot = drafts.map((d) => d.fields.map(() => 0));
+    const placed = new Set<number>();
+    const place = (i: number, force: boolean) => {
+      const cost = skeleton(drafts[i]) + drafts[i].fields.reduce((n, f) => n + Math.min(f.length, MIN_TEXT), 0);
+      if (!force && cost > budget) return false;
+      placed.add(i);
+      budget -= cost;
+      drafts[i].fields.forEach((f, k) => (allot[i][k] = Math.min(f.length, MIN_TEXT)));
+      return true;
+    };
+    const raise = (i: number, cap: number) =>
+      drafts[i].fields.forEach((f, k) => {
+        const give = Math.max(0, Math.min(Math.min(f.length, cap) - allot[i][k], budget));
+        allot[i][k] += give;
+        budget -= give;
+      });
+    for (const i of must) place(i, true);
+    raise(target, TARGET_CAP);
+    for (const i of must) raise(i, MUST_CAP);
+    let all = true;
+    for (const i of near) {
+      if (!place(i, false)) {
+        all = false;
+        break;
+      }
+      raise(i, ITEM_CAP);
+    }
+    if (all) {
+      // Every item is shown: what is left goes to the texts still cut,
+      // shared evenly.
+      const cells = drafts.flatMap((d, i) => d.fields.map((f, k) => [i, k] as const));
+      const more = shares(
+        cells.map(([i, k]) => drafts[i].fields[k].length - allot[i][k]),
+        budget,
+      );
+      cells.forEach(([i, k], j) => (allot[i][k] += more[j]));
+    }
+    return { allot, placed };
+  };
+  const render = (budget: number): TurnAnswer => {
+    const { allot, placed } = plan(budget);
+    let chars = 0;
+    const items: Item[] = [];
+    drafts.forEach((d, i) => {
+      if (!placed.has(i)) {
+        chars += d.fields.reduce((n, f) => n + f.length, 0);
+        return;
+      }
+      const texts: Partial<Item> = {};
+      d.fields.forEach((f, k) => {
+        const whole = redact(f.raw);
+        const shown = clip(whole, allot[i][k], f.name === "result");
+        chars += Math.max(0, jsonLength(whole) - jsonLength(shown));
+        texts[f.name] = shown;
+      });
+      const { ref, t: when, who, kind, call, error, subagent } = d.item;
+      items.push({
+        ref,
+        t: when,
+        who,
+        ...(kind && { kind }),
+        ...(texts.text !== undefined && { text: texts.text }),
+        ...(call && { call }),
+        ...(d.input && { args: argsOf(redact, d.input.name, d.input.value) }),
+        ...(texts.result !== undefined && { result: texts.result }),
+        ...(error && { error }),
+        ...(subagent && { subagent }),
+        ...(d.at && { at: true as const }),
+      });
+    });
+    const shownAt = [...placed];
+    const before = drafts.filter((_, i) => i < target && !placed.has(i)).length;
+    const after = drafts.length - before - shownAt.length;
+    const left = { ...(before > 0 && { before }), ...(after > 0 && { after }), ...(chars > 0 && { chars }) };
+    return { ...envelope, items, ...(Object.keys(left).length && { left }) };
+  };
+  // Blanking may make arguments longer than planned: planned again with
+  // what they took over.
+  let room = size - JSON.stringify(envelope).length - LEFT;
+  let out = render(room);
+  for (let tries = 0; tries < 3; tries++) {
+    const over = JSON.stringify(out).length - size;
+    if (over <= 0) break;
+    room -= over;
+    out = render(room);
+  }
+  return out;
 }
 
 /** What a tool answered, as text: `[image]` for images alone. */
@@ -1195,20 +1596,20 @@ export function resolve(given: string): ResolveAnswer | Missing {
     const redact = secretsRedactor();
     if (!at.turn) {
       const o = new Outline(at.src.id, at.agent);
-      const sessions = readSession(at.src, at.part, o, false);
+      const { sessions } = readSession(at.src, at.part, o, false, at.firsts);
       const s = sessions.get(at.src.id);
       return {
         ref: refOf(host, at.src.id, at.agent),
         type: at.agent ? "subagent" : "session",
         project: s?.project ?? "",
-        title: redact(titleOf(s, o.turns.find((x) => x.kind === "human")?.text)),
+        title: at.firsts.title(s, at.src.id, redact),
         turns: o.turns.length,
         file: at.part ? at.part.locator : at.src.locator,
       };
     }
     const t = at.turn.target!;
     const s = at.session;
-    const id = t.type === "result" ? (t.call ?? "") : (t.id ?? "");
+    const id = recordId(t);
     const call = t.type === "call" ? t : null;
     const res =
       t.type === "result"
@@ -1216,19 +1617,17 @@ export function resolve(given: string): ResolveAnswer | Missing {
         : call
           ? (at.turn.records.find((r) => r.type === "result" && r.call === call.id) as ResultRecord | undefined)
           : undefined;
-    const firstPrompt = at.turn.records.find((r) => r.type === "message" && r.kind === "human") as
-      MessageRecord | undefined;
     return {
       ref: refOf(host, t.session, t.agent, id),
-      type: t.type === "message" ? (t.id === t.turn ? "turn" : "message") : "call",
+      type: t.type === "message" ? (t.id !== null && t.id === t.turn ? "turn" : "message") : "call",
       project: s?.project ?? "",
-      title: redact(titleOf(s, firstPrompt?.text)),
+      title: at.firsts.title(s, t.session, redact),
       ...(t.t !== null && { t: stamp(t.t) }),
       who: t.type === "message" ? whoOf(t) : t.agent ? "subagent" : "agent",
       ...(call?.name && { call: call.name }),
       ...(t.type === "message" && { kind: t.kind }),
       ...(res?.outcome === "error" && { error: true as const }),
-      ...(at.turn.turn && at.turn.turn !== id && { turn: refOf(host, t.session, t.agent, at.turn.turn) }),
+      ...(isPart(at.turn.turn) && at.turn.turn !== id && { turn: refOf(host, t.session, t.agent, at.turn.turn) }),
       file: t.locator,
       line: t.line,
       ...(at.copy && { copy: refOf(host, at.copy.id) }),

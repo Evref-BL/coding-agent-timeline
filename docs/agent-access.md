@@ -21,22 +21,33 @@ from what cannot be found.
 ## Where it looks
 
 Without an option, `sessions` and `search` look in the sessions started in
-the current folder or under it. Where no session started there, they look in
-the nearest folder above that has some. The answer's `scope` says where it
-looked and how many sessions it read:
+the current folder or under it. Where none started there, they look in the
+nearest folder above that has some, up to the folder just under the home
+folder. In the home folder, or above it, they look only at the sessions
+started in that very folder. The folder is chosen from the sessions that
+started there, whatever `--since` and `--until` say. The answer's `scope`
+says where it looked and how many of its sessions were active in the time
+asked for:
 
 ```json
 {"scope":{"dir":"/Users/x/work/shop","sessions":3}, …}
 ```
 
+Where no session started in the folder or under it, `scope` says so in
+`note`, with the option that looks further.
+
 - `--all` looks in every session on this machine.
-- `--project NAME` looks in the sessions of the project of that name, as each
-  hit's `project` names it.
-- `--session REF` looks in one session, its subagents included.
+- `--project NAME` looks in the sessions of the project of that name, as
+  `sessions` names it.
+- `--session REF`, for `search`, looks in one session, its subagents
+  included.
 - `--since TIME` and `--until TIME` keep what was written from a day, such as
   `2026-11-01`, or a time, such as `2026-11-01T14:05`, and before then. A day
-  given to `--until` is included. `--since` also leaves unread the
-  transcripts that last changed before it.
+  given to `--until` is included.
+
+The session asking, named by `CLAUDE_CODE_SESSION_ID` in the agent's
+environment, is named once in `scope.current`. Its current turn, the question
+being asked, is never a hit; its earlier turns are.
 
 ## sessions
 
@@ -52,8 +63,9 @@ looked and how many sessions it read:
 
 Each session's `turns` counts the prompts that opened its turns, `subagents`
 the subagents it ran, and `fork` names the session it was forked from. `end`
-is its last activity. `--limit N` keeps the N last active, and `more` counts
-the others.
+is its last activity. A session whose transcript cannot be read is listed
+with `unreadable`, saying why, and when it last changed. `--limit N` keeps
+the N last active, and `more` counts the others.
 
 ## search
 
@@ -63,18 +75,21 @@ coding-agent-timeline search totals --who tool --all
 
 ```json
 {"scope":{"all":true,"sessions":7},
+ "sessions":{"claude:aaaa1111-0000-4000-8000-000000000001":{"project":"shop","title":"Price list"}},
  "hits":[{"ref":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_a07","t":"2026-11-02T10:06:00+01:00",
-          "project":"shop","title":"Price list","who":"tool","kind":"result","tool":"Agent",
-          "excerpt":"The totals are in prices.md."}],
+          "who":"tool","kind":"result","tool":"Agent","excerpt":"The totals are in prices.md."}],
  "more":0}
 ```
 
 A message is a hit when it holds every word, in any order: a word matches
 the start of a word, in any case, so `play` finds "Playback" but not
 "Display". Words in quotes, `"pull request"`, match in that order, with any
-spaces between them. The hits come newest first, at most `--limit` (10
-unless said), and `more` counts the others. Each one's `excerpt` is the text
-around its first match, on one line.
+spaces between them; an argument that holds spaces is such a phrase, as a
+shell passes `search "pull request"`. The hits come newest first, at most
+`--limit` (10 unless said), and `more` counts the others. Each one's
+`excerpt` is the text around its first match, on one line, with an ellipsis
+where it was cut. `sessions` says each hit's session once: its key is the
+reference each of its hits starts with.
 
 `--who` says whose words to look in, and may be given again or with commas:
 
@@ -91,39 +106,48 @@ every one. `--kind` keeps one kind, such as `--kind command` or
 `--kind error`, and may be given again.
 
 A fork's transcript starts with its parent's records: they are hits once, as
-the parent's.
+the parent's. Where the parent's transcript is gone, they are hits of the
+fork's copy, and `copy` names the fork.
 
 ## show
 
 `show` opens what a reference names. For a record, it is the turn the
 record is in: its prompt, the agent's text, each call with its arguments in
-short and its result. The item the reference names has `"at":true`. `--size`
-says about how many characters of text to show (4000 unless said): a smaller
-size keeps fewer items around that one, and cuts their texts shorter. `left`
-counts the items and characters left out:
+short and its result. The item the reference names has `"at":true`. The
+answer's `t` is that record's time; each item's `t` is its hour on that day,
+or its day and hour on another. Each item's `ref` follows its session's:
+`toolu_a05` in the session `claude:aaaa1111-…` is
+`claude:aaaa1111-…/toolu_a05`.
+
+`--size` says how many characters of JSON to print at most (4000 unless
+said). The turn's prompt, the record and the agent's final answer are always
+shown, in short at the least; the items nearest the record come next, as
+many as fit. A larger size never shows less of a text. `left` counts the
+items left out before and after those shown, and in `chars` the characters
+of text not shown:
 
 ```sh
-coding-agent-timeline show claude:aaaa1111-0000-4000-8000-000000000001/toolu_a05 --size 300
+coding-agent-timeline show claude:aaaa1111-0000-4000-8000-000000000001/toolu_a05 --size 1000
 ```
 
 ```json
-{"ref":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_a05",
+{"ref":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_a05","t":"2026-11-02T10:00:40+01:00",
  "session":{"ref":"claude:aaaa1111-0000-4000-8000-000000000001","project":"shop","title":"Price list"},
- "turn":"claude:aaaa1111-0000-4000-8000-000000000001/aaaa1111-u001",
- "items":[{"ref":"claude:aaaa1111-0000-4000-8000-000000000001/aaaa1111-u001","t":"2026-11-02T10:00:00+01:00",
-           "who":"user","kind":"human","text":"Add the price list"},
-          {"ref":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_a04","t":"2026-11-02T10:00:30+01:00",
-           "who":"agent","call":"Bash","args":"gh pr create --fill","result":"https://github.com/example/shop/pull/7\n"},
-          {"ref":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_a05","t":"2026-11-02T10:00:40+01:00",
-           "who":"agent","call":"Bash","args":"npm test","result":"Exit code 1\nnpm error Missing script: \"test\"",
-           "error":true,"at":true}],
- "left":{"before":4,"after":2}}
+ "turn":"aaaa1111-u001",
+ "items":[{"ref":"aaaa1111-u001","t":"10:00:00","who":"user","kind":"human","text":"Add the price list"},
+          {"ref":"toolu_a04","t":"10:00:30","who":"agent","call":"Bash","args":"gh pr create --fill",
+           "result":"https://github.com/example/shop/pull/7\n"},
+          {"ref":"toolu_a05","t":"10:00:40","who":"agent","call":"Bash","args":"npm test",
+           "result":"Exit code 1\nnpm error Missing script: \"test\"","error":true,"at":true},
+          {"ref":"aaaa1111-u022","t":"10:00:45","who":"agent","kind":"text",
+           "text":"Done: the price list is in, and pull request 7 holds it."}],
+ "left":{"before":4,"after":1,"chars":171}}
 ```
 
-For a session, it is its turns, by their prompts, and its subagents'
-references. For a subagent, it is its first turn: what it was told, what it
-did and what it answered. A call that started a subagent names it in
-`subagent`, a reference `show` takes.
+For a session, it is its turns, by their prompts, the first and the last
+first, and its subagents' ids. For a subagent, it is its first turn: what it
+was told, what it did and what it answered. A call that started a subagent
+names it in `subagent`.
 
 ## resolve
 
@@ -153,10 +177,11 @@ them for a subagent's record.
 | `claude:SESSION/AGENT/RECORD` | a subagent's record                                                                      |
 
 None of these parts is a position, so a reference stays the same as the
-session goes on, as other sessions come, and from one build to the next.
-`show` and `resolve` also take the start of a session's id where no other
-session starts the same way, a reference without `claude:`, and a subagent's
-record named without its subagent.
+session goes on, as other sessions come, and from one build to the next. A
+record the host wrote without an id of its own is named by its turn, else by
+its session. `show` and `resolve` also take the start of a session's id
+where no other session starts the same way, a reference without `claude:`,
+and a subagent's record named without its subagent.
 
 A fork's transcript copies its parent's records with their ids. A copied
 record is the session's that wrote it first: its reference names that
@@ -174,16 +199,18 @@ A reference that cannot be found gets status 1 and says why in `error`:
 ```
 
 - `absent`: no transcript of that session on this machine. It may be another
-  machine's, or older than what the host keeps. `copies` names the forks that
-  copied some of it.
+  machine's, or older than what the host keeps. `copies` names the forks
+  whose transcripts hold copies of its records, the first few of them.
 - `ambiguous`: the start of an id that several sessions share. `candidates`
   names them.
 - `no-record`: the session is here, and holds no record or subagent of that
   id.
+- `unreadable`: the session's transcript is here and cannot be read.
 
 ## What it prints
 
-Strings shaped like keys, tokens and passwords are blanked in all it
-prints, as `[redacted secret]`, with the patterns of a session's report.
-Everything else is printed as the transcripts hold it, the person's prompts
-included: the answers are for the agent working on this machine.
+Strings shaped like keys, tokens and passwords are blanked in all it prints,
+as `[redacted secret]`, with the patterns of a session's report: each text is
+blanked whole before it is cut. Everything else is printed as the
+transcripts hold it, the person's prompts included: the answers are for the
+agent working on this machine.
