@@ -1,0 +1,336 @@
+// Pharo: the calls to Pharo's tools as a kind of their own, and the images
+// those calls made and ran as resources.
+//
+// A plugin is a module of this folder, named in config.json's `plugins`. The
+// build reads these exports from it, each optional but NAME and LABEL:
+//
+// - NAME, LABEL: its key in the page's data, and how the page names it.
+// - KINDS, kindOf(name): the kinds it gives calls, [{n, c}] with a colour
+//   token, and the index of the one a tool takes, or null.
+// - serverLabel(server): what an MCP server reads as in tool labels, or null.
+// - FAIL_PATTERNS: {failure class: pattern} added to the base's rules for
+//   that class; FAIL_SUBS: [[pattern, replacement]] that a failure's pattern
+//   goes through after the base's. Patterns are strings read as
+//   lib/text.ts's Pattern reads them.
+// - SKIP_DIRS: folders not searched for repositories.
+// - callDetail(name, arguments): the detail a call shows, what it acts on,
+//   or null to leave it to the base's rule.
+// - callFields(name, arguments): what it keeps of a call as the transcripts
+//   are read, or null for a call it has nothing to do with.
+// - resources(calls, t0): its resource types (see the note on the timeline's
+//   data), from the calls it kept fields of, in order: each {i, t, end, name,
+//   ok, project, cwd, fields}.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Pattern, cut, isDict, length, or, show, splitLines, strip, truthy } from "../lib/text.ts";
+import type { Kind, PluginCall, ResourceItem, ResourceType } from "../lib/types.ts";
+
+/** What it keeps of a call: the image it names, and whether it stops all. */
+export interface PharoFields {
+  image: string | null;
+  all: boolean;
+}
+
+export const NAME = "pharo";
+export const LABEL = "Pharo";
+export const KINDS: Kind[] = [{ n: "Pharo", c: "k0" }];
+
+export const kindOf = (name: string) => (name.toLowerCase().includes("pharo") ? 0 : null);
+
+/** Every Pharo server reads `pharo`, whichever plugin or project names it. */
+export const serverLabel = (server: string) => (server.includes("pharo") ? "pharo" : null);
+
+export const FAIL_PATTERNS: Record<string, string> = {
+  compilation: String.raw`OCCompilationError|OCCodeError|SyntaxErrorNotification|undeclared variable`,
+  unreachable: String.raw`no image is running`,
+  exception:
+    String.raw`\b(?:MessageNotUnderstood|ZeroDivide|SubscriptOutOfBounds|KeyNotFound|NotFound|` +
+    String.raw`AssertionFailure|PrimitiveFailed|SubclassResponsibility|UndefinedObject|NonBooleanReceiver|` +
+    String.raw`Error class)\b|doesNotUnderstand|did not understand|\w>>\w`,
+  domain: String.raw`\bno image\b`,
+};
+// A method's class, in `Class>>selector`, varies like a name.
+export const FAIL_SUBS: [string, string][] = [[String.raw`(?<=[ (])[A-Z][A-Za-z0-9]+(?=>>)`, "<Class>"]];
+export const SKIP_DIRS = ["pharo-local", "images"];
+
+const HOME = os.homedir();
+const LIFECYCLE: Record<string, string> = {
+  image_create: "create",
+  image_add: "create",
+  image_start: "start",
+  image_stop: "stop",
+  image_delete: "delete",
+};
+
+/** Names joined to fit the width, the rest counted: `A, B +3`. */
+export function listing(items: unknown, width = 60): string {
+  const all = (Array.isArray(items) ? items : [items]).filter(truthy).map(show);
+  let out = "";
+  for (const [k, item] of all.entries()) {
+    const more = k ? ` +${all.length - k}` : "";
+    if (out && length(out) + 2 + length(item) + length(` +${all.length - k - 1}`) > width) return out + more;
+    out = out ? `${out}, ${item}` : cut(item, width);
+  }
+  return cut(out, width);
+}
+
+const METHOD_HEAD = new Pattern(String.raw`\s*[A-Z]\w*(?:\s+class)?\s*>>\s*`);
+const KEYWORD = new Pattern(String.raw`\s*([A-Za-z_]\w*:)\s*[A-Za-z_]\w*`);
+const BINARY = new Pattern(String.raw`\s*([-+*/\\<>=~@%|&?,]+)\s*[A-Za-z_]\w*`);
+const UNARY = new Pattern(String.raw`\s*([A-Za-z_]\w*)`);
+
+/** A method's selector, from its source's pattern: `at:put:`, `+`, `size`. */
+export function selectorOf(source: unknown): string {
+  if (typeof source !== "string") return "";
+  const head = METHOD_HEAD.match(source);
+  let s = head ? source.slice(head[0].length) : source;
+  const keywords: string[] = [];
+  for (let m; (m = KEYWORD.match(s));) {
+    keywords.push(m[1]);
+    s = s.slice(m[0].length);
+  }
+  if (keywords.length) return keywords.join("");
+  const m = BINARY.match(s) || UNARY.match(s);
+  return m ? m[1] : "";
+}
+
+const TEMPS = new Pattern(String.raw`\s*(?:\|[^|]*\||"[^"]*")\s*`);
+
+/** The first line of code past its temporaries and comments. */
+export function firstStatement(given: unknown): string {
+  if (typeof given !== "string") return "";
+  let code = given;
+  for (let m; (m = TEMPS.match(code)) && m[0].length;) code = code.slice(m[0].length);
+  return splitLines(code).map(strip).find(Boolean) ?? "";
+}
+
+/** `Class>>selector` for each, or the bare selectors without a class. */
+function methods(cls: unknown, side: unknown, selectors: unknown[]): unknown[] {
+  const owner = truthy(cls) && side === "class" ? `${show(cls)} class` : cls;
+  return selectors.filter(truthy).map((s) => (truthy(owner) ? `${show(owner)}>>${show(s)}` : s));
+}
+
+/** What a scope argument names: its first value that is a name or names. */
+function scoped(scope: unknown): unknown {
+  if (isDict(scope))
+    return Object.values(scope).find((v) => truthy(v) && (typeof v === "string" || Array.isArray(v))) ?? [];
+  return typeof scope === "string" || Array.isArray(scope) ? scope : [];
+}
+
+const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : [v]);
+const orNull = (s: string) => (truthy(s) ? s : null);
+
+/** What a Pharo call acts on: `Class>>selector`, the tests it ran, the image
+ * it started, its code's first statement. null for the base's rule. */
+export function callDetail(name: string, inp: unknown): string | null {
+  if (!name.toLowerCase().includes("pharo") || !isDict(inp)) return null;
+  const tool = name.split("__").at(-1)!;
+  const cls = or(inp.class, inp.className);
+  const side = inp.side;
+  if (tool === "evaluate" || tool === "image_evaluate") return cut(firstStatement(or(inp.code, inp.expression)), 60);
+  if (tool === "method_compile") return listing(methods(cls, side, asList(inp.source).map(selectorOf)));
+  if (tool === "method_get" || tool === "method_remove") {
+    return orNull(listing(methods(cls, side, asList(or(inp.selector, inp.selectors)))));
+  }
+  if (tool === "test_run") return orNull(listing(or(inp.methods, inp.classes, inp.packages, [])));
+  if (tool === "critique_run") return orNull(listing(or(inp.classes, scoped(inp.scope))));
+  if (tool.startsWith("image_")) return orNull(listing(or(inp.image, inp.name, inp.id, inp.template, [])));
+  if (tool.startsWith("repository_")) return orNull(listing(or(inp.repository, [])));
+  if (tool.startsWith("class_")) return orNull(listing(or(inp.name, inp.classes, inp.query, [])));
+  if (tool.startsWith("method_")) {
+    const given = or(inp.selector, inp.filter, inp.query, inp.name, inp.protocol);
+    return orNull(listing(or(given, scoped(inp.scope))));
+  }
+  return null;
+}
+
+/** The image a Pharo call names, and whether it stops all of them. */
+export function callFields(name: string, inp: unknown): PharoFields | null {
+  if (!name.toLowerCase().includes("pharo") || !isDict(inp)) return null;
+  const tool = name.split("__").at(-1)!;
+  let v = inp.image;
+  if (!truthy(v) && tool.startsWith("image_")) v = or(inp.name, inp.id);
+  return { image: typeof v === "string" && v ? v : null, all: truthy(inp.all) };
+}
+
+const defaults = new Map<string, string | null>();
+
+/** The image a Pharo call naming none goes to: the default the pharo-agent
+ * plugin's settings name in the session's folder or one above it. */
+function defaultImage(cwd: string): string | null {
+  if (!defaults.has(cwd)) {
+    let found: unknown = null;
+    for (let d = cwd; d && d.startsWith(HOME) && d !== HOME; d = path.dirname(d)) {
+      const file = path.join(d, ".pharo-agent", "config.json");
+      if (fs.existsSync(file)) {
+        try {
+          const cfg = JSON.parse(fs.readFileSync(file, "utf8"));
+          if (isDict(cfg)) found = cfg.defaultImage ?? null;
+        } catch {
+          // unreadable: none
+        }
+        break;
+      }
+    }
+    defaults.set(cwd, typeof found === "string" && found ? found : null);
+  }
+  return defaults.get(cwd) ?? null;
+}
+
+/** An image's event: when, what (create, start, call, stop, delete), and
+ * when it ended. */
+type Event = [t: number, what: string, end: number];
+/** An image's item: its name and project, and when it was created, deleted,
+ * ran and last seen. */
+interface Image extends ResourceItem {
+  c?: number | null;
+  d?: number | null;
+  r?: number[][];
+  l?: number | null;
+}
+
+const tool = (c: PluginCall<PharoFields>) => c.name.split("__").at(-1)!;
+const isCall = (t: string) => !t.startsWith("image_") || t === "image_evaluate";
+const groupOf = <K, V>(map: Map<K, V[]>, key: K): V[] => {
+  if (!map.has(key)) map.set(key, []);
+  return map.get(key)!;
+};
+const byTime = (a: [number, ...unknown[]], b: [number, ...unknown[]]) => a[0] - b[0];
+const byAll = (a: Event, b: Event) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) || a[2] - b[2];
+
+/** The images, from their lifecycle calls and the calls they took. A call is
+ * tied to the image it names (how 0); through the pharo-agent plugin, naming
+ * none, to the project's default image (1); else to the project's one image
+ * up then (2). */
+export function resources(calls: PluginCall<PharoFields>[], t0: number): ResourceType[] {
+  const images: Image[] = [],
+    iidx = new Map<string, number>(),
+    tied: [call: number, image: number, how: number][] = [];
+  // By image index, or by project for a stop of every image ("all <p>").
+  const events = new Map<number | string, Event[]>();
+  const unnamed: [start: number, end: number, project: number, call: number][] = []; // calls naming no image
+  for (const c of calls) {
+    const f = c.fields,
+      t = tool(c);
+    let name = f.image,
+      how = 0;
+    if (!name && c.name.startsWith("mcp__plugin_pharo-agent_") && !t.startsWith("image_")) {
+      name = defaultImage(c.cwd);
+      how = 1;
+    }
+    let img = -1;
+    if (name) {
+      const key = `${c.project}\0${name}`;
+      if (!iidx.has(key)) {
+        iidx.set(key, images.length);
+        images.push({ n: name, p: c.project });
+      }
+      img = iidx.get(key)!;
+      tied.push([c.i, img, how]);
+    }
+    if (Object.hasOwn(LIFECYCLE, t)) {
+      if (c.ok) {
+        if (f.image) groupOf(events, img).push([c.t, LIFECYCLE[t], c.end]);
+        else if (t === "image_stop" && f.all) groupOf(events, `all ${c.project}`).push([c.t, "stop", c.end]);
+      }
+    } else if (img >= 0 && isCall(t)) {
+      // Listing an image says nothing of whether it runs.
+      groupOf(events, img).push([c.t, "call", c.end]);
+    } else if (isCall(t)) {
+      unnamed.push([c.t, c.end, c.project, c.i]);
+    }
+  }
+
+  // A call that names no image goes to its project's one image up then
+  // (created, started or called, and neither stopped nor deleted since, nor
+  // idle for half a day), if only one.
+  // By project: [time, what, the image or "all <p>", or a call naming none's [end, call]].
+  const stream = new Map<number, [t: number, what: string, x: number | string | [end: number, call: number]][]>();
+  for (const [key, evs] of events) {
+    const all = typeof key === "string";
+    const project = all ? Number(key.slice(4)) : images[key].p;
+    groupOf(stream, project).push(...evs.map(([t, what]): [number, string, number | string] => [t, what, key]));
+  }
+  for (const [t, end, project, i] of unnamed) groupOf(stream, project).push([t, "unnamed", [end, i]]);
+  let inferred = 0,
+    noneUp = 0,
+    severalUp = 0;
+  for (const evs of stream.values()) {
+    const up = new Map<number, number>();
+    for (const [t, what, x] of [...evs].sort(byTime)) {
+      if (what === "unnamed") {
+        const live = [...up].filter(([, seen]) => t - seen <= 12 * 3600).map(([img]) => img);
+        if (live.length === 1) {
+          const [img] = live,
+            [end, i] = x as [number, number];
+          tied.push([i, img, 2]);
+          groupOf(events, img).push([t, "call", end]);
+          up.set(img, t);
+          inferred++;
+        } else {
+          noneUp += Number(live.length === 0);
+          severalUp += Number(live.length > 1);
+        }
+      } else if (typeof x === "string") {
+        up.clear(); // every image of the project stopped
+      } else if (what === "stop" || what === "delete") {
+        up.delete(x as number);
+      } else {
+        up.set(x as number, t);
+      }
+    }
+  }
+  const n = (x: number) => x.toLocaleString("en-US");
+  process.stderr.write(
+    `images: ${n(inferred)} of ${n(unnamed.length)} Pharo calls naming no image given to the one image up ` +
+      `(${n(noneUp)} with none up, ${n(severalUp)} with several)\n`,
+  );
+
+  // When each image ran: from a create, start or call to a stop or delete.
+  for (const [i, im] of images.entries()) {
+    const own = events.get(i) ?? [];
+    if (!own.length) {
+      Object.assign(im, { c: null, d: null, r: [], l: null });
+      continue;
+    }
+    const first = own.reduce((m, e) => (e[0] < m ? e[0] : m), Infinity);
+    const evs = [...own, ...(events.get(`all ${im.p}`) ?? []).filter((e) => e[0] >= first)].sort(byAll);
+    const runs: number[][] = [];
+    let start: number | null = null,
+      last: number | null = null,
+      created: number | null = null,
+      deleted: number | null = null;
+    for (const [t, what, end] of evs) {
+      if ((what === "create" || what === "start" || what === "call") && start === null) start = t;
+      if (what === "create" && created === null) created = t;
+      if ((what === "stop" || what === "delete") && start !== null) {
+        runs.push([Math.trunc(start - t0), Math.trunc(end - t0)]);
+        start = null;
+      }
+      if (what === "delete") deleted = end;
+      last = Math.max(last || end, end);
+    }
+    // Each event sets last, and an image here has some.
+    if (start !== null) runs.push([Math.trunc(start - t0), Math.trunc(last! - t0), 1]);
+    Object.assign(im, {
+      c: Math.trunc((created || first) - t0),
+      d: deleted ? Math.trunc(deleted - t0) : null,
+      r: runs,
+      l: Math.trunc(last! - t0),
+    });
+  }
+
+  tied.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  return [
+    {
+      key: "images",
+      name: "Pharo images",
+      one: "image",
+      many: "images",
+      how: ["", "the project's default", "the one running"],
+      items: images,
+      calls: tied.flat(),
+    },
+  ];
+}

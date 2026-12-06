@@ -3683,7 +3683,7 @@ let exportFile = null;
 const exportName = () => { const st = t => toInput(t).replace(/[-:]/g, "").replace("T", "-");
   return `${REPORT ? "report-" + S[0].id : "timeline"}-${st(view.a)}-${st(view.b)}.html`; };
 // The marks the report command leaves where it blanked a string, as
-// lib/redact.js's BLANKED.
+// lib/redact.ts's BLANKED.
 const BLANKED = /\[redacted (?:secret|email|user|host)\]/g;
 function renderExport() {
   const d = exportData(), n = d.calls.length / 8, file = exportFile = exportHtml(d).then(html => ({ html, name: exportName() }));

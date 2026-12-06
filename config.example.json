@@ -1,5 +1,5 @@
 {
-  "github": {"user": "<your GitHub login>"},
-  "gitlab": {"host": "<your GitLab's host, such as gitlab.com>"},
+  "github": { "user": "<your GitHub login>" },
+  "gitlab": { "host": "<your GitLab's host, such as gitlab.com>" },
   "plugins": ["pharo"]
 }

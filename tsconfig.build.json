@@ -1,0 +1,14 @@
+{
+  // What the package ships: lib/, plugins/ and bin/ as JS with their types,
+  // in dist/, which `npm run build` makes and npm pack runs first.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": ".",
+    "outDir": "dist",
+    "declaration": true,
+    "stripInternal": true
+  },
+  "include": ["lib", "plugins", "bin"],
+  "exclude": []
+}

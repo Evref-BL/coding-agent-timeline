@@ -7,5 +7,7 @@ timeline-*.html
 report-*.html
 spans/
 
-# The tests' own dependencies.
+# What npm, the build and the page tests make.
 node_modules/
+dist/
+test-results/
