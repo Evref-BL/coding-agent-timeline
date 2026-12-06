@@ -477,6 +477,34 @@ test("a lane's name in Lanes opens its colours under it, by a right-click, Shift
   assert.deepEqual(errors, []);
 });
 
+test("the menu key opens a lane's colours once, whichever event comes, and never the browser's menu over them", async () => {
+  await press("All");
+  await page.waitForFunction(() => document.querySelector("[data-sec=mixer] .nm")?.textContent === "Parser loader");
+  const pop = page.locator("#colorPop");
+  /** Sends the menu's event to `sel`, or to what has the focus, and says
+   * whether the page took it from the browser. */
+  const menu = (sel?: string) =>
+    page.evaluate((sel) => {
+      const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      (sel ? document.querySelector(sel)! : document.activeElement!).dispatchEvent(e);
+      return e.defaultPrevented;
+    }, sel);
+  await page.locator("[data-sec=mixer] [data-mgo=s]").first().focus();
+  await page.keyboard.press("ContextMenu");
+  assert.ok(await pop.isVisible());
+  // On Windows, the key's release sends the menu's event to the swatch the
+  // focus went to.
+  assert.equal(await menu(), true, "the browser's menu opens over the colours");
+  assert.ok(await pop.isVisible());
+  // A browser that sends it to the name as well opens them no second time:
+  // the focus stays where it went in them.
+  await pop.locator('[data-c="green"]').focus();
+  assert.equal(await menu("[data-sec=mixer] [data-mgo=s]"), true);
+  assert.ok(await pop.isVisible());
+  assert.ok(await page.evaluate(() => document.activeElement!.matches('#colorPop [data-c="green"]')));
+  assert.deepEqual(errors, []);
+});
+
 test("the panel's Lanes lists the lanes in view, busiest first, with their S and ×", async () => {
   await page.locator("[data-span=all]").click();
   await page.waitForFunction(() => document.querySelector("[data-sec=mixer] .nm")?.textContent === "Parser loader");

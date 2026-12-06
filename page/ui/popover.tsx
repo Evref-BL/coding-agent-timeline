@@ -14,6 +14,9 @@ import { $ } from "../dom.ts";
 const open = signal<string | null>(null);
 let back: HTMLElement | null = null;
 
+/** Whether the popover `name` is open. */
+export const isOpen = (name: string) => open.value === name;
+
 /** Opens the popover `name`, closing the one open: the focus goes back to
  * `to` from inside its box as Esc or a choice closes it. */
 export function openPopover(name: string, to: HTMLElement | null) {
