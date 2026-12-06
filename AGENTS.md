@@ -71,16 +71,22 @@ to it one by one, as the keys sheet, `ui/keys.tsx`, and Locations,
   page as it was served, before any module ran, which keeps what a surface
   renders out of it.
 - What a surface shows is in signals, which its component reads and renders
-  again on. As with a `let`, the module that declares a signal sets it:
-  others call the functions it exports, as `openKeys`, and read it as a
-  `ReadonlySignal` it exports.
-- A surface's own state, such as whether it is open, is a signal in its
-  module; a toolbar popover's is the one `ui/popover.tsx` holds, below. What
-  a surface shows of an area's data stays in that area's module, as signals:
-  Locations shows the `markers` and `views` of `markers.ts`, which keeps
-  them in storage, and the canvas draws the markers from the same signal.
-  State several modules write is in `state`, as
-  [the page's shared state](#the-pages-shared-state) says.
+  again on. Each lives in one of three places:
+  - A surface's own state, such as whether it is open, is a signal in its
+    module; a toolbar popover's is the one `ui/popover.tsx` holds, below.
+  - An area's data, which its module keeps and changes, stays in that
+    module, as signals: Locations shows the `markers` and `views` of
+    `markers.ts`, which keeps them in storage, and the canvas draws the
+    markers from the same signal.
+  - How the page is looked at, from the project and the filters to the
+    selection and the lanes and marks shown, is on `state`, read and set as
+    plain fields through the accessors `state.ts` defines, as
+    [the page's shared state](#the-pages-shared-state) says.
+
+  In the first two, as with a `let`, the module that declares a signal sets
+  it: others call the functions it exports, as `openKeys` or `saveView`, and
+  read it as a `ReadonlySignal` it exports.
+
 - A signal changes by taking a new value: give it a new array or object,
   built from the old one, for it tells no one of a change made in place.
 - A surface that opens renders what it holds while it is open. A dialog
@@ -103,9 +109,9 @@ The toolbar's popovers, each a button and a box under it, move to
 
 - First, what the button shows, a label, a count or a pressed state, becomes
   a signal, set where it is set today, as Order's pressed state; Hidden's
-  count reads `hiddenLanes` from `state.ts`. Then every write to the button
-  or the box, at load and after, moves into the surface: the modules run
-  before it mounts, and write an element that is not there yet.
+  count reads `state.hiddenLanes`. Then every write to the button or the
+  box, at load and after, moves into the surface: the modules run before it
+  mounts, and write an element that is not there yet.
 - The surface renders a `Popover`: its `label`, `title` and `pressed` are
   what the button shows, each a value or a signal, and its children what
   the box holds, rendered only while it is open: work out what the box shows
@@ -144,11 +150,24 @@ The build fails when it bundles a package `BUNDLED` does not name.
 
 ## The page's shared state
 
-`state`, in `page/state.ts`, holds what the page shows: the project, the
-filters, the search, the selection and the groups' rows. The fields several
-modules set and the surfaces show, its `Shared` interface, are signals,
-which `state` reads and sets; what only the canvas reads, set as the
-pointer moves, is plain fields beside them.
+`state`, in `page/state.ts`, holds how the page is looked at: the project,
+the filters, the search, the selection, the groups' rows, the lanes hidden
+and soloed, and the marks the legend hides. What of it a surface shows is a
+signal on `state`, in its `Shared` interface, unless the pointer sets it at
+each move; a surface's own state and an area's data stay in their modules,
+as [the page's surfaces](#the-pages-surfaces) says. Plain fields beside the
+signals hold:
+
+- `msgScroll`, a flag the panel's next render reads and clears, to scroll to
+  the message selected: as a signal, the render would set what it reads.
+- `hover`, `gut` and `copied`, which each move of the pointer sets or clears,
+  and which the canvas and the tooltip show: whether they become signals is
+  decided when the tooltip moves to Preact.
+- `vz`, the rows' height, which no surface shows.
+
+`view`, the range in view, is a plain object of its own, which a drag
+changes in place at each move; the panel's move to Preact makes it a signal
+behind `setView`, in `pointer.ts`.
 
 - Read a field as `state.sel`, anywhere: a component that reads it renders
   again when it is set.
@@ -156,12 +175,17 @@ pointer moves, is plain fields beside them.
   search for `state.sel =` finds every module that changes it.
 - Give a Set or an object a new one, built from the old:
   `state.shut = toggled(state.shut, [key], true)`, or
-  `state.open = { ...state.open, [key]: true }`. Their types are read-only,
-  so the type check refuses a change made in place.
+  `state.open = { ...state.open, [key]: true }`.
+  - The setter freezes a plain object: a change made in place to one, as
+    `state.pick.i = 2` or `Object.assign(state.open, v)`, throws, the page's
+    code being strict, and the page tests fail on the error.
+  - A Set cannot be frozen: typed `ReadonlySet`, `state.shut.add(key)` fails
+    the type check, but an `add` on it where its type is not known passes.
 - Setting a field draws nothing: the code that sets it calls the draw it
   needs.
-- A field that several modules come to set and a surface comes to show
-  joins `Shared`.
+- Code that reads a field for each of many things, as the draw does for each
+  call, reads it once before: a read through a signal costs more than a
+  plain field's.
 
 ## The data
 

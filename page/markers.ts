@@ -2,10 +2,10 @@
 
 import { signal, type ReadonlySignal } from "@preact/signals";
 import { D, T0 } from "./data.ts";
-import { EXPORT_ID, MARKS_KEY, hiddenMarks, init, setHiddenMarks, state, view } from "./state.ts";
+import { EXPORT_ID, MARKS_KEY, init, state, view } from "./state.ts";
 import { projSel } from "./dom.ts";
 import { refilter, renderLegend } from "./controls.ts";
-import { HIDDEN_KEY, hiddenLanes, setHiddenLanes, solo } from "./lanes.ts";
+import { HIDDEN_KEY } from "./lanes.ts";
 import { draw, flagW, xOf } from "./draw.ts";
 import { setView } from "./pointer.ts";
 import { renderHidden } from "./stats.ts";
@@ -129,15 +129,15 @@ const captureView = (n: string): SavedView => ({
   n,
   a: view.a + T0,
   b: view.b + T0,
-  hidden: [...hiddenLanes],
+  hidden: [...state.hiddenLanes],
   solo: Object.fromEntries(
-    Object.entries(solo)
+    Object.entries(state.solo)
       .filter(([, set]) => set.size)
       .map(([g, set]) => [g, [...set]]),
   ),
   open: { ...state.open },
   shut: [...state.shut],
-  marks: [...hiddenMarks],
+  marks: [...state.hiddenMarks],
   project: state.project >= 0 ? D.projects[state.project] : null,
   folds: { ...folds },
 });
@@ -167,17 +167,16 @@ export function recallSavedView(key: number) {
   if (v) recallView(v);
 }
 export function recallView(v) {
-  setHiddenLanes(new Set(v.hidden || []));
+  state.hiddenLanes = new Set(v.hidden || []);
   try {
-    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenLanes]));
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...state.hiddenLanes]));
   } catch {}
-  for (const g of Object.keys(solo)) delete solo[g];
-  for (const [g, ks] of Object.entries<string[]>(v.solo || {})) solo[g] = new Set(ks);
+  state.solo = Object.fromEntries(Object.entries<string[]>(v.solo || {}).map(([g, ks]) => [g, new Set(ks)]));
   state.open = { ...state.open, ...v.open };
   state.shut = new Set(v.shut || []);
-  setHiddenMarks(new Set(v.marks || []));
+  state.hiddenMarks = new Set(v.marks || []);
   try {
-    localStorage.setItem(MARKS_KEY, JSON.stringify([...hiddenMarks]));
+    localStorage.setItem(MARKS_KEY, JSON.stringify([...state.hiddenMarks]));
   } catch {}
   const p = v.project == null ? -1 : D.projects.indexOf(v.project);
   state.project = p;

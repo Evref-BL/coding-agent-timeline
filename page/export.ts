@@ -45,11 +45,11 @@ import {
   repoProj,
 } from "./data.ts";
 import { esc, fmt, lowerBound } from "./format.ts";
-import { SCOPES, hiddenMarks, state, view } from "./state.ts";
+import { SCOPES, state, view } from "./state.ts";
 import { $ } from "./dom.ts";
 import { laneScale } from "./layout.ts";
 import { markers } from "./markers.ts";
-import { SORTS, order, shownItem, shownRepo, shownSession, soloSafe } from "./lanes.ts";
+import { SORTS, order, shownItem, shownRepo, shownSession } from "./lanes.ts";
 import { laneColors } from "./draw.ts";
 import { toInput } from "./history.ts";
 import { placePop } from "./ui/popover.tsx";
@@ -419,11 +419,11 @@ function exportData(): PageData {
       open: Object.fromEntries(Object.entries(state.open).filter(([k]) => !dropped.has(k))),
       shut: [...state.shut].filter((k) => !dropped.has(k)),
       subs: sessions.map((o) => o.id).filter((id) => state.subs.has(id)),
-      marks: [...hiddenMarks],
+      marks: [...state.hiddenMarks],
       markers: markers.value.filter((m) => m.t >= A + T0 && m.t <= B + T0),
       heights: laneScale,
       colors: laneColors,
-      soloSafe: [...soloSafe],
+      soloSafe: [...state.soloSafe],
     },
   };
 }

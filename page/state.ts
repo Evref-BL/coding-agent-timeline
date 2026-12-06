@@ -52,31 +52,43 @@ interface FailPick {
   t?: number;
   n?: number;
 }
-/** What several modules set and the surfaces show: the project, the
- * filters, the search, the selection and the groups' rows. Each field is a
- * signal that `state` reads and sets: a component that reads one renders
- * again when it is set. A Set or an object is replaced, never changed in
- * place, which its type keeps to: a signal is told of a new value only. */
+/** What the surfaces show and the pointer does not set at each move: the
+ * project, the filters, the search, the selection, the groups' rows, the
+ * lanes hidden and soloed, and the marks hidden. Each field is a signal that
+ * `state` reads and sets: a component that reads one renders again when it
+ * is set. A field takes a new value on each change: its setter freezes a
+ * plain object, so that a change made in place to one throws, the page's
+ * code being strict. A Set cannot be frozen: typed `ReadonlySet`, it refuses
+ * an add or a delete only where the code knows it as one of these fields. */
 interface Shared {
   project: number;
   side: boolean;
   notes: boolean;
   q: string;
   sel: number;
-  pick: Picked | null;
-  msgSel: MsgSel | null;
-  fsel: FailPick | null;
+  pick: Readonly<Picked> | null;
+  msgSel: Readonly<MsgSel> | null;
+  fsel: Readonly<FailPick> | null;
   // Each group's lanes, by key: open, a lane each, or shut to its header.
   open: Readonly<Record<string, boolean>>;
   shut: ReadonlySet<string>;
   scope: ReadonlySet<string>;
   // The sessions whose subagents have rows of their own, by id.
   subs: ReadonlySet<string>;
+  // Lanes hidden, soloed by group, and solo safe, by key: lanes.ts reads the
+  // hidden and the solo safe from storage as it runs.
+  hiddenLanes: ReadonlySet<string>;
+  solo: Readonly<Record<string, ReadonlySet<string>>>;
+  soloSafe: ReadonlySet<string>;
+  // Marks the legend hides, by key.
+  hiddenMarks: ReadonlySet<string>;
 }
-/** `Shared`, and what stays out of signals: what the pointer is on, the card
- * it is over and the report whose command was copied, which the canvas reads
- * at each move; whether the panel's next render scrolls to the message
- * selected; and the rows' vertical zoom. */
+/** `Shared`, and what stays plain: what the pointer is on, the card it is
+ * over and the report whose command was copied, which each move sets or
+ * clears and the canvas and the tooltip show, until the tooltip moves to
+ * Preact; whether the panel's next render scrolls to the message selected, a
+ * flag that render reads and clears; and the rows' vertical zoom, which no
+ * surface shows. */
 interface State extends Shared {
   hover: any;
   gut: number;
@@ -84,16 +96,19 @@ interface State extends Shared {
   msgScroll?: boolean;
   vz?: number;
 }
+/** `v`, frozen when it is a plain object. */
+const frozen = <V>(v: V): V =>
+  typeof v === "object" && v !== null && Object.getPrototypeOf(v) === Object.prototype ? Object.freeze(v) : v;
 /** `fields`, each read and set through a signal of its own. */
 function signalled<T extends object>(fields: T): T {
   // A T once the loop has defined each of its fields.
   const out = {} as T;
   for (const k of Object.keys(fields) as (keyof T)[]) {
-    const s = signal(fields[k]);
+    const s = signal(frozen(fields[k]));
     Object.defineProperty(out, k, {
       get: () => s.value,
       set: (v: T[keyof T]) => {
-        s.value = v;
+        s.value = frozen(v);
       },
       enumerable: true,
     });
@@ -114,6 +129,10 @@ export const state: State = Object.assign(
     shut: new Set(init.shut ?? []),
     scope: new Set(Object.keys(SCOPES)),
     subs: new Set(Array.isArray(init.subs) ? init.subs : []),
+    hiddenLanes: new Set(),
+    solo: {},
+    soloSafe: new Set(),
+    hiddenMarks: new Set(Array.isArray(init.marks) ? init.marks : []),
   }),
   { hover: null, gut: -1, copied: -1 },
 );
@@ -132,20 +151,15 @@ export function toggled<T>(s: ReadonlySet<T>, ks: Iterable<T>, on: boolean): Rea
 export const MARKS_KEY = D.span
   ? "usage-timeline.export.marks." + (D.id || `${D.span[0]}-${D.span[1]}`)
   : "usage-timeline.marks";
-export let hiddenMarks = new Set(Array.isArray(init.marks) ? init.marks : []);
-export function setHiddenMarks(s) {
-  hiddenMarks = s;
-}
 try {
   const v = JSON.parse(localStorage.getItem(MARKS_KEY) || "null");
-  if (Array.isArray(v)) hiddenMarks = new Set(v);
+  if (Array.isArray(v)) state.hiddenMarks = new Set(v);
 } catch {}
 // A mark is on unless the legend hides it; one whose key starts with "+" is
 // off until the legend shows it, kept in the same set.
-export const markOn = (k) => (k[0] === "+" ? hiddenMarks.has(k) : !hiddenMarks.has(k));
+export const markOn = (k) => (k[0] === "+" ? state.hiddenMarks.has(k) : !state.hiddenMarks.has(k));
 export const setMark = (k, on) => {
-  if ((k[0] === "+") === on) hiddenMarks.add(k);
-  else hiddenMarks.delete(k);
+  state.hiddenMarks = toggled(state.hiddenMarks, [k], (k[0] === "+") === on);
 };
 export const prMark = (i) => {
   const p = D.prs[i];

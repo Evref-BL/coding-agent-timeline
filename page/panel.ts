@@ -65,7 +65,6 @@ import { refilter } from "./controls.ts";
 import { lanes, relayout } from "./layout.ts";
 import {
   callsIn,
-  hiddenLanes,
   itemKey,
   repoBusy,
   repoKey,
@@ -75,11 +74,9 @@ import {
   shownRepo0,
   shownSession,
   shownSession0,
-  solo,
   soloAnchor,
   soloClick,
   soloOn,
-  soloSafe,
   soloed,
 } from "./lanes.ts";
 import { drawAll, groupNames, openGroup, updateClear } from "./draw.ts";
@@ -148,7 +145,7 @@ export let laneSets = [];
 export function clearLaneSets() {
   laneSets = [];
 }
-const laneShown = (g) => (k) => !hiddenLanes.has(k) && !hiddenLanes.has("g:" + g);
+const laneShown = (g) => (k) => !state.hiddenLanes.has(k) && !state.hiddenLanes.has("g:" + g);
 export function laneSetHtml(g, keys, whose) {
   const ks = [...new Set(keys)].filter(laneShown(g));
   if (!ks.length) return "";
@@ -202,7 +199,7 @@ export function wireLaneSets() {
         const by = laneSets[+b.dataset.ls];
         if (b.dataset.act === "hide") return setHiddenMany(Object.values(by).flat(), true);
         for (const [g, keys] of Object.entries<string[]>(by)) {
-          solo[g] = new Set(keys);
+          state.solo = { ...state.solo, [g]: new Set(keys) };
           delete soloAnchor[g];
           openGroup(g);
         }
@@ -603,8 +600,8 @@ function mixerHtml() {
         rows
           .slice(0, MIX_MAX)
           .map((r) => {
-            const on = soloed(g) && solo[g].has(r.key),
-              safe = soloSafe.has(r.key);
+            const on = soloed(g) && state.solo[g].has(r.key),
+              safe = state.soloSafe.has(r.key);
             return (
               `<div class="mix${soloOn(g, r.key) ? "" : " off"}"><span class="nm click" data-mgo="${r.go}" data-i="${r.i}" title="Open this ${esc(one)}">${esc(r.name)}</span>` +
               `<button class="mb${on ? " on" : ""}${safe ? " safe" : ""}" data-mg="${esc(g)}" data-mk="${esc(r.key)}" title="Solo: show only this ${esc(one)} among the ${esc(groupNames(g)[1])}; ${MAC ? "⌘" : "Ctrl"}-click to add it, ${alt}-click for solo safe">S</button>` +

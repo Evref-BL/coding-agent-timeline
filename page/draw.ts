@@ -75,7 +75,7 @@ import {
 } from "./layout.ts";
 import { markerX, markers } from "./markers.ts";
 import { placeCursor, placePlayhead } from "./playback.ts";
-import { laneKey, solo, soloPick, soloSafe, soloed } from "./lanes.ts";
+import { laneKey, soloPick, soloed } from "./lanes.ts";
 import { drawOverview } from "./overview.ts";
 import { drawLaneDrag } from "./pointer.ts";
 import { laneAt } from "./hit.ts";
@@ -337,8 +337,8 @@ function drawSoloButtons(top) {
     if (y + L.h < AXIS || y > H) return;
     const g = L.type === "group" ? (L.solo ? L.key : null) : laneGroup(L);
     if (!g) return;
-    const safe = L.type !== "group" && soloSafe.has(laneKey(L)),
-      lit = L.type === "group" || (soloed(g) && !L.dim && !(safe && !solo[g].has(laneKey(L))));
+    const safe = L.type !== "group" && state.soloSafe.has(laneKey(L)),
+      lit = L.type === "group" || (soloed(g) && !L.dim && !(safe && !state.solo[g].has(laneKey(L))));
     if (!lit && !safe && !(L.dim && soloPick) && state.gut !== li) return;
     const [x, by] = soloBox(L, y),
       on = h && h.kind === "solo" && h.g === g && h.key === (L.type === "group" ? null : laneKey(L));
@@ -525,10 +525,10 @@ export const groupNames = (g) =>
 export function soloHtml(h) {
   const [, many] = groupNames(h.g);
   if (h.key == null) return `<b>Show all the ${esc(many)} again</b><div class="k">Only the ones soloed show now.</div>`;
-  const set = solo[h.g],
+  const set = state.solo[h.g],
     mine = soloed(h.g) && set.has(h.key),
     alt = MAC ? "⌥" : "Alt";
-  const safeLine = soloSafe.has(h.key)
+  const safeLine = state.soloSafe.has(h.key)
     ? `<div class="k">Solo safe: no solo hides it. ${alt}-click to undo.</div>`
     : `<div class="k">${alt}-click: solo safe, no solo in its group hides it.</div>`;
   return soloLines(h, set, mine) + safeLine;
@@ -1191,6 +1191,12 @@ function drawCalls(top) {
     found = new Path2D(),
     qm = search();
   const lastX = new Map();
+  // What the calls are drawn by, read once for them all.
+  const sideOn = state.side,
+    fsel = state.fsel,
+    kindOn = kindMark.map((m) => markOn(m)),
+    subagentOn = markOn("subagent"),
+    errorOn = markOn("error");
   for (let i = lo; i < N && cS[i] <= view.b; i++) {
     // A subagent's call in its own row where it has one, at full strength.
     const gl = cA[i] >= 0 ? agentLane[cA[i]] : -1,
@@ -1198,9 +1204,9 @@ function drawCalls(top) {
     if (ln < 0) continue;
     const e = cS[i] + cD[i];
     if (e < view.a) continue;
-    if (cF[i] & 1 && !state.side) continue;
+    if (cF[i] & 1 && !sideOn) continue;
     const side = gl >= 0 ? 0 : cF[i] & 1;
-    if (!markOn(kindMark[cK[i]]) || (side && !markOn("subagent"))) continue;
+    if (!kindOn[cK[i]] || (side && !subagentOn)) continue;
     const L = lanes[ln],
       y = L.y - top + AXIS;
     if (y + L.h < AXIS || y > H) continue;
@@ -1212,9 +1218,9 @@ function drawCalls(top) {
     const key = (ln * KINDS.length + k) * 2 + side,
       px = Math.floor(x1);
     if (RH < 1) continue;
-    if (cF[i] & 2 && markOn("error")) {
+    if (cF[i] & 2 && errorOn) {
       errs.rect(px, ry + RH - 1.5, Math.max(2, w), 2);
-      if (state.fsel && failMatch(i)) failsPicked.rect(px - 2.5, ry - 2.5, Math.max(2, w) + 5, RH + 4);
+      if (fsel && failMatch(i)) failsPicked.rect(px - 2.5, ry - 2.5, Math.max(2, w) + 5, RH + 4);
     }
     if (qm && qm.call[i]) found.rect(px - 2.5, ry - 2.5, Math.max(2, w) + 5, RH + 4);
     if (w < 1.5 && lastX.get(key) === px) continue;

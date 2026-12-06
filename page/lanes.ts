@@ -18,7 +18,7 @@ import {
   sessCalls,
 } from "./data.ts";
 import { esc, lowerBound } from "./format.ts";
-import { EXPORT_ID, init, repoInProject, state, view, visibleProject } from "./state.ts";
+import { EXPORT_ID, init, repoInProject, state, toggled, view, visibleProject } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $, MAC } from "./dom.ts";
 import { refilter } from "./controls.ts";
@@ -49,27 +49,23 @@ export function buildRunning() {
 // An export keeps its own, under the id it was made with, and only those
 // naming one of its lanes.
 export const HIDDEN_KEY = D.span ? "usage-timeline.export.hidden." + EXPORT_ID : "usage-timeline.hidden";
-export let hiddenLanes = new Set<string>();
-export function setHiddenLanes(s) {
-  hiddenLanes = s;
-}
 try {
-  hiddenLanes = new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]"));
+  state.hiddenLanes = new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]"));
 } catch {}
 export const itemKey = (t, i) => "x:" + t.key + "/" + D.projects[t.items[i].p] + "/" + t.items[i].n;
 export const repoKey = (r) => "r:" + repoNames[r].toLowerCase();
-// Lanes soloed, by group ("repos", a resource type's key, "sessions"): a
-// group with some soloed shows only those, and counts only those, as if the
-// others were hidden. The page keeps them while it is open only.
-export const solo: Record<string, Set<string>> = {},
-  soloAnchor = {};
-export const soloed = (g) => !!(solo[g] && solo[g].size);
+// Lanes soloed, by group ("repos", a resource type's key, "sessions"), in
+// state.solo: a group with some soloed shows only those, and counts only
+// those, as if the others were hidden. The page keeps them while it is open
+// only, and the last lane clicked in each group, for ⇧-click.
+export const soloAnchor = {};
+export const soloed = (g) => !!(state.solo[g] && state.solo[g].size);
 // A lane solo safe shows whatever its group soloes, as a DAW's track solo
 // safe keeps playing; the page keeps them.
 const SAFE_KEY = D.span
   ? "usage-timeline.export.soloSafe." + (D.id || `${D.span[0]}-${D.span[1]}`)
   : "usage-timeline.soloSafe";
-export const soloSafe = new Set(
+state.soloSafe = new Set(
   (() => {
     try {
       const v = JSON.parse(localStorage.getItem(SAFE_KEY) || "null");
@@ -81,10 +77,10 @@ export const soloSafe = new Set(
 );
 const keepSafe = () => {
   try {
-    localStorage.setItem(SAFE_KEY, JSON.stringify([...soloSafe]));
+    localStorage.setItem(SAFE_KEY, JSON.stringify([...state.soloSafe]));
   } catch {}
 };
-export const soloOn = (g, key) => !soloed(g) || solo[g].has(key) || soloSafe.has(key);
+export const soloOn = (g, key) => !soloed(g) || state.solo[g].has(key) || state.soloSafe.has(key);
 // While ⌘ (ctrl off a Mac) or ⇧ is held, a soloed group lays out its other
 // lanes again, dimmed, for more to be picked.
 // The buttons that have a gesture say it, in the platform's own keys.
@@ -98,14 +94,15 @@ export function resetSoloPick() {
   soloPick = false;
 }
 export const shownSession0 = (i) =>
-  visibleProject(S[i].p) && !hiddenLanes.has("g:sessions") && !hiddenLanes.has("s:" + S[i].id);
-export const shownRepo0 = (r) => repoInProject(r) && !hiddenLanes.has("g:repos") && !hiddenLanes.has(repoKey(r));
+  visibleProject(S[i].p) && !state.hiddenLanes.has("g:sessions") && !state.hiddenLanes.has("s:" + S[i].id);
+export const shownRepo0 = (r) =>
+  repoInProject(r) && !state.hiddenLanes.has("g:repos") && !state.hiddenLanes.has(repoKey(r));
 export const shownItem0 = (t, i) =>
-  visibleProject(t.items[i].p) && !hiddenLanes.has("g:" + t.key) && !hiddenLanes.has(itemKey(t, i));
+  visibleProject(t.items[i].p) && !state.hiddenLanes.has("g:" + t.key) && !state.hiddenLanes.has(itemKey(t, i));
 export const shownSession = (i) => shownSession0(i) && soloOn("sessions", "s:" + S[i].id);
 export const shownRepo = (r) => shownRepo0(r) && soloOn("repos", repoKey(r));
 export const shownItem = (t, i) => shownItem0(t, i) && soloOn(t.key, itemKey(t, i));
-hiddenLanes = new Set([...hiddenLanes].filter((k) => /^[srxg]:/.test(k)));
+state.hiddenLanes = new Set([...state.hiddenLanes].filter((k) => /^[srxg]:/.test(k)));
 if (D.span) {
   const known = new Set([
     ...S.map((s) => "s:" + s.id),
@@ -115,7 +112,7 @@ if (D.span) {
     ...RT.map((t) => "g:" + t.key),
     "g:sessions",
   ]);
-  hiddenLanes = new Set([...hiddenLanes].filter((k) => known.has(k)));
+  state.hiddenLanes = new Set([...state.hiddenLanes].filter((k) => known.has(k)));
 }
 // Lanes keep the order they were dragged into, by the same keys. A lane never
 // placed keeps its default place among the others. An export starts from the
@@ -310,15 +307,16 @@ export const laneKey = (L) =>
                 : null;
 export function soloClick(h, e) {
   if (e.altKey && h.key != null) {
-    if (!soloSafe.delete(h.key)) soloSafe.add(h.key);
+    state.soloSafe = toggled(state.soloSafe, [h.key], !state.soloSafe.has(h.key));
     keepSafe();
     state.hover = null;
     hideTip();
     refilter();
     return;
   }
+  // The group's soloed lanes as they will be, built from those it has.
   const g = h.g,
-    set = (solo[g] ??= new Set());
+    set = new Set(state.solo[g]);
   if (h.key == null) set.clear();
   else if (e.shiftKey && soloAnchor[g] != null) {
     // The lanes from the last one clicked to this one, in their order here.
@@ -335,15 +333,16 @@ export function soloClick(h, e) {
     if (!only) set.add(h.key);
     soloAnchor[g] = h.key;
   }
+  state.solo = { ...state.solo, [g]: set };
   if (!set.size) delete soloAnchor[g];
   // A key still held keeps the others in view, to pick more.
-  soloPick = (multiKey(e) || e.shiftKey) && Object.keys(solo).some(soloed);
+  soloPick = (multiKey(e) || e.shiftKey) && Object.keys(state.solo).some(soloed);
   state.hover = null;
   hideTip();
   refilter();
 }
 function setSoloPick(on) {
-  if (on === soloPick || (on && !Object.keys(solo).some(soloed))) return;
+  if (on === soloPick || (on && !Object.keys(state.solo).some(soloed))) return;
   soloPick = on;
   relayout();
 }

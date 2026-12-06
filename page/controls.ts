@@ -22,7 +22,7 @@ import {
   work,
 } from "./data.ts";
 import { COST_TIP, WORK_TIP, esc, fmtN, fmtUsd, fmtWork, priceTip } from "./format.ts";
-import { MARKS_KEY, SCOPES, SCOPE_KEY, hiddenMarks, markOn, setMark, state, toggled, view } from "./state.ts";
+import { MARKS_KEY, SCOPES, SCOPE_KEY, markOn, setMark, state, toggled, view } from "./state.ts";
 import { allScopes, scopeLabel } from "./search.ts";
 import { $, projSel } from "./dom.ts";
 import { buildPrSteps, relayout, vzoom } from "./layout.ts";
@@ -317,7 +317,7 @@ $("legend").addEventListener("click", (e) => {
     keys.forEach((k) => setMark(k, off));
   } else return;
   try {
-    localStorage.setItem(MARKS_KEY, JSON.stringify([...hiddenMarks]));
+    localStorage.setItem(MARKS_KEY, JSON.stringify([...state.hiddenMarks]));
   } catch {}
   state.hover = null;
   hideTip();
