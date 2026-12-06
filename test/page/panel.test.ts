@@ -1,13 +1,21 @@
 // The panel beside the timeline: what an export keeps of it, where the focus
-// goes when a press in it takes its control away, and the message it scrolls
-// to.
+// goes when a press or a key in it takes its control away, the boxes that
+// scroll, and the message it scrolls to.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
-import { errors, markup, page, press, saveExport, setUp, tmp, tooltips } from "./helpers.ts";
+import { writePage } from "../../lib/build.ts";
+import type { PageData } from "../../lib/data.ts";
+import { ROOT, errors, markup, open, page, press, saveExport, setUp, tmp, tooltips, usePage } from "./helpers.ts";
 
 setUp();
+
+/** Searches for `q`, and waits for what it found. */
+const search = async (q: string) => {
+  await page.fill("#q", q);
+  await page.waitForFunction(() => document.querySelector("#panel [data-go]"));
+};
 
 /** What has the focus: the panel, a control in it, or else. */
 const focused = () =>
@@ -85,6 +93,94 @@ test("a press in the panel that takes its control away leaves the focus in the p
   await page.keyboard.press("Tab");
   assert.match(await focused(), /^button /);
   assert.deepEqual(errors, []);
+});
+
+test("the focus a press leaves goes to a control shown, never one in a section shut", async () => {
+  const shown = () => page.evaluate(() => document.activeElement!.getClientRects().length > 0);
+  await press("All");
+  await page.locator("[data-sec=mixer] > h3.tog").click();
+  await page.locator("#panel [data-fs]").first().click();
+  await page.locator("#fclear").focus();
+  await page.keyboard.press("Enter");
+  assert.match(await focused(), /^(button|panel$)/);
+  assert.equal(await shown(), true);
+  await search("price");
+  await page.locator("[data-sec=q-prompts] > h3.tog").click();
+  await page.locator("[data-sec=q-sessions] [data-act=hide]").focus();
+  await page.keyboard.press("Enter");
+  assert.match(await focused(), /^(button|panel$)/);
+  assert.equal(await shown(), true);
+  assert.deepEqual(errors, []);
+});
+
+test("Esc and the arrows leave the focus in the panel", async () => {
+  await press("All");
+  await search("price");
+  await page.locator("#panel [data-go='p']", { hasText: "Add the price list" }).click();
+  // → that disables Next leaves the focus on the control at its place.
+  assert.ok(await page.locator("#nx").isEnabled(), "the turn is its session's last");
+  await page.locator("#nx").focus();
+  for (let n = 0; n < 100 && (await page.locator("#nx").isEnabled()); n++) await page.keyboard.press("ArrowRight");
+  assert.equal(await page.locator("#nx").isEnabled(), false);
+  assert.match(await focused(), /^button/);
+  // Esc clears the turn: the panel keeps the focus.
+  await page.locator("#zt").focus();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#zt").count(), 0);
+  assert.equal(await focused(), "panel");
+  assert.deepEqual(errors, []);
+});
+
+test("the panel shows a ring where a key moved the focus to it, not a click", async () => {
+  const ring = () =>
+    page.evaluate(() => {
+      const panel = document.querySelector("#panel")!;
+      return [document.activeElement === panel, panel.matches(":focus-visible"), getComputedStyle(panel).outlineStyle];
+    });
+  await press("All");
+  await search("price");
+  await page.locator("#panel [data-go='p']").first().click();
+  await page.click("#cl");
+  assert.deepEqual(await ring(), [true, false, "none"]);
+  await page.locator("#panel [data-go='p']").first().click();
+  await page.locator("#cl").focus();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await ring(), [true, true, "solid"]);
+  await page.locator("#panel h2").click();
+  assert.deepEqual(await ring(), [true, false, "none"]);
+  assert.deepEqual(errors, []);
+});
+
+test("a turn's boxes that scroll start at their top on another turn", async () => {
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as PageData;
+  data.built = "2026-11-05T12:00:00+00:00";
+  const long = (what: string) => Array.from({ length: 80 }, (_, n) => `${what}, line ${n + 1}`).join("\n");
+  // Two turns that follow each other.
+  data.prompts.slice(3, 5).forEach((p, n) => Object.assign(p, { x: long(`Prompt ${n + 1}`), a: long("Its answer") }));
+  const file = path.join(tmp, "long.html");
+  writePage(tmp, JSON.stringify(data), file);
+  const main = page;
+  usePage(await open(file));
+  try {
+    await press("All");
+    await search("Prompt 1, line 1");
+    await page.locator("#panel [data-go='p']").first().click();
+    const scrolled = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("#panel .text")].map((b) => ((b.scrollTop = 1000), b.scrollTop)),
+    );
+    assert.ok(scrolled.length === 2 && scrolled.every((t) => t > 0), "the turn's prompt and answer do not scroll");
+    await page.click("#nx");
+    assert.deepEqual(
+      await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#panel .text")].map((b) => b.scrollTop)),
+      [0, 0],
+    );
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    usePage(main);
+  }
 });
 
 test("a message clicked on the timeline scrolls into view in the panel, once", async () => {

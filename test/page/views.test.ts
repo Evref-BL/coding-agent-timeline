@@ -195,6 +195,28 @@ test("an export is a page of its own, holding only what its view shows", async (
   await page.selectOption("#project", { index: 0 });
 });
 
+test("an export keeps the heights, colours and solo safe of its own lanes, not the others'", async () => {
+  // Other projects' sessions and repositories would be named by their keys.
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "usage-timeline.colors",
+      JSON.stringify({ "s:aaaa1111": "green", "s:cccc3333": "red", "r:example/shop": "blue", "r:sub/lab": "pink" }),
+    );
+    localStorage.setItem("usage-timeline.heights", JSON.stringify({ "s:aaaa1111": 2, "s:dddd4444": 2 }));
+    localStorage.setItem("usage-timeline.soloSafe", JSON.stringify(["s:aaaa1111", "s:dddd4444", "r:sub/lab"]));
+  });
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
+  await press("All");
+  await page.selectOption("#project", { label: "shop" });
+  await page.click("#expBtn");
+  const [data] = await saveExport("shop.html");
+  assert.deepEqual(data.init.colors, { "s:aaaa1111": "green", "r:example/shop": "blue" });
+  assert.deepEqual(data.init.heights, { "s:aaaa1111": 2 });
+  assert.deepEqual(data.init.soloSafe, ["s:aaaa1111"]);
+  assert.deepEqual(errors, []);
+});
+
 test("the page runs its own script, and nothing its data brings", async () => {
   const ran = await page.evaluate(async () => {
     document.body.insertAdjacentHTML("beforeend", '<img src="data:," onerror="window.ran = 1" hidden>');

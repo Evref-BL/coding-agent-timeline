@@ -331,16 +331,18 @@ export function AllFoundLanes({ parts }: { parts: [g: string, keys: string[]][] 
 }
 
 // ---- Focus --------------------------------------------------------------------
-/** The controls of the panel that take the focus, in order. */
+/** The controls of the panel that take the focus, in order: none disabled,
+ * nor in a section shut. */
 const controls = () =>
   [...(panel as HTMLElement).querySelectorAll<HTMLElement>("button, a[href], input, select")].filter(
-    (c) => !(c as HTMLButtonElement).disabled,
+    (c) => !(c as HTMLButtonElement).disabled && c.getClientRects().length > 0,
   );
 
 /** Runs `act`, a press of `control` in the panel, and renders what it
- * changed. Where that takes the control away or disables it, the focus it
- * had goes to the control now at its place, the next one, else the one
- * before; where it shows another view, to the panel itself: not to the page. */
+ * changed. Where that takes the control away, disables it or hides it, the
+ * focus it had goes to the control now at its place, the next one, else the
+ * one before; where it shows another view, to the panel itself: not to the
+ * page. */
 export function keepFocus(control: HTMLElement, act: () => void) {
   const had = document.activeElement === control,
     before = controls(),
@@ -348,10 +350,19 @@ export function keepFocus(control: HTMLElement, act: () => void) {
     title = panel.querySelector("h2");
   act();
   flushRenders();
-  if (!had || (control.isConnected && !(control as HTMLButtonElement).disabled)) return;
+  if (!had || (control.isConnected && control.getClientRects().length > 0 && !(control as HTMLButtonElement).disabled))
+    return;
   const after = controls();
   // The same view keeps its title.
-  (title?.isConnected && after.length ? after[Math.min(at, after.length - 1)] : panel).focus();
+  (title?.isConnected && after.length ? after[Math.max(0, Math.min(at, after.length - 1))] : panel).focus();
+}
+
+/** Runs `act`, a key's that changes what the panel shows, as `keepFocus`
+ * does where the focus is in the panel. */
+export function keyKeepsFocus(act: () => void) {
+  const had = document.activeElement;
+  if (had instanceof HTMLElement && panel.contains(had)) keepFocus(had, act);
+  else act();
 }
 
 // ---- A turn's lists -------------------------------------------------------------

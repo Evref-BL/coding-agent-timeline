@@ -186,12 +186,16 @@ a call's or a session's, is still written by `picks.ts`.
 - A run of text is one string, ``{`${a} · ${b}`}``, not `{a} · {b}`: each
   part is a text node of its own, which the browser lays out apart, a pixel
   off at their joins.
-- The focus never drops to the page: a button in the panel acts through
-  `keepFocus`, in `ui/parts.tsx`, which renders what the action changed.
-  Where that took the button away or disabled it, the focus goes to the
-  control now at its place, the next one, else the one before; where the
-  view changed, to the panel itself, which takes the focus without a ring,
-  and Tab goes on from it to its controls.
+- A box that scrolls, as a turn's prompt, is keyed by what it shows: the
+  same element would keep the scroll of the turn before.
+- The focus never drops to the page from the panel's views: a button in
+  them acts through `keepFocus`, in `ui/parts.tsx`, which renders what the
+  action changed, and so do Esc and ← and → where the focus is in the panel,
+  through `keyKeepsFocus`. Where that took the control away, disabled it or
+  hid it in a section shut, the focus goes to the control now at its place,
+  the next one, else the one before; where the view changed, to the panel
+  itself, which shows a ring only where a key moved the focus, and Tab goes
+  on from it to its controls.
 
 The packages the page bundles are devDependencies: the package's users
 install none of them. `BUNDLED`, in `scripts/build-page.ts`, names them: the

@@ -10,6 +10,7 @@ import { placeCursor, togglePlay } from "./playback.ts";
 import { align, closeAlign } from "./align.ts";
 import { stepZoom } from "./zoom.ts";
 import { openKeys } from "./ui/keys.tsx";
+import { keyKeepsFocus } from "./ui/parts.tsx";
 import { laneKey, multiKey, saveOrder } from "./lanes.ts";
 import { clearHighlights, draw, tOf } from "./draw.ts";
 import { drawOverview, ovA, ovB } from "./overview.ts";
@@ -296,7 +297,8 @@ document.addEventListener("keydown", (e) => {
     return togglePlay();
   }
   if (e.key === "Escape" && align) return closeAlign();
-  if (e.key === "Escape") clearHighlights();
+  // A key that changes what the panel shows leaves the focus in it.
+  if (e.key === "Escape") keyKeepsFocus(clearHighlights);
   if (
     (state.pick || state.sel >= 0) &&
     (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
@@ -304,8 +306,8 @@ document.addEventListener("keydown", (e) => {
     !e.metaKey &&
     !e.ctrlKey
   ) {
-    if (state.pick) stepPick(e.key === "ArrowLeft" ? -1 : 1);
-    else stepPrompt(e.key === "ArrowLeft" ? -1 : 1, e.shiftKey);
+    const d = e.key === "ArrowLeft" ? -1 : 1;
+    keyKeepsFocus(() => (state.pick ? stepPick(d) : stepPrompt(d, e.shiftKey)));
     e.preventDefault();
   }
 });

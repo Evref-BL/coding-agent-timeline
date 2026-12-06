@@ -393,6 +393,11 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
       }),
     };
   });
+  // What the page keeps by lane, for the export's lanes only: the others'
+  // keys would name them.
+  const laneKeys = exportLanes(projects, sessions, repos, prs, releases, plugins),
+    ofLanes = <T>(by: Readonly<Record<string, T>>) =>
+      Object.fromEntries(Object.entries(by).filter(([k]) => laneKeys.has(k)));
   return {
     v: VERSION,
     t0: D.t0 + A,
@@ -434,7 +439,7 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
       notes: state.notes,
       q: keep.search ? state.q : "",
       scope: exportScope(dropped),
-      order: exportOrder(projects, sessions, repos, prs, releases, plugins, dropped),
+      order: exportOrder(laneKeys, dropped),
       sel: state.sel >= 0 ? pMap[state.sel] : -1,
       pick: pickOut,
       open: Object.fromEntries(Object.entries(state.open).filter(([k]) => !dropped.has(k))),
@@ -442,9 +447,9 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
       subs: sessions.map((o) => o.id).filter((id) => state.subs.has(id)),
       marks: [...state.hiddenMarks],
       markers: markers.value.filter((m) => m.t >= A + T0 && m.t <= B + T0),
-      heights: laneScale.value,
-      colors: laneColors.value,
-      soloSafe: [...state.soloSafe],
+      heights: ofLanes(laneScale.value),
+      colors: ofLanes(laneColors.value),
+      soloSafe: [...state.soloSafe].filter((k) => laneKeys.has(k)),
     },
   };
 }
@@ -454,17 +459,20 @@ function exportScope(dropped) {
   const kept = [...state.scope].filter((k) => !dropped.has(k));
   return kept.length || !state.scope.size ? kept : Object.keys(SCOPES).filter((k) => !dropped.has(k));
 }
-// The lane order, for the export's lanes only: the others' keys would name
-// them, and so would the sorts of the resources left out.
-function exportOrder(projects, sessions, repos, prs, releases, plugins: Record<string, any>, dropped): View["order"] {
+/** The keys of the lanes an export holds, and of their groups. */
+function exportLanes(projects, sessions, repos, prs, releases, plugins: Record<string, any>) {
   const types = Object.values(plugins).flatMap((p) => p.resources);
-  const keep = new Set([
+  return new Set<string>([
     "g:repos",
     "g:sessions",
     ...sessions.map((s) => "s:" + s.id),
     ...[...repos, ...prs.map((p) => p.r), ...releases.map((r) => r.r)].map((r) => "r:" + r.toLowerCase()),
     ...types.flatMap((t) => ["g:" + t.key, ...t.items.map((it) => "x:" + t.key + "/" + projects[it.p] + "/" + it.n)]),
   ]);
+}
+// The lane order, for the export's lanes only, `keep`: the others' keys
+// would name them, and so would the sorts of the resources left out.
+function exportOrder(keep: ReadonlySet<string>, dropped): View["order"] {
   const kinds = new Set(Object.keys(SORTS).filter((k) => !dropped.has(k)));
   return Object.fromEntries(
     Object.entries(order.value)

@@ -49,7 +49,7 @@ import {
   work,
 } from "../data.ts";
 import { dateOf, dfDay, fmt, fmtDur, fmtN, fmtUsd, fmtWork, lowerBound, prNum, webUrl } from "../format.ts";
-import { $ } from "../dom.ts";
+import { $, panel } from "../dom.ts";
 import { SCOPES, failMatch, settled, state } from "../state.ts";
 import { search, sessionName } from "../search.ts";
 import { itemKey, repoKey, shownSession } from "../lanes.ts";
@@ -595,13 +595,14 @@ function Turn({ k }: { k: number }) {
           Close
         </button>
       </div>
-      <div class="text">
+      {/* Its boxes that scroll are the turn's own: another turn's start at their top. */}
+      <div class="text" key={k}>
         {p.x ? p.x : leftOut("prompts") ? <span class="meta">Text left out of this export</span> : ""}
       </div>
       <Messages id="t-msgs" p={p} kind="msg" k={k} tip="What the agent wrote before its last call in the turn" />
       <Section id="t-answer" title="Answer" tip="What the agent wrote after its last call in the turn">
         {p.a ? (
-          <Answer p={p} kind="msg" k={k} />
+          <Answer key={k} p={p} kind="msg" k={k} />
         ) : (
           <p class="meta">
             {leftOut("answers") ? "Left out of this export." : "None: the agent wrote nothing after its last call."}
@@ -724,4 +725,7 @@ function Panel() {
 /** Puts the panel's view in its place. */
 export function mountPanel() {
   render(<Panel />, $("panelView"));
+  // A click in the panel takes away the ring a key gave it, which the
+  // browser keeps on what has the focus already.
+  panel.addEventListener("pointerdown", () => document.activeElement === panel && panel.blur());
 }
