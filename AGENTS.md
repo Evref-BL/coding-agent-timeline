@@ -258,8 +258,9 @@ share, sections that fold, facts, bars and lists, in `ui/parts.tsx`.
   that opens what it names, its button filling it. A name in a line, which
   a button would keep from wrapping, and a box of text that scrolls, as a
   turn's answer, take `pressable` instead: the role of a button, the
-  focus, and Enter. A row that links to a forge has its link
-  beside its button, not in it.
+  focus, and Enter. A row that links to a forge has its link beside its
+  button, not in it, the two sharing the line: where both are long, each
+  has half of it, cut with an ellipsis.
 - The focus never drops to the page from the panel: a button in it acts
   through `keepFocus`, in `ui/parts.tsx`, which renders what the action
   changed, and so do Esc and ← and → where the focus is in the panel,

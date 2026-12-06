@@ -212,6 +212,56 @@ test("a turn's boxes that scroll start at their top on another turn", async () =
   }
 });
 
+test("a turn's pull request shares its line between its forge path and its title, each cut where it is long", async () => {
+  const path86 = "example-organisation/a-very-long-group-name/another-subgroup/and-the-repository-name-x",
+    title = "Add the price list, with the taxes of every country we sell in, and the currencies they pay with";
+  const main = page;
+  for (const [r, x] of [
+    [path86, "Add the price list"],
+    [path86, title],
+    ["example/shop", title],
+  ]) {
+    const data = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+    ) as PageData;
+    data.built = "2026-11-05T12:00:00+00:00";
+    Object.assign(data.prs[0], { r, x });
+    const file = path.join(tmp, "long-pr.html");
+    writePage(tmp, JSON.stringify(data), file);
+    usePage(await open(file));
+    try {
+      await page.setViewportSize({ width: 1400, height: 900 });
+      await press("All");
+      await search("price list");
+      await page.locator("#panel [data-go='p'] button", { hasText: "Add the price list" }).first().click();
+      const got = await page.evaluate(() => {
+        const panel = document.querySelector("#panel")!,
+          li = panel.querySelector("[data-sec=t-prs] li")!,
+          a = li.querySelector("a")!,
+          what = li.querySelector(".what")!,
+          w = (e: Element) => e.getBoundingClientRect().width;
+        return {
+          scrolls: panel.scrollWidth > panel.clientWidth,
+          link: [a.scrollWidth > a.clientWidth, w(a) / w(li)] as const,
+          title: [what.scrollWidth > what.clientWidth, w(what) / w(li)] as const,
+        };
+      });
+      assert.equal(got.scrolls, false, `the panel scrolls sideways: ${r} ${x}`);
+      const [linkCut, linkShare] = got.link,
+        [titleCut, titleShare] = got.title;
+      // Where both are long, each has half the line; else the shorter is
+      // whole, and the longer has the rest.
+      assert.equal(linkCut, r === path86, `the link is ${linkCut ? "" : "not "}cut: ${r} ${x}`);
+      assert.equal(titleCut, x === title, `the title is ${titleCut ? "" : "not "}cut: ${r} ${x}`);
+      if (linkCut && titleCut) assert.ok(Math.abs(linkShare - titleShare) < 0.05, `${linkShare} ${titleShare}`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await page.close();
+      usePage(main);
+    }
+  }
+});
+
 test("a pick's steps, Its turn and Close leave the focus in the panel", async () => {
   await press("All");
   await search("image_start");
