@@ -510,6 +510,110 @@ describe("references", () => {
   });
 });
 
+describe("a call by its time and tool", () => {
+  const C = "mcp__plugin_pharo-agent_pharo__class_get";
+  let id: string;
+  before(() => {
+    const dir = at("same-second");
+    id = sid(90);
+    const s = session(id, dir)
+      .prompt("2026-11-05T09:00:00.000Z", "Look at both classes")
+      .call("2026-11-05T09:00:10.300Z", "toolu_q2", C, { name: "B" })
+      .call("2026-11-05T09:00:10.100Z", "toolu_q1", C, { name: "A" })
+      .call("2026-11-05T09:00:10.500Z", "toolu_q3", "Read", { file_path: "a.md" })
+      .result("2026-11-05T09:00:11.000Z", "toolu_q1", "A")
+      .result("2026-11-05T09:00:11.100Z", "toolu_q2", "B")
+      .result("2026-11-05T09:00:11.200Z", "toolu_q3", "a");
+    putIn(dir, id, s.lines);
+  });
+
+  test("is named by resolve as a page without call ids names it", () => {
+    const page = (r: string) => found<ResolveAnswer>(resolve(r)).page;
+    assert.equal(page(ref(id, "toolu_q1")), ref(id, "@2026-11-05T09:00:10Z", "class_get"));
+    assert.equal(page(ref(id, "toolu_q2")), ref(id, "@2026-11-05T09:00:10Z", "class_get#2"));
+    assert.equal(page(ref(id, "toolu_q3")), ref(id, "@2026-11-05T09:00:10Z", "Read"));
+    assert.equal(page(ref(P1, "toolu_p1s1")), ref(P1, "agent-p1sub", "@2026-11-10T09:02:20Z", "Glob"));
+    assert.equal(page(ref(id)), undefined);
+  });
+
+  test("opens in show and resolve, which name it by its id", () => {
+    assert.equal(found<ResolveAnswer>(resolve(ref(id, "@2026-11-05T09:00:10Z", "class_get"))).ref, ref(id, "toolu_q1"));
+    assert.equal(
+      found<ResolveAnswer>(resolve(ref(id, "@2026-11-05T09:00:10.000Z", "class_get#2"))).ref,
+      ref(id, "toolu_q2"),
+    );
+    const a = found<TurnAnswer>(show(ref(id, "@2026-11-05T09:00:10Z", "class_get#2")));
+    assert.equal(a.ref, ref(id, "toolu_q2"));
+    assert.equal(a.items.find((i) => i.at)?.ref, "toolu_q2");
+    assert.equal(
+      found<ResolveAnswer>(resolve(ref(P1, "agent-p1sub", "@2026-11-10T09:02:20Z", "Glob"))).ref,
+      ref(P1, "agent-p1sub", "toolu_p1s1"),
+    );
+  });
+
+  test("is counted as the page counts it: in its session, by its agent, each call once", () => {
+    const dir = at("same-second-turns");
+    const id2 = sid(91);
+    const w = session(id2, dir)
+      .prompt("2026-11-05T10:00:00.000Z", "Grep twice")
+      .call("2026-11-05T10:00:09.100Z", "toolu_t1", "Grep", { pattern: "a" })
+      .result("2026-11-05T10:00:09.200Z", "toolu_t1", "a")
+      .prompt("2026-11-05T10:00:09.300Z", "Now the other")
+      .call("2026-11-05T10:00:09.500Z", "toolu_t2", "Grep", { pattern: "s" }, { sidechain: true })
+      .call("2026-11-05T10:00:09.800Z", "toolu_t3", "Grep", { pattern: "b" })
+      .result("2026-11-05T10:00:09.900Z", "toolu_t3", "b")
+      .call("2026-11-05T10:00:20.000Z", "toolu_t4", "mcp__srv__get__all", {})
+      .call("2026-11-05T10:00:21.000Z", "toolu_t5", "mcp__srv__do it", {})
+      .call("2026-11-05T10:00:22.000Z", "toolu_t6", "mcp__srv__", {})
+      .call("2026-11-05T10:00:23.000Z", "toolu_t7", null as unknown as string, {});
+    // The transcript writes its first call again.
+    const again = w.lines.find((l) => JSON.stringify(l).includes("toolu_t1") && JSON.stringify(l).includes("tool_use"));
+    putIn(dir, id2, [...w.lines, again!]);
+    const page = (r: string) => found<ResolveAnswer>(resolve(r)).page;
+    const second = ref(id2, "@2026-11-05T10:00:09Z", "Grep#2");
+    assert.equal(page(ref(id2, "toolu_t3")), second);
+    assert.equal(found<ResolveAnswer>(resolve(second)).ref, ref(id2, "toolu_t3"));
+    assert.equal(page(ref(id2, "toolu_t2")), undefined, "an inline sidechain's call the page names by none");
+    assert.equal(page(ref(id2, "toolu_t4")), ref(id2, "@2026-11-05T10:00:20Z", "all"));
+    assert.equal(page(ref(id2, "toolu_t5")), ref(id2, "@2026-11-05T10:00:21Z", "do%20it"));
+    assert.equal(found<ResolveAnswer>(resolve(ref(id2, "@2026-11-05T10:00:21Z", "do%20it"))).ref, ref(id2, "toolu_t5"));
+    assert.equal(page(ref(id2, "toolu_t6")), undefined, "a tool with no name of its own");
+    assert.equal(page(ref(id2, "toolu_t7")), ref(id2, "@2026-11-05T10:00:23Z", "%3F"));
+    assert.equal(found<ResolveAnswer>(resolve(ref(id2, "@2026-11-05T10:00:23Z", "%3F"))).ref, ref(id2, "toolu_t7"));
+  });
+
+  test("opens a call of a session that is gone from the forks that copied it", () => {
+    const gone = path.join(projects, "-Users-x-work-shop", `${A}.jsonl`);
+    const kept = gone + ".kept";
+    fs.renameSync(gone, kept);
+    try {
+      const a = found<ResolveAnswer>(resolve(ref(A, "@2026-11-02T09:00:04Z", "Read")));
+      assert.deepEqual([a.ref, a.copy, a.page], [ref(A, "toolu_a01"), ref(B), ref(A, "@2026-11-02T09:00:04Z", "Read")]);
+      assert.equal((resolve(ref(A, "@2026-11-02T09:00:04Z", "Read#2")) as Missing).error, "absent");
+    } finally {
+      fs.renameSync(kept, gone);
+    }
+  });
+
+  test("says when no call is of that tool at that time, and what the form is", () => {
+    const m = resolve(ref(id, "@2026-11-05T09:00:10Z", "class_get#3")) as Missing;
+    assert.equal(m.error, "no-record");
+    assert.match(m.message, /holds no call 3 of class_get started at 2026-11-05T10:00:10\+01:00/);
+    assert.equal((resolve(ref(id, "@2026-11-05T09:00:11Z", "Read")) as Missing).error, "no-record");
+    assert.equal((resolve(ref(id, "agent-x", "@2026-11-05T09:00:10Z", "Read")) as Missing).error, "no-record");
+    for (const bad of [
+      "@2026-11-05/Read",
+      "@2026-11-05T09:00:10Z",
+      "a/b/@2026-11-05T09:00:10Z/Read",
+      "@2026-11-05T09:00:10Z/Read#0",
+    ])
+      assert.throws(
+        () => parseRef(`claude:${id}/${bad}`),
+        /a call by its time is host:session\[\/agent\]\/@TIME\/TOOL/,
+      );
+  });
+});
+
 /** A turn of many calls, each answering a long log, and a subagent of many
  * calls; each ends with the agent's final answer. */
 function busy(): { dir: string; id: string } {

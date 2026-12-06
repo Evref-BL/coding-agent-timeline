@@ -10,6 +10,8 @@
 // A reference is spelled from the source's own ids, never a position:
 // host:session, host:session/record, host:session/agent and
 // host:session/agent/record, the agent being a subagent's id in its session.
+// A page whose data holds no call ids names a call by its time and tool,
+// host:session[/agent]/@TIME/TOOL[#N], which show and resolve take too.
 // A record a fork copied keeps its parent's ids and is its parent's: its
 // reference names the session that wrote it first.
 import fs from "node:fs";
@@ -44,9 +46,51 @@ export interface ParsedRef {
   host: HostName;
   session: string;
   rest: string[];
+  /** A call named as a page names it where its data holds no call ids: the
+   * second it started in, its tool's name, and which call of that tool its
+   * agent started in that second, from 1. */
+  at?: CallAt;
+}
+export interface CallAt {
+  t: number;
+  tool: string;
+  n: number;
 }
 
 const PART = /^[\w.-]{1,200}$/;
+const AT_TIME = /^@(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?Z$/;
+const AT_TOOL = /^([^#]{1,400})(?:#([1-9]\d{0,5}))?$/;
+
+/** A call's time and tool, as `@TIME` and `TOOL[#N]` spell them, or null. */
+function callAt(time: string, tool: string): CallAt | null {
+  const m = AT_TIME.exec(time),
+    h = AT_TOOL.exec(tool);
+  if (!m || !h) return null;
+  let name: string;
+  try {
+    name = decodeURIComponent(h[1]);
+  } catch {
+    return null;
+  }
+  const t = Date.parse(m[1] + "Z") / 1000;
+  return Number.isFinite(t) && name ? { t, tool: name, n: h[2] ? +h[2] : 1 } : null;
+}
+
+/** The name a reference gives a call's tool: an MCP tool's own name, after
+ * the last `__`, as the page labels it. */
+export const toolPart = (name: string) => (name.startsWith("mcp__") ? name.split("__").at(-1)! : name);
+
+/** A part of a reference, its characters but letters, digits, _, . and -
+ * written as %XX of their UTF-8 bytes, as the page writes it. */
+const encodePart = (s: string) =>
+  s.replace(/[^\w.-]/gu, (c) =>
+    [...new TextEncoder().encode(c)].map((b) => "%" + b.toString(16).toUpperCase().padStart(2, "0")).join(""),
+  );
+
+/** The `@TIME/TOOL[#N]` part of a call's reference, as a page whose data
+ * holds no call ids writes it. */
+export const atPart = (at: CallAt) =>
+  `@${new Date(at.t * 1000).toISOString().slice(0, 19)}Z/${encodePart(at.tool)}${at.n > 1 ? "#" + at.n : ""}`;
 
 /** A reference's parts; a BuildError says why a text is none. */
 export function parseRef(text: string): ParsedRef {
@@ -63,10 +107,18 @@ export function parseRef(text: string): ParsedRef {
     s = s.slice(m[0].length);
   }
   const parts = s.split("/");
-  if (parts.length > 3 || !parts.every((p) => PART.test(p)))
-    throw new BuildError(
-      `${JSON.stringify(text)} is no reference: host:session[/agent][/record], such as claude:<id>/<id>`,
-    );
+  const no = () =>
+    new BuildError(`${JSON.stringify(text)} is no reference: host:session[/agent][/record], such as claude:<id>/<id>`);
+  const i = parts.findIndex((p) => p.startsWith("@"));
+  if (i >= 0) {
+    const at = i === parts.length - 2 && (i === 1 || i === 2) ? callAt(parts[i], parts[i + 1]) : null;
+    if (!at || !parts.slice(0, i).every((p) => PART.test(p)))
+      throw new BuildError(
+        `${JSON.stringify(text)} is no reference: a call by its time is host:session[/agent]/@TIME/TOOL[#N], such as claude:<id>/@2026-11-02T09:00:40Z/Bash`,
+      );
+    return { host, session: parts[0], rest: parts.slice(1, i), at };
+  }
+  if (parts.length > 3 || !parts.every((p) => PART.test(p))) throw no();
   return { host, session: parts[0], rest: parts.slice(1) };
 }
 
@@ -1194,6 +1246,7 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
     if (e instanceof NotFound && e.missing.error === "absent") return fromCopies(found, ref, given);
     throw e;
   }
+  if (ref.at) return locate(callNamed(src, ref, given), { depth: depth + 1 });
   const [a, b] = ref.rest;
   const agentId = b !== undefined ? a : a !== undefined && isAgent(src, a) ? a : "";
   const id = b ?? (agentId ? "" : (a ?? ""));
@@ -1260,9 +1313,88 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
   };
 }
 
+/** The name a reference gives a call's tool, "?" for a call whose tool has
+ * no name, as the page names it; "" where it names none. */
+const toolOfCall = (r: CallRecord) => toolPart(r.name ?? "?");
+
+/** The calls of `calls` that `session`'s agent `agent` started in the second
+ * `t`, of a tool a reference names `tool`, as a page counts them: each once,
+ * the first read, in the order they started. */
+function sameSecond(calls: readonly CallRecord[], session: string, agent: string, t: number, tool: string) {
+  const seen = new Set<string>();
+  return calls
+    .filter((r) => {
+      if (r.session !== session || r.agent !== agent || r.t === null || Math.floor(r.t) !== t) return false;
+      if (toolOfCall(r) !== tool) return false;
+      const key = r.id ?? `${r.locator}:${r.line}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((x, y) => x.t! - y.t!);
+}
+
+/** Of a read, only the lines that may hold a call: the agent's responses. */
+const callLines: LineSelection = () => (_line, holds) => holds === "response";
+
+/** The calls of a session, or of its subagent `part`, as its transcripts
+ * hold them. */
+function callsOf(src: SessionSource, part: SubagentSource | null): CallRecord[] {
+  const calls: CallRecord[] = [];
+  const whole = part ? part.locator : src.locator;
+  const got = readAll(
+    [narrowed(src, part)],
+    (r) => r.type === "call" && calls.push(r),
+    (loc) => (loc === whole ? callLines(loc) : false),
+  );
+  if (got.failed.has(whole))
+    throw new NotFound({
+      ref: refOf(src.host, src.id, part?.id ?? ""),
+      error: "unreadable",
+      message: `the transcript of session ${src.id}${part ? `'s subagent ${part.id}` : ""} is here and cannot be read: ${got.failed.get(whole)}`,
+    });
+  return calls;
+}
+
+/** The reference by its id of the call that a reference names by its time
+ * and tool; a NotFound where the session holds none. */
+function callNamed(src: SessionSource, ref: ParsedRef, given: string): string {
+  const at = ref.at!;
+  const agentId = ref.rest[0] ?? "";
+  const part = src.subagents.find((s) => s.id === agentId) ?? null;
+  const of = `session ${src.id}${agentId ? `'s subagent ${agentId}` : ""}`;
+  if (agentId && !part)
+    throw new NotFound({ ref: given, error: "no-record", message: `session ${src.id} has no subagent ${agentId}` });
+  const call = sameSecond(callsOf(src, part), src.id, agentId, at.t, at.tool)[at.n - 1];
+  if (!call || !isPart(call.id))
+    throw new NotFound({
+      ref: given,
+      error: "no-record",
+      message: `${of} holds no ${at.n > 1 ? `call ${at.n} ` : "call "}of ${at.tool} started at ${stamp(at.t)}`,
+    });
+  return refOf(src.host, src.id, agentId, call.id);
+}
+
 /** A record's own id, which its reference ends with: a result's is its
  * call's; for a record the host wrote without one, its turn's. */
 const recordId = (r: TurnPart) => partOf(r.type === "result" ? r.call : r.id, r.turn);
+
+/** The id of the call a reference names by its time and tool, of a session
+ * whose transcript is gone, as the forks that copied it hold it; undefined
+ * where they hold none. */
+function copiedCall(holders: SessionSource[], ref: ParsedRef): string | undefined {
+  const at = ref.at!;
+  const calls: CallRecord[] = [];
+  readAll(
+    holders.map((s) => narrowed(s, null)),
+    (r) => r.type === "call" && calls.push(r),
+  );
+  const prefix = ref.session.toLowerCase();
+  const session = calls.find((r) => r.session.toLowerCase().startsWith(prefix))?.session;
+  if (!session) return undefined;
+  const id = sameSecond(calls, session, ref.rest[0] ?? "", at.t, at.tool)[at.n - 1]?.id;
+  return isPart(id) ? id : undefined;
+}
 
 /** Whether a reference's second part names a subagent of the session. */
 const isAgent = (src: SessionSource, part: string) => part === "sidechain" || src.subagents.some((s) => s.id === part);
@@ -1270,10 +1402,11 @@ const isAgent = (src: SessionSource, part: string) => part === "sidechain" || sr
 /** A record of a session whose transcript is gone, read from the forks that
  * copied it; a NotFound, naming them, where none holds it. */
 function fromCopies(found: SessionSource[], ref: ParsedRef, given: string): Located {
-  const id = ref.rest.at(-1);
   const holders = forksHolding(found, ref);
   const missing = absent(found, ref, given, holders);
-  if (!id || !holders.length) throw new NotFound(missing);
+  if (!holders.length) throw new NotFound(missing);
+  const id = ref.at ? copiedCall(holders, ref) : ref.rest.at(-1);
+  if (!id) throw new NotFound(missing);
   const turn = new TurnOf(id);
   const firsts = new Firsts();
   const { sessions } = readAll(
@@ -1688,6 +1821,8 @@ export interface ResolveAnswer {
   error?: true;
   turn?: string;
   turns?: number;
+  /** A call's reference as a page whose data holds no call ids names it. */
+  page?: string;
   file: string;
   line?: number;
   copy?: string;
@@ -1722,6 +1857,17 @@ export function resolve(given: string): ResolveAnswer | Missing {
         : call
           ? (at.turn.records.find((r) => r.type === "result" && r.call === call.id) as ResultRecord | undefined)
           : undefined;
+    // The page names a call by its time and tool where its tool has a name
+    // a reference can end with, and its agent an id: an inline sidechain's
+    // calls it names by none.
+    let page: string | undefined;
+    if (call?.t != null && call.agent !== "sidechain" && toolOfCall(call)) {
+      const t = Math.floor(call.t),
+        tool = toolOfCall(call);
+      const same = sameSecond(callsOf(at.src, at.part), call.session, call.agent, t, tool);
+      const n = same.findIndex((r) => r.id === call.id) + 1;
+      if (n > 0) page = `${refOf(host, call.session, call.agent)}/${atPart({ t, tool, n })}`;
+    }
     return {
       ref: refOf(host, t.session, t.agent, id),
       type: t.type === "message" ? (t === at.turn.opener && !t.agent ? "turn" : "message") : "call",
@@ -1733,6 +1879,7 @@ export function resolve(given: string): ResolveAnswer | Missing {
       ...(t.type === "message" && { kind: t.kind }),
       ...(res?.outcome === "error" && { error: true as const }),
       ...(isPart(at.turn.turn) && at.turn.turn !== id && { turn: refOf(host, t.session, t.agent, at.turn.turn) }),
+      ...(page && { page }),
       file: t.locator,
       line: t.line,
       ...(at.copy && { copy: refOf(host, at.copy.id) }),

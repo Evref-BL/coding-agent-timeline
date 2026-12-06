@@ -17,6 +17,7 @@ coding-agent-timeline prs --state merged             # the pull requests worked 
 
 The status is 0 for an answer, 1 for a reference that cannot be found, with
 its reason in the JSON, and 2 for a mistake in the arguments, said on stderr.
+The same seven are an MCP server's tools: see [The MCP server](#the-mcp-server).
 
 The functions behind them return the same objects: `sessions`, `search`,
 `show`, `resolve`, and `isMissing` to tell an answer from what cannot be
@@ -164,10 +165,13 @@ without its text:
 {"ref":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_a01","type":"call","project":"shop",
  "title":"Price list","t":"2026-11-02T10:00:04+01:00","who":"agent","call":"Read",
  "turn":"claude:aaaa1111-0000-4000-8000-000000000001/aaaa1111-u001",
+ "page":"claude:aaaa1111-0000-4000-8000-000000000001/@2026-11-02T09:00:04Z/Read",
  "file":"/Users/x/.claude/projects/-Users-x-work-shop/aaaa1111-0000-4000-8000-000000000001.jsonl","line":4}
 ```
 
-`type` is `session`, `subagent`, `turn`, `message` or `call`.
+`type` is `session`, `subagent`, `turn`, `message` or `call`. A call's
+`page` is its reference as the timeline page opens it, by its time and tool:
+give it to a person with the page, as `timeline.html#ref=` followed by it.
 
 ## calls
 
@@ -308,6 +312,30 @@ pull requests; `--tool` and `--args`, as `calls` takes them, the calls
 counted; the scope, `--since`, `--until` and `--limit N` (default 10) as
 elsewhere.
 
+## The MCP server
+
+`coding-agent-timeline mcp` serves the seven commands as an MCP server's
+tools, over stdio. Each tool has its command's name and takes its options as
+arguments of the same names; `search` takes its words as `words`, and `show`
+and `resolve` their reference as `ref`. Each answers its command's JSON as
+its text. A reference that cannot be found is a tool error holding the same
+JSON, and a mistake in the arguments a tool error saying what to give.
+
+```sh
+claude mcp add timeline -- npx -y @evref-bl/coding-agent-timeline mcp --project-env CLAUDE_PROJECT_DIR
+```
+
+```json
+{ "mcpServers": { "timeline": { "command": "npx", "args": ["-y", "@evref-bl/coding-agent-timeline", "mcp"] } } }
+```
+
+The tools look from the folder the server runs in, as the commands look
+from the current folder. `--project-env NAME` makes it the folder in that
+variable, such as `CLAUDE_PROJECT_DIR`, which Claude Code gives the servers
+it starts, with `CLAUDE_CODE_SESSION_ID`, the session asking. Where that
+variable is not set, the server says so in the host's log and looks from the
+folder it runs in.
+
 ## References
 
 A reference is spelled from what the host itself records: the host, the
@@ -320,6 +348,7 @@ them for a subagent's record.
 | `claude:SESSION/RECORD`       | a message, by its id; a call or its result, by the call's id; a turn, by the host's id for it, Claude Code's prompt id, else its prompt's |
 | `claude:SESSION/AGENT`        | a subagent, such as `agent-a1b2c3`                                                                                                        |
 | `claude:SESSION/AGENT/RECORD` | a subagent's record                                                                                                                       |
+| `claude:SESSION/@TIME/TOOL`   | a call, by the second it started in, in UTC, and its tool, as the page names it                                                           |
 
 None of these parts is a position, so a reference stays the same as the
 session goes on, as other sessions come, and from one build to the next. A
@@ -328,6 +357,13 @@ its session. A turn's reference stands for its prompt, past any context
 or summary the host gave the turn before it. `show` and `resolve` also take the start of a session's id
 where no other session starts the same way, a reference without `claude:`,
 and a subagent's record named without its subagent.
+
+The page's data holds no call ids, so the page names a call by when it
+started and its tool's name, an MCP tool's own after the last `__`, such as
+`claude:aaaa1111-…/@2026-11-02T09:00:40Z/Bash`. `#N` follows the tool where
+its agent started several calls of it in that second: `#2` is the second of
+them. A subagent's call has the subagent's id before `@`. `show` and
+`resolve` take it, and answer the call by its id.
 
 A fork's transcript copies its parent's records with their ids. A copied
 record is the session's that wrote it first: its reference names that

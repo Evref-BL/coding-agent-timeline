@@ -5,16 +5,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { ParseArgsOptionsConfig } from "node:util";
-import { isMissing, parseRef, resolve, search, sessions, show as showRef } from "./access.ts";
-import { calls, events, prs } from "./work.ts";
-import type { Scope } from "./access.ts";
+import { ArgumentError, COMMANDS, answer, isMissing } from "./ask.ts";
+import type { Arg, Command, CommandName, Given } from "./ask.ts";
 import { REPORT_PARTS, build, checkEvidence, ensureTemplate, openPage } from "./build.ts";
 import type { Evidence, EvidenceGiven } from "./build.ts";
 import type { LeftOut } from "./data.ts";
 import { BuildError } from "./errors.ts";
 import { openFile, opener } from "./terminal.ts";
 import { cut } from "./text.ts";
-import { dayNumber, timeOf } from "./time.ts";
 import { findSession, recentSessions } from "./transcripts.ts";
 
 const TIMELINE = "coding-agent-timeline";
@@ -43,61 +41,14 @@ const OPEN_OPTIONS = {
   open: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
-const SESSIONS_OPTIONS = {
-  all: { type: "boolean" },
-  project: { type: "string" },
-  since: { type: "string" },
-  until: { type: "string" },
-  limit: { type: "string" },
-  help: { type: "boolean", short: "h" },
-} as const satisfies ParseArgsOptionsConfig;
-const SEARCH_OPTIONS = {
-  ...SESSIONS_OPTIONS,
-  session: { type: "string" },
-  who: { type: "string", multiple: true },
-  kind: { type: "string", multiple: true },
-} as const satisfies ParseArgsOptionsConfig;
-const SHOW_OPTIONS = {
-  size: { type: "string" },
-  help: { type: "boolean", short: "h" },
-} as const satisfies ParseArgsOptionsConfig;
-const RESOLVE_OPTIONS = { help: { type: "boolean", short: "h" } } as const satisfies ParseArgsOptionsConfig;
-const CALLS_OPTIONS = {
-  ...SESSIONS_OPTIONS,
-  session: { type: "string" },
-  tool: { type: "string", multiple: true },
-  args: { type: "string", multiple: true },
-  who: { type: "string" },
-  failed: { type: "boolean" },
-  by: { type: "string", multiple: true },
-  split: { type: "string" },
-} as const satisfies ParseArgsOptionsConfig;
-const EVENTS_OPTIONS = {
-  kind: { type: "string", multiple: true },
-  since: { type: "string" },
-  until: { type: "string" },
-  limit: { type: "string" },
-  help: { type: "boolean", short: "h" },
-} as const satisfies ParseArgsOptionsConfig;
-const PRS_OPTIONS = {
-  ...SESSIONS_OPTIONS,
-  session: { type: "string" },
-  repo: { type: "string" },
-  state: { type: "string" },
-  tool: { type: "string", multiple: true },
-  args: { type: "string", multiple: true },
-  refresh: { type: "boolean" },
-} as const satisfies ParseArgsOptionsConfig;
-/** The commands an agent asks, and their options. */
-const ASK = {
-  sessions: SESSIONS_OPTIONS,
-  search: SEARCH_OPTIONS,
-  show: SHOW_OPTIONS,
-  resolve: RESOLVE_OPTIONS,
-  calls: CALLS_OPTIONS,
-  events: EVENTS_OPTIONS,
-  prs: PRS_OPTIONS,
-};
+/** The command line's options of an agent's command, from its arguments. */
+function askOptions(name: CommandName): ParseArgsOptionsConfig {
+  const options: ParseArgsOptionsConfig = { help: { type: "boolean", short: "h" } };
+  for (const [k, a] of Object.entries(COMMANDS[name].args as Record<string, Arg>))
+    options[k] =
+      a.type === "boolean" ? { type: "boolean" } : { type: "string", ...(a.type === "list" && { multiple: true }) };
+  return options;
+}
 
 const reportSynopsis = (
   command: string,
@@ -116,7 +67,8 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
        ${TIMELINE} events [--kind KIND]... [--since TIME] [--until TIME] [--limit N]
        ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh]
-       ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]`;
+       ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
+       ${TIMELINE} mcp [--project-env NAME]`;
 
 /** Text cut into lines of `width` at most, at spaces. */
 const wrap = (text: string, width = 78) =>
@@ -251,7 +203,10 @@ each answers.",
   --repo NAME      prs only: of this repository, owner/name or name
   --state STATE    prs only: open, merged or closed
   --refresh        prs only: ask GitHub again, not what it answered in the
-                   last 15 minutes`;
+                   last 15 minutes
+  mcp              serve these seven as an MCP server's tools over stdio
+  --project-env V  mcp only: look from the folder in the variable V, such as
+                   CLAUDE_PROJECT_DIR, not the folder it runs in`;
 
 /** A command's answer to a mistake in its arguments: status 2. */
 function usageError(synopsis: string, command: string, message: string): number {
@@ -310,9 +265,10 @@ export async function main(argv: string[]): Promise<number> {
     );
   }
   if (first?.value === "open") return open(argv.filter((_, i) => i !== first.index));
-  if (first && Object.hasOwn(ASK, first.value))
+  if (first?.value === "mcp") return mcp(argv.filter((_, i) => i !== first.index));
+  if (first && Object.hasOwn(COMMANDS, first.value))
     return ask(
-      first.value as keyof typeof ASK,
+      first.value as CommandName,
       argv.filter((_, i) => i !== first.index),
     );
   let args, positionals;
@@ -341,6 +297,38 @@ export async function main(argv: string[]): Promise<number> {
   });
 }
 
+/** The mcp command: serves the agent's commands as MCP tools over stdio,
+ * from the folder it runs in, or the folder `--project-env NAME` holds. */
+async function mcp(argv: string[]): Promise<number> {
+  const synopsis = `usage: ${TIMELINE} mcp [--project-env NAME]`;
+  let args;
+  try {
+    ({ values: args } = parseArgs({
+      args: argv,
+      options: { "project-env": { type: "string" }, help: { type: "boolean", short: "h" } },
+    }));
+  } catch (e) {
+    return usageError(synopsis, `${TIMELINE} mcp`, (e as Error).message);
+  }
+  if (args.help) {
+    process.stdout.write(`${synopsis}\n\n${MCP_HELP}\n`);
+    return 0;
+  }
+  const env = args["project-env"];
+  const cwd = env ? process.env[env] || undefined : undefined;
+  // A host's log shows what a server writes on stderr.
+  if (env && !cwd) process.stderr.write(`${TIMELINE} mcp: ${env} is not set: looking from ${process.cwd()}\n`);
+  const { serve } = await import("./mcp.ts");
+  serve({ cwd, current: process.env.CLAUDE_CODE_SESSION_ID });
+  return 0;
+}
+
+const MCP_HELP = wrap(
+  "Serves sessions, search, show, resolve, calls, events and prs as an MCP server's tools over stdio, each answering \
+as the command does. They look from the folder the server runs in, or from the folder in the variable --project-env \
+names, such as CLAUDE_PROJECT_DIR.",
+);
+
 /** The open command: `argv` its arguments, after its name. */
 function open(argv: string[]): number | Promise<number> {
   const fail = (message: string) => usageError(timelineSynopsis(), TIMELINE, message);
@@ -364,40 +352,17 @@ function open(argv: string[]): number | Promise<number> {
   });
 }
 
-/** A time given to --since or --until, in seconds: a day starts at its local
- * midnight, and as an end, `until`, ends at the next. */
-function timeArg(option: string, value: string, until = false): number {
-  const v = value.trim();
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(v);
-  const hour = /^.{10}[T ](\d{2}):(\d{2})(?::(\d{2}))?/.exec(v);
-  const t = timeOf(v);
-  if (
-    t === null ||
-    dayNumber(v.slice(0, 10)) === null ||
-    (hour !== null && (+hour[1] > 23 || +hour[2] > 59 || +(hour[3] ?? 0) > 59))
-  )
-    throw new BuildError(`--${option} takes a day, such as 2026-11-01, or a time, such as 2026-11-01T14:05`);
-  return until && day ? new Date(new Date(t * 1000).setDate(new Date(t * 1000).getDate() + 1)).getTime() / 1000 : t;
-}
-
-/** A count given to an option: a whole number, 1 or more. */
-function countArg(option: string, value: string): number {
-  const n = Number(value);
-  if (!Number.isInteger(n) || n < 1) throw new BuildError(`--${option} takes a whole number, 1 or more`);
-  return n;
-}
-
 /**
  * An agent's command, `name`, with its arguments after its name: one line
  * of JSON on stdout. Status 1 where what it names cannot be found, which the
  * JSON says why; 2 for a mistake in its arguments.
  */
-function ask(name: keyof typeof ASK, argv: string[]): number {
+function ask(name: CommandName, argv: string[]): number {
   const fail = (message: string) => usageError(timelineSynopsis(), TIMELINE, message);
-  let args: Record<string, string | boolean | string[] | undefined>, positionals: string[];
+  let args: Given, positionals: string[];
   try {
-    const parsed = parseArgs({ args: argv, allowPositionals: true, options: ASK[name] });
-    args = parsed.values as typeof args;
+    const parsed = parseArgs({ args: argv, allowPositionals: true, options: askOptions(name) });
+    args = parsed.values as Given;
     positionals = parsed.positionals;
   } catch (e) {
     const option = unknownOption(e);
@@ -407,84 +372,37 @@ function ask(name: keyof typeof ASK, argv: string[]): number {
     process.stdout.write(timelineHelp() + "\n");
     return 0;
   }
-  const str = (k: string) => args[k] as string | undefined;
-  let answer: object;
-  try {
-    const scope: Scope = {
-      all: args.all === true,
-      project: str("project"),
-      session: str("session"),
-      since: str("since") === undefined ? undefined : timeArg("since", str("since")!),
-      until: str("until") === undefined ? undefined : timeArg("until", str("until")!, true),
-      // The session asking, whose current turn is the question itself.
-      current: process.env.CLAUDE_CODE_SESSION_ID || undefined,
+  delete args.help;
+  const takes = (COMMANDS[name] as Command).takes;
+  if (!takes && positionals.length) {
+    const what = {
+      calls: ": --tool names a tool",
+      events: ": --kind names a kind",
+      prs: ": --repo names a repository",
     };
-    const limit = str("limit") === undefined ? undefined : countArg("limit", str("limit")!);
-    const scopes = ["all", "project", "session"].filter((k) => args[k] !== undefined && args[k] !== false);
-    if (scopes.length > 1) return fail(`--${scopes[0]} and --${scopes[1]} each say where to look: give one`);
-    if (name === "search") {
-      if (!positionals.length)
-        return fail('search takes the words to look for, such as search price list or "a phrase"');
-      answer = search({
-        ...scope,
-        // A shell passes "a phrase" as one argument, its quotes gone.
-        query: positionals.map((p) => (/\s/.test(p.trim()) && !p.includes('"') ? `"${p}"` : p)).join(" "),
-        who: (args.who as string[] | undefined) ?? [],
-        kinds: (args.kind as string[] | undefined) ?? [],
-        limit,
-      });
-    } else if (name === "calls") {
-      if (positionals.length) return fail(`calls takes no ${JSON.stringify(positionals[0])}: --tool names a tool`);
-      answer = calls({
-        ...scope,
-        tools: (args.tool as string[] | undefined) ?? [],
-        args: (args.args as string[] | undefined) ?? [],
-        who: str("who"),
-        failed: args.failed === true,
-        by: (args.by as string[] | undefined) ?? [],
-        split: str("split") === undefined ? undefined : timeArg("split", str("split")!),
-        limit,
-      });
-    } else if (name === "events") {
-      if (positionals.length) return fail(`events takes no ${JSON.stringify(positionals[0])}: --kind names a kind`);
-      answer = events({
-        kinds: (args.kind as string[] | undefined) ?? [],
-        since: scope.since,
-        until: scope.until,
-        limit,
-      });
-    } else if (name === "prs") {
-      if (positionals.length) return fail(`prs takes no ${JSON.stringify(positionals[0])}: --repo names a repository`);
-      answer = prs({
-        ...scope,
-        repo: str("repo"),
-        state: str("state"),
-        tools: (args.tool as string[] | undefined) ?? [],
-        args: (args.args as string[] | undefined) ?? [],
-        refresh: args.refresh === true,
-        limit,
-      });
-    } else if (name === "sessions") {
-      if (positionals.length) return fail(`sessions takes no ${JSON.stringify(positionals[0])}`);
-      answer = sessions({ ...scope, limit });
-    } else {
-      if (positionals.length !== 1)
-        return fail(
-          `${name} takes one reference${positionals.length ? `, not ${positionals.length}` : ""}, such as claude:<session id>/<record id>`,
-        );
-      const ref = positionals[0];
-      parseRef(ref);
-      answer =
-        name === "show"
-          ? showRef(ref, { size: str("size") === undefined ? undefined : countArg("size", str("size")!) })
-          : resolve(ref);
-    }
+    return fail(`${name} takes no ${JSON.stringify(positionals[0])}${(what as Record<string, string>)[name] ?? ""}`);
+  }
+  if (takes?.name === "words") {
+    if (!positionals.length) return fail('search takes the words to look for, such as search price list or "a phrase"');
+    args.words = positionals;
+  }
+  if (takes?.name === "ref") {
+    if (positionals.length !== 1)
+      return fail(
+        `${name} takes one reference${positionals.length ? `, not ${positionals.length}` : ""}, such as claude:<session id>/<record id>`,
+      );
+    args.ref = positionals[0];
+  }
+  let got: object;
+  try {
+    got = answer(name, args, { current: process.env.CLAUDE_CODE_SESSION_ID });
   } catch (e) {
+    if (e instanceof ArgumentError) return fail(e.worded((a) => `--${a}`));
     if (!(e instanceof BuildError)) throw e;
     return fail(e.message);
   }
-  process.stdout.write(JSON.stringify(answer) + "\n");
-  return isMissing(answer) ? 1 : 0;
+  process.stdout.write(JSON.stringify(got) + "\n");
+  return isMissing(got) ? 1 : 0;
 }
 
 /** What report takes beside its arguments: see report. */
