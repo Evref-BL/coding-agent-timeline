@@ -147,8 +147,9 @@ npx @evref-bl/coding-agent-timeline open report-1a2b3c4d.html
 
 ## More
 
-- [Reading the page](docs/reading-the-page.md): the lanes, the panel, the
-  search, the order of the lanes and the export in full.
+- [Reading the page](docs/reading-the-page.md): the page's parts by name,
+  then the lanes, the panel, the search, the order of the lanes and the
+  export in full.
 - [Where the data comes from](docs/where-the-data-comes-from.md): sessions,
   commits, pull requests, cost and failures, and how each is tied to a session.
 - [Evidence from other tools](docs/evidence-from-other-tools.md): what a tool

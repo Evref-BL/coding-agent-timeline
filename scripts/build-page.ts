@@ -105,6 +105,20 @@ export async function buildPage(): Promise<void> {
   write(await esbuild.build({ ...options, banner: { js: notice() } }));
 }
 
+/** A template for a script that reads the page's own values, as
+ * `npm run docs:parts` reads its layout: its module runs `after` once the
+ * page's modules have run. `after` is a module of page/, which imports
+ * them by `./`. It is answered, never written: the template the package
+ * ships holds no such module. */
+export async function probeTemplate(after: string): Promise<string> {
+  const { entryPoints: _, ...rest } = options;
+  const result = await esbuild.build({
+    ...rest,
+    stdin: { contents: `import "./main.ts";\n${after}`, resolveDir: PAGE, sourcefile: "probe.ts", loader: "ts" },
+  });
+  return template(result.outputFiles![0].text);
+}
+
 /** Rebuilds the template on each change to page/, and writes a page of the
  * fixture with it, to open in a browser and reload. */
 async function watch(): Promise<void> {

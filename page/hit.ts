@@ -53,8 +53,9 @@ export function laneAt(y) {
   const L = lanes[k];
   return L && yy >= L.y ? { L, dy: yy - L.y } : null;
 }
-// Where a lane's card ends: the gutter, or a group's buttons past it.
-export const cardEnd = (L) => (L.type === "group" ? Math.max(GUTTER, hideBox(L, 0)[0] + HIDE + 4) : GUTTER);
+// Where a lane header or a group header ends: the gutter, or a group's
+// buttons past it.
+export const headerEnd = (L) => (L.type === "group" ? Math.max(GUTTER, hideBox(L, 0)[0] + HIDE + 4) : GUTTER);
 // The agent's message or answer nearest t, within tol, among the turns
 // cands of a lane, prompt(k) giving each: {k, off, ans, d}.
 function nearMsg(cands, prompt, t, tol) {
@@ -87,7 +88,7 @@ export function hit(e) {
   const { L, dy } = got,
     t = tOf(x),
     tol = (5 / (W - GUTTER - 10)) * (view.b - view.a);
-  if (laneKey(L) && x < cardEnd(L)) {
+  if (laneKey(L) && x < headerEnd(L)) {
     const [bx, by] = hideBox(L, L.y + AXIS),
       yy = dy + L.y + AXIS;
     if (x >= bx - 2 && x <= bx + HIDE + 2 && yy >= by - 2 && yy <= by + HIDE + 2)
@@ -106,7 +107,7 @@ export function hit(e) {
   const yy = dy + L.y + AXIS,
     inBox = (bx, by, w, h) => x >= bx - 1 && x <= bx + w + 1 && yy >= by - 2 && yy <= by + h + 2;
   if (L.type === "group") {
-    if (x < cardEnd(L))
+    if (x < headerEnd(L))
       for (const d of [-1, 1])
         if (inBox(...stepBox(L, L.y + AXIS, d), STEP, STEP)) return { kind: "step", key: L.key, d };
     return { kind: "group", key: L.key };

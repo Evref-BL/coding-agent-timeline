@@ -8,7 +8,7 @@ import { lanes, relayout, sessionLane } from "./layout.ts";
 import { laneKey, soloClick } from "./lanes.ts";
 import { draw, drawAll, frames, stepGroup, stepOk, toggleGroup } from "./draw.ts";
 import { setView, siblingsOf } from "./pointer.ts";
-import { cardEnd, hit, laneAt } from "./hit.ts";
+import { headerEnd, hit, laneAt } from "./hit.ts";
 import { renderPanel } from "./panel.ts";
 import { copyText, pick, reportCommand } from "./picks.ts";
 import { setHidden } from "./stats.ts";
@@ -31,7 +31,7 @@ const hoverKey = (h) =>
     : "");
 export function hover(e) {
   const at = laneAt(e.offsetY),
-    got = at && e.offsetX < cardEnd(at.L) ? at : null;
+    got = at && e.offsetX < headerEnd(at.L) ? at : null;
   state.gut = got && laneKey(got.L) ? lanes.indexOf(got.L) : -1;
   const h = hit(e),
     key = hoverKey(h);

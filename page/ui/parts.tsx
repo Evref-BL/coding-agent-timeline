@@ -5,25 +5,7 @@
 import { Fragment, type ComponentChildren } from "preact";
 import type { AgentPrompt, Prompt } from "../../lib/data.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
-import {
-  AP,
-  D,
-  FC,
-  FMSG,
-  KINDS,
-  P,
-  agentName,
-  cDe,
-  cF,
-  cFail,
-  cK,
-  cS,
-  cT,
-  counted,
-  fCls,
-  fMsg,
-  pEnd,
-} from "../data.ts";
+import { AP, D, FC, FMSG, KINDS, P, agentName, cDe, cF, cFail, cK, cS, cT, fCls, fMsg, pEnd } from "../data.ts";
 import { apiReason, dateOf, dfSec, fmtN, fmtWork } from "../format.ts";
 import { panel } from "../dom.ts";
 import { flushRenders } from "./flush.ts";
@@ -171,13 +153,13 @@ export function workFacts(w, length: number | null = null) {
       </Fact>
     ),
     (!turn || models.length > 1) && (
-      <Fact key="models" label="Models" tip="The model requests, subagents' included">
+      <Fact key="models" label="Model requests" tip="The requests to each model, subagents' included">
         {models.length
           ? models.map(([m, k], j) => (
               <Fragment key={m}>
                 {j > 0 && <br />}
                 {m + " "}
-                <span class="meta">{`· ${counted(k, "request")}`}</span>
+                <span class="meta">{`· ${k.toLocaleString()}`}</span>
               </Fragment>
             ))
           : "—"}
@@ -302,7 +284,7 @@ export function LaneSet({ g, keys, whose }: { g: string; keys: string[]; whose: 
       by={{ [g]: ks }}
       only={`Show only ${what}`}
       hide={`Hide ${what}`}
-      soloTip={`Solo: the ${many} show only ${what}, until the S of their group's header shows all again`}
+      soloTip={`Solo: the ${many} show only ${what}, until the S of their group header shows all again`}
       muteTip={`Mute: ${what} leave${n === 1 ? "s" : ""} the timeline and the counts, as with their ×, until “Hidden” at the top brings ${n === 1 ? "it" : "them"} back`}
     />
   );
@@ -330,7 +312,7 @@ export function AllFoundLanes({ parts }: { parts: [g: string, keys: string[]][] 
       by={by}
       only="Show only all found"
       hide="Hide all found"
-      soloTip={`Solo in each group the lanes found or holding what was found: ${what}; the S of a group's header shows its lanes all again`}
+      soloTip={`Solo in each group the lanes found or holding what was found: ${what}; the S of a group header shows its lanes all again`}
       muteTip={`Mute the lanes found or holding what was found: ${what}; “Hidden” at the top brings them back`}
     />
   );

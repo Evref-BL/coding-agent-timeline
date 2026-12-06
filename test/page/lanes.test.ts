@@ -1,5 +1,5 @@
-// The lanes and their cards: groups stepped, solo, solo safe, heights,
-// colours, meters, the context row and the panel's Lanes.
+// The lanes, their lane headers and group headers: groups stepped, solo,
+// solo safe, heights, colours, meters, the context row and the panel's Lanes.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -22,17 +22,17 @@ import {
 
 setUp();
 
-test("the cards' buttons collapse and expand each group a step, and open a session's subagents", async () => {
+test("the group and lane headers' buttons collapse and expand each group a step, and open a session's subagents", async () => {
   // Session A's first hour, its subagent's call among its own.
   await page.fill("#from", "2026-11-02T09:58");
   await page.fill("#to", "2026-11-02T10:30");
   await page.locator("#to").press("Enter");
-  // The tooltips on the cards, where the buttons are.
-  const cards = () => tooltips({ width: 420, dx: 4, changes: true });
-  const says = async (said: string) => (await cards()).some((h) => h.t.includes(said));
+  // The tooltips on the lane and group headers, where the buttons are.
+  const headers = () => tooltips({ width: 420, dx: 4, changes: true });
+  const says = async (said: string) => (await headers()).some((h) => h.t.includes(said));
   const tap = async (said: string) => {
-    const at = (await cards()).find((h) => h.t.includes(said));
-    assert.ok(at, `no card's tooltip says ${said}`);
+    const at = (await headers()).find((h) => h.t.includes(said));
+    assert.ok(at, `no header's tooltip says ${said}`);
     await page.mouse.click(at.x, at.y);
   };
   await tap("Open its subagents' rows");
@@ -51,7 +51,7 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
     /^↳ Look around\n+Subagent prompt[^]*Find the totals[^]*The totals are in prices\.md\.[^]*Grep/,
   );
   await page.keyboard.press("Escape");
-  // Its card opens the call that started it.
+  // Its row's name opens the call that started it.
   await tap("Look around · subagent of Price list");
   assert.match(await page.locator("#panel").innerText(), /Agent[^]*Look around/);
   // Its arguments and answer are in its session's report.
@@ -67,7 +67,7 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
   await page.keyboard.press("Escape");
   if (await page.locator("#expPop").isVisible()) await page.click("#expBtn");
   // Sessions: their subagents' rows, a lane each, one lane for all, the
-  // header only, and back.
+  // group header only, and back.
   await tap("Collapse · the sessions without their subagents' rows");
   assert.equal(await says("subagent of"), false);
   await tap("Collapse · one lane for all the sessions");
@@ -77,10 +77,10 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
     (await tooltips()).some((h) => h.t.startsWith("Grep · Files · subagent")),
     "the joined lane holds no call",
   );
-  await tap("Collapse · no lane for the sessions, only this header");
+  await tap("Collapse · no lane for the sessions, only this group header");
   assert.equal(await says("All sessions"), false);
   assert.ok(await says("Fully collapsed"));
-  // The header brings back what the group held.
+  // The group header brings back what the group held.
   await tap("Expand this group");
   assert.ok(await says("All sessions · 1 session in view"));
   await tap("Expand · a lane for each session");
@@ -92,7 +92,7 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
   // double click on a button is two clicks, and zooms nothing.
   await press("All");
   const range = (await view()).range,
-    plus = (await cards()).find((h) => h.t.includes("Expand · a lane for each repository"))!;
+    plus = (await headers()).find((h) => h.t.includes("Expand · a lane for each repository"))!;
   await page.mouse.dblclick(plus.x, plus.y);
   assert.deepEqual((await view()).range, range);
   await tap("Collapse · one lane for all the repositories");
@@ -103,11 +103,11 @@ test("the cards' buttons collapse and expand each group a step, and open a sessi
     await tap(`Expand · a lane for each ${one}`);
     await tap(`Collapse · one lane for all the ${many}`);
     assert.ok(await says(`Expand · a lane for each ${one}`));
-    // Only its header, as the sessions'.
-    const lanes = (await cards()).length;
-    await tap(`Collapse · no lane for the ${many}, only this header`);
+    // Only its group header, as the sessions'.
+    const lanes = (await headers()).length;
+    await tap(`Collapse · no lane for the ${many}, only this group header`);
     assert.ok(await says(`Expand · one lane for all the ${many}`));
-    assert.ok((await cards()).length < lanes, `the ${many} still show a lane`);
+    assert.ok((await headers()).length < lanes, `the ${many} still show a lane`);
     await tap(`Expand · one lane for all the ${many}`);
     assert.ok(await says(`Expand · a lane for each ${one}`));
   }
@@ -142,7 +142,7 @@ test("the legend keeps each mark with what it belongs to", async () => {
   assert.deepEqual([groups[3][0].toLowerCase(), groups[3][1]], ["images", ["Image", "Running"]]);
 });
 
-test("a card's tooltip follows the click that changes it", async () => {
+test("a group header's tooltip follows the click that changes it", async () => {
   await page.fill("#from", "2026-11-02T09:58");
   await page.fill("#to", "2026-11-02T10:30");
   await page.locator("#to").press("Enter");
@@ -156,7 +156,7 @@ test("a card's tooltip follows the click that changes it", async () => {
         if (!tip.hidden && tip.innerText.startsWith("Collapse")) return { x, y, t: tip.innerText };
       }
   });
-  assert.ok(at, "no card says Collapse");
+  assert.ok(at, "no group header says Collapse");
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.mouse.up();
@@ -167,13 +167,13 @@ test("a card's tooltip follows the click that changes it", async () => {
   assert.deepEqual(errors, []);
 });
 
-test("a card's solo button shows its lane alone in its group, ⌘ or ctrl adds one, and the header shows them all again", async () => {
+test("a lane header's solo button shows its lane alone in its group, ⌘ or ctrl adds one, and the group header shows them all again", async () => {
   await page.keyboard.press("Escape");
   await page.fill("#from", "2026-11-02T09:58");
   await page.fill("#to", "2026-11-02T18:30");
   await page.locator("#to").press("Enter");
   const mod = await page.evaluate(() => (/Mac|iP/.test(navigator.platform) ? "Meta" : "Control"));
-  const cards = () =>
+  const headers = () =>
     page.evaluate(() => {
       const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
         tip = document.querySelector<HTMLElement>("#tip")!,
@@ -187,9 +187,9 @@ test("a card's solo button shows its lane alone in its group, ⌘ or ctrl adds o
       tl.dispatchEvent(new PointerEvent("pointerleave"));
       return found;
     });
-  const names = async () => (await cards()).map((h) => h.t.split("\n")[0]);
+  const names = async () => (await headers()).map((h) => h.t.split("\n")[0]);
   const { stats } = await view();
-  let c = await cards();
+  let c = await headers();
   assert.ok(
     c.some((h) => h.t.startsWith("Price list")),
     "the first session is not in view",
@@ -200,7 +200,7 @@ test("a card's solo button shows its lane alone in its group, ⌘ or ctrl adds o
   assert.notEqual((await view()).stats, stats, "the counts did not follow the solo");
   // While the key is held the others come back, to add one.
   await page.keyboard.down(mod);
-  c = await cards();
+  c = await headers();
   const add = c.find((h) => h.t.startsWith("Solo · only this session among the sessions"));
   assert.ok(add, "holding the key does not show the others");
   await page.mouse.click(add.x, add.y);
@@ -210,7 +210,7 @@ test("a card's solo button shows its lane alone in its group, ⌘ or ctrl adds o
     now.includes("Price list") && now.filter((t) => t === "Solo · only this session").length >= 1,
     "the session ⌘-clicked was not added",
   );
-  // Over the cards, the key's scroll moves no time.
+  // Over the lane headers, the key's scroll moves no time.
   const range = (await view()).range;
   await page.evaluate(() => {
     const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
@@ -227,9 +227,9 @@ test("a card's solo button shows its lane alone in its group, ⌘ or ctrl adds o
       }),
     );
   });
-  assert.deepEqual((await view()).range, range, "scrolling over the cards with the key zoomed");
+  assert.deepEqual((await view()).range, range, "scrolling over the lane headers with the key zoomed");
   // The group's own solo button shows them all again.
-  const all = (await cards()).find((h) => h.t.startsWith("Show all the sessions again"))!;
+  const all = (await headers()).find((h) => h.t.startsWith("Show all the sessions again"))!;
   await page.mouse.click(all.x, all.y);
   assert.equal((await view()).stats, stats);
   assert.ok(!(await names()).some((t) => t.startsWith("Show all the sessions")), "a solo is left");
@@ -251,7 +251,7 @@ test("a lane's row with nothing shown leaves: how many images ran, once the lege
   assert.deepEqual(errors, []);
 });
 
-test("Context adds a row of each session's context; a card meters its calls, takes a colour, a height and solo safe", async () => {
+test("Context adds a row of each session's context; a lane header meters its calls, takes a colour, a height and solo safe", async () => {
   await page.locator("[data-span=all]").click();
   await page.locator('[data-mark="+context"]').click();
   await page.fill("#from", "2026-11-02T09:58");
@@ -262,14 +262,14 @@ test("Context adds a row of each session's context; a card meters its calls, tak
     tips.some((h) => h.t.startsWith("5,800 tokens of context · ")),
     "no context row",
   );
-  const card = tips.find((h) => h.t.startsWith("Price list\n"))!;
-  assert.match(card.t, /10 calls in view, the busiest of its group/);
-  // A colour, from a right-click on the card.
-  await page.mouse.click(card.x, card.y, { button: "right" });
+  const header = tips.find((h) => h.t.startsWith("Price list\n"))!;
+  assert.match(header.t, /10 calls in view, the busiest of its group/);
+  // A colour, from a right-click on the lane header.
+  await page.mouse.click(header.x, header.y, { button: "right" });
   await page.locator('#colorPop [data-c="green"]').click();
   assert.ok(await page.locator("#colorPop").isHidden());
   assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), '{"s:aaaa1111":"green"}');
-  // Taller rows, from the card's lower edge; a double click puts it back.
+  // Taller rows, from the lane header's lower edge; a double click puts it back.
   const edge = tips.find((h) => h.t.startsWith("Drag for taller"))!;
   const h0 = await page.evaluate(() => document.querySelector<HTMLElement>("#spacer")!.offsetHeight);
   await page.mouse.move(edge.x, edge.y);
@@ -292,17 +292,17 @@ test("Context adds a row of each session's context; a card meters its calls, tak
   await page.mouse.click(solo.x, solo.y);
   await page.keyboard.up("Alt");
   assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.soloSafe")), "[]");
-  const card2 = (await tooltips()).find((h) => h.t.startsWith("Price list\n"))!;
-  await page.mouse.click(card2.x, card2.y, { button: "right" });
+  const header2 = (await tooltips()).find((h) => h.t.startsWith("Price list\n"))!;
+  await page.mouse.click(header2.x, header2.y, { button: "right" });
   await page.locator('#colorPop [data-c=""]').click();
   assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), "{}");
   await page.locator('[data-mark="+context"]').click();
   assert.deepEqual(errors, []);
 });
 
-test("a card's colours are a dialog: the focus moves into it and back, Esc closes it, and it is the one popover open", async () => {
+test("a lane header's colours are a dialog: the focus moves into it and back, Esc closes it, and it is the one popover open", async () => {
   await page.locator("[data-span=all]").click();
-  const card = (await tooltips({ width: 220, dx: 20 })).find((h) => h.t.startsWith("Price list\n"))!;
+  const header = (await tooltips({ width: 220, dx: 20 })).find((h) => h.t.startsWith("Price list\n"))!;
   const pop = page.locator("#colorPop"),
     focus = () =>
       page.evaluate(() => {
@@ -310,7 +310,7 @@ test("a card's colours are a dialog: the focus moves into it and back, Esc close
         return a.matches("#colorPop button") ? `swatch ${(a as HTMLElement).dataset.c}` : a.id || a.tagName;
       });
   // What had the focus gets it back: here, All, just pressed.
-  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.mouse.click(header.x, header.y, { button: "right" });
   assert.equal(await pop.getAttribute("role"), "dialog");
   assert.equal(await focus(), "swatch ", "the focus is not on None, the lane having no colour");
   assert.deepEqual(await pop.locator("[aria-pressed=true]").evaluateAll((bs) => bs.map((b) => b.textContent)), [
@@ -327,23 +327,23 @@ test("a card's colours are a dialog: the focus moves into it and back, Esc close
     "the focus did not go back to what had it",
   );
   // Again, on the lane's colour; Esc closes it and gives the focus back.
-  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.mouse.click(header.x, header.y, { button: "right" });
   assert.equal(await focus(), "swatch pink");
   assert.equal(await pop.locator('[data-c="pink"]').getAttribute("aria-pressed"), "true");
   await page.keyboard.press("Escape");
   assert.ok(await pop.isHidden());
   assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.span), "all");
   // A toolbar popover opened closes the colours, and a right-click closes it.
-  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.mouse.click(header.x, header.y, { button: "right" });
   await page.locator("#ordBtn").focus();
   await page.keyboard.press("Enter");
   assert.ok((await page.locator("#ordPop").isVisible()) && (await pop.isHidden()));
-  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.mouse.click(header.x, header.y, { button: "right" });
   assert.ok((await page.locator("#ordPop").isHidden()) && (await pop.isVisible()));
   // A press outside closes it.
-  await page.mouse.click(card.x + 400, card.y);
+  await page.mouse.click(header.x + 400, header.y);
   assert.ok(await pop.isHidden());
-  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.mouse.click(header.x, header.y, { button: "right" });
   await page.locator('#colorPop [data-c=""]').click();
   assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), "{}");
   assert.deepEqual(errors, []);
@@ -352,7 +352,7 @@ test("a card's colours are a dialog: the focus moves into it and back, Esc close
 test("the colours keep to the palette's: a lane's other colour is none, from the storage or a page's data", async () => {
   const pressed = () => page.locator("#colorPop [aria-pressed=true]").evaluateAll((bs) => bs.map((b) => b.textContent)),
     onNone = () => page.evaluate(() => document.activeElement === document.querySelector('#colorPop [data-c=""]'));
-  const card = async () => {
+  const header = async () => {
     await press("All");
     return (await tooltips({ width: 220, dx: 20 })).find((h) => h.t.startsWith("Price list\n"))!;
   };
@@ -364,7 +364,7 @@ test("the colours keep to the palette's: a lane's other colour is none, from the
   );
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
-  const at = await card();
+  const at = await header();
   await page.mouse.click(at.x, at.y, { button: "right" });
   assert.deepEqual(await pressed(), ["None"]);
   assert.ok(await onNone(), "the focus is not on None");
@@ -383,7 +383,7 @@ test("the colours keep to the palette's: a lane's other colour is none, from the
   data.built = "2026-11-05T12:00:00+00:00";
   data.init = { colors: { "s:aaaa1111": "brown", "s:bbbb2222": "toString" } };
   usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "colours.html"))));
-  const sent = await card();
+  const sent = await header();
   await page.mouse.click(sent.x, sent.y, { button: "right" });
   assert.deepEqual(await pressed(), ["None"]);
   assert.ok(await onNone(), "the focus is not on None");
@@ -392,7 +392,7 @@ test("the colours keep to the palette's: a lane's other colour is none, from the
 
 test("the colours close as the focus leaves them, and give it back to a toolbar popover's button they closed", async () => {
   await press("All");
-  const card = (await tooltips({ width: 220, dx: 20 })).find((h) => h.t.startsWith("Price list\n"))!;
+  const header = (await tooltips({ width: 220, dx: 20 })).find((h) => h.t.startsWith("Price list\n"))!;
   const pop = page.locator("#colorPop"),
     focus = () =>
       page.evaluate(() => {
@@ -400,15 +400,15 @@ test("the colours close as the focus leaves them, and give it back to a toolbar 
         return a.matches("#colorPop button") ? `swatch ${(a as HTMLElement).dataset.c}` : a.id || a.tagName;
       });
   // Tab past None, the last of them, and Shift+Tab before the first.
-  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.mouse.click(header.x, header.y, { button: "right" });
   assert.equal(await focus(), "swatch ");
   await page.keyboard.press("Tab");
   assert.ok(await pop.isHidden(), "Tab left the colours open");
-  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.mouse.click(header.x, header.y, { button: "right" });
   for (let i = 0; i < 9; i++) await page.keyboard.press("Shift+Tab");
   assert.ok(await pop.isHidden(), "Shift+Tab left the colours open");
   // The focus the window loses leaves them open.
-  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.mouse.click(header.x, header.y, { button: "right" });
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   assert.ok(await pop.isVisible(), "a blur closed the colours");
   await page.keyboard.press("Escape");
@@ -420,7 +420,7 @@ test("the colours close as the focus leaves them, and give it back to a toolbar 
   // From a control in Order, which the right-click closes, the focus goes
   // back to Order's button.
   await page.locator("#ordPop select").first().focus();
-  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.mouse.click(header.x, header.y, { button: "right" });
   assert.ok((await page.locator("#ordPop").isHidden()) && (await pop.isVisible()));
   await page.keyboard.press("Escape");
   assert.equal(await focus(), "ordBtn");

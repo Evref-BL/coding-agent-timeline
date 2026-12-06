@@ -1,4 +1,4 @@
-// The overview: the whole range in one strip, and the view's place in it.
+// The range strip: the whole period in one band, and the view's place in it.
 
 import { N, cS, cSe, dataStart, nowRel } from "./data.ts";
 import { dateOf, dfDay } from "./format.ts";

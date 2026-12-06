@@ -33,6 +33,9 @@ Fix what Oxlint finds; turn a rule off only on its line, with the reason after
 
 ## The page
 
+The page's parts are named as [the glossary](docs/reading-the-page.md) names
+them, in the code, the docs, the page's text and the commits.
+
 The page is `page/`: `index.html`, its shell and markup; `style.css`;
 TypeScript modules, one per area, from the data to the export; and its
 surfaces, in `ui/`. `main.ts` is the entry: it imports every module, then
@@ -128,7 +131,7 @@ The toolbar's popovers, each a button and a box under it, are written on
 `ui/popover.tsx`: the search's scope in `ui/search.tsx`, Hidden in
 `ui/hidden.tsx`, Locations in `ui/locations.tsx`, Order in `ui/order.tsx`
 and Export in `ui/export.tsx`. So is a lane's colours, in `ui/colors.tsx`:
-a box with no button, which a right-click on the lane's card opens at the
+a box with no button, which a right-click on the lane header opens at the
 pointer, and one on the lane's name in the panel's Lanes, or the context
 menu's key or ⇧F10 there, under the name, through `openColors`, which
 leaves them as they are where they are open for the lane already: the key
@@ -386,7 +389,10 @@ learns to read goes into the fixture in the same change.
 
 The README's picture, `docs/timeline.png`, is a made-up day the build draws
 with the same stand-ins: a change to how the page looks draws it again with
-`npm run screenshot`.
+`npm run screenshot`. The glossary's, `docs/page-parts.png`, outlines and
+names each part of a generated page where the page lays it out: a change to
+a part, its place or its name, draws it again with `npm run docs:parts`,
+whose `scripts/page-parts.ts` lists the parts.
 
 - Before writing a script to probe the page, for a large page, what a change
   does to what it shows, or how long it takes, use or extend the tools of

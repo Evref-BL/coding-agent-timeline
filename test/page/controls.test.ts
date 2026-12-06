@@ -162,7 +162,7 @@ test("the search finds sessions and repositories, and shows only or hides the la
   assert.match((await all.locator("[data-act=only]").getAttribute("title"))!, /: 4 sessions, 1 repository;/);
   await all.locator("[data-act=only]").click();
   await prompts(10);
-  // Each group's header S shows its lanes again, the layout moving after each.
+  // Each group header's S shows its lanes again, the layout moving after each.
   for (const many of ["repositories", "sessions"]) {
     const t = (await tooltips()).find((h) => h.t.startsWith(`Show all the ${many} again`))!;
     await page.mouse.click(t.x, t.y);
@@ -182,7 +182,7 @@ test("a cursor line follows the pointer down the lanes, its time on the axis", a
   assert.ok(await page.locator("#cursor").isVisible());
   assert.match(await page.locator("#cursorAt").innerText(), /^10:0\d:\d\d$/);
   await page.mouse.move(box.x + 40, box.y + 200);
-  assert.ok(await page.locator("#cursor").isHidden(), "the cursor stays over the cards");
+  assert.ok(await page.locator("#cursor").isHidden(), "the cursor stays over the lane headers");
   assert.deepEqual(errors, []);
 });
 

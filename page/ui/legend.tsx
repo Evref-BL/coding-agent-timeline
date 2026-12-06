@@ -159,7 +159,7 @@ function marks(): [group: string, marks: Mark[]][] {
           "subagent",
           faded,
           "Subagent",
-          "A call made by a subagent: faded in its session's rows, at full strength in a row of its own, which its session's card opens",
+          "A call made by a subagent: faded in its session's rows, at full strength in a row of its own, which its session's lane header opens",
         ],
       ],
     ],

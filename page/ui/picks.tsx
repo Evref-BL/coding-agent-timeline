@@ -112,7 +112,7 @@ function Released({ q }: { q: Picked }) {
 }
 
 /** A turn, by its prompt: a press opens it. */
-function TurnCard({ k, title = "Its turn" }: { k: number; title?: string }) {
+function TurnSection({ k, title = "Its turn" }: { k: number; title?: string }) {
   const p = P[k];
   return (
     <Section id="v-turn" title={title}>
@@ -239,7 +239,7 @@ function commitShown(q: Picked, turn: number): Shown {
         <Released q={q} />
       </>
     ),
-    body: turn >= 0 && <TurnCard k={turn} />,
+    body: turn >= 0 && <TurnSection k={turn} />,
   };
 }
 
@@ -262,7 +262,7 @@ function prShown(q: Picked, turn: number): Shown {
         {p.m != null && <Released q={q} />}
       </>
     ),
-    body: turn >= 0 && <TurnCard k={turn} title="The turn that opened it" />,
+    body: turn >= 0 && <TurnSection k={turn} title="The turn that opened it" />,
   };
 }
 
@@ -407,7 +407,7 @@ function callShown(q: Picked, turn: number): Shown {
           </>
         )}
         {failed}
-        {turn >= 0 && <TurnCard k={turn} />}
+        {turn >= 0 && <TurnSection k={turn} />}
       </>
     ),
   };
@@ -466,7 +466,7 @@ function apromptShown(q: Picked, turn: number): Shown {
           )}
         </Section>
         <Calls id="v-acalls" calls={calls} />
-        {turn >= 0 && <TurnCard k={turn} title="The session's turn" />}
+        {turn >= 0 && <TurnSection k={turn} title="The session's turn" />}
       </>
     ),
   };
