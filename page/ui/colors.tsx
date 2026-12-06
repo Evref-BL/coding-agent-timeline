@@ -1,4 +1,4 @@
-// A lane's colour: a dialog a right-click on the lane's card opens at the
+// A lane's colour: a dialog a right-click on the lane header opens at the
 // pointer, and a right-click, the context menu's key or ⇧F10 on the lane's
 // name in the panel's Lanes under the name: a popover that shares the one
 // open with the toolbar's. Its swatches are buttons, the lane's colour

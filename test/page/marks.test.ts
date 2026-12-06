@@ -112,7 +112,7 @@ test("a release lights the commits and merges it holds, and they name their rele
   await page.locator("#to").press("Enter");
   // A lane for each repository, where its PRs are bars.
   const each = (await tooltips()).find((h) => h.t.startsWith("Expand · a lane for each repository"));
-  assert.ok(each, "no card expands the repositories");
+  assert.ok(each, "no group header expands the repositories");
   await page.mouse.click(each.x, each.y);
   const tips = await tooltips(),
     at = (start: string) => tips.find((h) => h.t.startsWith(start));
@@ -244,7 +244,7 @@ test("an agent's message and its answer read on the timeline, and open their tur
   assert.deepEqual(errors, []);
 });
 
-test("a call's panel says the page keeps its summary only, and a session's card copies the command for its report", async () => {
+test("a call's panel says the page keeps its summary only, and a session's lane header copies the command for its report", async () => {
   await page.keyboard.press("Escape");
   await page.fill("#from", "2026-11-02T09:59");
   await page.fill("#to", "2026-11-02T10:02");
@@ -263,8 +263,8 @@ test("a call's panel says the page keeps its summary only, and a session's card 
     "coding-agent-timeline report --session aaaa1111 --open",
   );
   await page.evaluate(() => navigator.clipboard.writeText(""));
-  // The button on the session's card, where the pointer is on it.
-  const card = await page.evaluate(() => {
+  // The button on the session's lane header, where the pointer is on it.
+  const header = await page.evaluate(() => {
     const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
       tip = document.querySelector<HTMLElement>("#tip")!,
       box = tl.getBoundingClientRect();
@@ -274,8 +274,8 @@ test("a call's panel says the page keeps its summary only, and a session's card 
         if (!tip.hidden && tip.innerText.startsWith("Copy the command for its report")) return { x, y };
       }
   });
-  assert.ok(card, "no session's card copies its report's command");
-  await page.mouse.move(card.x, card.y);
+  assert.ok(header, "no session's lane header copies its report's command");
+  await page.mouse.move(header.x, header.y);
   await page.mouse.down();
   await page.mouse.up();
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));

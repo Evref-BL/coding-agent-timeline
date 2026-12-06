@@ -167,16 +167,16 @@ test("the tooltip says what the pointer is on, reads its size once for each, and
     assert.equal(s.t, there[i].t, `the tooltip at ${there[i].x},${there[i].y} says what another target said`);
     assert.equal(s.sized, i + 1, "the tooltip read its size other than once for its content");
   });
-  // Back on the session's card, and along it: the tooltip moves with the
+  // Back on the session's lane header, and along it: the tooltip moves with the
   // pointer, its size read no more.
-  const card = targets[0],
+  const header = targets[0],
     along = await tipsAt(
       "#tl",
-      [0, 1, 2, 3].map((d) => [card.x + d, card.y]),
+      [0, 1, 2, 3].map((d) => [header.x + d, header.y]),
     );
   for (const [d, s] of along.entries()) {
-    assert.equal(s.t, card.t);
-    assert.equal(s.sized, 0, "the tooltip read its size again on the same card");
+    assert.equal(s.t, header.t);
+    assert.equal(s.sized, 0, "the tooltip read its size again on the same lane header");
     assert.equal(s.left, along[0].left + d, "the tooltip did not follow the pointer");
   }
   // Align's view: a row's name, then along its bar, where the tooltip says
@@ -377,8 +377,8 @@ test("a page whose data is of another version says so, instead of drawing it", a
 });
 
 test("a commit dated centuries ahead leaves the page as quick to draw", async () => {
-  // A commit may carry any date: the overview's hours and days, and the
-  // axis's ticks, stay as many as the page can draw.
+  // A commit may carry any date: the range strip's hours and days, and
+  // the time axis's ticks, stay as many as the page can draw.
   const data = JSON.parse(
     fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
   ) as PageData;

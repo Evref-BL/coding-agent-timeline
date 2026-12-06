@@ -289,7 +289,7 @@ const HowTo = () => (
   <Section id="howto" title="How to read it">
     <p class="meta">
       {`Each session is a lane: ▼ marks a prompt, a tick under it each message the agent wrote (taller for its answer), and the ${numWord(KINDS.length)} thin rows below it are the tool calls it led to, one row per kind, as wide as the call took; a red line under a call marks a failure, a dashed line across the lane a compaction of the agent's context, and a red ring on the prompt row an error of the model's API. ` +
-        `Click a prompt to open its turn, or a call, a commit, a pull request, a release, a session's name or ${((one) => (/^[aeiou]/i.test(one) ? "an " : "a ") + one)(RT.length ? RT[0].one : "resource")}'s to open it here. Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll or ↕ for taller rows, drag across the strip above or type dates at the top to pick a range. Drag a lane by its name to move it: ${["groups", "repositories", ...RT.map((t) => t.many), "and sessions with their branches"].join(", ")}; “Order” at the top sorts each group and puts lanes back. Point at a lane's name and click × to hide it; “Hidden” at the top brings it back.`}
+        `Click a prompt to open its turn, or a call, a commit, a pull request, a release, a session's name or ${((one) => (/^[aeiou]/i.test(one) ? "an " : "a ") + one)(RT.length ? RT[0].one : "resource")}'s to open it here. Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll or ↕ for taller rows, drag across the range strip or type dates at the top to pick a range. Drag a lane by its lane header to move it: ${["groups", "repositories", ...RT.map((t) => t.many), "and sessions with their branches"].join(", ")}; “Order” at the top sorts each group and puts lanes back. Point at a lane header and click its × to hide it; “Hidden” at the top brings it back.`}
     </p>
   </Section>
 );
@@ -553,6 +553,10 @@ function Turn({ k }: { k: number }) {
   });
   const top = [...tools].sort((a, b) => b[1] - a[1]).slice(0, 10);
   const tk = p.tk || [0, 0, 0, 0, 0];
+  // With several models, subagents' included, workFacts lists the requests
+  // to each: the turn's own Model and Model requests would say it twice.
+  const w = work(p.t, pEnd[k], null, k),
+    oneModel = w.models.size <= 1;
   const commits = pCommits[k],
     prs = pPrs[k],
     turns = turnSteps(k);
@@ -636,15 +640,15 @@ function Turn({ k }: { k: number }) {
           ) : null}
         </div>
         <Fact label="Failed calls">{pErr[k]}</Fact>
-        <Fact label="Model requests">{tk[4].toLocaleString()}</Fact>
+        {oneModel && <Fact label="Model requests">{tk[4].toLocaleString()}</Fact>}
         <Fact label="Output tokens">{fmtN(tk[1])}</Fact>
         <div>
           <span>Input tokens</span>
           <b>{fmtN(tk[0] + tk[3])}</b> <span class="meta">{`+ ${fmtN(tk[2])} from cache`}</span>
         </div>
-        {p.mr && Object.keys(p.mr).length > 1 ? null : <Fact label="Model">{p.m || "—"}</Fact>}
+        {oneModel && <Fact label="Model">{p.m || "—"}</Fact>}
         <Fact label="At API prices">{fmtUsd(p.c || 0)}</Fact>
-        {workFacts(work(p.t, pEnd[k], null, k), pEnd[k] - p.t)}
+        {workFacts(w, pEnd[k] - p.t)}
       </div>
       <Section id="t-kinds" title="Calls by kind">
         <KindBars counts={pKinds[k]} />

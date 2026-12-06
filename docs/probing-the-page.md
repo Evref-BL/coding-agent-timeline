@@ -86,9 +86,9 @@ npm run bench:page -- --runs 9 --sessions 2000
 ```
 
 On a generated page whose data ends now, it times opening the page, to its
-first draw, the redraw as the pointer moves onto a call, a session's card and
-a marker, a click on a call, a zoom, Esc back to In view, and a search. A
-redraw is the mean of many. A click, a zoom, an Esc and a search each count
+first draw, the redraw as the pointer moves onto a call, a session's lane
+header and a marker, a click on a call, a zoom, Esc back to In view, and a
+search. A redraw is the mean of many. A click, a zoom, an Esc and a search each count
 what the action does, then what the page puts off for a moment after it, in
 a frame or a short timer, as the counts that follow the view or the search
 that waits for the typing to pause: the work, not the wait.

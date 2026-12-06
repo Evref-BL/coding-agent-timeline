@@ -1,4 +1,4 @@
-// Drawing the timeline: its lanes, calls, marks and cards.
+// Drawing the timeline: its lanes, calls, marks, and lane and group headers.
 
 import {
   AG,
@@ -281,6 +281,13 @@ export function draw() {
   ctx.moveTo(0, AXIS - 0.5);
   ctx.lineTo(W, AXIS - 0.5);
   ctx.stroke();
+  // The markers' flags on the axis, numbered in time order: a time's label
+  // steps past one rather than hide under it.
+  ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+  const flags = markers.value.flatMap((m, i) => {
+    const x = Math.round(markerX(m));
+    return x < GUTTER || x > W - (folds.panel ? FOLD_W : 12) ? [] : [{ x, w: flagW(i), n: String(i + 1) }];
+  });
   ctx.font = "11px system-ui, -apple-system, sans-serif";
   ctx.textBaseline = "middle";
   out.forEach((t) => {
@@ -289,8 +296,11 @@ export function draw() {
       midnight = d.getHours() === 0 && d.getMinutes() === 0;
     ctx.fillStyle = midnight ? colors.ink : colors["ink-2"];
     ctx.font = (midnight ? "600 " : "") + "11px system-ui, -apple-system, sans-serif";
-    const label = step >= 86400 || midnight ? dfDay.format(d) : dfTime.format(d);
-    if (x > GUTTER - 4) ctx.fillText(label, x + 4, AXIS / 2);
+    const label = step >= 86400 || midnight ? dfDay.format(d) : dfTime.format(d),
+      width = ctx.measureText(label).width;
+    let at = x + 4;
+    for (const f of flags) if (at < f.x + f.w && at + width > f.x) at = f.x + f.w + 3;
+    if (x > GUTTER - 4) ctx.fillText(label, at, AXIS / 2);
   });
   ctx.fillStyle = colors.surface;
   ctx.fillRect(0, 0, GUTTER - 6, AXIS - 1);
@@ -305,21 +315,17 @@ export function draw() {
     10,
     AXIS / 2,
   );
-  // A marker's flag, numbered in time order, on the axis.
   ctx.font = "600 11px system-ui, -apple-system, sans-serif";
-  markers.value.forEach((m, i) => {
-    const x = Math.round(markerX(m));
-    if (x < GUTTER || x > W - (folds.panel ? FOLD_W : 12)) return;
-    const w = flagW(i);
+  for (const { x, w, n } of flags) {
     ctx.fillStyle = colors.marker;
     ctx.fillRect(x, 5, w, AXIS - 11);
     ctx.fillStyle = colors.surface;
-    ctx.fillText(String(i + 1), x + 4, AXIS / 2 - 0.5);
-  });
+    ctx.fillText(n, x + 4, AXIS / 2 - 0.5);
+  }
   placeCursor();
 }
 export const flagW = (i) => ctx.measureText(String(i + 1)).width + 8;
-// While the pointer is on a lane's label, a × at the gutter's edge hides it.
+// While the pointer is on a lane header, a × at its edge hides it.
 export const HIDE = 16;
 export const hideBox = (L, y) => [
   L.type === "group"
@@ -327,8 +333,9 @@ export const hideBox = (L, y) => [
     : GUTTER - HIDE - 6,
   y + (L.type === "group" ? (L.h - HIDE) / 2 : 3),
 ];
-// Solo: on a repository's, a resource's or a session's card, left of the ×;
-// on a soloed group's header, between its + and its ×, to show them all again.
+// Solo: on a repository's, a resource's or a session's lane header, left of
+// the ×; on a soloed group header, between its + and its ×, to show them all
+// again.
 export const laneGroup = (L) =>
   L.type === "repo" ? "repos" : L.type === "item" ? RT[L.rt].key : L.type === "session" ? "sessions" : null;
 export const soloBox = (L, y) =>
@@ -419,8 +426,8 @@ export function contextAt(s, t) {
   while (j >= 0 && !P[ps[j]].cx) j--;
   return j >= 0 ? ps[j] : -1;
 }
-// A lane's colour, picked by hand: a strip along its card's edge, a faint
-// band across its lane. The page keeps them; an export starts from them.
+// A lane's colour, picked by hand: a strip along its lane header's edge, a
+// faint band across its lane. The page keeps them; an export starts from them.
 export const PALETTE = {
   red: "#e5484d",
   orange: "#f76b15",
@@ -456,7 +463,7 @@ const colours = signal<Colours>(
 export const laneColors: ReadonlySignal<Colours> = colours;
 /** Gives the lane `key` the colour `c`, or none where `c` is no name of
  * `PALETTE`, and keeps the colours in storage: the colours, in
- * ui/colors.tsx, do as a right-click on its card asks. */
+ * ui/colors.tsx, do as a right-click on its lane header asks. */
 export function setColour(key: string, c: string) {
   const next = { ...colours.peek() };
   if (isColour(c)) next[key] = c;
@@ -481,8 +488,8 @@ function drawColors(top, first) {
     ctx.fillRect(0, y + 1, 4, L.h - 2);
   }
 }
-// A lane's activity in view, a bar along its card's foot against its group's
-// busiest.
+// A lane's activity in view, a bar along its lane header's foot against its
+// group's busiest.
 function drawMeters(top, first) {
   ctx.fillStyle = colors["ink-3"];
   ctx.globalAlpha = 0.55;
@@ -605,8 +612,8 @@ function drawGroup(L, y) {
     ctx.globalAlpha = 1;
   }
 }
-// A group's card holds a − and a +, which collapse and expand it a step:
-// at the card's edge, left of the × that hides it, or past its name where
+// A group header holds a − and a +, which collapse and expand it a step:
+// at the header's edge, left of the × that hides it, or past its name where
 // the name leaves no room, the × after them.
 export const STEP = 16;
 export function stepBox(L, y, d): [number, number] {
@@ -635,7 +642,7 @@ export function stepGroup(key, d) {
   else state.shut = toggled(state.shut, [key], true);
   relayout();
 }
-// A group's header shows or hides all it holds, keeping how it held them.
+// A group header shows or hides all it holds, keeping how it held them.
 export const toggleGroup = (key) => {
   state.shut = toggled(state.shut, [key], !state.shut.has(key));
   relayout();
@@ -983,8 +990,8 @@ const kindNames = (top, rh = RH) => {
   VK.forEach((k, r) => ctx.fillText(KINDS[k].n, GUTTER - 8, top + r * rh + rh / 2));
   ctx.textAlign = "left";
 };
-// A session with subagents in view: the button on its card that opens their
-// rows, under its name where the lane has room, else beside its project.
+// A session with subagents in view: the button on its lane header that opens
+// their rows, under its name where the lane has room, else beside its project.
 export function subsBox(L, y) {
   ctx.font = "10.5px system-ui, -apple-system, sans-serif";
   const text = `${L.open ? "▾" : "▸"} ${counted(L.agents.length, "subagent")}`,

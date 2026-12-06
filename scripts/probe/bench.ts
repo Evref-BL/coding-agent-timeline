@@ -1,6 +1,6 @@
 // How long the page takes to do what a user does most, on a generated page:
-// open, redraw as the pointer moves onto a call, a session's card or a
-// marker, open a call clicked, zoom, go back to In view on Esc, and search.
+// open, redraw as the pointer moves onto a call, a session's lane header or
+// a marker, open a call clicked, zoom, go back to In view on Esc, and search.
 // For one tree or several side by side, each the median of its runs, the
 // trees' runs taking turns. --help says how to run it.
 import path from "node:path";
@@ -32,7 +32,7 @@ const { values, positionals } = parseArgs({
 const TIMED = {
   open: "open, to the first draw",
   hoverCall: "hover onto a call",
-  hoverCard: "hover onto a card",
+  hoverLaneHeader: "hover onto a lane header",
   hoverMarker: "hover onto a marker",
   click: "click on a call",
   zoom: "zoom, and the counts",
@@ -134,7 +134,7 @@ const measure = (page: Page, kinds: string[]) =>
         timed(act);
       });
 
-    // Points on calls, sessions' cards and markers, each on a thing of its
+    // Points on calls, sessions' lane headers and markers, each on a thing of its
     // own: a call by its tooltip's first line, which names its kind.
     const callTip = new RegExp(`^[^\\n]+ · (${kinds.map((k) => k.replace(/\W/g, "\\$&")).join("|")})( · subagent)?\\n`);
     const scan = (xs: [number, number, number], ys: [number, number, number], is: (t: string) => boolean) => {
@@ -150,13 +150,13 @@ const measure = (page: Page, kinds: string[]) =>
         }
       return found;
     };
-    const cards = scan([box.left + 20, box.left + 200, 30], [box.top + 30, bottom, 4], (t) =>
+    const laneHeaders = scan([box.left + 20, box.left + 200, 30], [box.top + 30, bottom, 4], (t) =>
         t.includes("right-click for a colour"),
       ),
       markers = scan([box.left + 210, box.right - 10, 2], [box.top + 14, box.top + 15, 1], (t) =>
         /· marker \d+\n/.test(t),
       ),
-      // Right of the cards, in small steps: in view from the start of the
+      // Right of the lane headers, in small steps: in view from the start of the
       // week, the first lanes' calls lie close to its left edge.
       calls = scan([box.left + 212, box.right - 20, 3], [box.top + 30, bottom, 3], (t) => callTip.test(t));
     tl.dispatchEvent(new PointerEvent("pointerleave"));
@@ -173,7 +173,7 @@ const measure = (page: Page, kinds: string[]) =>
       return (performance.now() - t) / n;
     };
     const hoverCall = hover(calls),
-      hoverCard = hover(cards),
+      hoverLaneHeader = hover(laneHeaders),
       hoverMarker = hover(markers);
     tl.dispatchEvent(new PointerEvent("pointerleave"));
 
@@ -204,7 +204,7 @@ const measure = (page: Page, kinds: string[]) =>
     }
     return {
       hoverCall,
-      hoverCard,
+      hoverLaneHeader,
       hoverMarker,
       click: median(clicks),
       zoom: median(zooms),
