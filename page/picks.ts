@@ -158,7 +158,9 @@ export async function copyText(t) {
     await navigator.clipboard.writeText(t);
     return true;
   } catch {}
-  const ta = document.createElement("textarea");
+  // A field to copy from takes the focus a moment: it goes back after.
+  const had = document.activeElement,
+    ta = document.createElement("textarea");
   ta.value = t;
   ta.style.position = "fixed";
   ta.style.opacity = "0";
@@ -169,5 +171,6 @@ export async function copyText(t) {
     ok = document.execCommand("copy");
   } catch {}
   ta.remove();
+  if (had instanceof HTMLElement && had.isConnected) had.focus({ preventScroll: true });
   return ok;
 }

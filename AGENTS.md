@@ -183,13 +183,13 @@ share, sections that fold, facts, bars and lists, in `ui/parts.tsx`.
 - A run of text is one string, ``{`${a} · ${b}`}``, not `{a} · {b}`: each
   part is a text node of its own, which the browser lays out apart, a pixel
   off at their joins.
-- A box that scrolls, as a turn's prompt or a call's arguments, is keyed
-  by what it shows: the same element would keep the scroll of the turn or
-  the pick before.
+- A box that scrolls is keyed by what it shows, a turn's prompt and answer
+  by the turn, a pick's body by the pick: the same element would keep the
+  scroll of the one before.
 - What a page someone sent links to goes through `webUrl`, which keeps an
   http(s) address only. The command for a session's report shows only where
   `reportCommand` takes its id for a session's, and its Copy button copies
-  the same value the panel shows.
+  the same value the panel shows, and says so on itself only.
 - The focus never drops to the page from the panel: a button in it acts
   through `keepFocus`, in `ui/parts.tsx`, which renders what the action
   changed, and so do Esc and ← and → where the focus is in the panel,
@@ -197,7 +197,8 @@ share, sections that fold, facts, bars and lists, in `ui/parts.tsx`.
   hid it in a section shut, the focus goes to the control now at its place,
   the next one, else the one before; where the view changed, to the panel
   itself, which shows a ring only where a key moved the focus, and Tab goes
-  on from it to its controls.
+  on from it to its controls. A Copy button stays, and takes the focus back
+  from the field it copies from where the clipboard refuses.
 
 The packages the page bundles are devDependencies: the package's users
 install none of them. `BUNDLED`, in `scripts/build-page.ts`, names them: the

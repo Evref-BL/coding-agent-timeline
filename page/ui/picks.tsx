@@ -3,8 +3,9 @@
 // timeline knows of it, a link to it on its forge, its turn, and the one
 // before and after it.
 
-import type { ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import type { Picked } from "../../lib/data.ts";
+import { useState } from "preact/hooks";
 import { signal } from "@preact/signals";
 import {
   AG,
@@ -145,22 +146,25 @@ const PrRow = ({ i }: { i: number }) => {
 };
 
 // ---- A session's report -------------------------------------------------------
-// What a Copy button copied last, and whether it could, for a moment.
-const copied = signal<{ text: string; ok: boolean } | null>(null);
+// The Copy button that copied last, by the token it holds, and whether it
+// could, for a moment.
+const copied = signal<{ by: symbol; ok: boolean } | null>(null);
 let copiedTimer: ReturnType<typeof setTimeout> | undefined;
-async function copy(text: string) {
+async function copy(text: string, by: symbol) {
   const ok = await copyText(text);
-  copied.value = { text, ok };
+  copied.value = { by, ok };
   clearTimeout(copiedTimer);
   copiedTimer = setTimeout(() => (copied.value = null), 1800);
 }
 /** A button that copies `text`, which shows beside it, and says whether it
- * could. */
+ * could: the button pressed only, which another pick's view does not
+ * reuse. */
 function Copy({ text }: { text: string }) {
-  const c = copied.value;
+  const [own] = useState(() => Symbol("copy")),
+    c = copied.value;
   return (
-    <button class="btn" data-copy={text} onClick={() => void copy(text)}>
-      {c?.text !== text ? "Copy" : c.ok ? "Copied" : "Select it to copy"}
+    <button class="btn" data-copy={text} onClick={() => void copy(text, own)}>
+      {c?.by !== own ? "Copy" : c.ok ? "Copied" : "Select it to copy"}
     </button>
   );
 }
@@ -714,7 +718,8 @@ export function PickView({ q }: { q: Picked }) {
       </div>
       <PickLanes q={q} />
       <div class="facts">{shown.facts}</div>
-      {shown.body}
+      {/* The pick's own: its boxes that scroll start at their top on another. */}
+      <Fragment key={`${q.k}:${q.rt ?? ""}:${q.i}`}>{shown.body}</Fragment>
     </>
   );
 }
