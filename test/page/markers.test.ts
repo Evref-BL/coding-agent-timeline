@@ -100,6 +100,8 @@ test("a marker an older page kept, its time and name only, is a time marker; Cop
   assert.ok(!/On the|not on this page/.test(flag.t), `its tooltip names an element: ${flag.t}`);
   await page.locator("#locBtn").click();
   assert.equal(await page.locator("#locPop [data-mk] input").inputValue(), "Old");
+  assert.equal(await page.locator("#locPop [data-mk] [data-go]").innerText(), "Go");
+  assert.equal(await page.locator("#locPop [data-mk] [data-mcopy]").getAttribute("aria-label"), "Copy marker 1");
   await page.locator("#locPop [data-mk] textarea").fill("Before the totals\nand after the list");
   assert.deepEqual(await storedOnceSaved("Before the totals\nand after the list"), [
     { t: 1793613600, n: "Old", c: "Before the totals\nand after the list" },
@@ -130,6 +132,7 @@ test("Mark anchors a marker to the turn open; a page built again in another orde
   await page.locator("#cl").click();
   await page.locator("#locBtn").click();
   assert.match(await page.locator("#locPop [data-mk]").innerText(), /On the turn “Write the catalogue/);
+  assert.equal(await page.locator("#locPop [data-mk] [data-go]").innerText(), "Open");
   await page.locator("#locPop [data-mk] [data-go]").click();
   assert.match(await page.locator("#panel").innerText(), /Write the catalogue/);
   assert.equal(await ref(), `claude:${UID0}/aaaa1111-u031`);
@@ -286,6 +289,18 @@ test("Back and Forward after a reference in the address go to what each entry ha
   await waitRef(catalogue);
   await page.evaluate((r) => (location.hash = "#ref=" + encodeURIComponent(r)), first);
   await waitRef(first);
+  // The page's ‹ › go through the same entries, the new address's after the
+  // others.
+  const back = page.locator("#back"),
+    fwd = page.locator("#fwd");
+  assert.ok(await back.isEnabled());
+  assert.match((await back.getAttribute("title"))!, /^Back to “Price list”/);
+  assert.ok(await fwd.isDisabled());
+  await back.click();
+  await waitRef(catalogue);
+  assert.ok(await fwd.isEnabled());
+  await fwd.click();
+  await waitRef(first);
   await page.goBack();
   await waitRef(catalogue);
   await page.goBack();
@@ -321,5 +336,117 @@ test("an export keeps the markers in its range with their comments, and leaves t
   usePage(await open(file));
   await page.locator("#locBtn").click();
   assert.match(await page.locator("#locPop [data-mk='0']").innerText(), /On the turn “Write the catalogue/);
+  assert.deepEqual(errors, []);
+});
+
+test("Mark opens the shut Markers section at its comment, and what is typed stays in the comment", async () => {
+  await page.evaluate(() => localStorage.setItem("usage-timeline.shut", JSON.stringify(["t-markers"])));
+  await keep([{ t: 1793610900, n: "First", at: { s: UID0, p: "aaaa1111-u031" } }]);
+  await find("catalogue", "p");
+  assert.equal(await page.locator("#panel [data-sec=t-markers].shut").count(), 1);
+  const from = await page.inputValue("#from");
+  await page.click("#mark");
+  // M marks and Z zooms, outside a field.
+  await page.keyboard.type("zoom m");
+  const list = await storedOnceSaved("zoom m");
+  assert.equal(list.length, 2);
+  assert.deepEqual(
+    list.map((m: { c?: string }) => m.c ?? null),
+    [null, "zoom m"],
+  );
+  assert.equal(await page.locator("#panel [data-sec=t-markers].shut").count(), 0);
+  assert.equal(await page.inputValue("#from"), from);
+  assert.deepEqual(errors, []);
+});
+
+test("a comment is saved once its typing pauses, and as the page is left", async () => {
+  await find("catalogue", "p");
+  await page.click("#mark");
+  await page.evaluate((key) => {
+    // oxlint-disable-next-line typescript/unbound-method -- it is called on the storage it was taken from
+    const set = Storage.prototype.setItem,
+      w = window as unknown as { writes: number };
+    w.writes = 0;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k === key) w.writes++;
+      return set.call(this, k, v);
+    };
+  }, MARKERS_KEY);
+  await page.keyboard.type("Prices", { delay: 40 });
+  await storedOnceSaved("Prices");
+  assert.equal(await page.evaluate(() => (window as unknown as { writes: number }).writes), 1);
+  // Left before the typing paused.
+  await page.keyboard.type(" from the supplier");
+  await page.reload();
+  assert.equal((await stored())[0].c, "Prices from the supplier");
+  assert.deepEqual(errors, []);
+});
+
+test("M over an agent message or a turn's context drops a time marker", async () => {
+  await page.fill("#from", "2026-11-02T10:00");
+  await page.fill("#to", "2026-11-02T10:30");
+  await page.locator("#to").press("Enter");
+  const tips = await tooltips();
+  const over = [/^(Agent message|Answer) ·/, /^[\d,]+ tokens of context/].map((re) => tips.find((h) => re.test(h.t)));
+  assert.ok(over[0], "no agent message on the timeline");
+  let n = 0;
+  for (const h of over.filter(Boolean)) {
+    await page.mouse.move(h!.x, h!.y);
+    await page.keyboard.press("m");
+    n++;
+    const list = await stored();
+    assert.equal(list.length, n);
+    assert.ok(
+      list.every((m: { at?: unknown }) => !m.at),
+      `M anchored a marker over “${h!.t.split("\n")[0]}”`,
+    );
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("an anchored marker takes its element's time; Copy markers indents a comment under a number of any width", async () => {
+  const list: Record<string, unknown>[] = Array.from({ length: 10 }, (_, i) => ({
+    t: 1793700000 + 600 * i,
+    n: `M${i + 1}`,
+  }));
+  // Kept at another time than its turn's, 10:15.
+  list[0] = { t: 1793613600, n: "Catalogue", at: { s: UID0, p: "aaaa1111-u031" } };
+  list[9].c = "First line\nsecond line";
+  await keep(list);
+  await press("All");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.locator("#locBtn").click();
+  await page.locator("#mcopy").click();
+  const text = await clipboard();
+  assert.ok(text.startsWith(`1. Catalogue · 2026-11-02 10:15:00 +01:00\n   claude:${UID0}/aaaa1111-u031`), text);
+  assert.ok(text.endsWith("\n    First line\n    second line"), text);
+  assert.deepEqual(errors, []);
+});
+
+test("in older data, two sessions sharing an id are named by neither, a session matches by the start of its id, and a turn without its id has no Mark", async () => {
+  const d = fixture();
+  delete d.sessions[0].uid;
+  delete d.sessions[1].uid;
+  d.sessions[1].id = d.sessions[0].id;
+  delete d.prompts.find((p: { id: string }) => p.id === "aaaa1111-u031").id;
+  d.commits[1][3] = "";
+  usePage(await open(writePage(tmp, JSON.stringify(d), path.join(tmp, "older.html")) + "#ref=claude:aaaa1111"));
+  await page.waitForFunction(() =>
+    document.querySelector("#panel")!.textContent!.includes("A reference to nothing on this page"),
+  );
+  // By the start of its id, not by a part within.
+  await search("cccc3333-0000");
+  assert.ok((await page.locator('#panel [data-go="s"]').count()) > 0);
+  await page.locator("#clearBtn").click();
+  await page.fill("#q", "3333-0000-4000");
+  await page.waitForFunction(() => /found/.test(document.querySelector("#panel h2")?.textContent ?? ""));
+  assert.equal(await page.locator('#panel [data-go="s"]').count(), 0);
+  await find("catalogue", "p");
+  assert.match(await page.locator("#panel").innerText(), /Write the catalogue/);
+  assert.equal(await page.locator("#mark").count(), 0);
+  // A commit whose message the data does not hold is named by its hash.
+  await keep([{ t: 1793615405, n: "Totals", at: { r: "example/shop", h: "0b158d7c24" } }]);
+  await page.locator("#locBtn").click();
+  assert.match(await page.locator("#locPop [data-mk]").innerText(), /On the commit 0b158d7c24(?! “)/);
   assert.deepEqual(errors, []);
 });

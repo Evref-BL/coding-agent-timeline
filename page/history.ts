@@ -70,6 +70,10 @@ let { trail, histTop } = (() => {
   } catch {}
   return { trail: [], histTop: 0 };
 })();
+// The number of the page's entry the tab was last on, -1 before any: a new
+// address, #ref=REF, adds an entry of the browser's own after it, which the
+// page then numbers as the next.
+let at = -1;
 export let restoring = false;
 export function setRestoring(on) {
   restoring = on;
@@ -104,15 +108,15 @@ export function syncHistory() {
     }
     return updateHistory();
   }
-  const n = ours(cur) ? cur.n + 1 : 0,
+  const n = ours(cur) ? cur.n + 1 : at + 1,
     entry = { tl: 1, b: BUILD, n, ...now };
   try {
-    if (n) history.pushState(entry, "");
+    if (ours(cur)) history.pushState(entry, "");
     else history.replaceState(entry, "");
   } catch {
     return;
   }
-  histTop = n;
+  at = histTop = n;
   trail.length = n;
   trail[n] = selName();
   keepTrail();
@@ -120,11 +124,14 @@ export function syncHistory() {
 }
 const BACK_KEYS = MAC ? ["⌘[", "⌘]"] : ["Alt+←", "Alt+→"];
 function updateHistory() {
-  const n = HIST && ours(history.state) ? history.state.n : 0,
+  // An entry of the browser's own, a new address's, comes after the one the
+  // tab was on, and ends the history there.
+  const own = HIST && ours(history.state),
+    n = own ? history.state.n : at + 1,
     back = $("back"),
     fwd = $("fwd");
   back.disabled = n <= 0;
-  fwd.disabled = !HIST || n >= histTop;
+  fwd.disabled = !own || n >= histTop;
   back.title =
     n > 0
       ? `Back to ${trail[n - 1] ?? "what was selected before"} (${BACK_KEYS[0]})`
@@ -150,6 +157,7 @@ export function restoreSel(s) {
   } finally {
     restoring = false;
   }
+  at = s.n;
   histTop = Math.max(histTop, s.n);
   trail[s.n] ??= selName();
   keepTrail();

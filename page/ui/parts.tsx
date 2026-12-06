@@ -56,6 +56,11 @@ export function toggleSection(id: string) {
   } catch {}
 }
 
+/** Opens the section `id`, where it is shut, and keeps it so. */
+export function openSection(id: string) {
+  if (shut.peek().has(id)) toggleSection(id);
+}
+
 /** A section under a title that shuts and opens it: a button, which says
  * whether the section is open. */
 export const Section = ({
@@ -688,12 +693,24 @@ export function MarkButton({ t }: { t: Target }) {
       onClick={(e) => {
         let key = 0;
         keepFocus(e.currentTarget, "same", () => (key = markTarget(t)));
-        (panel as HTMLElement).querySelector<HTMLElement>(`[data-key="${key}"] textarea`)?.focus();
+        focusComment(key);
       }}
     >
       Mark
     </button>
   );
+}
+
+/** Takes the focus to the comment of the marker `key` in the panel,
+ * opening its section where that is shut. */
+function focusComment(key: number) {
+  const box = () => (panel as HTMLElement).querySelector<HTMLElement>(`[data-key="${key}"] textarea`);
+  const sec = box()?.closest<HTMLElement>("[data-sec]")?.dataset.sec;
+  if (sec && shut.peek().has(sec)) {
+    openSection(sec);
+    flushRenders();
+  }
+  box()?.focus();
 }
 
 /** What a marker says beyond its name: the element it is on, or that its
