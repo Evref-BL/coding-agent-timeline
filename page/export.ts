@@ -514,6 +514,7 @@ export async function saveExport(html: string, name: string) {
         types: [{ description: "Web page", accept: { "text/html": [".html"] } }],
       });
       const w = await h.createWritable();
+      // oxlint-disable-next-line eslint/no-restricted-properties -- it writes the export to the file, as text
       await w.write(html);
       await w.close();
       return;
