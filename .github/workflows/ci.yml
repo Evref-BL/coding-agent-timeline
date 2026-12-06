@@ -121,8 +121,23 @@ jobs:
   gate:
     name: All jobs passed
     needs: [changes, check, test, page]
+    # Always: a skipped job counts as passed, even as a required check.
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
     steps:
       - name: Check every job
-        run: test "${{ needs.changes.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}" = true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          PASSED: ${{ needs.changes.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+          CANCELLED: ${{ contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'failure') }}
+        run: |
+          test "$PASSED" = true && exit 0
+          # A run that a newer one on its branch cancelled leaves the verdict
+          # to that one; any other cancelled run fails.
+          test "$CANCELLED" = true || exit 1
+          newer=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=$BRANCH&per_page=20" \
+            --jq "[.workflow_runs[] | select(.id > $GITHUB_RUN_ID)] | length")
+          test "$newer" -gt 0
