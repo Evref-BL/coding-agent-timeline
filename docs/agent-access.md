@@ -186,7 +186,9 @@ The calls, newest first, each with its reference, which `show` and `resolve`
 take, its tool, its arguments in short, the seconds until its result, and
 `error`, `waits` (it waited for the person's answer, as a question does) and
 `subagent` where they hold. `total` counts the sessions and turns in the
-time asked for, and the calls kept, their failures and seconds. A call's
+time asked for, and the calls kept, their failures and seconds. The current
+turn of the session asking, the question itself, is left out, here and in
+`prs`. A call's
 seconds run from it to its result: calls made at once each count theirs,
 where a session's report merges them.
 
@@ -276,21 +278,25 @@ last commit and reviews.
 
 A call is on a branch when the checkout it acted in was on that branch at
 the time: the checkout of the file it read or wrote, of the folder it
-searched, or of the folder its shell command went to with `cd` or `git -C`
-before anything else, else of the folder it ran in. The branch at a time is
-read from the checkout's reflog. For a worktree since removed, it is the
-branch the calls last put that folder on: `git worktree add` with a branch,
-or `git checkout` or `git switch` to one there; `unplaced` counts the calls
-in removed folders that no call put on a branch. A call is on a pull request
-when its branch is the pull request's, in that checkout's repository, while
-the pull request was open or within the hour after it closed. Calls on
+searched, or of the folder its shell command went to with `cd`, `pushd` or
+`git -C` before anything else, else of the folder it ran in. The branch at a
+time is read from the checkout's reflog. For a worktree since removed, even
+one in its repository's own folder, it is the branch the calls last put
+that folder on: `git worktree add` with a branch, or `git checkout` or
+`git switch` to one there. So it is too before a worktree's reflog starts,
+where a folder of the same place was removed before. `unplaced` counts the
+calls in removed folders that git ran in that no call put on a branch. A call is on a pull request when its branch is
+the pull request's, in that checkout's repository, until an hour after the
+pull request was merged or closed; where several pull requests had that
+branch, the first not merged or closed an hour before the call. Calls on
 `main`, `master`, `develop` or `trunk` are on none. A pull request created
 by a session, through `gh pr create`, is listed even with no call on its
 branch.
 
-GitHub is asked through `gh`, once for the last hundred pull requests of
-every repository worked on off its trunk, and once more for the checks and
-reviews of those listed. Its answers are kept for fifteen minutes, and those
+GitHub is asked through `gh` for the pull requests of every repository
+worked on off its trunk, the last updated first, a hundred at a time, back
+to an hour before the first call; and once more for the checks and reviews
+of those listed. Its answers are kept for fifteen minutes, and those
 of a pull request merged or closed for good, in
 `~/.cache/coding-agent-timeline/github-prs.json` (`XDG_CACHE_HOME` or
 `LOCALAPPDATA` where set); `--refresh` asks again. `cached` names the

@@ -17,6 +17,7 @@ import {
   lineFilter,
   matchesAll,
   parseQuery,
+  parseRef,
   partOf,
   readAll,
   refOf,
@@ -30,7 +31,7 @@ import { BuildError } from "./errors.ts";
 import { git, repoName, run } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
 import { secretsRedactor } from "./redact.ts";
-import type { HostName, LineHolds, SourceRecord } from "./sources.ts";
+import type { HostName, LineHolds, SessionSource, SourceRecord } from "./sources.ts";
 import { localDay } from "./time.ts";
 
 // --- Lines read --------------------------------------------------------------
@@ -81,6 +82,21 @@ function originals(present: Set<string>, holderOf: Map<string, string>) {
   return (r: SourceRecord): string | null => {
     if (!r.copied) return r.session;
     return present.has(r.session) ? null : (holderOf.get(r.locator) ?? r.session);
+  };
+}
+
+/** The asking session's current turn, the question itself, which the
+ * answers leave out: `see` each turn as it is read, then `asks` says
+ * whether a record of a session, by its holder, at a time is in it. */
+function currentTurn(o: Scope) {
+  const id = o.current ? (o.current.includes(":") ? parseRef(o.current).session : o.current) : null;
+  let from = Infinity;
+  return {
+    see(r: SourceRecord) {
+      if (id !== null && r.type === "turn" && r.session === id && r.agent === "" && !r.copied && r.t !== null)
+        from = from === Infinity ? r.t : Math.max(from, r.t);
+    },
+    asks: (holder: string, t: number) => holder === id && t >= from,
   };
 }
 
@@ -172,7 +188,7 @@ interface Call {
   turn: string | null;
   t: number;
   tool: string;
-  /** Its arguments, kept for the newest calls only, which are listed. */
+  /** Its arguments, read again for the calls listed only. */
   input?: unknown;
   end: number | null;
   error: boolean;
@@ -246,20 +262,11 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   const turns: { session: string; holder: string; t: number }[] = [];
   const seenTurns = new Set<string>();
   const seenCalls = new Set<string>();
-  // The newest calls keep their arguments, to list them.
-  const listed: Call[] = [];
-  const keepInput = (c: Call, input: unknown) => {
-    if (dims.length) return;
-    c.input = input;
-    listed.push(c);
-    if (listed.length > 4 * limit + 16) {
-      listed.sort((a, b) => b.t - a.t);
-      for (const old of listed.splice(limit)) delete old.input;
-    }
-  };
+  const asking = currentTurn(o);
   const onRecord = (r: SourceRecord) => {
     const holder = original(r);
     if (holder === null) return;
+    asking.see(r);
     if (r.type === "turn") {
       if (r.agent !== "" || !inTime(r.t)) return;
       const key = `${r.session}\0${r.id}`;
@@ -290,7 +297,6 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       };
       all.push(c);
       if (r.id !== null) byId.set(`${r.session}\0${r.agent}\0${r.id}`, c);
-      keepInput(c, r.input);
     } else if (r.type === "result" && r.call !== null) {
       const c = byId.get(`${r.session}\0${r.agent}\0${r.call}`);
       if (!c || c.end !== null) return;
@@ -301,8 +307,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   try {
     const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? () => wanted : () => false), found);
     const ids = new Set(got.sessions.map((s) => s.id));
-    const kept = all.filter((c) => ids.has(c.holder) && (!o.failed || c.error));
-    const keptTurns = turns.filter((t) => ids.has(t.holder));
+    const kept = all.filter((c) => ids.has(c.holder) && (!o.failed || c.error) && !asking.asks(c.holder, c.t));
+    const keptTurns = turns.filter((t) => ids.has(t.holder) && !asking.asks(t.holder, t.t));
     const current = currentOf(o, got.sessions);
     const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
     const base = {
@@ -328,6 +334,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       return { ...base, total, rows, ...(more && { more }) };
     }
     const newest = kept.sort((a, b) => b.t - a.t).slice(0, limit);
+    inputsOf(newest, found);
     const redact = secretsRedactor();
     const lines = newest.map((c): CallLine => ({
       ref: refOf(c.host, c.session, c.agent, partOf(c.id)),
@@ -344,6 +351,26 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     if (e instanceof NotFound) return e.missing;
     throw e;
   }
+}
+
+/** Reads again the arguments of the calls listed, which the first read does
+ * not keep, as calls are many and some arguments long: of their sessions'
+ * transcripts, only the lines that hold their ids. */
+function inputsOf(list: Call[], found: SessionSource[]) {
+  const want = new Map<string, Call>();
+  for (const c of list) if (c.id !== null) want.set(`${c.session}\0${c.agent}\0${c.id}`, c);
+  if (!want.size) return;
+  const holders = new Set(list.map((c) => c.holder));
+  const needles = [...new Set(list.map((c) => c.id).filter((id) => id !== null))].map((id) => Buffer.from(`"${id}"`));
+  readAll(
+    found.filter((s) => holders.has(s.id)),
+    (r) => {
+      if (r.type !== "call" || r.id === null) return;
+      const c = want.get(`${r.session}\0${r.agent}\0${r.id}`);
+      if (c && c.input === undefined) c.input = r.input;
+    },
+    () => (line, holds) => holds === "response" && needles.some((n) => line.includes(n)),
+  );
 }
 
 /** A span's totals: its sessions and turns, and the calls'. */
@@ -471,12 +498,11 @@ const NEEDLES = [
   "CLAUDE",
   "AGENTS",
   "SKILL.md",
-  "/memory/",
-  "/skills/",
-  "/agents/",
-  "/commands/",
-  "/output-styles/",
-  "/hooks/",
+  ...["memory", "skills", "agents", "commands", "output-styles", "hooks"].flatMap((d) => [
+    `/${d}/`,
+    // A Windows path, its backslashes doubled in JSON.
+    `\\\\${d}\\\\`,
+  ]),
   "settings.json",
   "settings.local.json",
   ".mcp.json",
@@ -593,8 +619,24 @@ export function events(o: EventsOptions = {}): EventsAnswer {
     );
 
     if (wants("host")) {
+      // A version is first seen in the first session of all that ran it,
+      // whatever the time asked for: those before it are read too, of each
+      // only what places its records, which says its version.
+      const all =
+        o.since === undefined && o.until === undefined
+          ? got.sessions
+          : scoped(
+              { all: true },
+              (sources) =>
+                readAll(
+                  sources,
+                  () => {},
+                  () => false,
+                ),
+              found,
+            ).sessions;
       const first = new Map<string, Found>();
-      for (const s of got.sessions)
+      for (const s of all)
         if (s.version) {
           const key = `${s.host}\0${s.client ?? ""}\0${s.version}`;
           const had = first.get(key);
@@ -742,7 +784,9 @@ interface Details {
 }
 /** What is kept of the forge's answers, with when each was asked. */
 interface Kept {
-  repos: Record<string, { at: number; prs: ForgePr[] }>;
+  /** Each repository's pull requests, and the time the last of them was
+   * updated, the answer reaching back to then; null where it holds all. */
+  repos: Record<string, { at: number; prs: ForgePr[]; reach?: number | null }>;
   details: Record<string, { at: number; final: boolean } & Details>;
 }
 
@@ -798,55 +842,96 @@ const ownerName = (repo: string) => {
   return `owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}`;
 };
 
-/** The forge's last pull requests of each repository, asked in one query
- * where the kept answer is older than FRESH or `refresh`, else kept; and the
- * repositories answered from what was kept, or not at all. */
+// How many pull requests a page of the forge's answer holds, and how many
+// pages are asked at most.
+const PAGE = 100;
+const PAGES = 20;
+
+/** The forge's pull requests of each repository, the last updated first,
+ * back to the first updated since `from`, a time: asked a page at a time,
+ * the repositories together, where the kept answer is older than FRESH,
+ * reaches less far, or `refresh`; else kept. A pull request on which a call
+ * ran was updated since it opened, as it merged or closed after the call
+ * ran, or less than an hour before. And the repositories answered from what
+ * was kept, or not at all. */
 function forgePrs(
   repos: string[],
+  from: number,
   kept: Kept,
   refresh: boolean,
 ): { prs: Map<string, ForgePr[]>; cached: string[]; unasked: string[] } {
   const now = Date.now() / 1000;
   const out = new Map<string, ForgePr[]>();
-  const ask = repos.filter((repo) => {
-    const had = Object.hasOwn(kept.repos, repo) ? kept.repos[repo] : undefined;
-    if (had && !refresh && now - had.at < FRESH) out.set(repo, had.prs);
-    return !out.has(repo);
-  });
-  const got = ask.length
-    ? askGithub(
-        `{${ask
-          .map(
-            (repo, i) =>
-              `r${i}:repository(${ownerName(repo)}){pullRequests(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number title url state createdAt mergedAt closedAt headRefName}}}`,
-          )
-          .join(" ")}}`,
-      )
-    : null;
   const cached: string[] = [],
     unasked: string[] = [];
+  const pending = new Map<string, { prs: ForgePr[]; after: string | null; reach: number | null }>();
+  for (const repo of repos) {
+    const had = Object.hasOwn(kept.repos, repo) ? kept.repos[repo] : undefined;
+    if (
+      had &&
+      !refresh &&
+      now - had.at < FRESH &&
+      (had.reach === null || (had.reach !== undefined && had.reach <= from))
+    )
+      out.set(repo, had.prs);
+    else pending.set(repo, { prs: [], after: null, reach: null });
+  }
+  const done = (repo: string, prs: ForgePr[], reach: number | null) => {
+    pending.delete(repo);
+    kept.repos[repo] = { at: now, prs, reach };
+    out.set(repo, prs);
+  };
   const text = (v: unknown) => (typeof v === "string" ? v : "");
-  ask.forEach((repo, i) => {
-    const nodes = (got?.[`r${i}`] as { pullRequests?: { nodes?: Record<string, unknown>[] } } | null)?.pullRequests
-      ?.nodes;
-    if (Array.isArray(nodes)) {
-      const list = nodes.map((p): ForgePr => ({
-        number: Number(p.number),
-        title: text(p.title),
-        url: text(p.url),
-        state: text(p.state).toLowerCase() as ForgePr["state"],
-        createdAt: text(p.createdAt),
-        mergedAt: text(p.mergedAt) || null,
-        closedAt: text(p.closedAt) || null,
-        headRefName: text(p.headRefName),
-      }));
-      kept.repos[repo] = { at: now, prs: list };
-      out.set(repo, list);
-    } else if (Object.hasOwn(kept.repos, repo)) {
-      out.set(repo, kept.repos[repo].prs);
-      cached.push(repo);
-    } else unasked.push(repo);
-  });
+  for (let page = 0; pending.size && page < PAGES; page++) {
+    const ask = [...pending];
+    const got = askGithub(
+      `{${ask
+        .map(
+          ([repo, p], i) =>
+            `r${i}:repository(${ownerName(repo)}){pullRequests(first:${PAGE}${p.after ? `,after:${JSON.stringify(p.after)}` : ""},orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title url state createdAt updatedAt mergedAt closedAt headRefName}}}`,
+        )
+        .join(" ")}}`,
+    );
+    ask.forEach(([repo, p], i) => {
+      const prs = (
+        got?.[`r${i}`] as {
+          pullRequests?: {
+            pageInfo?: { hasNextPage?: boolean; endCursor?: string };
+            nodes?: Record<string, unknown>[];
+          };
+        } | null
+      )?.pullRequests;
+      if (!prs || !Array.isArray(prs.nodes)) {
+        // A page not answered: what came before it stands, as far as it reaches.
+        if (p.prs.length) done(repo, p.prs, p.reach);
+        else {
+          pending.delete(repo);
+          if (Object.hasOwn(kept.repos, repo)) {
+            out.set(repo, kept.repos[repo].prs);
+            cached.push(repo);
+          } else unasked.push(repo);
+        }
+        return;
+      }
+      for (const n of prs.nodes)
+        p.prs.push({
+          number: Number(n.number),
+          title: text(n.title),
+          url: text(n.url),
+          state: text(n.state).toLowerCase() as ForgePr["state"],
+          createdAt: text(n.createdAt),
+          mergedAt: text(n.mergedAt) || null,
+          closedAt: text(n.closedAt) || null,
+          headRefName: text(n.headRefName),
+        });
+      const last = timeOrNull(text(prs.nodes.at(-1)?.updatedAt));
+      if (last !== null) p.reach = last;
+      if (!prs.pageInfo?.hasNextPage || !prs.pageInfo.endCursor) done(repo, p.prs, null);
+      else if (last !== null && last < from) done(repo, p.prs, last);
+      else p.after = prs.pageInfo.endCursor;
+    });
+  }
+  for (const [repo, p] of pending) done(repo, p.prs, p.reach);
   return { prs: out, cached, unasked };
 }
 
@@ -900,6 +985,9 @@ function forgeDetails(keys: string[], kept: Kept, refresh: boolean): Map<string,
 interface Checkout {
   repo: string | null;
   branchAt(t: number): string | null;
+  /** When its reflog starts, where it has one: a worktree's, when it was
+   * made, which may be after an earlier folder of the same place. */
+  since: number | null;
 }
 // A reflog line: the old and new commits, who, when, and its message.
 const MOVE = / (\d+) [+-]\d{4}\tcheckout: moving from (\S+) to (\S+)$/;
@@ -911,13 +999,6 @@ const MOVE = / (\d+) [+-]\d{4}\tcheckout: moving from (\S+) to (\S+)$/;
  * checkout. */
 function checkoutOf(place: string, known: Map<string, Checkout | null | "gone">): Checkout | null | "gone" {
   if (known.has(place)) return known.get(place)!;
-  const isDir = (d: string) => {
-    try {
-      return fs.statSync(d).isDirectory();
-    } catch {
-      return false;
-    }
-  };
   let d = place;
   while (!isDir(d) && path.dirname(d) !== d) d = path.dirname(d);
   let c: Checkout | null | "gone" = null;
@@ -940,26 +1021,57 @@ function checkoutOf(place: string, known: Map<string, Checkout | null | "gone">)
   return c;
 }
 
-/** Where a call acts: the file it reads or writes, the folder it searches,
- * the folder a shell command goes to with `cd` or `git -C` before it does
- * anything, else the folder it ran in. */
-export function placeOf(name: string, input: unknown, cwd: string): string {
-  const inp = (input !== null && typeof input === "object" ? input : {}) as Record<string, unknown>;
-  const at = [inp.file_path, inp.notebook_path, inp.path].find((v): v is string => typeof v === "string" && v !== "");
-  if (at) return path.resolve(cwd, at.replace(/^~(?=\/|$)/, os.homedir()));
-  if (name !== "Bash" || typeof inp.command !== "string") return cwd;
-  let base = cwd;
-  for (const part of inp.command.split(/&&|\|\||;|\n/)) {
+const homed = (p: string) => p.replace(/^~(?=\/|$)/, os.homedir());
+
+/** A shell command's parts, each its words, quotes taken off, without the
+ * variables it sets for itself before its first word. */
+function commandParts(command: string): string[][] {
+  return command.split(/&&|\|\||;|\n/).map((part) => {
     const words = [...part.replace(/^\s*\(/, "").matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(
       (m) => m[1] ?? m[2] ?? m[3],
     );
+    let i = 0;
+    while (i < words.length && /^[A-Za-z_]\w*=/.test(words[i])) i++;
+    return words.slice(i);
+  });
+}
+
+/** The folder a part that goes to one, with cd or pushd, goes to; else null. */
+const goesTo = (words: string[], base: string) =>
+  (words[0] === "cd" || words[0] === "pushd") && words.length === 2 && words[1] !== "-"
+    ? path.resolve(base, homed(words[1]))
+    : null;
+
+/** Where git's options before its verb send it, -C followed, and where its
+ * verb is. */
+function gitAt(words: string[], base: string): { at: string; i: number } {
+  let i = 1,
+    at = base;
+  for (; i < words.length && words[i].startsWith("-"); i++)
+    if (words[i] === "-C" && i + 1 < words.length) at = path.resolve(at, words[++i]);
+    else if (words[i] === "-c" && i + 1 < words.length) i++;
+  return { at, i };
+}
+
+/** Where a call acts: the file it reads or writes, the folder it searches,
+ * the folder a shell command goes to with cd, pushd or git's -C before it
+ * does anything, else the folder it ran in. */
+export function placeOf(name: string, input: unknown, cwd: string): string {
+  const inp = (input !== null && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const at = [inp.file_path, inp.notebook_path, inp.filePath, inp.path].find(
+    (v): v is string => typeof v === "string" && v !== "",
+  );
+  if (at) return path.resolve(cwd, homed(at));
+  if (name !== "Bash" || typeof inp.command !== "string") return cwd;
+  let base = cwd;
+  for (const words of commandParts(inp.command)) {
     if (!words.length) continue;
-    if (words[0] === "cd" && words.length === 2) {
-      base = path.resolve(base, words[1].replace(/^~(?=\/|$)/, os.homedir()));
+    const to = goesTo(words, base);
+    if (to !== null) {
+      base = to;
       continue;
     }
-    const c = words[0] === "git" ? words.indexOf("-C") : -1;
-    return c > 0 && c + 1 < words.length ? path.resolve(base, words[c + 1]) : base;
+    return words[0] === "git" ? gitAt(words, base).at : base;
   }
   return base;
 }
@@ -979,13 +1091,16 @@ function readCheckout(top: string): Checkout {
   const link = /^gitdir: (.+)$/m.exec(read(dir));
   if (link) dir = path.resolve(top, link[1].trim());
   const now = /^ref: refs\/heads\/(.+)$/m.exec(read(path.join(dir, "HEAD")))?.[1].trim() ?? null;
-  const moves = read(path.join(dir, "logs", "HEAD"))
+  const log = read(path.join(dir, "logs", "HEAD"));
+  const moves = log
     .split("\n")
     .map((l) => MOVE.exec(l))
     .filter((m) => m !== null)
     .map((m) => ({ t: Number(m[1]), from: m[2], to: m[3] }));
+  const first = / (\d+) [+-]\d{4}\t/.exec(log);
   return {
     repo: /github\.com/i.test(url) ? name : null,
+    since: first ? Number(first[1]) : null,
     branchAt(t) {
       let b: string | null = null;
       for (const m of moves) {
@@ -1008,24 +1123,22 @@ export function branchMoves(command: string, cwd: string): { dir: string; branch
   const out: { dir: string; branch: string }[] = [];
   let base = cwd;
   // A branch's name, not a remote's, a commit's or a file's.
-  const named = (w: string | undefined) =>
+  const named = (w: string | undefined, at: string) =>
     w &&
     !/^(origin|upstream)\/|^[0-9a-f]{7,40}$|^HEAD|^[.~/]|\.(ts|tsx|js|mjs|json|md|st|ston|txt|py|go|ya?ml|css|html)$/.test(
       w,
-    )
+    ) &&
+    !isFile(path.resolve(at, w))
       ? w
       : null;
-  for (const part of command.split(/&&|\|\||;|\n/)) {
-    const words = [...part.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
-    if (words[0] === "cd" && words.length === 2) {
-      base = path.resolve(base, words[1].replace(/^~(?=\/|$)/, os.homedir()));
+  for (const words of commandParts(command)) {
+    const to = goesTo(words, base);
+    if (to !== null) {
+      base = to;
       continue;
     }
     if (words[0] !== "git") continue;
-    let i = 1,
-      at = base;
-    for (; i < words.length && words[i].startsWith("-"); i++)
-      if (words[i] === "-C" && i + 1 < words.length) at = path.resolve(at, words[++i]);
+    const { at, i } = gitAt(words, base);
     const verb = words[i] === "worktree" && words[i + 1] === "add" ? "add" : words[i];
     if (verb !== "add" && verb !== "checkout" && verb !== "switch") continue;
     let branch: string | null = null,
@@ -1039,12 +1152,39 @@ export function branchMoves(command: string, cwd: string): { dir: string; branch
       else if (!w.startsWith("-")) loose.push(w);
     }
     if (verb === "add") {
-      branch ??= named(loose[1]);
+      branch ??= named(loose[1], at);
       if (loose[0] && branch) out.push({ dir: path.resolve(at, loose[0]), branch });
     } else {
-      branch ??= !files && loose.length === 1 ? named(loose[0]) : null;
+      branch ??= !files && loose.length === 1 ? named(loose[0], at) : null;
       if (branch) out.push({ dir: at, branch });
     }
+  }
+  return out;
+}
+
+const isFile = (f: string) => {
+  try {
+    return fs.statSync(f).isFile();
+  } catch {
+    return false;
+  }
+};
+const isDir = (d: string) => {
+  try {
+    return fs.statSync(d).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/** The folders a shell command runs git in, cd and -C followed. */
+export function gitPlaces(command: string, cwd: string): string[] {
+  const out: string[] = [];
+  let base = cwd;
+  for (const words of commandParts(command)) {
+    const to = goesTo(words, base);
+    if (to !== null) base = to;
+    else if (words[0] === "git") out.push(gitAt(words, base).at);
   }
   return out;
 }
@@ -1100,6 +1240,8 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
     place: string;
     recorded: string | null;
     branch: string | null;
+    /** The repository of the checkout it acted in, where known. */
+    repo: string | null;
     counted: boolean;
     end: number | null;
     error: boolean;
@@ -1114,9 +1256,13 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
   // The branches the calls put folders on: the branch of a folder since
   // removed.
   const added: { dir: string; branch: string; t: number }[] = [];
+  // The folders git ran in: a folder removed since was a checkout.
+  const gitRan = new Set<string>();
+  const asking = currentTurn(o);
   const onRecord = (r: SourceRecord) => {
     const holder = original(r);
     if (holder === null) return;
+    asking.see(r);
     if (r.type === "call") {
       const command =
         r.name === "Bash" && r.input && typeof (r.input as { command?: unknown }).command === "string"
@@ -1124,6 +1270,7 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
           : "";
       if (r.cwd !== null && r.t !== null && /\b(worktree|checkout|switch)\b/.test(command))
         for (const a of branchMoves(command, r.cwd)) added.push({ ...a, t: r.t });
+      if (r.cwd !== null && /\bgit\b/.test(command)) for (const g of gitPlaces(command, r.cwd)) gitRan.add(g);
       if (r.name === null || !inTime(r.t)) return;
       if (r.id !== null && /\bgh\s+pr\s+create\b/.test(command)) creating.add(`${r.session}\0${r.agent}\0${r.id}`);
       if (r.id !== null) {
@@ -1145,6 +1292,7 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
         place: placeOf(r.name, r.input, r.cwd),
         recorded: r.branch,
         branch: null,
+        repo: null,
         counted: counted(r.name, r.input),
         end: null,
         error: false,
@@ -1189,30 +1337,49 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
       const same = added.filter((a) => a.dir === dir);
       return (same.findLast((a) => a.t <= t) ?? same[0])?.branch ?? null;
     };
+    const missing = new Map<string, boolean>();
+    const isMissing = (d: string) => {
+      if (!missing.has(d)) missing.set(d, !isDir(d));
+      return missing.get(d)!;
+    };
     let unplaced = 0;
+    const ranGit = [...gitRan];
     for (const w of work) {
-      if (!ids.has(w.holder)) continue;
-      const c = checkoutOf(w.place, checkouts);
+      if (!ids.has(w.holder) || asking.asks(w.holder, w.t)) continue;
+      let c = checkoutOf(w.place, checkouts);
+      // A folder removed inside another checkout, as a worktree in its
+      // repository's own folder, is gone: the checkout above is another's.
+      const inGoneCwd = within(w.place, w.cwd) && isMissing(w.cwd);
+      const inGoneAdded = added.some((a) => within(w.place, a.dir) && isMissing(a.dir));
+      if (c !== null && c !== "gone" && (inGoneCwd || inGoneAdded)) c = "gone";
       if (c === null) continue;
-      w.branch =
-        c !== "gone"
-          ? c.branchAt(w.t)
-          : (addedAt(w.place, w.t) ??
-            // The host's record is of the folder the call ran in: one gone too.
-            (w.recorded !== "HEAD" && within(w.place, w.cwd) && checkoutOf(w.cwd, checkouts) === "gone"
-              ? w.recorded
-              : null));
-      if (c === "gone" && w.branch === null && w.counted) unplaced++;
+      if (c !== "gone") {
+        // Before its reflog starts, a worktree's folder may have been
+        // another's, on the branch a command put it on.
+        w.branch = (c.since !== null && w.t < c.since ? addedAt(w.place, w.t) : null) ?? c.branchAt(w.t);
+        w.repo = c.repo;
+      } else
+        w.branch =
+          addedAt(w.place, w.t) ??
+          // The host's record is of the folder the call ran in: one gone too.
+          (w.recorded !== "HEAD" && inGoneCwd ? w.recorded : null);
+      if (c === "gone" && w.branch === null && w.counted && ranGit.some((g) => within(w.place, g))) unplaced++;
       if (w.branch === null || TRUNKS.has(w.branch)) continue;
       mine.push(w);
-      if (c !== "gone" && c.repo) repos.add(c.repo);
+      if (w.repo) repos.add(w.repo);
     }
     for (const [key, made] of created) if (ids.has(made.holder)) repos.add(key.split("#")[0]);
     const kept = readKept();
+    // The forge's pull requests back to the first a call could be on: one
+    // merged or closed an hour or more before the first call is on none.
+    let from = Infinity;
+    for (const w of mine) from = Math.min(from, w.t - 3600);
+    for (const m of created.values()) if (ids.has(m.holder)) from = Math.min(from, m.t - 3600);
     const forge = forgePrs(
       [...repos].filter(
         (r) => !repoWanted || r.toLowerCase() === repoWanted || r.toLowerCase().endsWith("/" + repoWanted),
       ),
+      from,
       kept,
       o.refresh === true,
     );
@@ -1229,8 +1396,7 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
     const endOf = (pr: ForgePr) => (timeOrNull(pr.mergedAt) ?? timeOrNull(pr.closedAt) ?? Infinity) + 3600;
     const onIt = new Map<string, Work[]>();
     for (const w of mine) {
-      const c = checkouts.get(w.place);
-      const repo = c && c !== "gone" ? c.repo : null;
+      const repo = w.repo;
       const candidates = (byBranch.get(w.branch!) ?? []).filter((c) => (repo === null ? true : c.repo === repo));
       // Where the checkout is gone, the branch's name alone, when it names one.
       if (repo === null && new Set(candidates.map((c) => c.repo)).size !== 1) continue;
