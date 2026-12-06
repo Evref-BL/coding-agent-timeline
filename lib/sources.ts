@@ -186,6 +186,10 @@ export interface CallRecord extends RecordBase {
   /** The agent's message that made it. */
   message: string | null;
   turn: string | null;
+  /** The folder the agent worked in when it made it, and the git branch
+   * checked out there, where the host records them. */
+  cwd: string | null;
+  branch: string | null;
 }
 
 /** A tool call's result. A result whose call is not read stays one. It has

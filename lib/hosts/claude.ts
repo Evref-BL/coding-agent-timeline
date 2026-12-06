@@ -1127,6 +1127,8 @@ function read(
                 input: x.input,
                 message: id,
                 turn,
+                cwd: str(o.cwd),
+                branch: str(o.gitBranch),
               });
             }
           }
