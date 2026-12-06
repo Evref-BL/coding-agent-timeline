@@ -270,15 +270,20 @@ share, sections that fold, facts, bars and lists, in `ui/parts.tsx`.
   changed, and so do Esc and ← and → where the focus is in the panel,
   through `keyKeepsFocus`. Each call says what the press shows, never
   guessed from what the render kept, since Preact keeps the elements of
-  one pick for the next: `"other"` for a press that opens another item, a
-  row, a name or a link to another pick, and Close, whose focus goes to
-  the panel itself, which shows a ring only where a key moved the focus,
-  and Tab goes on from it to its controls; `"same"` for a step, Previous,
-  Next, ← and →, a pick in or out, S or ×. Where a press in the same view
-  took the control away, disabled it or hid it in a section shut, the
-  focus goes to the control now at its place, the next one, else the one
-  before. A Copy button stays, and takes the focus back from the field it
-  copies from where the clipboard refuses.
+  one pick for the next.
+  - `"other"`, another view: a row, a name or a link that opens an item in
+    the panel, Close, and Esc from a search, a pick or a turn. The panel
+    scrolls to its top and takes the focus, which shows a ring only where
+    a key moved it, and Tab goes on from it to its controls.
+  - `"same"`, the view it was in: Previous, Next, ← and →, a pick in or
+    out, S and ×, and a repository's row in a search or its name in Lanes,
+    which shows its lane on the timeline. The scroll stays; where the press
+    took the control away, disabled it or hid it in a section shut, the
+    focus goes to the control now at its place, the next one, else the one
+    before.
+
+  A Copy button stays, and takes the focus back from the field it copies
+  from where the clipboard refuses.
 
 The packages the page bundles are devDependencies: the package's users
 install none of them. `BUNDLED`, in `scripts/build-page.ts`, names them: the

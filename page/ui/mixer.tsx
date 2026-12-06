@@ -158,8 +158,8 @@ function groups(a: number, b: number): [g: string, title: string, rows: Channel[
   return out.filter((g) => g[2].length);
 }
 
-/** Opens a channel's lane: a session or a resource in a view of its own,
- * anything else as a search result would. */
+/** Opens a channel's lane: a session or a resource in a view of its own; a
+ * repository's lane is shown on the timeline, as a search result does. */
 function open(r: Channel) {
   if (r.go === "s") pick("session", r.i);
   else if (r.go[0] === "m") pick("item", r.i, false, +r.go.slice(1));
@@ -186,7 +186,7 @@ function Strip({ g, r, top }: { g: string; r: Channel; top: number }) {
         data-mgo={r.go}
         data-i={r.i}
         title={`Open this ${one}`}
-        onClick={(e) => keepFocus(e.currentTarget, "other", () => open(r))}
+        onClick={(e) => keepFocus(e.currentTarget, r.go === "g" ? "same" : "other", () => open(r))}
         onContextMenu={(e) => {
           e.preventDefault();
           colours(r, e.currentTarget);
