@@ -930,15 +930,8 @@ main.panel-folded .panel-box {
 .colors .sw.on {
   box-shadow: 0 0 0 2px var(--ink);
 }
-/* The panel's two places, its views' and a pick's, lay out as if their
-   content were the panel's own. */
-#panelView,
-#pickView {
-  display: contents;
-}
 /* The title clears the fold's button. */
-#panelView > :first-child,
-#pickView > :first-child {
+.panel > :first-child {
   padding-right: 24px;
 }
 .cursor {

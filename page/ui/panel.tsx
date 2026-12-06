@@ -1,6 +1,5 @@
-// The panel beside the timeline: what is in view, what a search found, or
-// the turn selected. A pick's view, a commit's, a call's or a session's, is
-// still written by picks.ts, in a place of its own.
+// The panel beside the timeline: what is in view, what a search found, the
+// turn selected, or what a click picked, a commit, a call or a session.
 
 import { Fragment, render, type ComponentChildren } from "preact";
 import {
@@ -49,7 +48,7 @@ import {
   work,
 } from "../data.ts";
 import { dateOf, dfDay, fmt, fmtDur, fmtN, fmtUsd, fmtWork, lowerBound, prNum, webUrl } from "../format.ts";
-import { $, panel } from "../dom.ts";
+import { panel } from "../dom.ts";
 import { SCOPES, failMatch, settled, state } from "../state.ts";
 import { search, sessionName } from "../search.ts";
 import { itemKey, repoKey, shownSession } from "../lanes.ts";
@@ -57,6 +56,7 @@ import { select, stepPrompt, turnSteps } from "../hover.ts";
 import { pick } from "../picks.ts";
 import { around, clearFails, closeTurn, goTo, pickFails, repoLastAt } from "../panel.ts";
 import { Mixer } from "./mixer.tsx";
+import { PickView } from "./picks.tsx";
 import {
   AllFoundLanes,
   Answer,
@@ -713,10 +713,10 @@ function Turn({ k }: { k: number }) {
 }
 
 // ---- The panel ----------------------------------------------------------------
-/** The panel's view: nothing while a pick shows, which picks.ts writes; the
- * turn selected; what a search found; else what is in view. */
+/** The panel's view: what is picked; the turn selected; what a search
+ * found; else what is in view. */
 function Panel() {
-  if (state.pick) return null;
+  if (state.pick) return <PickView q={state.pick} />;
   if (state.sel >= 0) return <Turn k={state.sel} />;
   const qm = search();
   return qm ? <Found qm={qm} /> : <InView />;
@@ -724,7 +724,7 @@ function Panel() {
 
 /** Puts the panel's view in its place. */
 export function mountPanel() {
-  render(<Panel />, $("panelView"));
+  render(<Panel />, panel);
   // A click in the panel takes away the ring a key gave it, which the
   // browser keeps on what has the focus already.
   panel.addEventListener("pointerdown", () => document.activeElement === panel && panel.blur());

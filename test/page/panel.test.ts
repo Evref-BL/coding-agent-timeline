@@ -1,13 +1,26 @@
 // The panel beside the timeline: what an export keeps of it, where the focus
 // goes when a press or a key in it takes its control away, the boxes that
-// scroll, and the message it scrolls to.
+// scroll, what its Copy buttons copy, and the message it scrolls to.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
 import type { PageData } from "../../lib/data.ts";
-import { ROOT, errors, markup, open, page, press, saveExport, setUp, tmp, tooltips, usePage } from "./helpers.ts";
+import {
+  ROOT,
+  context,
+  errors,
+  markup,
+  open,
+  page,
+  press,
+  saveExport,
+  setUp,
+  tmp,
+  tooltips,
+  usePage,
+} from "./helpers.ts";
 
 setUp();
 
@@ -42,14 +55,30 @@ test("an export holds none of what the panel shows, whatever it shows", async ()
   await page.locator("[data-sec=mixer] [data-mg=sessions]").first().click();
   await page.locator("#panel [data-fs]").first().click();
   await exportNow("failed calls picked");
-  await page.fill("#q", "price");
-  await page.waitForFunction(() => document.querySelector("#panel [data-go='p']"));
+  await search("price");
   await exportNow("what a search found");
   await page.locator("#panel [data-go='p']", { hasText: "Add the price list" }).click();
   await page.locator("#panel [data-msg]").first().click();
   await exportNow("a turn and its message");
   await page.locator("#panel [data-pk^='commit:']").first().click();
   await exportNow("a commit");
+  for (const [q, go, kind] of [
+    ["price list", "r", "a pull request"],
+    ["v1.0", "l", "a release"],
+    ["image_start", "x", "a call"],
+    ["aaaa1111", "s", "a session"],
+    ["lab-dev", "m0", "an item"],
+  ]) {
+    await page.click("#cl");
+    await search(q);
+    await page.locator(`#panel [data-go='${go}']`).first().click();
+    await exportNow(kind);
+  }
+  await page.click("#cl");
+  await search("review the prices");
+  await page.locator("#panel [data-go='p']").first().click();
+  await page.locator("#panel [data-pk^='aprompt:']").first().click();
+  await exportNow("a subagent's prompt");
   assert.deepEqual(errors, []);
 });
 
@@ -176,6 +205,113 @@ test("a turn's boxes that scroll start at their top on another turn", async () =
       await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("#panel .text")].map((b) => b.scrollTop)),
       [0, 0],
     );
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    usePage(main);
+  }
+});
+
+test("a pick's steps, Its turn and Close leave the focus in the panel", async () => {
+  await press("All");
+  await search("image_start");
+  await page.locator("#panel [data-go='x']").first().click();
+  // A step that disables its button leaves the focus on the control at its
+  // place.
+  assert.ok(await page.locator("#nx").isEnabled(), "the call picked is the last");
+  await page.locator("#nx").focus();
+  for (let n = 0; n < 50 && (await page.locator("#nx").isEnabled()); n++) await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#nx").isEnabled(), false);
+  assert.match(await focused(), /^button/);
+  // So does ← that disables Previous.
+  await page.locator("#pv").focus();
+  for (let n = 0; n < 50 && (await page.locator("#pv").isEnabled()); n++) await page.keyboard.press("ArrowLeft");
+  assert.equal(await page.locator("#pv").isEnabled(), false);
+  assert.match(await focused(), /^button/);
+  // Its turn shows the turn in the pick's place.
+  await page.locator("#panel button", { hasText: "Its turn" }).focus();
+  await page.keyboard.press("Enter");
+  assert.equal((await page.locator("#panel [data-msg]").count()) > 0, true);
+  assert.equal(await focused(), "panel");
+  await page.click("#cl");
+  await page.locator("#panel [data-go='x']").first().click();
+  await page.locator("#cl").focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#nx").count(), 0);
+  assert.equal(await focused(), "panel");
+  await page.keyboard.press("Tab");
+  assert.match(await focused(), /^button/);
+  assert.deepEqual(errors, []);
+});
+
+test("a pick's Copy copies the command it shows, says so a moment, and keeps the focus", async () => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await press("All");
+  await search("aaaa1111");
+  await page.locator("#panel [data-go='s']").first().click();
+  const shown = await page.locator("#panel .cmd .text").innerText(),
+    copy = page.locator("#panel .cmd [data-copy]");
+  await copy.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector("#panel [data-copy]")!.textContent === "Copied");
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), shown);
+  assert.equal(await focused(), "button Copied");
+  await page.waitForFunction(() => document.querySelector("#panel [data-copy]")!.textContent === "Copy");
+  assert.deepEqual(errors, []);
+});
+
+test("a pick's Copied is its own button's, and a copy the clipboard refuses keeps the focus", async () => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await press("All");
+  await search("image_start");
+  await page.locator("#panel [data-go='x']").first().click();
+  const copy = page.locator("#panel .cmd [data-copy]");
+  await copy.click();
+  await page.waitForFunction(() => document.querySelector("#panel [data-copy]")!.textContent === "Copied");
+  // The next call shows the same command, which it did not copy.
+  const same = await copy.getAttribute("data-copy");
+  await page.click("#nx");
+  assert.equal(await copy.getAttribute("data-copy"), same);
+  assert.equal(await copy.innerText(), "Copy");
+  // Where the clipboard refuses, the page copies from a field of its own,
+  // and the focus comes back to the button.
+  await page.evaluate(() =>
+    Object.defineProperty(navigator.clipboard, "writeText", { value: () => Promise.reject(new Error("refused")) }),
+  );
+  await copy.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector("#panel [data-copy]")!.textContent !== "Copy");
+  assert.match(await focused(), /^button (Copied|Select it to copy)$/);
+  assert.deepEqual(errors, []);
+});
+
+test("a pick's boxes that scroll start at their top on another pick", async () => {
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as PageData;
+  data.built = "2026-11-05T12:00:00+00:00";
+  const long = (what: string) => Array.from({ length: 80 }, (_, n) => `${what}, line ${n + 1}`).join("\n");
+  data.details = data.details.map((d, n) => long(`Detail ${n}`));
+  const file = path.join(tmp, "long-details.html");
+  writePage(tmp, JSON.stringify(data), file);
+  const main = page;
+  usePage(await open(file));
+  try {
+    await press("All");
+    await search("image_start");
+    await page.locator("#panel [data-go='x']").first().click();
+    const scrolled = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("#panel .text")].map((b) => ((b.scrollTop = 1000), b.scrollTop)),
+    );
+    assert.ok(
+      scrolled.some((t) => t > 0),
+      "the call's detail does not scroll",
+    );
+    await page.click("#nx");
+    const tops = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("#panel .text")].map((b) => b.scrollTop),
+    );
+    assert.ok(tops.length && tops.every((t) => t === 0), `a box kept the call before's scroll: ${tops.join(", ")}`);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

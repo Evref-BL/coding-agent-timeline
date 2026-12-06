@@ -79,26 +79,29 @@ export const Section = ({
 );
 
 /** A section listing the first `max` of `list`, titled with how many there
- * are; nothing for an empty list. */
-export function ListSection<T extends string | number>({
+ * are; nothing for an empty list. Each row's key is its item, an index or
+ * an id, unless `keyOf` gives one. */
+export function ListSection<T>({
   id,
   title,
   list,
   row,
   max = 60,
+  keyOf = (x) => x as string | number,
 }: {
   id: string;
   title: string;
   list: T[];
   row: (x: T) => ComponentChildren;
   max?: number;
+  keyOf?: (x: T, j: number) => string | number;
 }) {
   if (!list.length) return null;
   return (
     <Section id={id} title={`${title} · ${list.length.toLocaleString()}`}>
       <ul class="list">
-        {list.slice(0, max).map((x) => (
-          <Fragment key={x}>{row(x)}</Fragment>
+        {list.slice(0, max).map((x, j) => (
+          <Fragment key={keyOf(x, j)}>{row(x)}</Fragment>
         ))}
       </ul>
       {list.length > max && <p class="meta">{`The first ${max} are listed.`}</p>}
