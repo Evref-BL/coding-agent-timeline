@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isMissing } from "../lib/access.ts";
+import { isMissing, stamp } from "../lib/access.ts";
 import { BuildError } from "../lib/errors.ts";
 import { branchMoves, calls, changeKind, events, placeOf, prs, toolMatcher } from "../lib/work.ts";
 import type { CallsAnswer, CallsOptions, EventsAnswer, PrsAnswer } from "../lib/work.ts";
@@ -24,7 +24,11 @@ const T = (h: number, m = 0, s = 0) =>
 const at = (h: number, m = 0) => Date.parse(T(h, m)) / 1000;
 
 let tmp: string, home: string, projects: string, repo: string;
-const saved = { HOME: process.env.HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
+const saved = {
+  HOME: process.env.HOME,
+  USERPROFILE: process.env.USERPROFILE,
+  CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
+};
 const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 
 /** Writes a transcript last changed when its last record was. */
@@ -78,6 +82,7 @@ before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-work-")));
   home = path.join(tmp, "home");
   process.env.HOME = home;
+  process.env.USERPROFILE = home;
   process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
   projects = path.join(home, ".claude", "projects");
   repo = path.join(home, "repo");
@@ -225,7 +230,7 @@ describe("calls", () => {
 
   test("answers each side of a time apart, with its sessions and turns", () => {
     const a = got({ tools: ["lsp", "bash"], split: at(10, 30) });
-    assert.equal(a.split?.slice(0, 16), "2026-12-01T11:30");
+    assert.equal(a.split, stamp(at(10, 30)));
     assert.deepEqual(
       [a.before!.sessions, a.before!.turns, a.before!.rows.map((r) => [r.tool, r.calls])],
       [
@@ -278,8 +283,8 @@ describe("events", () => {
       [
         ["host", "Claude Code 2.2.0 (cli)", ref(K), 1],
         ["release", "tagged repo v1.0.0", "", 1],
-        ["config", "wrote ~/repo/.mcp.json", ref(A, "toolu_a8"), 1],
-        ["guidance", "wrote ~/repo/CLAUDE.md", ref(A, "toolu_a5"), 2],
+        ["config", `wrote ${path.join("~", "repo", ".mcp.json")}`, ref(A, "toolu_a8"), 1],
+        ["guidance", `wrote ${path.join("~", "repo", "CLAUDE.md")}`, ref(A, "toolu_a5"), 2],
         ["plugin", "installed lsp@local 7.0.2", "", 1],
         ["host", "Claude Code 2.1.0 (cli)", ref(A), 1],
         ["plugin", "updated pharo@x to 1.9.1", "", 1],
