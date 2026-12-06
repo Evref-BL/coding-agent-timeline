@@ -23,6 +23,19 @@
       // this rule needs.
       "files": ["page/**"],
       "rules": { "typescript/no-useless-default-assignment": "off" }
+    },
+    {
+      // The page writes no markup from strings: its surfaces render with
+      // Preact, which escapes the text it is given.
+      "files": ["page/**"],
+      "rules": {
+        "eslint/no-restricted-properties": [
+          "error",
+          { "property": "innerHTML", "message": "Render the markup with Preact." },
+          { "property": "outerHTML", "message": "Render the markup with Preact." },
+          { "property": "insertAdjacentHTML", "message": "Render the markup with Preact." }
+        ]
+      }
     }
   ]
 }

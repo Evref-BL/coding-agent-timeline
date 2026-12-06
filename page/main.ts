@@ -38,6 +38,7 @@ import { mountStats } from "./ui/stats.tsx";
 import { mountAlign } from "./ui/align.tsx";
 import { mountLegend } from "./ui/legend.tsx";
 import { mountColors } from "./ui/colors.tsx";
+import { mountTip } from "./ui/tip.tsx";
 
 // The surfaces first: a draw that throws leaves them working. The page an
 // export clones was taken before any of this ran.
@@ -53,6 +54,7 @@ mountStats();
 mountLegend();
 mountAlign();
 mountColors();
+mountTip();
 mountPanel();
 
 $("foldPanel").onclick = () => setFold("panel", !folds.panel);

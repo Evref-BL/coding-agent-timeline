@@ -7,11 +7,9 @@ import {
   RT,
   S,
   cD,
-  cDe,
   cF,
   cK,
   cS,
-  cT,
   cap,
   commitsBy,
   counted,
@@ -27,14 +25,16 @@ import {
   wEnd,
 } from "./data.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
-import { dateOf, dfDay, esc, fmt, fmtDur, fmtWork } from "./format.ts";
+import { dateOf, dfDay, fmt, fmtDur, fmtWork } from "./format.ts";
 import { colors, settleView, state, view, type Range } from "./state.ts";
 import { sessionName } from "./search.ts";
-import { $, actx, alignC } from "./dom.ts";
+import { $, actx, alignC, tip } from "./dom.ts";
 import { AXIS, GUTTER, VK, dpr, kRow, sessionLane } from "./layout.ts";
 import { itemKey, repoBusy, repoFirst, repoKey, repoLast, shownItem, shownRepo, shownSession } from "./lanes.ts";
 import { PALETTE, fitText, laneColors } from "./draw.ts";
-import { hideTip, select, showTip } from "./hover.ts";
+import { select } from "./hover.ts";
+import { hideTip, placeTip, showTip } from "./ui/tip.tsx";
+import { alignTip } from "./ui/align.tsx";
 import { revealRepo, sessionWork } from "./panel.ts";
 import { pick } from "./picks.ts";
 
@@ -103,8 +103,6 @@ function callAt(list, t0, el, tol, kr) {
   }
   return -1;
 }
-const callTip = (i, t0) =>
-  `<b>${esc(D.tools[cT[i]])}</b> <span class="k">· ${fmtDur(cD[i])}</span>${D.details[cDe[i]] ? `<div class="mono">${esc(D.details[cDe[i]].slice(0, 100))}</div>` : ""}<div class="k">+${fmtDur(cS[i] - t0)} from its start${cF[i] & 2 ? " · failed" : ""}</div>`;
 const triangle = (c, x, y) => {
   c.beginPath();
   c.moveTo(x - 4, y);
@@ -114,7 +112,8 @@ const triangle = (c, x, y) => {
   c.fill();
 };
 // Each unit: what is in a range, a row each, with its start, end, drawing,
-// what the pointer is on, and what a click opens.
+// what the pointer is on, what the tooltip says of a row, its name and the
+// lines under it, and what a click opens.
 const ALIGN_UNITS = {
   sessions: {
     name: "Sessions",
@@ -166,8 +165,10 @@ const ALIGN_UNITS = {
       const i = callAt(sessCalls[R.s], R.a, el, tol, Math.floor((dy - 16) / 4));
       return i >= 0 ? { kind: "call", i } : null;
     },
-    tip: (R) =>
-      `<b>${esc(R.name)}</b><div class="k">${fmtDur(R.b - R.a)} long, ${fmtWork(sessionWork(R.s, R.a, R.b).work)} of worktime · started ${fmt(R.a)}</div>`,
+    tip: (R) => [
+      R.name,
+      `${fmtDur(R.b - R.a)} long, ${fmtWork(sessionWork(R.s, R.a, R.b).work)} of worktime · started ${fmt(R.a)}`,
+    ],
     open: (R) => pick("session", R.s),
   },
   turns: {
@@ -213,8 +214,11 @@ const ALIGN_UNITS = {
       const i = callAt(pCalls[R.k], R.a, el, tol, Math.floor((dy - 16) / 4));
       return i >= 0 ? { kind: "call", i } : null;
     },
-    tip: (R) =>
-      `<b>${esc(R.name.slice(0, 160))}</b><div class="k">${PROMPT_KINDS[P[R.k].k]} · ${fmtDur(R.b - R.a)} · ${counted(pCalls[R.k].length, "tool call")} · ${fmt(R.a)}</div><div class="k">${esc(sessionName(P[R.k].s))}</div>`,
+    tip: (R) => [
+      R.name.slice(0, 160),
+      `${PROMPT_KINDS[P[R.k].k]} · ${fmtDur(R.b - R.a)} · ${counted(pCalls[R.k].length, "tool call")} · ${fmt(R.a)}`,
+      sessionName(P[R.k].s),
+    ],
     open: (R) => select(R.k),
   },
   repos: {
@@ -294,8 +298,10 @@ const ALIGN_UNITS = {
       );
       return pr != null ? { kind: "pr", i: pr } : null;
     },
-    tip: (R) =>
-      `<b>${esc(R.name)}</b><div class="k">First seen ${fmt(R.a)} · ${counted((commitsBy[R.r] || []).length, "commit")} · ${counted((prsBy[R.r] || []).length, "pull request")} · ${counted((relBy[R.r] || []).length, "release")}</div>`,
+    tip: (R) => [
+      R.name,
+      `First seen ${fmt(R.a)} · ${counted((commitsBy[R.r] || []).length, "commit")} · ${counted((prsBy[R.r] || []).length, "pull request")} · ${counted((relBy[R.r] || []).length, "release")}`,
+    ],
     open: (R) => revealRepo(R.r),
   },
 };
@@ -359,8 +365,10 @@ RT.forEach((t, rt) => {
       const r = t.items[R.i].r.find((r) => r[0] - R.a - tol <= el && r[1] - R.a + tol >= el);
       return r ? { kind: "run", r } : null;
     },
-    tip: (R) =>
-      `<b>${esc(R.name)}</b><div class="k">${esc(cap(t.one))} · made ${fmt(R.a)} · ran ${times(t.items[R.i].r.length)} · ${counted(t.itemCalls[R.i].length, "call")}</div>`,
+    tip: (R) => [
+      R.name,
+      `${cap(t.one)} · made ${fmt(R.a)} · ran ${times(t.items[R.i].r.length)} · ${counted(t.itemCalls[R.i].length, "call")}`,
+    ],
     open: (R) => pick("item", R.i, false, rt),
   };
 });
@@ -522,28 +530,21 @@ function alignHit(e) {
     tol = (4 / (aW() - GUTTER - 10)) * align.span;
   return { r, R, el, kind: "row", ...align.U.hit(R, el, dy, tol) };
 }
-function alignTip(h) {
-  const R = h.R,
-    from = (t) => `<div class="k">+${fmtDur(t - R.a)} from its start · ${fmt(t)}</div>`;
-  if (h.kind === "prompt")
-    return `<b>${PROMPT_KINDS[P[h.k].k]}</b><div>${esc(P[h.k].x.slice(0, 160))}</div>${from(P[h.k].t)}`;
-  if (h.kind === "call") return callTip(h.i, R.a);
-  if (h.kind === "commit") {
-    const cm = D.commits[h.i];
-    return `<b class="mono">${esc(String(cm[2]).slice(0, 8))}</b> ${esc(cm[3])}${from(cm[0])}`;
-  }
-  if (h.kind === "pr") {
-    const p = D.prs[h.i];
-    return `<b>${esc(p.x)}</b><div class="k">${p.m != null ? `merged after ${fmtDur(p.m - p.a)}` : p.c != null ? "closed" : "open"}</div>${from(p.a)}`;
-  }
-  if (h.kind === "release") return `<b>${esc(D.releases[h.i].g)}</b>${from(D.releases[h.i].t)}`;
-  if (h.kind === "run")
-    return `<b>Ran ${fmtDur(h.r[1] - h.r[0])}</b>${h.r[2] ? `<div class="k">Still open</div>` : ""}${from(h.r[0])}`;
-  return (
-    align.U.tip(R) +
-    (h.el != null && h.el >= 0 && h.el <= R.b - R.a ? `<div class="k">+${fmtDur(h.el)} from its start</div>` : "")
-  );
-}
+// How far into its row the pointer is, which the tooltip says on the row
+// where it is in it.
+export const along = (h) =>
+  h.kind === "row" && h.el != null && h.el >= 0 && h.el <= h.R.b - h.R.a ? fmtDur(h.el) : "";
+// What the tooltip was last rendered for: a move that stays on the same
+// thing, at the same place along its row, only moves it.
+let tipWas = null;
+const sameTip = (h, was) =>
+  was &&
+  h.R === was.R &&
+  h.kind === was.kind &&
+  h.i === was.i &&
+  h.k === was.k &&
+  h.r === was.r &&
+  along(h) === along(was);
 let aDrag = null;
 alignC.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
@@ -567,8 +568,10 @@ alignC.addEventListener("pointermove", (e) => {
   align.hover = h;
   drawAlign();
   alignC.style.cursor = h ? "pointer" : "grab";
-  if (h) showTip(alignTip(h), e);
-  else hideTip();
+  if (!h) hideTip();
+  else if (!tip.hidden && sameTip(h, tipWas)) placeTip(e);
+  else showTip(alignTip, h, e);
+  tipWas = h;
 });
 alignC.addEventListener("pointerup", (e) => {
   const d = aDrag;
