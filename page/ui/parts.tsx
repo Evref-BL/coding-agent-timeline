@@ -386,14 +386,14 @@ export function keyKeepsFocus(shows: Shows, act: () => void) {
 
 /** What makes text a button where it cannot be a `<button>`: a name in a
  * line, which a button would keep from wrapping, or a box of text that
- * scrolls. The keyboard reaches it, and Enter presses it, as a
+ * scrolls. The keyboard reaches it, and Enter or Space presses it, as a
  * click does; the focus stays in the panel as what it shows changes. */
 export const pressable = (shows: Shows, press: (e: MouseEvent) => void) => ({
   role: "button" as const,
   tabIndex: 0,
   onClick: (e: MouseEvent) => keepFocus(e.currentTarget as HTMLElement, shows, () => press(e)),
   onKeyDown: (e: KeyboardEvent) => {
-    if (e.key !== "Enter" || e.altKey || e.ctrlKey || e.metaKey) return;
+    if ((e.key !== "Enter" && e.key !== " ") || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     (e.currentTarget as HTMLElement).click();
   },
