@@ -67,7 +67,7 @@ import {
   webUrl,
 } from "./format.ts";
 import { SESSION_ID } from "../lib/data-rules.ts";
-import { state, view } from "./state.ts";
+import { state, toggled, view } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $, panel, wrap } from "./dom.ts";
 import { agentLane, lanes, relayout, sessionLane } from "./layout.ts";
@@ -128,7 +128,7 @@ export function pick(k, i, zoom?, rt?) {
   // A subagent's prompt is drawn in its row: its session's rows open.
   const g = k === "aprompt" ? AP[i].g : -1;
   if (g >= 0 && !state.subs.has(S[AG[g][0]].id)) {
-    state.subs.add(S[AG[g][0]].id);
+    state.subs = toggled(state.subs, [S[AG[g][0]].id], true);
     relayout();
   }
   if (!(k === "aprompt" && state.msgSel && state.msgSel.kind === "amsg" && state.msgSel.k === i)) state.msgSel = null;

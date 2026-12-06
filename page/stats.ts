@@ -2,12 +2,12 @@
 
 import { D, KINDS, N, P, PK, RT, S, cF, cK, cS, cSe, cap, noun, repoIdx, repoNames, repoOf, work } from "./data.ts";
 import { COST_TIP, WORK_TIP, esc, fmtN, fmtUsd, fmtWork, lowerBound, priceTip } from "./format.ts";
-import { state, view } from "./state.ts";
+import { state, toggled, view } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $ } from "./dom.ts";
 import { refilter } from "./controls.ts";
 import { shownPrs } from "./layout.ts";
-import { HIDDEN_KEY, hiddenLanes, shownRepo, shownSession } from "./lanes.ts";
+import { HIDDEN_KEY, shownRepo, shownSession } from "./lanes.ts";
 import { hideTip } from "./hover.ts";
 import { renderPanel } from "./panel.ts";
 import { placePop } from "./ui/popover.tsx";
@@ -73,11 +73,9 @@ export function updateStats() {
 const GROUPS = { repos: "Repositories", ...Object.fromEntries(RT.map((t) => [t.key, t.name])), sessions: "Sessions" };
 export const setHidden = (key, hide) => setHiddenMany([key], hide);
 export function setHiddenMany(keys, hide) {
-  for (const key of keys)
-    if (hide) hiddenLanes.add(key);
-    else hiddenLanes.delete(key);
+  state.hiddenLanes = toggled(state.hiddenLanes, keys, hide);
   try {
-    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenLanes]));
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...state.hiddenLanes]));
   } catch {}
   state.gut = -1;
   state.hover = null;
@@ -103,14 +101,14 @@ function hiddenName(key) {
   return ["Group", GROUPS[rest] || rest];
 }
 export function renderHidden() {
-  const n = hiddenLanes.size;
+  const n = state.hiddenLanes.size;
   $("hid").hidden = !n;
   $("hidBtn").textContent = `Hidden · ${n}`;
   if (!n) {
     $("hidPop").hidden = true;
     $("hidBtn").setAttribute("aria-expanded", "false");
   }
-  const keys = [...hiddenLanes].sort();
+  const keys = [...state.hiddenLanes].sort();
   $("hidPop").innerHTML =
     `<ul class="list">${keys
       .map((k) => {
@@ -121,10 +119,7 @@ export function renderHidden() {
   $("hidPop")
     .querySelectorAll("[data-k]")
     .forEach((b) => (b.onclick = () => setHidden(b.dataset.k, false)));
-  $("showAll").onclick = () => {
-    hiddenLanes.clear();
-    setHidden("", false);
-  };
+  $("showAll").onclick = () => setHiddenMany([...state.hiddenLanes], false);
 }
 $("hidBtn").onclick = () => {
   const open = $("hidPop").hidden;
