@@ -121,8 +121,12 @@ The toolbar's popovers, each a button and a box under it, move to
   the box holds, rendered only while it is open: work out what the box shows
   there, not in a handler of the button. A box that works out something
   costly, as Export packs its file, does it as it opens and again on its own
-  choices only: in a `useMemo` on them, reading the rest `untracked`. Its
-  `name` gives the button and the box their ids, `${name}Btn` and
+  choices only, in a `useMemo` on them, and everything its buttons act on
+  takes that same result. When what it was worked out from changes while
+  the box is open, the box says so and waits for Update: Export makes its
+  export in a signals `effect`, which follows all it reads, and the view's
+  range and the lanes' heights and colours, which are not signals, through
+  `viewChanged`, the count of their changes. Its `name` gives the button and the box their ids, `${name}Btn` and
   `${name}Pop`, which the stylesheet and the tests name.
 - Its place is the element of `index.html` that holds the button, the box
   and all that a press may land on and leave it open. It is left empty, and

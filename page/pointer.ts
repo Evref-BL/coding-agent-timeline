@@ -2,7 +2,7 @@
 // view, and dragging lanes.
 
 import { RT, dataStart, nowRel } from "./data.ts";
-import { colors, state, view } from "./state.ts";
+import { changedView, colors, state, view } from "./state.ts";
 import { ctx, ov, tl, wrap } from "./dom.ts";
 import { AXIS, GUTTER, H, RH, VK, W, keepHeights, laneScale, lanes, relayout, rhOf, vzoom } from "./layout.ts";
 import { addMarker, recallView, stepMarker, views } from "./markers.ts";
@@ -43,6 +43,7 @@ export function setView(a, b) {
   const c = (a + b) / 2;
   view.a = c - span / 2;
   view.b = c + span / 2;
+  changedView();
   document.querySelectorAll("#presets button").forEach((btn) => btn.setAttribute("aria-pressed", "false"));
   relayout();
 }
@@ -192,6 +193,7 @@ tl.addEventListener("pointermove", (e) => {
       const d = (-dx / (W - GUTTER - 10)) * (drag.b - drag.a);
       view.a = drag.a + d;
       view.b = drag.b + d;
+      changedView();
       draw();
       drawOverview();
       hideTip();
@@ -279,7 +281,6 @@ document.addEventListener("keydown", (e) => {
   if (
     (e.target as HTMLElement).tagName === "INPUT" ||
     (e.target as HTMLElement).tagName === "SELECT" ||
-    document.querySelector(".expView") ||
     document.querySelector("dialog:modal")
   )
     return;

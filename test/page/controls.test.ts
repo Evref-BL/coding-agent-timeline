@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
-import { setUp, page, errors, tooltips, ROOT, open, saveExport, markup, tmp, usePage } from "./helpers.ts";
+import { setUp, page, errors, tooltips, ROOT, exported, open, saveExport, markup, tmp, usePage } from "./helpers.ts";
 
 setUp();
 
@@ -632,27 +632,99 @@ test("an export made with Export open is the page as it was served, whatever its
 });
 
 test("Esc closes Export; Preview closes it, and Close takes the preview away with what its page kept", async () => {
-  const focused = () => page.evaluate(() => document.activeElement!.id);
+  const focused = () =>
+    page.evaluate(() => document.activeElement!.getAttribute("data-a") || document.activeElement!.id);
   await page.locator("#expBtn").click();
   await page.keyboard.press("Escape");
   assert.ok(await page.locator("#expPop").isHidden());
   assert.equal(await focused(), "expBtn");
-  await page.keyboard.press("Enter");
+  // From the search field, Esc closes it and leaves the focus there.
+  await page.fill("#q", "shop");
+  await page.locator("#expBtn").click();
+  await page.locator("#q").focus();
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#expPop").isHidden());
+  assert.equal(await focused(), "q");
+  assert.equal(await page.inputValue("#q"), "shop");
+  await page.fill("#q", "");
+  // The preview is a modal dialog: Close has the focus, and Esc closes it,
+  // giving the focus back to Export's button.
+  await page.locator("#expBtn").click();
   await page.locator("#expPreview").click();
   await page.frameLocator(".expView iframe").locator("#stats").filter({ hasText: /\S/ }).waitFor();
   assert.ok(await page.locator("#expPop").isHidden());
   assert.equal(await page.locator("#expBtn").getAttribute("aria-expanded"), "false");
+  assert.ok(await page.evaluate(() => document.querySelector(".expView")!.matches("dialog:modal")));
+  assert.equal(await focused(), "close");
   assert.match(await page.locator(".expView .note").innerText(), /^timeline-[\d-]+\.html · \d+ KB$/);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".expView").count(), 0);
+  assert.equal(await focused(), "expBtn");
   // The page's keys wait while it shows: M drops no marker.
+  await page.keyboard.press("Enter");
+  await page.locator("#expPreview").click();
+  await page.frameLocator(".expView iframe").locator("#stats").filter({ hasText: /\S/ }).waitFor();
   await page.keyboard.press("m");
   assert.equal(await page.locator("#locBtn").innerText(), "Locations");
-  // The frame shares the page's storage: Close takes what it kept away.
+  // The frame shares the page's storage: Close takes all it kept away, and
+  // only that.
   const kept = () =>
-    page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("usage-timeline.export.")));
-  assert.ok((await kept()).length, "the preview's page kept nothing");
+    page.evaluate(() =>
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith("usage-timeline.export."))
+        .sort(),
+    );
+  const [first] = await kept();
+  assert.ok(first, "the preview's page kept nothing");
+  const id = first.split(".").pop()!;
+  await page.evaluate((id) => {
+    localStorage.setItem(`usage-timeline.export.heights.${id}`, "{}");
+    localStorage.setItem(`usage-timeline.export.marks.${id}`, "[]");
+    localStorage.setItem("usage-timeline.export.marks.another", "[]");
+  }, id);
   await page.locator('.expView [data-a="close"]').click();
   assert.equal(await page.locator(".expView").count(), 0);
-  assert.deepEqual(await kept(), []);
+  assert.deepEqual(await kept(), ["usage-timeline.export.marks.another"]);
+  assert.equal(await focused(), "expBtn");
+  assert.deepEqual(errors, []);
+});
+
+test("Export, Save and Preview take one export; once the view changes, Save and Preview wait for Update", async () => {
+  const save = page.locator("#expSave"),
+    previewBtn = page.locator("#expPreview"),
+    note = page.locator("#expPop > p.note").first();
+  await page.locator("#expBtn").click();
+  await page.waitForFunction(() => document.querySelector("#expSize")?.textContent !== "…");
+  const before = await note.innerText(),
+    [, , name] = await saveExport("before.html");
+  // The pointer over the timeline, clear of the box at its right end,
+  // changes nothing the export holds.
+  const box = (await page.locator("#tl").boundingBox())!,
+    pop = (await page.locator("#expPop").boundingBox())!;
+  assert.ok(pop.x + pop.width < box.x + box.width - 60, "the box covers the timeline's right end");
+  await page.mouse.move(box.x + box.width - 60, box.y + 100);
+  await page.mouse.move(box.x + box.width - 40, box.y + 140);
+  assert.ok((await save.isEnabled()) && (await previewBtn.isEnabled()));
+  assert.equal(await page.locator("#expUpdate").count(), 0);
+  // A zoom, which no press outside closes it for, changes the view.
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -300);
+  await page.keyboard.up("Control");
+  await page.locator("#expUpdate").waitFor();
+  assert.ok((await save.isDisabled()) && (await previewBtn.isDisabled()));
+  assert.match(await page.locator("#expPop").innerText(), /The view changed/);
+  assert.equal(await note.innerText(), before, "the box changed with the view");
+  // Update makes it again from the view as it is now, the focus on Save.
+  await page.locator("#expUpdate").click();
+  await page.waitForFunction(() => document.querySelector("#expSize")?.textContent !== "…");
+  assert.equal(await page.evaluate(() => document.activeElement!.id), "expSave");
+  assert.equal(await page.locator("#expUpdate").count(), 0);
+  assert.notEqual(await note.innerText(), before);
+  const [data, , updated] = await saveExport("after.html");
+  assert.notEqual(updated, name);
+  assert.ok(data.span![1] < exported(path.join(tmp, "before.html")).span![1], "the export is not zoomed in");
+  await previewBtn.click();
+  assert.ok((await page.locator(".expView .note").innerText()).startsWith(updated + " · "));
   assert.deepEqual(errors, []);
 });
 

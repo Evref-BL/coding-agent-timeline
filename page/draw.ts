@@ -44,7 +44,7 @@ import {
   wEnd,
 } from "./data.ts";
 import { dateOf, dfDay, dfTime, esc, fmtDur, lowerBound, prNum } from "./format.ts";
-import { colors, failMatch, init, markOn, readColors, state, toggled, view } from "./state.ts";
+import { changedView, colors, failMatch, init, markOn, readColors, state, toggled, view } from "./state.ts";
 import { search, sessionName } from "./search.ts";
 import { $, MAC, ctx, tl, wrap } from "./dom.ts";
 import { CTX_MAX } from "./controls.ts";
@@ -440,6 +440,7 @@ export const laneColors = (() => {
   }
 })();
 const keepColors = () => {
+  changedView();
   try {
     localStorage.setItem(COLORS_KEY, JSON.stringify(laneColors));
   } catch {}

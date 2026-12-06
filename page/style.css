@@ -348,13 +348,25 @@ input[type="search"] {
   border-left: 3px solid var(--critical);
   padding-left: 8px;
 }
+/* A modal dialog over the whole window, as the page it previews. */
 .expView {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--surface);
+  color: var(--ink);
+}
+.expView:not([open]) {
+  display: none;
 }
 .expView .bar {
   display: flex;

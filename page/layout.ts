@@ -26,7 +26,7 @@ import {
   sessPrompts,
 } from "./data.ts";
 import { lowerBound } from "./format.ts";
-import { init, markOn, prMark, state, view } from "./state.ts";
+import { changedView, init, markOn, prMark, state, view } from "./state.ts";
 import { spacer, tl, wrap } from "./dom.ts";
 import { play } from "./playback.ts";
 import { noteRange } from "./zoom.ts";
@@ -111,6 +111,7 @@ export const laneScale = (() => {
   }
 })();
 export const keepHeights = () => {
+  changedView();
   try {
     localStorage.setItem(HEIGHTS_KEY, JSON.stringify(laneScale));
   } catch {}

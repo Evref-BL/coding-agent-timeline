@@ -2,12 +2,13 @@
 // keeps, and the page previewed over this one.
 
 import { render } from "preact";
-import { useEffect, useMemo } from "preact/hooks";
-import { signal, untracked } from "@preact/signals";
+import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import { effect, signal, type ReadonlySignal } from "@preact/signals";
+import type { LeftOut } from "../../lib/data.ts";
 import { D, EXPORT_KEEP, PLUGINS, REPORT } from "../data.ts";
 import { fmt } from "../format.ts";
 import { $ } from "../dom.ts";
-import { state, view } from "../state.ts";
+import { state, view, viewChanged } from "../state.ts";
 import {
   BLANKED,
   exportHtml,
@@ -20,24 +21,17 @@ import {
   saveExport,
   setKeep,
   setPlugin,
+  type Keep,
+  type Plugged,
 } from "../export.ts";
 import { Popover, closePopover } from "./popover.tsx";
 
-/** An export's page, and the name it is saved under. */
-interface File {
-  html: string;
-  name: string;
-}
-// The size of the file the box packed last, with the file: the box shows it
-// for that file only.
-const packed = signal<{ file: Promise<File>; size: number } | null>(null);
-
-/** What the box shows: the export of the view as it is now, keeping what
- * `keep` and `plugins` say, and the file it packs into. */
-function exported(keep: Readonly<Record<string, boolean>>, plugins: Readonly<Record<string, boolean>>) {
+/** What the box shows of an export, and its page, packed once, with the
+ * name it is saved under, taken with its data. */
+function exported(keep: Keep, plugins: Plugged) {
   const { data: d, counts } = makeExport(keep, plugins),
     blanked = REPORT ? (JSON.stringify(d).match(BLANKED) || []).length : 0;
-  const texts = {
+  const texts: Record<LeftOut, number | string> = {
     prompts: d.prompts.filter((p) => p.k < 3).length,
     answers: counts.answers,
     titles: d.sessions.length,
@@ -54,13 +48,38 @@ function exported(keep: Readonly<Record<string, boolean>>, plugins: Readonly<Rec
     blanked,
     texts,
     // What there is to keep, and in a report only what the export holds.
-    keeps: Object.entries(EXPORT_KEEP).filter(([k]) => keepable(k) && (!REPORT || texts[k])),
+    keeps: (Object.entries(EXPORT_KEEP) as [LeftOut, string][]).filter(([k]) => keepable(k) && (!REPORT || texts[k])),
     a: fmt(view.a),
     b: fmt(view.b),
     project: state.project >= 0 ? D.projects[state.project] : null,
-    file: exportHtml(d).then((html): File => ({ html, name: exportName() })),
+    name: exportName(),
+    file: exportHtml(d),
   };
 }
+
+/** The export of the view as it is now, keeping what `keep` and `plugins`
+ * say, which the box shows and Save and Preview take: `changed` turns true
+ * once anything it was made from changes, and `stop` stops following it. */
+function snapshot(keep: Keep, plugins: Plugged) {
+  const changed = signal(false);
+  let made: ReturnType<typeof exported> | undefined, at: number | undefined;
+  // The effect makes the export, following all it reads and the changes to
+  // the view's range and the lanes' heights and colours, which are not
+  // signals but counted in one. It runs again at the first change, which it
+  // only notes.
+  const stop = effect(() => {
+    if (at === undefined) {
+      at = viewChanged.value;
+      made = exported(keep, plugins);
+    } else changed.value = true;
+  });
+  return { ...made, changed: changed as ReadonlySignal<boolean>, stop };
+}
+type Snapshot = ReturnType<typeof snapshot>;
+
+// The size of the page the box packed last, with that page: the box shows it
+// for that page only.
+const packed = signal<{ file: Promise<string>; size: number } | null>(null);
 
 const Count = ({ n, what }: { n: number; what: string }) => (
   <li>
@@ -71,25 +90,35 @@ const Count = ({ n, what }: { n: number; what: string }) => (
   </li>
 );
 
+// Update makes the export again: Contents starts again, with the focus on
+// Save, as Update goes.
+const updates = signal(0);
+let updated = false;
+
 function Contents() {
   // The export as the view is when the box opens, and again after each
-  // choice; what changes while it is open, the export takes the next time.
-  // Packing the file is what costs: it is not packed again on every change.
+  // choice and on Update: the box, Save and Preview take the same one. Once
+  // the view changes, the box says so, and Save and Preview wait for Update.
+  // Packing the page is what costs: it is not packed again on every change.
   const keep = exportKeep.value,
     plugins = exportPlugins.value;
-  const { d, blanked, texts, keeps, a, b, project, file } = useMemo(
-    () => untracked(() => exported(keep, plugins)),
-    [keep, plugins],
-  );
-  useEffect(() => {
+  const snap = useMemo(() => snapshot(keep, plugins), [keep, plugins]);
+  useLayoutEffect(() => snap.stop, [snap]);
+  const { d, blanked, texts, keeps, a, b, project, file } = snap,
+    changed = snap.changed.value;
+  useLayoutEffect(() => {
     let latest = true;
-    void file.then((f) => {
-      if (latest) packed.value = { file, size: f.html.length };
+    void file.then((html) => {
+      if (latest) packed.value = { file, size: html.length };
     });
     return () => {
       latest = false;
     };
   }, [file]);
+  useLayoutEffect(() => {
+    if (updated) $("expSave").focus();
+    updated = false;
+  }, []);
   const size = packed.value?.file === file ? fmtSize(packed.value.size) : "…";
   return (
     <>
@@ -154,11 +183,31 @@ function Contents() {
           ))}
         </fieldset>
       )}
+      {changed && (
+        <div class="row">
+          <span class="note warn">The view changed: this export is of the view as it was.</span>
+          <button
+            class="btn"
+            id="expUpdate"
+            onClick={() => {
+              updated = true;
+              updates.value = updates.peek() + 1;
+            }}
+          >
+            Update
+          </button>
+        </div>
+      )}
       <div class="row">
-        <button class="btn" id="expPreview" onClick={preview}>
+        <button class="btn" id="expPreview" disabled={changed} onClick={() => preview(snap)}>
           Preview
         </button>
-        <button class="btn" id="expSave" onClick={() => file.then((f) => saveExport(f.html, f.name))}>
+        <button
+          class="btn"
+          id="expSave"
+          disabled={changed}
+          onClick={() => file.then((html) => saveExport(html, snap.name))}
+        >
           Save…
         </button>
         <span class="note" id="expSize" style={{ marginLeft: "auto", alignSelf: "center" }}>
@@ -171,44 +220,62 @@ function Contents() {
 
 const Export = () => (
   <Popover name="exp" label="Export view" title="Save this view as a page of its own, holding only what it shows">
-    <Contents />
+    <Contents key={updates.value} />
   </Popover>
 );
 
 // ---- Preview ----------------------------------------------------------------
-// The export in a frame over the page, as someone opening the file sees it.
-const previewed = signal<(File & { id: string }) | null>(null);
-async function preview() {
-  const { data } = makeExport(),
-    name = exportName(),
-    html = await exportHtml(data);
+// The export in a frame over the page, as someone opening the file sees it:
+// a modal dialog, which the page's keys wait for.
+const previewed = signal<{ html: string; name: string; id: string } | null>(null);
+/** Previews the export the box shows, and closes the box. */
+async function preview(snap: Snapshot) {
+  const html = await snap.file;
   closePopover("exp");
-  previewed.value = { html, name, id: data.id };
+  previewed.value = { html, name: snap.name, id: snap.d.id };
 }
+/** Takes the preview away, with what its page kept, and gives the focus back
+ * to Export's button. */
 function closePreview(id: string) {
   previewed.value = null;
   // The frame shares this page's storage: what it kept goes with it.
   try {
-    for (const k of ["order", "hidden", "scopeOff"]) localStorage.removeItem(`usage-timeline.export.${k}.${id}`);
+    for (const k of Object.keys(localStorage))
+      if (k.startsWith("usage-timeline.export.") && k.endsWith("." + id)) localStorage.removeItem(k);
   } catch {}
+  $("expBtn").focus();
 }
+// Shown while there is a preview. Close and Esc close it, and the page takes
+// the focus back once it is closed: a modal dialog leaves nothing else to
+// focus while it shows.
 function Preview() {
-  const p = previewed.value;
+  const p = previewed.value,
+    dialog = useRef<HTMLDialogElement>(null),
+    close = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!p) return;
+    dialog.current.showModal();
+    close.current.focus();
+  }, [p]);
   if (!p) return null;
+  const done = () => {
+    if (dialog.current.open) dialog.current.close();
+    closePreview(p.id);
+  };
   return (
-    <div class="expView">
+    <dialog class="expView" aria-label="Preview of the export" ref={dialog} onCancel={done}>
       <div class="bar">
         <b>Preview of the export</b>
         <span class="note">{`${p.name} · ${fmtSize(p.html.length)}`}</span>
         <button class="btn" data-a="save" onClick={() => saveExport(p.html, p.name)}>
           Save…
         </button>
-        <button class="btn" data-a="close" onClick={() => closePreview(p.id)}>
+        <button class="btn" data-a="close" ref={close} onClick={done}>
           Close
         </button>
       </div>
       <iframe title="Preview of the export" srcdoc={p.html} />
-    </div>
+    </dialog>
   );
 }
 

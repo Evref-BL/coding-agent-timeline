@@ -68,7 +68,11 @@ import { toInput } from "./history.ts";
 // A report keeps the calls, their details and failures, and leaves out
 // what was written: the prompts, the answers, the titles and branches, and
 // each call's arguments and answer. Export's box makes these choices.
-const keepSignal = signal<Readonly<Record<string, boolean>>>(
+/** What an export keeps of the texts EXPORT_KEEP names, by key. */
+export type Keep = Readonly<Partial<Record<LeftOut, boolean>>>;
+/** Whether an export keeps each plugin's kinds and resources, by name. */
+export type Plugged = Readonly<Partial<Record<string, boolean>>>;
+const keepSignal = signal<Keep>(
   REPORT
     ? {
         prompts: false,
@@ -95,24 +99,22 @@ const keepSignal = signal<Readonly<Record<string, boolean>>>(
       },
 );
 /** What the export keeps of the texts EXPORT_KEEP names, by key. */
-export const exportKeep: ReadonlySignal<Readonly<Record<string, boolean>>> = keepSignal;
-export function setKeep(k: string, on: boolean) {
+export const exportKeep: ReadonlySignal<Keep> = keepSignal;
+export function setKeep(k: LeftOut, on: boolean) {
   keepSignal.value = { ...keepSignal.value, [k]: on };
 }
 // What there is to keep: a search only with a search, a call's arguments
 // and answer only in a report, which holds no commits or pull requests, and
 // nothing the data left out already.
-export const keepable = (k) =>
+export const keepable = (k: LeftOut) =>
   (k !== "search" || state.q) &&
   (k !== "depth" || D.depth) &&
   (k !== "subjects" || !REPORT) &&
   (k !== "logs" || EVIDENCE.some(isLog)) &&
   !leftOut(k);
-const pluginSignal = signal<Readonly<Record<string, boolean>>>(
-  Object.fromEntries(PLUGINS.map(([name]) => [name, true])),
-);
+const pluginSignal = signal<Plugged>(Object.fromEntries(PLUGINS.map(([name]) => [name, true])));
 /** Whether the export keeps each plugin's kinds and resources, by name. */
-export const exportPlugins: ReadonlySignal<Readonly<Record<string, boolean>>> = pluginSignal;
+export const exportPlugins: ReadonlySignal<Plugged> = pluginSignal;
 export function setPlugin(name: string, on: boolean) {
   pluginSignal.value = { ...pluginSignal.value, [name]: on };
 }
@@ -120,11 +122,11 @@ let exportCounts: Record<string, number> = {};
 /** The export of the view as it is now, keeping what `keep` and `plugged`
  * say: its data, and how many answers, branches, calls held in depth and logs
  * it may keep. */
-export function makeExport(keep = exportKeep.value, plugged = exportPlugins.value) {
+export function makeExport(keep: Keep = exportKeep.value, plugged: Plugged = exportPlugins.value) {
   const data = exportData(keep, plugged);
   return { data, counts: exportCounts };
 }
-function exportData(keep: Readonly<Record<string, boolean>>, plugged: Readonly<Record<string, boolean>>): PageData {
+function exportData(keep: Keep, plugged: Plugged): PageData {
   const A = Math.floor(view.a),
     B = Math.ceil(view.b);
   const keptEvidence = (list) => (keep.logs ? list : list.filter((x) => !isLog(x)));
@@ -481,7 +483,7 @@ export async function exportHtml(data: PageData) {
   doc.querySelector("#data").textContent = await pack(JSON.stringify(data));
   return "<!doctype html>\n" + doc.outerHTML;
 }
-export const fmtSize = (n) =>
+export const fmtSize = (n: number) =>
   n < 1e6 ? `${Math.max(1, Math.round(n / 1e3)).toLocaleString()} KB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
 /** The name the export's file is saved under. */
 export const exportName = () => {
