@@ -16,6 +16,8 @@ const ENTRY = path.join(PAGE, "main.ts");
 export const TEMPLATE = path.join(ROOT, "dist", "template.html");
 const DEV = path.join(ROOT, "dist", "dev");
 
+// The surfaces' JSX is compiled as page/tsconfig.json says, which esbuild
+// reads: Preact's automatic runtime, bundled with the rest.
 const options: esbuild.BuildOptions = {
   absWorkingDir: ROOT,
   entryPoints: [ENTRY],

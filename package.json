@@ -56,10 +56,12 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
+    "@preact/signals": "2.11.4",
     "@types/node": "22.20.7",
     "esbuild": "0.28.2",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
+    "preact": "11.3.0",
     "prettier": "3.10.2",
     "typescript": "7.0.2"
   },

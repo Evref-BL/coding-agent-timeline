@@ -1141,7 +1141,10 @@ export async function ensureTemplate(): Promise<void> {
   const page = fileURLToPath(new URL("page/", root));
   const script = new URL("scripts/build-page.ts", root);
   const built = fs.existsSync(TEMPLATE) ? fs.statSync(TEMPLATE).mtimeMs : 0;
-  const sources = [...fs.readdirSync(page).map((f) => path.join(page, f)), fileURLToPath(script)];
+  const sources = [
+    ...fs.readdirSync(page, { recursive: true, encoding: "utf8" }).map((f) => path.join(page, f)),
+    fileURLToPath(script),
+  ];
   if (sources.every((f) => fs.statSync(f).mtimeMs <= built)) return;
   let buildPage: () => Promise<void>;
   try {
