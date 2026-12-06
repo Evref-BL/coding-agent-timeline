@@ -60,7 +60,8 @@ and reload.
 
 The timeline is canvas code. The DOM around it, the page's surfaces, is
 written with Preact, and the surfaces still built from strings of HTML move
-to it one by one, as the keys sheet, `ui/keys.tsx`, did.
+to it one by one, as the keys sheet, `ui/keys.tsx`, and Locations,
+`ui/locations.tsx`, did.
 
 - A surface is a component in `page/ui/`, in a `.tsx` file named after it.
 - `index.html` holds an empty element where it goes, by an id of its own;
@@ -74,9 +75,13 @@ to it one by one, as the keys sheet, `ui/keys.tsx`, did.
   others call the functions it exports, as `openKeys`, and read it as a
   `ReadonlySignal` it exports.
 - A surface's own state, such as whether it is open, is a signal in its
-  module. State several modules write becomes signals in `state.ts`, one per
-  field, each set through a setter there: the panel's move to Preact does
-  this for `state.sel`, `state.pick`, `state.q` and `state.project`.
+  module; a toolbar popover's is the one `ui/popover.tsx` holds, below. What
+  a surface shows of an area's data stays in that area's module, as signals:
+  Locations shows the `markers` and `views` of `markers.ts`, which draws
+  them on the timeline. State several modules write becomes signals in
+  `state.ts`, one per field, each set through a setter there: the panel's
+  move to Preact does this for `state.sel`, `state.pick`, `state.q` and
+  `state.project`.
 - A signal changes by taking a new value: give it a new array or object,
   built from the old one, for it tells no one of a change made in place.
 - A surface that opens renders what it holds while it is open. A dialog
@@ -86,10 +91,34 @@ to it one by one, as the keys sheet, `ui/keys.tsx`, did.
   closes, and on a `close` that finds the dialog closed: `close` comes after
   the next key, which may have opened it again.
 - A list rendered from an array gives each item a `key`: an id that names
-  it, or its place in a list that never changes order. Oxlint checks it.
+  it, or its place in a list that never changes order. An item that has
+  neither gets a key kept beside it, as `keyOf` in `markers.ts` gives, and
+  the item that takes its place, renamed or updated, takes its key. Oxlint
+  checks that each item has one.
 - A surface writes its markup in JSX, its text and attributes as values,
   which Preact escapes: the page opens pages other people send. Oxlint
   checks that no markup comes from a string.
+
+The toolbar's popovers, each a button and a box under it, move to
+`ui/popover.tsx` one by one, as Locations did:
+
+- The surface renders a `Popover`, with the button's label and title, and
+  what the box holds as its children, which render only while it is open:
+  work out what the box shows there, not in a handler of the button. Its
+  `name` gives the button and the box their ids, `${name}Btn` and
+  `${name}Pop`, which the stylesheet and the tests name. The element that
+  held them in `index.html` is left empty, and the surface mounts in it.
+- `Popover` holds whether it is open: one signal names the popover open, so
+  opening one closes the other. Its button opens and closes it, and a press
+  outside the element that holds its button and box closes it. Closing blurs
+  first the field in the box that has the focus, which commits what was
+  typed in it. Code that closes it from elsewhere calls `closePopover(name)`.
+- Its old code goes: the button's `onclick`, the writes of `hidden` and
+  `aria-expanded`, and its lines in the `pointerdown` listener of `stats.ts`,
+  which closes the popovers not yet moved.
+- A popover is not modal: the page's keys work while it is open, but in its
+  fields, and Esc stays the page's. Focus stays where the click or the key
+  left it.
 
 The packages the page bundles are devDependencies: the package's users
 install none of them. `BUNDLED`, in `scripts/build-page.ts`, names them: the
