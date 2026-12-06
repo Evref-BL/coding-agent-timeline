@@ -26,6 +26,10 @@ import "./export.ts";
 import { HIST, applyFolds, folds, ours, restoreSel, setFold, setRestoring } from "./history.ts";
 import { mountKeys } from "./ui/keys.tsx";
 
+// The surfaces first: a draw that throws leaves them working. The page an
+// export clones was taken before any of this ran.
+mountKeys();
+
 $("foldPanel").onclick = () => setFold("panel", !folds.panel);
 $("foldTop").onclick = () => setFold("top", !folds.top);
 applyFolds();
@@ -46,4 +50,3 @@ document
 if (reloaded) restoreSel(history.state);
 keepRange();
 renderLocations();
-mountKeys();
