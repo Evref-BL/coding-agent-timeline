@@ -1,6 +1,6 @@
 # Reading the page
 
-![The page, each part named: the header, the counts, the legend, the range strip, the timeline with its time axis, a group header, a group, a lane, a lane header and a row, and the panel with a section and a fact](page-parts.png)
+![The page, each part named: the header, the counts, the legend, the range strip, the timeline with its time axis, a group header, a group, a lane, a lane header, a row and an element, and the panel with a section and a fact](page-parts.png)
 
 Each part of the page has one name, the same in these docs, on the page and
 in its code:
@@ -25,6 +25,9 @@ in its code:
 - [**row**](#the-lanes): one strip of a lane: a session's prompt row, a row
   per kind of call, a subagent's row of its own, a repository's pull
   requests.
+- [**element**](#references): one thing a row draws at its time, such as a
+  prompt, a call, a commit, a pull request or a release. A click opens it in
+  the panel, a marker can be anchored to it, and a reference names it.
 - [**panel**](#the-panel): right of the timeline: what is in view, or what
   is open in it, such as a turn, a call, a session or what a search found.
 - [**section**](#the-panel): a part of the panel under a heading that folds it,

@@ -26,17 +26,19 @@ const LEFT = 150,
   PAD = 14;
 
 /** The module that reads the layout: each lane's kind and place, in the
- * timeline canvas's pixels, and where a session's button that opens its
- * subagents' rows is. */
+ * timeline canvas's pixels, where a session's button that opens its
+ * subagents' rows is, and where its prompts are drawn. */
 const PROBE = `
-import { AXIS, GUTTER, lanes } from "./layout.ts";
-import { subsBox } from "./draw.ts";
+import { AXIS, GUTTER, PROW, lanes } from "./layout.ts";
+import { subsBox, xOf } from "./draw.ts";
+import { P, sessPrompts } from "./data.ts";
 import { wrap } from "./dom.ts";
 globalThis.pageLayout = () => {
   const top = wrap.scrollTop;
   return {
     axis: AXIS,
     gutter: GUTTER,
+    prow: PROW,
     lanes: lanes.map((L) => ({
       type: L.type,
       y: L.y - top + AXIS,
@@ -44,6 +46,7 @@ globalThis.pageLayout = () => {
       key: L.key ?? null,
       s: L.s ?? null,
       subs: L.type === "session" && L.agents.length ? subsBox(L, L.y - top + AXIS) : null,
+      prompts: L.type === "session" ? sessPrompts[L.s].filter((k) => P[k].k <= 2).map((k) => xOf(P[k].t)) : null,
     })),
   };
 };
@@ -53,6 +56,7 @@ globalThis.pageLayout = () => {
 interface Layout {
   axis: number;
   gutter: number;
+  prow: number;
   lanes: {
     type: string;
     y: number;
@@ -60,6 +64,7 @@ interface Layout {
     key: string | null;
     s: number | null;
     subs: { x: number; y: number; w: number; h: number } | null;
+    prompts: number[] | null;
   }[];
 }
 /** The page, with the probe in it. */
@@ -133,7 +138,7 @@ const partsOf = (page: Page) =>
       if (!el) throw new Error(`the page has no ${sel}`);
       return el;
     };
-    const { axis, gutter, lanes } = (window as unknown as Probed).pageLayout(),
+    const { axis, gutter, prow, lanes } = (window as unknown as Probed).pageLayout(),
       tl = box($("#tl"));
     // The lanes from..to, across the timeline `d` pixels in from its sides,
     // or across its first `w` pixels, as far as the timeline shows them.
@@ -171,6 +176,13 @@ const partsOf = (page: Page) =>
       fact = box(facts[1] ?? facts[0], 2);
     const group = across(sessions, end, 3),
       timeline = box($(".tl-box"), -1);
+    // An element: the first prompt the group's third session shows clear of
+    // its lane header, its triangle's box a little wider.
+    const holder = third ?? other,
+      px = lanes[holder].prompts!.find((x) => x > gutter + 12 && x < tl.w - 12);
+    if (px == null) throw new Error("no prompt shown on the session for the element: pick another seed");
+    const hw = Math.min(7, prow * 0.42),
+      element = { x: tl.x + px - hw - 3, y: tl.y + lanes[holder].y - 2, w: 2 * hw + 6, h: prow + 3 };
     return [
       { name: "header", box: box($("header.top"), -1), side: "left", at: 0 },
       { name: "counts", box: box($("#stats"), -1), side: "left", at: 0 },
@@ -183,6 +195,7 @@ const partsOf = (page: Page) =>
       { name: "lane", box: across(lane, last, 5), side: "left", at: laneMid(lane) },
       { name: "row", box: across(lane + 1, lane + 1, 7), side: "left", at: 0 },
       { name: "lane header", box: inset(across(other, other, 5, gutter), 0, 3), side: "left", at: 0 },
+      { name: "element", box: element, side: "left", at: 0 },
       { name: "panel", box: panel, side: "right", at: panel.y + panel.h - 40 },
       { name: "section", box: section, side: "right", at: section.y + 12 },
       { name: "fact", box: fact, side: "right", at: 0 },
@@ -203,6 +216,7 @@ const COLOURS: Record<string, string> = {
   lane: "#5c940d",
   row: "#1864ab",
   "lane header": "#862e9c",
+  element: "#9c36b5",
   panel: "#2b8a3e",
   section: "#c92a2a",
   fact: "#1971c2",
