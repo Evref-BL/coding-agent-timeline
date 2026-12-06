@@ -1,6 +1,7 @@
 // What the page shows and keeps: the view, the filters, the marks and the
 // colours, some of it kept in storage.
 
+import type { Picked } from "../lib/data.ts";
 import { D, KINDS, RT, cF, cFail, cT, cap, dataStart, fCls, fPat, nextMove, nowRel, repoProj } from "./data.ts";
 
 export function failMatch(i) {
@@ -41,7 +42,7 @@ interface State {
   notes: boolean;
   q: string;
   sel: number;
-  pick: any;
+  pick: Picked | null;
   hover: any;
   gut: number;
   copied: number;

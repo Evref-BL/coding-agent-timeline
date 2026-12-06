@@ -16,7 +16,8 @@ const expected = (name: string): PageData =>
 test("the build's data keeps to the contract, which names each of its fields", () => {
   for (const name of ["local", "forges", "report"]) {
     const data = expected(name);
-    assert.equal(readData(data).problems, undefined, name);
+    const r = readData(data);
+    assert.deepEqual([r.problems, r.warnings], [undefined, undefined], name);
     // Read by the contract, it loses nothing: it holds no field the
     // contract does not name.
     assert.deepEqual(pageData.parse(data), data, name);
@@ -78,6 +79,42 @@ test("what breaks the contract is named by its path, with what was expected", as
       `init.pick.i: expected an index into prs (0 to ${expected("forges").prs.length - 1}), got 7`,
     ],
     ["no data", (d) => Object.assign(d, { sessions: undefined }), "sessions: Invalid input: expected array"],
+    [
+      "a session forked from itself",
+      (d) => (d.sessions[1].f = 1),
+      "sessions[1].f: expected a session before it (0 to 0), got 1",
+    ],
+    [
+      "sessions forked from each other",
+      (d) => [(d.sessions[0].f = 1), (d.sessions[1].f = 0)],
+      "sessions[0].f: expected none, as it is the first, got 1",
+    ],
+    [
+      "a fork before the session it came from",
+      (d) => (d.sessions[1].f = 3),
+      "sessions[1].f: expected a session before it (0 to 0), got 3",
+    ],
+    [
+      "a time a million years away",
+      (d) => (d.sessions[0].a = -1e12),
+      "sessions[0].a: Too small: expected number to be >=",
+    ],
+    ["a t0 past the dates a page shows", (d) => (d.t0 = 9007199254740000), "t0: Too big: expected number to be <="],
+    [
+      "a call's start the page cannot hold",
+      (d) => (d.calls[0] = 2 ** 31),
+      `calls[0]: call 0's start: expected a time within ${2 ** 31 - 1} seconds of t0, got ${2 ** 31}`,
+    ],
+    [
+      "a resource key repeated in its plugin",
+      (d) => d.plugins.pharo.resources.push({ ...d.plugins.pharo.resources[0], items: [], calls: [] }),
+      "plugins.pharo.resources[1].key: expected a key of its own, repeated in this plugin: resources[0] has it too",
+    ],
+    [
+      "a resource key another plugin has",
+      (d) => (d.plugins.other = { ...d.plugins.pharo, resources: [{ ...d.plugins.pharo.resources[0], calls: [] }] }),
+      'plugins.other.resources[0].key: expected a key of its own, which "pharo" has too',
+    ],
   ];
   for (const [what, change, said] of cases) {
     await t.test(what, () => {
@@ -99,6 +136,41 @@ test("what breaks the contract is named by its path, with what was expected", as
   await t.test("not an object", () => {
     assert.deepEqual(readData([2]).problems, ["the data: Invalid input: expected object, received array"]);
   });
+});
+
+test("text that is only shown reads as empty when it is not a string, and is said", () => {
+  const data = expected("forges");
+  Object.assign(data.sessions[0], { title: 5 });
+  Object.assign(data.details, { 1: { text: "x" } });
+  delete (data.prs[0] as Partial<PageData["prs"][0]>).x;
+  const r = readData(data);
+  assert.equal(r.problems, undefined);
+  assert.deepEqual(r.warnings, [
+    "sessions[0].title: Invalid input: expected string, received number",
+    "details[1]: Invalid input: expected string, received object",
+    "prs[0].x: Invalid input: expected string, received undefined",
+  ]);
+  assert.deepEqual([r.data.sessions[0].title, r.data.details[1], r.data.prs[0].x], ["", "", ""]);
+  // What keeps the page whole is no text: still a problem, the text aside.
+  data.prs[0].u = "javascript:alert(1)";
+  assert.deepEqual(readData(data), { problems: ["prs[0].u: expected an http(s) URL"] });
+});
+
+test("what is read holds only the fields the contract names, none under __proto__", () => {
+  const blob = JSON.stringify(expected("forges"))
+    .replace('"plugins":{', '"plugins":{"__proto__":{"label":"x","kinds":"none"},')
+    .replace('"sessions":[{', '"sessions":[{"extra":1,');
+  const given: unknown = JSON.parse(blob);
+  const { data } = readData(given);
+  assert.ok(data);
+  assert.deepEqual(Object.keys(data.plugins), ["pharo"]);
+  assert.equal("extra" in data.sessions[0], false);
+  assert.deepEqual(data, readData(expected("forges")).data);
+});
+
+test("the page holds none of Zod: it takes the contract's types and the rules it shares, not its schema", () => {
+  const template = fs.readFileSync(path.join(import.meta.dirname, "..", "dist", "template.html"), "utf8");
+  assert.doesNotMatch(template, /_zod|\$Zod|ZodError/);
 });
 
 test("docs/data.schema.json is the contract's JSON Schema: npm run schema writes it", () => {

@@ -66,6 +66,7 @@ import {
   prNum,
   webUrl,
 } from "./format.ts";
+import { SESSION_ID } from "../lib/data-rules.ts";
 import { state, view } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $, panel, wrap } from "./dom.ts";
@@ -640,7 +641,7 @@ export const REPORTS = !D.depth && !D.span;
 // A session id goes into a command the user pastes into a shell: only one
 // shaped as the agents write them.
 export const reportCommand = (s) =>
-  /^[\w-]+$/.test(S[s].id) ? `coding-agent-timeline report --session ${S[s].id} --open` : "";
+  SESSION_ID.test(S[s].id) ? `coding-agent-timeline report --session ${S[s].id} --open` : "";
 const reportBox = (s) =>
   !reportCommand(s)
     ? ""

@@ -10,7 +10,9 @@
     },
     "t0": {
       "type": "integer",
-      "description": "the time every other time counts from, in seconds since 1970: an hour"
+      "minimum": 0,
+      "maximum": 4294967296,
+      "description": "the time every other time counts from, in seconds since 1970"
     },
     "built": {
       "type": "string",
@@ -71,10 +73,14 @@
           },
           "a": {
             "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
             "description": "when it started"
           },
           "b": {
             "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
             "description": "when it ended: its last record"
           },
           "cost": {
@@ -89,6 +95,8 @@
           },
           "ft": {
             "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
             "description": "when it was forked"
           },
           "d": {
@@ -122,10 +130,14 @@
           },
           "t": {
             "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
             "description": "when it was sent"
           },
           "e": {
             "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
             "description": "when its turn ended: the agent's last message before the next prompt"
           },
           "k": {
@@ -208,16 +220,22 @@
           "am": {
             "type": "array",
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": -100000000000,
+              "maximum": 100000000000,
+              "description": "seconds after t"
             },
-            "description": "when the agent wrote its messages before the answer, in seconds after t"
+            "description": "when the agent wrote its messages before the answer"
           },
           "aa": {
             "type": "array",
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": -100000000000,
+              "maximum": 100000000000,
+              "description": "seconds after t"
             },
-            "description": "when it wrote its answer's messages, in seconds after t"
+            "description": "when it wrote its answer's messages"
           },
           "mx": {
             "type": "array",
@@ -225,7 +243,10 @@
               "type": "array",
               "prefixItems": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": -100000000000,
+                  "maximum": 100000000000,
+                  "description": "seconds after t"
                 },
                 {
                   "type": "string"
@@ -272,7 +293,7 @@
       "items": {
         "type": "integer"
       },
-      "description": "the tool calls in time order, 8 integers each: start, duration in tenths of a second, base kind (into kinds), session, flags (1 a subagent's, 2 failed, 4 no result, 8 waits for the user's answer), tool, detail, prompt (or -1)"
+      "description": "the tool calls in time order, 8 integers each: start (within 2147483647 seconds of t0), duration in tenths of a second, base kind (into kinds), session, flags (1 a subagent's, 2 failed, 4 no result, 8 waits for the user's answer), tool, detail, prompt (or -1)"
     },
     "agents": {
       "type": "array",
@@ -316,6 +337,8 @@
           },
           "t": {
             "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
             "description": "when it was sent"
           },
           "x": {
@@ -329,16 +352,22 @@
           "am": {
             "type": "array",
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": -100000000000,
+              "maximum": 100000000000,
+              "description": "seconds after t"
             },
-            "description": "when the agent wrote its messages before the answer, in seconds after t"
+            "description": "when the agent wrote its messages before the answer"
           },
           "aa": {
             "type": "array",
             "items": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": -100000000000,
+              "maximum": 100000000000,
+              "description": "seconds after t"
             },
-            "description": "when it wrote its answer's messages, in seconds after t"
+            "description": "when it wrote its answer's messages"
           },
           "mx": {
             "type": "array",
@@ -346,7 +375,10 @@
               "type": "array",
               "prefixItems": [
                 {
-                  "type": "integer"
+                  "type": "integer",
+                  "minimum": -100000000000,
+                  "maximum": 100000000000,
+                  "description": "seconds after t"
                 },
                 {
                   "type": "string"
@@ -404,6 +436,8 @@
         "prefixItems": [
           {
             "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
             "description": "when"
           },
           {
@@ -438,6 +472,8 @@
         "prefixItems": [
           {
             "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
             "description": "when"
           },
           {
@@ -504,6 +540,8 @@
         "prefixItems": [
           {
             "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
             "description": "when it was written"
           },
           {
@@ -532,6 +570,8 @@
           },
           {
             "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
             "description": "when it was committed, when that is more than a minute from when it was written"
           }
         ],
@@ -567,12 +607,16 @@
           },
           "a": {
             "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
             "description": "when it was opened"
           },
           "m": {
             "anyOf": [
               {
                 "type": "integer",
+                "minimum": -100000000000,
+                "maximum": 100000000000,
                 "description": "when it was merged"
               },
               {
@@ -584,6 +628,8 @@
             "anyOf": [
               {
                 "type": "integer",
+                "minimum": -100000000000,
+                "maximum": 100000000000,
                 "description": "when it was closed"
               },
               {
@@ -664,6 +710,8 @@
           },
           "t": {
             "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
             "description": "when it was published"
           },
           "u": {
@@ -777,6 +825,8 @@
                         "anyOf": [
                           {
                             "type": "integer",
+                            "minimum": -100000000000,
+                            "maximum": 100000000000,
                             "description": "when it was created, or first seen"
                           },
                           {
@@ -788,6 +838,8 @@
                         "anyOf": [
                           {
                             "type": "integer",
+                            "minimum": -100000000000,
+                            "maximum": 100000000000,
                             "description": "when it was deleted"
                           },
                           {
@@ -799,6 +851,8 @@
                         "anyOf": [
                           {
                             "type": "integer",
+                            "minimum": -100000000000,
+                            "maximum": 100000000000,
                             "description": "when it was last seen"
                           },
                           {
@@ -812,10 +866,16 @@
                           "type": "array",
                           "prefixItems": [
                             {
-                              "type": "integer"
+                              "type": "integer",
+                              "minimum": -100000000000,
+                              "maximum": 100000000000,
+                              "description": "start"
                             },
                             {
-                              "type": "integer"
+                              "type": "integer",
+                              "minimum": -100000000000,
+                              "maximum": 100000000000,
+                              "description": "end"
                             },
                             {
                               "type": "number",
@@ -987,10 +1047,14 @@
       "prefixItems": [
         {
           "type": "integer",
+          "minimum": -100000000000,
+          "maximum": 100000000000,
           "description": "start"
         },
         {
           "type": "integer",
+          "minimum": -100000000000,
+          "maximum": 100000000000,
           "description": "end"
         }
       ],
@@ -1175,6 +1239,8 @@
             "properties": {
               "t": {
                 "type": "number",
+                "minimum": -100000000000,
+                "maximum": 100000000000,
                 "description": "its time, in seconds since 1970"
               },
               "n": {

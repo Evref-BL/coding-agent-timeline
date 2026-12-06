@@ -114,7 +114,7 @@ export function callReader(plugins: Plugin[]): CallReader {
       return p.includes("/") ? baseName(p) : cut(p, 60) + (cut(p, 60).length < p.length ? "…" : "");
     }
     if (name === "Agent" || name === "Task") return firstLine(inp.description, 60);
-    if (name === "Skill") return "skill" in inp ? (inp.skill as string) : "";
+    if (name === "Skill") return typeof inp.skill === "string" ? inp.skill : "";
     if (name === "WebFetch") return firstLine(inp.url, 70);
     if (name === "WebSearch") return firstLine(inp.query, 70);
     // Any other tool, an MCP server's among them: the first of the arguments

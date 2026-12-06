@@ -251,6 +251,35 @@ test("a page whose data is of another version says so, instead of drawing it", a
   }
 });
 
+test("a commit dated centuries ahead leaves the page as quick to draw", async () => {
+  // A commit may carry any date: the overview's hours and days, and the
+  // axis's ticks, stay as many as the page can draw.
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as PageData;
+  data.built = "2026-11-05T12:00:00+00:00";
+  data.commits[0][0] = 9e10;
+  const file = path.join(tmp, "odd-date.html");
+  writePage(tmp, JSON.stringify(data), file);
+  const main = page;
+  usePage(await open(file));
+  try {
+    const ms = await page.evaluate(async () => {
+      const start = performance.now();
+      for (const span of ["all", "86400", "all"]) {
+        document.querySelector<HTMLElement>(`#presets button[data-span="${span}"]`)!.click();
+        await new Promise((done) => requestAnimationFrame(done));
+      }
+      return performance.now() - start;
+    });
+    assert.ok(ms < 500, `${Math.round(ms)} ms to draw it three times`);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    usePage(main);
+  }
+});
+
 test("markup in a page's data shows as text, wherever the page puts it", async () => {
   // A page someone sent can hold anything, even where the build writes
   // numbers, hashes, keys and ids.

@@ -32,7 +32,8 @@
   },
   "files": [
     "dist",
-    "config.example.json"
+    "config.example.json",
+    "docs/data.schema.json"
   ],
   "engines": {
     "node": ">=22.15.0"

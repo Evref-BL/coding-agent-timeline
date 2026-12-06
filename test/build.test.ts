@@ -11,6 +11,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
+import { readData } from "../lib/data.ts";
 import type { PageData } from "../lib/data.ts";
 import { waitsForUser } from "../lib/calls.ts";
 import { opener } from "../lib/terminal.ts";
@@ -159,28 +160,107 @@ test("--reuse makes the page again from the last data, reading nothing else", ()
   assert.equal(unpack(again.page!)[0], first.data);
 });
 
-test("--reuse says what is wrong with data the page would not read", async (t) => {
-  const data = parse(fs.readFileSync(path.join(EXPECTED, "forges", "data.json"), "utf8"));
-  data.sessions[0].id = "no id";
-  const cases: [what: string, data: string, said: string][] = [
+test("--reuse says what in the last data the page would read wrong, and writes the page all the same", async (t) => {
+  const forges = () => parse(fs.readFileSync(path.join(EXPECTED, "forges", "data.json"), "utf8"));
+  const reuse = (blob: string) => {
+    const dir = fs.mkdtempSync(path.join(tmp, "folder-"));
+    fs.writeFileSync(path.join(dir, ".data.json"), blob);
+    return run(["--reuse"], { dir });
+  };
+  await t.test("a field the page reads wrong", () => {
+    const data = forges();
+    data.sessions[0].id = "no id";
+    const r = reuse(JSON.stringify(data));
+    assert.equal(r.status, 0, r.log);
+    assert.equal(
+      r.log,
+      ".data.json is not what the page reads, which may show it wrong: run it without --reuse to build it again:\n" +
+        "  sessions[0].id: expected a session id: letters, digits, _ and -\n" +
+        "wrote timeline.html (… MB)\n",
+    );
+    assert.equal(unpack(r.page!)[0], JSON.stringify(data));
+  });
+  await t.test("text that is not a string, which the page shows empty", () => {
+    const data = forges();
+    Object.assign(data.details, { 1: 5 });
+    const r = reuse(JSON.stringify(data));
+    assert.equal(r.status, 0, r.log);
+    assert.equal(
+      r.log,
+      ".data.json holds text that is not a string, which the page shows empty: run it without --reuse to build it again:\n" +
+        "  details[1]: Invalid input: expected string, received number\n" +
+        "wrote timeline.html (… MB)\n",
+    );
+    assert.equal(parse(unpack(r.page!)[0]).details[1], "");
+  });
+  await t.test("no JSON", () => {
+    const r = reuse('{"v":2,');
+    assert.equal(r.status, 1, r.log);
+    assert.equal(r.log.trim(), ".data.json is not JSON: run it without --reuse");
+    assert.equal(r.page, null);
+  });
+});
+
+test("records holding what the transcripts never write are read as empty, and the page is written", () => {
+  const config = path.join(tmp, "odd"),
+    cwd = path.join(machine.HOME, "work", "lab"),
+    sid = "0dd00000-0000-4000-8000-00000000000a";
+  // A tool's input, a tool's name, a command, a model, a token count, a
+  // folder, a branch, a title and times that are not what Claude Code writes.
+  const s = session(sid, cwd)
+    .prompt("2026-11-05T10:00:00.000Z", "Look at the odd records")
+    .call("2026-11-05T10:00:05.000Z", "toolu_o01", "Skill", { skill: 5 })
+    .result("2026-11-05T10:00:06.000Z", "toolu_o01", "Loaded")
+    .call("2026-11-05T10:00:07.000Z", "toolu_o02", 7 as unknown as string, {})
+    .result("2026-11-05T10:00:08.000Z", "toolu_o02", "Done")
+    .call("2026-11-05T10:00:09.000Z", "toolu_o03", "Bash", { command: ["git", "commit"] })
+    .result("2026-11-05T10:00:10.000Z", "toolu_o03", "[main 1234567] x")
+    .say("2026-11-05T10:00:12.000Z", [text("Done.")], {
+      model: 5 as unknown as string,
+      usage: { input_tokens: "100", output_tokens: 20 },
+    })
+    .raw(
+      {
+        type: "user",
+        uuid: "0dd00000-u9",
+        sessionId: sid,
+        timestamp: "2026-11-05T10:01:00.000Z",
+        cwd: 5,
+        gitBranch: 4,
+        entrypoint: {},
+        version: 3,
+        message: { role: "user", content: "And another" },
+      },
+      { type: "custom-title", customTitle: 5, sessionId: sid },
+      {
+        type: "user",
+        uuid: "0dd00000-u10",
+        sessionId: sid,
+        timestamp: "noon",
+        message: { role: "user", content: "?" },
+      },
+      { type: "system", subtype: "api_error", uuid: "0dd00000-u11", sessionId: sid, timestamp: 12 },
+      { type: "pr-link", sessionId: sid, prUrl: "https://github.com/example/shop/pull/7", timestamp: "later" },
+    );
+  write(path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`), s.lines);
+  const r = run([], { env: { CLAUDE_CONFIG_DIR: config } });
+  assert.equal(r.status, 0, r.log);
+  assert.match(r.log, /^wrote timeline\.html \(… MB\)$/m);
+  assert.doesNotMatch(r.log, /page reads|not a string/);
+  const data = parse(r.data);
+  assert.deepEqual(Object.keys(readData(data)), ["data"]);
+  const call = (i: number) => [data.tools[data.calls[i * 8 + 5]], data.details[data.calls[i * 8 + 6]]];
+  assert.deepEqual(
+    [call(0), call(1)],
     [
-      "a field the page reads wrong",
-      JSON.stringify(data),
-      ".data.json is not what the page reads: run it without --reuse:\n" +
-        "  sessions[0].id: expected a session id: letters, digits, _ and -",
+      ["Skill", ""],
+      ["?", ""],
     ],
-    ["no JSON", '{"v":2,', ".data.json is not JSON: run it without --reuse"],
-  ];
-  for (const [what, blob, said] of cases) {
-    await t.test(what, () => {
-      const dir = fs.mkdtempSync(path.join(tmp, "folder-"));
-      fs.writeFileSync(path.join(dir, ".data.json"), blob);
-      const r = run(["--reuse"], { dir });
-      assert.equal(r.status, 1, r.log);
-      assert.equal(r.log.trim(), said);
-      assert.equal(r.page, null);
-    });
-  }
+  );
+  assert.deepEqual(
+    [data.sessions[0].title, data.prompts.map((p) => p.br), data.prompts[0].m, data.prompts[0].tk],
+    ["", ["main", ""], "claude-opus-4-5-20251101", [0, 20, 0, 0, 4]],
+  );
 });
 
 test("when GitLab does not answer, its last answer is taken again", { skip: scripts }, () => {
@@ -471,6 +551,27 @@ test("--from and --to narrow a report to what ran between them, cut at its edges
   assert.deepEqual(data.failMsgs, ["Error: MessageNotUnderstood: Parser>>tokens"]);
   assert.deepEqual([data.compactions, data.apiErrors], [[], []]);
   assert.match(r.log, /^session cccc3333: 1 prompt, 5 tool calls, from 15:01 to 2026-11-03T15:10:30$/m);
+});
+
+test("--from alone or --to alone spans to the session's end, or from its start, with a margin", () => {
+  const from = run(["report", "--session", "cccc", "--from", "15:01"], { config: null });
+  assert.equal(from.status, 0, from.log);
+  const data = reportData(from, "report-cccc3333.html");
+  assert.deepEqual([data.sessions[0].a, data.sessions[0].b, data.span], [60, 1920, [60, 1980]]);
+  const to = run(["report", "--session", "cccc", "--to", "2026-11-03T15:10:30"], { config: null });
+  assert.equal(to.status, 0, to.log);
+  assert.deepEqual(reportData(to, "report-cccc3333.html").span, [-60, 630]);
+  // A report 0.2.0 and 0.3.0 made so holds no time for that end: open gives
+  // it the same.
+  const sent = path.join(tmp, "open-ended.html");
+  data.span[1] = null as unknown as number;
+  fs.writeFileSync(
+    sent,
+    `<script type="text/plain" id="data">${zlib.gzipSync(JSON.stringify(data)).toString("base64")}</script>`,
+  );
+  const o = run(["open", sent, "--out", "seen.html"], { config: null });
+  assert.equal(o.status, 0, o.log);
+  assert.deepEqual(parse(unpack(fs.readFileSync(path.join(o.dir, "seen.html"), "utf8"))[0]).span, [60, 1980]);
 });
 
 test("the main agent's compactions and the API's errors keep their numbers and codes, not their text", () => {
@@ -797,6 +898,12 @@ test("open refuses a page whose data the page would read wrong, naming the field
     ],
     ["a session id that is no id", (d) => (d.sessions[0].id = "aaaa1111; touch pwned"), "sessions[0].id"],
     ["a javascript: URL", (d) => (d.prs[0].u = "javascript:alert(1)"), "prs[0].u"],
+    // What would hang the page or throw: a fork's sessions in a loop, a time
+    // past what it can draw.
+    ["a session forked from itself", (d) => (d.sessions[1].f = 1), "sessions[1].f"],
+    ["sessions forked from each other", (d) => [(d.sessions[0].f = 1), (d.sessions[1].f = 0)], "sessions[0].f"],
+    ["a time a million years before", (d) => (d.sessions[0].a = -1e12), "sessions[0].a"],
+    ["a t0 past the dates a page shows", (d) => (d.t0 = 9007199254740000), "t0"],
   ];
   for (const [what, change, field] of cases) {
     await t.test(what, () => {
@@ -816,6 +923,33 @@ test("open refuses a page whose data the page would read wrong, naming the field
       assert.deepEqual(fs.readdirSync(r.dir), []);
     });
   }
+});
+
+test("open writes what it read, and only that: no field the contract does not name, text as text", () => {
+  const forges = () => parse(fs.readFileSync(path.join(EXPECTED, "forges", "data.json"), "utf8"));
+  const sent = forges();
+  Object.assign(sent.sessions[0], { title: 5 });
+  // Read as JSON, a __proto__ key is a plugin like any other, which the
+  // page would draw.
+  const blob = JSON.stringify(sent)
+    .replace('"plugins":{', '"plugins":{"__proto__":{"label":"x","kinds":[{"n":"x"}],"resources":"none"},')
+    .replace('"sessions":[{', '"sessions":[{"extra":1,');
+  const file = path.join(tmp, "proto.html");
+  fs.writeFileSync(file, `<script type="text/plain" id="data">${zlib.gzipSync(blob).toString("base64")}</script>`);
+  const r = run(["open", file, "--out", "seen.html"], { config: null });
+  assert.equal(r.status, 0, r.log);
+  assert.equal(
+    r.log,
+    `${file} holds text that is not a string, which the page shows empty:\n` +
+      "  sessions[0].title: Invalid input: expected string, received number\n" +
+      "wrote seen.html (… MB)\n",
+  );
+  const opened = unpack(fs.readFileSync(path.join(r.dir, "seen.html"), "utf8"))[0];
+  assert.equal(opened.includes("__proto__"), false);
+  assert.equal(opened.includes('"extra"'), false);
+  const expected = forges();
+  expected.sessions[0].title = "";
+  assert.deepEqual(parse(opened), expected);
 });
 
 test("what report says when it cannot build", async (t) => {

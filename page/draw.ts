@@ -116,7 +116,8 @@ export function localMidnight(t) {
 function ticks() {
   const span = view.b - view.a,
     px = W - GUTTER - 10;
-  const step = STEPS.find((s) => (px * s) / span >= 92) || 14 * 86400;
+  // Past the steps, two weeks or as many as keep the ticks 92 pixels apart.
+  const step = STEPS.find((s) => (px * s) / span >= 92) || Math.ceil((92 * span) / px / (14 * 86400)) * 14 * 86400;
   const out = [];
   let t;
   if (step >= 86400) {

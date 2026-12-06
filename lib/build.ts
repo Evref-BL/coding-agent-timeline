@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { KINDS, callReader, clipEnds, kindOf } from "./calls.ts";
 import { PRICES_REF, costOf, priced, pricesOf } from "./cost.ts";
-import { PAGE_KEYS, RESOURCE_KEY, VERSION, readData } from "./data.ts";
+import { PAGE_KEYS, RESOURCE_KEY, VERSION } from "./data-rules.ts";
+import { readData } from "./data.ts";
 import type {
   AgentPrompt as OutAgentPrompt,
   Commit as OutCommit,
@@ -37,7 +38,7 @@ import { identity, redactor } from "./redact.ts";
 import type { Redactor, Who } from "./redact.ts";
 import { writeSpans } from "./spans.ts";
 import { linkTo } from "./terminal.ts";
-import { Pattern, compare, cut, isDict, or, roundEven, roundTo, sorted } from "./text.ts";
+import { Pattern, compare, cut, firstText, isDict, roundEven, roundTo, sorted } from "./text.ts";
 import type { Dict } from "./text.ts";
 import { dayNumber, localDay, when } from "./time.ts";
 import { projectName, projectsDir, readTranscripts } from "./transcripts.ts";
@@ -45,6 +46,7 @@ import type { SessionFile, SubPrompt } from "./transcripts.ts";
 import type { Plugin, PluginCall, PromptKind, StartedSession } from "./types.ts";
 
 const log = (s: string) => process.stderr.write(s + "\n");
+const ISSUES = "https://github.com/Evref-BL/coding-agent-timeline/issues";
 /** A string as the transcripts hold it, or empty when they hold another value. */
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const count = (n: number) => n.toLocaleString("en-US");
@@ -275,20 +277,15 @@ export async function build({
   if (reuse) {
     if (!fs.existsSync(cache)) throw new BuildError("no data to reuse yet: run it without --reuse first");
     const blob = fs.readFileSync(cache, "utf8");
-    // writePage refuses an older build's; this version's is to hold what the
-    // page reads.
-    if (blob.startsWith('{"v":2,')) {
-      let data: unknown;
-      try {
-        data = JSON.parse(blob);
-      } catch {
-        throw new BuildError(".data.json is not JSON: run it without --reuse");
-      }
-      const { problems } = readData(data);
-      if (problems)
-        throw new BuildError(withProblems(".data.json is not what the page reads: run it without --reuse", problems));
+    // writePage refuses an older build's.
+    if (!blob.startsWith(DATA_START)) return writePage(dir, blob);
+    let data: unknown;
+    try {
+      data = JSON.parse(blob);
+    } catch {
+      throw new BuildError(".data.json is not JSON: run it without --reuse");
     }
-    return writePage(dir, blob);
+    return writePage(dir, toWrite(data, blob, ".data.json", "run it without --reuse to build it again"));
   }
   const me = session ? null : authorPattern(config, dir); // before the long read, so that a missing author stops it
   const reader = callReader(plugins);
@@ -370,7 +367,7 @@ export async function build({
     }
     const out: OutSession = {
       id: cut(s, 8),
-      title: str(or(v.title, v.agentName, v.copiedTitle, v.copiedAgentName, "")),
+      title: firstText(v.title, v.agentName, v.copiedTitle, v.copiedAgentName),
       p: pidx.get(pname)!,
       entry: str(v.entry),
       a: Math.trunc((win ? clamp(v.start) : v.start) - t0),
@@ -809,7 +806,7 @@ export async function build({
   for (const [sid, url, t] of prlinks) {
     const m = PR_URL.search(typeof url === "string" ? url : "");
     const key = m && `${m[1]}#${m[2]}`;
-    if (m && sidx.has(sid) && !linkByUrl.has(key!)) linkByUrl.set(key!, [sid, t ? when(t) : null]);
+    if (m && sidx.has(sid) && !linkByUrl.has(key!)) linkByUrl.set(key!, [sid, t]);
   }
   const outPrs = prs.map((p) => {
     const key = `${p.repo}${p.gitlab ? "!" : "#"}${p.number}`;
@@ -930,28 +927,22 @@ export async function build({
   };
   if (session) {
     // A report: the session's own view, its own lanes, and what the export
-    // starts from in its page.
-    const s = outSessions[0],
-      margin = Math.max(60, Math.round((s.b - s.a) / 50));
+    // starts from in its page. Its range is what --from and --to give, else
+    // the session's own, with a margin.
+    const given = (t: number | undefined, round: (x: number) => number) =>
+      t !== undefined && Number.isFinite(t) ? round(t - t0) : null;
     Object.assign(data, {
       report: 1,
       evidence,
       id: Math.random().toString(36).slice(2, 10),
-      span: win ? [Math.trunc(win[0] - t0), Math.ceil(win[1] - t0)] : [s.a - margin, s.b + margin],
+      span: reportSpan(outSessions[0], given(win?.[0], Math.trunc), given(win?.[1], Math.ceil)),
     });
     report(data, inDepth!, redact!, keep);
   }
-  // What the page reads, else a bug of the build's, found before it writes a
-  // page that would show it wrong.
-  const { problems } = readData(data);
-  if (problems)
-    throw new BuildError(
-      withProblems(
-        "the data built is not what the page reads, a bug: report it at https://github.com/Evref-BL/coding-agent-timeline/issues with these lines",
-        problems,
-      ),
-    );
-  const blob = JSON.stringify(data);
+  // What the page reads, else a bug of the build's: said, and the page
+  // written all the same, as what it reads comes from records the user
+  // cannot fix.
+  const blob = toWrite(data, JSON.stringify(data), "the data built", `report this bug at ${ISSUES} with these lines`);
   if (session) {
     return writePage(dir, blob, path.resolve(dir, out ?? `report-${cut(session.id, 8)}.html`));
   }
@@ -1167,7 +1158,7 @@ export async function ensureTemplate(): Promise<void> {
  * written with `template`, the built one unless given. Answers the path
  * written. */
 export function writePage(dir: string, blob: string, out = path.join(dir, "timeline.html"), template?: string): string {
-  if (!blob.startsWith('{"v":2,')) throw new BuildError(".data.json is from an older build: run it without --reuse");
+  if (!blob.startsWith(DATA_START)) throw new BuildError(".data.json is from an older build: run it without --reuse");
   try {
     template ??= fs.readFileSync(TEMPLATE, "utf8");
   } catch {
@@ -1220,12 +1211,43 @@ export function openPage(file: string, out: string): string {
     throw new BuildError(
       `${file} is from another version of the timeline, whose data is v${String(data.v)}, not v${VERSION}`,
     );
+  // Reports from 0.2.0 and 0.3.0 made with --from or --to alone hold no time
+  // for the other end: it is the session's, as the build now gives it.
+  const span = data.span,
+    s = Array.isArray(data.sessions) ? data.sessions[0] : null;
+  if (Array.isArray(span) && span.includes(null) && isDict(s) && typeof s.a === "number" && typeof s.b === "number")
+    data.span = reportSpan({ a: s.a, b: s.b }, span[0] as number | null, span[1] as number | null);
   // Its data as the page reads it, or not at all: a page someone sent may
-  // hold anything.
-  const { problems } = readData(data);
-  if (problems)
-    throw new BuildError(withProblems(`${file} is not opened: its data is not what the page reads`, problems));
-  return writePage(path.dirname(out), JSON.stringify({ v: VERSION, ...data }), out);
+  // hold anything. What is written is what was read, and only that.
+  const r = readData(data);
+  if (r.problems)
+    throw new BuildError(withProblems(`${file} is not opened: its data is not what the page reads`, r.problems));
+  if (r.warnings) log(withProblems(`${file} holds text that is not a string, which the page shows empty`, r.warnings));
+  return writePage(path.dirname(out), JSON.stringify(r.data), out);
+}
+
+/** What a page's data starts with, of this version. */
+const DATA_START = `{"v":${VERSION},`;
+
+/** A report's range: from `from` to `to`, each the session's start or end,
+ * with a margin, where it is null. */
+function reportSpan(s: { a: number; b: number }, from: number | null, to: number | null): [number, number] {
+  const margin = Math.max(60, Math.round((s.b - s.a) / 50));
+  return [from ?? s.a - margin, to ?? s.b + margin];
+}
+
+/** The blob of `data` to write: `blob` itself, or the data with the text
+ * that is not a string read as empty. What the page would read wrong is said
+ * with `then`, and the page written all the same. */
+function toWrite(data: unknown, blob: string, what: string, then: string): string {
+  const r = readData(data);
+  if (r.problems) {
+    log(withProblems(`${what} is not what the page reads, which may show it wrong: ${then}`, r.problems));
+    return blob;
+  }
+  if (!r.warnings) return blob;
+  log(withProblems(`${what} holds text that is not a string, which the page shows empty: ${then}`, r.warnings));
+  return JSON.stringify(r.data);
 }
 
 /** A message, then each problem on a line of its own. */

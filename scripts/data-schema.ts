@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { pageData } from "../lib/data.ts";
+import { VERSION } from "../lib/data-rules.ts";
 
 export const SCHEMA = fileURLToPath(new URL("../docs/data.schema.json", import.meta.url));
 
@@ -18,7 +19,7 @@ export function schemaText(): string {
     (k === "minimum" && v === Number.MIN_SAFE_INTEGER) || (k === "maximum" && v === Number.MAX_SAFE_INTEGER);
   return (
     JSON.stringify(
-      { $schema, title: "coding-agent-timeline's data, v2", ...schema },
+      { $schema, title: `coding-agent-timeline's data, v${VERSION}`, ...schema },
       (_, v: unknown) =>
         v && typeof v === "object" && !Array.isArray(v)
           ? Object.fromEntries(Object.entries(v).filter(([k, x]) => !safe(k, x)))

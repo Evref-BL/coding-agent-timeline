@@ -173,6 +173,11 @@ export function truthy(v: unknown): boolean {
   return Boolean(v);
 }
 
+/** The first of the values that is a string and not empty, else empty: a
+ * text as the transcripts hold it, where any value may be anything. */
+export const firstText = (...values: unknown[]): string =>
+  values.find((v): v is string => typeof v === "string" && v !== "") ?? "";
+
 /** The first value that says something, else the last one. */
 export function or<T>(...values: T[]): T {
   for (let i = 0; i < values.length - 1; i++) if (truthy(values[i])) return values[i];

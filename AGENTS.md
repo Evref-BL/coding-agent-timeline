@@ -61,7 +61,9 @@ The data the build packs into the page, and the page and `open` read, has
 its contract in `lib/data.ts`: a Zod schema, with each field's meaning as its
 description, which the build's and the page's types are read off. A field
 the build or the page starts writing is added there first; `npm run schema`
-then rewrites `docs/data.schema.json`, which a test compares with it.
+then rewrites `docs/data.schema.json`, which a test compares with it. The
+page imports values from `lib/data-rules.ts` only, which holds no Zod; a
+test checks that the built template holds none.
 [The page's data](docs/data.md) says what is checked, and when a change
 takes a new version.
 

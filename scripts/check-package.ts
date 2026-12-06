@@ -61,7 +61,7 @@ try {
   fs.writeFileSync(path.join(project, "package.json"), JSON.stringify({ private: true, type: "module" }));
   npm(["install", "--no-audit", "--no-fund", tarball], project);
   const installed = path.join(project, "node_modules", ...NAME.split("/"));
-  for (const file of ["dist/lib/index.d.ts", "dist/template.html", "config.example.json"])
+  for (const file of ["dist/lib/index.d.ts", "dist/template.html", "config.example.json", "docs/data.schema.json"])
     if (!fs.existsSync(path.join(installed, file))) throw new Error(`the package has no ${file}`);
   const check = `import { report } from "${NAME}"; if (typeof report !== "function") process.exit(1);`;
   run(process.execPath, ["--input-type=module", "-e", check], project, plainEnv);

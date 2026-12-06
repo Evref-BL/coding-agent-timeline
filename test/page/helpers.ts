@@ -151,15 +151,15 @@ export const tooltips = ({
 
 export const press = (name: string) => page.locator(`#presets button:text-is("${name}")`).click();
 
-/** The data of an export the page saved. It keeps to the contract, and reads
- * back whole: the page writes no field the contract does not name. */
+/** The data of an export the page saved. It keeps to the strict contract,
+ * and reads back whole: the page writes no field the contract does not name. */
 export function exported(file: string): Exported {
   const html = fs.readFileSync(file, "utf8"),
     start = html.indexOf('<script type="text/plain" id="data">') + 36;
   const data = JSON.parse(
     zlib.gunzipSync(Buffer.from(html.slice(start, html.indexOf("</script>", start)), "base64")).toString("utf8"),
   ) as Exported;
-  assert.equal(readData(data).problems, undefined);
+  assert.deepEqual(Object.keys(readData(data)), ["data"]);
   assert.deepEqual(pageData.parse(data), data);
   return data;
 }
