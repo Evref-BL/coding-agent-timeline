@@ -281,6 +281,13 @@ export function draw() {
   ctx.moveTo(0, AXIS - 0.5);
   ctx.lineTo(W, AXIS - 0.5);
   ctx.stroke();
+  // The markers' flags on the axis, numbered in time order: a time's label
+  // steps past one rather than hide under it.
+  ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+  const flags = markers.value.flatMap((m, i) => {
+    const x = Math.round(markerX(m));
+    return x < GUTTER || x > W - (folds.panel ? FOLD_W : 12) ? [] : [{ x, w: flagW(i), n: String(i + 1) }];
+  });
   ctx.font = "11px system-ui, -apple-system, sans-serif";
   ctx.textBaseline = "middle";
   out.forEach((t) => {
@@ -289,8 +296,11 @@ export function draw() {
       midnight = d.getHours() === 0 && d.getMinutes() === 0;
     ctx.fillStyle = midnight ? colors.ink : colors["ink-2"];
     ctx.font = (midnight ? "600 " : "") + "11px system-ui, -apple-system, sans-serif";
-    const label = step >= 86400 || midnight ? dfDay.format(d) : dfTime.format(d);
-    if (x > GUTTER - 4) ctx.fillText(label, x + 4, AXIS / 2);
+    const label = step >= 86400 || midnight ? dfDay.format(d) : dfTime.format(d),
+      width = ctx.measureText(label).width;
+    let at = x + 4;
+    for (const f of flags) if (at < f.x + f.w && at + width > f.x) at = f.x + f.w + 3;
+    if (x > GUTTER - 4) ctx.fillText(label, at, AXIS / 2);
   });
   ctx.fillStyle = colors.surface;
   ctx.fillRect(0, 0, GUTTER - 6, AXIS - 1);
@@ -305,17 +315,13 @@ export function draw() {
     10,
     AXIS / 2,
   );
-  // A marker's flag, numbered in time order, on the time axis.
   ctx.font = "600 11px system-ui, -apple-system, sans-serif";
-  markers.value.forEach((m, i) => {
-    const x = Math.round(markerX(m));
-    if (x < GUTTER || x > W - (folds.panel ? FOLD_W : 12)) return;
-    const w = flagW(i);
+  for (const { x, w, n } of flags) {
     ctx.fillStyle = colors.marker;
     ctx.fillRect(x, 5, w, AXIS - 11);
     ctx.fillStyle = colors.surface;
-    ctx.fillText(String(i + 1), x + 4, AXIS / 2 - 0.5);
-  });
+    ctx.fillText(n, x + 4, AXIS / 2 - 0.5);
+  }
   placeCursor();
 }
 export const flagW = (i) => ctx.measureText(String(i + 1)).width + 8;
