@@ -56,7 +56,8 @@
     "screenshot": "npm run build:page && node scripts/screenshot.ts",
     "generate:page": "node scripts/probe/generate.ts",
     "compare:page": "node scripts/probe/compare.ts",
-    "bench:page": "node scripts/probe/bench.ts"
+    "bench:page": "node scripts/probe/bench.ts",
+    "docs:parts": "node scripts/page-parts.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

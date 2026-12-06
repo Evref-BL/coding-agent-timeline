@@ -33,6 +33,9 @@ Fix what Oxlint finds; turn a rule off only on its line, with the reason after
 
 ## The page
 
+The page's parts are named as [the glossary](docs/reading-the-page.md) names
+them, in the code, the docs, the page's text and the commits.
+
 The page is `page/`: `index.html`, its shell and markup; `style.css`;
 TypeScript modules, one per area, from the data to the export; and its
 surfaces, in `ui/`. `main.ts` is the entry: it imports every module, then
@@ -386,7 +389,10 @@ learns to read goes into the fixture in the same change.
 
 The README's picture, `docs/timeline.png`, is a made-up day the build draws
 with the same stand-ins: a change to how the page looks draws it again with
-`npm run screenshot`.
+`npm run screenshot`. The glossary's, `docs/page-parts.png`, outlines and
+names each part of a generated page where the page lays it out: a change to
+a part, its place or its name, draws it again with `npm run docs:parts`,
+whose `scripts/page-parts.ts` lists the parts.
 
 - Before writing a script to probe the page, for a large page, what a change
   does to what it shows, or how long it takes, use or extend the tools of

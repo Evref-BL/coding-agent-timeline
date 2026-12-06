@@ -1,5 +1,44 @@
 # Reading the page
 
+![The page, each part named: the header, the legend, the range strip, the timeline with its time axis, a group header, a group, a lane, a lane header and a row, and the panel with its view, a section and a fact](page-parts.png)
+
+Each part of the page has one name, the same in these docs, on the page and
+in its code:
+
+- [**header**](#the-header): the bar at the top, with the title and the
+  controls.
+- [**legend**](#the-legend): above the timeline, each mark with what it
+  belongs to.
+- [**range strip**](#moving-through-time): the band above the time axis, to
+  drag across for a range.
+- [**timeline**](#the-lanes): the time axis, and the groups of lanes under it.
+- [**time axis**](#moving-through-time): the times along the timeline's top,
+  with the markers' flags.
+- [**group**](#the-lanes): a group of lanes: the sessions, the repositories,
+  a plugin's resources such as Pharo images.
+- [**group header**](#the-lanes): a group's own heading, with its − and +.
+- [**lane**](#the-lanes): one session, repository or resource.
+- [**lane header**](#the-lanes): left of a lane, its name, details, **S**, ×
+  and activity bar.
+- [**row**](#the-lanes): one strip of a lane: a session's prompt row, a row
+  per kind of call, a subagent's row of its own, a repository's pull
+  requests.
+- [**panel**](#the-panel): right of the timeline, one view at a time.
+- [**view**](#the-panel): what the panel shows: In view, a turn, a call, a
+  session, what a search found.
+- [**section**](#the-panel): a part of a view under a heading that folds it,
+  such as Agent work.
+- [**fact**](#the-panel): a label and its value, such as Model requests.
+
+## The header
+
+The header holds the title, the line that counts all the data, and the
+controls: the range, the zoom, the rows' height, the project, the search, and
+the buttons the sections below detail, such as **Locations**, **Align**,
+**Order** and **Export view**. The button beside ‹ › folds it, and the
+counts, the legend and the range strip under it, into its title line. The
+page remembers it.
+
 ## The lanes
 
 Each session is a lane: ▼ marks a prompt, a tick under it each message the
@@ -58,12 +97,16 @@ subagent's row, and the lane of each resource it was tied to, which lights
 up; where the resources share one lane, the call's resource is named at it.
 The call open in the panel stays outlined in all of them.
 
+## Moving through time
+
 Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll for
 taller rows, and drag across the range strip to pick a range. **Z** and **⇧Z**,
 or ↶ and ↷ beside + and −, go back and forth through the ranges you looked at.
 A line follows the pointer down every lane, with its time on the time axis,
 to read what happened at the same moment elsewhere. **?** lists every key and
 gesture.
+
+## The legend
 
 The legend above the timeline puts each mark with what it belongs to: a
 session's lane, its calls, the repositories, each plugin's resources. Click a
@@ -96,8 +139,7 @@ and a reload keeps the selection.
 
 » at the panel's top right folds it away, giving its room to the timeline;
 « at the right end of the time axis brings it back, and its tooltip names what
-is open in it. The button beside ‹ › folds the header into its title line.
-The page remembers both.
+is open in it. The page remembers it.
 
 **Lanes**, a section of In view, lists each group's lanes in view, busiest first, as a
 mixer lists its channels: a session's worktime, calls, failures and cost, a
