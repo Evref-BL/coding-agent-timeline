@@ -398,6 +398,9 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
   const laneKeys = exportLanes(projects, sessions, repos, prs, releases, plugins),
     ofLanes = <T>(by: Readonly<Record<string, T>>) =>
       Object.fromEntries(Object.entries(by).filter(([k]) => laneKeys.has(k)));
+  // And the kinds' marks the legend hides, of the kinds it holds only: a
+  // plugin left out takes its kinds' names out of the file.
+  const kinds = new Set([...D.kinds, ...Object.values(plugins).flatMap((p) => p.kinds)].map((k) => "kind:" + k.n));
   return {
     v: VERSION,
     t0: D.t0 + A,
@@ -445,7 +448,7 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
       open: Object.fromEntries(Object.entries(state.open).filter(([k]) => !dropped.has(k))),
       shut: [...state.shut].filter((k) => !dropped.has(k)),
       subs: sessions.map((o) => o.id).filter((id) => state.subs.has(id)),
-      marks: [...state.hiddenMarks],
+      marks: [...state.hiddenMarks].filter((m) => !m.startsWith("kind:") || kinds.has(m)),
       markers: markers.value.filter((m) => m.t >= A + T0 && m.t <= B + T0),
       heights: ofLanes(laneScale.value),
       colors: ofLanes(laneColors.value),

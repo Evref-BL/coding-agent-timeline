@@ -195,9 +195,11 @@ test("an export is a page of its own, holding only what its view shows", async (
   await page.selectOption("#project", { index: 0 });
 });
 
-test("an export keeps the heights, colours and solo safe of its own lanes, not the others'", async () => {
-  // Other projects' sessions and repositories would be named by their keys.
+test("an export keeps the heights, colours and solo safe of its own lanes, and the marks of its own kinds", async () => {
+  // Other projects' sessions and repositories would be named by their keys,
+  // and a plugin left out by its kinds'.
   await page.evaluate(() => {
+    localStorage.setItem("usage-timeline.marks", JSON.stringify(["kind:Pharo", "kind:Shell", "commit"]));
     localStorage.setItem(
       "usage-timeline.colors",
       JSON.stringify({ "s:aaaa1111": "green", "s:cccc3333": "red", "r:example/shop": "blue", "r:sub/lab": "pink" }),
@@ -214,6 +216,10 @@ test("an export keeps the heights, colours and solo safe of its own lanes, not t
   assert.deepEqual(data.init.colors, { "s:aaaa1111": "green", "r:example/shop": "blue" });
   assert.deepEqual(data.init.heights, { "s:aaaa1111": 2 });
   assert.deepEqual(data.init.soloSafe, ["s:aaaa1111"]);
+  assert.deepEqual(data.init.marks, ["kind:Pharo", "kind:Shell", "commit"]);
+  await page.locator("#expPop [data-plugin]").uncheck();
+  const [without] = await saveExport("shop-without-plugins.html");
+  assert.deepEqual(without.init.marks, ["kind:Shell", "commit"]);
   assert.deepEqual(errors, []);
 });
 
