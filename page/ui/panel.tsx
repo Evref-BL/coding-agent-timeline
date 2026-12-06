@@ -553,6 +553,10 @@ function Turn({ k }: { k: number }) {
   });
   const top = [...tools].sort((a, b) => b[1] - a[1]).slice(0, 10);
   const tk = p.tk || [0, 0, 0, 0, 0];
+  // With several models, subagents' included, workFacts lists the requests
+  // to each: the turn's own Model and Model requests would say it twice.
+  const w = work(p.t, pEnd[k], null, k),
+    oneModel = w.models.size <= 1;
   const commits = pCommits[k],
     prs = pPrs[k],
     turns = turnSteps(k);
@@ -636,15 +640,15 @@ function Turn({ k }: { k: number }) {
           ) : null}
         </div>
         <Fact label="Failed calls">{pErr[k]}</Fact>
-        <Fact label="Model requests">{tk[4].toLocaleString()}</Fact>
+        {oneModel && <Fact label="Model requests">{tk[4].toLocaleString()}</Fact>}
         <Fact label="Output tokens">{fmtN(tk[1])}</Fact>
         <div>
           <span>Input tokens</span>
           <b>{fmtN(tk[0] + tk[3])}</b> <span class="meta">{`+ ${fmtN(tk[2])} from cache`}</span>
         </div>
-        {p.mr && Object.keys(p.mr).length > 1 ? null : <Fact label="Model">{p.m || "—"}</Fact>}
+        {oneModel && <Fact label="Model">{p.m || "—"}</Fact>}
         <Fact label="At API prices">{fmtUsd(p.c || 0)}</Fact>
-        {workFacts(work(p.t, pEnd[k], null, k), pEnd[k] - p.t)}
+        {workFacts(w, pEnd[k] - p.t)}
       </div>
       <Section id="t-kinds" title="Calls by kind">
         <KindBars counts={pKinds[k]} />

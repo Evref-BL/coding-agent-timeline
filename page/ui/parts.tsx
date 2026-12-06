@@ -5,25 +5,7 @@
 import { Fragment, type ComponentChildren } from "preact";
 import type { AgentPrompt, Prompt } from "../../lib/data.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
-import {
-  AP,
-  D,
-  FC,
-  FMSG,
-  KINDS,
-  P,
-  agentName,
-  cDe,
-  cF,
-  cFail,
-  cK,
-  cS,
-  cT,
-  counted,
-  fCls,
-  fMsg,
-  pEnd,
-} from "../data.ts";
+import { AP, D, FC, FMSG, KINDS, P, agentName, cDe, cF, cFail, cK, cS, cT, fCls, fMsg, pEnd } from "../data.ts";
 import { apiReason, dateOf, dfSec, fmtN, fmtWork } from "../format.ts";
 import { panel } from "../dom.ts";
 import { flushRenders } from "./flush.ts";
@@ -171,13 +153,13 @@ export function workFacts(w, length: number | null = null) {
       </Fact>
     ),
     (!turn || models.length > 1) && (
-      <Fact key="models" label="Models" tip="The model requests, subagents' included">
+      <Fact key="models" label="Model requests" tip="The requests to each model, subagents' included">
         {models.length
           ? models.map(([m, k], j) => (
               <Fragment key={m}>
                 {j > 0 && <br />}
                 {m + " "}
-                <span class="meta">{`· ${counted(k, "request")}`}</span>
+                <span class="meta">{`· ${k.toLocaleString()}`}</span>
               </Fragment>
             ))
           : "—"}
