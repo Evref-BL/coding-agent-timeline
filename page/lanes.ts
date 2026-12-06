@@ -1,6 +1,7 @@
 // Which lanes there are and in what order: hidden lanes, solo, sorting,
 // and how much runs at once.
 
+import { computed, signal, type ReadonlySignal } from "@preact/signals";
 import {
   D,
   RT,
@@ -17,7 +18,7 @@ import {
   repoOf,
   sessCalls,
 } from "./data.ts";
-import { esc, lowerBound } from "./format.ts";
+import { lowerBound } from "./format.ts";
 import { EXPORT_ID, init, repoInProject, state, toggled, view, visibleProject } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $, MAC } from "./dom.ts";
@@ -25,7 +26,6 @@ import { refilter } from "./controls.ts";
 import { lanes, relayout } from "./layout.ts";
 import { laneGroup } from "./draw.ts";
 import { hideTip } from "./hover.ts";
-import { placePop } from "./ui/popover.tsx";
 
 // How many items of each resource type ran at once, as steps [t, count], for
 // the projects shown.
@@ -118,13 +118,38 @@ if (D.span) {
 // placed keeps its default place among the others. An export starts from the
 // order it was made with and keeps its own.
 const ORDER_KEY = D.span ? "usage-timeline.export.order." + EXPORT_ID : "usage-timeline.order";
-export let order: Record<string, any> = {};
-try {
-  order = JSON.parse(localStorage.getItem(ORDER_KEY) || "null") || init.order || {};
-} catch {
-  order = init.order || {};
+/** Each group's lanes moved by hand, by key, under the group's key; the
+ * groups moved by hand under `groups`; and the sort each group follows, under
+ * `sort`. */
+type Order = Readonly<Record<string, any>>;
+const isObject = (o: unknown): o is Record<string, unknown> => !!o && typeof o === "object" && !Array.isArray(o);
+/** The order `o` holds, read from storage or from the data: what is not
+ * shaped as an order loads as no order. */
+function readOrder(o: unknown): Order {
+  if (!isObject(o)) return {};
+  return Object.fromEntries(
+    Object.entries(o).flatMap(([kind, v]): [string, unknown][] =>
+      kind === "sort"
+        ? isObject(v)
+          ? [[kind, Object.fromEntries(Object.entries(v).filter(([, by]) => typeof by === "string"))]]
+          : []
+        : Array.isArray(v)
+          ? [[kind, v.filter((k) => typeof k === "string" && /^[srxg]:/.test(k))]]
+          : [],
+    ),
+  );
 }
-for (const [k, v] of Object.entries(order)) if (Array.isArray(v)) order[k] = v.filter((x) => /^[srxg]:/.test(x));
+const orderSignal = signal<Order>(
+  (() => {
+    let o: unknown;
+    try {
+      o = JSON.parse(localStorage.getItem(ORDER_KEY) || "null");
+    } catch {}
+    return readOrder(o || init.order);
+  })(),
+);
+/** The lanes' order, which the layout follows and Order shows. */
+export const order: ReadonlySignal<Order> = orderSignal;
 // Each group's lanes in an order picked from these, the first being the
 // default; lanes moved by hand keep their place on top of it. Ties keep the
 // default order.
@@ -188,12 +213,15 @@ export const SORTS: Record<string, any> = {
     },
   },
 };
-const sortOf = (kind) => {
-  const k = order.sort?.[kind];
-  return k in SORTS[kind].by ? k : Object.keys(SORTS[kind].by)[0];
+/** The sort a group's lanes follow in the order `o`: the one picked, else
+ * its default. */
+export const sortOf = (o: Order, kind: string) => {
+  const k = o.sort?.[kind];
+  return Object.hasOwn(SORTS[kind].by, k) ? k : Object.keys(SORTS[kind].by)[0];
 };
-export function sortLanes(kind, list) {
-  const f = SORTS[kind].by[sortOf(kind)][1];
+/** A group's lanes, in the sort they follow in the order `o`. */
+export function sortLanes(o: Order, kind, list) {
+  const f = SORTS[kind].by[sortOf(o, kind)][1];
   return list
     .map((x, j) => [f(x), j, x])
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]))
@@ -213,81 +241,48 @@ export function ordered(list, keyOf, saved) {
   });
   return out;
 }
+/** Keeps a group's lanes, or the groups, in the order of `keys`, as a drag
+ * leaves them: those keys first, then the others moved before. */
 export function saveOrder(kind, keys) {
-  const set = new Set(keys);
-  order = { ...order, [kind]: [...keys, ...(order[kind] || []).filter((k) => !set.has(k))] };
+  const set = new Set(keys),
+    o = order.value;
+  setOrder({ ...o, [kind]: [...keys, ...(o[kind] || []).filter((k) => !set.has(k))] });
+}
+/** Sorts a group's lanes by `by`. Picking a sort is asking for it: the lanes
+ * moved by hand in that group go back. */
+export function pickSort(kind, by) {
+  const o = order.value;
+  setOrder({ ...o, sort: { ...o.sort, [kind]: by }, [kind]: [] });
+  relayout();
+}
+/** Puts back the lanes moved by hand in a group, or the groups. */
+export function putBack(kind) {
+  setOrder({ ...order.value, [kind]: [] });
+  relayout();
+}
+/** Puts every lane back in its default order. */
+export function resetOrder() {
+  setOrder({});
+  relayout();
+}
+function setOrder(next: Order) {
+  orderSignal.value = next;
   storeOrder();
 }
 function storeOrder() {
   try {
-    localStorage.setItem(ORDER_KEY, JSON.stringify(order));
+    localStorage.setItem(ORDER_KEY, JSON.stringify(order.value));
   } catch {}
-  const custom =
-    ["groups", ...Object.keys(SORTS)].some((k) => order[k]?.length) ||
-    Object.keys(SORTS).some((k) => sortOf(k) !== Object.keys(SORTS[k].by)[0]);
-  $("ordBtn").setAttribute("aria-pressed", String(custom));
-  if (!$("ordPop").hidden) renderOrder();
 }
-function renderOrder() {
-  const moved = (kind) =>
-    order[kind]?.length
-      ? `<div class="moved"><span>Lanes moved by hand keep their place</span><button class="btn" data-clear="${esc(kind)}">Put back</button></div>`
-      : "";
-  const groups = ordered(Object.keys(SORTS), (k) => "g:" + k, order.groups)
-    .map((k) => SORTS[k].name)
-    .join(", ");
-  $("ordPop").innerHTML =
-    `<p class="note">Each group's lanes follow the order picked here. A lane dragged by its name keeps its place on top of it.</p>` +
-    `<ul class="list"><li><div><span>Groups</span><span class="moved">${esc(groups)}</span></div>${order.groups?.length ? `<div class="moved"><span>Moved by hand</span><button class="btn" data-clear="groups">Put back</button></div>` : ""}</li>` +
-    Object.entries(SORTS)
-      .map(
-        ([kind, { name, by }]) =>
-          `<li><div><span>${esc(name)}</span><select data-sort="${esc(kind)}" aria-label="Order of the ${esc(name.toLowerCase())}">` +
-          Object.entries<any>(by)
-            .map(
-              ([k, [label]], j) =>
-                `<option value="${k}"${sortOf(kind) === k ? " selected" : ""}>${label}${j ? "" : " (default)"}</option>`,
-            )
-            .join("") +
-          `</select></div>${moved(kind)}</li>`,
-      )
-      .join("") +
-    `</ul>` +
-    `<div class="row"><button class="btn" id="ordReset">Default order</button></div>`;
-  $("ordPop")
-    .querySelectorAll("[data-sort]")
-    .forEach(
-      (sel) =>
-        (sel.onchange = () => {
-          // Picking an order is asking for it: the lanes moved by hand in that group go back.
-          order = { ...order, sort: { ...order.sort, [sel.dataset.sort]: sel.value }, [sel.dataset.sort]: [] };
-          storeOrder();
-          relayout();
-        }),
-    );
-  $("ordPop")
-    .querySelectorAll("[data-clear]")
-    .forEach(
-      (b) =>
-        (b.onclick = () => {
-          order = { ...order, [b.dataset.clear]: [] };
-          storeOrder();
-          relayout();
-        }),
-    );
-  $("ordReset").onclick = () => {
-    order = {};
-    storeOrder();
-    relayout();
-  };
-}
-$("ordBtn").onclick = () => {
-  const open = $("ordPop").hidden;
-  $("ordPop").hidden = !open;
-  placePop($("ordPop"));
-  $("ordBtn").setAttribute("aria-expanded", String(open));
-  if (open) renderOrder();
-};
+/** Whether the lanes are in an order of their own: some moved by hand, or a
+ * group sorted otherwise than by its default. Order's button shows it. */
+export const orderChanged = computed(() => {
+  const o = order.value;
+  return (
+    ["groups", ...Object.keys(SORTS)].some((k) => o[k]?.length) ||
+    Object.keys(SORTS).some((k) => sortOf(o, k) !== Object.keys(SORTS[k].by)[0])
+  );
+});
 storeOrder();
 export const laneKey = (L) =>
   L.type === "session"

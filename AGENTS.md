@@ -60,8 +60,8 @@ and reload.
 
 The timeline is canvas code. The DOM around it, the page's surfaces, is
 written with Preact, and the surfaces still built from strings of HTML move
-to it one by one, as the keys sheet, `ui/keys.tsx`, and Locations,
-`ui/locations.tsx`, did.
+to it one by one, as the keys sheet, `ui/keys.tsx`, Locations,
+`ui/locations.tsx`, and Order, `ui/order.tsx`, did.
 
 - A surface is a component in `page/ui/`, in a `.tsx` file named after it.
 - `index.html` holds an empty element where it goes, by an id of its own;
@@ -107,11 +107,14 @@ to it one by one, as the keys sheet, `ui/keys.tsx`, and Locations,
 The toolbar's popovers, each a button and a box under it, move to
 `ui/popover.tsx` one by one, as Locations did:
 
-- First, what the button shows, a label, a count or a pressed state, becomes
-  a signal, set where it is set today, as Order's pressed state; Hidden's
-  count reads `state.hiddenLanes`. Then every write to the button or the
-  box, at load and after, moves into the surface: the modules run before it
-  mounts, and write an element that is not there yet.
+- First, what the box shows becomes signals, set where it is set today: the
+  lanes' order is a signal of `lanes.ts`, which the layout reads too, and
+  Hidden's lanes are `state.hiddenLanes`. What the button shows, a label, a
+  count or a pressed state, is worked out from them: Order's pressed state is
+  `orderChanged`, a `computed` of the order, and Hidden's count reads
+  `state.hiddenLanes`. Then every write to the button or the box, at load and
+  after, moves into the surface: the modules run before it mounts, and write
+  an element that is not there yet.
 - The surface renders a `Popover`: its `label`, `title` and `pressed` are
   what the button shows, each a value or a signal, and its children what
   the box holds, rendered only while it is open: work out what the box shows
@@ -126,16 +129,23 @@ The toolbar's popovers, each a button and a box under it, move to
   surface renders nothing, by a rule that hides it when `:empty`.
 - `Popover` holds whether it is open: one signal names the popover open, so
   opening one closes the other. Its button opens and closes it, a press
-  outside its place closes it, and so does Esc, which gives the focus back
-  to the button before the page's keys see it: the next Esc is the page's.
-  Closing blurs first the field in the box that has the focus, which commits
+  outside its place closes it, and so does Esc, before the page's keys see
+  it and doing nothing else: the next Esc is the page's, or the search
+  field's, which keeps what it holds until then. From inside the box, Esc
+  gives the focus back to the button; from elsewhere, as the search field,
+  the focus stays. The Esc that ends a composition, in a field typed with an
+  input method, is the field's. Closing blurs first the field in the box that has the focus, which commits
   what was typed in it. Code that closes a popover from elsewhere, as the
   export's preview does, calls a function of `ui/popover.tsx` that closes it
   by name: add it with the first popover that needs it.
-- A button that takes its row away, as × does in Locations, calls
-  `removeRow`, which gives the focus to the same button in the next row,
-  else the one before, else to the popover's button. Elsewhere the focus
-  stays where the click or the key left it.
+- The focus never drops to the page:
+  - A button that takes its row away, as × does in Locations, calls
+    `removeRow`, which gives the focus to the same button in the next row,
+    else the one before, else to the popover's button.
+  - A button that takes only itself away, its row staying, as Put back does
+    in Order, calls `removeSelf`, which gives the focus to the row's first
+    other control, else to the popover's button.
+  - Elsewhere the focus stays where the click or the key left it.
 - Its old code goes: the button's `onclick`, the writes of `hidden` and
   `aria-expanded`, and its lines in the `pointerdown` listener of `stats.ts`,
   which closes the popovers not yet moved.

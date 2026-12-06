@@ -446,7 +446,7 @@ function exportOrder(projects, sessions, repos, prs, releases, plugins: Record<s
   ]);
   const kinds = new Set(Object.keys(SORTS).filter((k) => !dropped.has(k)));
   return Object.fromEntries(
-    Object.entries(order)
+    Object.entries(order.value)
       .filter(([kind]) => kind === "groups" || kind === "sort" || kinds.has(kind))
       .map(([kind, v]) => [
         kind,

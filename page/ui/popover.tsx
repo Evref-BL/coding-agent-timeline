@@ -25,17 +25,23 @@ document.addEventListener("pointerdown", (e) => {
   if (open.value && !$(`${open.value}Pop`).parentElement.contains(e.target as Node)) close();
 });
 
-// Esc closes the popover open and gives the focus back to its button, before
-// the page's keys see it: the next Esc is the page's. A modal dialog over it
-// takes its own Esc.
+// Esc closes the popover open, before the page's keys see it, and does
+// nothing else: the next Esc is the page's, or a search field's, which keeps
+// what it holds until then. From inside the box the focus goes back to the
+// popover's button; from elsewhere, as the search field, it stays. The Esc
+// that ends a composition is the field's, and a modal dialog over the
+// popover takes its own.
 addEventListener(
   "keydown",
   (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key !== "Escape" || !open.value || document.querySelector("dialog:modal")) return;
     e.stopPropagation();
-    const button = $(`${open.value}Btn`);
+    e.preventDefault();
+    const button = $(`${open.value}Btn`),
+      inside = $(`${open.value}Pop`).contains(document.activeElement);
     close();
-    button.focus();
+    if (inside) button.focus();
   },
   true,
 );
@@ -49,6 +55,17 @@ export function removeRow(button: HTMLElement, remove: () => void) {
     next = (row.nextElementSibling ?? row.previousElementSibling)?.querySelectorAll("button")[at];
   remove();
   (next ?? $(`${open.value}Btn`)).focus();
+}
+
+/** Runs `remove`, which takes away `button` but not its row, in a list in
+ * the open popover's box, and gives the focus to the row's first other
+ * control, else to the popover's button: not to the page. */
+export function removeSelf(button: HTMLElement, remove: () => void) {
+  const stays = [...button.closest("li").querySelectorAll<HTMLElement>("button, input, select")].find(
+    (c) => c !== button,
+  );
+  remove();
+  (stays ?? $(`${open.value}Btn`)).focus();
 }
 
 /** Places a popover's box: leftwards from its button, rightwards where that
