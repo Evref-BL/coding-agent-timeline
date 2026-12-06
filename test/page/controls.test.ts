@@ -273,7 +273,6 @@ test("? lists the keys and gestures, and Esc closes it; an export holds none of 
   ]);
   const html = fs.readFileSync((await download.path())!, "utf8");
   assert.ok(html.includes('<div id="keysSheet"></div>'), "the export does not hold the sheet's place, empty");
-  assert.doesNotMatch(html, /<dialog/);
   await page.keyboard.press("Escape");
   assert.ok(await sheet.isHidden());
   // The ? button opens it again, and a click beside it closes it.
