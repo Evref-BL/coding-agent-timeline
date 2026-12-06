@@ -68,6 +68,22 @@ export function removeSelf(button: HTMLElement, remove: () => void) {
   (stays ?? $(`${open.value}Btn`)).focus();
 }
 
+/** Runs `remove`, which takes the open popover away, its button with it,
+ * and gives the focus to the first control after the popover's place in the
+ * toolbar: not to the page. */
+export function removePopover(remove: () => void) {
+  const place: HTMLElement = $(`${open.value}Btn`).parentElement,
+    next = [...place.parentElement.querySelectorAll<HTMLElement>("button, input, select")].find(
+      (c) =>
+        place.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING &&
+        !place.contains(c) &&
+        !(c as HTMLButtonElement).disabled &&
+        c.getClientRects().length > 0,
+    );
+  remove();
+  next?.focus();
+}
+
 /** Places a popover's box: leftwards from its button, rightwards where that
  * would leave the screen. */
 export function placePop(pop: HTMLElement) {
@@ -94,11 +110,18 @@ interface PopoverProps {
 }
 
 /** A popover: its button, and its box, which holds its children while it
- * is open. Both go in the element it renders into. */
+ * is open. Both go in the element it renders into. A popover that goes, as
+ * Hidden does once no lane is hidden, closes: it comes back closed. */
 export function Popover({ name, label, title, pressed, class: kind, children }: PopoverProps) {
   const box = useRef<HTMLDivElement>(null),
     shown = open.value === name;
   useLayoutEffect(() => placePop(box.current), [shown]);
+  useLayoutEffect(
+    () => () => {
+      if (open.value === name) open.value = null;
+    },
+    [name],
+  );
   return (
     <>
       <button

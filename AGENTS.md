@@ -61,7 +61,7 @@ and reload.
 The timeline is canvas code. The DOM around it, the page's surfaces, is
 written with Preact, and the surfaces still built from strings of HTML move
 to it one by one, as the keys sheet, `ui/keys.tsx`, Locations,
-`ui/locations.tsx`, and Order, `ui/order.tsx`, did.
+`ui/locations.tsx`, Order, `ui/order.tsx`, and Hidden, `ui/hidden.tsx`, did.
 
 - A surface is a component in `page/ui/`, in a `.tsx` file named after it.
 - `index.html` holds an empty element where it goes, by an id of its own;
@@ -126,7 +126,9 @@ The toolbar's popovers, each a button and a box under it, move to
   the surface mounts in it and owns all of it: scope's place is `#find`, and
   its surface owns the search field, `#q`, with its button and box. A place
   shown at times only, as Hidden's while lanes are hidden, goes while its
-  surface renders nothing, by a rule that hides it when `:empty`.
+  surface renders nothing, by a rule that hides it when `:empty`. A
+  `Popover` that goes closes, so that it comes back closed, and no press or
+  key looks for its box once it is gone.
 - `Popover` holds whether it is open: one signal names the popover open, so
   opening one closes the other. Its button opens and closes it, a press
   outside its place closes it, and so does Esc, before the page's keys see
@@ -139,12 +141,15 @@ The toolbar's popovers, each a button and a box under it, move to
   export's preview does, calls a function of `ui/popover.tsx` that closes it
   by name: add it with the first popover that needs it.
 - The focus never drops to the page:
-  - A button that takes its row away, as × does in Locations, calls
-    `removeRow`, which gives the focus to the same button in the next row,
-    else the one before, else to the popover's button.
+  - A button that takes its row away, as × does in Locations and Show in
+    Hidden, calls `removeRow`, which gives the focus to the same button in
+    the next row, else the one before, else to the popover's button.
   - A button that takes only itself away, its row staying, as Put back does
     in Order, calls `removeSelf`, which gives the focus to the row's first
     other control, else to the popover's button.
+  - A button that takes the popover itself away, as the last Show and Show
+    all do in Hidden, calls `removePopover`, which gives the focus to the
+    first control after the popover's place in the toolbar.
   - Elsewhere the focus stays where the click or the key left it.
 - Its old code goes: the button's `onclick`, the writes of `hidden` and
   `aria-expanded`, and its lines in the `pointerdown` listener of `stats.ts`,

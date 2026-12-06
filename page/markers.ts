@@ -8,7 +8,6 @@ import { refilter, renderLegend } from "./controls.ts";
 import { HIDDEN_KEY } from "./lanes.ts";
 import { draw, flagW, xOf } from "./draw.ts";
 import { setView } from "./pointer.ts";
-import { renderHidden } from "./stats.ts";
 import { folds, setFold } from "./history.ts";
 
 // ---- Markers and saved views ------------------------------------------------
@@ -188,5 +187,4 @@ export function recallView(v) {
   renderLegend();
   setView(v.a - T0, v.b - T0);
   refilter();
-  renderHidden();
 }
