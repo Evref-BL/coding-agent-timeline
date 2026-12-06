@@ -56,6 +56,7 @@ import {
   dfDay,
   dfFull,
   dfFullSec,
+  dfSec,
   esc,
   fmt,
   fmtDur,
@@ -67,29 +68,168 @@ import {
   webUrl,
 } from "./format.ts";
 import { SESSION_ID } from "../lib/data-rules.ts";
-import { state, toggled, view } from "./state.ts";
+import { colors, state, toggled, view } from "./state.ts";
 import { sessionName } from "./search.ts";
-import { $, panel, wrap } from "./dom.ts";
+import { $, wrap } from "./dom.ts";
 import { agentLane, lanes, relayout, sessionLane } from "./layout.ts";
 import { itemKey, repoKey, shownSession } from "./lanes.ts";
-import { drawAll, openGroup, releaseOf, releaseParts } from "./draw.ts";
+import { drawAll, groupNames, openGroup, releaseOf, releaseParts } from "./draw.ts";
 import { setView } from "./pointer.ts";
 import { apiReason, select } from "./hover.ts";
-import {
-  answerText,
-  argsText,
-  callsSec,
-  clearLaneSets,
-  kindBars,
-  laneSetHtml,
-  msgsSec,
-  renderPanel,
-  sec,
-  subsSec,
-  wireLaneSets,
-  wireMsgs,
-  wireSections,
-} from "./panel.ts";
+import { renderPanel, selectMsg, hideLanes, soloLanes } from "./panel.ts";
+import { shutSections, toggleSection } from "./ui/parts.tsx";
+
+// ---- The pick's view, as markup ------------------------------------------------
+// Written into its place in the panel, #pickView, until it moves to Preact as
+// the panel's other views did: the parts below are theirs, as strings.
+const pickView = (): HTMLElement => $("pickView");
+const shown = (g) => (k) => !state.hiddenLanes.has(k) && !state.hiddenLanes.has("g:" + g);
+// Lanes the view offers to show alone in their group, or to hide: those of
+// what is picked. Lanes hidden already are left out; none left, no buttons.
+let laneSets = [];
+function laneSetHtml(g, keys, whose) {
+  const ks = [...new Set(keys)].filter(shown(g));
+  if (!ks.length) return "";
+  const [one, many] = groupNames(g),
+    n = ks.length,
+    set = laneSets.push({ [g]: ks }) - 1;
+  const what =
+    whose === "theirs" ? (n === 1 ? `its ${one}` : `their ${n} ${many}`) : n === 1 ? `this ${one}` : `these ${n}`;
+  const solo = `Solo: the ${many} show only ${what}, until the S of their group's header shows all again`;
+  const mute = `Mute: ${what} leave${n === 1 ? "s" : ""} the timeline and the counts, as with their ×, until “Hidden” at the top brings ${n === 1 ? "it" : "them"} back`;
+  return (
+    `<div class="row lanes"><button class="btn" data-ls="${set}" data-act="only" title="${esc(solo)}">${esc(`Show only ${what}`)}</button>` +
+    `<button class="btn" data-ls="${set}" data-act="hide" title="${esc(mute)}">${esc(`Hide ${what}`)}</button></div>`
+  );
+}
+function wireLaneSets() {
+  pickView()
+    .querySelectorAll("[data-ls]")
+    .forEach(
+      (b: HTMLElement) =>
+        (b.onclick = () => {
+          const by = laneSets[+b.dataset.ls];
+          if (b.dataset.act === "hide") hideLanes(by);
+          else soloLanes(by);
+        }),
+    );
+}
+// A call's arguments, one per line: a text as it is, indented under its
+// name when it runs over several lines, anything else as JSON.
+export function argsText(args) {
+  if (args === null || typeof args !== "object" || Array.isArray(args)) return JSON.stringify(args, null, 1);
+  return Object.entries(args)
+    .map(([k, v]) =>
+      typeof v !== "string"
+        ? `${k}: ${JSON.stringify(v)}`
+        : v.includes("\n")
+          ? `${k}:\n${v.replace(/^/gm, "  ")}`
+          : `${k}: ${v}`,
+    )
+    .join("\n");
+}
+function sec(id, title, body, tip?) {
+  return `<section class="sec${shutSections.peek().has(id) ? " shut" : ""}" data-sec="${esc(id)}"><h3 class="tog"${tip ? ` title="${esc(tip)}"` : ""}>${title}</h3><div class="body">${body}</div></section>`;
+}
+function wireSections() {
+  pickView()
+    .querySelectorAll("section.sec > h3.tog")
+    .forEach(
+      (h: HTMLElement) =>
+        (h.onclick = () => {
+          const box = h.parentElement;
+          toggleSection(box.dataset.sec);
+          box.classList.toggle("shut", shutSections.peek().has(box.dataset.sec));
+        }),
+    );
+}
+function kindBars(counts) {
+  const max = Math.max(1, ...counts);
+  return (
+    `<div class="bars">` +
+    KINDS.map(
+      (k, i) =>
+        `<span>${esc(k.n)}</span><div class="track"><div class="fill" style="width:${(counts[i] / max) * 100}%;background:${colors.kinds[i]}"></div></div><span class="n">${counts[i].toLocaleString()}</span>`,
+    ).join("") +
+    `</div>`
+  );
+}
+// A turn's messages before its answer, each with its time; a click selects
+// one.
+const msgsSec = (id, p, tip) =>
+  p.mx && p.mx.length
+    ? sec(
+        id,
+        `Messages · ${p.mx.length}`,
+        `<ul class="list">${p.mx
+          .slice(0, 200)
+          .map(
+            ([off, text]) =>
+              `<li class="stack click" data-msg="${esc(off)}" title="Select it on the timeline"><span class="when">${dfSec.format(dateOf(p.t + off))}</span><span class="said">${esc(text)}</span></li>`,
+          )
+          .join("")}</ul>` + (p.mx.length > 200 ? `<p class="meta">The first 200 are listed.</p>` : ""),
+        tip,
+      )
+    : "";
+// The answer, which a click selects; the subagents a turn told, each opening
+// its turn.
+const answerText = (p) =>
+  `<div class="text answer go" data-msg="${esc(p.aa?.[0] ?? 0)}" data-ans="1" title="Select it on the timeline">${esc(p.a)}</div>`;
+const subsSec = (id, js) =>
+  listSec(
+    id,
+    "Subagents",
+    js,
+    (j) =>
+      `<li class="click" data-pk="aprompt:${j}"><span class="when">${dfSec.format(dateOf(AP[j].t))}</span>` +
+      `<span class="what">↳ ${esc(agentName(AP[j].g))}${AP[j].x ? ` <span class="meta">${esc(AP[j].x.slice(0, 120))}</span>` : ""}</span></li>`,
+  );
+// The message selected, on the timeline and in the view.
+function wireMsgs(kind, k) {
+  pickView()
+    .querySelectorAll("[data-msg]")
+    .forEach(
+      (el: HTMLElement) =>
+        (el.onclick = () => {
+          selectMsg(kind, k, +el.dataset.msg, el.dataset.ans === "1");
+          markMsg(false);
+        }),
+    );
+  markMsg(state.msgScroll);
+  state.msgScroll = false;
+}
+function markMsg(scroll) {
+  pickView()
+    .querySelectorAll("[data-msg].on")
+    .forEach((el) => el.classList.remove("on"));
+  const h = state.msgSel;
+  if (!h) return;
+  const el = pickView().querySelector(h.ans ? '[data-ans="1"]' : `li[data-msg="${h.off}"]`);
+  if (el) {
+    el.classList.add("on");
+    if (scroll) el.scrollIntoView({ block: "nearest" });
+  }
+}
+// A turn's calls, the first 80, each opening its call.
+function callsSec(id, calls, max = 80) {
+  const shown = calls.slice(0, max);
+  return shown.length
+    ? sec(
+        id,
+        `Calls${calls.length > shown.length ? ` (first ${shown.length})` : ""}`,
+        `<ul class="list">${shown
+          .map(
+            (i) =>
+              `<li class="click${cFail[i] >= 0 ? " stack" : ""}" data-pk="call:${i}" data-z="1"><div><span class="when">${dfSec.format(dateOf(cS[i]))}</span><span class="what"><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${colors.kinds[cK[i]]};opacity:${cF[i] & 1 ? 0.45 : 1}"></i> ${esc(D.tools[cT[i]])} <span class="meta mono">${esc(D.details[cDe[i]])}</span></span>${cF[i] & 2 ? `<span class="err" style="margin-left:auto">✕</span>` : ""}</div>` +
+              (cFail[i] >= 0
+                ? `<span class="msg mono">${esc(FC[fCls[cFail[i]]])}: ${esc(FMSG[fMsg[cFail[i]]].replace(/^<tool_use_error>/, ""))}</span>`
+                : "") +
+              `</li>`,
+          )
+          .join("")}</ul>`,
+      )
+    : "";
+}
 
 // ---- Open in the panel ----------------------------------------------------
 // A commit, pull request, release, call, session or resource clicked opens a
@@ -209,12 +349,12 @@ const goAgent = (g) =>
   agentPromptsOf[g].length
     ? `<span class="go" data-pk="aprompt:${agentPromptsOf[g][0]}">${esc(agentName(g))}</span>`
     : esc(agentName(g));
-export const fact = (label, html) => `<div><span>${label}</span><b>${html}</b></div>`;
+const fact = (label, html) => `<div><span>${label}</span><b>${html}</b></div>`;
 const tfact = (label, html, tip) => `<div title="${esc(tip)}"><span>${label}</span><b>${html}</b></div>`;
 // What work() found, as facts. A turn's, given its length, leave out what
 // its own facts say: its worktime when it is that length, its model when it
 // used one.
-export function workFacts(w, length = null) {
+function workFacts(w, length = null) {
   const turn = length != null;
   const n = w.compactions.length,
     asked = w.compactions.filter((e) => e[2]).length,
@@ -299,7 +439,7 @@ const prRow = (i) => {
   const p = D.prs[i];
   return `<li class="click" data-pk="pr:${i}"><span class="when">${p.m != null ? "merged" : p.c != null ? "closed" : "open"}</span><span class="what">${esc(p.r.split("/").pop())}${esc(prNum(p))} ${esc(p.x)}</span></li>`;
 };
-export const listSec = (id, title, list, row, max = 60) =>
+const listSec = (id, title, list, row, max = 60) =>
   list.length
     ? sec(
         id,
@@ -308,7 +448,13 @@ export const listSec = (id, title, list, row, max = 60) =>
           (list.length > max ? `<p class="meta">The first ${max} are listed.</p>` : ""),
       )
     : "";
+/** Writes the view of what is picked in its place in the panel, and empties
+ * it while nothing is. */
 export function renderPick() {
+  if (!state.pick) {
+    pickView().textContent = "";
+    return;
+  }
   const q = state.pick,
     list = pickSiblings(q),
     j = list.indexOf(q.i),
@@ -592,7 +738,7 @@ export function renderPick() {
       );
   }
   const step = PICK_STEPS[q.k] || `this project's ${esc(RT[q.rt].many)}`;
-  clearLaneSets();
+  laneSets = [];
   const lanesOf =
     q.k === "session"
       ? laneSetHtml("sessions", ["s:" + S[q.i].id], "own")
@@ -609,7 +755,7 @@ export function renderPick() {
                 : q.k === "release"
                   ? laneSetHtml("repos", [repoKey(repoOf(D.releases[q.i].r))], "theirs")
                   : "";
-  panel.innerHTML =
+  pickView().innerHTML =
     `<h2>${title}</h2><p class="meta">${meta}</p>` +
     `<div class="row"><button class="btn" id="pv" title="The one before, among ${step} (←)"${j <= 0 ? " disabled" : ""}>← Previous</button>` +
     `<button class="btn" id="nx" title="The one after, among ${step} (→)"${j < 0 || j >= list.length - 1 ? " disabled" : ""}>Next →</button>` +
@@ -666,28 +812,32 @@ export async function copyText(t) {
   return ok;
 }
 function wireCopies() {
-  panel.querySelectorAll("[data-copy]").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const ok = await copyText(b.dataset.copy);
-        b.textContent = ok ? "Copied" : "Select it to copy";
-        setTimeout(() => {
-          b.textContent = "Copy";
-        }, 1800);
-      }),
-  );
+  pickView()
+    .querySelectorAll<HTMLElement>("[data-copy]")
+    .forEach(
+      (b) =>
+        (b.onclick = async () => {
+          const ok = await copyText(b.dataset.copy);
+          b.textContent = ok ? "Copied" : "Select it to copy";
+          setTimeout(() => {
+            b.textContent = "Copy";
+          }, 1800);
+        }),
+    );
 }
 export function wirePicks() {
   wireCopies();
-  panel.querySelectorAll("[data-pk]").forEach(
-    (el) =>
-      (el.onclick = (e) => {
-        if (e.target.closest("a")) return;
-        const [k, a, b] = el.dataset.pk.split(":"),
-          zoom = el.dataset.z ? true : "out";
-        if (k === "turn") return select(+a, pEnd[+a] < view.a || P[+a].t > view.b);
-        if (k === "item") return pick("item", +b, zoom, +a);
-        pick(k, +a, zoom);
-      }),
-  );
+  pickView()
+    .querySelectorAll<HTMLElement>("[data-pk]")
+    .forEach(
+      (el) =>
+        (el.onclick = (e) => {
+          if ((e.target as Element).closest("a")) return;
+          const [k, a, b] = el.dataset.pk.split(":"),
+            zoom = el.dataset.z ? true : "out";
+          if (k === "turn") return select(+a, pEnd[+a] < view.a || P[+a].t > view.b);
+          if (k === "item") return pick("item", +b, zoom, +a);
+          pick(k, +a, zoom);
+        }),
+    );
 }

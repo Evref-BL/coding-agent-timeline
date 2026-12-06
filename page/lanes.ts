@@ -153,10 +153,12 @@ export const order: ReadonlySignal<Order> = orderSignal;
 // Each group's lanes in an order picked from these, the first being the
 // default; lanes moved by hand keep their place on top of it. Ties keep the
 // default order.
-export const callsIn = (list) => {
+/** How many of the calls `list` ran in the range `a`–`b`, the view's
+ * unless given. */
+export const callsIn = (list, a = view.a, b = view.b) => {
   let n = 0;
-  for (let j = lowerBound(list, view.a - maxDur, (i) => cS[i]); j < list.length && cS[list[j]] <= view.b; j++)
-    if (cS[list[j]] + cD[list[j]] >= view.a) n++;
+  for (let j = lowerBound(list, a - maxDur, (i) => cS[i]); j < list.length && cS[list[j]] <= b; j++)
+    if (cS[list[j]] + cD[list[j]] >= a) n++;
   return n;
 };
 export const repoFirst = repoNames.map(() => Infinity),
@@ -168,13 +170,15 @@ const seenAt = (r, a, b = a) => {
 D.commits.forEach((c) => seenAt(c[1], c[0]));
 D.prs.forEach((p, i) => seenAt(prRepo[i], p.a, p.m ?? p.c ?? p.a));
 D.releases.forEach((r) => seenAt(repoOf(r.r), r.t));
-export const repoBusy = (r) =>
-  (commitsBy[r] || []).filter((i) => D.commits[i][0] >= view.a && D.commits[i][0] <= view.b).length +
+/** How much a repository did in the range `a`–`b`, the view's unless
+ * given: its commits, pull requests open and releases. */
+export const repoBusy = (r, a = view.a, b = view.b) =>
+  (commitsBy[r] || []).filter((i) => D.commits[i][0] >= a && D.commits[i][0] <= b).length +
   (prsBy[r] || []).filter((i) => {
     const p = D.prs[i];
-    return p.a <= view.b && (p.m ?? p.c ?? nowRel) >= view.a;
+    return p.a <= b && (p.m ?? p.c ?? nowRel) >= a;
   }).length +
-  (relBy[r] || []).filter((i) => D.releases[i].t >= view.a && D.releases[i].t <= view.b).length;
+  (relBy[r] || []).filter((i) => D.releases[i].t >= a && D.releases[i].t <= b).length;
 export const SORTS: Record<string, any> = {
   repos: {
     name: "Repositories",

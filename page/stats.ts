@@ -15,6 +15,8 @@ let statTimer;
 export function updateStats() {
   clearTimeout(statTimer);
   statTimer = setTimeout(() => {
+    const a = view.a,
+      b = view.b;
     let prompts = 0,
       calls = 0,
       errs = 0,
@@ -25,27 +27,27 @@ export function updateStats() {
       cost = 0;
     const byKind = Array.from({ length: PK }, () => 0);
     for (const p of P)
-      if (p.t >= view.a && p.t <= view.b && shownSession(p.s)) {
+      if (p.t >= a && p.t <= b && shownSession(p.s)) {
         if (p.k < 3) prompts++;
         out += p.tk ? p.tk[1] : 0;
         cost += p.c || 0;
       }
-    for (let i = lowerBound(cS, view.a, (v) => v); i < N && cS[i] <= view.b; i++) {
+    for (let i = lowerBound(cS, a, (v) => v); i < N && cS[i] <= b; i++) {
       if (!shownSession(cSe[i])) continue;
       calls++;
       if (cK[i] < PK) byKind[cK[i]]++;
       if (cF[i] & 2) errs++;
     }
     D.commits.forEach((c) => {
-      if (c[0] >= view.a && c[0] <= view.b && shownRepo(c[1])) commits++;
+      if (c[0] >= a && c[0] <= b && shownRepo(c[1])) commits++;
     });
     shownPrs.forEach((p) => {
-      if (p.m != null && p.m >= view.a && p.m <= view.b) merged++;
+      if (p.m != null && p.m >= a && p.m <= b) merged++;
     });
     D.releases.forEach((r) => {
-      if (r.t >= view.a && r.t <= view.b && shownRepo(repoOf(r.r))) rel++;
+      if (r.t >= a && r.t <= b && shownRepo(repoOf(r.r))) rel++;
     });
-    const w = work(view.a, view.b, shownSession);
+    const w = work(a, b, shownSession);
     $("stats").innerHTML = [
       [prompts, noun(prompts, "prompt")],
       [fmtWork(w.turns), "agent worktime", "The turns in view, " + WORK_TIP],

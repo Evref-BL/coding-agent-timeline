@@ -8,7 +8,7 @@ import type { LeftOut } from "../../lib/data.ts";
 import { D, EXPORT_KEEP, PLUGINS, REPORT } from "../data.ts";
 import { fmt } from "../format.ts";
 import { $ } from "../dom.ts";
-import { state, view, viewChanged } from "../state.ts";
+import { state, view } from "../state.ts";
 import {
   BLANKED,
   exportHtml,
@@ -63,16 +63,13 @@ function exported(keep: Keep, plugins: Plugged) {
  * once anything it was made from changes, and `stop` stops following it. */
 function snapshot(keep: Keep, plugins: Plugged) {
   const changed = signal(false);
-  let made: ReturnType<typeof exported> | undefined, at: number | undefined;
-  // The effect makes the export, following all it reads and the changes to
-  // the view's range and the lanes' heights and colours, which are not
-  // signals but counted in one. It runs again at the first change, which it
-  // only notes.
+  let made: ReturnType<typeof exported> | undefined;
+  // The effect makes the export, following all it reads, the view's range
+  // and the lanes' heights and colours with the rest. It runs again at the
+  // first change, which it only notes.
   const stop = effect(() => {
-    if (at === undefined) {
-      at = viewChanged.value;
-      made = exported(keep, plugins);
-    } else changed.value = true;
+    if (made === undefined) made = exported(keep, plugins);
+    else changed.value = true;
   });
   return { ...made, changed: changed as ReadonlySignal<boolean>, stop };
 }

@@ -195,6 +195,34 @@ test("an export is a page of its own, holding only what its view shows", async (
   await page.selectOption("#project", { index: 0 });
 });
 
+test("an export keeps the heights, colours and solo safe of its own lanes, and the marks of its own kinds", async () => {
+  // Other projects' sessions and repositories would be named by their keys,
+  // and a plugin left out by its kinds'.
+  await page.evaluate(() => {
+    localStorage.setItem("usage-timeline.marks", JSON.stringify(["kind:Pharo", "kind:Shell", "commit"]));
+    localStorage.setItem(
+      "usage-timeline.colors",
+      JSON.stringify({ "s:aaaa1111": "green", "s:cccc3333": "red", "r:example/shop": "blue", "r:sub/lab": "pink" }),
+    );
+    localStorage.setItem("usage-timeline.heights", JSON.stringify({ "s:aaaa1111": 2, "s:dddd4444": 2 }));
+    localStorage.setItem("usage-timeline.soloSafe", JSON.stringify(["s:aaaa1111", "s:dddd4444", "r:sub/lab"]));
+  });
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
+  await press("All");
+  await page.selectOption("#project", { label: "shop" });
+  await page.click("#expBtn");
+  const [data] = await saveExport("shop.html");
+  assert.deepEqual(data.init.colors, { "s:aaaa1111": "green", "r:example/shop": "blue" });
+  assert.deepEqual(data.init.heights, { "s:aaaa1111": 2 });
+  assert.deepEqual(data.init.soloSafe, ["s:aaaa1111"]);
+  assert.deepEqual(data.init.marks, ["kind:Pharo", "kind:Shell", "commit"]);
+  await page.locator("#expPop [data-plugin]").uncheck();
+  const [without] = await saveExport("shop-without-plugins.html");
+  assert.deepEqual(without.init.marks, ["kind:Shell", "commit"]);
+  assert.deepEqual(errors, []);
+});
+
 test("the page runs its own script, and nothing its data brings", async () => {
   const ran = await page.evaluate(async () => {
     document.body.insertAdjacentHTML("beforeend", '<img src="data:," onerror="window.ran = 1" hidden>');
@@ -296,6 +324,8 @@ test("markup in a page's data shows as text, wherever the page puts it", async (
   const asked: Record<string, unknown> = data.prompts.find((p) => p.mr)!.mr!;
   asked[Object.keys(asked)[0]] = MARK;
   data.sessions[0].id = "aaaa1111; touch pwned";
+  data.sessions[0].title += MARK;
+  Object.assign(data.prompts[0], { a: MARK, mx: [[3, MARK]] });
   const file = path.join(tmp, "sent.html");
   writePage(tmp, JSON.stringify(data), file);
   const main = page;
@@ -312,10 +342,16 @@ test("markup in a page's data shows as text, wherever the page puts it", async (
     await none("the search's scopes");
     await page.keyboard.press("Escape");
     await page.locator('#presets button:text-is("All")').click();
-    await none("the agent's work");
+    await view();
+    await asText("the agent's work and the lanes in view");
     await page.fill("#q", "price");
     await page.waitForFunction(() => document.querySelector("#panel [data-go='r']"));
     await asText("the search's list");
+    await page.locator("#panel [data-go='p']", { hasText: "Add the price list" }).click();
+    await asText("a turn's messages, answer and pull requests");
+    // Its pull request has no address: the panel links to none.
+    assert.equal(await page.locator("#panel a").count(), 0);
+    await page.click("#cl");
     await page.locator("#panel [data-go='r']").first().click();
     await asText("the pull request's panel and its turn");
     // The session's report command is left out: its id is no session id.

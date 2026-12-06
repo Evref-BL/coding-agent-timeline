@@ -60,8 +60,8 @@ and reload.
 
 The timeline is canvas code. The DOM around it, the page's surfaces, is
 written with Preact, and the surfaces still built from strings of HTML move
-to it one by one, as the keys sheet, `ui/keys.tsx`, and the toolbar's
-popovers did.
+to it one by one, as the keys sheet, `ui/keys.tsx`, the toolbar's popovers
+and the panel's views did.
 
 - A surface is a component in `page/ui/`, in a `.tsx` file named after it.
 - `index.html` holds an empty element where it goes, by an id of its own;
@@ -125,10 +125,10 @@ and Export in `ui/export.tsx`.
   choices only, in a `useMemo` on them, and everything its buttons act on
   takes that same result. When what it was worked out from changes while
   the box is open, the box says so and waits for Update: Export makes its
-  export in a signals `effect`, which follows all it reads, and the view's
-  range and the lanes' heights and colours, which are not signals, through
-  `viewChanged`, the count of their changes. Its `name` gives the button and the box their ids, `${name}Btn` and
-  `${name}Pop`, which the stylesheet and the tests name.
+  export in a signals `effect`, which follows all it reads, the view's range
+  and the lanes' heights and colours among them. Its `name` gives the button
+  and the box their ids, `${name}Btn` and `${name}Pop`, which the stylesheet
+  and the tests name.
 - Its place is the element of `index.html` that holds the button, the box
   and all that a press may land on and leave it open. It is left empty, and
   the surface mounts in it and owns all of it: scope's place is `#find`, and
@@ -162,6 +162,41 @@ and Export in `ui/export.tsx`.
 - A popover is not modal: the page's keys work while it is open, but in its
   fields.
 
+The panel beside the timeline shows what is in view, what a search found,
+or the turn selected, in `ui/panel.tsx`, with the lanes in view as a
+mixer's channels in `ui/mixer.tsx`, and the parts they share, sections that
+fold, facts, bars and lists, in `ui/parts.tsx`. A pick's view, a commit's,
+a call's or a session's, is still written by `picks.ts`.
+
+- Until a pick's view moves, the panel holds two places: `#panelView`, which
+  the surface owns, and `#pickView`, which `picks.ts` writes. Each lays out
+  as if its content were the panel's own.
+- `renderPanel`, in `panel.ts`, renders the panel once the page changed what
+  it shows, then reads it: its title for the history and the fold, the
+  message to scroll to. Preact renders a component again on its signals in a
+  microtask, and renders nothing under a `render()` of its parent where its
+  props and signals did not change: code that reads what a surface shows
+  right after changing it calls `flushRenders`, of `ui/flush.ts`, first.
+- What is in view follows `settled`, the view as `renderPanel` last took it,
+  not the view itself: the counts call it once a drag or a zoom rests, and
+  it renders then, not at each move.
+- A colour the theme sets is a CSS variable in the markup, as
+  `var(--k0, var(--ink-2))` for a kind's, which a theme switch changes
+  without a render. `colors`, read from the stylesheet, is the canvas's.
+- A run of text is one string, ``{`${a} · ${b}`}``, not `{a} · {b}`: each
+  part is a text node of its own, which the browser lays out apart, a pixel
+  off at their joins.
+- A box that scrolls, as a turn's prompt, is keyed by what it shows: the
+  same element would keep the scroll of the turn before.
+- The focus never drops to the page from the panel's views: a button in
+  them acts through `keepFocus`, in `ui/parts.tsx`, which renders what the
+  action changed, and so do Esc and ← and → where the focus is in the panel,
+  through `keyKeepsFocus`. Where that took the control away, disabled it or
+  hid it in a section shut, the focus goes to the control now at its place,
+  the next one, else the one before; where the view changed, to the panel
+  itself, which shows a ring only where a key moved the focus, and Tab goes
+  on from it to its controls.
+
 The packages the page bundles are devDependencies: the package's users
 install none of them. `BUNDLED`, in `scripts/build-page.ts`, names them: the
 script opens with their licences, read from their LICENSE files, and
@@ -178,16 +213,24 @@ each move; a surface's own state and an area's data stay in their modules,
 as [the page's surfaces](#the-pages-surfaces) says. Plain fields beside the
 signals hold:
 
-- `msgScroll`, a flag the panel's next render reads and clears, to scroll to
-  the message selected: as a signal, the render would set what it reads.
+- `msgScroll`, a flag set before the panel renders a message selected on
+  the timeline, to scroll to it. `renderPanel` scrolls to it after the
+  render and clears it: a render that read it would write what it reads,
+  and a layout effect runs only where the component renders, which a click
+  on the message already selected does not make it do. A pick's view, still
+  written by `picks.ts`, reads it as it renders.
 - `hover`, `gut` and `copied`, which each move of the pointer sets or clears,
   and which the canvas and the tooltip show: whether they become signals is
   decided when the tooltip moves to Preact.
 - `vz`, the rows' height, which no surface shows.
 
-`view`, the range in view, is a plain object of its own, which a drag
-changes in place at each move; the panel's move to Preact makes it a signal
-behind `setView`, in `pointer.ts`.
+`view`, the range in view, is a signal read as `view.a` and `view.b`.
+`placeView`, in `state.ts`, gives it a new range, which `setView` in
+`pointer.ts`, a drag and the playback call. The lanes' heights,
+`laneScale` of `layout.ts`, and colours, `laneColors` of `draw.ts`, are
+signals too. A draw reads the view once as it starts, into the range it
+draws, which `xOf` and `tOf` place everything against: read through the
+signal for each call, the view slowed every redraw.
 
 - Read a field as `state.sel`, anywhere: a component that reads it renders
   again when it is set.
@@ -205,7 +248,8 @@ behind `setView`, in `pointer.ts`.
   needs.
 - Code that reads a field for each of many things, as the draw does for each
   call, reads it once before: a read through a signal costs more than a
-  plain field's.
+  plain field's, and more again in a component, which tracks it. In view
+  works out once whether each session is shown, not for each of its calls.
 
 ## The data
 
