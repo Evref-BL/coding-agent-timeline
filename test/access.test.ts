@@ -477,18 +477,14 @@ describe("references", () => {
     );
   });
 
-  test(
-    "of a record a fork copied under its own id name its parent too",
-    { todo: "#51: a fork read alone gives the same records as read with its folder" },
-    () => {
-      assert.equal(found<ResolveAnswer>(resolve(ref(F, "aaaa1111-u001"))).ref, ref(A, "aaaa1111-u001"));
-      const own = found<SearchAnswer>(search({ query: "price", session: F, who: ["user"] })).hits;
-      assert.deepEqual(
-        own.map((h) => h.excerpt),
-        ["Another way to list the prices"],
-      );
-    },
-  );
+  test("of a record a fork copied under its own id name its parent too", () => {
+    assert.equal(found<ResolveAnswer>(resolve(ref(F, "aaaa1111-u001"))).ref, ref(A, "aaaa1111-u001"));
+    const own = found<SearchAnswer>(search({ query: "price", session: F, who: ["user"] })).hits;
+    assert.deepEqual(
+      own.map((h) => h.excerpt),
+      ["Another way to list the prices"],
+    );
+  });
 
   test("of a subagent open what it was told, did and answered", () => {
     const a = found<TurnAnswer>(show(ref(P1, "agent-p1sub")));

@@ -157,7 +157,9 @@ export function write(file: string, lines: (Line | Buffer)[], eol = "\n"): void 
   const parts = lines.map((l) => (Buffer.isBuffer(l) ? l : Buffer.from(typeof l === "string" ? l : JSON.stringify(l))));
   fs.writeFileSync(file, Buffer.concat(parts.flatMap((p) => [p, Buffer.from(eol)])));
   // Where the file system keeps no creation time, its last change orders it.
-  const t = new Date(Date.UTC(2026, 10, 1) + 1000 * ++order);
+  // After the fixture's records, as a transcript is: macOS moves a file's
+  // creation back with its last change.
+  const t = new Date(Date.UTC(2026, 10, 5) + 1000 * ++order);
   fs.utimesSync(file, t, t);
   const until = Date.now() + 5;
   while (Date.now() < until); // a creation time of its own

@@ -20,7 +20,7 @@ import { BuildError } from "./errors.ts";
 import { textOf } from "./failures.ts";
 import { secretsRedactor } from "./redact.ts";
 import type { Redactor } from "./redact.ts";
-import { READERS } from "./sources.ts";
+import { READERS } from "./hosts/index.ts";
 import type {
   CallRecord,
   HostName,
@@ -941,6 +941,12 @@ type TurnPart = MessageRecord | CallRecord | ResultRecord;
  * read: each (session, agent)'s current turn is kept until the next opens,
  * and the one holding the record is kept whole. With no id, the record is
  * the prompt that opens `agent`'s first turn. */
+/** Whether a message opens what show calls a turn: a session's prompt that
+ * opens its turn, or what a subagent was told, whose records are in the turn
+ * of the call that started it. */
+const opensTurn = (r: MessageRecord) =>
+  r.agent ? r.role === "user" && r.kind === "task" : r.id !== null && r.id === r.turn;
+
 class TurnOf {
   readonly id: string | null;
   readonly agent: string;
@@ -961,7 +967,7 @@ class TurnOf {
   /** Whether a record is the one looked for: a message by its id, a call by
    * its own, and a result by its call's where the call was not read. */
   private isTarget(r: TurnPart): boolean {
-    if (this.id === null) return r.type === "message" && r.agent === this.agent && !r.copied && r.id === r.turn;
+    if (this.id === null) return r.type === "message" && r.agent === this.agent && !r.copied && opensTurn(r);
     return r.type === "result" ? r.call === this.id : r.id === this.id;
   }
 
@@ -976,6 +982,14 @@ class TurnOf {
       return;
     }
     if (r.type !== "message" && r.type !== "call" && r.type !== "result") return;
+    if (r.type === "message" && r.agent && !r.copied && r.id !== null && opensTurn(r)) {
+      // A subagent told what to do: its records from here on are another task's.
+      if (r.agent === this.agent && !this.turnIds.has(r.id)) {
+        this.turnIds.add(r.id);
+        this.turns += 1;
+      }
+      this.live.set(key, { turn: r.turn, records: [] });
+    }
     let cur = this.live.get(key);
     if (!cur) this.live.set(key, (cur = { turn: r.turn, records: [] }));
     if (cur.turn !== r.turn) {
@@ -1016,7 +1030,7 @@ class Outline {
   add = (r: SourceRecord) => {
     if (r.copied || r.session !== this.session || r.agent !== this.agent || r.type !== "message") return;
     // A turn a session wrote twice is one.
-    if (r.id !== null && r.id === r.turn && r.t !== null && !this.turns.some((x) => x.id === r.id))
+    if (r.id !== null && opensTurn(r) && r.t !== null && !this.turns.some((x) => x.id === r.id))
       this.turns.push({ id: r.id, t: r.t, kind: r.kind, text: r.text });
   };
 }

@@ -145,9 +145,10 @@ coding-agent-timeline show claude:aaaa1111-0000-4000-8000-000000000001/toolu_a05
 ```
 
 For a session, it is its turns, by their prompts, the first and the last
-first, and its subagents' ids. For a subagent, it is its first turn: what it
-was told, what it did and what it answered. A call that started a subagent
-names it in `subagent`.
+first, and its subagents' ids. For a subagent, it is its first task: what it
+was told, what it did and what it answered; each other time it was told
+something counts in `turns`. A call that started a subagent names it in
+`subagent`.
 
 ## resolve
 
