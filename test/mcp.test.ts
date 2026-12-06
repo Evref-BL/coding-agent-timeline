@@ -72,7 +72,7 @@ after(async () => {
 });
 
 describe("the MCP server", () => {
-  test("serves the eight commands as tools of their names, with their arguments, all but page read-only", async () => {
+  test("serves the nine commands as tools of their names, with their arguments, all but page read-only", async () => {
     const { tools } = await client.listTools();
     assert.deepEqual(
       tools.map((t) => [t.name, t.title, t.annotations?.readOnlyHint, t.annotations?.openWorldHint]),
@@ -82,6 +82,7 @@ describe("the MCP server", () => {
         ["show", "Show Reference", true, false],
         ["resolve", "Resolve Reference", true, false],
         ["calls", "List Calls", true, false],
+        ["cost", "Break Down Cost", true, false],
         ["events", "List Events", true, false],
         ["prs", "List Pull Requests", true, true],
         ["page", "Write Timeline Page", false, true],
@@ -133,6 +134,8 @@ describe("the MCP server", () => {
       ["calls", { failed: true, all: true }, ["calls", "--failed", "--all"]],
       ["calls", { by: ["tool"], all: true }, ["calls", "--by", "tool", "--all"]],
       ["calls", { split: "2026-11-03", all: true }, ["calls", "--split", "2026-11-03", "--all"]],
+      ["cost", { all: true }, ["cost", "--all"]],
+      ["cost", { by: ["session", "who"], all: true }, ["cost", "--by", "session", "--by", "who", "--all"]],
       ["events", { kind: ["release"] }, ["events", "--kind", "release"]],
     ] as const) {
       const r = await call(client, name, args);

@@ -207,6 +207,40 @@
             "minimum": 0,
             "description": "what its turn would cost at API list prices, in US dollars"
           },
+          "ck": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "input"
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "written to the cache"
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "read from the cache"
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "output"
+              }
+            ],
+            "items": false,
+            "minItems": 4,
+            "maxItems": 4,
+            "description": "what its turn's tokens of each kind would cost of it, in US dollars"
+          },
+          "sc": {
+            "type": "number",
+            "minimum": 0,
+            "description": "what its subagents' requests would cost of it, in US dollars"
+          },
           "mr": {
             "type": "object",
             "propertyNames": {

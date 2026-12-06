@@ -19,6 +19,7 @@ const TITLES: Record<CommandName, string> = {
   show: "Show Reference",
   resolve: "Resolve Reference",
   calls: "List Calls",
+  cost: "Break Down Cost",
   events: "List Events",
   prs: "List Pull Requests",
   page: "Write Timeline Page",

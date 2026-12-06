@@ -160,6 +160,14 @@ and the cost at API list prices, whose tooltip gives the list prices of the mode
 where they come from. The line under the title counts the same for all the
 data.
 
+**Cost**, the section after it, says what the turns started in view would
+cost at API list prices, and where it went: the input sent fresh, what was
+written to the cache, what was read from it, and the output, each with its
+tokens, then the part the subagents' requests cost. A long run on a large
+context shows as cache reads; many fresh starts as writes. A turn's **At API
+prices** names its subagents' part too. The `cost` command answers the same
+by agent, turn, session or hour: see [agent access](agent-access.md).
+
 Click a prompt to see its turn: the agent's messages, its answer, what it
 wrote after its last call, the subagents it told, and the calls, tokens, time
 in tools, resources, commits and pull requests the turn led to. Click a

@@ -151,8 +151,8 @@ npx @evref-bl/coding-agent-timeline open report-1a2b3c4d.html
   then the lanes, the panel, the search, the order of the lanes and the
   export in full.
 - [Agent access](docs/agent-access.md): what `sessions`, `search`, `show`,
-  `resolve`, `calls`, `events` and `prs` answer an agent about this
-  machine's past sessions and the work in them, in JSON, and the page
+  `resolve`, `calls`, `cost`, `events` and `prs` answer an agent about
+  this machine's past sessions and the work in them, in JSON, and the page
   `page` writes of what they found, as commands or as an MCP server's tools.
 - [Where the data comes from](docs/where-the-data-comes-from.md): sessions,
   commits, pull requests, cost and failures, and how each is tied to a session.

@@ -236,6 +236,8 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
       tk: p.tk,
       m: p.m,
       c: p.c,
+      ck: p.ck,
+      sc: p.sc,
       mr: p.mr,
       cx: p.cx,
     };

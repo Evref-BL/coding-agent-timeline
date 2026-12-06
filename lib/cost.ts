@@ -51,6 +51,43 @@ export function pricesOf(models: Iterable<unknown>): PriceRow[] {
   return PRICES.filter((p) => used.has(p));
 }
 
+/** What a request cost at API list prices, in US dollars, by kind: its
+ * input, its cache writes for five minutes and for an hour, its cache reads,
+ * its output and its web searches; null for a model with no price. */
+export interface CostParts {
+  input: number;
+  cacheWrite: number;
+  cacheWrite1h: number;
+  cacheRead: number;
+  output: number;
+  webSearch: number;
+}
+
+export function costParts(
+  model: unknown,
+  i: number,
+  o: number,
+  cr: number,
+  cw: number,
+  cw1h: number,
+  web: number,
+  fast: boolean,
+): CostParts | null {
+  const p = typeof model === "string" ? PRICES.find(([prefix]) => model.startsWith(prefix)) : undefined;
+  if (!p) return null;
+  let [, pin, pout, pread, long, times] = p;
+  if (long && times && i + cr + cw > long) [pin, pout, pread] = [pin * times, pout * times, pread * times];
+  const m = fast ? 2 : 1;
+  return {
+    input: (i * pin * m) / 1e6,
+    cacheWrite: (Math.max(0, cw - cw1h) * 1.25 * pin * m) / 1e6,
+    cacheWrite1h: (cw1h * 2 * pin * m) / 1e6,
+    cacheRead: (cr * pread * m) / 1e6,
+    output: (o * pout * m) / 1e6,
+    webSearch: web * 0.01,
+  };
+}
+
 export function costOf(
   model: unknown,
   i: number,

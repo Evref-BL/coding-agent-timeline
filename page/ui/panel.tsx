@@ -47,7 +47,20 @@ import {
   turnAP,
   work,
 } from "../data.ts";
-import { dateOf, dfDay, fmt, fmtDur, fmtN, fmtUsd, fmtWork, lowerBound, prNum, webUrl } from "../format.ts";
+import {
+  COST_TIP,
+  dateOf,
+  dfDay,
+  fmt,
+  fmtDur,
+  fmtN,
+  fmtUsd,
+  fmtWork,
+  lowerBound,
+  prNum,
+  priceTip,
+  webUrl,
+} from "../format.ts";
 import { panel } from "../dom.ts";
 import { SCOPES, failMatch, settled, state } from "../state.ts";
 import { search, sessionName } from "../search.ts";
@@ -300,9 +313,59 @@ const HowTo = () => (
   </Section>
 );
 
+// The kinds of token a turn's cost is split by, in the order of its `ck`,
+// with where each is in its `tk`.
+const COST_KINDS: [label: string, tk: number][] = [
+  ["Input", 0],
+  ["Written to the cache", 3],
+  ["Read from the cache", 2],
+  ["Output", 1],
+];
+
+/** What the turns started in view would cost, by kind of token, and what
+ * their subagents' requests cost of it. */
+function Cost({ a, b, shown, models }: { a: number; b: number; shown: boolean[]; models: Iterable<string> }) {
+  let cost = 0,
+    sub = 0;
+  const costs = [0, 0, 0, 0],
+    tokens = [0, 0, 0, 0];
+  for (const p of P)
+    if (p.t >= a && p.t <= b && shown[p.s]) {
+      cost += p.c || 0;
+      sub += p.sc || 0;
+      COST_KINDS.forEach(([, j], k) => {
+        costs[k] += p.ck ? (p.ck as readonly number[])[k] : 0;
+        tokens[k] += p.tk ? (p.tk as readonly number[])[j] : 0;
+      });
+    }
+  const row = (label: string, value: string) => (
+    <li key={label}>
+      <span class="what">{label}</span>
+      <span class="when" style={{ marginLeft: "auto" }}>
+        {value}
+      </span>
+    </li>
+  );
+  return (
+    <Section id="cost" title="Cost" tip={"What the turns started in view " + COST_TIP + priceTip(models)}>
+      {cost ? (
+        <ul class="list">
+          {row("At API prices", fmtUsd(cost))}
+          {COST_KINDS.map(([label], k) =>
+            tokens[k] ? row(label, `${fmtUsd(costs[k])} · ${fmtN(tokens[k])} tokens`) : null,
+          )}
+          {sub ? row("By subagents", `${fmtUsd(sub)} · ${Math.round((100 * sub) / cost)}%`) : null}
+        </ul>
+      ) : (
+        <p class="meta">None in view.</p>
+      )}
+    </Section>
+  );
+}
+
 /** What happened in the range in view once it settled: the agents' work,
- * the calls by kind and tool, the lanes, the failures, and what a report
- * found on the machine. */
+ * what it cost, the calls by kind and tool, the lanes, the failures, and
+ * what a report found on the machine. */
 function InView() {
   const { a, b } = settled.value;
   // Each session's once: what it reads, the render reads once, not per call.
@@ -334,6 +397,7 @@ function InView() {
           <p class="meta">None in view.</p>
         )}
       </Section>
+      <Cost a={a} b={b} shown={shown} models={w.models.keys()} />
       <Section id="kinds" title="Tool calls by kind">
         <KindBars counts={counts} />
       </Section>
@@ -665,7 +729,16 @@ function Turn({ k }: { k: number }) {
           <b>{fmtN(tk[0] + tk[3])}</b> <span class="meta">{`+ ${fmtN(tk[2])} from cache`}</span>
         </div>
         {oneModel && <Fact label="Model">{p.m || "—"}</Fact>}
-        <Fact label="At API prices">{fmtUsd(p.c || 0)}</Fact>
+        <div>
+          <span>At API prices</span>
+          <b>{fmtUsd(p.c || 0)}</b>
+          {p.sc ? (
+            <>
+              {" "}
+              <span class="meta">{`(${fmtUsd(p.sc)} by subagents)`}</span>
+            </>
+          ) : null}
+        </div>
         {workFacts(w, pEnd[k] - p.t)}
       </div>
       <Section id="t-kinds" title="Calls by kind">

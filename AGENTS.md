@@ -91,7 +91,8 @@ is the package's own: `lib/index.ts` does not export it.
 
 `lib/access.ts` answers an agent's questions from the same records:
 `sessions`, `search`, `show` and `resolve`, and `lib/work.ts` those about
-the work, `calls`, `events` and `prs`, which the commands of the same names print
+the work, `calls`, `events` and `prs`, and `lib/spend.ts` what it cost, `cost`,
+which the commands of the same names print
 and [docs/agent-access.md](docs/agent-access.md) describes. `lib/ask.ts`
 defines each command's arguments once, for the command line and for the MCP
 server of `lib/mcp.ts`, whose tools answer as the commands do. Their

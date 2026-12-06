@@ -88,3 +88,11 @@ test("the references the data names are marked as the page first opens, and not 
   assert.deepEqual(await stored(key), []);
   assert.deepEqual(errors, []);
 });
+
+test("a turn's cost says what its subagents' requests cost of it", async () => {
+  await at("#ref=" + encodeURIComponent(`claude:${UID0}/aaaa1111-u023`));
+  const fact = page.locator("#panel .facts > div", { hasText: "At API prices" });
+  await fact.waitFor();
+  assert.equal((await fact.textContent())!.replace(/\s+/g, " ").trim(), "At API prices$0.02 ($0.00 by subagents)");
+  assert.deepEqual(errors, []);
+});
