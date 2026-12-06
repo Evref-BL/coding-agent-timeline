@@ -4,7 +4,7 @@
 import { settleView, state, toggled } from "./state.ts";
 import { refilter } from "./controls.ts";
 import { HIDDEN_KEY } from "./lanes.ts";
-import { hideTip } from "./hover.ts";
+import { hideTip } from "./ui/tip.tsx";
 
 // ---- Stats ----------------------------------------------------------------
 // The counts, in ui/stats.tsx, and the panel's In view follow the view once

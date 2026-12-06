@@ -10,7 +10,7 @@ import { buildRunning } from "./lanes.ts";
 import { drawAll } from "./draw.ts";
 import { buildOverview } from "./overview.ts";
 import { setView, zoomAt } from "./pointer.ts";
-import { hideTip } from "./hover.ts";
+import { hideTip } from "./ui/tip.tsx";
 import { renderPanel } from "./panel.ts";
 
 // ---- Controls -------------------------------------------------------------

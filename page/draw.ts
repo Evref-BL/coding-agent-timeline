@@ -43,10 +43,10 @@ import {
   wEnd,
 } from "./data.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
-import { dateOf, dfDay, dfTime, esc, fmtDur, lowerBound, prNum } from "./format.ts";
+import { dateOf, dfDay, dfTime, fmtDur, lowerBound, prNum } from "./format.ts";
 import { colors, failMatch, init, markOn, readColors, state, toggled, view } from "./state.ts";
 import { search, sessionName } from "./search.ts";
-import { $, MAC, ctx, wrap } from "./dom.ts";
+import { $, ctx, wrap } from "./dom.ts";
 import { CTX_MAX, clearSearch } from "./controls.ts";
 import {
   AXIS,
@@ -495,10 +495,6 @@ function drawMeters(top, first) {
   }
   ctx.globalAlpha = 1;
 }
-export const meterLine = (L, what) =>
-  L && L.busy != null
-    ? `<div class="k">${counted(L.busy, what)} in view${L.meter < 1 ? `, against ${Math.round(L.busy / L.meter).toLocaleString()} for the busiest` : ", the busiest of its group"}</div>`
-    : "";
 // The lanes not soloed, laid out while more are picked: dimmed.
 function drawDimmed(top) {
   ctx.fillStyle = colors.surface;
@@ -516,26 +512,6 @@ export const groupNames = (g) =>
     : g === "sessions"
       ? ["session", "sessions"]
       : ((t) => [t.one, t.many])(RT.find((t) => t.key === g));
-export function soloHtml(h) {
-  const [, many] = groupNames(h.g);
-  if (h.key == null) return `<b>Show all the ${esc(many)} again</b><div class="k">Only the ones soloed show now.</div>`;
-  const set = state.solo[h.g],
-    mine = soloed(h.g) && set.has(h.key),
-    alt = MAC ? "⌥" : "Alt";
-  const safeLine = state.soloSafe.has(h.key)
-    ? `<div class="k">Solo safe: no solo hides it. ${alt}-click to undo.</div>`
-    : `<div class="k">${alt}-click: solo safe, no solo in its group hides it.</div>`;
-  return soloLines(h, set, mine) + safeLine;
-}
-function soloLines(h, set, mine) {
-  const [one, many] = groupNames(h.g),
-    add = `${MAC ? "⌘" : "Ctrl"}-click`;
-  if (mine && set.size === 1)
-    return `<b>Show all the ${esc(many)} again</b><div class="k">${add} another to add it.</div>`;
-  if (mine)
-    return `<b>Solo</b> <span class="k">· only this ${esc(one)}</span><div class="k">${add} to take it out.</div>`;
-  return `<b>Solo</b> <span class="k">· only this ${esc(one)} among the ${esc(many)}</span><div class="k">${add} to add one, ⇧-click for the ones from the last clicked; hold the key to see the others.</div>`;
-}
 export const reportBtnBox = (L, y) => [GUTTER - 3 * HIDE - 14, y + 3];
 function drawReportButton(top) {
   const L = lanes[state.gut];
@@ -673,28 +649,6 @@ export const stepOk = (h) => {
   const G = lanes.find((L) => L.type === "group" && L.key === h.key);
   return Boolean(G && (h.d > 0 ? G.more : G.less));
 };
-export function stepHtml(h) {
-  const G = lanes.find((L) => L.type === "group" && L.key === h.key),
-    t = RT.find((t) => t.key === h.key);
-  const many = h.key === "repos" ? ["repositories", "repository"] : t ? [t.many, t.one] : ["sessions", "session"];
-  if (!G || !(h.d > 0 ? G.more : G.less))
-    return `<span class="k">${h.d > 0 ? "Fully expanded" : "Fully collapsed"}</span>`;
-  const shut = state.shut.has(h.key),
-    each = !shut && state.open[h.key];
-  const what =
-    h.d > 0
-      ? shut
-        ? `one lane for all the ${many[0]}`
-        : !each
-          ? `a lane for each ${many[1]}`
-          : "each session's subagents in rows of their own"
-      : G.open
-        ? "the sessions without their subagents' rows"
-        : each
-          ? `one lane for all the ${many[0]}`
-          : `no lane for the ${many[0]}, only this header`;
-  return `<b>${h.d > 0 ? "Expand" : "Collapse"}</b> <span class="k">· ${esc(what)}</span>`;
-}
 function hline(y) {
   ctx.strokeStyle = colors.grid;
   ctx.beginPath();

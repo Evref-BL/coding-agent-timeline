@@ -67,11 +67,8 @@ export const fmtN = (n) =>
     : n >= 1e4
       ? Math.round(n / 1e3) + "k"
       : n.toLocaleString();
-export const esc = (s) =>
-  String(s ?? "").replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
-  );
+// An API error's reason: its HTTP status, or the connection's error code.
+export const apiReason = (r) => (/^\d{3}$/.test(r) ? "HTTP " + r : r === "error" ? "no reason given" : r);
 // A link from the data opens only a web page.
 export const webUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
 // GitHub numbers pull requests #n, GitLab merge requests !n.
