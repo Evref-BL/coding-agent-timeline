@@ -43,7 +43,10 @@ folder, when it last changed, its format and its subagents' transcripts. It
 reads them, `read`, handing on each record as it reads it: turns, messages,
 tool calls, their results, usage, compactions, failed API requests and pull
 requests tied to the session. It answers what it read of each session, and
-what of each transcript it did not read.
+what of each transcript it did not read. A read's selection leaves
+unparsed the lines a question needs not: the agents' responses, the tools'
+results and what the host attached, each given as its bytes before it is
+decoded.
 
 - A record keeps the source's own ids: the session's whole, the message's,
   the call's, which its result names. A position in a list is no id: the
@@ -82,6 +85,12 @@ what of each transcript it did not read.
 `lib/transcripts.ts` takes from the records what the page, the spans and the
 report command need, and the plugins read the calls from there. The boundary
 is the package's own: `lib/index.ts` does not export it.
+
+`lib/access.ts` answers an agent's questions from the same records:
+`sessions`, `search`, `show` and `resolve`, which the commands of the same
+names print and [docs/agent-access.md](docs/agent-access.md) describes. Their
+references are spelled from the records' own ids, and a copied record's names
+the session that wrote it first.
 
 ## The page
 

@@ -144,9 +144,17 @@ export function identity(): Required<Who> {
   return { home: os.homedir(), users: [user, name], host: os.hostname() };
 }
 
+/** A function blanking secrets only, as the agents' commands print what the
+ * sessions hold: a key printed lands in another transcript. */
+export const secretsRedactor = (): Redactor => redactor({}, { emails: false });
+
 /** A function blanking what identifies `home`, `users` and `host`, and
- * secrets, in a string, which counts what it blanked in `redact.count`. */
-export function redactor({ home = "", users = [], host = "" }: Who = {}): Redactor {
+ * secrets and emails, unless `emails` is false, in a string, which counts
+ * what it blanked in `redact.count`. */
+export function redactor(
+  { home = "", users = [], host = "" }: Who = {},
+  { emails = true }: { emails?: boolean } = {},
+): Redactor {
   // The home folder as paths write it: with either slash, doubled in JSON,
   // as Git Bash writes a Windows drive, and as Claude Code names a project's
   // folder after it, each character but letters and digits a dash.
@@ -212,7 +220,7 @@ export function redactor({ home = "", users = [], host = "" }: Who = {}): Redact
       redact.count++;
       return `${name}${sep}[redacted secret]`;
     });
-    s = s.replace(EMAIL, (m) => (/^(?:no-?reply|git)@/i.test(m) ? m : blank("email")()));
+    if (emails) s = s.replace(EMAIL, (m) => (/^(?:no-?reply|git)@/i.test(m) ? m : blank("email")()));
     if (homeRe) s = s.replace(homeRe, "~");
     for (const re of people) s = s.replace(re, blank("user"));
     for (const re of machines) s = s.replace(re, blank("host"));

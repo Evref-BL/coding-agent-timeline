@@ -2,7 +2,7 @@
 // so that no scanner takes this file for one holding secrets.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BLANKED, entropy, redactor } from "../lib/redact.ts";
+import { BLANKED, entropy, redactor, secretsRedactor } from "../lib/redact.ts";
 
 const SECRET = "[redacted secret]";
 const random = (n: number, chars = "aZ3kQ9xP2mW7vB5nR8tL4yD6") =>
@@ -87,6 +87,14 @@ test("a value named like a secret is blanked when it looks like one", () => {
     code: "1 + 1",
   });
   assert.equal(r.count, 4);
+});
+
+test("the agents' commands blank secrets only", () => {
+  const key = "ghp_" + random(36);
+  assert.equal(
+    secretsRedactor()(`jane@example.com pushed with ${key} from /Users/jane`),
+    `jane@example.com pushed with ${SECRET} from /Users/jane`,
+  );
 });
 
 test("each blank leaves a mark the page counts", () => {
