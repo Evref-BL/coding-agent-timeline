@@ -1,9 +1,17 @@
 {
   "name": "@evref-bl/coding-agent-timeline",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "One page of the AI coding agents' sessions on a machine, with the commits, pull requests and releases they led to.",
   "license": "Apache-2.0",
-  "keywords": ["ai-coding-agents", "coding-agents", "claude-code", "timeline", "visualization", "developer-tools", "bug-report"],
+  "keywords": [
+    "ai-coding-agents",
+    "coding-agents",
+    "claude-code",
+    "timeline",
+    "visualization",
+    "developer-tools",
+    "bug-report"
+  ],
   "homepage": "https://github.com/Evref-BL/coding-agent-timeline#readme",
   "bugs": "https://github.com/Evref-BL/coding-agent-timeline/issues",
   "repository": {
@@ -12,29 +20,53 @@
   },
   "type": "module",
   "exports": {
-    ".": "./lib/index.js",
+    ".": {
+      "timeline-source": "./lib/index.ts",
+      "types": "./dist/lib/index.d.ts",
+      "default": "./dist/lib/index.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {
-    "coding-agent-timeline": "bin/coding-agent-timeline.js"
+    "coding-agent-timeline": "dist/bin/coding-agent-timeline.js"
   },
   "files": [
-    "bin",
-    "lib",
-    "plugins",
-    "template.html",
-    "config.example.json"
+    "dist",
+    "config.example.json",
+    "docs/data.schema.json"
   ],
   "engines": {
     "node": ">=22.15.0"
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "test:page": "node --test test/page/*.test.js",
-    "package:check": "npm pack --dry-run",
-    "screenshot": "node scripts/screenshot.mjs"
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && npm run build:page",
+    "build:page": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/build-page.ts",
+    "watch:page": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/build-page.ts --watch",
+    "prepack": "npm run build",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/page/tsconfig.json && tsc -p page/tsconfig.json",
+    "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "pretest": "npm run build:page",
+    "test": "node --conditions=timeline-source --test test/*.test.ts",
+    "test:page": "playwright test",
+    "package:check": "node scripts/check-package.ts",
+    "audit:page": "node scripts/audit-page.ts",
+    "schema": "node scripts/data-schema.ts",
+    "screenshot": "npm run build:page && node scripts/screenshot.ts"
   },
   "devDependencies": {
-    "playwright": "1.65.1"
+    "@playwright/test": "1.65.1",
+    "@preact/signals": "2.11.4",
+    "@types/node": "22.20.7",
+    "esbuild": "0.28.2",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "preact": "11.3.0",
+    "prettier": "3.10.2",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
   }
 }

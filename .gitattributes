@@ -1,3 +1,5 @@
 # The tests compare the fixture's expected output byte for byte, and run its
 # gh and glab as scripts: their lines end the same on every system.
 test/fixture/** text eol=lf
+# The data's schema, which a test compares with the one the contract makes.
+docs/data.schema.json text eol=lf

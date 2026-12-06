@@ -1,0 +1,117 @@
+// The header's controls: the project, the search and its scope, and the
+// legend.
+
+import { signal, type ReadonlySignal } from "@preact/signals";
+import { P, dataStart, nowRel } from "./data.ts";
+import { MARKS_KEY, SCOPES, SCOPE_KEY, setMark, state, view } from "./state.ts";
+import { $ } from "./dom.ts";
+import { buildPrSteps, relayout, vzoom } from "./layout.ts";
+import { buildRunning } from "./lanes.ts";
+import { drawAll } from "./draw.ts";
+import { buildOverview } from "./overview.ts";
+import { setView, zoomAt } from "./pointer.ts";
+import { hideTip } from "./ui/tip.tsx";
+import { renderPanel } from "./panel.ts";
+
+// ---- Controls -------------------------------------------------------------
+$("side").checked = state.side;
+$("notes").checked = state.notes;
+/** Shows the project `p` only, or all of them with -1. */
+export function pickProject(p: number) {
+  state.project = p;
+  refilter();
+}
+export function refilter() {
+  buildRunning();
+  buildPrSteps();
+  buildOverview();
+  relayout();
+  renderPanel();
+}
+// Subagents' rows and their buttons come and go with their calls.
+$("side").onchange = (e) => {
+  state.side = e.target.checked;
+  relayout();
+  renderPanel();
+};
+$("notes").onchange = (e) => {
+  state.notes = e.target.checked;
+  drawAll();
+};
+// What is typed in the search field: the search reads it a moment after the
+// last key, trimmed and in lower case, as state.q.
+const typedSignal = signal<string>(state.q);
+/** What the search field holds. */
+export const typed: ReadonlySignal<string> = typedSignal;
+// The search waiting for its moment, if one is.
+let qTimer: ReturnType<typeof setTimeout> | undefined;
+function runSearch() {
+  qTimer = undefined;
+  state.q = typed.value.trim().toLowerCase();
+  drawAll();
+  renderPanel();
+}
+/** Takes what is typed in the search field, and searches for it a moment
+ * after the last key: not while it is `composing`, typed with an input
+ * method, which leaves it unfinished until the composition ends. */
+export function typeSearch(text: string, composing = false) {
+  typedSignal.value = text;
+  clearTimeout(qTimer);
+  qTimer = composing ? undefined : setTimeout(runSearch, 150);
+}
+/** Runs now the search a key typed a moment ago, if it is still waiting. */
+export function searchNow() {
+  if (qTimer === undefined) return;
+  clearTimeout(qTimer);
+  runSearch();
+}
+/** Empties the search field and the search. */
+export function clearSearch() {
+  typedSignal.value = "";
+  state.q = "";
+}
+/** Searches in the kinds `scope` names, and keeps them. */
+export function setScope(scope: ReadonlySet<string>) {
+  state.scope = scope;
+  try {
+    localStorage.setItem(SCOPE_KEY, JSON.stringify(Object.keys(SCOPES).filter((k) => !state.scope.has(k))));
+  } catch {}
+  if (state.q) {
+    drawAll();
+    renderPanel();
+  }
+}
+document.querySelectorAll<HTMLElement>("#presets button").forEach(
+  (b) =>
+    (b.onclick = () => {
+      if (b.dataset.span === "all") setView(dataStart - 3600, nowRel + 3600);
+      else {
+        const w = +b.dataset.span,
+          c = Math.min((view.a + view.b) / 2, nowRel - w / 2 + 1800);
+        setView(c - w / 2, c + w / 2);
+      }
+      b.setAttribute("aria-pressed", "true");
+    }),
+);
+$("zin").onclick = () => zoomAt((view.a + view.b) / 2, 0.5);
+$("vin").onclick = () => vzoom(1.35, 0);
+$("vout").onclick = () => vzoom(1 / 1.35, 0);
+$("zout").onclick = () => zoomAt((view.a + view.b) / 2, 2);
+
+// ---- Legend ---------------------------------------------------------------
+// The legend's marks, in ui/legend.tsx, hide what they stand for on the
+// timeline, or show it again.
+// The largest context of any turn: the scale of every session's context row.
+export const CTX_MAX = P.reduce((m, p) => Math.max(m, p.cx || 0), 0);
+/** Shows the marks `keys` on the timeline, or hides them, and keeps the
+ * marks hidden. */
+export function setMarks(keys: string[], on: boolean) {
+  for (const k of keys) setMark(k, on);
+  try {
+    localStorage.setItem(MARKS_KEY, JSON.stringify([...state.hiddenMarks]));
+  } catch {}
+  state.hover = null;
+  hideTip();
+  buildPrSteps();
+  relayout();
+}

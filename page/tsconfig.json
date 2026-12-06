@@ -1,0 +1,17 @@
+{
+  // The page's type check: browser code, bundled by scripts/build-page.ts,
+  // whose esbuild reads the JSX settings here: Preact's automatic runtime.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "types": [],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "customConditions": [],
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
+    "strict": false
+  },
+  "include": ["."],
+  "exclude": []
+}

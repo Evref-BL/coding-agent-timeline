@@ -1,0 +1,51 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Oxlint's own plugins, and React's for the page's surfaces, written for
+  // Preact: lists carry keys, and markup never comes from strings of HTML.
+  "plugins": ["unicorn", "typescript", "oxc", "react"],
+  "categories": { "correctness": "error" },
+  "ignorePatterns": ["dist/**", "test/fixture/expected/**"],
+  "rules": {
+    "react/jsx-key": "error",
+    "react/no-danger": "error",
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "allowForKnownSafeCalls": [
+          { "from": "package", "package": "node:test", "name": ["test", "describe", "it", "suite"] }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      // The page is type-checked without strict null checks so far, which
+      // this rule needs.
+      "files": ["page/**"],
+      "rules": { "typescript/no-useless-default-assignment": "off" }
+    },
+    {
+      // The page writes no markup from strings: its surfaces render with
+      // Preact, which escapes the text it is given. These are the names of
+      // the properties that write a string as markup, or parse it into
+      // elements, on whatever object: a guard against a mistake, which a
+      // name looked up another way passes.
+      "files": ["page/**"],
+      "rules": {
+        "eslint/no-restricted-properties": [
+          "error",
+          { "property": "innerHTML", "message": "Render the markup with Preact." },
+          { "property": "outerHTML", "message": "Render the markup with Preact." },
+          { "property": "insertAdjacentHTML", "message": "Render the markup with Preact." },
+          { "property": "setHTMLUnsafe", "message": "Render the markup with Preact." },
+          { "property": "parseHTMLUnsafe", "message": "Render the markup with Preact." },
+          { "property": "createContextualFragment", "message": "Render the markup with Preact." },
+          { "property": "parseFromString", "message": "Render the markup with Preact." },
+          { "property": "srcdoc", "message": "Render the markup with Preact." },
+          { "property": "write", "message": "Render the markup with Preact." },
+          { "property": "writeln", "message": "Render the markup with Preact." }
+        ]
+      }
+    }
+  ]
+}

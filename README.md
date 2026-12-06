@@ -37,8 +37,10 @@ npx @evref-bl/coding-agent-timeline          # a few minutes
 npx @evref-bl/coding-agent-timeline --reuse  # the page again from the last run's data
 ```
 
-From a clone of this repository, `node bin/coding-agent-timeline.js` does the
-same in the folder it runs in. `--help` lists every option.
+From a clone of this repository, after `npm ci`, `node
+bin/coding-agent-timeline.ts` does the same in the folder it runs in, on
+Node.js 22.18 or later; it builds the page first when `page/` changed.
+`AGENTS.md` gives the flag earlier versions need. `--help` lists every option.
 
 It writes `timeline.html` and `.data.json`. Both hold your prompts in full:
 keep them on your machine, and share views through the export. `--open`
@@ -79,7 +81,7 @@ has no plugin code: it draws what the data says.
 - **pharo**: the calls to Pharo's tools as a kind, and the Pharo images they
   made and ran. It also adds Smalltalk's exceptions to the failure classes.
 
-`plugins/pharo.js` says what a plugin can bring.
+`plugins/pharo.ts` says what a plugin can bring.
 
 ## Export a view
 
@@ -135,8 +137,9 @@ tool makes its own report command of the package's `report` function.
 [Evidence from other tools](docs/evidence-from-other-tools.md) says how.
 
 A maintainer opens a report someone sent them with `open`. It reads only the
-report's data and writes it into their own copy of the page, as
-`opened-<name>`: nothing the sender wrote runs on their machine.
+report's data, checks that it holds what the page reads, and writes it into
+their own copy of the page, as `opened-<name>`: nothing the sender wrote runs
+on their machine.
 
 ```sh
 npx @evref-bl/coding-agent-timeline open report-1a2b3c4d.html
@@ -150,6 +153,8 @@ npx @evref-bl/coding-agent-timeline open report-1a2b3c4d.html
   commits, pull requests, cost and failures, and how each is tied to a session.
 - [Evidence from other tools](docs/evidence-from-other-tools.md): what a tool
   adds to a report, as JSON or through the package's `report` function.
+- [The page's data](docs/data.md): what a page holds, its contract and its
+  JSON Schema.
 - [Contributing](CONTRIBUTING.md): issues and pull requests.
 - [Building and testing](AGENTS.md): the tests, and the made-up machine they
   run the build on.

@@ -13,6 +13,12 @@ on:
 permissions:
   contents: read
 
+# Node 22.15 to 22.17 run TypeScript behind a flag, which every job needs:
+# npm ci builds the page with scripts/build-page.ts, and the build's own
+# processes inherit it.
+env:
+  NODE_OPTIONS: --experimental-strip-types --disable-warning=ExperimentalWarning
+
 # A pull request's new push replaces its run; runs on main all finish.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -22,8 +28,27 @@ jobs:
   changes:
     uses: ./.github/workflows/changes.yml
 
-  # Linux, and Windows for its paths and line ends, on the oldest Node the
-  # package supports; the page and the package once, on Linux.
+  # The types, the lint and the formatting. It runs on every change, as
+  # Prettier reads the Markdown the other jobs skip.
+  check:
+    name: Types, lint and format
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.15.0
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+
+  # The build, and the package as its users get it, on Linux, and Windows for
+  # its paths and line ends, on the oldest Node the package supports.
   test:
     name: Test (${{ matrix.os }})
     needs: changes
@@ -44,27 +69,50 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
       - run: npm test
+      - run: npm run package:check
+
+      # What the package installs, and what every page it writes bundles.
+      - if: runner.os == 'Linux'
+        run: npm audit --omit=dev
+      - if: runner.os == 'Linux'
+        run: npm run audit:page
+
+  # The page, in a headless browser, on Linux. A failed test leaves its trace
+  # in test-results/, kept with the run.
+  page:
+    name: Page
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.15.0
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
 
       # The page's browser, kept from one run to the next for the Playwright
       # the lockfile pins. The runner has the libraries it needs: installing
       # them with apt took a minute, and up to seven when its mirror stalled.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: runner.os == 'Linux'
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
-      - name: Page
-        if: runner.os == 'Linux'
-        run: |
-          npx playwright install --only-shell chromium
-          npm run test:page
+      - run: npx playwright install --only-shell chromium
+      - run: npm run test:page
 
-      - name: Package
-        if: runner.os == 'Linux'
-        run: |
-          npm run package:check
-          npm audit --omit=dev
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page-test-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The one check to require: it passes when every job above passed, or was
   # skipped because the change touches nothing it checks. A skipped matrix job
@@ -72,7 +120,7 @@ jobs:
   # would wait forever.
   gate:
     name: All jobs passed
-    needs: [changes, test]
+    needs: [changes, check, test, page]
     if: always()
     runs-on: ubuntu-latest
     steps:

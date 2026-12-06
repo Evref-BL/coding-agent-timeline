@@ -1,0 +1,1262 @@
+:root {
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --surface-2: #f2f3f5;
+  --ink: #191919;
+  --ink-2: #666666;
+  --ink-3: #8f8f8f;
+  --grid: #ececec;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.1);
+  --hover: rgba(11, 11, 11, 0.05);
+  --k0: #257de0;
+  --k1: #f47230;
+  --k2: #00b894;
+  --k3: #f2a600;
+  --k4: #ee7fac;
+  --k5: #008a17;
+  --critical: #dc3c3d;
+  --accent: #257de0;
+  --marker: #c2410c;
+  --band: rgba(37, 125, 224, 0.1);
+  --pr: #c9cdd3;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0b0b0b;
+    --surface: #191919;
+    --surface-2: #222326;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --ink-3: #727272;
+    --grid: #2a2a2a;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.1);
+    --hover: rgba(255, 255, 255, 0.06);
+    --k0: #338ced;
+    --k1: #e76624;
+    --k2: #00a888;
+    --k3: #d28e05;
+    --k4: #e24d8b;
+    --k5: #0aac23;
+    --accent: #338ced;
+    --marker: #fb923c;
+    --band: rgba(51, 140, 237, 0.18);
+    --pr: #4a4f57;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0b0b0b;
+  --surface: #191919;
+  --surface-2: #222326;
+  --ink: #efefef;
+  --ink-2: #9c9c9c;
+  --ink-3: #727272;
+  --grid: #2a2a2a;
+  --axis: #474747;
+  --border: rgba(255, 255, 255, 0.1);
+  --hover: rgba(255, 255, 255, 0.06);
+  --k0: #338ced;
+  --k1: #e76624;
+  --k2: #00a888;
+  --k3: #d28e05;
+  --k4: #e24d8b;
+  --k5: #0aac23;
+  --accent: #338ced;
+  --marker: #fb923c;
+  --band: rgba(51, 140, 237, 0.18);
+  --pr: #4a4f57;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--page);
+  color: var(--ink);
+  font:
+    13px/1.45 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+}
+h1 {
+  font-size: 17px;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+}
+.sub {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--surface);
+}
+/* A control that looks as the text it shows, as the panel's rows, its
+   bars' labels, its sections' titles and the lanes' names: a button, laid
+   out as that text, its text selected as text. */
+.plain {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-sizing: content-box;
+  text-align: inherit;
+  letter-spacing: inherit;
+  word-spacing: inherit;
+  text-transform: inherit;
+  text-indent: inherit;
+  text-shadow: inherit;
+  cursor: pointer;
+  user-select: text;
+}
+.seg button,
+.btn {
+  border: 0;
+  background: transparent;
+  padding: 4px 10px;
+  cursor: pointer;
+  color: var(--ink-2);
+}
+.seg button + button {
+  border-left: 1px solid var(--border);
+}
+.seg button:hover,
+.btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.seg button[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--surface-2);
+}
+.btn {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+}
+select,
+input[type="search"] {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  padding: 4px 8px;
+  min-width: 0;
+}
+input[type="search"] {
+  width: 200px;
+}
+.find {
+  display: inline-flex;
+  min-width: 0;
+}
+.find input[type="search"] {
+  border-radius: 7px 0 0 7px;
+}
+.find #scopeBtn {
+  border-radius: 0 7px 7px 0;
+  border-left: 0;
+  white-space: nowrap;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#scopePop {
+  width: 300px;
+  font-size: 12px;
+}
+#ordBtn[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+#ordPop {
+  width: 320px;
+  font-size: 12px;
+}
+#ordPop .note {
+  color: var(--ink-2);
+  margin: 0 0 8px;
+}
+#ordPop .list li {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding: 6px 0;
+}
+#ordPop .list li > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+#ordPop .list li > div > span:first-child {
+  flex: 1;
+}
+#ordPop select {
+  font-size: 12px;
+  padding: 2px 4px;
+}
+#ordPop .moved {
+  color: var(--ink-2);
+  font-size: 11px;
+}
+#ordPop .moved button {
+  margin: 0;
+  padding: 0 6px;
+  font-size: 11px;
+  flex: none;
+}
+#scopePop li {
+  align-items: center;
+}
+#scopePop label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+}
+#scopePop label > span {
+  white-space: nowrap;
+}
+#scopePop .what {
+  color: var(--ink-2);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#scopePop .only {
+  margin-left: auto;
+  flex: none;
+  padding: 1px 6px;
+  font-size: 11px;
+}
+.range {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-2);
+}
+.range input {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+/* The project's place lays its select out as one of the controls. */
+#proj {
+  display: contents;
+}
+.range input[aria-invalid="true"] {
+  border-color: var(--critical);
+}
+.hid {
+  position: relative;
+}
+/* Hidden's place, while no lane is hidden and Hidden renders nothing. */
+#hid:empty {
+  display: none;
+}
+.pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  max-height: 55vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
+}
+.pop .list li {
+  align-items: center;
+}
+.pop .list button {
+  margin-left: auto;
+  flex: none;
+}
+.pop .kind {
+  color: var(--ink-2);
+  flex: none;
+  font-size: 11px;
+  width: 66px;
+}
+#expPop {
+  width: 360px;
+  font-size: 12px;
+}
+#expPop .note {
+  color: var(--ink-2);
+  margin: 0 0 8px;
+}
+#expPop .list {
+  margin-bottom: 8px;
+}
+#expPop fieldset {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 0;
+  padding: 4px 8px 6px;
+  display: grid;
+  gap: 3px;
+}
+#expPop legend {
+  color: var(--ink-2);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0 4px;
+}
+#expPop label {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  cursor: pointer;
+}
+#expPop label .note {
+  margin: 0;
+}
+#expPop .warn {
+  color: var(--ink);
+  border-left: 3px solid var(--critical);
+  padding-left: 8px;
+}
+/* A modal dialog over the whole window, as the page it previews. */
+.expView {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--ink);
+}
+.expView:not([open]) {
+  display: none;
+}
+.expView .bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  padding: calc(8px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 8px
+    max(16px, env(safe-area-inset-left, 0px));
+}
+.expView .note {
+  color: var(--ink-2);
+  font-size: 12px;
+  margin-right: auto;
+}
+.expView iframe {
+  flex: 1;
+  border: 0;
+  width: 100%;
+  background: var(--surface);
+}
+label.tog {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  padding: 2px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+}
+.stat b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.stat span {
+  color: var(--ink-2);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-left: 5px;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: 12px;
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+}
+.legend {
+  column-gap: 24px;
+}
+.legend .grp {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+}
+/* The marks and the groups' names are buttons, laid out as text. */
+.legend button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  user-select: none;
+}
+.legend [data-mark]:hover,
+.legend [data-grp]:hover {
+  color: var(--ink);
+}
+.legend .off {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+.legend [data-grp] {
+  font-weight: 600;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: -1px;
+  margin-right: 5px;
+}
+.legend svg {
+  vertical-align: -2px;
+  margin-right: 5px;
+}
+.overview {
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+}
+#ov {
+  display: block;
+  width: 100%;
+  height: 46px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: crosshair;
+}
+main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 14px max(16px, env(safe-area-inset-left, 0px));
+}
+.tl-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+#tl {
+  position: sticky;
+  top: 0;
+  display: block;
+  width: 100%;
+  cursor: grab;
+}
+#tl.drag {
+  cursor: grabbing;
+}
+.panel {
+  width: 380px;
+  flex: none;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 14px 16px;
+}
+/* The panel takes the focus that a control it took away had, and a click's
+   in it: it shows a ring only where a key moved the focus. */
+.panel:focus {
+  outline: none;
+}
+.panel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.panel h2 {
+  font-size: 14px;
+  margin: 0 0 2px;
+  text-wrap: balance;
+}
+.panel h3 {
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  margin: 16px 0 6px;
+  font-weight: 600;
+}
+.panel .meta {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+/* A section's title is a button, which folds and opens it. */
+.panel h3.tog > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  user-select: none;
+}
+.panel h3.tog:hover {
+  color: var(--ink);
+}
+.panel h3.tog > button::before {
+  content: "";
+  flex: none;
+  border-left: 4.5px solid currentColor;
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+  transform: rotate(90deg);
+  transition: transform 0.12s;
+}
+.sec.shut > h3.tog > button::before {
+  transform: none;
+}
+.sec.shut > .body {
+  display: none;
+}
+.panel .text.answer {
+  margin-top: 0;
+}
+.panel .text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-2);
+  border-radius: 6px;
+  padding: 8px 10px;
+  max-height: 38vh;
+  overflow-y: auto;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 14px;
+  margin-top: 12px;
+}
+.facts div > span {
+  display: block;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+.facts div {
+  overflow-wrap: anywhere;
+}
+.facts div b {
+  font-weight: 600;
+}
+.bars {
+  display: grid;
+  grid-template-columns: 64px 1fr 44px;
+  gap: 3px 8px;
+  align-items: center;
+  font-size: 12px;
+}
+.bars .track {
+  height: 8px;
+  background: var(--surface-2);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.bars .fill {
+  height: 100%;
+  border-radius: 4px;
+}
+.bars .n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.bars.wide {
+  grid-template-columns: minmax(0, 10.5em) 1fr 44px;
+}
+.bars .lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bars .pick {
+  cursor: pointer;
+  border-radius: 3px;
+  width: 100%;
+}
+.bars .pick:hover,
+.bars .pick.on {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.mixg + .mixg {
+  margin-top: 10px;
+}
+.mixh {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-2);
+  margin-bottom: 4px;
+}
+.mix {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 1px 4px;
+  align-items: center;
+  font-size: 12px;
+  padding: 3px 0;
+  border-top: 1px solid var(--border);
+}
+.mix.off .nm,
+.mix.off .fg,
+.mix.off .lv {
+  opacity: 0.45;
+}
+.mix .nm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  width: 100%;
+}
+.mix .nm:hover {
+  text-decoration: underline;
+}
+.mix .lv {
+  grid-column: 1 / -1;
+  height: 4px;
+  background: var(--surface-2);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.mix .lv i {
+  display: block;
+  height: 100%;
+  background: var(--ink-3);
+}
+.mix .fg {
+  grid-column: 1 / -1;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.mix .fg .bad {
+  color: var(--critical);
+}
+.mix .mb {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  font-size: 11px;
+  line-height: 18px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.mix .mb:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.mix .mb.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+.mix .mb.safe:not(.on) {
+  border-style: dashed;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.failhead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.failhead b {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--critical);
+  font-variant-numeric: tabular-nums;
+}
+.list li.stack {
+  flex-direction: column;
+  gap: 1px;
+}
+.list li > div,
+.list li > button > .line {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  align-items: baseline;
+  flex: 1;
+}
+.list .msg {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.list li.on,
+.panel .text.on {
+  background: var(--hover);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.list .said {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chip {
+  font-size: 10.5px;
+  color: var(--ink-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 4px;
+  flex: none;
+  white-space: nowrap;
+}
+.btn.link {
+  border: 0;
+  background: none;
+  color: var(--accent);
+  padding: 0 2px;
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+}
+.list li {
+  padding: 3px 0;
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.list li:first-child {
+  border-top: 0;
+}
+.list .when {
+  color: var(--ink-2);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.list .what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list .err {
+  color: var(--critical);
+  flex: none;
+}
+/* A row a press acts on is a button that fills it, laid out as the row; one
+   that links to a forge has its link beside its button. */
+.list li.click {
+  cursor: pointer;
+  padding: 0;
+}
+.list li.click > button {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 0;
+  align-items: normal;
+}
+.list li.stack > button {
+  flex-direction: column;
+  gap: 1px;
+}
+/* The link and the title share the line: each as wide as its text where
+   both fit, else each half at least, the narrower whole, and each cut with
+   an ellipsis where it is cut. */
+.list li.linked {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, auto);
+  gap: 0;
+}
+.list li.linked > a {
+  padding: 3px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list li.linked .what::before {
+  content: " ";
+  white-space: pre;
+}
+.cmd {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.cmd .text {
+  flex: 1;
+  margin: 0;
+}
+.list li.click:hover {
+  background: var(--hover);
+}
+code,
+.mono {
+  font:
+    12px/1.4 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+}
+.row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+a.btn {
+  text-decoration: none;
+  display: inline-block;
+}
+.btn:disabled,
+.seg button:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: var(--surface);
+  color: var(--ink-2);
+}
+.nav {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-self: center;
+}
+.nav .seg button {
+  font-size: 15px;
+  line-height: 1;
+  padding-inline: 10px;
+}
+.fold-top {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 8px;
+}
+.fold-top svg {
+  transition: transform 0.15s;
+}
+body.top-folded .fold-top svg {
+  transform: rotate(180deg);
+}
+body.top-folded .controls,
+body.top-folded .stats,
+body.top-folded .legend,
+body.top-folded .overview {
+  display: none;
+}
+.tl-box {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.tl-box .tl-wrap {
+  flex: 1;
+}
+.fold {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  z-index: 4;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.fold:hover {
+  border-color: var(--border);
+  color: var(--ink);
+  background: var(--hover);
+}
+.panel-box {
+  position: relative;
+  display: flex;
+  flex: none;
+  min-height: 0;
+}
+main.panel-folded .panel-box {
+  display: none;
+}
+.colors {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
+}
+.colors[hidden] {
+  display: none;
+}
+.colors .sw {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+  padding: 0;
+}
+.colors .sw.on {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+/* The title clears the fold's button. */
+.panel > :first-child {
+  padding-right: 24px;
+}
+.cursor {
+  position: absolute;
+  width: 1px;
+  background: var(--ink-3);
+  opacity: 0.55;
+  pointer-events: none;
+  z-index: 1;
+}
+.cursor[hidden] {
+  display: none;
+}
+.cursor span {
+  position: absolute;
+  top: 5px;
+  left: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 11px;
+  line-height: 17px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cursor.flip span {
+  left: auto;
+  right: 4px;
+}
+.cursor.playhead {
+  background: var(--marker);
+  opacity: 1;
+  width: 2px;
+  margin-left: -1px;
+  z-index: 2;
+}
+.cursor.playhead span {
+  background: var(--marker);
+  top: 24px;
+}
+.align {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  background: var(--surface);
+  border-radius: inherit;
+  touch-action: none;
+}
+.align[hidden] {
+  display: none;
+}
+/* Align's bar's place, while Align is closed and its bar renders nothing. */
+.alignBar:empty {
+  display: none;
+}
+.alignBar {
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  z-index: 4;
+  display: flex;
+  gap: 4px;
+}
+.alignBar select {
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 2px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
+  max-width: 112px;
+}
+#alignBtn[aria-pressed="true"] {
+  color: var(--surface);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.pop h4 {
+  margin: 8px 0 4px;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.pop h4:first-child {
+  margin-top: 2px;
+}
+.pop.loc {
+  width: 400px;
+}
+.loc li {
+  align-items: center;
+  gap: 6px;
+}
+.loc .num {
+  flex: none;
+  min-width: 14px;
+  color: var(--marker);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.loc .num.view {
+  color: var(--ink-2);
+}
+.loc input.name {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+}
+.loc input.name:hover,
+.loc input.name:focus {
+  border-color: var(--border);
+  background: var(--surface);
+}
+.loc .at {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+.loc .list button {
+  margin-left: 0;
+}
+dialog.keys {
+  max-width: min(720px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 20px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+}
+dialog.keys::backdrop {
+  background: rgba(0, 0, 0, 0.25);
+}
+dialog.keys h2 {
+  font-size: 15px;
+  margin: 0 0 4px;
+}
+dialog.keys .cols {
+  columns: 2 300px;
+  column-gap: 28px;
+}
+dialog.keys section {
+  break-inside: avoid;
+  margin-top: 10px;
+}
+dialog.keys h3 {
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+dialog.keys dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+dialog.keys dt {
+  color: var(--ink);
+  white-space: nowrap;
+}
+dialog.keys dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+dialog.keys kbd {
+  font:
+    11px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+.go {
+  cursor: pointer;
+  color: var(--accent);
+}
+.go:hover {
+  text-decoration: underline;
+}
+.text.go {
+  color: inherit;
+}
+.text.go:hover {
+  text-decoration: none;
+  background: var(--hover);
+}
+a {
+  color: var(--accent);
+}
+.tip {
+  position: fixed;
+  z-index: 10;
+  pointer-events: none;
+  max-width: 380px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
+}
+.tip b {
+  font-weight: 600;
+}
+.tip .k {
+  color: var(--ink-2);
+}
+.tip .mono {
+  overflow-wrap: anywhere;
+}
+.empty {
+  color: var(--ink-2);
+}
+@media (max-width: 900px) {
+  body {
+    overflow: auto;
+    height: auto;
+  }
+  main {
+    flex-direction: column;
+  }
+  .tl-wrap {
+    height: 70vh;
+    flex: none;
+  }
+  .panel {
+    width: auto;
+    max-height: none;
+  }
+  .tl-box {
+    flex: none;
+  }
+  .panel-box .panel {
+    flex: 1;
+  }
+  input[type="search"] {
+    width: 100%;
+  }
+  .find {
+    width: 100%;
+  }
+  .find input[type="search"] {
+    flex: 1;
+    width: auto;
+  }
+}
