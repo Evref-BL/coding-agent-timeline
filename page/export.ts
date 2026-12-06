@@ -1,5 +1,6 @@
 // Export: the view as a page of its own.
 
+import { signal, type ReadonlySignal } from "@preact/signals";
 import type { LeftOut, PageData, Picked, Session, View } from "../lib/data.ts";
 import { VERSION } from "../lib/data-rules.ts";
 import {
@@ -44,15 +45,13 @@ import {
   repoOf,
   repoProj,
 } from "./data.ts";
-import { esc, fmt, lowerBound } from "./format.ts";
+import { lowerBound } from "./format.ts";
 import { SCOPES, state, view } from "./state.ts";
-import { $ } from "./dom.ts";
 import { laneScale } from "./layout.ts";
 import { markers } from "./markers.ts";
 import { SORTS, order, shownItem, shownRepo, shownSession } from "./lanes.ts";
 import { laneColors } from "./draw.ts";
 import { toInput } from "./history.ts";
-import { placePop } from "./ui/popover.tsx";
 
 // ---- Export ---------------------------------------------------------------
 // The view as a page of its own: this page, cloned as it was served, holding
@@ -68,47 +67,67 @@ import { placePop } from "./ui/popover.tsx";
 // text, stay under the options above.
 // A report keeps the calls, their details and failures, and leaves out
 // what was written: the prompts, the answers, the titles and branches, and
-// each call's arguments and answer.
-const exportKeep = REPORT
-  ? {
-      prompts: false,
-      answers: false,
-      titles: false,
-      branches: false,
-      subjects: false,
-      details: true,
-      fails: true,
-      search: false,
-      depth: false,
-      logs: false,
-    }
-  : {
-      prompts: true,
-      answers: true,
-      titles: true,
-      branches: true,
-      subjects: true,
-      details: true,
-      fails: true,
-      search: true,
-      logs: true,
-    };
+// each call's arguments and answer. Export's box makes these choices.
+const keepSignal = signal<Readonly<Record<string, boolean>>>(
+  REPORT
+    ? {
+        prompts: false,
+        answers: false,
+        titles: false,
+        branches: false,
+        subjects: false,
+        details: true,
+        fails: true,
+        search: false,
+        depth: false,
+        logs: false,
+      }
+    : {
+        prompts: true,
+        answers: true,
+        titles: true,
+        branches: true,
+        subjects: true,
+        details: true,
+        fails: true,
+        search: true,
+        logs: true,
+      },
+);
+/** What the export keeps of the texts EXPORT_KEEP names, by key. */
+export const exportKeep: ReadonlySignal<Readonly<Record<string, boolean>>> = keepSignal;
+export function setKeep(k: string, on: boolean) {
+  keepSignal.value = { ...keepSignal.value, [k]: on };
+}
 // What there is to keep: a search only with a search, a call's arguments
 // and answer only in a report, which holds no commits or pull requests, and
 // nothing the data left out already.
-const keepable = (k) =>
+export const keepable = (k) =>
   (k !== "search" || state.q) &&
   (k !== "depth" || D.depth) &&
   (k !== "subjects" || !REPORT) &&
   (k !== "logs" || EVIDENCE.some(isLog)) &&
   !leftOut(k);
-const keptEvidence = (list) => (exportKeep.logs ? list : list.filter((x) => !isLog(x)));
+const pluginSignal = signal<Readonly<Record<string, boolean>>>(
+  Object.fromEntries(PLUGINS.map(([name]) => [name, true])),
+);
+/** Whether the export keeps each plugin's kinds and resources, by name. */
+export const exportPlugins: ReadonlySignal<Readonly<Record<string, boolean>>> = pluginSignal;
+export function setPlugin(name: string, on: boolean) {
+  pluginSignal.value = { ...pluginSignal.value, [name]: on };
+}
 let exportCounts: Record<string, number> = {};
-const exportPlugins = Object.fromEntries(PLUGINS.map(([name]) => [name, true]));
-function exportData(): PageData {
+/** The export of the view as it is now, keeping what `keep` and `plugged`
+ * say: its data, and how many answers, branches, calls held in depth and logs
+ * it may keep. */
+export function makeExport(keep = exportKeep.value, plugged = exportPlugins.value) {
+  const data = exportData(keep, plugged);
+  return { data, counts: exportCounts };
+}
+function exportData(keep: Readonly<Record<string, boolean>>, plugged: Readonly<Record<string, boolean>>): PageData {
   const A = Math.floor(view.a),
-    B = Math.ceil(view.b),
-    keep = exportKeep;
+    B = Math.ceil(view.b);
+  const keptEvidence = (list) => (keep.logs ? list : list.filter((x) => !isLog(x)));
   const T = (t) => Math.min(Math.max(t, A), B) - A;
   // A turn's messages in range, in seconds after t.
   const textsIn = (p, t) =>
@@ -323,7 +342,7 @@ function exportData(): PageData {
   // The plugins kept: their kinds' calls and their resources in range on the
   // lanes shown, re-indexed.
   const plugins: Record<string, any> = {},
-    dropped = new Set(RT.filter((t) => !exportPlugins[t.plugin]).map((t) => t.key));
+    dropped = new Set(RT.filter((t) => !plugged[t.plugin]).map((t) => t.key));
   // What the view has picked, by its index in the export: an item's is
   // found with its resource type, below.
   const pickedAt = {
@@ -340,7 +359,7 @@ function exportData(): PageData {
   let pickOut: View["pick"] = q && at >= 0 ? { k: q.k, i: at } : null;
   let rtOut = 0;
   PLUGINS.forEach(([name, p]) => {
-    if (!exportPlugins[name]) return;
+    if (!plugged[name]) return;
     plugins[name] = {
       label: p.label,
       kinds: (p.kinds || []).map((k) => ({ n: k.n, c: k.c, calls: k.calls.map((i) => cMap[i]).filter((n) => n >= 0) })),
@@ -456,123 +475,24 @@ function exportOrder(projects, sessions, repos, prs, releases, plugins: Record<s
       ]),
   );
 }
-async function exportHtml(data) {
+/** The page of an export: this page as it was served, holding `data`. */
+export async function exportHtml(data: PageData) {
   const doc = SKELETON.cloneNode(true) as HTMLElement;
   doc.querySelector("#data").textContent = await pack(JSON.stringify(data));
   return "<!doctype html>\n" + doc.outerHTML;
 }
-const fmtSize = (n) =>
+export const fmtSize = (n) =>
   n < 1e6 ? `${Math.max(1, Math.round(n / 1e3)).toLocaleString()} KB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
-// The file the dialog's choices make, packed while the dialog shows; the
-// latest choices win.
-let exportFile = null;
-const exportName = () => {
+/** The name the export's file is saved under. */
+export const exportName = () => {
   const st = (t) => toInput(t).replace(/[-:]/g, "").replace("T", "-");
   return `${REPORT ? "report-" + S[0].id : "timeline"}-${st(view.a)}-${st(view.b)}.html`;
 };
 // The marks the report command leaves where it blanked a string, as
 // lib/redact.ts's BLANKED.
-const BLANKED = /\[redacted (?:secret|email|user|host)\]/g;
-function renderExport() {
-  const d = exportData(),
-    n = d.calls.length / 8,
-    file = (exportFile = exportHtml(d).then((html) => ({ html, name: exportName() })));
-  const count = (v, w) =>
-    `<li><span class="what">${esc(w)}</span><span class="when" style="margin-left:auto">${v.toLocaleString()}</span></li>`;
-  const texts = {
-    prompts: d.prompts.filter((p) => p.k < 3).length,
-    answers: exportCounts.answers,
-    titles: d.sessions.length,
-    branches: exportCounts.branches,
-    subjects: d.commits.length + d.prs.length,
-    details: d.details.length - 1,
-    fails: d.failMsgs.length,
-    search: "“" + state.q + "”",
-    depth: exportCounts.depth,
-    logs: exportCounts.logs,
-  };
-  const blanked = REPORT ? (JSON.stringify(d).match(BLANKED) || []).length : 0;
-  $("expPop").innerHTML =
-    (REPORT
-      ? `<p class="note">The report to send: this session from ${esc(fmt(view.a))} to ${esc(fmt(view.b))}, its calls, their tools, times and failures, and what you tick below. Anything else is not in the file.</p>` +
-        `<p class="note warn">A report is for the maintainers you send it to, never for a public issue, a gist or a paste service. Tick a part only if you would let them read it. The home folder reads ~, and ${blanked ? blanked.toLocaleString() + " string" + (blanked === 1 ? " shaped like a secret, an email or a name is" : "s shaped like secrets, emails or names are") : "strings shaped like secrets, emails or names are"} blanked: a best effort, so preview it before you send it.</p>`
-      : `<p class="note">A page of its own, the same timeline holding only what this view shows: ${esc(fmt(view.a))} – ${esc(fmt(view.b))}, the lanes shown${state.project >= 0 ? ", " + esc(D.projects[state.project]) : ""}. Anything else is not in the file. The names of projects, repositories and resources, release tags and commit hashes are always in it.</p>`) +
-    // A report holds one session, and no commits, pull requests or releases.
-    `<ul class="list">${REPORT ? "" : count(d.sessions.length, "Sessions")}${count(d.prompts.length, "Prompts")}${count(n, "Tool calls")}` +
-    `${REPORT ? "" : count(d.commits.length, "Commits") + count(d.prs.length, "Pull requests") + count(d.releases.length, "Releases")}` +
-    `${Object.values<any>(d.plugins)
-      .flatMap((p) => p.resources)
-      .map((t) => count(t.items.length, t.name))
-      .join("")}</ul>` +
-    `<p class="note">Projects: ${d.projects.map(esc).join(", ") || "none"}${d.repos.length || d.prs.length ? ` · Repositories: ${[...new Set([...d.repos, ...d.prs.map((p) => p.r), ...d.releases.map((r) => r.r)])].map((r) => esc(r.split("/").pop())).join(", ")}` : ""}</p>` +
-    `<fieldset><legend>Keep</legend>${Object.entries(EXPORT_KEEP)
-      .filter(([k]) => keepable(k) && (!REPORT || texts[k]))
-      .map(
-        ([k, label]) =>
-          `<label><input type="checkbox" data-keep="${k}"${exportKeep[k] ? " checked" : ""}> ${esc(label)} <span class="note">· ${esc(texts[k].toLocaleString())}</span></label>`,
-      )
-      .join("")}</fieldset>` +
-    (PLUGINS.length
-      ? `<fieldset><legend title="A plugin left out takes its kinds and resources out of the file. Its calls stay, under the base's kinds, with their details and failure messages unless left out above.">Plugins</legend>${PLUGINS.map(
-          ([name, p]) =>
-            `<label><input type="checkbox" data-plugin="${esc(name)}"${exportPlugins[name] ? " checked" : ""}> ${esc(p.label || name)} <span class="note">· ${esc(
-              [...(p.kinds || []).map((k) => k.n + " calls"), ...(p.resources || []).map((t) => t.name)].join(", "),
-            )}</span></label>`,
-        ).join("")}</fieldset>`
-      : "") +
-    `<div class="row"><button class="btn" id="expPreview">Preview</button><button class="btn" id="expSave">Save…</button>` +
-    `<span class="note" id="expSize" style="margin-left:auto;align-self:center">…</span></div>`;
-  void file.then((f) => {
-    if (file === exportFile && $("expSize")) $("expSize").textContent = fmtSize(f.html.length);
-  });
-  $("expPop")
-    .querySelectorAll("[data-keep]")
-    .forEach(
-      (b) =>
-        (b.onchange = () => {
-          exportKeep[b.dataset.keep] = b.checked;
-          renderExport();
-        }),
-    );
-  $("expPop")
-    .querySelectorAll("[data-plugin]")
-    .forEach(
-      (b) =>
-        (b.onchange = () => {
-          exportPlugins[b.dataset.plugin] = b.checked;
-          renderExport();
-        }),
-    );
-  $("expPreview").onclick = previewExport;
-  $("expSave").onclick = () => file.then((f) => saveExport(f.html, f.name));
-}
-// The export in a frame over the page, as someone opening the file sees it.
-async function previewExport() {
-  const data = exportData(),
-    name = exportName(),
-    html = await exportHtml(data);
-  $("expPop").hidden = true;
-  $("expBtn").setAttribute("aria-expanded", "false");
-  const box = document.createElement("div");
-  box.className = "expView";
-  box.innerHTML =
-    `<div class="bar"><b>Preview of the export</b><span class="note">${esc(name)} · ${fmtSize(html.length)}</span>` +
-    `<button class="btn" data-a="save">Save…</button><button class="btn" data-a="close">Close</button></div>`;
-  const frame = document.createElement("iframe");
-  frame.title = "Preview of the export";
-  frame.srcdoc = html;
-  box.append(frame);
-  document.body.append(box);
-  box.querySelector<HTMLElement>('[data-a="save"]').onclick = () => saveExport(html, name);
-  // The frame shares this page's storage: what it kept goes with it.
-  box.querySelector<HTMLElement>('[data-a="close"]').onclick = () => {
-    box.remove();
-    try {
-      for (const k of ["order", "hidden", "scopeOff"]) localStorage.removeItem(`usage-timeline.export.${k}.${data.id}`);
-    } catch {}
-  };
-}
-async function saveExport(html, name) {
+export const BLANKED = /\[redacted (?:secret|email|user|host)\]/g;
+/** Saves an export's page under `name`, where the browser asks where. */
+export async function saveExport(html: string, name: string) {
   if (window.showSaveFilePicker) {
     try {
       const h = await showSaveFilePicker({
@@ -593,10 +513,3 @@ async function saveExport(html, name) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-$("expBtn").onclick = () => {
-  const open = $("expPop").hidden;
-  $("expPop").hidden = !open;
-  placePop($("expPop"));
-  $("expBtn").setAttribute("aria-expanded", String(open));
-  if (open) renderExport();
-};

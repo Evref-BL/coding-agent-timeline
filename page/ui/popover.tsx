@@ -19,6 +19,12 @@ function close() {
   open.value = null;
 }
 
+/** Closes the popover `name`, if it is the one open: for code outside it, as
+ * the export's preview. */
+export function closePopover(name: string) {
+  if (open.value === name) close();
+}
+
 // A press outside the element that holds the open popover's button and box
 // closes it: on another popover's button too, which then opens its own.
 document.addEventListener("pointerdown", (e) => {

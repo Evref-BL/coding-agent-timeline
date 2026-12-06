@@ -1,12 +1,12 @@
 // The page's controls: Clear, history, folds, the keys buttons name, the
-// search's lanes, the cursor, zoom history, markers and views, the key
+// search's lanes, the cursor, zoom history, the toolbar's popovers, the key
 // sheet, Align and playback.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
-import { setUp, page, errors, tooltips, ROOT, open, saveExport, tmp, usePage } from "./helpers.ts";
+import { setUp, page, errors, tooltips, ROOT, open, saveExport, markup, tmp, usePage } from "./helpers.ts";
 
 setUp();
 
@@ -280,18 +280,11 @@ test("a click outside closes Locations, keeping the name typed in it; an export 
   await page.locator("#locBtn").click();
   assert.equal(await page.locator("#locPop [data-vw] input").inputValue(), "Morning");
   // An export clones the page as it was served: Locations' place is empty in
-  // it, even while Locations is open. The clicks are the page's own, for a
-  // click outside would close it.
-  await page.evaluate(() => {
-    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined;
-    document.querySelector<HTMLElement>("#expBtn")!.click();
-  });
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    page.evaluate(() => document.querySelector<HTMLElement>("#expSave")!.click()),
-  ]);
-  assert.ok(await page.locator("#locPop").isVisible());
-  const html = fs.readFileSync((await download.path())!, "utf8");
+  // it. Opening Export closes Locations: one popover is open at a time.
+  await page.locator("#expBtn").click();
+  assert.ok(await page.locator("#locPop").isHidden());
+  const [, file] = await saveExport("locations.html");
+  const html = fs.readFileSync(file, "utf8");
   assert.ok(html.includes('<div class="hid" id="loc"></div>'), "the export does not hold Locations' place, empty");
   assert.deepEqual(errors, []);
 });
@@ -382,19 +375,13 @@ test("Order shows when the lanes keep an order of their own, and puts them back;
     { repos: "name" },
   );
   // An export clones the page as it was served: Order's place is empty in
-  // it, even while Order is open. The clicks are the page's own, for a click
-  // outside would close it.
-  await page.evaluate(() => {
-    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined;
-    document.querySelector<HTMLElement>("#expBtn")!.click();
-  });
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    page.evaluate(() => document.querySelector<HTMLElement>("#expSave")!.click()),
-  ]);
-  assert.ok(await page.locator("#ordPop").isVisible());
-  const html = fs.readFileSync((await download.path())!, "utf8");
+  // it. Opening Export closes Order: one popover is open at a time.
+  await page.locator("#expBtn").click();
+  assert.ok(await page.locator("#ordPop").isHidden());
+  const [, file] = await saveExport("order.html");
+  const html = fs.readFileSync(file, "utf8");
   assert.ok(html.includes('<div class="hid" id="ord"></div>'), "the export does not hold Order's place, empty");
+  await button.click();
   await page.locator("#ordReset").click();
   assert.equal(await button.getAttribute("aria-pressed"), "false");
   assert.equal(await repos.inputValue(), "first");
@@ -558,20 +545,14 @@ test("Hidden lists the lanes hidden and shows them again, and goes once none is;
   assert.equal(await page.locator("#hidPop li").count(), 2);
   assert.equal(await focused(), "s:bbbb2222");
   // An export clones the page as it was served: Hidden's place is empty in
-  // it, even while Hidden is open. The clicks are the page's own, for a
-  // click outside would close it.
-  await page.evaluate(() => {
-    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined;
-    document.querySelector<HTMLElement>("#expBtn")!.click();
-  });
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    page.evaluate(() => document.querySelector<HTMLElement>("#expSave")!.click()),
-  ]);
-  assert.ok(await page.locator("#hidPop").isVisible());
-  const html = fs.readFileSync((await download.path())!, "utf8");
+  // it. Opening Export closes Hidden: one popover is open at a time.
+  await page.locator("#expBtn").click();
+  assert.ok(await page.locator("#hidPop").isHidden());
+  const [, file] = await saveExport("hidden.html");
+  const html = fs.readFileSync(file, "utf8");
   assert.ok(html.includes('<div class="hid" id="hid"></div>'), "the export does not hold Hidden's place, empty");
   // Esc closes it and gives the focus back to its button.
+  await button.click();
   await page.keyboard.press("Escape");
   assert.ok(await page.locator("#hidPop").isHidden());
   assert.equal(await focused(), "hidBtn");
@@ -620,12 +601,67 @@ test("a lane hidden or shown by a key while Hidden is open shows in its list", a
   assert.deepEqual(errors, []);
 });
 
+test("an export made with Export open is the page as it was served, whatever its surfaces show", async () => {
+  // Lanes hidden and in an order of their own, a marker and a view, and a
+  // search: each surface shows something of its own.
+  await page.evaluate(() => {
+    localStorage.setItem("usage-timeline.hidden", JSON.stringify(["s:bbbb2222"]));
+    localStorage.setItem("usage-timeline.order", JSON.stringify({ sort: { repos: "name" } }));
+  });
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
+  const box = (await page.locator("#tl").boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.6, box.y + 200);
+  await page.keyboard.press("m");
+  await page.locator("#locBtn").click();
+  await page.locator("#vsave").click();
+  await page.fill("#q", "price");
+  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#clearBtn")!.disabled);
+  await page.locator("#expBtn").click();
+  await page.waitForFunction(() => document.querySelector("#expSize")!.textContent !== "…");
+  const [data, file, name] = await saveExport("surfaces.html");
+  assert.ok(await page.locator("#expPop").isVisible(), "saving closed Export");
+  assert.match(name, /^timeline-\d{8}-\d{4}-\d{8}-\d{4}\.html$/);
+  assert.deepEqual([data.init.q, data.init.markers!.length], ["price", 1]);
+  assert.equal(
+    await markup(fs.readFileSync(file, "utf8")),
+    await markup(fs.readFileSync(path.join(tmp, "timeline.html"), "utf8")),
+    "the export's page is not the page as it was served",
+  );
+  assert.deepEqual(errors, []);
+});
+
+test("Esc closes Export; Preview closes it, and Close takes the preview away with what its page kept", async () => {
+  const focused = () => page.evaluate(() => document.activeElement!.id);
+  await page.locator("#expBtn").click();
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#expPop").isHidden());
+  assert.equal(await focused(), "expBtn");
+  await page.keyboard.press("Enter");
+  await page.locator("#expPreview").click();
+  await page.frameLocator(".expView iframe").locator("#stats").filter({ hasText: /\S/ }).waitFor();
+  assert.ok(await page.locator("#expPop").isHidden());
+  assert.equal(await page.locator("#expBtn").getAttribute("aria-expanded"), "false");
+  assert.match(await page.locator(".expView .note").innerText(), /^timeline-[\d-]+\.html · \d+ KB$/);
+  // The page's keys wait while it shows: M drops no marker.
+  await page.keyboard.press("m");
+  assert.equal(await page.locator("#locBtn").innerText(), "Locations");
+  // The frame shares the page's storage: Close takes what it kept away.
+  const kept = () =>
+    page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("usage-timeline.export.")));
+  assert.ok((await kept()).length, "the preview's page kept nothing");
+  await page.locator('.expView [data-a="close"]').click();
+  assert.equal(await page.locator(".expView").count(), 0);
+  assert.deepEqual(await kept(), []);
+  assert.deepEqual(errors, []);
+});
+
 test("opening a popover closes the one open, from the keyboard too", async () => {
   // Hidden shows while a lane is hidden.
   await page.evaluate(() => localStorage.setItem("usage-timeline.hidden", JSON.stringify(["s:bbbb2222"])));
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
-  const names = ["loc", "ord", "hid"];
+  const names = ["loc", "ord", "hid", "exp"];
   for (const name of [...names, names[0]]) {
     await page.locator(`#${name}Btn`).focus();
     await page.keyboard.press("Enter");
