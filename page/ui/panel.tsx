@@ -115,7 +115,7 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
         data-fs={`${key}:${v}`}
         title={tip || undefined}
         aria-pressed={q[key] === v}
-        onClick={(e) => keepFocus(e.currentTarget, () => pickFails({ [key]: v }))}
+        onClick={(e) => keepFocus(e.currentTarget, "same", () => pickFails({ [key]: v }))}
       >
         {label}
       </button>
@@ -179,6 +179,7 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
               class={q.t === t ? "on" : undefined}
               data-fs={`t:${t}`}
               pressed={q.t === t}
+              shows="same"
               press={() => pickFails({ t })}
             >
               <span class="what">{D.tools[t]}</span>
@@ -203,6 +204,7 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
               class={q.p === p ? "stack on" : "stack"}
               data-fs={`p:${p}`}
               pressed={q.p === p}
+              shows="same"
               press={() => pickFails({ p })}
             >
               <div>
@@ -229,7 +231,7 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
                     ? ` of ${D.tools[q.t]}`
                     : `, then: ${NEXT[q.n]}`) +
               " "}
-            <button class="btn link" id="fclear" onClick={(e) => keepFocus(e.currentTarget, clearFails)}>
+            <button class="btn link" id="fclear" onClick={(e) => keepFocus(e.currentTarget, "same", clearFails)}>
               clear
             </button>
           </h3>
@@ -238,7 +240,7 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
           </p>
           <ul class="list">
             {shown.map((i) => (
-              <ClickRow key={i} class="stack" data-fc={i} press={() => pick("call", i, true)}>
+              <ClickRow key={i} class="stack" data-fc={i} shows="other" press={() => pick("call", i, true)}>
                 <div>
                   <span class="when">{fmt(cS[i])}</span>
                   <span class="what">
@@ -353,7 +355,7 @@ const MAX_FOUND = 60;
 const short = (r: string) => r.split("/").pop();
 /** A row of what was found: a press goes to it. */
 const Row = ({ go, i, t, children }: { go: string; i: number; t: number | null; children: ComponentChildren }) => (
-  <ClickRow data-go={go} data-i={i} press={() => goTo(go, i)}>
+  <ClickRow data-go={go} data-i={i} shows="other" press={() => goTo(go, i)}>
     <span class="when">{t != null ? dfDay.format(dateOf(t)) : ""}</span>
     <span class="what">{children}</span>
   </ClickRow>
@@ -528,7 +530,7 @@ function Found({ qm }) {
 // ---- A turn -------------------------------------------------------------------
 /** A step button: through the turns, or through your prompts. */
 const Step = ({ id, title, off, onStep, children }) => (
-  <button class="btn" id={id} title={title} disabled={off} onClick={(e) => keepFocus(e.currentTarget, onStep)}>
+  <button class="btn" id={id} title={title} disabled={off} onClick={(e) => keepFocus(e.currentTarget, "same", onStep)}>
     {children}
   </button>
 );
@@ -556,7 +558,7 @@ function Turn({ k }: { k: number }) {
   return (
     <>
       <h2>
-        <span class="go" data-pk={`session:${p.s}`} {...pressable((e) => openRow(e, `session:${p.s}`))}>
+        <span class="go" data-pk={`session:${p.s}`} {...pressable("other", (e) => openRow(e, `session:${p.s}`))}>
           {sessionName(p.s)}
         </span>
       </h2>
@@ -594,14 +596,14 @@ function Turn({ k }: { k: number }) {
         >
           Prompt →
         </Step>
-        <button class="btn" id="zt" onClick={(e) => keepFocus(e.currentTarget, () => select(k, true))}>
+        <button class="btn" id="zt" onClick={(e) => keepFocus(e.currentTarget, "same", () => select(k, true))}>
           Zoom to turn
         </button>
         <button
           class="btn"
           id="cl"
           title="Close it (Esc, which clears the other highlights too)"
-          onClick={(e) => keepFocus(e.currentTarget, closeTurn)}
+          onClick={(e) => keepFocus(e.currentTarget, "other", closeTurn)}
         >
           Close
         </button>
@@ -705,7 +707,10 @@ function Turn({ k }: { k: number }) {
               return webUrl(q.u) ? (
                 <li key={i} class="click linked" data-pk={`pr:${i}`}>
                   <a href={q.u} target="_blank" rel="noopener">{`${q.r}${prNum(q)}`}</a>
-                  <button class="plain" onClick={(e) => keepFocus(e.currentTarget, () => openRow(e, `pr:${i}`))}>
+                  <button
+                    class="plain"
+                    onClick={(e) => keepFocus(e.currentTarget, "other", () => openRow(e, `pr:${i}`))}
+                  >
                     <span class="what">{q.x}</span>
                   </button>
                 </li>
