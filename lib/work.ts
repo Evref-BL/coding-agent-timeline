@@ -1006,6 +1006,9 @@ interface Checkout {
   /** When its reflog starts, where it has one: a worktree's, when it was
    * made, which may be after an earlier folder of the same place. */
   since: number | null;
+  /** Whether it is a worktree of another checkout's repository, or a
+   * submodule: a folder made when its reflog starts. */
+  linked: boolean;
 }
 // A reflog line: the old and new commits, who, when, and its message.
 const MOVE = / (\d+) [+-]\d{4}\tcheckout: moving from (\S+) to (\S+)$/;
@@ -1134,6 +1137,7 @@ function readCheckout(top: string): Checkout {
   return {
     repo: /github\.com/i.test(url) ? name : null,
     since: first ? Number(first[1]) : null,
+    linked: link !== null,
     branchAt(t) {
       let b: string | null = null;
       for (const m of moves) {
@@ -1376,7 +1380,8 @@ function prWork(o: PrsOptions): PrWork {
         seen.add(key);
         wantedCalls.add(r.id);
       }
-      if (r.cwd === null) return;
+      // A folder that is no absolute path names no place.
+      if (r.cwd === null || !path.isAbsolute(r.cwd)) return;
       const w: Work = {
         host: hostOf.get(holder) ?? "claude",
         session: r.session,
@@ -1430,10 +1435,11 @@ function prWork(o: PrsOptions): PrWork {
   const mine: Work[] = [];
   added.sort((a, b) => b.dir.length - a.dir.length || a.t - b.t);
   const within = (place: string, dir: string) => place === dir || place.startsWith(dir + path.sep);
+  // The branch the last command before `t` put the folder of `place` on: a
+  // command after it says nothing of it.
   const addedAt = (place: string, t: number) => {
     const dir = added.find((a) => within(place, a.dir))?.dir;
-    const same = added.filter((a) => a.dir === dir);
-    return (same.findLast((a) => a.t <= t) ?? same[0])?.branch ?? null;
+    return added.findLast((a) => a.dir === dir && a.t <= t)?.branch ?? null;
   };
   const missing = new Map<string, boolean>();
   const isMissing = (d: string) => {
@@ -1452,9 +1458,13 @@ function prWork(o: PrsOptions): PrWork {
     if (c !== null && c !== "gone" && (inGoneCwd || inGoneAdded)) c = "gone";
     if (c === null) continue;
     if (c !== "gone") {
-      // Before its reflog starts, a worktree's folder may have been
-      // another's, on the branch a command put it on.
-      w.branch = (c.since !== null && w.t < c.since ? addedAt(w.place, w.t) : null) ?? c.branchAt(w.t);
+      // Before its reflog starts, a worktree's folder was not there, or was
+      // another's, on the branch a command put it on; a checkout's own
+      // reflog may have lost its oldest lines.
+      w.branch =
+        c.since !== null && w.t < c.since
+          ? (addedAt(w.place, w.t) ?? (c.linked ? null : c.branchAt(w.t)))
+          : c.branchAt(w.t);
       w.repo = c.repo;
     } else
       w.branch =

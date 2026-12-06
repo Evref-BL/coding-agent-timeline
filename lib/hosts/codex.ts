@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { baseName } from "../calls.ts";
 import { textOf } from "../failures.ts";
@@ -100,6 +101,18 @@ function bytes(locator: string, head?: number): Buffer {
 }
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+/** A folder as Codex wrote it: a path, or a file: URL in older versions;
+ * null for none, or one that is no absolute path. */
+function folder(v: unknown): string | null {
+  let f = str(v);
+  if (f?.startsWith("file:"))
+    try {
+      f = fileURLToPath(f);
+    } catch {
+      return null;
+    }
+  return f && path.isAbsolute(f) ? f : null;
+}
 
 /** What a rollout's first line says of its thread; null where it says none. */
 function metaOf(file: string): Meta | null {
@@ -127,7 +140,7 @@ function metaOf(file: string): Meta | null {
   return {
     id,
     t,
-    cwd: str(p.cwd) ?? "",
+    cwd: folder(p.cwd) ?? "",
     version: str(p.cli_version),
     client: str(p.originator) ?? str(p.source),
     spawnedBy: str(thread?.parent_thread_id) ?? (spawn ? str(p.parent_thread_id) : null),
@@ -420,7 +433,7 @@ function nestedCall(item: Dict): { name: string; input: unknown; cwd: string | n
       return {
         name: "exec_command",
         input: { command: item.command, cwd: item.cwd },
-        cwd: str(item.cwd),
+        cwd: folder(item.cwd),
         failed: failed || (typeof item.exit_code === "number" && item.exit_code !== 0),
       };
     case "FileChange":
@@ -975,8 +988,8 @@ function read(
               if (!agent && str(p.cli_version)) s.version = str(p.cli_version);
               return;
             case "turn_context":
-              if (str(p.cwd)) {
-                cwd = str(p.cwd);
+              if (folder(p.cwd)) {
+                cwd = folder(p.cwd);
                 if (!agent) s.cwds.add(cwd!);
               }
               model = str(p.model) ?? model;

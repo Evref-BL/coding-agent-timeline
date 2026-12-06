@@ -618,6 +618,10 @@ describe("prs, in harder cases", () => {
 
     const p = session(P, big)
       .prompt(T(8, 45), "Start")
+      // In big-wt's place before any folder was there: on no branch, not on
+      // the branch a command put it on later.
+      .call(T(8, 46), "toolu_c00", "Write", { file_path: path.join(wt, "early.ts"), content: "e" })
+      .result(T(8, 46, 1), "toolu_c00", "ok")
       // Before the first move: on main, not on the branch big is on now.
       .call(T(8, 50), "toolu_c0", "Edit", { file_path: path.join(big, "c.ts"), old_string: "a", new_string: "b" })
       .result(T(8, 50, 1), "toolu_c0", "ok")
