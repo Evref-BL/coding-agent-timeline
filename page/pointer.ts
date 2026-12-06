@@ -2,9 +2,9 @@
 // view, and dragging lanes.
 
 import { RT, dataStart, nowRel } from "./data.ts";
-import { changedView, colors, state, view } from "./state.ts";
+import { colors, placeView, state, view } from "./state.ts";
 import { ctx, ov, tl, wrap } from "./dom.ts";
-import { AXIS, GUTTER, H, RH, VK, W, keepHeights, laneScale, lanes, relayout, rhOf, vzoom } from "./layout.ts";
+import { AXIS, GUTTER, H, RH, VK, W, keepHeights, lanes, relayout, rhOf, setLaneScale, vzoom } from "./layout.ts";
 import { addMarker, recallView, stepMarker, views } from "./markers.ts";
 import { placeCursor, togglePlay } from "./playback.ts";
 import { align, closeAlign } from "./align.ts";
@@ -41,9 +41,7 @@ export function setView(a, b) {
     maxSpan = nowRel - dataStart + 4 * 86400;
   let span = Math.min(maxSpan, Math.max(minSpan, b - a));
   const c = (a + b) / 2;
-  view.a = c - span / 2;
-  view.b = c + span / 2;
-  changedView();
+  placeView(c - span / 2, c + span / 2);
   document.querySelectorAll("#presets button").forEach((btn) => btn.setAttribute("aria-pressed", "false"));
   relayout();
 }
@@ -66,7 +64,7 @@ tl.addEventListener(
       if (got && got.L.type === "session" && VK.length) {
         const key = laneKey(got.L),
           rh = Math.max(2, Math.min(60, rhOf(got.L) * Math.exp(-(e.deltaY || e.deltaX) * 0.004)));
-        laneScale[key] = rh / Math.max(1, RH);
+        setLaneScale(key, rh / Math.max(1, RH));
         keepHeights();
         relayout();
         return;
@@ -165,7 +163,7 @@ tl.addEventListener("pointerdown", (e) => {
 tl.addEventListener("pointermove", (e) => {
   if (sizing) {
     const rh = Math.max(2, Math.min(60, sizing.rh0 + (e.clientY - sizing.y0) / Math.max(1, VK.length)));
-    laneScale[sizing.key] = rh / Math.max(1, RH);
+    setLaneScale(sizing.key, rh / Math.max(1, RH));
     relayout();
     return;
   }
@@ -191,9 +189,7 @@ tl.addEventListener("pointermove", (e) => {
     }
     if (drag.moved) {
       const d = (-dx / (W - GUTTER - 10)) * (drag.b - drag.a);
-      view.a = drag.a + d;
-      view.b = drag.b + d;
-      changedView();
+      placeView(drag.a + d, drag.b + d);
       draw();
       drawOverview();
       hideTip();
@@ -266,7 +262,7 @@ tl.addEventListener("pointerleave", () => {
 tl.addEventListener("dblclick", (e) => {
   const eh = hit(e);
   if (eh && eh.kind === "edge") {
-    delete laneScale[eh.key];
+    setLaneScale(eh.key, null);
     keepHeights();
     relayout();
     return;

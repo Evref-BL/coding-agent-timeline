@@ -31,6 +31,7 @@ import { mountOrder } from "./ui/order.tsx";
 import { mountHidden } from "./ui/hidden.tsx";
 import { mountExport } from "./ui/export.tsx";
 import { mountSearch } from "./ui/search.tsx";
+import { mountPanel } from "./ui/panel.tsx";
 
 // The surfaces first: a draw that throws leaves them working. The page an
 // export clones was taken before any of this ran.
@@ -40,6 +41,7 @@ mountOrder();
 mountHidden();
 mountExport();
 mountSearch();
+mountPanel();
 
 $("foldPanel").onclick = () => setFold("panel", !folds.panel);
 $("foldTop").onclick = () => setFold("top", !folds.top);

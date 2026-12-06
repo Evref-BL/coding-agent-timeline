@@ -43,8 +43,9 @@ import {
   sessPrompts,
   wEnd,
 } from "./data.ts";
+import { signal, type ReadonlySignal } from "@preact/signals";
 import { dateOf, dfDay, dfTime, esc, fmtDur, lowerBound, prNum } from "./format.ts";
-import { changedView, colors, failMatch, init, markOn, readColors, state, toggled, view } from "./state.ts";
+import { colors, failMatch, init, markOn, readColors, state, toggled, view } from "./state.ts";
 import { search, sessionName } from "./search.ts";
 import { $, MAC, ctx, tl, wrap } from "./dom.ts";
 import { CTX_MAX, clearSearch } from "./controls.ts";
@@ -89,8 +90,12 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   drawAll();
 });
 
-export const xOf = (t) => GUTTER + ((t - view.a) / (view.b - view.a)) * (W - GUTTER - 10);
-export const tOf = (x) => view.a + ((x - GUTTER) / (W - GUTTER - 10)) * (view.b - view.a);
+// The range the draw draws, read from the view once as it starts: the draw
+// places each call, and a read through the view's signal costs more than a
+// plain field's. What the pointer is on is read against it too, as drawn.
+const drawn = { a: 0, b: 1 };
+export const xOf = (t) => GUTTER + ((t - drawn.a) / (drawn.b - drawn.a)) * (W - GUTTER - 10);
+export const tOf = (x) => drawn.a + ((x - GUTTER) / (W - GUTTER - 10)) * (drawn.b - drawn.a);
 
 // ---- Drawing --------------------------------------------------------------
 const STEPS = [60, 300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 7 * 86400];
@@ -114,23 +119,23 @@ export function localMidnight(t) {
   return d.getTime() / 1000 - T0;
 }
 function ticks() {
-  const span = view.b - view.a,
+  const span = drawn.b - drawn.a,
     px = W - GUTTER - 10;
   // Past the steps, two weeks or as many as keep the ticks 92 pixels apart.
   const step = STEPS.find((s) => (px * s) / span >= 92) || Math.ceil((92 * span) / px / (14 * 86400)) * 14 * 86400;
   const out = [];
   let t;
   if (step >= 86400) {
-    t = localMidnight(view.a);
-    while (t < view.a) t += 86400;
+    t = localMidnight(drawn.a);
+    while (t < drawn.a) t += 86400;
   } else {
-    const off = -dateOf(view.a).getTimezoneOffset() * 60;
-    t = Math.ceil((view.a + T0 + off) / step) * step - T0 - off;
+    const off = -dateOf(drawn.a).getTimezoneOffset() * 60;
+    t = Math.ceil((drawn.a + T0 + off) / step) * step - T0 - off;
   }
-  for (; t <= view.b; t += step) {
+  for (; t <= drawn.b; t += step) {
     if (step >= 86400) {
       t = localMidnight(t + 7200);
-      if (t < view.a) continue;
+      if (t < drawn.a) continue;
     }
     out.push(t);
   }
@@ -177,6 +182,8 @@ $("clearBtn").onclick = clearHighlights;
 export let frames = 0;
 export function draw() {
   frames++;
+  drawn.a = view.a;
+  drawn.b = view.b;
   if (!W) return;
   const top = wrap.scrollTop;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -190,8 +197,8 @@ export function draw() {
   ctx.rect(GUTTER, AXIS, W - GUTTER, H - AXIS);
   ctx.clip();
   if (step <= 12 * 3600) {
-    let d = localMidnight(view.a);
-    for (; d < view.b; d += 86400) {
+    let d = localMidnight(drawn.a);
+    for (; d < drawn.b; d += 86400) {
       const day = dateOf(d + 7200).getDay(),
         m = localMidnight(d + 7200);
       if (day === 0 || day === 6) {
@@ -294,7 +301,7 @@ export function draw() {
   ctx.font = "11px system-ui, -apple-system, sans-serif";
   ctx.fillText(
     ellipsize(
-      `${dfDay.format(dateOf(view.a))} – ${dfDay.format(dateOf(view.b))} · ${fmtDur(view.b - view.a)}`,
+      `${dfDay.format(dateOf(drawn.a))} – ${dfDay.format(dateOf(drawn.b))} · ${fmtDur(drawn.b - drawn.a)}`,
       GUTTER - 16,
     ),
     10,
@@ -366,13 +373,13 @@ function drawSoloButtons(top) {
 function drawContext(s, top, h) {
   const ps = sessPrompts[s];
   if (!ps.length || h < 4) return;
-  let j = Math.max(0, lowerBound(ps, view.a, (k) => P[k].t) - 1);
+  let j = Math.max(0, lowerBound(ps, drawn.a, (k) => P[k].t) - 1);
   const line = new Path2D(),
     area = new Path2D();
   let started = false,
     lastX = 0,
     lastY = 0;
-  for (; j < ps.length && P[ps[j]].t <= view.b; j++) {
+  for (; j < ps.length && P[ps[j]].t <= drawn.b; j++) {
     const p = P[ps[j]];
     if (!p.cx) continue;
     const x1 = Math.max(GUTTER, xOf(p.t)),
@@ -430,26 +437,40 @@ export const PALETTE = {
 const COLORS_KEY = D.span
   ? "usage-timeline.export.colors." + (D.id || `${D.span[0]}-${D.span[1]}`)
   : "usage-timeline.colors";
-export const laneColors = (() => {
+type Colours = Readonly<Record<string, string>>;
+const colours = signal<Colours>(
+  Object.freeze(
+    (() => {
+      try {
+        const v = JSON.parse(localStorage.getItem(COLORS_KEY) || "null");
+        return v && typeof v === "object" ? v : init.colors || {};
+      } catch {
+        return init.colors || {};
+      }
+    })(),
+  ),
+);
+/** Each lane's colour, a name of `PALETTE`, by the lane's key. An export
+ * holds them. */
+export const laneColors: ReadonlySignal<Colours> = colours;
+/** Gives the lane `key` the colour `c`, or none, and keeps the colours in
+ * storage. */
+function setColour(key: string, c: string) {
+  const next = { ...colours.peek() };
+  if (c) next[key] = c;
+  else delete next[key];
+  colours.value = Object.freeze(next);
   try {
-    const v = JSON.parse(localStorage.getItem(COLORS_KEY) || "null");
-    return v && typeof v === "object" ? v : init.colors || {};
-  } catch {
-    return init.colors || {};
-  }
-})();
-const keepColors = () => {
-  changedView();
-  try {
-    localStorage.setItem(COLORS_KEY, JSON.stringify(laneColors));
+    localStorage.setItem(COLORS_KEY, JSON.stringify(next));
   } catch {}
-};
+}
 function drawColors(top, first) {
+  const lc = laneColors.value;
   for (let li = first; li < lanes.length; li++) {
     const L = lanes[li],
       y = L.y - top + AXIS;
     if (y > H) break;
-    const c = PALETTE[laneColors[laneKey(L)]];
+    const c = PALETTE[lc[laneKey(L)]];
     if (!c || y + L.h < AXIS) continue;
     ctx.fillStyle = c;
     ctx.globalAlpha = 0.07;
@@ -464,7 +485,7 @@ function openColors(e, key) {
     Object.entries(PALETTE)
       .map(
         ([n, c]) =>
-          `<button class="sw${laneColors[key] === n ? " on" : ""}" data-c="${n}" title="${cap(n)}" aria-label="${cap(n)}" style="background:${c}"></button>`,
+          `<button class="sw${laneColors.value[key] === n ? " on" : ""}" data-c="${n}" title="${cap(n)}" aria-label="${cap(n)}" style="background:${c}"></button>`,
       )
       .join("") + `<button class="btn" data-c="" title="No colour">None</button>`;
   pop.hidden = false;
@@ -473,9 +494,7 @@ function openColors(e, key) {
   pop.querySelectorAll("[data-c]").forEach(
     (b) =>
       (b.onclick = () => {
-        if (b.dataset.c) laneColors[key] = b.dataset.c;
-        else delete laneColors[key];
-        keepColors();
+        setColour(key, b.dataset.c);
         pop.hidden = true;
         draw();
       }),
@@ -719,15 +738,15 @@ export const repoCommits = (L) =>
     : commitsBy[L.r] || [];
 export const repoRels = (L) => (L.repos ? L.repos.flatMap((r) => relBy[r] || []) : relBy[L.r] || []);
 function drawSteps(steps, top, bottom, color, alpha, what) {
-  const k0 = Math.max(0, lowerBound(steps, view.a, (r) => r[0]) - 1);
-  let max = stepAt(steps, view.a);
-  for (let k = k0; k < steps.length && steps[k][0] <= view.b; k++) max = Math.max(max, steps[k][1]);
+  const k0 = Math.max(0, lowerBound(steps, drawn.a, (r) => r[0]) - 1);
+  let max = stepAt(steps, drawn.a);
+  for (let k = k0; k < steps.length && steps[k][0] <= drawn.b; k++) max = Math.max(max, steps[k][1]);
   const scale = (bottom - top - 4) / Math.max(1, max);
   ctx.beginPath();
   ctx.moveTo(GUTTER, bottom);
-  let n = stepAt(steps, view.a);
+  let n = stepAt(steps, drawn.a);
   ctx.lineTo(GUTTER, bottom - n * scale);
-  for (let k = k0; k < steps.length && steps[k][0] <= view.b; k++) {
+  for (let k = k0; k < steps.length && steps[k][0] <= drawn.b; k++) {
     const x = Math.max(GUTTER, xOf(steps[k][0]));
     ctx.lineTo(x, bottom - n * scale);
     n = steps[k][1];
@@ -767,8 +786,8 @@ function drawRepo(L, y) {
     );
   else label(repoNames[L.r], y, L.h, search()?.repo[L.r] ? colors.accent : colors.ink);
   hline(y + L.h);
-  const a = view.a,
-    b = view.b,
+  const a = drawn.a,
+    b = drawn.b,
     qm = search(),
     rl = relLinks();
   if (L.repos && L.prRow) {
@@ -979,7 +998,7 @@ function drawItem(L, y) {
   ctx.globalAlpha = 0.55;
   if (markOn("run:" + t.key))
     for (const r of im.r) {
-      if (r[0] > view.b || r[1] < view.a) continue;
+      if (r[0] > drawn.b || r[1] < drawn.a) continue;
       const a = Math.max(GUTTER, xOf(r[0])),
         b = Math.max(a + 2, xOf(r[1]));
       ctx.beginPath();
@@ -987,7 +1006,7 @@ function drawItem(L, y) {
       ctx.fill();
     }
   ctx.globalAlpha = 1;
-  if (lifeOn && im.d != null && im.d >= view.a && im.d <= view.b) {
+  if (lifeOn && im.d != null && im.d >= drawn.a && im.d <= drawn.b) {
     ctx.fillStyle = colors["ink-2"];
     ctx.fillRect(xOf(im.d) - 1, y + 3, 2, L.h - 6);
   }
@@ -995,7 +1014,7 @@ function drawItem(L, y) {
   // found blue.
   const cs = t.itemCalls[L.i];
   let lastX = -9;
-  for (let j = lowerBound(cs, view.a, (k) => cS[k]); j < cs.length && cS[cs[j]] <= view.b; j++) {
+  for (let j = lowerBound(cs, drawn.a, (k) => cS[k]); j < cs.length && cS[cs[j]] <= drawn.b; j++) {
     const i = cs[j];
     if ((cF[i] & 1 && !state.side) || !markOn(kindMark[cK[i]])) continue;
     const x = Math.round(xOf(cS[i])),
@@ -1015,7 +1034,7 @@ function drawUsedItem(L, y) {
   const t = RT[L.rt];
   for (const i of new Set(litCalls())) {
     const m = t.callItem[i];
-    if (m < 0 || cS[i] < view.a || cS[i] > view.b) continue;
+    if (m < 0 || cS[i] < drawn.a || cS[i] > drawn.b) continue;
     const x = Math.round(xOf(cS[i]));
     if (x < GUTTER) continue;
     ctx.fillStyle = colors.ink;
@@ -1161,7 +1180,7 @@ function drawCalls(top) {
     if (CTXH) drawContext(L.s, y + PROW + 3 + callh + 2, CTXH - 3);
     hline(y + L.h);
     // Where it forked from its parent.
-    if (s.f != null && s.ft >= view.a && s.ft <= view.b && markOn("branch")) {
+    if (s.f != null && s.ft >= drawn.a && s.ft <= drawn.b && markOn("branch")) {
       const x = Math.round(xOf(s.ft)) + 0.5,
         r = Math.min(4, PROW * 0.32);
       ctx.strokeStyle = colors["ink-2"];
@@ -1189,7 +1208,9 @@ function drawCalls(top) {
       ctx.fillRect(x1, y + 1, x2 - x1, L.h - 2);
     }
   }
-  const lo = lowerBound(cS, view.a - maxDur, (v) => v);
+  const va = drawn.a,
+    vb = drawn.b,
+    lo = lowerBound(cS, va - maxDur, (v) => v);
   const paths = [[], []].map(() => colors.kinds.map(() => new Path2D()));
   const errs = new Path2D(),
     failsPicked = new Path2D(),
@@ -1202,13 +1223,13 @@ function drawCalls(top) {
     kindOn = kindMark.map((m) => markOn(m)),
     subagentOn = markOn("subagent"),
     errorOn = markOn("error");
-  for (let i = lo; i < N && cS[i] <= view.b; i++) {
+  for (let i = lo; i < N && cS[i] <= vb; i++) {
     // A subagent's call in its own row where it has one, at full strength.
     const gl = cA[i] >= 0 ? agentLane[cA[i]] : -1,
       ln = gl >= 0 ? gl : sessionLane[cSe[i]];
     if (ln < 0) continue;
     const e = cS[i] + cD[i];
-    if (e < view.a) continue;
+    if (e < va) continue;
     if (cF[i] & 1 && !sideOn) continue;
     const side = gl >= 0 ? 0 : cF[i] & 1;
     if (!kindOn[cK[i]] || (side && !subagentOn)) continue;
@@ -1261,7 +1282,7 @@ function callPlaces(i, top) {
   const out = [],
     gl = cA[i] >= 0 ? agentLane[cA[i]] : -1,
     L = lanes[gl >= 0 ? gl : sessionLane[cSe[i]]];
-  if (cS[i] > view.b || cS[i] + cD[i] < view.a) return out;
+  if (cS[i] > drawn.b || cS[i] + cD[i] < drawn.a) return out;
   const x1 = Math.max(GUTTER, xOf(cS[i])),
     w = Math.max(2, xOf(cS[i] + cD[i]) - x1);
   if (L && kRow[cK[i]] >= 0 && (gl >= 0 || !(cF[i] & 1) || state.side))
@@ -1271,7 +1292,7 @@ function callPlaces(i, top) {
       const m = t.callItem[i];
       if (m < 0) continue;
       const IL = lanes.find((L) => L.type === "item" && RT[L.rt] === t && L.i === m);
-      if (IL && cS[i] >= view.a) out.push([Math.round(xOf(cS[i])) - 0.5, IL.y - top + AXIS + 2, 1.5, IL.h - 4]);
+      if (IL && cS[i] >= drawn.a) out.push([Math.round(xOf(cS[i])) - 0.5, IL.y - top + AXIS + 2, 1.5, IL.h - 4]);
     }
   return out;
 }
@@ -1306,7 +1327,7 @@ function drawSessionOverlay(L, y, s = L.s) {
   if (markOn("compaction"))
     for (const j of sessCompactions[s]) {
       const t = COMPACTIONS[j][0];
-      if (t < view.a || t > view.b) continue;
+      if (t < drawn.a || t > drawn.b) continue;
       const x = Math.round(xOf(t)) + 0.5;
       if (x < GUTTER) continue;
       ctx.setLineDash([2, 2]);
@@ -1326,7 +1347,7 @@ function drawSessionOverlay(L, y, s = L.s) {
   if (markOn("apiError"))
     for (const j of sessApiErrors[s]) {
       const t = API_ERRORS[j][0];
-      if (t < view.a || t > view.b) continue;
+      if (t < drawn.a || t > drawn.b) continue;
       const x = xOf(t);
       if (x < GUTTER) continue;
       ctx.beginPath();
@@ -1334,13 +1355,13 @@ function drawSessionOverlay(L, y, s = L.s) {
       ctx.stroke();
     }
   ctx.lineWidth = 1;
-  const k0 = lowerBound(ps, view.a, (j) => P[j].t);
+  const k0 = lowerBound(ps, drawn.a, (j) => P[j].t);
   drawMessages(ps.length, (q) => P[ps[q]], k0, y);
   let lastX = -9;
   for (let q = k0; q < ps.length; q++) {
     const i = ps[q],
       p = P[i];
-    if (p.t > view.b) break;
+    if (p.t > drawn.b) break;
     if ((p.k === 4 && !state.notes) || (!markOn("prompt") && i !== state.sel)) continue;
     const x = xOf(p.t),
       selected = i === state.sel;
@@ -1397,7 +1418,7 @@ function drawMessages(n, at, k0, y) {
     if (!markOn(mark)) continue;
     ctx.fillStyle = color;
     let lastM = -9;
-    for (let q = Math.max(0, k0 - 1); q < n && at(q).t <= view.b; q++) {
+    for (let q = Math.max(0, k0 - 1); q < n && at(q).t <= drawn.b; q++) {
       const p = at(q);
       if (!p[key]) continue;
       for (const off of p[key]) {
@@ -1414,12 +1435,12 @@ function drawMessages(n, at, k0, y) {
 function drawAgentOverlay(L, y) {
   if (!AP.length) return;
   const js = agentPromptsOf[L.a],
-    k0 = lowerBound(js, view.a, (j) => AP[j].t);
+    k0 = lowerBound(js, drawn.a, (j) => AP[j].t);
   drawMessages(js.length, (q) => AP[js[q]], k0, y);
   const fill = apKind >= 0 ? colors.kinds[apKind] : colors["ink-2"],
     hw = Math.min(7, PROW * 0.42);
   let lastX = -9;
-  for (let q = k0; q < js.length && AP[js[q]].t <= view.b; q++) {
+  for (let q = k0; q < js.length && AP[js[q]].t <= drawn.b; q++) {
     const x = xOf(AP[js[q]].t),
       on = picked("aprompt", js[q]);
     if ((Math.abs(x - lastX) < 1 || !markOn("aprompt")) && !on) continue;

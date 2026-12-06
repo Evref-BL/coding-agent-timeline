@@ -442,8 +442,8 @@ function exportData(keep: Keep, plugged: Plugged): PageData {
       subs: sessions.map((o) => o.id).filter((id) => state.subs.has(id)),
       marks: [...state.hiddenMarks],
       markers: markers.value.filter((m) => m.t >= A + T0 && m.t <= B + T0),
-      heights: laneScale,
-      colors: laneColors,
+      heights: laneScale.value,
+      colors: laneColors.value,
       soloSafe: [...state.soloSafe],
     },
   };

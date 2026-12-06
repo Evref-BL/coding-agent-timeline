@@ -1,0 +1,727 @@
+// The panel beside the timeline: what is in view, what a search found, or
+// the turn selected. A pick's view, a commit's, a call's or a session's, is
+// still written by picks.ts, in a place of its own.
+
+import { Fragment, render, type ComponentChildren } from "preact";
+import {
+  D,
+  EVIDENCE,
+  FAIL_TIPS,
+  FC,
+  FPAT,
+  KINDS,
+  N,
+  NEXT,
+  P,
+  PROMPT_KINDS,
+  RT,
+  S,
+  cD,
+  cDe,
+  cF,
+  cFail,
+  cK,
+  cNext,
+  cS,
+  cSe,
+  cT,
+  cap,
+  commitsBy,
+  counted,
+  fCls,
+  fPat,
+  isLog,
+  leftOut,
+  nextMove,
+  noun,
+  numWord,
+  pCalls,
+  pCommits,
+  pEnd,
+  pErr,
+  pKinds,
+  pPrs,
+  pSide,
+  prRepo,
+  repoNames,
+  repoOf,
+  turnAP,
+  work,
+} from "../data.ts";
+import { dateOf, dfDay, fmt, fmtDur, fmtN, fmtUsd, fmtWork, lowerBound, prNum, webUrl } from "../format.ts";
+import { $ } from "../dom.ts";
+import { SCOPES, failMatch, settled, state } from "../state.ts";
+import { search, sessionName } from "../search.ts";
+import { itemKey, repoKey, shownSession } from "../lanes.ts";
+import { select, stepPrompt, turnSteps } from "../hover.ts";
+import { pick } from "../picks.ts";
+import { around, clearFails, closeTurn, goTo, pickFails, repoLastAt } from "../panel.ts";
+import { Mixer } from "./mixer.tsx";
+import {
+  AllFoundLanes,
+  Answer,
+  Calls,
+  Fact,
+  KindBars,
+  LaneSet,
+  Messages,
+  Section,
+  Subagents,
+  failMessage,
+  keepFocus,
+  openRow,
+  workFacts,
+} from "./parts.tsx";
+
+// ---- In view ----------------------------------------------------------------
+/** The failed calls in view, `failed`, of `calls` calls by tool `tools`: how
+ * many, why, what came next, which tools, and the error messages that
+ * repeat. Each can be picked: its calls are outlined on the timeline and
+ * listed, each opening its turn. */
+function Failures({ failed, calls, tools }: { failed: number[]; calls: number; tools: Map<number, number> }) {
+  if (!failed.length)
+    return (
+      <Section id="failed" title="Failed calls">
+        <p class="meta">None in view.</p>
+      </Section>
+    );
+  const byCls = new Map<number, number>(),
+    byPat = new Map<number, number>(),
+    byTool = new Map<number, number>(),
+    moves = NEXT.map(() => [0, 0]);
+  let main = 0;
+  for (const i of failed) {
+    const f = cFail[i];
+    if (f >= 0) {
+      byCls.set(fCls[f], (byCls.get(fCls[f]) || 0) + 1);
+      byPat.set(fPat[f], (byPat.get(fPat[f]) || 0) + 1);
+    }
+    byTool.set(cT[i], (byTool.get(cT[i]) || 0) + 1);
+    if (!(cF[i] & 1)) {
+      main++;
+      const m = nextMove(i);
+      moves[m][0]++;
+      if (m !== 6 && !(cF[cNext[i]] & 2)) moves[m][1]++;
+    }
+  }
+  const q = state.fsel || {};
+  const bar = (key: string, v: number, label: string, n: number, max: number, tip: string, color: string) => (
+    <Fragment key={v}>
+      <span
+        class={q[key] === v ? "lbl pick on" : "lbl pick"}
+        data-fs={`${key}:${v}`}
+        title={tip || undefined}
+        onClick={() => pickFails({ [key]: v })}
+      >
+        {label}
+      </span>
+      <div class="track">
+        <div class="fill" style={{ width: `${(n / max) * 100}%`, background: color }} />
+      </div>
+      <span class="n">{n.toLocaleString()}</span>
+    </Fragment>
+  );
+  const cls = [...byCls].sort((a, b) => b[1] - a[1]),
+    cmax = Math.max(1, ...cls.map((x) => x[1]));
+  const mmax = Math.max(1, ...moves.map((x) => x[0]));
+  const tl = [...byTool].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const pats = [...byPat].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const patTool = (p: number) => {
+    const t = new Map<number, number>();
+    for (const i of failed) if (cFail[i] >= 0 && fPat[cFail[i]] === p) t.set(cT[i], (t.get(cT[i]) || 0) + 1);
+    return [...t].sort((a, b) => b[1] - a[1])[0][0];
+  };
+  const rescued = moves.reduce((s, [, ok]) => s + ok, 0);
+  const picked = state.fsel ? failed.filter(failMatch) : [],
+    shown = picked.slice(-60).reverse();
+  return (
+    <>
+      <Section id="failed" title="Failed calls">
+        <div class="failhead">
+          <b>{failed.length.toLocaleString()}</b>
+          <span class="meta">{`of ${counted(calls, "call")} · ${((failed.length / Math.max(1, calls)) * 100).toFixed(1)}%`}</span>
+        </div>
+        <div class="bars wide" style={{ marginTop: "6px" }}>
+          {cls.map(([c, n]) => bar("c", c, FC[c], n, cmax, FAIL_TIPS[FC[c]], "var(--critical)"))}
+        </div>
+      </Section>
+      <Section
+        id="next"
+        title="After a failure"
+        tip="What the main agent's next call in the same turn was, after each of its failed calls"
+      >
+        <div class="bars wide">
+          {moves.map(([n, ok], m) =>
+            n
+              ? bar(
+                  "n",
+                  m,
+                  NEXT[m],
+                  n,
+                  mmax,
+                  m === 6 ? "No further call in the turn" : `${ok} of ${n} then succeeded`,
+                  "var(--ink-3)",
+                )
+              : null,
+          )}
+        </div>
+        <p class="meta">{`${counted(main, "failure")} of the main agent; ${rescued.toLocaleString()} ${noun(rescued, "was", "were")} followed by a call that succeeded.`}</p>
+      </Section>
+      <Section id="failtools" title="Failing most">
+        <ul class="list">
+          {tl.map(([t, n]) => (
+            <li key={t} class={q.t === t ? "click on" : "click"} data-fs={`t:${t}`} onClick={() => pickFails({ t })}>
+              <span class="what">{D.tools[t]}</span>
+              <span
+                class="when"
+                style={{ marginLeft: "auto" }}
+                title={`${n} of ${counted(tools.get(t), "call")} failed`}
+              >{`${n.toLocaleString()} · ${Math.round((n / tools.get(t)) * 100)}%`}</span>
+            </li>
+          ))}
+        </ul>
+      </Section>
+      <Section
+        id="coming"
+        title="Repeated failures"
+        tip="Failed calls that gave the same error message, once names, paths and numbers are taken out of it"
+      >
+        <ul class="list">
+          {pats.map(([p, n]) => (
+            <li
+              key={p}
+              class={q.p === p ? "click stack on" : "click stack"}
+              data-fs={`p:${p}`}
+              onClick={() => pickFails({ p })}
+            >
+              <div>
+                <span class="when">{`${n.toLocaleString()}×`}</span>
+                <span class="what">{D.tools[patTool(p)]}</span>
+                <span class="chip" style={{ marginLeft: "auto" }}>
+                  {FC[fCls[failed.map((i) => cFail[i]).find((f) => f >= 0 && fPat[f] === p)]]}
+                </span>
+              </div>
+              <span class="msg mono">{FPAT[p]}</span>
+            </li>
+          ))}
+        </ul>
+      </Section>
+      {state.fsel && (
+        <>
+          <h3 id="fpicked">
+            {counted(picked.length, "failed call") +
+              (q.c != null
+                ? `: ${FC[q.c]}`
+                : q.p != null
+                  ? " with the same message"
+                  : q.t != null
+                    ? ` of ${D.tools[q.t]}`
+                    : `, then: ${NEXT[q.n]}`) +
+              " "}
+            <button class="btn link" id="fclear" onClick={(e) => keepFocus(e.currentTarget, clearFails)}>
+              clear
+            </button>
+          </h3>
+          <p class="meta">
+            {`Outlined on the timeline. Click one to open it.${picked.length > shown.length ? ` The latest ${shown.length} are listed.` : ""}`}
+          </p>
+          <ul class="list">
+            {shown.map((i) => (
+              <li key={i} class="click stack" data-fc={i} onClick={() => pick("call", i, true)}>
+                <div>
+                  <span class="when">{fmt(cS[i])}</span>
+                  <span class="what">
+                    {D.tools[cT[i]] + " "}
+                    <span class="meta">{sessionName(cSe[i])}</span>
+                  </span>
+                </div>
+                {cFail[i] >= 0 && <span class="msg mono">{failMessage(cFail[i])}</span>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}
+
+/** What a report found on the machine, each section its own: facts, or a
+ * log. */
+const Evidence = () => (
+  <>
+    {EVIDENCE.map((x, i) => (
+      <Section key={i} id={`ev-${i}`} title={(x.source ? x.source + " · " : "") + x.title}>
+        {isLog(x) ? (
+          <div class="text mono">{x.text}</div>
+        ) : (
+          <div class="facts">
+            {x.facts.map(([l, v], j) => (
+              <Fact key={j} label={l}>
+                {v}
+              </Fact>
+            ))}
+          </div>
+        )}
+      </Section>
+    ))}
+    {leftOut("logs") && (
+      <Section id="ev-logs" title="Logs">
+        <p class="meta">The logs from the machine are left out of this report.</p>
+      </Section>
+    )}
+  </>
+);
+
+const HowTo = () => (
+  <Section id="howto" title="How to read it">
+    <p class="meta">
+      {`Each session is a lane: ▼ marks a prompt, a tick under it each message the agent wrote (taller for its answer), and the ${numWord(KINDS.length)} thin rows below it are the tool calls it led to, one row per kind, as wide as the call took; a red line under a call marks a failure, a dashed line across the lane a compaction of the agent's context, and a red ring on the prompt row an error of the model's API. ` +
+        `Click a prompt to open its turn, or a call, a commit, a pull request, a release, a session's name or ${((one) => (/^[aeiou]/i.test(one) ? "an " : "a ") + one)(RT.length ? RT[0].one : "resource")}'s to open it here. Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll or ↕ for taller rows, drag across the strip above or type dates at the top to pick a range. Drag a lane by its name to move it: ${["groups", "repositories", ...RT.map((t) => t.many), "and sessions with their branches"].join(", ")}; “Order” at the top sorts each group and puts lanes back. Point at a lane's name and click × to hide it; “Hidden” at the top brings it back.`}
+    </p>
+  </Section>
+);
+
+/** What happened in the range in view once it settled: the agents' work,
+ * the calls by kind and tool, the lanes, the failures, and what a report
+ * found on the machine. */
+function InView() {
+  const { a, b } = settled.value;
+  // Each session's once: what it reads, the render reads once, not per call.
+  const shown = S.map((_, s) => shownSession(s)),
+    isShown = (s: number) => shown[s];
+  const counts = KINDS.map(() => 0),
+    tools = new Map<number, number>(),
+    toolTime = new Map<number, number>(),
+    failed: number[] = [];
+  for (let i = lowerBound(cS, a, (v) => v); i < N && cS[i] <= b; i++) {
+    if (!shown[cSe[i]]) continue;
+    counts[cK[i]]++;
+    tools.set(cT[i], (tools.get(cT[i]) || 0) + 1);
+    toolTime.set(cT[i], (toolTime.get(cT[i]) || 0) + Math.min(cD[i], b - cS[i]));
+    if (cF[i] & 2) failed.push(i);
+  }
+  const calls = counts.reduce((x, y) => x + y, 0);
+  const top = [...tools].sort((x, y) => y[1] - x[1]).slice(0, 12);
+  const w = work(a, b, isShown);
+  return (
+    <>
+      <h2>In view</h2>
+      <p class="meta">{`${fmt(a)} – ${fmt(b)}`}</p>
+      <Section id="work" title="Agent work">
+        {w.span || w.turns || w.errors.length ? (
+          <div class="facts">{workFacts(w)}</div>
+        ) : (
+          <p class="meta">None in view.</p>
+        )}
+      </Section>
+      <Section id="kinds" title="Tool calls by kind">
+        <KindBars counts={counts} />
+      </Section>
+      <Section id="tools" title="Most used tools" tip="Each tool's calls, and the time they took, subagents' included">
+        <ul class="list">
+          {top.map(([t, n]) => (
+            <li key={t}>
+              <span class="what">{D.tools[t]}</span>
+              <span class="when" style={{ marginLeft: "auto" }}>
+                {`${n.toLocaleString()} · ${fmtWork(toolTime.get(t))}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Section>
+      <Mixer a={a} b={b} />
+      <Failures failed={failed} calls={calls} tools={tools} />
+      <Evidence />
+      <HowTo />
+    </>
+  );
+}
+
+// ---- Found ------------------------------------------------------------------
+const MAX_FOUND = 60;
+const short = (r: string) => r.split("/").pop();
+/** A row of what was found: a click goes to it. */
+const Row = ({ go, i, t, children }: { go: string; i: number; t: number | null; children: ComponentChildren }) => (
+  <li class="click" data-go={go} data-i={i} onClick={() => goTo(go, i)}>
+    <span class="when">{t != null ? dfDay.format(dateOf(t)) : ""}</span>
+    <span class="what">{children}</span>
+  </li>
+);
+/** A kind of what was found: the latest `MAX_FOUND`, and the lanes they
+ * are or are in, `lanes` their group, key and whose. */
+interface Kind {
+  id: string;
+  title: string;
+  list: number[];
+  row: (i: number) => ComponentChildren;
+  lanes?: [g: string, key: (i: number) => string, whose: "theirs" | "own"];
+}
+
+/** What the search found, each kind in a section with the lanes that hold
+ * it. */
+function Found({ qm }) {
+  const ofSession = (s: number) => "s:" + S[s].id;
+  const kinds: Kind[] = [
+    {
+      id: "sessions",
+      title: "Sessions",
+      list: qm.sessions,
+      row: (i) => (
+        <Row go="s" i={i} t={S[i].a}>
+          {sessionName(i) + " "}
+          <span class="meta">{`· ${D.projects[S[i].p]}`}</span>
+        </Row>
+      ),
+      lanes: ["sessions", ofSession, "own"],
+    },
+    {
+      id: "prompts",
+      title: "Prompts",
+      list: qm.prompts,
+      row: (i) => (
+        <Row go="p" i={i} t={P[i].t}>
+          {P[i].x.slice(0, 140)}
+        </Row>
+      ),
+      lanes: ["sessions", (i) => ofSession(P[i].s), "theirs"],
+    },
+    {
+      id: "answers",
+      title: "Agent answers",
+      list: qm.answers,
+      row: (i) => (
+        <Row go="p" i={i} t={P[i].t}>
+          {around(P[i].a, state.q)}
+        </Row>
+      ),
+      lanes: ["sessions", (i) => ofSession(P[i].s), "theirs"],
+    },
+    {
+      id: "repos",
+      title: "Repositories",
+      list: qm.repos,
+      row: (r) => (
+        <Row go="g" i={r} t={repoLastAt(r)}>
+          {repoNames[r] + " "}
+          <span class="meta">{`· ${counted((commitsBy[r] || []).length, "commit")}`}</span>
+        </Row>
+      ),
+      lanes: ["repos", repoKey, "own"],
+    },
+    {
+      id: "commits",
+      title: "Commits",
+      list: qm.commits,
+      row: (i) => {
+        const c = D.commits[i];
+        return (
+          <Row go="c" i={i} t={c[0]}>
+            <span class="mono">{String(c[2]).slice(0, 8)}</span>
+            {` ${c[3]} `}
+            <span class="meta">{`· ${short(repoNames[c[1]])}`}</span>
+          </Row>
+        );
+      },
+      lanes: ["repos", (i) => repoKey(D.commits[i][1]), "theirs"],
+    },
+    {
+      id: "prs",
+      title: "Pull requests",
+      list: qm.prs,
+      row: (i) => {
+        const p = D.prs[i];
+        return (
+          <Row go="r" i={i} t={p.a}>
+            {`${short(p.r)}${prNum(p)} ${p.x}`}
+          </Row>
+        );
+      },
+      lanes: ["repos", (i) => repoKey(prRepo[i]), "theirs"],
+    },
+    {
+      id: "rels",
+      title: "Releases",
+      list: qm.rels,
+      row: (i) => {
+        const r = D.releases[i];
+        return (
+          <Row go="l" i={i} t={r.t}>
+            {`${short(r.r)} ${r.g}`}
+          </Row>
+        );
+      },
+      lanes: ["repos", (i) => repoKey(repoOf(D.releases[i].r)), "theirs"],
+    },
+    ...RT.map((t, rt): Kind => ({
+      id: t.key,
+      title: cap(t.many),
+      list: qm.res[rt],
+      row: (i) => (
+        <Row go={"m" + rt} i={i} t={t.items[i].c}>
+          {t.items[i].n + " "}
+          <span class="meta">{`· ${counted(t.itemCalls[i].length, "call")}`}</span>
+        </Row>
+      ),
+      lanes: [t.key, (i) => itemKey(t, i), "own"],
+    })),
+    {
+      id: "calls",
+      title: "Tool calls",
+      list: qm.calls,
+      row: (i) => (
+        <Row go="x" i={i} t={cS[i]}>
+          {D.tools[cT[i]] + (D.details[cDe[i]] ? " " : "")}
+          {D.details[cDe[i]] && <span class="mono">{D.details[cDe[i]].slice(0, 100)}</span>}
+        </Row>
+      ),
+      lanes: ["sessions", (i) => ofSession(cSe[i]), "theirs"],
+    },
+  ];
+  const n = kinds.reduce((sum, k) => sum + k.list.length, 0);
+  const found = kinds
+    .filter((k) => k.lanes && k.list.length)
+    .map((k): [string, string[]] => [k.lanes[0], k.list.map(k.lanes[1])]);
+  return (
+    <>
+      <h2>{n ? n.toLocaleString() + " found" : "Nothing found"}</h2>
+      <p class="meta">{`“${state.q}” in ${
+        state.scope.size
+          ? Object.keys(SCOPES)
+              .filter((k) => state.scope.has(k))
+              .map((k) => `${SCOPES[k][0].toLowerCase()} (${SCOPES[k][1]})`)
+              .join(", ")
+          : "nothing: choose what to search in beside the box"
+      }. Blue on the timeline. Click one to go to it.`}</p>
+      <AllFoundLanes parts={found} />
+      {kinds.map(
+        (k) =>
+          k.list.length > 0 && (
+            <Section key={k.id} id={"q-" + k.id} title={`${k.title} · ${k.list.length.toLocaleString()}`}>
+              {k.lanes && <LaneSet g={k.lanes[0]} keys={k.list.map(k.lanes[1])} whose={k.lanes[2]} />}
+              <ul class="list">
+                {k.list
+                  .slice(-MAX_FOUND)
+                  .reverse()
+                  .map((i) => (
+                    <Fragment key={i}>{k.row(i)}</Fragment>
+                  ))}
+              </ul>
+              {k.list.length > MAX_FOUND && <p class="meta">{`The latest ${MAX_FOUND} are listed.`}</p>}
+            </Section>
+          ),
+      )}
+    </>
+  );
+}
+
+// ---- A turn -------------------------------------------------------------------
+/** A step button: through the turns, or through your prompts. */
+const Step = ({ id, title, off, onStep, children }) => (
+  <button class="btn" id={id} title={title} disabled={off} onClick={(e) => keepFocus(e.currentTarget, onStep)}>
+    {children}
+  </button>
+);
+
+/** The turn of the prompt `k`: its prompt, messages, answer, figures, and
+ * what it led to. */
+function Turn({ k }: { k: number }) {
+  const p = P[k],
+    s = S[p.s],
+    calls = pCalls[k];
+  const tools = new Map<number, number>(),
+    items = RT.map(() => new Map<number, number>());
+  calls.forEach((i) => {
+    tools.set(cT[i], (tools.get(cT[i]) || 0) + 1);
+    RT.forEach((t, rt) => {
+      const m = t.callItem[i];
+      if (m >= 0) items[rt].set(m, (items[rt].get(m) || 0) + 1);
+    });
+  });
+  const top = [...tools].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const tk = p.tk || [0, 0, 0, 0, 0];
+  const commits = pCommits[k],
+    prs = pPrs[k],
+    turns = turnSteps(k);
+  return (
+    <>
+      <h2>
+        <span class="go" data-pk={`session:${p.s}`} onClick={(e) => openRow(e, `session:${p.s}`)}>
+          {sessionName(p.s)}
+        </span>
+      </h2>
+      <p class="meta">{`${D.projects[s.p]}${p.br ? " · " + p.br : ""} · ${PROMPT_KINDS[p.k]} · ${fmt(p.t)}`}</p>
+      <div class="row">
+        <Step
+          id="pv"
+          title="The turn before, whatever started it: your prompt, a notification, another session's message (←)"
+          off={turns.at <= 0}
+          onStep={() => stepPrompt(-1)}
+        >
+          ← Previous
+        </Step>
+        <Step
+          id="nx"
+          title="The turn after, whatever started it (→)"
+          off={turns.at >= turns.all.length - 1}
+          onStep={() => stepPrompt(1)}
+        >
+          Next →
+        </Step>
+        <Step
+          id="pp"
+          title="Your prompt before, past the notifications and other sessions' messages (⇧←)"
+          off={turns.mi <= 0}
+          onStep={() => stepPrompt(-1, true)}
+        >
+          ← Prompt
+        </Step>
+        <Step
+          id="np"
+          title="Your prompt after (⇧→)"
+          off={turns.mi >= turns.mine.length - 1}
+          onStep={() => stepPrompt(1, true)}
+        >
+          Prompt →
+        </Step>
+        <button class="btn" id="zt" onClick={(e) => keepFocus(e.currentTarget, () => select(k, true))}>
+          Zoom to turn
+        </button>
+        <button
+          class="btn"
+          id="cl"
+          title="Close it (Esc, which clears the other highlights too)"
+          onClick={(e) => keepFocus(e.currentTarget, closeTurn)}
+        >
+          Close
+        </button>
+      </div>
+      <div class="text">
+        {p.x ? p.x : leftOut("prompts") ? <span class="meta">Text left out of this export</span> : ""}
+      </div>
+      <Messages id="t-msgs" p={p} kind="msg" k={k} tip="What the agent wrote before its last call in the turn" />
+      <Section id="t-answer" title="Answer" tip="What the agent wrote after its last call in the turn">
+        {p.a ? (
+          <Answer p={p} kind="msg" k={k} />
+        ) : (
+          <p class="meta">
+            {leftOut("answers") ? "Left out of this export." : "None: the agent wrote nothing after its last call."}
+          </p>
+        )}
+      </Section>
+      <div class="facts">
+        <Fact label="Turn">{fmtDur(pEnd[k] - p.t)}</Fact>
+        <div>
+          <span>Tool calls</span>
+          <b>{calls.length.toLocaleString()}</b>
+          {pSide[k] ? (
+            <>
+              {" "}
+              <span class="meta">{`(${pSide[k]} by subagents)`}</span>
+            </>
+          ) : null}
+        </div>
+        <Fact label="Failed calls">{pErr[k]}</Fact>
+        <Fact label="Model requests">{tk[4].toLocaleString()}</Fact>
+        <Fact label="Output tokens">{fmtN(tk[1])}</Fact>
+        <div>
+          <span>Input tokens</span>
+          <b>{fmtN(tk[0] + tk[3])}</b> <span class="meta">{`+ ${fmtN(tk[2])} from cache`}</span>
+        </div>
+        {p.mr && Object.keys(p.mr).length > 1 ? null : <Fact label="Model">{p.m || "—"}</Fact>}
+        <Fact label="At API prices">{fmtUsd(p.c || 0)}</Fact>
+        {workFacts(work(p.t, pEnd[k], null, k), pEnd[k] - p.t)}
+      </div>
+      <Section id="t-kinds" title="Calls by kind">
+        <KindBars counts={pKinds[k]} />
+      </Section>
+      {top.length > 0 && (
+        <Section id="t-tools" title="Tools">
+          <ul class="list">
+            {top.map(([t, n]) => (
+              <li key={t}>
+                <span class="what">{D.tools[t]}</span>
+                <span class="when" style={{ marginLeft: "auto" }}>
+                  {n}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {RT.map(
+        (t, rt) =>
+          items[rt].size > 0 && (
+            <Section key={t.key} id={"t-" + t.key} title={t.name}>
+              <ul class="list">
+                {[...items[rt]].map(([i, n]) => (
+                  <li key={i} class="click" data-pk={`item:${rt}:${i}`} onClick={(e) => openRow(e, `item:${rt}:${i}`)}>
+                    <span class="what">{t.items[i].n}</span>
+                    <span class="when" style={{ marginLeft: "auto" }}>
+                      {n}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ),
+      )}
+      {commits.length > 0 && (
+        <Section id="t-commits" title="Commits">
+          <ul class="list">
+            {commits.map((i) => {
+              const c = D.commits[i];
+              return (
+                <li key={i} class="click" data-pk={`commit:${i}`} onClick={(e) => openRow(e, `commit:${i}`)}>
+                  <span class="when mono">{String(c[2]).slice(0, 7)}</span>
+                  <span class="what" title={c[3]}>
+                    {`${repoNames[c[1]]}: ${c[3]}`}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      )}
+      <Subagents id="t-subs" js={turnAP[k]} />
+      {prs.length > 0 && (
+        <Section id="t-prs" title="Pull requests">
+          <ul class="list">
+            {prs.map((i) => {
+              const q = D.prs[i];
+              return (
+                <li key={i} class="click" data-pk={`pr:${i}`} onClick={(e) => openRow(e, `pr:${i}`)}>
+                  <span class="what">
+                    {webUrl(q.u) ? (
+                      <>
+                        <a href={q.u} target="_blank" rel="noopener">{`${q.r}${prNum(q)}`}</a>
+                        {` ${q.x}`}
+                      </>
+                    ) : (
+                      `${q.r}${prNum(q)} ${q.x}`
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      )}
+      <Calls id="t-calls" calls={calls} />
+    </>
+  );
+}
+
+// ---- The panel ----------------------------------------------------------------
+/** The panel's view: nothing while a pick shows, which picks.ts writes; the
+ * turn selected; what a search found; else what is in view. */
+function Panel() {
+  if (state.pick) return null;
+  if (state.sel >= 0) return <Turn k={state.sel} />;
+  const qm = search();
+  return qm ? <Found qm={qm} /> : <InView />;
+}
+
+/** Puts the panel's view in its place. */
+export function mountPanel() {
+  render(<Panel />, $("panelView"));
+}

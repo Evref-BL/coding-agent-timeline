@@ -26,7 +26,8 @@ import {
   sessPrompts,
 } from "./data.ts";
 import { lowerBound } from "./format.ts";
-import { changedView, init, markOn, prMark, state, view } from "./state.ts";
+import { signal, type ReadonlySignal } from "@preact/signals";
+import { init, markOn, prMark, state, view } from "./state.ts";
 import { spacer, tl, wrap } from "./dom.ts";
 import { play } from "./playback.ts";
 import { noteRange } from "./zoom.ts";
@@ -102,22 +103,38 @@ export let CTXH = 0;
 const HEIGHTS_KEY = D.span
   ? "usage-timeline.export.heights." + (D.id || `${D.span[0]}-${D.span[1]}`)
   : "usage-timeline.heights";
-export const laneScale = (() => {
-  try {
-    const v = JSON.parse(localStorage.getItem(HEIGHTS_KEY) || "null");
-    return v && typeof v === "object" ? v : init.heights || {};
-  } catch {
-    return init.heights || {};
-  }
-})();
+type Scales = Readonly<Record<string, number>>;
+const scales = signal<Scales>(
+  Object.freeze(
+    (() => {
+      try {
+        const v = JSON.parse(localStorage.getItem(HEIGHTS_KEY) || "null");
+        return v && typeof v === "object" ? v : init.heights || {};
+      } catch {
+        return init.heights || {};
+      }
+    })(),
+  ),
+);
+/** Each session lane's call rows' height, as a factor of the others', by
+ * the lane's key. An export holds them. */
+export const laneScale: ReadonlySignal<Scales> = scales;
+/** Gives the lane `key` rows `f` times the others' height, or, with `null`,
+ * the others' height again. */
+export function setLaneScale(key: string, f: number | null) {
+  const next = { ...scales.peek() };
+  if (f == null) delete next[key];
+  else next[key] = f;
+  scales.value = Object.freeze(next);
+}
+/** Keeps the heights in storage. */
 export const keepHeights = () => {
-  changedView();
   try {
-    localStorage.setItem(HEIGHTS_KEY, JSON.stringify(laneScale));
+    localStorage.setItem(HEIGHTS_KEY, JSON.stringify(scales.peek()));
   } catch {}
 };
 const laneRH = (key) => {
-  const f = laneScale[key];
+  const f = scales.value[key];
   return f > 0 && VK.length ? Math.max(2, Math.round(RH * f)) : RH;
 };
 export const rhOf = (L) => L.rh ?? RH;
@@ -135,12 +152,14 @@ export function vzoom(f, anchorY) {
 // MAXPR rows, they are counted, not drawn.
 const MAXPR = 10;
 function packPrs(list) {
-  const w = (wrap.clientWidth || 800) - GUTTER - 10,
-    gap = (3 / Math.max(1, w)) * (view.b - view.a);
+  const a = view.a,
+    b = view.b,
+    w = (wrap.clientWidth || 800) - GUTTER - 10,
+    gap = (3 / Math.max(1, w)) * (b - a);
   const items = list
     .filter((i) => {
       const p = D.prs[i];
-      return p.a <= view.b && (p.m ?? p.c ?? nowRel) >= view.a;
+      return p.a <= b && (p.m ?? p.c ?? nowRel) >= a;
     })
     .sort((x, y) => D.prs[x].a - D.prs[y].a);
   const ends = [],

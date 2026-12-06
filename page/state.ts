@@ -32,20 +32,43 @@ export const SCOPES: Record<string, [string, string]> = {
 };
 
 // ---- State ----------------------------------------------------------------
-export const view = D.span
-  ? { a: D.span[0], b: D.span[1] }
-  : { a: Math.max(dataStart, nowRel - 7 * 86400), b: nowRel + 1800 };
-export const init = D.init || {};
-// The view's range, and the lanes' heights and colours, change in place, and
-// an export holds them: each change counts here, for what depends on them to
-// follow.
-const viewChanges = signal(0);
-/** How many times the view's range, or a lane's height or colour, changed. */
-export const viewChanged: ReadonlySignal<number> = viewChanges;
-/** Counts a change to the view's range, or to a lane's height or colour. */
-export function changedView() {
-  viewChanges.value = viewChanges.peek() + 1;
+/** A range of time, in seconds from T0. */
+export interface Range {
+  readonly a: number;
+  readonly b: number;
 }
+const range = signal<Range>(
+  Object.freeze(
+    D.span ? { a: D.span[0], b: D.span[1] } : { a: Math.max(dataStart, nowRel - 7 * 86400), b: nowRel + 1800 },
+  ),
+);
+/** The range in view, read as `view.a` and `view.b`: a component, an effect
+ * or a computed that reads it follows it. `setView`, in `pointer.ts`, sets
+ * it, and a drag and playback place it as they go. Code that reads it for
+ * each of many things, as the draw does for each call, reads it once before:
+ * a read through a signal costs more than a plain field's. */
+export const view: Range = Object.freeze({
+  get a() {
+    return range.value.a;
+  },
+  get b() {
+    return range.value.b;
+  },
+});
+/** Puts the range `a`–`b` in view, as it is: `setView` keeps it to the
+ * spans the page allows, and lays the lanes out again. */
+export function placeView(a: number, b: number) {
+  range.value = Object.freeze({ a, b });
+}
+const settledRange = signal<Range>(range.peek());
+/** The range in view as the panel last took it: what is in view follows it,
+ * rendered once a drag, a wheel or playback rests, not at each move. */
+export const settled: ReadonlySignal<Range> = settledRange;
+/** Takes the range in view as settled, as the panel renders. */
+export function settleView() {
+  settledRange.value = range.peek();
+}
+export const init = D.init || {};
 /** A message selected, on the timeline and in the panel: a turn's ("msg") or
  * a subagent's ("amsg"), by its seconds after the prompt, or the answer. */
 interface MsgSel {

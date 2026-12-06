@@ -510,6 +510,11 @@ main {
   background: var(--surface);
   padding: 14px 16px;
 }
+/* The panel takes the focus that a control it took away had, and a click's
+   in it: it is no control, and shows no ring. */
+.panel:focus {
+  outline: none;
+}
 .panel h2 {
   font-size: 14px;
   margin: 0 0 2px;
@@ -921,7 +926,15 @@ main.panel-folded .panel-box {
 .colors .sw.on {
   box-shadow: 0 0 0 2px var(--ink);
 }
-.panel > :first-child {
+/* The panel's two places, its views' and a pick's, lay out as if their
+   content were the panel's own. */
+#panelView,
+#pickView {
+  display: contents;
+}
+/* The title clears the fold's button. */
+#panelView > :first-child,
+#pickView > :first-child {
   padding-right: 24px;
 }
 .cursor {

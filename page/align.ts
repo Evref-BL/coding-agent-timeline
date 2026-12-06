@@ -119,9 +119,11 @@ const ALIGN_UNITS = {
     name: "Sessions",
     h: () => 30 + VK.length * 4,
     rows() {
-      const out = [];
+      const out = [],
+        a = view.a,
+        b = view.b;
       S.forEach((x, i) => {
-        if (shownSession(i) && x.a <= view.b && x.b >= view.a) out.push(i);
+        if (shownSession(i) && x.a <= b && x.b >= a) out.push(i);
       });
       return out.map((s) => ({
         s,
@@ -173,9 +175,11 @@ const ALIGN_UNITS = {
     name: "Turns",
     h: () => 30 + VK.length * 4,
     rows() {
-      const out = [];
+      const out = [],
+        a = view.a,
+        b = view.b;
       P.forEach((p, k) => {
-        if (p.t >= view.a && p.t <= view.b && shownSession(p.s) && !(p.k === 4 && !state.notes)) out.push(k);
+        if (p.t >= a && p.t <= b && shownSession(p.s) && !(p.k === 4 && !state.notes)) out.push(k);
       });
       return out.map((k) => ({
         k,
@@ -303,9 +307,11 @@ RT.forEach((t, rt) => {
     name: cap(t.many),
     h: () => 34,
     rows() {
-      const out = [];
+      const out = [],
+        a = view.a,
+        b = view.b;
       t.items.forEach((it, i) => {
-        if (it.c != null && shownItem(t, i) && it.c <= view.b && (it.d ?? it.l ?? it.c) >= view.a) out.push(i);
+        if (it.c != null && shownItem(t, i) && it.c <= b && (it.d ?? it.l ?? it.c) >= a) out.push(i);
       });
       return out.map((i) => {
         const it = t.items[i],
@@ -430,6 +436,7 @@ function drawAlign() {
     c.font = "12px system-ui, -apple-system, sans-serif";
     c.fillText(`No ${align.U.name.toLowerCase()} in view.`, GUTTER, AXIS + 20);
   }
+  const colours = laneColors.value;
   for (let r = Math.floor(align.top / row); r < align.rows.length; r++) {
     const R = align.rows[r],
       y = AXIS + r * row - align.top;
@@ -438,7 +445,7 @@ function drawAlign() {
       c.fillStyle = colors.hover;
       c.fillRect(0, y, w, row);
     }
-    const lc = PALETTE[laneColors[R.key]];
+    const lc = PALETTE[colours[R.key]];
     if (lc) {
       c.fillStyle = lc;
       c.fillRect(0, y + 1, 4, row - 2);

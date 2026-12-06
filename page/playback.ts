@@ -2,7 +2,7 @@
 
 import { dataStart, nowRel } from "./data.ts";
 import { dateOf, dfFull, dfSec } from "./format.ts";
-import { changedView, view } from "./state.ts";
+import { placeView, view } from "./state.ts";
 import { $, wrap } from "./dom.ts";
 import { GUTTER, W, relayout } from "./layout.ts";
 import { draw, tOf, xOf } from "./draw.ts";
@@ -62,9 +62,7 @@ export function togglePlay() {
     playT = Math.min(nowRel, playT + (span / PLAY_SWEEP) * dt);
     const follow = view.a + span * 0.75;
     if (playT > follow) {
-      view.a += playT - follow;
-      view.b += playT - follow;
-      changedView();
+      placeView(view.a + playT - follow, view.b + playT - follow);
       document.querySelectorAll("#presets button").forEach((b) => b.setAttribute("aria-pressed", "false"));
       if (now - laid > 250) {
         laid = now;

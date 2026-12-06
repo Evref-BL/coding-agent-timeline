@@ -296,6 +296,8 @@ test("markup in a page's data shows as text, wherever the page puts it", async (
   const asked: Record<string, unknown> = data.prompts.find((p) => p.mr)!.mr!;
   asked[Object.keys(asked)[0]] = MARK;
   data.sessions[0].id = "aaaa1111; touch pwned";
+  data.sessions[0].title += MARK;
+  Object.assign(data.prompts[0], { a: MARK, mx: [[3, MARK]] });
   const file = path.join(tmp, "sent.html");
   writePage(tmp, JSON.stringify(data), file);
   const main = page;
@@ -312,10 +314,16 @@ test("markup in a page's data shows as text, wherever the page puts it", async (
     await none("the search's scopes");
     await page.keyboard.press("Escape");
     await page.locator('#presets button:text-is("All")').click();
-    await none("the agent's work");
+    await view();
+    await asText("the agent's work and the lanes in view");
     await page.fill("#q", "price");
     await page.waitForFunction(() => document.querySelector("#panel [data-go='r']"));
     await asText("the search's list");
+    await page.locator("#panel [data-go='p']", { hasText: "Add the price list" }).click();
+    await asText("a turn's messages, answer and pull requests");
+    // Its pull request has no address: the panel links to none.
+    assert.equal(await page.locator("#panel a").count(), 0);
+    await page.click("#cl");
     await page.locator("#panel [data-go='r']").first().click();
     await asText("the pull request's panel and its turn");
     // The session's report command is left out: its id is no session id.
