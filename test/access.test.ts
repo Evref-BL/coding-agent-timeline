@@ -279,8 +279,8 @@ describe("search", () => {
   });
 
   test("never looks above the folder under the home folder, and in it only at what started there", () => {
-    const was = process.env.HOME;
-    process.env.HOME = home;
+    const was = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    Object.assign(process.env, { HOME: home, USERPROFILE: home });
     try {
       putIn(home, sid(4), session(sid(4), home).prompt("2026-11-01T09:00:00.000Z", "a quick question at home").lines);
       const none = find("marmalade", { cwd: at("empty", "inner") });
@@ -291,7 +291,10 @@ describe("search", () => {
       assert.deepEqual([there.scope, said(there)], [{ dir: home, sessions: 1 }, ["a quick question at home"]]);
       assert.deepEqual(find("marmalade", { cwd: home }).hits, []);
     } finally {
-      process.env.HOME = was;
+      for (const [k, v] of Object.entries(was)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
     }
   });
 
@@ -684,6 +687,7 @@ describe("sessions", () => {
 
   test("lists a transcript that cannot be read, marked, and resolve says so", (t) => {
     if (process.getuid?.() === 0) return t.skip("root reads every file");
+    if (process.platform === "win32") return t.skip("Windows reads a file whatever its mode");
     const dir = at("locked");
     const s = sid(22);
     putIn(dir, s, session(s, dir).prompt("2026-11-01T09:00:00.000Z", "locked away").lines);
