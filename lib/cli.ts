@@ -64,8 +64,9 @@ const wrap = (text: string, width = 78) =>
 const reportHelp = (
   name: string,
   plugins: string[] | null = null,
+  folder: string | null = null,
 ) => `${wrap(`${name} builds the page of one session, with each call's arguments and \
-answer, as report-<id>.html in the current folder. It also holds what this machine runs: its system, its \
+answer, as report-<id>.html in ${folder ?? "the current folder"}. It also holds what this machine runs: its system, its \
 processor and the agent's version, and what the tools that ran say of it, such as their versions and logs. \
 The home folder reads ~ in it, and strings shaped like secrets, emails, your name and the machine's are \
 blanked, as a best effort. Its export, in the page, saves what you tick of it as a report to send to the maintainers who ask for it, never to post in public; without \
@@ -237,6 +238,7 @@ export interface ReportOptions {
   command?: string;
   evidence?: EvidenceGiven;
   plugins?: string[] | null;
+  folder?: string | null;
   /** @internal */
   synopsisIndent?: number;
   /** @internal */
@@ -250,11 +252,19 @@ export interface ReportOptions {
  * hold beside its own facts: {source, sections}, or a function answering
  * one, called with the session's folder and range once it is picked (see
  * build); `plugins` the plugins built in when no --plugin is given, instead
- * of config.json's.
+ * of config.json's; `folder` the folder the page is written to when no
+ * --out is given, instead of the current one, made if missing.
  */
 export async function report(
   argv: string[],
-  { command = `${TIMELINE} report`, evidence = [], plugins = null, synopsisIndent, own = false }: ReportOptions = {},
+  {
+    command = `${TIMELINE} report`,
+    evidence = [],
+    plugins = null,
+    folder = null,
+    synopsisIndent,
+    own = false,
+  }: ReportOptions = {},
 ): Promise<number> {
   // Another tool's report reads no config.json, which may be that tool's.
   plugins = plugins == null ? (own ? null : []) : [plugins].flat();
@@ -270,7 +280,7 @@ export async function report(
     return fail(option ? `no option ${option}` : (e as Error).message);
   }
   if (args.help) {
-    process.stdout.write(own ? timelineHelp() + "\n" : `${synopsis}\n\n${reportHelp(command, plugins)}\n`);
+    process.stdout.write(own ? timelineHelp() + "\n" : `${synopsis}\n\n${reportHelp(command, plugins, folder)}\n`);
     return 0;
   }
   if (positionals.length) return fail(`no command ${JSON.stringify(positionals[0])}`);
@@ -313,6 +323,7 @@ export async function report(
     const page = await build({
       session: findSession(args.session),
       out: args.out,
+      folder,
       plugins: args.plugin ?? plugins ?? undefined,
       from: args.from,
       to: args.to,

@@ -170,12 +170,6 @@ zoom and scroll, so the timeline's range, counts and export stay as they were;
 point at anything for what it is, click to open it in the panel. **Align** or
 Esc leaves.
 
-## Playback
-
-**Space**, or ▶, plays: a playhead sweeps the view in twenty seconds, and the
-view follows it past three quarters of the way, up to the data's end. Space
-again stops it. Click the time axis to put the playhead where to play from.
-
 ## Order
 
 **Order** sorts each group's lanes:

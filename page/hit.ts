@@ -26,7 +26,7 @@ import {
 import { lowerBound } from "./format.ts";
 import { markOn, state, view } from "./state.ts";
 import { wrap } from "./dom.ts";
-import { AXIS, CROW, CTXH, FOLD_W, GUTTER, PRH, PROW, RH, VK, W, agentLane, callTop, lanes, rhOf } from "./layout.ts";
+import { AXIS, CROW, CTXH, GUTTER, PRH, PROW, RH, VK, W, agentLane, callTop, lanes, rhOf } from "./layout.ts";
 import { markerAt } from "./markers.ts";
 import { laneKey } from "./lanes.ts";
 import {
@@ -79,11 +79,7 @@ const turnsNear = (list, t, at) => {
 export function hit(e) {
   if (e.offsetY < AXIS) {
     const m = markerAt(e.offsetX);
-    return m >= 0
-      ? { kind: "marker", m }
-      : e.offsetX > GUTTER && e.offsetX < W - FOLD_W
-        ? { kind: "axis", t: tOf(e.offsetX) }
-        : null;
+    return m >= 0 ? { kind: "marker", m } : null;
   }
   const x = e.offsetX,
     got = laneAt(e.offsetY);

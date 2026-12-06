@@ -74,7 +74,7 @@ import {
   stepAt,
 } from "./layout.ts";
 import { markerX, markers } from "./markers.ts";
-import { placeCursor, placePlayhead } from "./playback.ts";
+import { placeCursor } from "./cursor.ts";
 import { laneKey, soloPick, soloed } from "./lanes.ts";
 import { drawOverview } from "./overview.ts";
 import { drawLaneDrag } from "./pointer.ts";
@@ -317,7 +317,6 @@ export function draw() {
     ctx.fillText(String(i + 1), x + 4, AXIS / 2 - 0.5);
   });
   placeCursor();
-  placePlayhead();
 }
 export const flagW = (i) => ctx.measureText(String(i + 1)).width + 8;
 // While the pointer is on a lane's label, a × at the gutter's edge hides it.

@@ -121,7 +121,8 @@ the legend, `ui/legend.tsx`, Align's bar, `ui/align.tsx`, the tooltip,
   or picks it in and out, says so by `aria-pressed`, as the legend's marks,
   S and a failure's class do: a legend's group is `mixed` while some of its
   marks show. One that folds a part of the page, as a section's title, says
-  so by `aria-expanded`.
+  so by `aria-expanded`. Enter and Space press the control that has the
+  focus, and the page gives Space no shortcut of its own.
 
 The toolbar's popovers, each a button and a box under it, are written on
 `ui/popover.tsx`: the search's scope in `ui/search.tsx`, Hidden in
@@ -262,9 +263,9 @@ share, sections that fold, facts, bars and lists, in `ui/parts.tsx`.
   content only, a line of it a `span` of class `line`. A name in a line,
   which a button would keep from wrapping, and a box of text that scrolls,
   as a turn's answer, take `pressable` instead: the role of a button, the
-  focus, and Enter. A row that links to a forge has its link beside its
-  button, not in it, the two sharing the line: where both are long, each
-  has half of it, cut with an ellipsis.
+  focus, and Enter and Space, as a button takes them. A row that links to
+  a forge has its link beside its button, not in it, the two sharing the
+  line: where both are long, each has half of it, cut with an ellipsis.
 - The focus never drops to the page from the panel: a button in it acts
   through `keepFocus`, in `ui/parts.tsx`, which renders what the action
   changed, and so do Esc and ← and → where the focus is in the panel,
@@ -314,11 +315,11 @@ signals hold:
 
 `view`, the range in view, is a signal read as `view.a` and `view.b`.
 `placeView`, in `state.ts`, gives it a new range, which `setView` in
-`pointer.ts`, a drag and the playback call. The lanes' heights,
-`laneScale` of `layout.ts`, and colours, `laneColors` of `draw.ts`, are
-signals too. A draw reads the view once as it starts, into the range it
-draws, which `xOf` and `tOf` place everything against: read through the
-signal for each call, the view slowed every redraw.
+`pointer.ts` and a drag call. The lanes' heights, `laneScale` of
+`layout.ts`, and colours, `laneColors` of `draw.ts`, are signals too. A
+draw reads the view once as it starts, into the range it draws, which
+`xOf` and `tOf` place everything against: read through the signal for each
+call, the view slowed every redraw.
 
 - Read a field as `state.sel`, anywhere: a component that reads it renders
   again when it is set.
