@@ -164,6 +164,15 @@ export function exported(file: string): Exported {
   return data;
 }
 
+/** A page's markup as the browser reads it, its data left out: an export's
+ * is the page's as it was served. */
+export const markup = (html: string) =>
+  page.evaluate((html) => {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    doc.querySelector("#data")!.textContent = "";
+    return doc.documentElement.outerHTML;
+  }, html);
+
 /** The data of the export the dialog saves, and where it saved it. */
 export async function saveExport(name: string): Promise<[data: Exported, file: string, suggested: string]> {
   await page.evaluate(() => {

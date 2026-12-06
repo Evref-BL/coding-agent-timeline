@@ -44,10 +44,7 @@
     <div class="hid" id="loc"></div>
     <button class="btn" id="alignBtn" aria-pressed="false" title="Align what is in view at its own start, on a ruler of time elapsed: sessions, turns, repositories or resources, to compare how long they took (Esc to leave)">Align</button>
     <div class="hid" id="ord"></div>
-    <div class="hid" id="exp">
-      <button class="btn" id="expBtn" aria-expanded="false" aria-controls="expPop" title="Save this view as a page of its own, holding only what it shows">Export view</button>
-      <div class="pop" id="expPop" hidden></div>
-    </div>
+    <div class="hid" id="exp"></div>
   </div>
 </header>
 <section class="stats" id="stats" aria-live="polite"></section>
@@ -69,6 +66,7 @@
 <div class="tip" id="tip" hidden></div>
 <div class="colors" id="colorPop" hidden role="dialog" aria-label="Lane colour"></div>
 <div id="keysSheet"></div>
+<div id="exportPreview"></div>
 <script type="text/plain" id="data">/*DATA*/</script>
 <script type="module"></script>
 </body>

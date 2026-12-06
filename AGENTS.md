@@ -61,7 +61,8 @@ and reload.
 The timeline is canvas code. The DOM around it, the page's surfaces, is
 written with Preact, and the surfaces still built from strings of HTML move
 to it one by one, as the keys sheet, `ui/keys.tsx`, Locations,
-`ui/locations.tsx`, Order, `ui/order.tsx`, and Hidden, `ui/hidden.tsx`, did.
+`ui/locations.tsx`, Order, `ui/order.tsx`, Hidden, `ui/hidden.tsx`, and
+Export, `ui/export.tsx`, did.
 
 - A surface is a component in `page/ui/`, in a `.tsx` file named after it.
 - `index.html` holds an empty element where it goes, by an id of its own;
@@ -118,9 +119,15 @@ The toolbar's popovers, each a button and a box under it, move to
 - The surface renders a `Popover`: its `label`, `title` and `pressed` are
   what the button shows, each a value or a signal, and its children what
   the box holds, rendered only while it is open: work out what the box shows
-  there, not in a handler of the button. Its `name` gives the button and the
-  box their ids, `${name}Btn` and `${name}Pop`, which the stylesheet and the
-  tests name.
+  there, not in a handler of the button. A box that works out something
+  costly, as Export packs its file, does it as it opens and again on its own
+  choices only, in a `useMemo` on them, and everything its buttons act on
+  takes that same result. When what it was worked out from changes while
+  the box is open, the box says so and waits for Update: Export makes its
+  export in a signals `effect`, which follows all it reads, and the view's
+  range and the lanes' heights and colours, which are not signals, through
+  `viewChanged`, the count of their changes. Its `name` gives the button and the box their ids, `${name}Btn` and
+  `${name}Pop`, which the stylesheet and the tests name.
 - Its place is the element of `index.html` that holds the button, the box
   and all that a press may land on and leave it open. It is left empty, and
   the surface mounts in it and owns all of it: scope's place is `#find`, and
@@ -138,8 +145,7 @@ The toolbar's popovers, each a button and a box under it, move to
   the focus stays. The Esc that ends a composition, in a field typed with an
   input method, is the field's. Closing blurs first the field in the box that has the focus, which commits
   what was typed in it. Code that closes a popover from elsewhere, as the
-  export's preview does, calls a function of `ui/popover.tsx` that closes it
-  by name: add it with the first popover that needs it.
+  export's preview does, calls `closePopover` with its name.
 - The focus never drops to the page:
   - A button that takes its row away, as × does in Locations and Show in
     Hidden, calls `removeRow`, which gives the focus to the same button in

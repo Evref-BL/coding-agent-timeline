@@ -80,10 +80,6 @@ export function setHiddenMany(keys, hide) {
   refilter();
 }
 document.addEventListener("pointerdown", (e) => {
-  if (!$("expPop").hidden && !$("exp").contains(e.target)) {
-    $("expPop").hidden = true;
-    $("expBtn").setAttribute("aria-expanded", "false");
-  }
   if (!$("scopePop").hidden && !$("find").contains(e.target)) {
     $("scopePop").hidden = true;
     $("scopeBtn").setAttribute("aria-expanded", "false");

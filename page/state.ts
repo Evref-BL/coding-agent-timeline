@@ -1,7 +1,7 @@
 // What the page shows and keeps: the view, the filters, the marks and the
 // colours, some of it kept in storage.
 
-import { signal } from "@preact/signals";
+import { signal, type ReadonlySignal } from "@preact/signals";
 import type { Picked } from "../lib/data.ts";
 import { D, KINDS, RT, cF, cFail, cT, cap, dataStart, fCls, fPat, nextMove, nowRel, repoProj } from "./data.ts";
 
@@ -36,6 +36,16 @@ export const view = D.span
   ? { a: D.span[0], b: D.span[1] }
   : { a: Math.max(dataStart, nowRel - 7 * 86400), b: nowRel + 1800 };
 export const init = D.init || {};
+// The view's range, and the lanes' heights and colours, change in place, and
+// an export holds them: each change counts here, for what depends on them to
+// follow.
+const viewChanges = signal(0);
+/** How many times the view's range, or a lane's height or colour, changed. */
+export const viewChanged: ReadonlySignal<number> = viewChanges;
+/** Counts a change to the view's range, or to a lane's height or colour. */
+export function changedView() {
+  viewChanges.value = viewChanges.peek() + 1;
+}
 /** A message selected, on the timeline and in the panel: a turn's ("msg") or
  * a subagent's ("amsg"), by its seconds after the prompt, or the answer. */
 interface MsgSel {
