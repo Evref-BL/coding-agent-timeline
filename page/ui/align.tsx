@@ -1,13 +1,19 @@
 // The bar over Align's view, while it is open: what it aligns, each with how
-// many are in view, and in what order.
+// many are in view, and in what order. Its counts follow what is in view as
+// the header's do, the view as it settles and what the filters show, and so
+// do Align's rows, which it lays out again as it renders.
 
 import { render } from "preact";
+import { useLayoutEffect } from "preact/hooks";
 import { $ } from "../dom.ts";
-import { alignBar, alignBy, sortAlign } from "../align.ts";
+import { settled } from "../state.ts";
+import { alignBy, alignOpen, alignUnits, relayAlign, sortAlign } from "../align.ts";
 
 /** Nothing while Align is closed: its place goes, empty. */
 function AlignBar() {
-  const at = alignBar.value;
+  const at = alignOpen.value,
+    units = at && alignUnits(settled.value);
+  useLayoutEffect(() => relayAlign());
   if (!at) return null;
   return (
     <>
@@ -18,7 +24,7 @@ function AlignBar() {
         value={at.by}
         onChange={(e) => alignBy(e.currentTarget.value)}
       >
-        {at.units.map(([k, name, n]) => (
+        {units.map(([k, name, n]) => (
           <option key={k} value={k}>
             {`${name} · ${n.toLocaleString()}`}
           </option>

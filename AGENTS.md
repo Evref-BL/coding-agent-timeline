@@ -177,11 +177,17 @@ share, sections that fold, facts, bars and lists, in `ui/parts.tsx`.
   microtask, and renders nothing under a `render()` of its parent where its
   props and signals did not change: code that reads what a surface shows
   right after changing it calls `flushRenders`, of `ui/flush.ts`, first.
-- What is in view, and the counts over the timeline, follow `settled`, the
-  view as it last settled, not the view itself: `updateStats`, of
-  `stats.ts`, settles it a moment after the last draw, and `renderPanel`
-  as it renders, so that they render once a drag or a zoom rests, not at
-  each move. The panel's fold follows its scrollbar by itself.
+- What is in view, the counts over the timeline and Align's bar follow
+  `settled`, the view as it last settled, not the view itself: `updateStats`,
+  of `stats.ts`, settles it a moment after the last draw, `renderPanel` as
+  it renders and Align as it opens, so that they render once a drag or a
+  zoom rests, not at each move. They follow the filters too, through the
+  fields of `state` they read. Align's bar lays Align's rows out again as it
+  renders, which keeps its zoom where the rows stay the same. The panel's
+  fold follows its scrollbar by itself.
+- The counts are one live region, `aria-atomic`: a screen reader reads them
+  whole, each with its label, where one changes, and nothing where none
+  does.
 - A colour the theme sets is a CSS variable in the markup, as
   `var(--k0, var(--ink-2))` for a kind's, which a theme switch changes
   without a render. `colors`, read from the stylesheet, is the canvas's.

@@ -953,6 +953,31 @@ test("Align lays the sessions, turns, repositories or resources in view from the
   assert.deepEqual(errors, []);
 });
 
+test("Align follows a project or a range changed while it is open", async () => {
+  await page.locator("[data-span=all]").click();
+  await page.locator("#alignBtn").click();
+  const box = (await page.locator("#align").boundingBox())!,
+    units = () => page.locator("#alignBy option").allInnerTexts(),
+    first = async () => {
+      await page.mouse.move(box.x + 60, box.y + 45);
+      return (await page.locator("#tip").innerText()).split("\n")[0];
+    };
+  assert.equal((await units())[0], "Sessions · 7");
+  assert.equal(await first(), "Price list");
+  await page.selectOption("#project", { label: "lab" });
+  await page.waitForFunction(() => document.querySelector("#alignBy option")!.textContent !== "Sessions · 7");
+  assert.equal((await units())[0], "Sessions · 2");
+  assert.equal(await first(), "Parser loader");
+  await page.selectOption("#project", { index: 0 });
+  await page.fill("#from", "2026-11-02T11:00");
+  await page.fill("#to", "2026-11-02T13:00");
+  await page.locator("#to").press("Enter");
+  await page.waitForFunction(() => document.querySelector("#alignBy option")!.textContent !== "Sessions · 7");
+  assert.equal(await first(), "Untitled session");
+  await page.locator("#alignBtn").click();
+  assert.deepEqual(errors, []);
+});
+
 test("a click on the time axis puts the playhead; Space plays it, and the view follows", async () => {
   await page.fill("#from", "2026-11-02T09:50");
   await page.fill("#to", "2026-11-02T10:10");
