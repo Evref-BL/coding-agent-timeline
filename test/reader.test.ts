@@ -657,7 +657,14 @@ test("a subagent's result is in its call's turn, though its session moved on sin
       sidechain: true,
     })
     .result(T(12), "toolu_b1", "ok", false, { isSidechain: true, promptId: "p2" });
-  const c = readCase({ [`-work-m/${S}.jsonl`]: main.lines, [`-work-m/${S}/subagents/agent-b01.jsonl`]: bg.lines });
+  const files = { [`-work-m/${S}.jsonl`]: main.lines, [`-work-m/${S}/subagents/agent-b01.jsonl`]: bg.lines };
+  const c = readCase(files);
+  // A read that leaves the call's line unparsed places the result alike.
+  const resultsOnly = readCase(files, () => (_line, holds) => holds === "result");
+  assert.deepEqual(
+    resultsOnly.typed("result").map((r) => [r.agent, r.turn]),
+    c.typed("result").map((r) => [r.agent, r.turn]),
+  );
   assert.deepEqual(
     c.got
       .filter((r): r is CallRecord | ResultRecord => r.agent !== "" && (r.type === "call" || r.type === "result"))
@@ -669,6 +676,26 @@ test("a subagent's result is in its call's turn, though its session moved on sin
   );
 });
 
+test("a result to a copied call is in the turn it names, though the call's line is left unparsed", () => {
+  const S = "9c110000-0000-4000-8000-000000000001",
+    B = "9c120000-0000-4000-8000-000000000002";
+  // S starts with copies of B's prompt and call, which keep B's id, as a
+  // fork does, then writes its own prompt and its own result to that call.
+  const b = session(B, "/work/e")
+    .prompt(T(0), "Theirs", { promptId: "pB" })
+    .call(T(1), "toolu_b", "Bash", { command: "ls" });
+  const s = session(S, "/work/e")
+    .raw(...b.lines)
+    .prompt(T(2), "Mine", { promptId: "pS" })
+    .result(T(3), "toolu_b", "a b", false, { promptId: "pS" });
+  const files = { [`-work-e/${S}.jsonl`]: s.lines };
+  const results = (got: SourceRecord[]) =>
+    got.filter((x): x is ResultRecord => x.type === "result").map((r) => [r.session, r.copied, r.turn]);
+  const full = readCase(files);
+  assert.deepEqual(results(full.got), [[S, false, "pS"]]);
+  assert.deepEqual(results(readCase(files, () => (_line, holds) => holds !== "response").got), results(full.got));
+});
+
 test("a transcript holding copies after records of its own is read alone with the session it copied", () => {
   const P = "9c200000-0000-4000-8000-000000000001",
     Q = "9c300000-0000-4000-8000-000000000002",
@@ -676,8 +703,10 @@ test("a transcript holding copies after records of its own is read alone with th
   const p = session(P, "/work/c")
     .prompt(T(0), "First")
     .say(T(1), [text("One.")]);
-  // Copies of P's records, given the copier's id, as some forks give them.
-  const as = (sid: string) => p.lines.map((l) => ({ ...(l as Record<string, unknown>), sessionId: sid }));
+  // Copies of P's records, given the copier's id, as some forks give them,
+  // and written where it worked.
+  const as = (sid: string) =>
+    p.lines.map((l) => ({ ...(l as Record<string, unknown>), sessionId: sid, cwd: `/work/c/${sid.slice(0, 4)}` }));
   // Q writes them after its own prompt; R after a record of its own that
   // opens no turn.
   const q = session(Q, "/work/c").prompt(T(10), "Mine");
@@ -702,6 +731,8 @@ test("a transcript holding copies after records of its own is read alone with th
   fs.utimesSync(pFile, new Date(), new Date());
   const whole: SourceRecord[] = [];
   const all = claude.read(found, (x) => whole.push(x));
+  // A copy read again tells nothing of its session: P's folder is its own.
+  assert.deepEqual([...all.sessions.get(P)!.cwds], ["/work/c"]);
   for (const sid of [Q, R]) {
     const src = found.find((s) => s.id === sid)!;
     const got: SourceRecord[] = [];
@@ -730,7 +761,15 @@ test("the page reads every task a subagent was given, no prompt in the host's wo
     .say(T(3), [text("42 lines.")], { sidechain: true });
   const helper = session(S, "/work/t", { tag: "c" })
     .prompt(T(7), "Help", { isSidechain: true, promptId: "p1" })
-    .prompt(T(8), "Also check the tests", { isSidechain: true, isMeta: true, origin: { kind: "coordinator" } });
+    .prompt(T(8), "Also check the tests", { isSidechain: true, isMeta: true, origin: { kind: "coordinator" } })
+    .raw({
+      type: "attachment",
+      uuid: "9c500000-cq1",
+      sessionId: S,
+      isSidechain: true,
+      timestamp: T(8),
+      attachment: { type: "queued_command", prompt: "And the docs", origin: { kind: "coordinator" }, isMeta: true },
+    });
   // K forks S after its title, and names itself nothing.
   const k = session(K, "/work/t")
     .raw(...main.lines)
@@ -751,6 +790,7 @@ test("the page reads every task a subagent was given, no prompt in the host's wo
     [
       ["agent-c01", "Help"],
       ["agent-c01", "Also check the tests"],
+      ["agent-c01", "And the docs"],
       ["agent-f01", "Count the lines"],
     ],
   );

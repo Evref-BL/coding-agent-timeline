@@ -255,11 +255,13 @@ const NAMES = {
 };
 const QUEUED = Buffer.from("queued_command"),
   QUEUED_TYPE = Buffer.from('"type":"queued_command"');
-// What a result that started a subagent or a workflow run says of it.
-const AGENT_ID = Buffer.from('"agentId":"'),
-  RUN_ID = Buffer.from('"runId":"');
+// The call a result answers, which Claude Code writes before the message.
+const CALL_KEY = Buffer.from('"tool_use_id":');
 /** The tools whose calls start a subagent, with the task they give it. */
 const SPAWNS: ReadonlySet<unknown> = new Set(["Agent", "Task"]);
+/** The tools whose results name what their calls started: a subagent, or a
+ * workflow run, whose agents are subagents. */
+const STARTS: ReadonlySet<unknown> = new Set([...SPAWNS, "Workflow"]);
 const HEAD = 2048,
   AFTER_TYPE = 1024;
 
@@ -305,10 +307,9 @@ function callsIn(buf: Buffer, a: number, b: number, fn: (id: string, name: strin
  * null for a line skipped unread, with the index of the start it has in
  * SKIPPED, or UNWANTED for one `only` or `wants` leaves unparsed: `only`
  * looks at every line, `wants` at those a read can do without. Of a line
- * `wants` leaves, a response's calls are given to `called`, and the text of
- * one that places others, a call that starts a subagent or the result that
- * names it, to `places`. `size` is the first buffer's, which grows to hold a
- * longer line. */
+ * `wants` leaves, a response's calls are given to `called`, with the line,
+ * and the line, once counted, to `left`, which may read what it needs of it.
+ * `size` is the first buffer's, which grows to hold a longer line. */
 function eachLine(
   file: string,
   fn: (line: string | null, skipped: number) => void,
@@ -317,13 +318,13 @@ function eachLine(
     only = null,
     wants = true,
     called = () => {},
-    places = () => {},
+    left = () => {},
   }: {
     size?: number;
     only?: ((line: Buffer) => boolean) | null;
     wants?: boolean | ((line: Buffer, holds: LineHolds) => boolean);
-    called?: (id: string, name: string) => void;
-    places?: (line: string) => void;
+    called?: (id: string, name: string, line: Buffer) => void;
+    left?: (line: Buffer, holds: LineHolds) => void;
   } = {},
 ): void {
   const fd = fs.openSync(file, "r");
@@ -353,20 +354,12 @@ function eachLine(
     }
     if (only !== null && !only(buf.subarray(a, b))) return fn(null, UNWANTED);
     if (wants !== true) {
-      const holds = optional(buf, a, b);
-      if (holds !== null && (wants === false || !wants(buf.subarray(a, b), holds))) {
-        let placing = false;
-        if (holds === "response")
-          callsIn(buf, a, b, (id, name) => {
-            called(id, name);
-            placing ||= SPAWNS.has(name);
-          });
-        else if (holds === "result") {
-          const seg = buf.subarray(a, b);
-          placing = seg.includes(AGENT_ID) || seg.includes(RUN_ID);
-        }
-        if (placing) places(buf.toString("utf8", a, b));
-        return fn(null, UNWANTED);
+      const holds = optional(buf, a, b),
+        seg = buf.subarray(a, b);
+      if (holds !== null && (wants === false || !wants(seg, holds))) {
+        if (holds === "response") callsIn(buf, a, b, (id, name) => called(id, name, seg));
+        fn(null, UNWANTED);
+        return left(seg, holds);
       }
     }
     fn(buf.toString("utf8", a, b), -1);
@@ -729,9 +722,34 @@ function read(
       // calls are in the turn the transcript is in.
       const tools = new Map<string, string>();
       const callTurns = new Map<string, string | null>();
-      const called = (cid: string, name: string) => {
+      /** Whether a record of a line left unparsed, whose earlier copies may
+       * not have been read, is a copy: it names another session, holds a
+       * uuid another wrote first, or was written `early`, before its
+       * transcript was created. */
+      const isCopy = (sid: string, owner: string | undefined, early: boolean) =>
+        sid !== fileSid || owner !== undefined || early;
+      // A second before the transcript was created, as its records write
+      // their times, which compare as strings.
+      const createdText = src.created === null ? null : new Date((src.created - 1) * 1000).toISOString();
+      /** Whether a line left unparsed holds a copy, by its bytes. */
+      const copiedLine = (bytes: Buffer) => {
+        const k = bytes.lastIndexOf(SESSION_KEY),
+          v = k < 0 ? null : valueAt(bytes, SESSION_KEY, k),
+          at = uuidAt(bytes),
+          uuid = Array.isArray(at) ? bytes.toString("latin1", ...at) : null,
+          from = Array.isArray(at) ? at[1] + TIMED.length : -1;
+        return isCopy(
+          v === null ? fileSid : bytes.toString("latin1", ...v),
+          uuid === null ? undefined : uuidOwner.get(uuid),
+          from >= 0 && createdText !== null && bytes.toString("latin1", from, bytes.indexOf(34, from)) < createdText,
+        );
+      };
+      // Whether the response left unparsed calls a tool that starts a subagent.
+      let spawning = false;
+      const called = (cid: string, name: string, bytes: Buffer) => {
         tools.set(cid, name);
-        callTurns.set(cid, ownTurn ?? copyTurn);
+        if (!copiedLine(bytes)) callTurns.set(cid, ownTurn ?? copyTurn);
+        spawning ||= SPAWNS.has(name);
       };
       /** The turn a result is in: its call's, where its call was read, else
        * the one the host names. A subagent's result names the turn its
@@ -740,26 +758,44 @@ function read(
        * names. */
       const resultTurn = (call: string | null, named: string | null, copied = false) =>
         !copied && call !== null && callTurns.has(call) ? callTurns.get(call)! : named;
-      /** Reads, of a line left unparsed, only what it says of the subagents
-       * it places: the task a call gives, what a result says it started. */
-      const places = (text: string) => {
+      /** Reads, of a line left unparsed, only what places others: the task
+       * a call gives the subagent it starts, and what a result says its call
+       * started, which the call's tool tells, by the call its head names. */
+      const left = (bytes: Buffer, holds: LineHolds) => {
+        let needed = false;
+        if (holds === "response") [needed, spawning] = [spawning, false];
+        else if (holds === "result") {
+          const head = bytes.subarray(0, HEAD),
+            k = head.indexOf(CALL_KEY),
+            v = k < 0 ? null : valueAt(head, CALL_KEY, k);
+          needed = v !== null && STARTS.has(tools.get(head.toString("latin1", ...v)));
+        }
+        if (!needed) return;
         let o: unknown;
         try {
-          o = JSON.parse(text);
+          o = JSON.parse(bytes.toString("utf8"));
         } catch {
           return;
         }
         if (!isDict(o) || !isDict(o.message) || !Array.isArray(o.message.content)) return;
         const t = truthy(o.timestamp) ? timeOf(o.timestamp) : null;
         if (t === null) return;
-        for (const x of o.message.content) {
-          if (!isDict(x)) continue;
-          if (o.type === "assistant" && x.type === "tool_use") noteTask(x, t);
-          else if (o.type === "user" && x.type === "tool_result" && isDict(o.toolUseResult)) {
-            const call = idOf(x.tool_use_id);
-            noteStarted(o.toolUseResult, call, resultTurn(call, str(o.promptId) ?? ownTurn ?? copyTurn));
-          }
+        const content = o.message.content.filter(isDict);
+        if (o.type === "assistant") {
+          for (const x of content) if (x.type === "tool_use") noteTask(x, t);
+          return;
         }
+        const u = o.uuid,
+          owner = truthy(u) ? uuidOwner.get(u) : undefined,
+          rsid = owner ?? (typeof o.sessionId === "string" && o.sessionId ? o.sessionId : fileSid),
+          copied = isCopy(rsid, owner, src.created !== null && t < src.created - 1),
+          named = str(o.promptId) ?? (copied ? copyTurn : (ownTurn ?? copyTurn)),
+          r: Dict = isDict(o.toolUseResult) ? o.toolUseResult : {};
+        for (const x of content)
+          if (x.type === "tool_result") {
+            const call = idOf(x.tool_use_id);
+            noteStarted(r, call, resultTurn(call, named, copied));
+          }
       };
       let line = 0;
       /** The turn a record is in, after the turn it opens: the promptId the
@@ -1028,7 +1064,7 @@ function read(
               const cid = idOf(x.id),
                 name = typeof x.name === "string" ? x.name : null;
               if (cid !== null && name !== null) tools.set(cid, name);
-              if (cid !== null) callTurns.set(cid, turn);
+              if (cid !== null && !copied) callTurns.set(cid, turn);
               noteTask(x, t);
               emit({
                 type: "call",
@@ -1099,7 +1135,7 @@ function read(
         message(o, rsid, agent, t, copied, turn, "user", kind, said);
       };
       try {
-        eachLine(locator, readLine, given ? { wants: select(locator), called, places } : { only: forOthers });
+        eachLine(locator, readLine, given ? { wants: select(locator), called, left } : { only: forOthers });
       } catch (e) {
         cov.error = (e as NodeJS.ErrnoException).code ?? (e as Error).message;
       }

@@ -317,7 +317,9 @@ export type LineHolds = "response" | "result" | "attachment";
  * and what it holds, that says whether to parse it. A search reads only the
  * lines that hold its words, of the records it looks in. What a read says of
  * a session, such as when it ended, is what the lines parsed say; a result
- * still names its call's tool, read from the call's bytes.
+ * still names its call's tool, read from the call's bytes, and a subagent is
+ * still tied to the call that started it. A turn whose first records the
+ * read leaves, such as a tool's result, opens at the first record it parses.
  */
 export type LineSelection = (locator: string) => boolean | ((line: Buffer, holds: LineHolds) => boolean);
 
