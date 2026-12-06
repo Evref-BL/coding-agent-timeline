@@ -103,8 +103,8 @@ test("the legend keeps each mark with what it belongs to", async () => {
     .locator("#legend .grp")
     .evaluateAll((gs) =>
       gs.map((g): [string, string[]] => [
-        g.querySelector<HTMLElement>("b")!.innerText,
-        [...g.querySelectorAll<HTMLElement>(":scope > span")].map((s) => s.innerText.trim()),
+        g.querySelector<HTMLElement>("[data-grp]")!.innerText,
+        [...g.querySelectorAll<HTMLElement>("[data-mark]")].map((s) => s.innerText.trim()),
       ]),
     );
   assert.deepEqual(

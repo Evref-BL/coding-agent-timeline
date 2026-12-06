@@ -3,7 +3,7 @@
 import { signal, type ReadonlySignal } from "@preact/signals";
 import { D, T0 } from "./data.ts";
 import { EXPORT_ID, MARKS_KEY, init, state, view } from "./state.ts";
-import { refilter, renderLegend } from "./controls.ts";
+import { refilter } from "./controls.ts";
 import { HIDDEN_KEY } from "./lanes.ts";
 import { draw, flagW, xOf } from "./draw.ts";
 import { setView } from "./pointer.ts";
@@ -182,7 +182,6 @@ export function recallView(v) {
     setFold("panel", !!v.folds.panel);
     setFold("top", !!v.folds.top);
   }
-  renderLegend();
   setView(v.a - T0, v.b - T0);
   refilter();
 }

@@ -36,6 +36,7 @@ import { mountTotals } from "./ui/totals.tsx";
 import { mountProject } from "./ui/project.tsx";
 import { mountStats } from "./ui/stats.tsx";
 import { mountAlign } from "./ui/align.tsx";
+import { mountLegend } from "./ui/legend.tsx";
 
 // The surfaces first: a draw that throws leaves them working. The page an
 // export clones was taken before any of this ran.
@@ -48,6 +49,7 @@ mountHidden();
 mountExport();
 mountSearch();
 mountStats();
+mountLegend();
 mountAlign();
 mountPanel();
 
