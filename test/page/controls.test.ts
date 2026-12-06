@@ -728,12 +728,83 @@ test("Export, Save and Preview take one export; once the view changes, Save and 
   assert.deepEqual(errors, []);
 });
 
+test("the scope names what the search looks in; a press in the search field leaves it open, and Esc there closes it first", async () => {
+  const button = page.locator("#scopeBtn"),
+    field = page.locator("#q"),
+    pop = page.locator("#scopePop"),
+    focused = () => page.evaluate(() => document.activeElement!.id),
+    searching = () => page.evaluate(() => !document.querySelector<HTMLButtonElement>("#clearBtn")!.disabled);
+  const shows = async () => [
+    await button.innerText(),
+    await button.getAttribute("title"),
+    await field.getAttribute("placeholder"),
+  ];
+  assert.deepEqual(await shows(), ["Everything", "Search in: everything", "Search everything"]);
+  await button.click();
+  await page.locator('#scopePop [data-only="commits"]').click();
+  await page.locator('#scopePop [data-scope="prs"]').check();
+  assert.deepEqual(await shows(), [
+    "Commits + Pull requests",
+    "Search in: commits + pull requests",
+    "Search commits, pull requests",
+  ]);
+  assert.equal(
+    await page.evaluate(() =>
+      (JSON.parse(localStorage.getItem("usage-timeline.scopeOff")!) as string[]).includes("prs"),
+    ),
+    false,
+  );
+  // Everything, ticked, searches in all; unticked, in nothing.
+  await page.locator('#scopePop [data-scope="*"]').check();
+  assert.equal(await button.innerText(), "Everything");
+  await page.locator('#scopePop [data-scope="*"]').uncheck();
+  assert.deepEqual(await shows(), ["Nothing", "Search in: nothing", "Search nothing"]);
+  await page.locator('#scopePop [data-scope="*"]').check();
+  // The search field is the scope's own: a press in it leaves the scope open.
+  await field.click();
+  await page.keyboard.type("Price ");
+  assert.ok(await pop.isVisible());
+  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#clearBtn")!.disabled);
+  // Esc there closes the scope, leaving the field and its search; the next
+  // Esc is the field's, which empties it.
+  await page.keyboard.press("Escape");
+  assert.ok(await pop.isHidden());
+  assert.equal(await focused(), "q");
+  assert.equal(await field.inputValue(), "Price ");
+  assert.ok(await searching());
+  await page.keyboard.press("Escape");
+  assert.equal(await field.inputValue(), "");
+  await page.waitForFunction(() => document.querySelector<HTMLButtonElement>("#clearBtn")!.disabled);
+  // An export holds the field and the scope's place empty, and opens on the
+  // search it was made with, in its field.
+  await field.fill("Price ");
+  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#clearBtn")!.disabled);
+  await button.click();
+  await page.locator("#expBtn").click();
+  assert.ok(await pop.isHidden());
+  const [, file] = await saveExport("search.html");
+  assert.ok(
+    fs.readFileSync(file, "utf8").includes('<div class="find hid" id="find"></div>'),
+    "the export does not hold the search's place, empty",
+  );
+  assert.deepEqual(errors, []);
+  const main = page;
+  usePage(await open(file));
+  try {
+    assert.equal(await page.locator("#q").inputValue(), "price");
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    usePage(main);
+  }
+});
+
 test("opening a popover closes the one open, from the keyboard too", async () => {
   // Hidden shows while a lane is hidden.
   await page.evaluate(() => localStorage.setItem("usage-timeline.hidden", JSON.stringify(["s:bbbb2222"])));
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
-  const names = ["loc", "ord", "hid", "exp"];
+  const names = ["loc", "ord", "hid", "exp", "scope"];
   for (const name of [...names, names[0]]) {
     await page.locator(`#${name}Btn`).focus();
     await page.keyboard.press("Enter");

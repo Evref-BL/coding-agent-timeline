@@ -92,7 +92,7 @@ export function removePopover(remove: () => void) {
 
 /** Places a popover's box: leftwards from its button, rightwards where that
  * would leave the screen. */
-export function placePop(pop: HTMLElement) {
+function placePop(pop: HTMLElement) {
   pop.style.left = pop.style.right = "";
   if (!pop.hidden && pop.getBoundingClientRect().left < 8) {
     pop.style.left = "0";
