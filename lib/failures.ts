@@ -74,15 +74,21 @@ const FAIL_BASE: [cls: string, pattern: string, flags: string][] = [
 
 export const FAIL_MSG_MAX = 300;
 
-/** The text blocks of a message's content. */
+// The kinds of a content's parts that hold text: Claude Code's, and Codex's
+// input and output.
+const TEXT_PARTS: ReadonlySet<unknown> = new Set(["text", "input_text", "output_text"]);
+
+/** The text blocks of a message's content, or of an MCP tool's result. */
 export function textOf(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
     return content
-      .filter((x) => isDict(x) && x.type === "text")
-      .map((x) => ("text" in x ? x.text : ""))
+      .filter((x) => isDict(x) && TEXT_PARTS.has(x.type) && typeof x.text === "string")
+      .map((x) => (x as { text: string }).text)
       .join("\n");
   }
+  // An MCP tool's result, its content as the protocol gives it.
+  if (isDict(content) && Array.isArray(content.content)) return textOf(content.content);
   return "";
 }
 

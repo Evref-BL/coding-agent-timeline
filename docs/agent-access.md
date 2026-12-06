@@ -38,11 +38,17 @@ What Codex records is read as Claude Code's is:
   a user message for the agent to read (its environment, `AGENTS.md`,
   skills, the editor's context before the person's words) is the host's
   context, and its notices of a subagent's end are notifications.
+- A subagent's thread is its session's subagent, a subagent's own subagent
+  too. A fork's thread starts with the lines it copied of the thread it
+  was forked from: those are that thread's records, as a Claude Code
+  fork's copies are, and the fork's own start after them. Where the thread
+  forked from is gone, the copies cannot be told from the fork's own.
 - The calls the `exec` tool makes itself, MCP tools', shell commands and
   file changes, are calls too, of the agent that ran `exec`, named as the
   model names them: `mcp__SERVER__TOOL`, `exec_command`, `apply_patch`.
 - A call failed where Codex says so: a shell's exit code other than 0, a
-  patch's, or an MCP call that Codex marked failed.
+  patch's, its words for a call that could not run or was aborted, or an
+  MCP call that Codex marked failed.
 - Codex names to the tools it runs no thread, so a Codex session's current
   turn is not left out of `calls` and `prs`.
 
@@ -93,7 +99,9 @@ being asked, is never a hit; its earlier turns are.
 Each session's `turns` counts the prompts that opened its turns, `subagents`
 the subagents it ran, and `fork` names the session it was forked from. `end`
 is its last activity. A session whose transcript cannot be read is listed
-with `unreadable`, saying why, and when it last changed. `--limit N` keeps
+with `unreadable`, saying why, and when it last changed; a Codex thread
+whose later rollout cannot be read is listed as read, with `unreadable`
+too. `--limit N` keeps
 the N last active, and `more` counts the others.
 
 ## search

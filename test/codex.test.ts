@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { after, before, describe, test } from "node:test";
 import { calls } from "../lib/work.ts";
 import { placeOf } from "../lib/work.ts";
@@ -19,6 +20,7 @@ process.env.TZ = "Europe/Paris";
 const M = CODEX.main,
   SUB = CODEX.sub,
   FORK = CODEX.fork;
+const NESTED = (n: number) => `exec-11111111-0000-4000-8000-00000000000${n}`;
 const saved = {
   HOME: process.env.HOME,
   CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
@@ -63,13 +65,13 @@ function records(ids: string[], select?: Parameters<typeof codex.read>[2]) {
 }
 
 describe("Codex's threads", () => {
-  test("are found from their first lines: a subagent under its parent, a fork naming its parent", () => {
+  test("are found from their first lines: subagents under their session, a fork naming its parent", () => {
     const all = codex.discover();
     assert.deepEqual(
       all.map((s) => [s.id, s.subagents.map((p) => p.id), s.parent, s.format.version]),
       [
         [FORK, [], M, "0.173.0"],
-        [M, [SUB], null, "0.173.0"],
+        [M, [SUB, CODEX.sub2, CODEX.guard], null, "0.173.0"],
       ],
     );
     const [fork, main] = all;
@@ -84,6 +86,68 @@ describe("Codex's threads", () => {
       [codex.projectOf(main), codex.mayBelongTo(fork, "LAB"), codex.mayBelongTo(fork, "shop")],
       ["shop", true, false],
     );
+  });
+
+  // Read before its parent is: what it copied is found from the parent's rollouts.
+  test("keep what a fork copied of its parent as its parent's records, which open no turn", () => {
+    const { out, got } = records([FORK]);
+    const copies = out.filter((r) => r.copied);
+    assert.ok(copies.length > 0 && copies.every((r) => r.session === M && r.agent === ""));
+    assert.ok(out.filter((r) => !r.copied).every((r) => r.session === FORK));
+    assert.deepEqual(
+      out.filter((r) => r.type === "turn").map((r) => [r.id, r.copied]),
+      [["turn-f1", false]],
+    );
+    const said = (r: SourceRecord) => r.type === "message" && [r.id, r.kind, r.turn, r.copied];
+    assert.deepEqual(out.filter((r) => r.type === "message").map(said), [
+      ["msg_dev1", "context", null, true],
+      ["msg_env1", "context", null, true],
+      ["msg_u1", "human", "turn-1", true],
+      ["msg_a1", "text", "turn-1", true],
+      // The fork's own records before its first turn continue the last it copied.
+      ["msg_fdev", "context", "turn-1", false],
+      ["msg_f1", "human", "turn-f1", false],
+      ["msg_f2", "text", "turn-f1", false],
+    ]);
+    // An output the fork wrote out longer, between lines it copied as they were.
+    const sh1 = out.find((r): r is ResultRecord => r.type === "result" && r.call === "call_sh1")!;
+    assert.deepEqual([sh1.session, sh1.copied], [M, true]);
+    const s = got.sessions.get(FORK)!;
+    assert.deepEqual(
+      [s.fork, s.start],
+      [{ session: M, t: Date.parse("2026-11-20T09:00:13.200Z") / 1000 }, Date.parse("2026-11-22T10:00:00.000Z") / 1000],
+    );
+    assert.equal(found<ResolveAnswer>(resolve(`codex:${FORK}/msg_u1`)).ref, `codex:${M}/msg_u1`);
+  });
+
+  test("keep as a fork's own a line it wrote other than its parent did, past the last it copied as it was", () => {
+    const home = path.join(tmp, "codex-rewritten");
+    makeCodex(home, path.join(tmp, "work"));
+    const day = path.join(home, "sessions", "2026", "11", "22");
+    const file = path.join(day, fs.readdirSync(day)[0]);
+    const lines = zlib.zstdDecompressSync(fs.readFileSync(file)).toString().split("\n");
+    const end = lines.findIndex((l) => l.includes('"task_complete"'));
+    lines[end] = lines[end].replace('"turn_id":"turn-1"', '"turn_id":"turn-1","last_agent_message":"The plum jam."');
+    fs.writeFileSync(file, zlib.zstdCompressSync(Buffer.from(lines.join("\n"))));
+    process.env.CODEX_HOME = home;
+    try {
+      const { out, got } = records([FORK]);
+      assert.deepEqual(
+        out.filter((r) => r.type === "message").map((r) => [r.id, r.copied]),
+        [
+          ["msg_dev1", true],
+          ["msg_env1", true],
+          ["msg_u1", true],
+          ["msg_a1", true],
+          ["msg_fdev", false],
+          ["msg_f1", false],
+          ["msg_f2", false],
+        ],
+      );
+      assert.deepEqual(got.sessions.get(FORK)!.fork, { session: M, t: Date.parse("2026-11-20T09:00:13.100Z") / 1000 });
+    } finally {
+      process.env.CODEX_HOME = path.join(tmp, "codex");
+    }
   });
 
   test("are read as the history the model was given: turns, prompts, context, calls and their results", () => {
@@ -102,6 +166,7 @@ describe("Codex's threads", () => {
         ["msg_u1", "user", "human", false, "turn-1"],
         ["msg_a1", "agent", "text", false, "turn-1"],
         ["msg_u2", "user", "human", false, "turn-2"],
+        ["msg_hb1", "user", "context", false, "turn-2"],
         ["msg_n1", "user", "notification", false, "turn-2"],
         ["msg_a2", "agent", "text", false, "turn-2"],
         ["msg_u3", "user", "human", true, "turn-2"],
@@ -109,6 +174,7 @@ describe("Codex's threads", () => {
         ["o#", "user", "human", false, "turn-3"],
         ["o#", "agent", "text", false, "turn-3"],
         ["o#", "user", "summary", false, "turn-3"],
+        ["msg_late1", "agent", "text", false, "turn-3"],
       ],
     );
     // The second rollout wrote the first's last lines again.
@@ -128,17 +194,25 @@ describe("Codex's threads", () => {
         ["call_mcp2", "mcp__pharo__class_list", ["mcp__pharo__class_list", "ok"]],
         ["call_patch1", "apply_patch", ["apply_patch", "error"]],
         ["call_exec1", "exec", ["exec", "ok"]],
-        ["exec-11111111-0000-4000-8000-000000000001", "mcp__pharo__method_get", ["mcp__pharo__method_get", "ok"]],
-        ["exec-11111111-0000-4000-8000-000000000002", "exec_command", ["exec_command", "error"]],
+        [NESTED(1), "mcp__pharo__method_get", ["mcp__pharo__method_get", "ok"]],
+        [NESTED(2), "exec_command", ["exec_command", "error"]],
         ["call_spawn1", "spawn_agent", ["spawn_agent", "ok"]],
         ["call_sh2", "exec_command", ["exec_command", "error"]],
+        ["ws_1", "web_search", undefined],
+        ["call_in1", "write_stdin", ["write_stdin", "error"]],
+        ["call_in2", "write_stdin", ["write_stdin", "error"]],
+        ["call_patch2", "apply_patch", ["apply_patch", "error"]],
+        ["call_patch3", "apply_patch", ["apply_patch", "error"]],
+        ["call_exec2", "exec", ["exec", "error"]],
+        [NESTED(3), "mcp__pharo__class_remove", ["mcp__pharo__class_remove", "error"]],
+        ["call_sh3", "exec_command", ["exec_command", "error"]],
       ],
     );
     const at = (id: string) => callsMade.find((r) => r.id === id)!;
     assert.equal(at("call_sh1").cwd, path.join(shop, "repo"), "an exec_command runs in its workdir");
     assert.deepEqual(at("call_mcp1").input, { name: "Jam" });
-    assert.equal(at("exec-11111111-0000-4000-8000-000000000001").t, Date.parse("2026-11-20T09:00:08.500Z") / 1000);
-    assert.equal(at("exec-11111111-0000-4000-8000-000000000002").t, Date.parse("2026-11-20T09:00:10.500Z") / 1000);
+    assert.equal(at(NESTED(1)).t, Date.parse("2026-11-20T09:00:08.500Z") / 1000);
+    assert.equal(at(NESTED(2)).t, Date.parse("2026-11-20T09:00:10.500Z") / 1000);
     const usage = own.filter((r): r is UsageRecord => r.type === "usage");
     assert.deepEqual(
       usage.map((u) => [u.response, u.model, u.input, u.cacheRead, u.output, u.turn]),
@@ -164,12 +238,10 @@ describe("Codex's threads", () => {
         ["20", "", 0],
         ["21", "", 0],
         ["20", SUB, 0],
+        ["20", CODEX.sub2, 0],
+        ["20", CODEX.guard, 0],
       ],
     );
-    assert.deepEqual(records([FORK]).got.sessions.get(FORK)!.fork, {
-      session: M,
-      t: Date.parse("2026-11-22T10:00:00Z") / 1000,
-    });
   });
 
   test("give a subagent's records to its parent, in the turn open when it started", () => {
@@ -198,6 +270,25 @@ describe("Codex's threads", () => {
 
   test("say what a line's bytes hold of its calls", () => {
     const line = (o: object) => Buffer.from(JSON.stringify(o));
+    // Codex writes a call's id after its arguments, however long.
+    assert.deepEqual(
+      codex.lineCalls(
+        line({
+          timestamp: "t",
+          ordinal: 0,
+          type: "response_item",
+          payload: {
+            type: "function_call",
+            id: "fc_1",
+            name: "exec_command",
+            arguments: JSON.stringify({ cmd: "x".repeat(5000) }),
+            call_id: "call_long",
+          },
+        }),
+        "response",
+      ),
+      { calls: [{ id: "call_long", name: "exec_command" }], results: [] },
+    );
     assert.deepEqual(
       codex.lineCalls(
         line({
@@ -271,36 +362,76 @@ describe("the agent commands, on Codex's threads", () => {
     const turn = found(show(`codex:${M}/call_patch1`)) as TurnAnswer;
     assert.deepEqual(
       turn.items.map((i) => i.ref),
+      ["msg_u1", "call_sh1", "call_mcp1", "call_mcp2", "call_patch1", "call_exec1", NESTED(1), NESTED(2), "msg_a1"],
+    );
+    // What a call answered, whether Codex wrote it as parts or as an MCP result.
+    assert.deepEqual(
+      turn.items.filter((i) => /exec/.test(i.ref)).map((i) => [i.ref, i.result]),
       [
-        "msg_u1",
-        "call_sh1",
-        "call_mcp1",
-        "call_mcp2",
-        "call_patch1",
-        "call_exec1",
-        "exec-11111111-0000-4000-8000-000000000001",
-        "exec-11111111-0000-4000-8000-000000000002",
-        "msg_a1",
+        ["call_exec1", "done"],
+        [NESTED(1), "price ^ 4"],
+        [NESTED(2), "fatal: not a git repository"],
       ],
     );
+    assert.equal(found<ResolveAnswer>(resolve(`codex:${M}/msg_late1`)).turn, `codex:${M}/turn-3`);
     assert.equal((resolve(`codex:${M}/call_none`) as Missing).error, "no-record");
   });
 
   test("count their calls, the exec tool's own among them, and their failures", () => {
     const pharo = found<CallsAnswer>(calls({ all: true, tools: ["mcp__pharo*"] }));
+    // The fork's copies of the first turn are not counted again.
     assert.deepEqual(
       pharo.calls!.map((c) => [c.ref, c.error ?? false]),
       [
-        [`codex:${M}/exec-11111111-0000-4000-8000-000000000001`, false],
+        [`codex:${M}/${NESTED(3)}`, true],
+        [`codex:${M}/${NESTED(1)}`, false],
         [`codex:${M}/call_mcp2`, false],
         [`codex:${M}/call_mcp1`, true],
       ],
     );
     const failed = found<CallsAnswer>(calls({ all: true, failed: true }));
     assert.deepEqual(
-      failed.calls!.map((c) => c.tool),
-      ["exec_command", "exec_command", "apply_patch", "mcp__pharo__class_get"],
+      failed.calls!.map((c) => c.ref.split("/").pop()),
+      [
+        "call_sh3",
+        NESTED(3),
+        "call_exec2",
+        "call_patch3",
+        "call_patch2",
+        "call_in2",
+        "call_in1",
+        "call_sh2",
+        NESTED(2),
+        "call_patch1",
+        "call_mcp1",
+      ],
     );
+  });
+
+  test("find what the exec tool's own calls answered", () => {
+    const hits = found<SearchAnswer>(search({ all: true, query: "fatal", who: ["tool"], kinds: [] })).hits;
+    assert.deepEqual(
+      hits.map((h) => [h.ref, h.tool]),
+      [[`codex:${M}/${NESTED(2)}`, "exec_command"]],
+    );
+  });
+
+  test("say a thread whose later rollout cannot be read is here and cannot be read", (t) => {
+    if (process.getuid?.() === 0) return t.skip("root reads every file");
+    if (process.platform === "win32") return t.skip("Windows reads a file whatever its mode");
+    const page = codex.discover().find((s) => s.id === M)!;
+    const second = path.join(path.dirname(path.dirname(page.locator)), "21");
+    const file = path.join(second, fs.readdirSync(second)[0]);
+    fs.chmodSync(file, 0o000);
+    try {
+      const r = resolve(`codex:${M}/msg_u1`) as Missing;
+      assert.equal(r.error, "unreadable");
+      assert.match(r.message, /rollout-2026-11-21T08-00-00-.*EACCES/);
+      const listed = found<SessionsAnswer>(sessions({ all: true })).sessions.find((x) => x.ref === `codex:${M}`);
+      assert.match((listed as { unreadable?: string }).unreadable ?? "", /EACCES/);
+    } finally {
+      fs.chmodSync(file, 0o644);
+    }
   });
 
   test("place a Codex shell call where its command goes", () => {

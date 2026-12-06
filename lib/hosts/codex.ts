@@ -3,8 +3,9 @@
 // compressed with zstd (.jsonl.zst), and archived ones in
 // <home>/archived_sessions/. A long thread spans several rollouts, each
 // repeating a few lines of the one before by ordinal. A subagent is a thread
-// of its own, which names its parent; so does a fork. The records are read
-// into the shapes of lib/sources.ts.
+// of its own, which names its parent; so does a fork, whose rollout starts
+// with its parent's lines copied. The records are read into the shapes of
+// lib/sources.ts.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -32,6 +33,8 @@ import { timeOf } from "../time.ts";
 const home = (): string => process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
 
 const ROLLOUT = /^rollout-.*\.jsonl(\.zst)?$/;
+// The thread a rollout is of, as its name ends.
+const ROLLOUT_ID = /-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(?:\.zst)?$/i;
 
 /** What a rollout's first line, its session_meta, says of its thread. */
 interface Meta {
@@ -47,15 +50,28 @@ interface Meta {
   nickname: string | null;
 }
 
-/** A thread found: its rollouts, in the order they continue each other. */
+/** Who wrote a thread's records: its session, and its subagent there, empty
+ * for the session's own agent. */
+interface Owner {
+  session: string;
+  agent: string;
+}
+
+/** A thread found: its rollouts, in the order they continue each other; who
+ * wrote it; and the Codex home it was found in. */
 interface Thread {
   meta: Meta;
   pages: string[];
+  owner: Owner;
+  root: string;
 }
 
-// The threads found, by the locator of their first rollout: what a source
-// is read from.
+// The threads found, by the locator of their first rollout, what a source is
+// read from; and those locators by the threads' ids.
 const threads = new Map<string, Thread>();
+const threadIds = new Map<string, string>();
+// The threads found that others were forked from, by their ids.
+const forkParents = new Set<string>();
 
 /** A rollout's bytes as Codex wrote its lines: decompressed where it is
  * compressed, only as far as the first `head` bytes of the file where given. */
@@ -150,25 +166,62 @@ const FORMAT_NAME = "codex-rollout-jsonl";
  * its parent's subagent where its parent is found, and a session of its own
  * where not. */
 function discover(root = home()): SessionSource[] {
-  const byId = new Map<string, { meta: Meta; files: string[] }>();
+  // A rollout whose first line cannot be read is its thread's still, by its
+  // name, for its read to say so.
+  const pagesOf = new Map<string, { file: string; meta: Meta | null }[]>();
   for (const file of [...rollouts(path.join(root, "sessions")), ...rollouts(path.join(root, "archived_sessions"))]) {
     const meta = metaOf(file);
-    if (!meta) continue;
-    const t = byId.get(meta.id);
-    if (t) t.files.push(file);
-    else byId.set(meta.id, { meta, files: [file] });
+    const id = meta?.id ?? ROLLOUT_ID.exec(baseName(file))?.[1];
+    if (!id) continue;
+    const list = pagesOf.get(id);
+    if (list) list.push({ file, meta });
+    else pagesOf.set(id, [{ file, meta }]);
   }
+  // Pages in the order they were written, their names starting with their
+  // time; a thread is what its first readable page says.
+  const byId = new Map<string, { meta: Meta; files: string[] }>();
+  for (const [id, list] of pagesOf) {
+    list.sort((a, b) => compareStrings(baseName(a.file), baseName(b.file)));
+    const meta = list.find((x) => x.meta)?.meta ?? {
+      id,
+      t: mtime(list[0].file),
+      cwd: "",
+      version: null,
+      client: null,
+      spawnedBy: null,
+      forkedFrom: null,
+      nickname: null,
+    };
+    byId.set(id, { meta, files: list.map((x) => x.file) });
+  }
+  // The session a subagent's thread is of: its parent's, up to a thread
+  // that is no subagent found here.
+  const sessionOf = (meta: Meta): string | null => {
+    let up = meta.spawnedBy;
+    for (let depth = 0; up && byId.has(up) && depth < 16; depth++) {
+      const next = byId.get(up)!.meta.spawnedBy;
+      if (!next || !byId.has(next)) return up;
+      up = next;
+    }
+    return null;
+  };
   const sources = new Map<string, SessionSource>();
   const subagentsOf = new Map<string, SubagentSource[]>();
   for (const { meta, files } of byId.values()) {
-    // Pages in the order they were written: their names start with their time.
-    files.sort((a, b) => compareStrings(baseName(a), baseName(b)));
     const locator = files[0];
-    threads.set(locator, { meta, pages: files });
-    if (meta.spawnedBy && byId.has(meta.spawnedBy)) {
-      const list = subagentsOf.get(meta.spawnedBy) ?? [];
+    const session = sessionOf(meta);
+    threads.set(locator, {
+      meta,
+      pages: files,
+      owner: session ? { session, agent: meta.id } : { session: meta.id, agent: "" },
+      root,
+    });
+    threadIds.set(meta.id, locator);
+    if (meta.forkedFrom) forkParents.add(meta.forkedFrom);
+    if (session) {
+      const list = subagentsOf.get(session) ?? [];
       list.push({ id: meta.id, locator, run: null });
-      subagentsOf.set(meta.spawnedBy, list);
+      subagentsOf.set(session, list);
       continue;
     }
     sources.set(meta.id, {
@@ -199,8 +252,14 @@ function threadOf(source: SessionSource | SubagentSource): Thread | null {
   if (known) return known;
   const meta = metaOf(source.locator);
   if (!meta) return null;
-  const t = { meta, pages: [source.locator] };
+  const t: Thread = {
+    meta,
+    pages: [source.locator],
+    owner: meta.spawnedBy ? { session: meta.spawnedBy, agent: meta.id } : { session: meta.id, agent: "" },
+    root: home(),
+  };
   threads.set(source.locator, t);
+  threadIds.set(meta.id, source.locator);
   return t;
 }
 
@@ -298,12 +357,13 @@ function textOfContent(content: unknown): string {
 }
 
 /** A call's tool, as a Claude Code tool of an MCP server is named: an MCP
- * tool's namespace before its name. */
+ * tool's namespace before its name. Codex's own tools are named alone,
+ * whatever namespace it puts them in. */
 const toolName = (name: unknown, ns: unknown): string | null => {
   const n = str(name);
   if (!n) return null;
   const space = str(ns);
-  return !space ? n : space.endsWith("__") ? space + n : `${space}__${n}`;
+  return !space?.startsWith("mcp__") ? n : space.endsWith("__") ? space + n : `${space}__${n}`;
 };
 
 /** Seconds of a Codex duration, `{secs, nanos}`, or of milliseconds. */
@@ -314,9 +374,22 @@ const secondsOf = (d: unknown): number | null =>
       ? d / 1000
       : null;
 
-/** Whether a call's output says it failed: a shell's exit code, a patch's. */
+// How Codex starts the output of a call of a tool that failed, by the tool.
+const FAILED_LEADS: Readonly<Record<string, readonly string[]>> = {
+  exec_command: ["exec_command failed", "failed to "],
+  write_stdin: ["write_stdin failed"],
+  apply_patch: ["apply_patch verification failed"],
+  exec: ["Script failed"],
+  wait: ["Script failed"],
+};
+
+/** Whether a call's output says it failed: Codex's words for a call that
+ * could not run or was aborted, a shell's exit code, a patch's. */
 function failedOutput(tool: string | null, output: unknown): boolean {
   const text = textOf(output);
+  const lead = lstrip(text);
+  if (lead.startsWith("aborted by")) return true;
+  if (tool && FAILED_LEADS[tool]?.some((l) => lead.startsWith(l))) return true;
   if (tool === "exec_command" || tool === "write_stdin") {
     const m = /Process exited with code (-?\d+)/.exec(text);
     return m !== null && m[1] !== "0";
@@ -378,8 +451,8 @@ const HEAD_BYTES = 600;
 /** The value of the key `key` that starts at or after `from` in the first
  * bytes of a line, and where it ends; "" and -1 where none does. */
 function valueAt(line: Buffer, key: Buffer, from: number): [string, number] {
-  const i = line.indexOf(key, from);
-  if (i < 0 || i > HEAD_BYTES) return ["", -1];
+  const i = line.subarray(0, HEAD_BYTES + key.length).indexOf(key, from);
+  if (i < 0) return ["", -1];
   const start = i + key.length,
     end = line.indexOf(34, start);
   return end < 0 ? ["", -1] : [line.toString("latin1", start, end), end];
@@ -387,7 +460,9 @@ function valueAt(line: Buffer, key: Buffer, from: number): [string, number] {
 
 /** A line's type, its payload's, and a message's role, read from its first
  * bytes without parsing it. */
-function kindsOf(line: Buffer): [string, string, string] {
+type Kinds = [string, string, string];
+
+function kindsOf(line: Buffer): Kinds {
   const [type, end] = valueAt(line, TYPE_KEY, 0);
   if (end < 0) return ["", "", ""];
   const [payload] = valueAt(line, TYPE_KEY, end);
@@ -411,7 +486,8 @@ function holdsOf([type, payload, role]: [string, string, string]): LineHolds | n
 
 const NAME = /"name":"([^"]+)"/,
   NAMESPACE = /"namespace":"([^"]+)"/;
-const FAILED_ITEM = [Buffer.from('"status":"failed"'), Buffer.from('"isError":true'), Buffer.from('"error":{')];
+// What an item of a call that failed says: Codex writes it with every error.
+const FAILED_ITEM = Buffer.from('"status":"failed"');
 
 const CALL_KEY = Buffer.from('"call_id":"');
 
@@ -453,7 +529,13 @@ function lineCalls(line: Buffer, holds: LineHolds): LineCalls {
   const [type, ptype] = kindsOf(line);
   if (type === "response_item" && ptype.endsWith("_call")) {
     const head = line.toString("utf8", 0, 4096);
-    const id = /"call_id":"([^"]+)"/.exec(head)?.[1] ?? /"id":"([^"]+)"/.exec(head)?.[1] ?? null;
+    // Codex writes a call's id after its arguments, whatever their length; a
+    // call it gives no call_id, such as a web search, by its item's id.
+    const at = line.indexOf(CALL_KEY);
+    const id =
+      at >= 0
+        ? line.toString("utf8", at + CALL_KEY.length, line.indexOf(34, at + CALL_KEY.length))
+        : (/"id":"([^"]+)"/.exec(head)?.[1] ?? null);
     const name =
       ptype === "web_search_call"
         ? "web_search"
@@ -486,48 +568,248 @@ function lineCalls(line: Buffer, holds: LineHolds): LineCalls {
   return { calls: [], results: [] };
 }
 
-/** Notes in `into` the ids of the calls whose items, in a rollout's bytes,
- * say they failed: found by those words, then read. */
-function failedItems(buf: Buffer, into: Set<string>): void {
-  const lines = new Set<number>();
-  for (const needle of FAILED_ITEM)
-    for (let at = buf.indexOf(needle); at >= 0; at = buf.indexOf(needle, at + needle.length))
-      lines.add(buf.lastIndexOf(10, at) + 1);
-  for (const start of lines) {
-    let end = buf.indexOf(10, start);
-    if (end < 0) end = buf.length;
-    const line = buf.subarray(start, end);
-    if (!line.includes('"item_completed"')) continue;
-    try {
-      const p = (JSON.parse(line.toString("utf8")) as Dict).payload;
-      const item = isDict(p) && isDict(p.item) ? p.item : null;
-      if (item && typeof item.id === "string" && nestedCall(item)?.failed) into.add(item.id);
-    } catch {
-      // Not JSON: its own read counts it.
-    }
+// How the id of a call the exec tool made starts; an item of any other
+// repeats one of the model's calls, of the same id.
+const NESTED = "exec-";
+const NESTED_ID = Buffer.from(`"id":"${NESTED}`);
+
+/** Whether an item's line is of a call the exec tool made, by its first bytes. */
+const isNested = (line: Buffer) => line.subarray(0, HEAD_BYTES).includes(NESTED_ID);
+
+// The items of calls, which may say a call failed.
+const CALL_ITEMS: ReadonlySet<string> = new Set(["McpToolCall", "CommandExecution", "FileChange"]);
+
+/** Notes in `into` the id of the call whose item a line is, where it says
+ * the call failed: an item of a call, by its first bytes, found by those
+ * words, then read. */
+function noteFailed(line: Buffer, into: Set<string>): void {
+  const [, end] = valueAt(line, TYPE_KEY, 0);
+  const [, payload] = end < 0 ? ["", -1] : valueAt(line, TYPE_KEY, end);
+  if (payload < 0 || !CALL_ITEMS.has(valueAt(line, TYPE_KEY, payload)[0])) return;
+  if (!line.includes(FAILED_ITEM)) return;
+  try {
+    const p = (JSON.parse(line.toString("utf8")) as Dict).payload;
+    const item = isDict(p) && isDict(p.item) ? p.item : null;
+    if (item && typeof item.id === "string" && nestedCall(item)?.failed) into.add(item.id);
+  } catch {
+    // Not JSON: its own read counts it.
   }
 }
 
-/** Each line of a buffer, with its number from 1. */
-function eachLine(buf: Buffer, fn: (line: Buffer, n: number) => void): void {
+/** Each line of a buffer, with its number from 1, until `fn` answers false. */
+function eachLine(buf: Buffer, fn: (line: Buffer, n: number) => void | boolean): void {
   for (let at = 0, n = 1; at < buf.length; n++) {
     let end = buf.indexOf(10, at);
     if (end < 0) end = buf.length;
     let to = end;
     if (to > at && buf[to - 1] === 13) to--;
-    if (to > at) fn(buf.subarray(at, to), n);
+    if (to > at && fn(buf.subarray(at, to), n) === false) return;
     at = end + 1;
   }
 }
 
-export function errorReason(e: unknown): string {
-  const err = e as NodeJS.ErrnoException;
-  return err.code ? `${err.code}: ${err.message}` : (err.message ?? String(e));
+const ORDINAL_KEY = Buffer.from('"ordinal":');
+
+/** A line's ordinal, its place in its thread, read from its first bytes;
+ * null where it has none. */
+function ordinalOf(line: Buffer): number | null {
+  const i = line.subarray(0, HEAD_BYTES).indexOf(ORDINAL_KEY);
+  if (i < 0) return null;
+  let n = 0,
+    j = i + ORDINAL_KEY.length;
+  const from = j;
+  for (; j < line.length && line[j] >= 48 && line[j] <= 57; j++) n = n * 10 + line[j] - 48;
+  return j > from ? n : null;
 }
 
-/** Reads the threads given, each with its subagents' after it. Codex's forks
- * and subagents copy no line of another thread's, so a thread reads the same
- * alone as with any other. */
+/** Where a line's bytes go on after the time it was written at; -1 where
+ * it holds none. */
+function afterTime(line: Buffer): number {
+  const i = line.subarray(0, HEAD_BYTES).indexOf(TIME_KEY);
+  if (i < 0) return -1;
+  const end = line.indexOf(34, i + TIME_KEY.length);
+  return end < 0 ? -1 : end + 1;
+}
+
+const ITEM_KEY = Buffer.from('"item":{'),
+  ID_KEY = Buffer.from('"id":"');
+
+/** What a fork's copy of a line keeps of it: the length and CRC of its bytes
+ * past the time it was written at; for an item, whose thread and time of
+ * completion Codex writes anew, and a file change's files in another order,
+ * the length and the CRC of the item's id. Null for a line without a time. */
+function markOf(line: Buffer, [type, ptype]: Kinds): [number, number] | null {
+  const from = afterTime(line);
+  if (from < 0) return null;
+  if (type === "event_msg" && ptype === "item_completed") {
+    const item = line.indexOf(ITEM_KEY, from);
+    const id = item < 0 ? -1 : line.indexOf(ID_KEY, item);
+    const end = id < 0 ? -1 : line.indexOf(34, id + ID_KEY.length);
+    if (end >= 0) return [line.length - from, zlib.crc32(line.subarray(id, end))];
+  }
+  return [line.length - from, zlib.crc32(line.subarray(from))];
+}
+
+/** The marks of a thread's lines, by their ordinals, with when each was
+ * written, which a fork's first lines are compared with; and when its
+ * rollouts last changed as they were taken. */
+interface Marks {
+  length: number[];
+  crc: number[];
+  kind: number[];
+  t: (number | null)[];
+  changed: number;
+}
+
+const changedOf = (thread: Thread) => Math.max(0, ...thread.pages.map(mtime));
+const newMarks = (thread: Thread): Marks => ({ length: [], crc: [], kind: [], t: [], changed: changedOf(thread) });
+
+// A line's kind, its type, its payload's and a message's role, as a number.
+const KINDS = new Map<string, number>();
+const kindOf = (kinds: Kinds) => {
+  const k = kinds.join("/");
+  let n = KINDS.get(k);
+  if (n === undefined) KINDS.set(k, (n = KINDS.size));
+  return n;
+};
+
+function keepMark(marks: Marks, line: Buffer, ordinal: number, kinds: Kinds): void {
+  const m = markOf(line, kinds);
+  if (!m) return;
+  marks.length[ordinal] = m[0];
+  marks.crc[ordinal] = m[1];
+  marks.kind[ordinal] = kindOf(kinds);
+  marks.t[ordinal] = timeOf(valueAt(line, TIME_KEY, 0)[0]);
+}
+
+// The marks of the threads forked from, by locator, taken as each is read.
+const marksKept = new Map<string, Marks>();
+
+/** A thread's marks, taken from its rollouts. */
+function marksOf(thread: Thread): Marks {
+  const marks = newMarks(thread);
+  let last = -1;
+  for (const page of thread.pages) {
+    let buf: Buffer;
+    try {
+      buf = bytesOfFile(page);
+    } catch {
+      break;
+    }
+    eachLine(buf, (line) => {
+      const o = ordinalOf(line);
+      if (o === null || o <= last) return;
+      last = o;
+      keepMark(marks, line, o, kindsOf(line));
+    });
+  }
+  marksKept.set(thread.pages[0], marks);
+  return marks;
+}
+
+/** The thread a thread was forked from, where it is here. */
+function parentOf(thread: Thread): Thread | null {
+  const from = thread.meta.forkedFrom;
+  const parent = from ? threads.get(threadIds.get(from) ?? "") : undefined;
+  return parent && parent !== thread ? parent : null;
+}
+
+// How many lines in a row a fork may have written anew in what it copied.
+const REWRITTEN = 16;
+
+/**
+ * What a fork copied of the thread it was forked from, which its rollout
+ * starts with, found from its rollouts' bytes in order before they are read:
+ * up to which ordinal, -1 for nothing; when the last line copied was first
+ * written; and the thread copied. The copies run to the last line whose mark
+ * is that of the line of its ordinal there. Codex writes some copied lines
+ * anew, a prompt or a call's output: a line of the same kind as that line
+ * is one, where a copied line comes after it.
+ */
+class Copies {
+  until = -1;
+  t: number | null = null;
+  done = false;
+  readonly from: Thread;
+  private marks: Marks;
+  private renewed = false;
+  private last = -1;
+  private rewritten = 0;
+
+  constructor(from: Thread) {
+    this.from = from;
+    this.marks = marksKept.get(from.pages[0]) ?? marksOf(from);
+  }
+
+  /** Reads a rollout of the fork, the next in order, while it copies. */
+  scan(buf: Buffer): void {
+    if (this.done) return;
+    eachLine(buf, (line) => {
+      const o = ordinalOf(line);
+      if (o === null || o <= this.last) return;
+      this.last = o;
+      const kinds = kindsOf(line);
+      if (kinds[0] !== "session_meta") this.see(line, o, kinds);
+      return !this.done;
+    });
+  }
+
+  private see(line: Buffer, ordinal: number, kinds: Kinds): void {
+    // A line past those marked, of a thread that went on since.
+    if (ordinal >= this.marks.length.length && !this.renewed && changedOf(this.from) > this.marks.changed) {
+      this.renewed = true;
+      this.marks = marksOf(this.from);
+    }
+    const m = markOf(line, kinds);
+    if (m && this.marks.length[ordinal] === m[0] && this.marks.crc[ordinal] === m[1]) {
+      this.until = ordinal;
+      this.t = this.marks.t[ordinal] ?? null;
+      this.rewritten = 0;
+    } else if (this.marks.kind[ordinal] !== kindOf(kinds) || ++this.rewritten > REWRITTEN) this.done = true;
+  }
+}
+
+// The forks' copies, by the locator of their first rollout, once read: the
+// lines a fork copied stay as they were.
+const copiesFound = new Map<string, Copies>();
+
+/** What a thread copied of the one it was forked from, as a read of it found
+ * or read now; null where it is no fork, or the thread it was forked from is
+ * not here. */
+function copiesOf(thread: Thread, depth = 0): Copies | null {
+  const parent = parentOf(thread);
+  if (!parent || depth > 16) return null;
+  const known = copiesFound.get(thread.pages[0]);
+  if (known) return known;
+  const copies = new Copies(parent);
+  for (const page of thread.pages) {
+    if (copies.done) break;
+    try {
+      copies.scan(bytesOfFile(page));
+    } catch {
+      break;
+    }
+  }
+  copies.done = true;
+  copiesFound.set(thread.pages[0], copies);
+  return copies;
+}
+
+/** Who wrote a line a fork copied, by its ordinal: the thread it was forked
+ * from, or, for a line that thread copied in turn, whoever wrote that. */
+function writerOf(copies: Copies, ordinal: number, depth = 0): Owner {
+  const up = depth < 16 ? copiesOf(copies.from, depth + 1) : null;
+  return up && ordinal <= up.until ? writerOf(up, ordinal, depth + 1) : copies.from.owner;
+}
+
+/** Why a file could not be read: its error's code, else its message. */
+const reasonOf = (e: unknown) => (e as NodeJS.ErrnoException).code ?? (e as Error).message;
+
+/** Reads the threads given, each with its subagents' after it. The lines a
+ * fork copied from the thread it was forked from are that thread's records,
+ * copies, which a read that selects lines leaves out, the originals being
+ * here; where that thread is not here, they cannot be told from the fork's
+ * own. */
 function read(
   sources: SessionSource[],
   onRecord: (record: SourceRecord) => void,
@@ -535,9 +817,11 @@ function read(
 ): ReadResult {
   const sessions = new Map<string, Session>();
   const coverage: Coverage[] = [];
-  const names = titles();
+  const names = new Map<string, Map<string, string>>();
   for (const src of [...sources].sort((a, b) => (a.created ?? a.updated) - (b.created ?? b.updated))) {
     const own = threadOf(src);
+    const root = own?.root ?? home();
+    if (!names.has(root)) names.set(root, titles(root));
     const s: Session = {
       host: "codex",
       id: src.id,
@@ -550,7 +834,7 @@ function read(
       cwds: new Set(own?.meta.cwd ? [own.meta.cwd] : []),
       client: own?.meta.client ?? null,
       version: null,
-      title: names.get(src.id) ?? null,
+      title: names.get(root)!.get(src.id) ?? null,
       name: null,
       copiedTitle: null,
       copiedName: null,
@@ -565,6 +849,14 @@ function read(
       const thread = part.id ? threadOf(part) : own;
       const agent = part.id;
       let turn: string | null = null;
+      // The turn of the records the thread copied, the last copied opened.
+      let copyTurn: string | null = null;
+      // What the thread copied of the one it was forked from, found as it is
+      // read where no read found it before; and its lines' marks, kept for
+      // its forks.
+      const parent = thread ? parentOf(thread) : null;
+      const copies = parent ? (copiesFound.get(thread!.pages[0]) ?? new Copies(parent)) : null;
+      const marks = thread && forkParents.has(thread.meta.id) ? newMarks(thread) : null;
       if (agent && thread) {
         const open = turnsAt.filter((x) => x.t <= thread.meta.t).at(-1);
         turn = open ? open.id : null;
@@ -574,12 +866,10 @@ function read(
       // Whether the turn's prompt was given: a message after it reached the
       // agent within the turn.
       let prompted = false;
-      // The calls' tools, by their ids; the ids of the calls that failed, as
-      // the items Codex keeps of them say; and of the model's calls, whose
-      // items repeat them.
+      // The calls' tools, by their ids; and the ids of the calls that failed,
+      // as the items Codex keeps of them say.
       const tools = new Map<string, string | null>();
       const failed = new Set<string>();
-      const modelCalls = new Set<string>();
       let lastOrdinal = -1;
       for (const page of thread?.pages ?? [part.locator]) {
         const cov: Coverage = {
@@ -602,38 +892,43 @@ function read(
         try {
           buf = bytesOfFile(page);
         } catch (e) {
-          cov.error = errorReason(e);
+          // A page that cannot be read is the thread's, read from its first.
+          if (page !== part.locator) cov.locator = part.locator;
+          cov.error = page === part.locator ? reasonOf(e) : `${baseName(page)}: ${reasonOf(e)}`;
           continue;
         }
+        // What the fork copied, known before its records are.
+        copies?.scan(buf);
         const choice = select(part.locator);
         const wants = (line: Buffer, holds: LineHolds | null) =>
           holds === null || choice === true ? true : choice === false ? false : choice(line, holds);
-        // The items that say a model's call failed come after or before its
-        // output: they are found once a result is read.
-        let failedRead = false;
-        const failedCall = (id: string) => {
-          if (!failedRead) failedItems(buf, failed);
-          failedRead = true;
-          return failed.has(id);
-        };
-        // A call's line in this rollout, by its id: its tool, which its
-        // result names, and whether an item of that id repeats it.
         // The calls of this rollout, by their ids, with their tools: read
         // from their bytes once a result or an item needs them, which a
         // read may leave unparsed.
         let index: Map<string, string | null> | null = null;
         const calls = () => (index ??= callsIn(buf));
         const toolOf = (id: string) => (tools.has(id) ? tools.get(id)! : (calls().get(id) ?? null));
-        const isModelCall = (id: string) => modelCalls.has(id) || calls().has(id);
         eachLine(buf, (line, n) => {
           cov.lines = n;
           const kinds = kindsOf(line);
           const [type, ptype] = kinds;
           const holds = holdsOf(kinds);
+          const ordinal = ordinalOf(line);
+          if (marks && ordinal !== null && ordinal > lastOrdinal && type !== "session_meta")
+            keepMark(marks, line, ordinal, kinds);
           if (!KNOWN_LINES.has(type)) return void unknown(type || "?");
+          // The item that says a model's call failed comes before its output,
+          // which a read that may parse outputs may parse without it.
+          if (choice !== false && type === "event_msg" && ptype === "item_completed" && !isNested(line))
+            noteFailed(line, failed);
+          // A line the fork copied from the thread it was forked from; or one
+          // a page wrote again, after the one before.
+          const forkCopy = copies !== null && ordinal !== null && ordinal <= copies.until && type !== "session_meta";
+          const copied = forkCopy || (ordinal !== null && ordinal <= lastOrdinal);
+          if (ordinal !== null && ordinal > lastOrdinal) lastOrdinal = ordinal;
           if (type === "event_msg" && ptype !== "task_started" && ptype !== "item_completed") {
             // A turn's end is the session's latest activity.
-            if (!agent && (ptype === "task_complete" || ptype === "turn_aborted")) {
+            if (!copied && (ptype === "task_complete" || ptype === "turn_aborted")) {
               const t = timeOf(valueAt(line, TIME_KEY, 0)[0]);
               if (t !== null && s.end !== null) s.end = Math.max(s.end, t);
             }
@@ -642,7 +937,9 @@ function read(
           }
           if (type === "token_count" || type === "world_state" || ptype === "reasoning")
             return void unread(ptype || type);
-          if (!wants(line, holds)) {
+          // A read that selects lines leaves out a fork's copies: their
+          // originals are read where they are.
+          if (!wants(line, holds) || (forkCopy && typeof choice === "function" && ptype !== "task_started")) {
             cov.unwanted++;
             return;
           }
@@ -662,16 +959,16 @@ function read(
             return;
           }
           const p = isDict(o.payload) ? o.payload : {};
-          const ordinal = typeof o.ordinal === "number" ? o.ordinal : null;
-          // A line a page wrote again, after the one before.
-          const copied = ordinal !== null && ordinal <= lastOrdinal;
-          if (ordinal !== null && ordinal > lastOrdinal) lastOrdinal = ordinal;
-          if (!copied && !agent) {
-            if (s.folder === null) s.folder = path.dirname(page);
+          if (!copied) {
+            if (s.folder === null && !agent) s.folder = path.dirname(page);
             s.start = s.start === null ? t : Math.min(s.start, t);
             s.end = s.end === null ? t : Math.max(s.end, t);
           }
-          const base = { session: src.id, agent, t, locator: page, line: n, copied };
+          // Who wrote the record, and the turn it is in: a copy's are those of
+          // the thread it was copied from.
+          const by = forkCopy ? writerOf(copies, ordinal) : { session: src.id, agent };
+          const inTurn = forkCopy ? copyTurn : turn;
+          const base = { session: by.session, agent: by.agent, t, locator: page, line: n, copied };
           const ownId = (id: unknown) => str(id) ?? (ordinal !== null ? `o${ordinal}` : null);
           switch (type) {
             case "session_meta":
@@ -700,7 +997,7 @@ function read(
                   role: "user",
                   kind: "summary",
                   text: p.message as string,
-                  turn,
+                  turn: inTurn,
                   queued: false,
                   response: null,
                   cwd,
@@ -725,20 +1022,26 @@ function read(
                 cacheWrite1h: 0,
                 webSearches: 0,
                 fast: false,
-                turn,
+                turn: inTurn,
               });
               return;
             }
             case "event_msg": {
               if (ptype === "task_started") {
                 const id = str(p.turn_id);
-                if (!id || agent) return;
-                if (!copied) {
-                  turn = id;
-                  prompted = false;
-                  turnsAt.push({ t, id });
-                  onRecord({ ...base, type: "turn", id, inferred: false, prompt: null });
+                if (!id) return;
+                // A copied turn opens none: the fork's own records before its
+                // first turn continue it.
+                if (forkCopy) {
+                  copyTurn = id;
+                  if (!agent) turn = id;
+                  return;
                 }
+                if (agent || copied) return;
+                turn = id;
+                prompted = false;
+                turnsAt.push({ t, id });
+                onRecord({ ...base, type: "turn", id, inferred: false, prompt: null });
                 return;
               }
               // item_completed: a call the exec tool made itself, with its
@@ -746,7 +1049,7 @@ function read(
               const item = isDict(p.item) ? p.item : null;
               const id = item ? str(item.id) : null;
               const call = item ? nestedCall(item) : null;
-              if (!item || !id || !call || isModelCall(id)) return;
+              if (!item || !id || !call || !id.startsWith(NESTED)) return;
               const done = typeof p.completed_at_ms === "number" ? p.completed_at_ms / 1000 : t;
               const took = secondsOf(item.duration);
               const started =
@@ -759,7 +1062,7 @@ function read(
                 name: call.name,
                 input: call.input,
                 message: null,
-                turn,
+                turn: inTurn,
                 cwd: call.cwd ?? cwd,
                 branch: null,
               });
@@ -771,7 +1074,7 @@ function read(
                 tool: call.name,
                 outcome: call.failed ? "error" : "ok",
                 content: item.result ?? item.error ?? item.aggregated_output ?? null,
-                turn,
+                turn: inTurn,
                 subagent: null,
                 run: null,
               });
@@ -791,7 +1094,7 @@ function read(
                   role: "agent",
                   kind: "text",
                   text,
-                  turn,
+                  turn: inTurn,
                   queued: false,
                   response: str(p.id),
                   cwd,
@@ -800,9 +1103,10 @@ function read(
                 return;
               }
               let [kind, said] = role === "developer" ? (["context", text] as [MessageKind, string]) : classify(text);
-              if (agent && kind === "human") kind = "task";
-              const queued = !agent && kind === "human" && prompted;
-              if (!agent && kind === "human") prompted = true;
+              if (by.agent && kind === "human") kind = "task";
+              const ownPrompt = !forkCopy && !agent && kind === "human";
+              const queued = ownPrompt && prompted;
+              if (ownPrompt) prompted = true;
               onRecord({
                 ...base,
                 type: "message",
@@ -810,7 +1114,7 @@ function read(
                 role: "user",
                 kind,
                 text: said,
-                turn,
+                turn: inTurn,
                 queued,
                 response: null,
                 cwd,
@@ -836,15 +1140,12 @@ function read(
                 } catch {
                   // Arguments as recorded.
                 }
-              if (id) {
-                tools.set(id, name);
-                modelCalls.add(id);
-              }
+              if (id) tools.set(id, name);
               const at =
                 name === "exec_command" && isDict(input) && typeof input.workdir === "string" && input.workdir
                   ? path.resolve(cwd ?? "", input.workdir)
                   : cwd;
-              onRecord({ ...base, type: "call", id, name, input, message: null, turn, cwd: at, branch: null });
+              onRecord({ ...base, type: "call", id, name, input, message: null, turn: inTurn, cwd: at, branch: null });
               return;
             }
             case "function_call_output":
@@ -858,9 +1159,9 @@ function read(
                 type: "result",
                 call: id,
                 tool,
-                outcome: (id && failedCall(id)) || failedOutput(tool, content) ? "error" : "ok",
+                outcome: (id && failed.has(id)) || failedOutput(tool, content) ? "error" : "ok",
                 content,
-                turn,
+                turn: inTurn,
                 subagent: null,
                 run: null,
               });
@@ -870,6 +1171,12 @@ function read(
               unread(ptype || "response_item");
           }
         });
+      }
+      if (thread && marks) marksKept.set(thread.pages[0], marks);
+      if (thread && copies) {
+        copies.done = true;
+        copiesFound.set(thread.pages[0], copies);
+        if (!agent && s.fork && copies.t !== null) s.fork.t = copies.t;
       }
     }
   }

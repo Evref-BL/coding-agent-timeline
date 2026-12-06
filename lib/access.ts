@@ -32,6 +32,7 @@ import type {
   ResultRecord,
   Session,
   SessionSource,
+  SourceReader,
   SourceRecord,
   SubagentSource,
 } from "./sources.ts";
@@ -781,8 +782,13 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
   const tools = [...keepPairs].some((p) => p.startsWith("tool:"));
   // A response holds the agents' words, and the host's in their place.
   const responses = [...keepPairs].some((p) => /^(?:agent|subagent):text$|^host:host$/.test(p));
-  const wanted = (line: Buffer, holds: LineHolds) =>
-    (holds === "result" ? tools : holds === "response" && responses) && words(line);
+  // A host may write a call's result in a response, as Codex does a call its
+  // exec tool made, which the reader's reading of its bytes tells.
+  const wanted = (reader: SourceReader) => (line: Buffer, holds: LineHolds) =>
+    (holds === "result"
+      ? tools
+      : holds === "response" && (responses || (tools && reader.lineCalls(line, holds).results.length > 0))) &&
+    words(line);
   const inTime = (t: number | null): t is number =>
     t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
   const found = discoverAll();
@@ -850,7 +856,16 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
     }
   };
   try {
-    const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? () => wanted : () => false), found);
+    const byHost = new Map(Object.entries(READERS).map(([host, reader]) => [host, wanted(reader)]));
+    const hostOfPart = new Map<string, HostName>();
+    for (const s of found)
+      for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) hostOfPart.set(loc, s.host);
+    const got = scoped(
+      o,
+      (sources, want) =>
+        readAll(sources, onRecord, want ? (loc) => byHost.get(hostOfPart.get(loc) ?? "claude")! : () => false),
+      found,
+    );
     const current = currentOf(o, got.sessions);
     const ids = new Set(got.sessions.map((s) => s.id));
     // The asking session's current turn is the question itself.
@@ -909,6 +924,9 @@ export interface SessionLine {
   subagents?: number;
   /** The session it was forked from. */
   fork?: string;
+  /** Why a part of its history that is here cannot be read, as of a thread
+   * whose later rollout cannot be. */
+  unreadable?: string;
 }
 
 /** A session whose transcript is here and cannot be read: why, and when it
@@ -958,12 +976,14 @@ export function sessions(o: Scope & { limit?: number }): SessionsAnswer | Missin
         ...(s.fork && { fork: refOf(s.host, s.fork.session) }),
       },
     }));
-    for (const { source, error } of got.failed)
-      if (o.since === undefined || source.updated >= o.since)
-        lines.push({
-          at: source.updated,
-          line: { ref: refOf(source.host, source.id), end: stamp(source.updated), unreadable: error },
-        });
+    const byRef = new Map(lines.map((x) => [x.line.ref, x.line as SessionLine]));
+    for (const { source, error } of got.failed) {
+      const ref = refOf(source.host, source.id);
+      const read = byRef.get(ref);
+      if (read) read.unreadable = error;
+      else if (o.since === undefined || source.updated >= o.since)
+        lines.push({ at: source.updated, line: { ref, end: stamp(source.updated), unreadable: error } });
+    }
     lines.sort((a, b) => b.at - a.at);
     const list = lines.slice(0, limit).map((x) => x.line);
     return {
