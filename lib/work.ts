@@ -31,31 +31,23 @@ import { ArgumentError } from "./errors.ts";
 import { git, repoName, run } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
 import { secretsRedactor } from "./redact.ts";
-import type { HostName, LineHolds, SessionSource, SourceRecord } from "./sources.ts";
+import type { HostName, LineCalls, LineHolds, LineSelection, SessionSource, SourceRecord } from "./sources.ts";
 import { localDay } from "./time.ts";
 
 // --- Lines read --------------------------------------------------------------
 
-const TOOL_USE = Buffer.from('"type":"tool_use"');
-const NAME_KEY = Buffer.from('"name":"');
-const CALL_KEY = Buffer.from('"tool_use_id":"');
-
-/** The string a line's bytes hold after `key`, up to its closing quote. */
-function valueAfter(line: Buffer, key: Buffer, from = 0): string | null {
-  const i = line.indexOf(key, from);
-  if (i < 0) return null;
-  const a = i + key.length,
-    b = line.indexOf(34, a);
-  return b > a && b - a <= 200 ? line.toString("latin1", a, b) : null;
-}
-
-/** Whether a response's bytes call a tool whose name `match` takes. */
-function callsMatching(line: Buffer, match: (name: string) => boolean): boolean {
-  for (let i = line.indexOf(NAME_KEY); i >= 0; i = line.indexOf(NAME_KEY, i + 1)) {
-    const name = valueAfter(line, NAME_KEY, i);
-    if (name !== null && match(name)) return true;
-  }
-  return false;
+/** A read's selection of the lines it may do without, each judged by what
+ * its host's reader says of its calls, from its bytes. */
+function byCalls(
+  found: SessionSource[],
+  wanted: (calls: LineCalls, line: Buffer, holds: LineHolds) => boolean,
+): LineSelection {
+  const hostOf = new Map<string, HostName>();
+  for (const s of found) for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) hostOf.set(loc, s.host);
+  return (loc) => {
+    const reader = READERS[hostOf.get(loc) ?? "claude"];
+    return (line, holds) => wanted(reader.lineCalls(line, holds), line, holds);
+  };
 }
 
 /** Tool names as given, matching a call's in any case, `*` matching any
@@ -246,17 +238,15 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   const hostOf = new Map(found.map((s) => [s.id, s.host]));
   const original = originals(present, holders(found));
   const wantedCalls = new Set<string>();
-  const wanted = (line: Buffer, holds: LineHolds) => {
+  const wanted = byCalls(found, (c, line, holds) => {
     if (holds === "response")
       return (
-        line.includes(TOOL_USE) &&
-        (match === null || callsMatching(line, match)) &&
+        c.calls.length > 0 &&
+        (match === null || c.calls.some((x) => x.name === null || match(x.name))) &&
         (!argLines.length || argLines.some((f) => f(line)))
       );
-    if (holds !== "result") return false;
-    const id = valueAfter(line, CALL_KEY);
-    return id !== null && wantedCalls.has(id);
-  };
+    return holds === "result" && c.results.some((id) => wantedCalls.has(id));
+  });
   const all: Call[] = [];
   const byId = new Map<string, Call>();
   const turns: { session: string; holder: string; t: number }[] = [];
@@ -305,7 +295,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     }
   };
   try {
-    const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? () => wanted : () => false), found);
+    const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? wanted : () => false), found);
     const ids = new Set(got.sessions.map((s) => s.id));
     const kept = all.filter((c) => ids.has(c.holder) && (!o.failed || c.error) && !asking.asks(c.holder, c.t));
     const keptTurns = turns.filter((t) => ids.has(t.holder) && !asking.asks(t.holder, t.t));
@@ -562,14 +552,12 @@ export function events(o: EventsOptions = {}): EventsAnswer {
     const original = originals(present, holders(found));
     const writes = wants("config") || wants("guidance");
     const wantedCalls = new Set<string>();
-    const wanted = (line: Buffer, holds: LineHolds) => {
+    const wanted = byCalls(found, (c, line, holds) => {
       if (!writes) return false;
       if (holds === "response")
-        return line.includes(TOOL_USE) && line.includes(FILE_KEY) && NEEDLES.some((n) => line.includes(n));
-      if (holds !== "result") return false;
-      const id = valueAfter(line, CALL_KEY);
-      return id !== null && wantedCalls.has(id);
-    };
+        return c.calls.length > 0 && line.includes(FILE_KEY) && NEEDLES.some((n) => line.includes(n));
+      return holds === "result" && c.results.some((id) => wantedCalls.has(id));
+    });
     interface Write {
       host: HostName;
       session: string;
@@ -614,7 +602,7 @@ export function events(o: EventsOptions = {}): EventsAnswer {
     };
     const got: InScope = scoped(
       { all: true, since: o.since, until: o.until },
-      (sources, want) => readAll(sources, onRecord, want ? () => wanted : () => false),
+      (sources, want) => readAll(sources, onRecord, want ? wanted : () => false),
       found,
     );
 
@@ -1053,6 +1041,20 @@ function gitAt(words: string[], base: string): { at: string; i: number } {
   return { at, i };
 }
 
+/** The shell command a call ran: a Bash call's, Codex's exec_command's, or
+ * the argument vector of a command Codex's exec tool ran, its script where
+ * a shell was given one; null for any other call. */
+export function shellOf(name: string | null, input: unknown): string | null {
+  if (name !== "Bash" && name !== "exec_command") return null;
+  const inp = (input !== null && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  if (typeof inp.command === "string") return inp.command;
+  if (typeof inp.cmd === "string") return inp.cmd;
+  const argv = Array.isArray(inp.cmd) ? inp.cmd : Array.isArray(inp.command) ? inp.command : null;
+  if (!argv?.every((a) => typeof a === "string")) return null;
+  const i = argv.findIndex((a) => a === "-c" || a === "-lc");
+  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : argv.join(" ");
+}
+
 /** Where a call acts: the file it reads or writes, the folder it searches,
  * the folder a shell command goes to with cd, pushd or git's -C before it
  * does anything, else the folder it ran in. */
@@ -1062,9 +1064,10 @@ export function placeOf(name: string, input: unknown, cwd: string): string {
     (v): v is string => typeof v === "string" && v !== "",
   );
   if (at) return path.resolve(cwd, homed(at));
-  if (name !== "Bash" || typeof inp.command !== "string") return cwd;
+  const command = shellOf(name, input);
+  if (command === null) return cwd;
   let base = cwd;
-  for (const words of commandParts(inp.command)) {
+  for (const words of commandParts(command)) {
     if (!words.length) continue;
     const to = goesTo(words, base);
     if (to !== null) {
@@ -1220,14 +1223,10 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
   const hostOf = new Map(found.map((s) => [s.id, s.host]));
   const original = originals(present, holders(found));
   const wantedCalls = new Set<string>();
-  const wanted = (line: Buffer, holds: LineHolds) => {
-    if (holds === "response") return line.includes(TOOL_USE) || line.includes(PULL);
-    if (holds === "result") {
-      const id = valueAfter(line, CALL_KEY);
-      return (id !== null && wantedCalls.has(id)) || line.includes(PULL);
-    }
-    return false;
-  };
+  const wanted = byCalls(found, (c, line, holds) => {
+    if (holds === "response") return c.calls.length > 0 || line.includes(PULL);
+    return holds === "result" && (c.results.some((id) => wantedCalls.has(id)) || line.includes(PULL));
+  });
   interface Work {
     host: HostName;
     session: string;
@@ -1264,10 +1263,7 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
     if (holder === null) return;
     asking.see(r);
     if (r.type === "call") {
-      const command =
-        r.name === "Bash" && r.input && typeof (r.input as { command?: unknown }).command === "string"
-          ? (r.input as { command: string }).command
-          : "";
+      const command = shellOf(r.name, r.input) ?? "";
       if (r.cwd !== null && r.t !== null && /\b(worktree|checkout|switch)\b/.test(command))
         for (const a of branchMoves(command, r.cwd)) added.push({ ...a, t: r.t });
       if (r.cwd !== null && /\bgit\b/.test(command)) for (const g of gitPlaces(command, r.cwd)) gitRan.add(g);
@@ -1319,7 +1315,7 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
     }
   };
   try {
-    const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? () => wanted : () => false), found);
+    const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? wanted : () => false), found);
     const ids = new Set(got.sessions.map((s) => s.id));
     // A call's branch is the branch of the checkout it acted in at the
     // time, which the host's record does not tell where the call acted

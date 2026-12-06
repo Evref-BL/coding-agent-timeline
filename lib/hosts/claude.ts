@@ -11,6 +11,7 @@ import { textOf } from "../failures.ts";
 import type {
   Coverage,
   HostChange,
+  LineCalls,
   LineHolds,
   LineSelection,
   MessageKind,
@@ -349,6 +350,28 @@ function callsIn(buf: Buffer, a: number, b: number, fn: (id: string, name: strin
     if (last < 0) continue;
     fn(seg.toString("utf8", from, end), seg.toString("utf8", named, last));
   }
+}
+
+const ANY_TOOL_USE = Buffer.from('"type":"tool_use"'),
+  RESULT_OF = Buffer.from('"tool_use_id":"');
+
+/** What a line's bytes say of its calls: a response's tool_use blocks, by
+ * id and tool, or one unnamed where a block is written in another order;
+ * a result's calls, by the ids its tool_result blocks name. */
+function lineCalls(line: Buffer, holds: LineHolds): LineCalls {
+  const calls: LineCalls["calls"] = [];
+  const results: string[] = [];
+  if (holds === "response" && line.includes(ANY_TOOL_USE)) {
+    callsIn(line, 0, line.length, (id, name) => calls.push({ id, name }));
+    if (!calls.length) calls.push({ id: null, name: null });
+  }
+  if (holds === "result")
+    for (let at = line.indexOf(RESULT_OF); at >= 0; at = line.indexOf(RESULT_OF, at + 1)) {
+      const from = at + RESULT_OF.length,
+        end = line.indexOf(34, from);
+      if (end > from && end - from <= 200) results.push(line.toString("latin1", from, end));
+    }
+  return { calls, results };
 }
 
 /** Each line of a file, as read: on \n, \r\n or \r, invalid UTF-8 replaced;
@@ -1231,5 +1254,6 @@ export const claude: SourceReader = {
   projectOf,
   current,
   read,
+  lineCalls,
   changes,
 };

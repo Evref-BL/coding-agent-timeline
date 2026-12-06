@@ -11,7 +11,7 @@
 // The readers, by host, are in hosts/index.ts.
 
 /** A host whose sessions are read, by the one word that names it. */
-export type HostName = "claude";
+export type HostName = "claude" | "codex";
 
 /** A recording format, and its version where the source says it. */
 export interface SourceFormat {
@@ -327,6 +327,15 @@ export type LineHolds = "response" | "result" | "attachment";
  */
 export type LineSelection = (locator: string) => boolean | ((line: Buffer, holds: LineHolds) => boolean);
 
+/** What a line's bytes say of the calls it holds, read without parsing it:
+ * the calls it makes, each one's id and tool where its bytes tell (null
+ * where a call may be there and they do not), and the ids of the calls
+ * whose results it holds. */
+export interface LineCalls {
+  calls: { id: string | null; name: string | null }[];
+  results: string[];
+}
+
 /** A change to the host on this machine, in seconds since the epoch, said
  * in a few words: a plugin installed or updated. */
 export interface HostChange {
@@ -364,6 +373,14 @@ export interface SourceReader {
   /** What changed in the host on this machine that its sessions do not
    * record, as far as the host keeps it: the plugins installed and updated. */
   changes?(): HostChange[];
+  /** What the bytes of a line a read can do without, holding `holds`, say
+   * of its calls: a superset of the calls and results its records hold. */
+  lineCalls(line: Buffer, holds: LineHolds): LineCalls;
+  /** A transcript's bytes as the host wrote its lines, where its files hold
+   * them otherwise, such as compressed or in several files; of its start
+   * only, as far as the first `head` bytes of its file, where given.
+   * Without it, a transcript's bytes are its file's. */
+  bytes?(locator: string, head?: number): Buffer;
   /** Reads the sessions' records, handing each on as it is read, in an order
    * the host's format needs: a session is read with those whose records it
    * may have copied, as a fork with its parent, which are read whether given

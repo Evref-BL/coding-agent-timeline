@@ -23,6 +23,35 @@ The functions behind them return the same objects: `sessions`, `search`,
 `show`, `resolve`, and `isMissing` to tell an answer from what cannot be
 found, in `lib/access.ts`; `calls`, `events` and `prs` in `lib/work.ts`.
 
+## Hosts
+
+The commands read Claude Code's sessions and Codex's threads alike, each
+named by a reference that starts with its host, `claude:` or `codex:`.
+Codex keeps its threads in `~/.codex`, or the folder `CODEX_HOME` names:
+`sessions/` and `archived_sessions/`, one rollout of JSON lines per
+thread, compressed with zstd or not, a long thread in several. A thread's
+title is the last name Codex's index gives it, else its first prompt.
+
+What Codex records is read as Claude Code's is:
+
+- Messages, calls and results are the model's history. What Codex adds to
+  a user message for the agent to read (its environment, `AGENTS.md`,
+  skills, the editor's context before the person's words) is the host's
+  context, and its notices of a subagent's end are notifications.
+- A subagent's thread is its session's subagent, a subagent's own subagent
+  too. A fork's thread starts with the lines it copied of the thread it
+  was forked from: those are that thread's records, as a Claude Code
+  fork's copies are, and the fork's own start after them. Where the thread
+  forked from is gone, the copies cannot be told from the fork's own.
+- The calls the `exec` tool makes itself, MCP tools', shell commands and
+  file changes, are calls too, of the agent that ran `exec`, named as the
+  model names them: `mcp__SERVER__TOOL`, `exec_command`, `apply_patch`.
+- A call failed where Codex says so: a shell's exit code other than 0, a
+  patch's, its words for a call that could not run or was aborted, or an
+  MCP call that Codex marked failed.
+- Codex names to the tools it runs no thread, so a Codex session's current
+  turn is not left out of `calls` and `prs`.
+
 ## Where it looks
 
 Without an option, `sessions` and `search` look in the sessions started in
@@ -70,7 +99,9 @@ being asked, is never a hit; its earlier turns are.
 Each session's `turns` counts the prompts that opened its turns, `subagents`
 the subagents it ran, and `fork` names the session it was forked from. `end`
 is its last activity. A session whose transcript cannot be read is listed
-with `unreadable`, saying why, and when it last changed. `--limit N` keeps
+with `unreadable`, saying why, and when it last changed; a Codex thread
+whose later rollout cannot be read is listed as read, with `unreadable`
+too. `--limit N` keeps
 the N last active, and `more` counts the others.
 
 ## search
@@ -364,6 +395,15 @@ started and its tool's name, an MCP tool's own after the last `__`, such as
 its agent started several calls of it in that second: `#2` is the second of
 them. A subagent's call has the subagent's id before `@`. `show` and
 `resolve` take it, and answer the call by its id.
+
+Codex's threads are named the same way, from `codex:`: `codex:THREAD` for
+a thread, `codex:THREAD/RECORD` for a message by its id, a call or its
+result by its `call_id`, and a turn by Codex's turn id. A subagent is a
+thread of its own that Codex starts from another; it is that thread's
+subagent, `codex:THREAD/SUBAGENT/RECORD`, its id the subagent thread's.
+Where Codex gave a message no id, as it did before version 0.142, the
+message is named by `o` and its ordinal, the number Codex gives each item
+of a thread's history, such as `codex:019a…/o31`.
 
 A fork's transcript copies its parent's records with their ids. A copied
 record is the session's that wrote it first: its reference names that

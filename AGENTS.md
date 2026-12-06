@@ -35,7 +35,8 @@ Fix what Oxlint finds; turn a rule off only on its line, with the reason after
 
 The build reads the sessions through one boundary, `lib/sources.ts`, which
 each host's reader implements in `lib/hosts/`, listed by host in
-`lib/hosts/index.ts`: Claude Code's is `lib/hosts/claude.ts`. A session's
+`lib/hosts/index.ts`: Claude Code's is `lib/hosts/claude.ts`, Codex's
+`lib/hosts/codex.ts`. A session's
 host is a field of it, and a host's format stays in its reader, so that
 another host's reader feeds the same build. A reader finds the host's
 sessions, `discover`: each with its host, its id whole, its transcript, its
@@ -50,7 +51,9 @@ decoded.
 
 - A record keeps the source's own ids: the session's whole, the message's,
   the call's, which its result names. A position in a list is no id: the
-  page's numeric indexes are the build's packing.
+  page's numeric indexes are the build's packing. A record the host numbers
+  but gives no id, as Codex numbers each item of a thread, is named by the
+  host's number.
 - A message's text is whole, and its kind says whose words it is: a prompt
   of a person, a command, a shell line, another session or a notification;
   what an agent told a subagent; the agent's own; or no one's, as the

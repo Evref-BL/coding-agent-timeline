@@ -84,6 +84,7 @@ before(() => {
   process.env.HOME = home;
   process.env.USERPROFILE = home;
   process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
+  process.env.CODEX_HOME = path.join(home, ".codex");
   projects = path.join(home, ".claude", "projects");
   repo = path.join(home, "repo");
   fs.mkdirSync(repo, { recursive: true });

@@ -75,6 +75,7 @@ before(() => {
   const env = makeFixture(path.join(tmp, "machine"));
   projects = path.join(env.CLAUDE_CONFIG_DIR, "projects");
   process.env.CLAUDE_CONFIG_DIR = env.CLAUDE_CONFIG_DIR;
+  process.env.CODEX_HOME = env.CODEX_HOME;
   home = env.HOME;
   proj = at("proj");
   for (const d of ["proj/sub", "proj/deeper/nowhere", "proj-old", "empty/inner"])
@@ -441,7 +442,8 @@ describe("references", () => {
       rest: ["agent-p1sub", "x"],
     });
     assert.deepEqual(parseRef(P1).host, "claude");
-    assert.throws(() => parseRef("codex:x"), /no host "codex"/);
+    assert.equal(parseRef("codex:x").host, "codex");
+    assert.throws(() => parseRef("cursor:x"), /no host "cursor": a reference starts with claude, codex/);
     assert.throws(() => parseRef("claude:a b"), /is no reference/);
   });
 

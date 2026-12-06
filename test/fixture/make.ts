@@ -26,6 +26,8 @@ export function makeFixture(root: string): Record<string, string> {
     HOME: home,
     USERPROFILE: home,
     CLAUDE_CONFIG_DIR: config,
+    // Codex keeps no thread here.
+    CODEX_HOME: path.join(root, "codex"),
     TZ: "Europe/Paris",
     GIT_CONFIG_GLOBAL: gitconfig,
     GIT_CONFIG_NOSYSTEM: "1",

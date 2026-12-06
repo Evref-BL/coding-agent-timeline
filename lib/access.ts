@@ -32,6 +32,7 @@ import type {
   ResultRecord,
   Session,
   SessionSource,
+  SourceReader,
   SourceRecord,
   SubagentSource,
 } from "./sources.ts";
@@ -505,8 +506,15 @@ function absent(found: SessionSource[], ref: ParsedRef, given: string, copies: S
 // transcript starts with its parent's records.
 const HEAD = 1 << 20;
 
-/** Whether the first bytes of a file hold `needle`. */
-function headHolds(file: string, needle: Buffer): boolean {
+/** Whether the first bytes of a transcript of `host` hold `needle`. */
+function headHolds(file: string, needle: Buffer, host: HostName): boolean {
+  const reader = READERS[host];
+  if (reader.bytes)
+    try {
+      return reader.bytes(file, HEAD).includes(needle);
+    } catch {
+      return false;
+    }
   let fd: number;
   try {
     fd = fs.openSync(file, "r");
@@ -528,7 +536,7 @@ function headHolds(file: string, needle: Buffer): boolean {
 function forksHolding(found: SessionSource[], ref: ParsedRef): SessionSource[] {
   const id = ref.session.toLowerCase();
   const needle = Buffer.from(ref.session);
-  const candidates = found.filter((s) => s.host === ref.host && headHolds(s.locator, needle));
+  const candidates = found.filter((s) => s.host === ref.host && headHolds(s.locator, needle, s.host));
   if (!candidates.length) return [];
   const byLocator = new Map(candidates.map((s) => [s.locator, s]));
   const holders = new Set<SessionSource>();
@@ -774,8 +782,13 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
   const tools = [...keepPairs].some((p) => p.startsWith("tool:"));
   // A response holds the agents' words, and the host's in their place.
   const responses = [...keepPairs].some((p) => /^(?:agent|subagent):text$|^host:host$/.test(p));
-  const wanted = (line: Buffer, holds: LineHolds) =>
-    (holds === "result" ? tools : holds === "response" && responses) && words(line);
+  // A host may write a call's result in a response, as Codex does a call its
+  // exec tool made, which the reader's reading of its bytes tells.
+  const wanted = (reader: SourceReader) => (line: Buffer, holds: LineHolds) =>
+    (holds === "result"
+      ? tools
+      : holds === "response" && (responses || (tools && reader.lineCalls(line, holds).results.length > 0))) &&
+    words(line);
   const inTime = (t: number | null): t is number =>
     t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
   const found = discoverAll();
@@ -843,7 +856,16 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
     }
   };
   try {
-    const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? () => wanted : () => false), found);
+    const byHost = new Map(Object.entries(READERS).map(([host, reader]) => [host, wanted(reader)]));
+    const hostOfPart = new Map<string, HostName>();
+    for (const s of found)
+      for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) hostOfPart.set(loc, s.host);
+    const got = scoped(
+      o,
+      (sources, want) =>
+        readAll(sources, onRecord, want ? (loc) => byHost.get(hostOfPart.get(loc) ?? "claude")! : () => false),
+      found,
+    );
     const current = currentOf(o, got.sessions);
     const ids = new Set(got.sessions.map((s) => s.id));
     // The asking session's current turn is the question itself.
@@ -902,6 +924,9 @@ export interface SessionLine {
   subagents?: number;
   /** The session it was forked from. */
   fork?: string;
+  /** Why a part of its history that is here cannot be read, as of a thread
+   * whose later rollout cannot be. */
+  unreadable?: string;
 }
 
 /** A session whose transcript is here and cannot be read: why, and when it
@@ -951,12 +976,14 @@ export function sessions(o: Scope & { limit?: number }): SessionsAnswer | Missin
         ...(s.fork && { fork: refOf(s.host, s.fork.session) }),
       },
     }));
-    for (const { source, error } of got.failed)
-      if (o.since === undefined || source.updated >= o.since)
-        lines.push({
-          at: source.updated,
-          line: { ref: refOf(source.host, source.id), end: stamp(source.updated), unreadable: error },
-        });
+    const byRef = new Map(lines.map((x) => [x.line.ref, x.line as SessionLine]));
+    for (const { source, error } of got.failed) {
+      const ref = refOf(source.host, source.id);
+      const read = byRef.get(ref);
+      if (read) read.unreadable = error;
+      else if (o.since === undefined || source.updated >= o.since)
+        lines.push({ at: source.updated, line: { ref, end: stamp(source.updated), unreadable: error } });
+    }
     lines.sort((a, b) => b.at - a.at);
     const list = lines.slice(0, limit).map((x) => x.line);
     return {
@@ -1155,10 +1182,21 @@ class Outline {
   };
 }
 
-/** The files among `files` whose bytes hold one of `needles`, read without
- * parsing them: a transcript that holds a record holds its id as written. */
-export function holding(files: string[], needles: string[]): string[] {
+/** The transcripts of `host` among `files` whose bytes hold one of
+ * `needles`, read without parsing them: a transcript that holds a record
+ * holds its id as written. */
+export function holding(files: string[], needles: string[], host: HostName = "claude"): string[] {
   const bufs = needles.map((n) => Buffer.from(n));
+  const reader = READERS[host];
+  if (reader.bytes)
+    return files.filter((f) => {
+      try {
+        const b = reader.bytes!(f);
+        return bufs.some((n) => b.includes(n));
+      } catch {
+        return false;
+      }
+    });
   const overlap = Math.max(0, ...bufs.map((b) => b.length - 1));
   const chunk = Buffer.allocUnsafe(8 << 20);
   return files.filter((f) => {
@@ -1268,7 +1306,7 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
       return false;
     }
   };
-  if (/^[\w-]{8,}$/.test(id) && files.every(readable) && !holding(files, [id]).length)
+  if (/^[\w-]{8,}$/.test(id) && files.every(readable) && !holding(files, [id], src.host).length)
     throw new NotFound({
       ref: given,
       error: "no-record",
@@ -1282,6 +1320,7 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
     const files = holding(
       src.subagents.map((s) => s.locator),
       [id],
+      src.host,
     );
     where = src.subagents.find((s) => s.locator === files[0]) ?? null;
     if (where) {
@@ -1857,11 +1896,11 @@ export function resolve(given: string): ResolveAnswer | Missing {
         : call
           ? (at.turn.records.find((r) => r.type === "result" && r.call === call.id) as ResultRecord | undefined)
           : undefined;
-    // The page names a call by its time and tool where its tool has a name
-    // a reference can end with, and its agent an id: an inline sidechain's
-    // calls it names by none.
+    // The page, which shows Claude Code's sessions, names a call by its time
+    // and tool where its tool has a name a reference can end with, and its
+    // agent an id: an inline sidechain's calls it names by none.
     let page: string | undefined;
-    if (call?.t != null && call.agent !== "sidechain" && toolOfCall(call)) {
+    if (host === "claude" && call?.t != null && call.agent !== "sidechain" && toolOfCall(call)) {
       const t = Math.floor(call.t),
         tool = toolOfCall(call);
       const same = sameSecond(callsOf(at.src, at.part), call.session, call.agent, t, tool);
