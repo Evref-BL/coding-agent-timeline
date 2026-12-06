@@ -252,6 +252,33 @@ test("M drops a marker where the pointer is; Locations names it, and saves views
   assert.deepEqual(errors, []);
 });
 
+test("a click outside closes Locations, keeping the name typed in it; an export holds none of it", async () => {
+  await page.locator("#locBtn").click();
+  await page.locator("#vsave").click();
+  // A name typed and not yet entered goes with the click that closes it.
+  await page.locator("#locPop [data-vw] input").fill("Morning");
+  await page.mouse.click(5, 5);
+  assert.ok(await page.locator("#locPop").isHidden());
+  assert.equal(await page.locator("#locBtn").getAttribute("aria-expanded"), "false");
+  await page.locator("#locBtn").click();
+  assert.equal(await page.locator("#locPop [data-vw] input").inputValue(), "Morning");
+  // An export clones the page as it was served: Locations' place is empty in
+  // it, even while Locations is open. The clicks are the page's own, for a
+  // click outside would close it.
+  await page.evaluate(() => {
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined;
+    document.querySelector<HTMLElement>("#expBtn")!.click();
+  });
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.evaluate(() => document.querySelector<HTMLElement>("#expSave")!.click()),
+  ]);
+  assert.ok(await page.locator("#locPop").isVisible());
+  const html = fs.readFileSync((await download.path())!, "utf8");
+  assert.ok(html.includes('<div class="hid" id="loc"></div>'), "the export does not hold Locations' place, empty");
+  assert.deepEqual(errors, []);
+});
+
 test("? lists the keys and gestures, and Esc closes it; an export holds none of it", async () => {
   await page.locator("#tl").focus();
   await page.keyboard.press("?");

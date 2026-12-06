@@ -47,12 +47,12 @@ import {
 import { esc, fmt, lowerBound } from "./format.ts";
 import { SCOPES, hiddenMarks, state, view } from "./state.ts";
 import { $ } from "./dom.ts";
-import { placePop } from "./controls.ts";
 import { laneScale } from "./layout.ts";
 import { markers } from "./markers.ts";
 import { SORTS, order, shownItem, shownRepo, shownSession, soloSafe } from "./lanes.ts";
 import { laneColors } from "./draw.ts";
 import { toInput } from "./history.ts";
+import { placePop } from "./ui/popover.tsx";
 
 // ---- Export ---------------------------------------------------------------
 // The view as a page of its own: this page, cloned as it was served, holding
@@ -420,7 +420,7 @@ function exportData(): PageData {
       shut: [...state.shut].filter((k) => !dropped.has(k)),
       subs: sessions.map((o) => o.id).filter((id) => state.subs.has(id)),
       marks: [...hiddenMarks],
-      markers: markers.filter((m) => m.t >= A + T0 && m.t <= B + T0),
+      markers: markers.value.filter((m) => m.t >= A + T0 && m.t <= B + T0),
       heights: laneScale,
       colors: laneColors,
       soloSafe: [...soloSafe],

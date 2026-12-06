@@ -5,11 +5,12 @@ import { COST_TIP, WORK_TIP, esc, fmtN, fmtUsd, fmtWork, lowerBound, priceTip } 
 import { state, view } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $ } from "./dom.ts";
-import { placePop, refilter } from "./controls.ts";
+import { refilter } from "./controls.ts";
 import { shownPrs } from "./layout.ts";
 import { HIDDEN_KEY, hiddenLanes, shownRepo, shownSession } from "./lanes.ts";
 import { hideTip } from "./hover.ts";
 import { renderPanel } from "./panel.ts";
+import { placePop } from "./ui/popover.tsx";
 
 // ---- Stats ----------------------------------------------------------------
 let statTimer;
@@ -147,10 +148,6 @@ document.addEventListener("pointerdown", (e) => {
   if (!$("ordPop").hidden && !$("ord").contains(e.target)) {
     $("ordPop").hidden = true;
     $("ordBtn").setAttribute("aria-expanded", "false");
-  }
-  if (!$("locPop").hidden && !$("loc").contains(e.target)) {
-    $("locPop").hidden = true;
-    $("locBtn").setAttribute("aria-expanded", "false");
   }
   if (!$("colorPop").hidden && !$("colorPop").contains(e.target)) $("colorPop").hidden = true;
 });

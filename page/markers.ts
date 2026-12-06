@@ -1,10 +1,10 @@
 // Markers and saved views.
 
+import { signal, type ReadonlySignal } from "@preact/signals";
 import { D, T0 } from "./data.ts";
-import { dateOf, dfDay, dfFull, esc } from "./format.ts";
 import { EXPORT_ID, MARKS_KEY, hiddenMarks, init, setHiddenMarks, state, view } from "./state.ts";
-import { $, projSel } from "./dom.ts";
-import { placePop, refilter, renderLegend } from "./controls.ts";
+import { projSel } from "./dom.ts";
+import { refilter, renderLegend } from "./controls.ts";
 import { HIDDEN_KEY, hiddenLanes, setHiddenLanes, solo } from "./lanes.ts";
 import { draw, flagW, xOf } from "./draw.ts";
 import { setView } from "./pointer.ts";
@@ -26,46 +26,83 @@ const loadList = (key, none) => {
     return none;
   }
 };
-export let markers = loadList(MARKERS_KEY, Array.isArray(init.markers) ? init.markers : [])
-  .filter((m) => m && isFinite(m.t) && typeof m.n === "string")
-  .sort((a, b) => a.t - b.t);
-export let views = loadList(VIEWS_KEY, []).filter(
-  (v) => v && isFinite(v.a) && isFinite(v.b) && typeof v.n === "string",
+/** A marker: its time, in seconds since the epoch, and its name. */
+export interface Marker {
+  t: number;
+  n: string;
+}
+/** A saved view: its name, its range, and what it brings back. */
+export type SavedView = ReturnType<typeof captureView>;
+const markerList = signal<readonly Marker[]>(
+  loadList(MARKERS_KEY, Array.isArray(init.markers) ? init.markers : [])
+    .filter((m) => m && isFinite(m.t) && typeof m.n === "string")
+    .sort((a, b) => a.t - b.t),
 );
-const keepMarkers = () => {
-  markers.sort((a, b) => a.t - b.t);
-  try {
-    localStorage.setItem(MARKERS_KEY, JSON.stringify(markers));
-  } catch {}
+const viewList = signal<readonly SavedView[]>(
+  loadList(VIEWS_KEY, []).filter((v) => v && isFinite(v.a) && isFinite(v.b) && typeof v.n === "string"),
+);
+/** The markers, in time order. */
+export const markers: ReadonlySignal<readonly Marker[]> = markerList;
+/** The views saved, in the order they were saved. */
+export const views: ReadonlySignal<readonly SavedView[]> = viewList;
+// Each marker and view has a key while the page is open, for a list to
+// follow it through renames, inserts and deletes. It is kept beside the item,
+// which storage and exports keep as it is; an item that takes another's
+// place takes its key.
+const keys = new WeakMap<object, number>();
+let lastKey = 0;
+export function keyOf(item: Marker | SavedView): number {
+  if (!keys.has(item)) keys.set(item, ++lastKey);
+  return keys.get(item);
+}
+const inPlaceOf = <T extends Marker | SavedView>(item: T, next: T): T => {
+  keys.set(next, keyOf(item));
+  return next;
 };
-const keepViews = () => {
+function keepMarkers(next: Marker[]) {
+  markerList.value = next.sort((a, b) => a.t - b.t);
   try {
-    localStorage.setItem(VIEWS_KEY, JSON.stringify(views));
+    localStorage.setItem(MARKERS_KEY, JSON.stringify(next));
   } catch {}
-};
+  draw();
+}
+function keepViews(next: SavedView[]) {
+  viewList.value = next;
+  try {
+    localStorage.setItem(VIEWS_KEY, JSON.stringify(next));
+  } catch {}
+}
 export const markerX = (m) => xOf(m.t - T0);
 export function markerAt(x) {
   let best = -1;
-  markers.forEach((m, i) => {
+  markers.value.forEach((m, i) => {
     const mx = markerX(m);
     if (x >= mx - 4 && x <= mx + flagW(i) + 2) best = i;
   });
   return best;
 }
 export function addMarker(t) {
-  markers.push({ t: t + T0, n: `Marker ${markers.length + 1}` });
-  keepMarkers();
-  draw();
-  renderLocations();
+  const list = markers.value;
+  keepMarkers([...list, { t: t + T0, n: `Marker ${list.length + 1}` }]);
+}
+/** Names a marker; a name left empty is its number's. */
+export function renameMarker(m: Marker, name: string) {
+  const list = markers.value,
+    n = name.trim() || `Marker ${list.indexOf(m) + 1}`;
+  keepMarkers(list.map((x) => (x === m ? inPlaceOf(m, { ...m, n }) : x)));
+}
+export function deleteMarker(m: Marker) {
+  keepMarkers(markers.value.filter((x) => x !== m));
 }
 const centreOn = (t) => {
   const span = view.b - view.a;
   setView(t - span / 2, t + span / 2);
 };
+export const centreOnMarker = (m: Marker) => centreOn(m.t - T0);
 export function stepMarker(d) {
   const c = (view.a + view.b) / 2 + T0,
     eps = 1e-3 * (view.b - view.a);
-  const m = d < 0 ? markers.findLast((m) => m.t < c - eps) : markers.find((m) => m.t > c + eps);
+  const m = d < 0 ? markers.value.findLast((m) => m.t < c - eps) : markers.value.find((m) => m.t > c + eps);
   if (m) centreOn(m.t - T0);
 }
 const captureView = (n) => ({
@@ -84,17 +121,23 @@ const captureView = (n) => ({
   project: state.project >= 0 ? D.projects[state.project] : null,
   folds: { ...folds },
 });
-function viewSummary(v) {
-  const soloed = Object.values<string[]>(v.solo || {}).reduce((n, ks) => n + ks.length, 0),
-    hid = (v.hidden || []).length;
-  return [
-    `${dfDay.format(dateOf(v.a - T0))} – ${dfDay.format(dateOf(v.b - T0))}`,
-    v.project,
-    hid && `${hid} hidden`,
-    soloed && `${soloed} soloed`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+/** Saves the view as it is now, after the others. */
+export function saveView() {
+  const list = views.value;
+  keepViews([...list, captureView(`View ${list.length + 1}`)]);
+}
+/** Names a view; a name left empty is its number's. */
+export function renameView(v: SavedView, name: string) {
+  const list = views.value,
+    n = name.trim() || `View ${list.indexOf(v) + 1}`;
+  keepViews(list.map((x) => (x === v ? inPlaceOf(v, { ...v, n }) : x)));
+}
+/** Keeps the view as it is now under a saved view's name, in its place. */
+export function updateView(v: SavedView) {
+  keepViews(views.value.map((x) => (x === v ? inPlaceOf(v, captureView(v.n)) : x)));
+}
+export function deleteView(v: SavedView) {
+  keepViews(views.value.filter((x) => x !== v));
 }
 export function recallView(v) {
   setHiddenLanes(new Set(v.hidden || []));
@@ -121,81 +164,3 @@ export function recallView(v) {
   refilter();
   renderHidden();
 }
-export function renderLocations() {
-  const btn = $("locBtn"),
-    n = markers.length + views.length;
-  btn.textContent = n ? `Locations · ${n}` : "Locations";
-  btn.title = "Markers and saved views: M drops a marker where the pointer is, 1 to 9 bring a view back";
-  const pop = $("locPop");
-  if (pop.hidden) return;
-  const x = `<button class="btn" data-del aria-label="Delete it" title="Delete it">×</button>`;
-  pop.innerHTML =
-    `<h4>Markers</h4>` +
-    (markers.length
-      ? `<ul class="list">${markers
-          .map(
-            (m, i) =>
-              `<li data-mk="${i}"><span class="num">${i + 1}</span>` +
-              `<input class="name" value="${esc(m.n)}" aria-label="Marker ${i + 1}'s name"><span class="at">${esc(dfFull.format(dateOf(m.t - T0)))}</span>` +
-              `<button class="btn" data-go title="Centre the view on it">Go</button>${x}</li>`,
-          )
-          .join("")}</ul>`
-      : `<p class="note">None yet: M drops one where the pointer is on the timeline.</p>`) +
-    `<h4>Views</h4>` +
-    (views.length
-      ? `<ul class="list">${views
-          .map(
-            (v, i) =>
-              `<li data-vw="${i}"><span class="num view">${i < 9 ? i + 1 : ""}</span>` +
-              `<input class="name" value="${esc(v.n)}" aria-label="View ${i + 1}'s name"><button class="btn" data-go title="${esc(`Bring it back${i < 9 ? ` (${i + 1})` : ""}: ${viewSummary(v)}`)}">Recall</button>` +
-              `<button class="btn" data-set title="Keep the view as it is now under this name">Update</button>${x}</li>`,
-          )
-          .join("")}</ul>`
-      : `<p class="note">None yet: a view keeps the range, the lanes hidden and soloed, the groups open, the legend, the project and the folds.</p>`) +
-    `<div class="row"><button class="btn" id="vsave">Save this view</button></div>`;
-  pop.querySelectorAll("[data-mk]").forEach((li) => {
-    const i = +li.dataset.mk;
-    li.querySelector("input").onchange = (e) => {
-      markers[i].n = e.target.value.trim() || `Marker ${i + 1}`;
-      keepMarkers();
-      draw();
-    };
-    li.querySelector("[data-go]").onclick = () => centreOn(markers[i].t - T0);
-    li.querySelector("[data-del]").onclick = () => {
-      markers.splice(i, 1);
-      keepMarkers();
-      draw();
-      renderLocations();
-    };
-  });
-  pop.querySelectorAll("[data-vw]").forEach((li) => {
-    const i = +li.dataset.vw;
-    li.querySelector("input").onchange = (e) => {
-      views[i].n = e.target.value.trim() || `View ${i + 1}`;
-      keepViews();
-    };
-    li.querySelector("[data-go]").onclick = () => recallView(views[i]);
-    li.querySelector("[data-set]").onclick = () => {
-      views[i] = captureView(views[i].n);
-      keepViews();
-      renderLocations();
-    };
-    li.querySelector("[data-del]").onclick = () => {
-      views.splice(i, 1);
-      keepViews();
-      renderLocations();
-    };
-  });
-  $("vsave").onclick = () => {
-    views.push(captureView(`View ${views.length + 1}`));
-    keepViews();
-    renderLocations();
-  };
-}
-$("locBtn").onclick = () => {
-  const open = $("locPop").hidden;
-  $("locPop").hidden = !open;
-  placePop($("locPop"));
-  $("locBtn").setAttribute("aria-expanded", String(open));
-  renderLocations();
-};

@@ -172,7 +172,7 @@ export function hover(e) {
   else if (h.kind === "edge")
     html = `<b>Drag for taller or shorter rows</b><div class="k">This session's only; double-click to give it the size of the others.</div>`;
   else if (h.kind === "marker") {
-    const m = markers[h.m];
+    const m = markers.value[h.m];
     html = `<b>${esc(m.n)}</b> <span class="k">· marker ${h.m + 1}</span><div class="k">${esc(dfFullSec.format(dateOf(m.t - T0)))}</div><div class="k">Click to centre the view on it; “,” and “.” go from one to the next. Locations, at the top, renames or deletes it.</div>`;
   } else if (h.kind === "call") html = callHtml(h.i);
   else if (h.kind === "compaction") html = compactionHtml(h.i);
