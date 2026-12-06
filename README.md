@@ -37,9 +37,10 @@ npx @evref-bl/coding-agent-timeline          # a few minutes
 npx @evref-bl/coding-agent-timeline --reuse  # the page again from the last run's data
 ```
 
-From a clone of this repository, `node bin/coding-agent-timeline.ts` does the
-same in the folder it runs in, on Node.js 22.18 or later; `AGENTS.md` gives
-the flag earlier versions need. `--help` lists every option.
+From a clone of this repository, after `npm ci`, `node
+bin/coding-agent-timeline.ts` does the same in the folder it runs in, on
+Node.js 22.18 or later; it builds the page first when `page/` changed.
+`AGENTS.md` gives the flag earlier versions need. `--help` lists every option.
 
 It writes `timeline.html` and `.data.json`. Both hold your prompts in full:
 keep them on your machine, and share views through the export. `--open`

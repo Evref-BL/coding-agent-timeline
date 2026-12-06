@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { KINDS, callReader, clipEnds, kindOf } from "./calls.ts";
 import { PRICES_REF, costOf, priced, pricesOf } from "./cost.ts";
@@ -1224,20 +1225,54 @@ function report(data: PageData, inDepth: InDepth, redact: Redactor, keep: Iterab
  * page someone sent, runs nothing and sends nothing. */
 function policy(template: string): string {
   const script = /<script type="module">([^]*?)<\/script>/.exec(template)?.[1];
-  if (script == null) throw new Error('template.html is to hold its script in <script type="module">');
+  if (script == null) throw new Error('the template is to hold its script in <script type="module">');
   const hash = crypto.createHash("sha256").update(script, "utf8").digest("base64");
   return `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`;
 }
 
-/** timeline.html in `dir`, or `out`: the page, with the data packed into it.
- * Answers the path written. */
-export function writePage(dir: string, blob: string, out = path.join(dir, "timeline.html")): string {
+/** The page's template, which `npm run build:page` builds from page/: beside
+ * the built library in the package, in dist/ for the sources. */
+const TEMPLATE = new URL(
+  import.meta.url.endsWith(".ts") ? "../dist/template.html" : "../template.html",
+  import.meta.url,
+);
+
+/** From the sources, builds the template when it is missing or older than
+ * page/ or its build script, before any data is read: a clone runs as it is
+ * after `npm ci`, and after a pull. The package ships it built. */
+export async function ensureTemplate(): Promise<void> {
+  if (!import.meta.url.endsWith(".ts")) return;
+  const root = new URL("../", import.meta.url);
+  const page = fileURLToPath(new URL("page/", root));
+  const script = new URL("scripts/build-page.ts", root);
+  const built = fs.existsSync(TEMPLATE) ? fs.statSync(TEMPLATE).mtimeMs : 0;
+  const sources = [...fs.readdirSync(page).map((f) => path.join(page, f)), fileURLToPath(script)];
+  if (sources.every((f) => fs.statSync(f).mtimeMs <= built)) return;
+  let buildPage: () => Promise<void>;
+  try {
+    ({ buildPage } = (await import(script.href)) as { buildPage: () => Promise<void> });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ERR_MODULE_NOT_FOUND" && /esbuild/.test((e as Error).message))
+      throw new BuildError("the page's template is to be built, by esbuild, which is not installed: run npm ci");
+    throw e;
+  }
+  await buildPage();
+}
+
+/** timeline.html in `dir`, or `out`: the page, with the data packed into it,
+ * written with `template`, the built one unless given. Answers the path
+ * written. */
+export function writePage(dir: string, blob: string, out = path.join(dir, "timeline.html"), template?: string): string {
   if (!blob.startsWith('{"v":2,')) throw new BuildError(".data.json is from an older build: run it without --reuse");
-  const template = fs.readFileSync(new URL("../template.html", import.meta.url), "utf8");
+  try {
+    template ??= fs.readFileSync(TEMPLATE, "utf8");
+  } catch {
+    throw new BuildError("the page's template is not built: run npm run build:page");
+  }
   const held = template.split("/*POLICY*/");
-  if (held.length !== 2) throw new Error("template.html is to hold /*POLICY*/ once");
+  if (held.length !== 2) throw new Error("the template is to hold /*POLICY*/ once");
   const parts = held.join(policy(template)).split("/*DATA*/");
-  if (parts.length !== 2) throw new Error("template.html is to hold /*DATA*/ once");
+  if (parts.length !== 2) throw new Error("the template is to hold /*DATA*/ once");
   // The data packed: gzip, in base64, which the page unpacks as it opens. It
   // is about a third of its JSON, and no text in it can close its element.
   const packed = zlib.gzipSync(Buffer.from(blob, "utf8"), { level: 9 }).toString("base64");

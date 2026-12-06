@@ -1,5 +1,6 @@
 // The page tests: test/page/*.test.ts, each test in a fresh context of its
-// own. UPDATE_EXPECTED=1 runs them in one worker, as it rewrites page.json.
+// own, on the template test/page/setup.ts builds first. UPDATE_EXPECTED=1
+// runs them in one worker, as it rewrites page.json.
 import { defineConfig } from "@playwright/test";
 
 const UPDATE = process.env.UPDATE_EXPECTED === "1";
@@ -8,6 +9,7 @@ const CI = Boolean(process.env.CI);
 export default defineConfig({
   testDir: "test/page",
   testMatch: "*.test.ts",
+  globalSetup: "./test/page/setup.ts",
   outputDir: "test-results",
   fullyParallel: true,
   ...(UPDATE ? { workers: 1 } : {}),
