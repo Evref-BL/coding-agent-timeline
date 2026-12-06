@@ -568,7 +568,7 @@ export function Calls({ id, calls, max = 80 }: { id: string; calls: number[]; ma
       <ul class="list">
         {shown.map((i) => (
           <OpenRow key={i} class={cFail[i] >= 0 ? "stack" : undefined} what={`call:${i}`} zoom>
-            <div>
+            <span class="line">
               <span class="when">{dfSec.format(dateOf(cS[i]))}</span>
               <span class="what">
                 <i
@@ -589,7 +589,7 @@ export function Calls({ id, calls, max = 80 }: { id: string; calls: number[]; ma
                   ✕
                 </span>
               ) : null}
-            </div>
+            </span>
             {cFail[i] >= 0 && <span class="msg mono">{`${FC[fCls[cFail[i]]]}: ${failMessage(cFail[i])}`}</span>}
           </OpenRow>
         ))}

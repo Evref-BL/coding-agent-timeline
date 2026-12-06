@@ -207,13 +207,13 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
               shows="same"
               press={() => pickFails({ p })}
             >
-              <div>
+              <span class="line">
                 <span class="when">{`${n.toLocaleString()}×`}</span>
                 <span class="what">{D.tools[patTool(p)]}</span>
                 <span class="chip" style={{ marginLeft: "auto" }}>
                   {FC[fCls[failed.map((i) => cFail[i]).find((f) => f >= 0 && fPat[f] === p)]]}
                 </span>
-              </div>
+              </span>
               <span class="msg mono">{FPAT[p]}</span>
             </ClickRow>
           ))}
@@ -241,13 +241,13 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
           <ul class="list">
             {shown.map((i) => (
               <ClickRow key={i} class="stack" data-fc={i} shows="other" press={() => pick("call", i, true)}>
-                <div>
+                <span class="line">
                   <span class="when">{fmt(cS[i])}</span>
                   <span class="what">
                     {D.tools[cT[i]] + " "}
                     <span class="meta">{sessionName(cSe[i])}</span>
                   </span>
-                </div>
+                </span>
                 {cFail[i] >= 0 && <span class="msg mono">{failMessage(cFail[i])}</span>}
               </ClickRow>
             ))}

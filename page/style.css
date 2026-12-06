@@ -754,7 +754,7 @@ main {
   gap: 1px;
 }
 .list li > div,
-.list li > button > div {
+.list li > button > .line {
   display: flex;
   gap: 8px;
   min-width: 0;

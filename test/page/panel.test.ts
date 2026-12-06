@@ -458,13 +458,19 @@ test("a press that opens another item puts the focus on the panel, which scrolls
 });
 
 test("what a click acts on in the panel is a button, which Enter presses as a click does", async () => {
-  // The parts a click acts on that are no button and hold none, by text.
+  // The parts a click acts on that are no button and hold none, and what a
+  // button holds that is no phrasing content or is a control, by text.
   const loose = () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll("#panel li.click, #panel .pick, #panel .nm, #panel h3.tog, #panel .go")]
+    page.evaluate(() => [
+      ...[...document.querySelectorAll("#panel li.click, #panel .pick, #panel .nm, #panel h3.tog, #panel .go")]
         .filter((e) => !e.matches("button, [role=button][tabindex='0']") && !e.querySelector(":scope > button"))
         .map((e) => e.textContent!.slice(0, 40)),
-    );
+      ...[
+        ...document.querySelectorAll(
+          "#panel button :is(div, p, ul, ol, li, h1, h2, h3, h4, table, a, button, input, select, textarea), #panel [role=button] :is(a, button, input, select, textarea)",
+        ),
+      ].map((e) => `${e.tagName.toLowerCase()} in a button: ${e.textContent!.slice(0, 40)}`),
+    ]);
   const at = () =>
     page.evaluate(() => {
       const a = document.activeElement as HTMLElement;
