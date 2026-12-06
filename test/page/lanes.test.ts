@@ -1,8 +1,24 @@
 // The lanes and their cards: groups stepped, solo, solo safe, heights,
 // colours, meters, the context row and the panel's Lanes.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "@playwright/test";
-import { setUp, page, errors, view, tooltips, press, saveExport, type Tip } from "./helpers.ts";
+import { writePage } from "../../lib/build.ts";
+import {
+  setUp,
+  page,
+  errors,
+  view,
+  tooltips,
+  press,
+  saveExport,
+  open,
+  usePage,
+  tmp,
+  ROOT,
+  type Tip,
+} from "./helpers.ts";
 
 setUp();
 
@@ -281,6 +297,133 @@ test("Context adds a row of each session's context; a card meters its calls, tak
   await page.locator('#colorPop [data-c=""]').click();
   assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), "{}");
   await page.locator('[data-mark="+context"]').click();
+  assert.deepEqual(errors, []);
+});
+
+test("a card's colours are a dialog: the focus moves into it and back, Esc closes it, and it is the one popover open", async () => {
+  await page.locator("[data-span=all]").click();
+  const card = (await tooltips({ width: 220, dx: 20 })).find((h) => h.t.startsWith("Price list\n"))!;
+  const pop = page.locator("#colorPop"),
+    focus = () =>
+      page.evaluate(() => {
+        const a = document.activeElement!;
+        return a.matches("#colorPop button") ? `swatch ${(a as HTMLElement).dataset.c}` : a.id || a.tagName;
+      });
+  // What had the focus gets it back: here, All, just pressed.
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  assert.equal(await pop.getAttribute("role"), "dialog");
+  assert.equal(await focus(), "swatch ", "the focus is not on None, the lane having no colour");
+  assert.deepEqual(await pop.locator("[aria-pressed=true]").evaluateAll((bs) => bs.map((b) => b.textContent)), [
+    "None",
+  ]);
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await focus(), "swatch pink");
+  await page.keyboard.press("Enter");
+  assert.ok(await pop.isHidden());
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), '{"s:aaaa1111":"pink"}');
+  assert.equal(
+    await page.evaluate(() => (document.activeElement as HTMLElement).dataset.span),
+    "all",
+    "the focus did not go back to what had it",
+  );
+  // Again, on the lane's colour; Esc closes it and gives the focus back.
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  assert.equal(await focus(), "swatch pink");
+  assert.equal(await pop.locator('[data-c="pink"]').getAttribute("aria-pressed"), "true");
+  await page.keyboard.press("Escape");
+  assert.ok(await pop.isHidden());
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.span), "all");
+  // A toolbar popover opened closes the colours, and a right-click closes it.
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.locator("#ordBtn").focus();
+  await page.keyboard.press("Enter");
+  assert.ok((await page.locator("#ordPop").isVisible()) && (await pop.isHidden()));
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  assert.ok((await page.locator("#ordPop").isHidden()) && (await pop.isVisible()));
+  // A press outside closes it.
+  await page.mouse.click(card.x + 400, card.y);
+  assert.ok(await pop.isHidden());
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.locator('#colorPop [data-c=""]').click();
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), "{}");
+  assert.deepEqual(errors, []);
+});
+
+test("the colours keep to the palette's: a lane's other colour is none, from the storage or a page's data", async () => {
+  const pressed = () => page.locator("#colorPop [aria-pressed=true]").evaluateAll((bs) => bs.map((b) => b.textContent)),
+    onNone = () => page.evaluate(() => document.activeElement === document.querySelector('#colorPop [data-c=""]'));
+  const card = async () => {
+    await press("All");
+    return (await tooltips({ width: 220, dx: 20 })).find((h) => h.t.startsWith("Price list\n"))!;
+  };
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "usage-timeline.colors",
+      JSON.stringify({ "s:aaaa1111": "brown", "r:example/shop": "blue", "s:bbbb2222": "brown" }),
+    ),
+  );
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
+  const at = await card();
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  assert.deepEqual(await pressed(), ["None"]);
+  assert.ok(await onNone(), "the focus is not on None");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem("usage-timeline.colors")),
+    '{"r:example/shop":"blue","s:aaaa1111":"pink"}',
+  );
+  assert.deepEqual(errors, []);
+  // The same, sent in a page's data, which the storage would win over.
+  await page.evaluate(() => localStorage.clear());
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as { built: string; init?: unknown };
+  data.built = "2026-11-05T12:00:00+00:00";
+  data.init = { colors: { "s:aaaa1111": "brown", "s:bbbb2222": "toString" } };
+  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "colours.html"))));
+  const sent = await card();
+  await page.mouse.click(sent.x, sent.y, { button: "right" });
+  assert.deepEqual(await pressed(), ["None"]);
+  assert.ok(await onNone(), "the focus is not on None");
+  assert.deepEqual(errors, []);
+});
+
+test("the colours close as the focus leaves them, and give it back to a toolbar popover's button they closed", async () => {
+  await press("All");
+  const card = (await tooltips({ width: 220, dx: 20 })).find((h) => h.t.startsWith("Price list\n"))!;
+  const pop = page.locator("#colorPop"),
+    focus = () =>
+      page.evaluate(() => {
+        const a = document.activeElement!;
+        return a.matches("#colorPop button") ? `swatch ${(a as HTMLElement).dataset.c}` : a.id || a.tagName;
+      });
+  // Tab past None, the last of them, and Shift+Tab before the first.
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  assert.equal(await focus(), "swatch ");
+  await page.keyboard.press("Tab");
+  assert.ok(await pop.isHidden(), "Tab left the colours open");
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  for (let i = 0; i < 9; i++) await page.keyboard.press("Shift+Tab");
+  assert.ok(await pop.isHidden(), "Shift+Tab left the colours open");
+  // The focus the window loses leaves them open.
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  assert.ok(await pop.isVisible(), "a blur closed the colours");
+  await page.keyboard.press("Escape");
+  // A toolbar popover is left open as the focus leaves it.
+  await page.locator("#ordBtn").click();
+  await page.locator("#ordReset").focus();
+  await page.keyboard.press("Tab");
+  assert.ok(await page.locator("#ordPop").isVisible());
+  // From a control in Order, which the right-click closes, the focus goes
+  // back to Order's button.
+  await page.locator("#ordPop select").first().focus();
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  assert.ok((await page.locator("#ordPop").isHidden()) && (await pop.isVisible()));
+  await page.keyboard.press("Escape");
+  assert.equal(await focus(), "ordBtn");
   assert.deepEqual(errors, []);
 });
 

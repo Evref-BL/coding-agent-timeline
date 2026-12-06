@@ -25,7 +25,6 @@ import {
   cP,
   cS,
   cSe,
-  cap,
   commitsBy,
   counted,
   kindMark,
@@ -47,7 +46,7 @@ import { signal, type ReadonlySignal } from "@preact/signals";
 import { dateOf, dfDay, dfTime, esc, fmtDur, lowerBound, prNum } from "./format.ts";
 import { colors, failMatch, init, markOn, readColors, state, toggled, view } from "./state.ts";
 import { search, sessionName } from "./search.ts";
-import { $, MAC, ctx, tl, wrap } from "./dom.ts";
+import { $, MAC, ctx, wrap } from "./dom.ts";
 import { CTX_MAX, clearSearch } from "./controls.ts";
 import {
   AXIS,
@@ -79,7 +78,6 @@ import { placeCursor, placePlayhead } from "./playback.ts";
 import { laneKey, soloPick, soloed } from "./lanes.ts";
 import { drawOverview } from "./overview.ts";
 import { drawLaneDrag } from "./pointer.ts";
-import { laneAt } from "./hit.ts";
 import { renderPanel } from "./panel.ts";
 import { REPORTS, picked, reportCommand } from "./picks.ts";
 import { updateStats } from "./stats.ts";
@@ -437,27 +435,32 @@ export const PALETTE = {
 const COLORS_KEY = D.span
   ? "usage-timeline.export.colors." + (D.id || `${D.span[0]}-${D.span[1]}`)
   : "usage-timeline.colors";
-type Colours = Readonly<Record<string, string>>;
+type Colours = Readonly<Record<string, keyof typeof PALETTE>>;
+/** Whether `c` is the name of a colour of `PALETTE`. */
+export const isColour = (c: unknown): c is keyof typeof PALETTE => typeof c === "string" && Object.hasOwn(PALETTE, c);
+/** The colours `v` gives the lanes, the names of `PALETTE` only: what the
+ * storage or a page's data holds may be anything. */
+const ofPalette = (v: unknown): Colours =>
+  Object.freeze(Object.fromEntries(Object.entries(v && typeof v === "object" ? v : {}).filter(([, c]) => isColour(c))));
 const colours = signal<Colours>(
-  Object.freeze(
-    (() => {
-      try {
-        const v = JSON.parse(localStorage.getItem(COLORS_KEY) || "null");
-        return v && typeof v === "object" ? v : init.colors || {};
-      } catch {
-        return init.colors || {};
-      }
-    })(),
-  ),
+  (() => {
+    try {
+      const v: unknown = JSON.parse(localStorage.getItem(COLORS_KEY) || "null");
+      return ofPalette(v && typeof v === "object" ? v : init.colors);
+    } catch {
+      return ofPalette(init.colors);
+    }
+  })(),
 );
 /** Each lane's colour, a name of `PALETTE`, by the lane's key. An export
  * holds them. */
 export const laneColors: ReadonlySignal<Colours> = colours;
-/** Gives the lane `key` the colour `c`, or none, and keeps the colours in
- * storage. */
-function setColour(key: string, c: string) {
+/** Gives the lane `key` the colour `c`, or none where `c` is no name of
+ * `PALETTE`, and keeps the colours in storage: the colours, in
+ * ui/colors.tsx, do as a right-click on its card asks. */
+export function setColour(key: string, c: string) {
   const next = { ...colours.peek() };
-  if (c) next[key] = c;
+  if (isColour(c)) next[key] = c;
   else delete next[key];
   colours.value = Object.freeze(next);
   try {
@@ -479,39 +482,6 @@ function drawColors(top, first) {
     ctx.fillRect(0, y + 1, 4, L.h - 2);
   }
 }
-function openColors(e, key) {
-  const pop = $("colorPop");
-  pop.innerHTML =
-    Object.entries(PALETTE)
-      .map(
-        ([n, c]) =>
-          `<button class="sw${laneColors.value[key] === n ? " on" : ""}" data-c="${n}" title="${cap(n)}" aria-label="${cap(n)}" style="background:${c}"></button>`,
-      )
-      .join("") + `<button class="btn" data-c="" title="No colour">None</button>`;
-  pop.hidden = false;
-  pop.style.left = Math.min(innerWidth - pop.offsetWidth - 8, e.clientX) + "px";
-  pop.style.top = Math.min(innerHeight - pop.offsetHeight - 8, e.clientY) + "px";
-  pop.querySelectorAll("[data-c]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        setColour(key, b.dataset.c);
-        pop.hidden = true;
-        draw();
-      }),
-  );
-}
-tl.addEventListener("contextmenu", (e) => {
-  const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null,
-    key = got && laneKey(got.L);
-  if (!key) return;
-  e.preventDefault();
-  openColors(e, key);
-});
-// A press outside the colours closes them.
-document.addEventListener("pointerdown", (e) => {
-  const pop = $("colorPop");
-  if (!pop.hidden && !pop.contains(e.target)) pop.hidden = true;
-});
 // A lane's activity in view, a bar along its card's foot against its group's
 // busiest.
 function drawMeters(top, first) {
