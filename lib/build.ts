@@ -1133,8 +1133,10 @@ const TEMPLATE = new URL(
 );
 
 /** From the sources, builds the template when it is missing or older than
- * page/ or its build script, before any data is read: a clone runs as it is
- * after `npm ci`, and after a pull. The package ships it built. */
+ * what it is built from, before any data is read: page/ with its
+ * tsconfig.json, the build script, the root tsconfig.json, and
+ * package-lock.json, which pins the packages bundled into it. A clone runs as
+ * it is after `npm ci`, and after a pull. The package ships it built. */
 export async function ensureTemplate(): Promise<void> {
   if (!import.meta.url.endsWith(".ts")) return;
   const root = new URL("../", import.meta.url);
@@ -1144,6 +1146,7 @@ export async function ensureTemplate(): Promise<void> {
   const sources = [
     ...fs.readdirSync(page, { recursive: true, encoding: "utf8" }).map((f) => path.join(page, f)),
     fileURLToPath(script),
+    ...["tsconfig.json", "package-lock.json"].map((f) => fileURLToPath(new URL(f, root))),
   ];
   if (sources.every((f) => fs.statSync(f).mtimeMs <= built)) return;
   let buildPage: () => Promise<void>;
