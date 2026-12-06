@@ -12,6 +12,7 @@ import type {
   LineHolds,
   LineSelection,
   MessageKind,
+  ReadOptions,
   ReadResult,
   Session,
   SessionSource,
@@ -203,6 +204,28 @@ function mayBelongTo(source: SessionSource, project: string): boolean {
 
 /** The session this process runs in, where Claude Code runs it. */
 const current = (): string | null => process.env.CLAUDE_CODE_SESSION_ID || null;
+
+// The records Claude Code writes that the reader knows and leaves, as they
+// hold the state of its interface and its processes rather than the
+// session's work. Those of any other type it does not know.
+const LEFT: ReadonlySet<unknown> = new Set([
+  "ai-title",
+  "artifact-autoreact-ledger",
+  "artifact-comment-monitor",
+  "atis-latch",
+  "cost-state",
+  "data-flow-records",
+  "derived-from",
+  "isolation-latch",
+  "last-prompt",
+  "mode",
+  "permission-mode",
+  "queue-operation",
+  "relocated",
+  "session-owner",
+  "summary",
+  "tools-used",
+]);
 
 // Records skipped unread, by how their line starts, which counts all the
 // same: the requests sent to the API and the files' history.
@@ -558,14 +581,15 @@ function needed(sources: SessionSource[]): SessionSource[] {
  * subagents', the sessions in the order they were created: a fork's
  * transcript starts with copies of its parent's records, which keep the
  * parent's uuids, so the parent is read first, and read too, its records not
- * handed on, when it is not among the sources. */
+ * handed on, when it is not among the sources and the read is exact. */
 function read(
   sources: SessionSource[],
   onRecord: (record: SourceRecord) => void,
   select: LineSelection = () => true,
+  { exact = true }: ReadOptions = {},
 ): ReadResult {
   const wanted = new Set(sources.map((s) => s.locator));
-  const others = needed(sources);
+  const others = exact ? needed(sources) : [];
   const ordered = [...sources, ...others].sort(byCreation);
   const byId = new Map(ordered.map((s) => [s.id, s]));
   const sessions = new Map<string, Session>();
@@ -642,6 +666,7 @@ function read(
         lines: 0,
         malformed: { count: 0, lines: [] },
         unread: {},
+        unknown: {},
         untimed: 0,
         unwanted: 0,
         byLastChange: src.created === null,
@@ -649,6 +674,7 @@ function read(
       };
       if (given) coverage.push(cov);
       const unread = (what: string) => (cov.unread[what] = (cov.unread[what] ?? 0) + 1);
+      const unknown = (what: string) => (cov.unknown[what] = (cov.unknown[what] ?? 0) + 1);
       // The turn this transcript's records are in: its own records', from
       // the call that started its subagent for a subagent's; and the turn of
       // the records it copied, which its own continue until they open one.
@@ -856,7 +882,7 @@ function read(
           } else unread(`system:${String(o.subtype)}`);
           return;
         }
-        if (typ !== "user" && typ !== "assistant") return void unread(String(typ));
+        if (typ !== "user" && typ !== "assistant") return void (LEFT.has(typ) ? unread : unknown)(String(typ));
         if (at === null) return void (cov.untimed += 1);
         const t = at;
         if (!sidechainFile) {

@@ -273,9 +273,11 @@ export interface Coverage {
   lines: number;
   /** Lines that are no JSON object: how many, and the first ones' numbers. */
   malformed: { count: number; lines: number[] };
-  /** Records not read, by type: those the reader leaves, and those it does
-   * not know. */
+  /** Records the reader knows and leaves, by type. */
   unread: Record<string, number>;
+  /** Records of a type the reader does not know, by type: a type the host
+   * added since, which may hold what a record is to say. */
+  unknown: Record<string, number>;
   /** Records left for holding no time to place them at. */
   untimed: number;
   /** Lines left unparsed because the read's selection did not want them. */
@@ -286,6 +288,15 @@ export interface Coverage {
   byLastChange: boolean;
   /** Why it could not be read, where it could not. */
   error: string | null;
+}
+
+/** How a read reads: `exact`, the default, reads each session with those it
+ * may have copied, so that its records are those it gives read with the
+ * others of its folder; not exact, only the sessions given are read, faster,
+ * and a fork's copies of records whose session is not read are its own, as
+ * a list of the sessions' times and titles can have them. */
+export interface ReadOptions {
+  exact?: boolean;
 }
 
 /** What a read answers, beside the records it handed on. */
@@ -340,6 +351,12 @@ export interface SourceReader {
    * sake, only the lines that may hold a record a session given holds, or
    * name one, are read, and what the read answers of it is what those say.
    * `select` leaves lines of the sessions given unparsed: see
-   * LineSelection. */
-  read(sources: SessionSource[], onRecord: (record: SourceRecord) => void, select?: LineSelection): ReadResult;
+   * LineSelection; and `options` say whether the read is exact: see
+   * ReadOptions. */
+  read(
+    sources: SessionSource[],
+    onRecord: (record: SourceRecord) => void,
+    select?: LineSelection,
+    options?: ReadOptions,
+  ): ReadResult;
 }

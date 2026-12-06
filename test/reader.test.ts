@@ -270,6 +270,7 @@ test("a line that is no JSON is said, and the read goes on", () => {
   assert.deepEqual(cov.malformed, { count: 1, lines: [lines.indexOf("this line is not JSON") + 1] });
   assert.equal(cov.lines, lines.length - 1);
   assert.deepEqual(cov.unread, { "api-request": 1, "file-history": 1 });
+  assert.deepEqual(cov.unknown, {});
   assert.equal(cov.error, null);
   assert.ok(messages(A).some((m) => m.kind === "command" && m.line > cov.malformed.lines[0]));
   assert.deepEqual(
@@ -307,10 +308,17 @@ test("records it does not read, or cannot place, are counted, and a transcript g
   const got: SourceRecord[] = [];
   const r = claude.read(found, (x) => got.push(x));
   const cov = r.coverage.find((c) => c.session === sid)!;
-  assert.deepEqual(cov.unread, { "a-record-to-come": 1, "system:stop_hook_summary": 1 });
+  assert.deepEqual(cov.unread, { "system:stop_hook_summary": 1 });
+  assert.deepEqual(cov.unknown, { "a-record-to-come": 1 });
   assert.equal(cov.untimed, 1);
   assert.deepEqual(cov.malformed, { count: 1, lines: [6] });
   assert.equal(r.coverage.find((c) => c.session === gone)!.error, "ENOENT");
+  // Only what the reader did not expect is said: not the records it leaves.
+  assert.equal(
+    coverageLine(r.coverage),
+    "not read: 1 malformed line, 1 record of 1 unknown type, 1 record with no time, 1 transcript (ENOENT)",
+  );
+  assert.equal(coverageLine(read.coverage.filter((c) => c.session === B)), null);
   assert.deepEqual(
     got.filter((x): x is MessageRecord => x.type === "message").map((m) => [m.role, m.kind, m.text]),
     [
@@ -407,6 +415,23 @@ test("a session read alone gives the records it gives read with the others of it
     [
       [P, true],
       [P, true],
+      [K, false],
+    ],
+  );
+  // Not exact, K is read alone, and takes what it copied for its own.
+  const quick: SourceRecord[] = [];
+  const fast = claude.read(
+    [{ ...d.found.find((s) => s.id === K)!, updated: at(21), created: now / 1000 }],
+    (x) => quick.push(x),
+    undefined,
+    { exact: false },
+  );
+  assert.deepEqual([...fast.sessions.keys()], [K]);
+  assert.deepEqual(
+    quick.filter((x) => x.type === "message").map((m) => [m.session, m.copied]),
+    [
+      [K, false],
+      [K, false],
       [K, false],
     ],
   );

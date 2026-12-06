@@ -63,13 +63,16 @@ what of each transcript it did not read.
 - A record is `copied` when it was read before: a fork's copies of its
   parent's, a history written again. A session read alone gives the records
   it gives read with the others of its folder: a fork is read with the
-  sessions it may have copied, in the lines it may have copied.
+  sessions it may have copied, in the lines it may have copied. A read that
+  need not be exact, as the list of recent sessions, reads the sessions
+  given alone.
 - Discovery alone tells which sessions may have started in a folder or be
   of a project, and the reader which session this process runs in: the
   host's folder names and environment stay in its reader.
-- A line that is no JSON, a record of a type it does not read, one with no
+- A line that is no JSON, a record of a type it does not know, one with no
   time, a transcript it cannot open: the read goes on, its coverage says
-  so, and the build's log counts them.
+  so, and the build's log counts them. The records it leaves knowingly are
+  in its coverage, not in the log.
 - A read can leave lines unparsed that a question needs not, by their bytes:
   its `LineSelection`.
 - The records are as the host wrote them: what leaves the process goes

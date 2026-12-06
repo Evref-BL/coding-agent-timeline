@@ -85,7 +85,8 @@ export function recentSessions(n = 10, reader: SourceReader = claude, home = rea
   const found: RecentSession[] = [];
   for (let i = 0; i < sources.length; i += n) {
     const batch = sources.slice(i, i + n);
-    const { sessions, prompts, coverage } = readTranscripts(batch, calls);
+    // Times, titles and projects: no record need be exact.
+    const { sessions, prompts, coverage } = readTranscripts(batch, calls, { exact: false });
     for (const src of batch) {
       const error = coverage.find((c) => c.locator === src.locator)?.error ?? null;
       if (error !== null) {
@@ -125,11 +126,13 @@ const PROMPTS: ReadonlySet<string> = new Set<PromptKind>(["human", "command", "s
 
 /** What readTranscripts reads besides the sessions: `keepArgs` keeps each
  * call's arguments, `deep` takes the sessions to keep in depth, and
- * `redact` blanks those as they are read. */
+ * `redact` blanks those as they are read; `exact` false reads the sessions
+ * given alone, as the reader's ReadOptions say. */
 export interface ReadOptions {
   keepArgs?: boolean;
   deep?: (sid: string) => boolean;
   redact?: Redactor | null;
+  exact?: boolean;
 }
 
 /** What subagents were told: their session, agent, time and text. */
@@ -147,7 +150,7 @@ export interface SubPrompt {
 export function readTranscripts(
   sources: SessionSource[],
   { detailOf, pluginFields }: Pick<CallReader, "detailOf" | "pluginFields">,
-  { keepArgs = false, deep = () => false, redact = null }: ReadOptions = {},
+  { keepArgs = false, deep = () => false, redact = null, exact = true }: ReadOptions = {},
 ) {
   // A deep session's calls and answers are redacted as they are read, before
   // anything clips them: a path cut in two would no longer read as one.
@@ -329,7 +332,7 @@ export function readTranscripts(
   }
   const coverage: Coverage[] = [];
   for (const [host, list] of byHost) {
-    const read = READERS[host].read(list, onRecord);
+    const read = READERS[host].read(list, onRecord, undefined, { exact });
     for (const [sid, s] of read.sessions) sessions.set(sid, s);
     coverage.push(...read.coverage);
   }
@@ -363,25 +366,27 @@ export type Transcripts = ReturnType<typeof readTranscripts>;
 export const sameFolder = (a: SessionSource, b: SessionSource) =>
   a.host === b.host && path.dirname(a.locator) === path.dirname(b.locator);
 
-/** What reading left, in a line: the lines that are no JSON record, the
- * records not read and those with no time to place them at, and the
- * transcripts that could not be read, with why; null when it left nothing. */
+/** What reading left that its reader did not expect, in a line: the lines
+ * that are no JSON record, the records of a type it does not know and those
+ * with no time to place them at, and the transcripts that could not be read,
+ * with why; null when it left nothing unexpected. What a reader leaves
+ * knowingly, and lines a selection did not want, are not in it. */
 export function coverageLine(coverage: Coverage[]): string | null {
   let malformed = 0,
     untimed = 0;
-  const unread = new Map<string, number>(),
+  const unknown = new Map<string, number>(),
     errors = new Map<string, number>();
   for (const c of coverage) {
     malformed += c.malformed.count;
     untimed += c.untimed;
-    for (const [type, n] of Object.entries(c.unread)) unread.set(type, (unread.get(type) ?? 0) + n);
+    for (const [type, n] of Object.entries(c.unknown)) unknown.set(type, (unknown.get(type) ?? 0) + n);
     if (c.error !== null) errors.set(c.error, (errors.get(c.error) ?? 0) + 1);
   }
   const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const parts: string[] = [];
   if (malformed) parts.push(plural(malformed, "malformed line"));
-  if (unread.size) parts.push(`${plural(sum(unread), "record")} of ${plural(unread.size, "type")}`);
+  if (unknown.size) parts.push(`${plural(sum(unknown), "record")} of ${plural(unknown.size, "unknown type")}`);
   if (untimed) parts.push(`${plural(untimed, "record")} with no time`);
   if (errors.size) parts.push(`${plural(sum(errors), "transcript")} (${[...errors.keys()].sort().join(", ")})`);
   return parts.length ? `not read: ${parts.join(", ")}` : null;

@@ -1,5 +1,5 @@
 transcripts: 7 sessions, 15 prompts, 28 tool calls
-not read: 1 malformed line, 2 records of 2 types
+not read: 1 malformed line
 spans: 76 written to spans/host.jsonl
 no price for: claude-unknown-9 (1)
 cost at API prices: $0

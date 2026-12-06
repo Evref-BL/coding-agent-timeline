@@ -1,5 +1,5 @@
 transcripts: 7 sessions, 15 prompts, 28 tool calls
-not read: 1 malformed line, 2 records of 2 types
+not read: 1 malformed line
 no price for: claude-unknown-9 (1)
 cost at API prices: $0
 images: 1 of 2 Pharo calls naming no image given to the one image up (1 with none up, 0 with several)
