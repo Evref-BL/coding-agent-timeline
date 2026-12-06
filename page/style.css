@@ -846,17 +846,19 @@ main {
   flex-direction: column;
   gap: 1px;
 }
+/* The link and the title share the line: each as wide as its text where
+   both fit, else each half at least, the narrower whole, and each cut with
+   an ellipsis where it is cut. */
 .list li.linked {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, auto);
   gap: 0;
 }
 .list li.linked > a {
-  flex: none;
   padding: 3px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-}
-.list li.linked > button {
-  flex: 1;
-  width: auto;
 }
 .list li.linked .what::before {
   content: " ";
