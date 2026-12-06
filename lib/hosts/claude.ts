@@ -10,6 +10,7 @@ import { baseName } from "../calls.ts";
 import { textOf } from "../failures.ts";
 import type {
   Coverage,
+  HostChange,
   LineHolds,
   LineSelection,
   MessageKind,
@@ -1192,6 +1193,32 @@ function read(
   return { sessions, coverage };
 }
 
+/** The plugins installed and updated, from the host's registry, which keeps
+ * each plugin's install and its last update only, and the version it has now. */
+function changes(): HostChange[] {
+  let o: unknown;
+  try {
+    o = JSON.parse(
+      fs.readFileSync(path.join(path.dirname(projectsDir()), "plugins", "installed_plugins.json"), "utf8"),
+    );
+  } catch {
+    return [];
+  }
+  const out: HostChange[] = [];
+  for (const [name, list] of Object.entries(isDict(o) && isDict(o.plugins) ? o.plugins : {}))
+    for (const e of Array.isArray(list) ? list : [list]) {
+      if (!isDict(e)) continue;
+      const v = typeof e.version === "string" && e.version ? ` ${e.version}` : "";
+      const at = timeOf(e.installedAt),
+        up = timeOf(e.lastUpdated);
+      // An update within a minute of the install is the install's.
+      const updated = up !== null && (at === null || up - at >= 60);
+      if (at !== null) out.push({ t: at, kind: "plugin", what: `installed ${name}${updated ? "" : v}` });
+      if (updated) out.push({ t: up, kind: "plugin", what: `updated ${name}${v && ` to${v}`}` });
+    }
+  return out;
+}
+
 export const claude: SourceReader = {
   host: "claude",
   label: "Claude Code",
@@ -1202,4 +1229,5 @@ export const claude: SourceReader = {
   projectOf,
   current,
   read,
+  changes,
 };

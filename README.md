@@ -150,8 +150,9 @@ npx @evref-bl/coding-agent-timeline open report-1a2b3c4d.html
 - [Reading the page](docs/reading-the-page.md): the page's parts by name,
   then the lanes, the panel, the search, the order of the lanes and the
   export in full.
-- [Agent access](docs/agent-access.md): what `sessions`, `search`, `show` and
-  `resolve` answer an agent about this machine's past sessions, in JSON.
+- [Agent access](docs/agent-access.md): what `sessions`, `search`, `show`,
+  `resolve`, `calls` and `events` answer an agent about this machine's past
+  sessions and the work in them, in JSON.
 - [Where the data comes from](docs/where-the-data-comes-from.md): sessions,
   commits, pull requests, cost and failures, and how each is tied to a session.
 - [Evidence from other tools](docs/evidence-from-other-tools.md): what a tool

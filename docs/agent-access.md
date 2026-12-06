@@ -1,22 +1,25 @@
 # Agent access
 
-Four commands answer an agent's questions about the sessions this machine
-keeps: what was asked, what was said, what was done, and where. Each prints
-one JSON object on one line.
+Six commands answer an agent's questions about the sessions this machine
+keeps: what was asked, what was said, what was done, and where; and of the
+work itself, the calls counted and what changed around them. Each prints one
+JSON object on one line.
 
 ```sh
 coding-agent-timeline sessions                       # this folder's sessions, the last active first
 coding-agent-timeline search release notes           # the messages that hold both words
 coding-agent-timeline show claude:6f0c…/toolu_01X…   # the turn around a reference
 coding-agent-timeline resolve claude:6f0c…           # what a reference names, and where
+coding-agent-timeline calls --tool LSP --by day      # the calls of a tool, counted by day
+coding-agent-timeline events --kind plugin           # the plugins installed and updated
 ```
 
 The status is 0 for an answer, 1 for a reference that cannot be found, with
 its reason in the JSON, and 2 for a mistake in the arguments, said on stderr.
 
-The functions behind them, in `lib/access.ts`, return the same objects:
-`sessions`, `search`, `show`, `resolve`, and `isMissing` to tell an answer
-from what cannot be found.
+The functions behind them return the same objects: `sessions`, `search`,
+`show`, `resolve`, and `isMissing` to tell an answer from what cannot be
+found, in `lib/access.ts`; `calls` and `events` in `lib/work.ts`.
 
 ## Where it looks
 
@@ -164,6 +167,92 @@ without its text:
 ```
 
 `type` is `session`, `subagent`, `turn`, `message` or `call`.
+
+## calls
+
+```sh
+coding-agent-timeline calls --tool bash --args grep --all --since 2026-11-01
+```
+
+```json
+{"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5},
+ "calls":[{"ref":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_a09","t":"2026-11-02T10:12:00+01:00",
+           "tool":"Bash","args":"grep -rn total lib/","secs":0.4}, …],
+ "more":31}
+```
+
+The calls, newest first, each with its reference, which `show` and `resolve`
+take, its tool, its arguments in short, the seconds until its result, and
+`error`, `waits` (it waited for the person's answer, as a question does) and
+`subagent` where they hold. `total` counts the sessions and turns in the
+time asked for, and the calls kept, their failures and seconds. A call's
+seconds run from it to its result: calls made at once each count theirs,
+where a session's report merges them.
+
+- `--tool NAME` keeps the calls of that tool, in any case, `*` matching any
+  end, as `mcp__plugin_pharo*`; given again, of either.
+- `--args WORDS` keeps the calls whose arguments hold every word, matched as
+  `search` matches them; given again, those that hold either. It filters
+  every call kept, the other tools' too.
+- `--who agent` keeps the session's own agent's calls; `--who subagent`, its
+  subagents'.
+- `--failed` keeps the calls that failed.
+- `--by DIM` counts them instead, by `tool`, `day`, `week`, `hour`,
+  `session` or `project`; given twice, by both, as `--by day --by tool`.
+  Times come in order, the rest the most calls first:
+
+  ```json
+  {"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5},
+   "rows":[{"day":"2026-11-02","tool":"Bash","calls":30,"failed":2,"secs":50.1}, …]}
+  ```
+
+- `--split TIME` answers each side of a time apart, `before` and `after`,
+  each with its sessions, turns and calls, so that a rate compares; counted
+  by tool unless `--by` says otherwise:
+
+  ```json
+  {"scope":{"all":true,"sessions":7},"split":"2026-12-06T10:54:00+01:00",
+   "before":{"sessions":39,"turns":870,"calls":8802,"failed":0,"secs":0,"rows":[{"tool":"Bash","calls":8802,…}]},
+   "after":{"sessions":2,"turns":35,"calls":940,"failed":0,"secs":0,"rows":[…]}}
+  ```
+
+- `--limit N` keeps N calls (default 20) or rows (default 50); `more` counts
+  the others.
+
+The scope is that of `search`: this folder's sessions, `--all`,
+`--project`, `--session`, `--since` and `--until`.
+
+## events
+
+```json
+{"events":[{"t":"2026-12-06T10:54:00+01:00","kind":"plugin","what":"installed typescript7-lsp@local 1.0.0"},
+           {"t":"2026-12-06T09:12:30+01:00","kind":"guidance","what":"wrote ~/work/shop/AGENTS.md",
+            "ref":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_a12","n":3}, …],
+ "more":12}
+```
+
+What changed on this machine, newest first, by `kind`:
+
+- `plugin`: a plugin installed or updated, from the host's registry, which
+  keeps each plugin's install and its last update only, and the version it
+  has now.
+- `host`: the host's version, when a session first ran it, with the client
+  that ran it; `ref` names that session.
+- `config`: a settings file, `.mcp.json` or a hook written by a call.
+- `guidance`: a CLAUDE.md, an AGENTS.md, a memory, a skill, an agent or a
+  command written by a call.
+- `release`: a tag in a repository the sessions worked in.
+
+A file written several times in one turn is one change, `n` counting the
+writes; `ref` names the first call, which `show` opens. A write that failed
+is not one. Writes by a shell command are not seen, only those by the
+writing tools. `events` looks at every session on this machine:
+`--kind KIND` (given again, either), `--since`, `--until` and `--limit N`
+(default 30) narrow it.
+
+The answer to whether a change helped is in these two: `events` dates the
+change, `calls --split` at its time counts each side, and the sessions,
+turns and other changes in each side say how far the counts can tell.
 
 ## References
 
