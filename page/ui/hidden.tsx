@@ -7,7 +7,7 @@ import { $ } from "../dom.ts";
 import { sessionName } from "../search.ts";
 import { state } from "../state.ts";
 import { setHidden, setHiddenMany } from "../stats.ts";
-import { Popover, removeRow } from "./popover.tsx";
+import { Popover, removePopover, removeRow } from "./popover.tsx";
 
 const GROUPS = { repos: "Repositories", ...Object.fromEntries(RT.map((t) => [t.key, t.name])), sessions: "Sessions" };
 /** A hidden lane's kind and name, by its key. */
@@ -41,7 +41,16 @@ function Lanes() {
               <span class="what" title={name}>
                 {name}
               </span>
-              <button class="btn" data-k={k} onClick={(e) => removeRow(e.currentTarget, () => setHidden(k, false))}>
+              <button
+                class="btn"
+                data-k={k}
+                onClick={(e) =>
+                  // The last one takes Hidden away.
+                  state.hiddenLanes.size > 1
+                    ? removeRow(e.currentTarget, () => setHidden(k, false))
+                    : removePopover(() => setHidden(k, false))
+                }
+              >
                 Show
               </button>
             </li>
@@ -49,7 +58,11 @@ function Lanes() {
         })}
       </ul>
       <div class="row">
-        <button class="btn" id="showAll" onClick={() => setHiddenMany([...state.hiddenLanes], false)}>
+        <button
+          class="btn"
+          id="showAll"
+          onClick={() => removePopover(() => setHiddenMany([...state.hiddenLanes], false))}
+        >
           Show all
         </button>
       </div>

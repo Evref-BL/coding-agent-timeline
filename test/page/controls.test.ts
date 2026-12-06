@@ -575,17 +575,48 @@ test("Hidden lists the lanes hidden and shows them again, and goes once none is;
   await page.keyboard.press("Escape");
   assert.ok(await page.locator("#hidPop").isHidden());
   assert.equal(await focused(), "hidBtn");
-  // Show all: Hidden goes, and its place with it. A lane hidden again brings
-  // it back, closed.
+  // Show all: Hidden goes, and its place with it, and the focus goes to the
+  // toolbar's next control. A lane hidden again brings it back, closed.
   await button.click();
   await page.locator("#showAll").click();
   assert.ok(await place.isHidden());
   assert.equal(await place.innerHTML(), "");
+  assert.equal(await focused(), "locBtn");
   const hide = (await tooltips({ width: 220 })).find((h) => h.t.startsWith("Hide this lane"))!;
   await page.mouse.click(hide.x, hide.y);
   assert.equal(await button.innerText(), "Hidden · 1");
   assert.equal(await button.getAttribute("aria-expanded"), "false");
   assert.ok(await page.locator("#hidPop").isHidden());
+  // The last Show takes Hidden away too.
+  await button.click();
+  await page.locator("#hidPop [data-k]").click();
+  assert.ok(await place.isHidden());
+  assert.equal(await focused(), "locBtn");
+  assert.deepEqual(errors, []);
+});
+
+test("a lane hidden or shown by a key while Hidden is open shows in its list", async () => {
+  await page.evaluate(() =>
+    localStorage.setItem("usage-timeline.hidden", JSON.stringify(["s:bbbb2222", "r:example/shop"])),
+  );
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
+  // View 1 hides both.
+  await page.locator("#locBtn").click();
+  await page.locator("#vsave").click();
+  await page.locator("#hidBtn").click();
+  await page.locator('#hidPop [data-k="r:example/shop"]').click();
+  assert.deepEqual(await page.locator("#hidPop [data-k]").evaluateAll((bs) => bs.map((b) => b.dataset.k)), [
+    "s:bbbb2222",
+  ]);
+  // The focus is on Show, and 1 brings view 1 back.
+  await page.keyboard.press("1");
+  assert.ok(await page.locator("#hidPop").isVisible());
+  assert.equal(await page.locator("#hidBtn").innerText(), "Hidden · 2");
+  assert.deepEqual(await page.locator("#hidPop [data-k]").evaluateAll((bs) => bs.map((b) => b.dataset.k)), [
+    "r:example/shop",
+    "s:bbbb2222",
+  ]);
   assert.deepEqual(errors, []);
 });
 

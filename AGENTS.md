@@ -147,6 +147,9 @@ The toolbar's popovers, each a button and a box under it, move to
   - A button that takes only itself away, its row staying, as Put back does
     in Order, calls `removeSelf`, which gives the focus to the row's first
     other control, else to the popover's button.
+  - A button that takes the popover itself away, as the last Show and Show
+    all do in Hidden, calls `removePopover`, which gives the focus to the
+    first control after the popover's place in the toolbar.
   - Elsewhere the focus stays where the click or the key left it.
 - Its old code goes: the button's `onclick`, the writes of `hidden` and
   `aria-expanded`, and its lines in the `pointerdown` listener of `stats.ts`,
