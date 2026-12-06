@@ -5,12 +5,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { ParseArgsOptionsConfig } from "node:util";
+import { isMissing, parseRef, resolve, search, sessions, show as showRef } from "./access.ts";
+import type { Scope } from "./access.ts";
 import { REPORT_PARTS, build, checkEvidence, ensureTemplate, openPage } from "./build.ts";
 import type { Evidence, EvidenceGiven } from "./build.ts";
 import type { LeftOut } from "./data.ts";
 import { BuildError } from "./errors.ts";
 import { openFile, opener } from "./terminal.ts";
 import { cut } from "./text.ts";
+import { dayNumber, timeOf } from "./time.ts";
 import { findSession, recentSessions } from "./transcripts.ts";
 
 const TIMELINE = "coding-agent-timeline";
@@ -39,6 +42,27 @@ const OPEN_OPTIONS = {
   open: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
+const SESSIONS_OPTIONS = {
+  all: { type: "boolean" },
+  project: { type: "string" },
+  since: { type: "string" },
+  until: { type: "string" },
+  limit: { type: "string" },
+  help: { type: "boolean", short: "h" },
+} as const satisfies ParseArgsOptionsConfig;
+const SEARCH_OPTIONS = {
+  ...SESSIONS_OPTIONS,
+  session: { type: "string" },
+  who: { type: "string", multiple: true },
+  kind: { type: "string", multiple: true },
+} as const satisfies ParseArgsOptionsConfig;
+const SHOW_OPTIONS = {
+  size: { type: "string" },
+  help: { type: "boolean", short: "h" },
+} as const satisfies ParseArgsOptionsConfig;
+const RESOLVE_OPTIONS = { help: { type: "boolean", short: "h" } } as const satisfies ParseArgsOptionsConfig;
+/** The commands an agent asks, and their options. */
+const ASK = { sessions: SESSIONS_OPTIONS, search: SEARCH_OPTIONS, show: SHOW_OPTIONS, resolve: RESOLVE_OPTIONS };
 
 const reportSynopsis = (
   command: string,
@@ -47,7 +71,12 @@ const reportSynopsis = (
 ${" ".repeat(indent + command.length + 1)}[--evidence FILE]... [--plugin NAME]... [--out FILE] [--open]`;
 const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [--reuse] [--spans] [--open]
        ${reportSynopsis(`${TIMELINE} report`, 7)}
-       ${TIMELINE} open FILE [--out FILE] [--open]`;
+       ${TIMELINE} open FILE [--out FILE] [--open]
+       ${TIMELINE} sessions [--all | --project NAME] [--since TIME] [--until TIME] [--limit N]
+       ${TIMELINE} search WORDS... [--who WHO]... [--kind KIND]...
+       ${" ".repeat(TIMELINE.length)}        [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
+       ${TIMELINE} show REF [--size CHARS]
+       ${TIMELINE} resolve REF`;
 
 /** Text cut into lines of `width` at most, at spaces. */
 const wrap = (text: string, width = 78) =>
@@ -125,7 +154,38 @@ its own script and nothing else: nothing the sender wrote runs on your machine."
 )}
 
   --out FILE       write the page there instead
-  --open           open it once written, in the app that opens .html files`;
+  --open           open it once written, in the app that opens .html files
+
+${wrap(
+  "sessions, search, show and resolve answer an agent's questions about this machine's past sessions, in one line \
+of JSON. They tell the person's own words from what the host adds to them, name each session, message and call by \
+a reference that show and resolve take back, and blank strings shaped like secrets. docs/agent-access.md says what \
+each answers.",
+)}
+
+  sessions         the sessions, the last active first: each one's reference,
+                   title, start, end and turns
+  search WORDS...  the messages that hold every word, newest first: a word
+                   matches the start of a word, in any case, and "a phrase" in
+                   quotes, one argument, matches as written
+  --who WHO        whose words: user, agent, subagent, tool (the tools'
+                   results) or host (what the host adds); may be given again
+                   (default: user and agent)
+  --kind KIND      of this kind only, such as command or error; may be given
+                   again
+  --all            every project's sessions, not only those started in the
+                   current folder or under it
+  --project NAME   the sessions of the project of this name
+  --session REF    search only: one session's messages, and its subagents'
+  --since TIME     from a day, such as 2026-11-01, or a time, such as
+  --until TIME     2026-11-01T14:05; and before then, the day given included
+  --limit N        at most N hits (default 10) or sessions (default 20)
+  show REF         the turn around a reference: its prompt, the agent's text,
+                   the calls with their arguments in short and their results;
+                   for a session, its turns
+  --size CHARS     how many characters of JSON to print at most (default 4000,
+                   1000 at the least)
+  resolve REF      what a reference names, and where, or why it cannot be found`;
 
 /** A command's answer to a mistake in its arguments: status 2. */
 function usageError(synopsis: string, command: string, message: string): number {
@@ -184,6 +244,11 @@ export async function main(argv: string[]): Promise<number> {
     );
   }
   if (first?.value === "open") return open(argv.filter((_, i) => i !== first.index));
+  if (first && Object.hasOwn(ASK, first.value))
+    return ask(
+      first.value as keyof typeof ASK,
+      argv.filter((_, i) => i !== first.index),
+    );
   let args, positionals;
   try {
     ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: TIMELINE_OPTIONS }));
@@ -231,6 +296,98 @@ function open(argv: string[]): number | Promise<number> {
     const page = openPage(file, path.resolve(args.out ?? `opened-${path.basename(file)}`));
     if (args.open) await show(page);
   });
+}
+
+/** A time given to --since or --until, in seconds: a day starts at its local
+ * midnight, and as an end, `until`, ends at the next. */
+function timeArg(option: string, value: string, until = false): number {
+  const v = value.trim();
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const hour = /^.{10}[T ](\d{2}):(\d{2})(?::(\d{2}))?/.exec(v);
+  const t = timeOf(v);
+  if (
+    t === null ||
+    dayNumber(v.slice(0, 10)) === null ||
+    (hour !== null && (+hour[1] > 23 || +hour[2] > 59 || +(hour[3] ?? 0) > 59))
+  )
+    throw new BuildError(`--${option} takes a day, such as 2026-11-01, or a time, such as 2026-11-01T14:05`);
+  return until && day ? new Date(new Date(t * 1000).setDate(new Date(t * 1000).getDate() + 1)).getTime() / 1000 : t;
+}
+
+/** A count given to an option: a whole number, 1 or more. */
+function countArg(option: string, value: string): number {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1) throw new BuildError(`--${option} takes a whole number, 1 or more`);
+  return n;
+}
+
+/**
+ * An agent's command, `name`, with its arguments after its name: one line
+ * of JSON on stdout. Status 1 where what it names cannot be found, which the
+ * JSON says why; 2 for a mistake in its arguments.
+ */
+function ask(name: keyof typeof ASK, argv: string[]): number {
+  const fail = (message: string) => usageError(timelineSynopsis(), TIMELINE, message);
+  let args: Record<string, string | boolean | string[] | undefined>, positionals: string[];
+  try {
+    const parsed = parseArgs({ args: argv, allowPositionals: true, options: ASK[name] });
+    args = parsed.values as typeof args;
+    positionals = parsed.positionals;
+  } catch (e) {
+    const option = unknownOption(e);
+    return fail(option ? `${option} is not an option of ${name}` : (e as Error).message);
+  }
+  if (args.help) {
+    process.stdout.write(timelineHelp() + "\n");
+    return 0;
+  }
+  const str = (k: string) => args[k] as string | undefined;
+  let answer: object;
+  try {
+    const scope: Scope = {
+      all: args.all === true,
+      project: str("project"),
+      session: str("session"),
+      since: str("since") === undefined ? undefined : timeArg("since", str("since")!),
+      until: str("until") === undefined ? undefined : timeArg("until", str("until")!, true),
+      // The session asking, whose current turn is the question itself.
+      current: process.env.CLAUDE_CODE_SESSION_ID || undefined,
+    };
+    const limit = str("limit") === undefined ? undefined : countArg("limit", str("limit")!);
+    const scopes = ["all", "project", "session"].filter((k) => args[k] !== undefined && args[k] !== false);
+    if (scopes.length > 1) return fail(`--${scopes[0]} and --${scopes[1]} each say where to look: give one`);
+    if (name === "search") {
+      if (!positionals.length)
+        return fail('search takes the words to look for, such as search price list or "a phrase"');
+      answer = search({
+        ...scope,
+        // A shell passes "a phrase" as one argument, its quotes gone.
+        query: positionals.map((p) => (/\s/.test(p.trim()) && !p.includes('"') ? `"${p}"` : p)).join(" "),
+        who: (args.who as string[] | undefined) ?? [],
+        kinds: (args.kind as string[] | undefined) ?? [],
+        limit,
+      });
+    } else if (name === "sessions") {
+      if (positionals.length) return fail(`sessions takes no ${JSON.stringify(positionals[0])}`);
+      answer = sessions({ ...scope, limit });
+    } else {
+      if (positionals.length !== 1)
+        return fail(
+          `${name} takes one reference${positionals.length ? `, not ${positionals.length}` : ""}, such as claude:<session id>/<record id>`,
+        );
+      const ref = positionals[0];
+      parseRef(ref);
+      answer =
+        name === "show"
+          ? showRef(ref, { size: str("size") === undefined ? undefined : countArg("size", str("size")!) })
+          : resolve(ref);
+    }
+  } catch (e) {
+    if (!(e instanceof BuildError)) throw e;
+    return fail(e.message);
+  }
+  process.stdout.write(JSON.stringify(answer) + "\n");
+  return isMissing(answer) ? 1 : 0;
 }
 
 /** What report takes beside its arguments: see report. */

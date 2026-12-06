@@ -1,0 +1,1747 @@
+// What an agent asks of this machine's past sessions: the sessions, by
+// project and time; the messages that hold some words, told by whose words
+// they are; the turn around one of them; and what a reference names. Each
+// answers a plain object, which the command line prints as JSON and a server
+// can send as it is: the essentials first, texts cut, and counts of what was
+// left out. The sessions are read in place through the hosts' readers
+// (lib/sources.ts), and what is printed goes through the secrets' redactor,
+// each text whole before it is cut.
+//
+// A reference is spelled from the source's own ids, never a position:
+// host:session, host:session/record, host:session/agent and
+// host:session/agent/record, the agent being a subagent's id in its session.
+// A record a fork copied keeps its parent's ids and is its parent's: its
+// reference names the session that wrote it first.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { callReader } from "./calls.ts";
+import { BuildError } from "./errors.ts";
+import { textOf } from "./failures.ts";
+import { secretsRedactor } from "./redact.ts";
+import type { Redactor } from "./redact.ts";
+import { READERS } from "./hosts/index.ts";
+import type {
+  CallRecord,
+  HostName,
+  LineHolds,
+  LineSelection,
+  MessageRecord,
+  ResultRecord,
+  Session,
+  SessionSource,
+  SourceRecord,
+  SubagentSource,
+} from "./sources.ts";
+import { cut, dumps, firstText, strip } from "./text.ts";
+import { localDay } from "./time.ts";
+
+// --- References -------------------------------------------------------------
+
+/** A reference as read: its host, the session's id or the start of it, and
+ * what follows, a subagent's id, a record's, or both. */
+export interface ParsedRef {
+  host: HostName;
+  session: string;
+  rest: string[];
+}
+
+const PART = /^[\w.-]{1,200}$/;
+
+/** A reference's parts; a BuildError says why a text is none. */
+export function parseRef(text: string): ParsedRef {
+  let s = strip(text).replace(/\/+$/, "");
+  let host: HostName = "claude";
+  const m = /^([a-z][a-z0-9-]*):/i.exec(s);
+  if (m) {
+    const name = m[1].toLowerCase();
+    if (!Object.hasOwn(READERS, name))
+      throw new BuildError(
+        `no host ${JSON.stringify(m[1])}: a reference starts with ${Object.keys(READERS).join(", ")}`,
+      );
+    host = name as HostName;
+    s = s.slice(m[0].length);
+  }
+  const parts = s.split("/");
+  if (parts.length > 3 || !parts.every((p) => PART.test(p)))
+    throw new BuildError(
+      `${JSON.stringify(text)} is no reference: host:session[/agent][/record], such as claude:<id>/<id>`,
+    );
+  return { host, session: parts[0], rest: parts.slice(1) };
+}
+
+/** A reference's text. */
+export const refOf = (host: HostName, session: string, agent = "", id = "") =>
+  [`${host}:${session}`, agent, id].filter(Boolean).join("/");
+
+/** Whether an id can end a reference. A record the host wrote without an id
+ * of its own has none: it is named by its turn, else by its session. */
+const isPart = (id: string | null | undefined): id is string => typeof id === "string" && PART.test(id);
+
+/** The first of the ids that can end a reference, or "". */
+const partOf = (...ids: (string | null | undefined)[]) => ids.find(isPart) ?? "";
+
+// --- Who said it ------------------------------------------------------------
+
+/** Whose words a message is: the person's, the session's agent's, a
+ * subagent's or what it was told, a tool's result, or the host's, which no
+ * one typed. */
+export type Who = "user" | "agent" | "subagent" | "tool" | "host";
+
+/** The kinds each Who's records are of. */
+export const KINDS_OF: Record<Who, readonly string[]> = {
+  user: ["human", "command", "shell"],
+  agent: ["text"],
+  subagent: ["text", "task"],
+  tool: ["result", "error"],
+  host: ["peer", "notification", "context", "summary", "interruption", "output", "host"],
+};
+export const WHO = Object.keys(KINDS_OF) as Who[];
+/** Whose words a search reads unless told: the person's and the agent's. */
+export const DEFAULT_WHO: readonly Who[] = ["user", "agent"];
+const USER_KINDS: ReadonlySet<string> = new Set(KINDS_OF.user);
+
+/** Whose words a message is, and its kind. */
+function whoOf(m: MessageRecord): Who {
+  const sub = m.agent !== "";
+  if (m.role === "agent") return m.kind === "host" ? "host" : sub ? "subagent" : "agent";
+  if (sub) return m.kind === "task" ? "subagent" : "host";
+  return USER_KINDS.has(m.kind) ? "user" : "host";
+}
+
+const names = (values: readonly string[]) => values.flatMap((v) => v.toLowerCase().split(/[\s,]+/)).filter(Boolean);
+
+/** The Whos named, with commas or spaces between them, in any case, a
+ * plural for one, `all` for each; a BuildError for a name that is none. */
+export function whoNames(values: readonly string[]): Who[] {
+  const out = new Set<Who>();
+  for (const n of names(values)) {
+    const one = n.endsWith("s") && WHO.includes(n.slice(0, -1) as Who) ? n.slice(0, -1) : n;
+    if (one === "all") for (const w of WHO) out.add(w);
+    else if (WHO.includes(one as Who)) out.add(one as Who);
+    else throw new BuildError(`who takes ${WHO.join(", ")} or all, not ${JSON.stringify(n)}`);
+  }
+  return [...out];
+}
+
+/** The pairs of Who and kind a search keeps: `who` as given, else the Whos
+ * the kinds are of, else DEFAULT_WHO; `kinds` narrows them. A BuildError
+ * says which name is none, or which kind no Who given has. */
+export function whoAndKinds(who: readonly string[] = [], kinds: readonly string[] = []): Set<string> {
+  const known = new Set(WHO.flatMap((w) => KINDS_OF[w]));
+  const ks = names(kinds);
+  for (const k of ks) if (!known.has(k)) throw new BuildError(`no kind ${JSON.stringify(k)}: ${[...known].join(", ")}`);
+  const given = whoNames(who);
+  const whos = given.length
+    ? given
+    : ks.length
+      ? WHO.filter((w) => ks.some((k) => KINDS_OF[w].includes(k)))
+      : DEFAULT_WHO;
+  for (const k of ks)
+    if (!whos.some((w) => KINDS_OF[w].includes(k)))
+      throw new BuildError(
+        `kind ${k} is ${WHO.filter((w) => KINDS_OF[w].includes(k)).join(" or ")}'s, not ${whos.join(" or ")}'s`,
+      );
+  return new Set(whos.flatMap((w) => KINDS_OF[w].filter((k) => !ks.length || ks.includes(k)).map((k) => `${w}:${k}`)));
+}
+
+// --- Matching ---------------------------------------------------------------
+
+/** What a search looks for: each word, or a phrase in quotes, must be in a
+ * message for it to match; `re` finds it, and `raw` each of its words as a
+ * transcript's JSON writes it, which a line must hold to be worth parsing. */
+interface Term {
+  re: RegExp;
+  raw: string[];
+}
+
+const WORD_CHAR = /^[\p{L}\p{N}_]/u;
+const escapeRe = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+
+/** The terms of a query: its words, and its phrases in double quotes. A word
+ * matches at the start of a word, in any case: play finds Play and
+ * playback, not display. A phrase matches as written, its words in that
+ * order, any space between them, in any case. */
+export function parseQuery(query: string): Term[] {
+  const terms: Term[] = [];
+  for (const m of query.matchAll(/"([^"]*)"?|([^\s"]+)/g)) {
+    const words = (m[1] ?? m[2]).split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    const start = WORD_CHAR.test(words[0]) ? "(?<![\\p{L}\\p{N}_])" : "";
+    terms.push({
+      re: new RegExp(start + words.map(escapeRe).join("\\s+"), "iu"),
+      raw: words.map((w) => JSON.stringify(w).slice(1, -1)),
+    });
+  }
+  return terms;
+}
+
+const matchesAll = (terms: Term[], text: string) => terms.every((t) => t.re.test(text));
+
+// The letters other than ASCII ones that a case-insensitive Unicode match
+// takes for an ASCII letter: the long s for s, the Kelvin sign for k, as
+// UTF-8 writes them and Latin-1 reads them.
+const FOLDS: Record<string, string> = { s: "Å¿", k: "â\u0084ª" };
+
+/** Whether a raw line holds every word of the terms, in any case: a line that
+ * does not cannot match, and stays unparsed. It takes every line the terms'
+ * own matching would: it never leaves out a message that matches. */
+function lineFilter(terms: Term[]): (line: Buffer) => boolean {
+  const words = [...new Set(terms.flatMap((t) => t.raw))].sort((a, b) => b.length - a.length);
+  // ASCII words are found in the line's bytes read one a character, as
+  // Latin-1 reads them, which costs less than decoding UTF-8; any other word
+  // in the line decoded, with the matching of the terms themselves.
+  // oxlint-disable-next-line no-control-regex -- the ASCII characters
+  const ascii = words.every((w) => /^[\x00-\x7f]*$/.test(w));
+  const res = words.map((w) =>
+    ascii
+      ? new RegExp(
+          Array.from(w, (c) => (FOLDS[c.toLowerCase()] ? `(?:${c}|${FOLDS[c.toLowerCase()]})` : escapeRe(c))).join(""),
+          "i",
+        )
+      : new RegExp(escapeRe(w), "iu"),
+  );
+  return (line) => {
+    const s = line.toString(ascii ? "latin1" : "utf8");
+    return res.every((re) => re.test(s));
+  };
+}
+
+// --- Text as printed --------------------------------------------------------
+
+const SPACES = /\s+/gu;
+const oneLine = (s: string) => strip(s.replace(SPACES, " "));
+
+const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
+const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+
+/** How many characters JSON writes for the character at `i` of `s`, and how
+ * many code units it takes there. */
+function widthAt(s: string, i: number): [number, number] {
+  const c = s.charCodeAt(i);
+  if (c === 34 || c === 92) return [2, 1];
+  if (c < 32) return [c === 8 || c === 9 || c === 10 || c === 12 || c === 13 ? 2 : 6, 1];
+  if (isHigh(c) && i + 1 < s.length && isLow(s.charCodeAt(i + 1))) return [2, 2];
+  if (isHigh(c) || isLow(c)) return [6, 1];
+  return [1, 1];
+}
+
+/** How long a string is once JSON writes it, its quotes left out. */
+function jsonLength(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length;) {
+    const [w, u] = widthAt(s, i);
+    n += w;
+    i += u;
+  }
+  return n;
+}
+
+/** The longest start of `s` that JSON writes in `n` characters. */
+function headIn(s: string, n: number): string {
+  let used = 0,
+    i = 0;
+  while (i < s.length) {
+    const [w, u] = widthAt(s, i);
+    if (used + w > n) break;
+    used += w;
+    i += u;
+  }
+  return s.slice(0, i);
+}
+
+/** The longest end of `s` that JSON writes in `n` characters. */
+function tailIn(s: string, n: number): string {
+  let used = 0,
+    i = s.length;
+  while (i > 0) {
+    const pair = i >= 2 && isLow(s.charCodeAt(i - 1)) && isHigh(s.charCodeAt(i - 2));
+    const at = pair ? i - 2 : i - 1;
+    const [w] = widthAt(s, at);
+    if (used + w > n) break;
+    used += w;
+    i = at;
+  }
+  return s.slice(i);
+}
+
+/** A text JSON writes in `n` characters at most: whole, or its head and an
+ * ellipsis, or for a tool's answer its head and its end, where an error
+ * usually is. */
+function clip(s: string, n: number, ends: boolean): string {
+  if (jsonLength(s) <= n) return s;
+  if (n < 1) return "";
+  if (!ends || n < 24) return headIn(s, n - 1) + "…";
+  const tail = Math.floor(n / 4);
+  return `${headIn(s, n - tail - 3)} … ${tailIn(s, tail)}`;
+}
+
+/** A text on one line, about `width` characters of it around the first
+ * match of the terms, an ellipsis where it was cut. */
+export function excerpt(text: string, terms: Term[], width = 200): string {
+  const s = oneLine(text);
+  if (jsonLength(s) <= width) return s;
+  let at = s.length;
+  for (const t of terms) {
+    const m = t.re.exec(s);
+    if (m && m.index < at) at = m.index;
+  }
+  if (at === s.length) at = 0;
+  let a = Math.max(0, at - Math.floor(width / 4));
+  if (a > 0 && isLow(s.charCodeAt(a))) a--;
+  const body = headIn(s.slice(a), width - 2);
+  if (a + body.length >= s.length) {
+    // The end of the text: as much of it as the width holds.
+    const end = tailIn(s, width - 1);
+    return "…" + strip(end);
+  }
+  return (a > 0 ? "…" : "") + strip(body) + "…";
+}
+
+/** Each length given its share of `budget`, the shorter whole: what the
+ * longer ones are cut to. A share never shrinks as the budget grows. */
+function shares(lengths: number[], budget: number): number[] {
+  const out = lengths.slice();
+  const order = lengths.map((_, i) => i).sort((a, b) => lengths[a] - lengths[b]);
+  let left = budget;
+  order.forEach((i, k) => {
+    out[i] = Math.min(lengths[i], Math.max(Math.floor(left / (order.length - k)), 0));
+    left -= out[i];
+  });
+  return out;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** A time in seconds, as local ISO 8601 with its offset. */
+export function stamp(t: number): string {
+  const d = new Date(Math.floor(t) * 1000);
+  const off = -d.getTimezoneOffset();
+  return `${clock(t, "")}` + `${off < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
+}
+
+/** A time in seconds, local: its hour alone on the day `day`, else its day
+ * and hour. */
+function clock(t: number, day: string): string {
+  const d = new Date(Math.floor(t) * 1000);
+  const hour = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const today = localDay(Math.floor(t));
+  return today === day ? hour : `${today}T${hour}`;
+}
+
+// --- Where to look ----------------------------------------------------------
+
+/** Which sessions an operation reads: those started in `cwd`, the current
+ * folder unless given, or a folder under it, else in the nearest folder
+ * above it that has some, below the home folder; `all` of them; a
+ * `project`'s, by its name; or one `session` by its reference. `since` and
+ * `until` keep what was written from then on, and before then, in seconds.
+ * `current` names the session asking, whose current turn is the question
+ * itself. */
+export interface Scope {
+  all?: boolean;
+  project?: string;
+  session?: string;
+  since?: number;
+  until?: number;
+  cwd?: string;
+  current?: string;
+}
+
+/** The scope an answer names: where it looked, how many sessions it read
+ * there in the time asked for, the session asking where it is one of them,
+ * and what to do where there is none. */
+export type ScopeAnswer = ({ dir: string } | { all: true } | { project: string } | { session: string }) & {
+  sessions: number;
+  current?: string;
+  note?: string;
+};
+
+/** An answer for what cannot be found, and why: `absent`, no transcript of
+ * that session on this machine; `no-record`, its session holds no record of
+ * that id; `ambiguous`, the start of an id that several sessions share;
+ * `unreadable`, its transcript is here and cannot be read. */
+export interface Missing {
+  ref: string;
+  error: "absent" | "no-record" | "ambiguous" | "unreadable";
+  message: string;
+  candidates?: string[];
+  copies?: string[];
+}
+
+/** A Missing, thrown by what reads a scope and caught by the operation. */
+class NotFound extends Error {
+  readonly missing: Missing;
+  constructor(missing: Missing) {
+    super(missing.message);
+    this.missing = missing;
+  }
+}
+
+/** Each host's sessions on this machine, the last changed first. */
+const discoverAll = (): SessionSource[] =>
+  Object.values(READERS)
+    .flatMap((r) => r.discover())
+    .sort((a, b) => b.updated - a.updated);
+
+/** What reading sources says: their sessions, and the transcripts that could
+ * not be read, by locator, with why. */
+interface Read {
+  sessions: Map<string, Session>;
+  failed: Map<string, string>;
+}
+
+/** Reads sources of any host, handing on each record. */
+function readAll(sources: SessionSource[], onRecord: (r: SourceRecord) => void, select?: LineSelection): Read {
+  const sessions = new Map<string, Session>();
+  const failed = new Map<string, string>();
+  const byHost = new Map<HostName, SessionSource[]>();
+  for (const s of sources) byHost.set(s.host, [...(byHost.get(s.host) ?? []), s]);
+  for (const [host, list] of byHost) {
+    const got = READERS[host].read(list, onRecord, select);
+    for (const [id, s] of got.sessions) sessions.set(id, s);
+    for (const c of got.coverage) if (c.error !== null) failed.set(c.locator, c.error);
+  }
+  return { sessions, failed };
+}
+
+const under = (cwd: string | null, dir: string) =>
+  cwd !== null && (cwd === dir || cwd.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep));
+
+/** The session a reference or the start of its id names among those found;
+ * a NotFound where none or several do, which names the forks holding copies
+ * of an absent one's records, unless `copies` is false. */
+function findSource(found: SessionSource[], ref: ParsedRef, given: string, copies = true): SessionSource {
+  const id = ref.session.toLowerCase();
+  const exact = found.filter((s) => s.host === ref.host && s.id.toLowerCase() === id);
+  const matches = exact.length ? exact : found.filter((s) => s.host === ref.host && s.id.toLowerCase().startsWith(id));
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) {
+    throw new NotFound({
+      ref: given,
+      error: "ambiguous",
+      message: `${matches.length} sessions' ids start with ${ref.session}: give more of it`,
+      candidates: matches.slice(0, 5).map((s) => refOf(s.host, s.id)),
+    });
+  }
+  throw new NotFound(absent(found, ref, given, copies ? forksHolding(found, ref) : []));
+}
+
+// How many forks an answer names, at most.
+const COPIES = 5;
+
+/** Why a session is not here, and the forks that hold copies of its records. */
+function absent(found: SessionSource[], ref: ParsedRef, given: string, copies: SessionSource[]): Missing {
+  const oldest = found.reduce((t, s) => Math.min(t, s.updated), Infinity);
+  return {
+    ref: given,
+    error: "absent",
+    message:
+      `no transcript of session ${ref.session} on this machine: ` +
+      (copies.length
+        ? `${copies.length === 1 ? "a fork holds" : `${copies.length} forks hold`} copies of some of its records; `
+        : "") +
+      (found.length
+        ? `the oldest here was last active on ${localDay(oldest)}, and the host deletes them after a while;`
+        : "there is none here;") +
+      " a session of another machine is not here",
+    ...(copies.length && { copies: copies.slice(0, COPIES).map((s) => refOf(s.host, s.id)) }),
+  };
+}
+
+// What of a transcript is looked at for the session a fork copied: a fork's
+// transcript starts with its parent's records.
+const HEAD = 1 << 20;
+
+/** Whether the first bytes of a file hold `needle`. */
+function headHolds(file: string, needle: Buffer): boolean {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, "r");
+  } catch {
+    return false;
+  }
+  try {
+    const buf = Buffer.allocUnsafe(HEAD);
+    const n = fs.readSync(fd, buf, 0, HEAD, 0);
+    return buf.subarray(0, n).includes(needle);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** The forks whose transcripts hold copies of records of the session a
+ * reference names, the first created first: their records read, not only
+ * their bytes, so that a session that merely names it is none. */
+function forksHolding(found: SessionSource[], ref: ParsedRef): SessionSource[] {
+  const id = ref.session.toLowerCase();
+  const needle = Buffer.from(ref.session);
+  const candidates = found.filter((s) => s.host === ref.host && headHolds(s.locator, needle));
+  if (!candidates.length) return [];
+  const byLocator = new Map(candidates.map((s) => [s.locator, s]));
+  const holders = new Set<SessionSource>();
+  readAll(
+    candidates.map((s) => narrowed(s, null)),
+    (r) => {
+      if (r.copied && r.session.toLowerCase().startsWith(id)) holders.add(byLocator.get(r.locator)!);
+    },
+    () => false,
+  );
+  return [...holders].sort((a, b) => (a.created ?? a.updated) - (b.created ?? b.updated));
+}
+
+/** How an operation reads sources into its own state: with what it wants
+ * of them, or, for those that hold nothing of the time asked for, only what
+ * places the records. */
+type ReadInto = (sources: SessionSource[], wanted: boolean) => Read;
+
+/** A session read, with a transcript of its own and a first record. */
+type Found = Session & { source: SessionSource; start: number };
+
+/** The sessions of a scope, read: what it names, every session read by
+ * id, those in it whatever their time, and those of its transcripts that
+ * could not be read, with why. */
+interface InScope {
+  scope: { dir: string } | { all: true } | { project: string } | { session: string };
+  known: Map<string, Session>;
+  sessions: Found[];
+  failed: { source: SessionSource; error: string }[];
+  note?: string;
+}
+
+/**
+ * Reads a scope's sources, each once, and tells which sessions are in it.
+ * The folder is chosen from the sessions that started there, whatever their
+ * time: from `cwd` up, the first folder with some, below the home folder.
+ * In the home folder or above it, only those started in that very folder.
+ * A transcript last changed before `since` holds nothing from then on, and
+ * is read only where it says whether a folder has sessions.
+ */
+function scoped(scope: Scope, read: ReadInto, found = discoverAll()): InScope {
+  const known = new Map<string, Session>();
+  const failed = new Map<string, string>();
+  const done = new Set<string>();
+  const recent = (s: SessionSource) => scope.since === undefined || s.updated >= scope.since;
+  const readNew = (list: SessionSource[], old: boolean) => {
+    const fresh = list.filter((s) => !done.has(s.locator) && (old || recent(s)));
+    for (const s of fresh) done.add(s.locator);
+    for (const wanted of [true, false]) {
+      const part = fresh.filter((s) => recent(s) === wanted);
+      if (!part.length) continue;
+      const got = read(part, wanted);
+      for (const [id, s] of got.sessions) {
+        const had = known.get(id);
+        if (!had || (had.source === null && s.source !== null)) known.set(id, s);
+      }
+      for (const [loc, e] of got.failed) failed.set(loc, e);
+    }
+  };
+  const inScope = (list: SessionSource[], keep: (s: Session) => boolean, named: InScope["scope"]): InScope => {
+    const ids = new Set(list.map((s) => s.id));
+    return {
+      scope: named,
+      known,
+      sessions: [...known.values()].filter(
+        (s): s is Found => s.source !== null && s.start !== null && ids.has(s.id) && keep(s),
+      ),
+      failed: list.filter((s) => failed.has(s.locator)).map((s) => ({ source: s, error: failed.get(s.locator)! })),
+    };
+  };
+  if (scope.session !== undefined) {
+    const src = findSource(found, parseRef(scope.session), scope.session);
+    readNew([src], false);
+    return inScope([src], (s) => s.id === src.id, { session: refOf(src.host, src.id) });
+  }
+  if (scope.all) {
+    readNew(found, false);
+    return inScope(found, () => true, { all: true });
+  }
+  if (scope.project !== undefined) {
+    const name = strip(scope.project).toLowerCase();
+    const maybe = found.filter((s) => READERS[s.host].mayBelongTo(s, name));
+    readNew(maybe, false);
+    // A session the host moved to another folder is its project's too: the
+    // others' first records say whose they are, and where they do not, a
+    // read of their own. One last written before the window is in none.
+    const others = found.filter(
+      (s) => !done.has(s.locator) && (scope.since === undefined || s.updated >= scope.since - 1),
+    );
+    const told = new Map(others.map((s) => [s, READERS[s.host].projectOf(s)]));
+    const untold = others.filter((s) => told.get(s) === null);
+    const peek = untold.length ? read(untold, false) : null;
+    const moved = others.filter((s) => (told.get(s) ?? peek?.sessions.get(s.id)?.project ?? "").toLowerCase() === name);
+    readNew(moved, false);
+    return inScope([...maybe, ...moved], (s) => s.project.toLowerCase() === name, { project: scope.project });
+  }
+  const start = path.resolve(scope.cwd ?? process.cwd());
+  const home = path.resolve(os.homedir());
+  const high = (dir: string) =>
+    dir === home || path.dirname(dir) === dir || home.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+  for (let dir = start; ;) {
+    const top = high(dir);
+    const keep = top ? (s: Session) => s.cwd === dir : (s: Session) => under(s.cwd, dir);
+    const here = found.filter((s) => READERS[s.host].mayHaveStartedIn(s, dir));
+    readNew(here, false);
+    let got = inScope(here, keep, { dir });
+    if (!got.sessions.length && here.some((s) => !done.has(s.locator))) {
+      // None in the time asked for: whether any started here at all says
+      // whether to look higher.
+      readNew(here, true);
+      got = inScope(here, keep, { dir });
+    }
+    const up = path.dirname(dir);
+    if (got.sessions.length || top || high(up))
+      return got.sessions.length
+        ? got
+        : {
+            ...inScope([], () => false, { dir: start }),
+            note: `no session started in ${start}${top ? "" : " or under it"}: --all looks in every session on this machine`,
+          };
+    dir = up;
+  }
+}
+
+/** When a session was last active: its last record read, or its
+ * transcript's last change where later, as a read of its prompts alone
+ * leaves its agent's last answer unread. */
+function lastActive(s: Session | null, src: SessionSource | null = s?.source ?? null): number {
+  return Math.max(s?.end ?? 0, src?.updated ?? 0);
+}
+
+/** Whether a session was active in the time asked for. */
+const inWindow = (s: Found, o: Scope) =>
+  (o.until === undefined || s.start < o.until) && (o.since === undefined || lastActive(s) >= o.since);
+
+/** The session asking, by its id, among those read. */
+function currentOf(o: Scope, sessions: Found[]): Found | undefined {
+  if (!o.current) return undefined;
+  const id = o.current.includes(":") ? parseRef(o.current).session : o.current;
+  return sessions.find((s) => s.id === id);
+}
+
+/** The scope as an answer names it. */
+function scopeAnswer(got: InScope, sessions: number, current: Found | undefined): ScopeAnswer {
+  return {
+    ...got.scope,
+    sessions,
+    ...(current && { current: refOf(current.host, current.id) }),
+    ...(got.note && { note: got.note }),
+  };
+}
+
+/** Each session's first prompt, the person's own words, which titles it
+ * where it has no title: from its own transcript, else from a fork's
+ * copies. Every operation titles a session with it. */
+class Firsts {
+  private own = new Map<string, string>();
+  private copied = new Map<string, string>();
+
+  add = (r: SourceRecord) => {
+    if (r.type !== "message" || r.role !== "user" || r.agent !== "" || r.kind !== "human") return;
+    const m = r.copied ? this.copied : this.own;
+    if (!m.has(r.session)) m.set(r.session, r.text);
+  };
+
+  /** A session's title: its own, its agent's name, else its first prompt,
+   * blanked whole, then cut. */
+  title(s: Session | undefined, id: string, redact: Redactor): string {
+    const text = firstText(s?.title, s?.name, this.own.get(id) ?? this.copied.get(id), s?.copiedTitle);
+    return cut(oneLine(redact(text)), 80);
+  }
+}
+
+// --- search -----------------------------------------------------------------
+
+/** What search takes: the words, whose words and of what kind, how many
+ * hits at most, and where. */
+export interface SearchOptions extends Scope {
+  query: string;
+  who?: readonly string[];
+  kinds?: readonly string[];
+  limit?: number;
+}
+
+/** A message that matched, or a tool's result, with its reference. */
+export interface Hit {
+  ref: string;
+  t: string;
+  who: Who;
+  kind: string;
+  /** The subagent that wrote it, or was told it, by its id. */
+  subagent?: string;
+  /** The tool whose result it is. */
+  tool?: string;
+  /** The fork whose copy was read, where the session that wrote it is gone. */
+  copy?: string;
+  excerpt: string;
+}
+
+/** What search answers: where it looked, each hit's session once, by its
+ * reference, which starts each hit's, the hits newest first, and how many
+ * more matched past the limit. */
+export interface SearchAnswer {
+  scope: ScopeAnswer;
+  sessions: Record<string, { project: string; title: string }>;
+  hits: Hit[];
+  more: number;
+  /** Transcripts that could not be read. */
+  unreadable?: number;
+}
+
+/** A hit before it is printed: its whole text, as read. */
+interface Match {
+  t: number;
+  host: HostName;
+  /** The session that wrote it, and the one whose transcript it was read
+   * from, which differ for a copy. */
+  session: string;
+  holder: string;
+  agent: string;
+  id: string | null;
+  turn: string | null;
+  who: Who;
+  kind: string;
+  call: string | null;
+  /** The tool whose result it is. */
+  tool: string | null;
+  locator: string;
+  text: string;
+}
+
+/** The messages of the scope that hold every word of `query`, newest first:
+ * the person's and the agent's unless `who` or `kinds` say otherwise. A
+ * record a fork copied is its parent's, and a hit of the fork's only where
+ * the parent's transcript is gone. The current turn of the session asking
+ * is left out. */
+export function search(o: SearchOptions): SearchAnswer | Missing {
+  const terms = parseQuery(o.query);
+  if (!terms.length) throw new BuildError("search takes words to look for");
+  const keepPairs = whoAndKinds(o.who, o.kinds);
+  const limit = o.limit ?? 10;
+  const words = lineFilter(terms);
+  const tools = [...keepPairs].some((p) => p.startsWith("tool:"));
+  // A response holds the agents' words, and the host's in their place.
+  const responses = [...keepPairs].some((p) => /^(?:agent|subagent):text$|^host:host$/.test(p));
+  const wanted = (line: Buffer, holds: LineHolds) =>
+    (holds === "result" ? tools : holds === "response" && responses) && words(line);
+  const inTime = (t: number | null): t is number =>
+    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+  const found = discoverAll();
+  const present = new Set(found.map((s) => s.id));
+  const hostOf = new Map(found.map((s) => [s.id, s.host]));
+  const holderOf = new Map<string, string>();
+  for (const s of found) for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) holderOf.set(loc, s.id);
+  const currentId = o.current ? (o.current.includes(":") ? parseRef(o.current).session : o.current) : null;
+  // Each session's newest hits, `limit` at most but the asking session's,
+  // whose current turn is known only once read; and how many matched.
+  const best = new Map<string, Match[]>();
+  const counts = new Map<string, number>();
+  const add = (m: Match) => {
+    let list = best.get(m.holder);
+    if (!list) best.set(m.holder, (list = []));
+    list.push(m);
+    if (m.holder !== currentId && list.length > 2 * limit + 8) {
+      list.sort((a, b) => b.t - a.t);
+      list.length = limit;
+    }
+    counts.set(m.holder, (counts.get(m.holder) ?? 0) + 1);
+  };
+  // A record a session wrote twice, as one that writes its history again
+  // does, or two forks copied, is a hit once.
+  const seen = new Set<string>();
+  const once = (r: SourceRecord, id: string | null) => {
+    if (id === null) return true;
+    const key = `${r.session}\0${r.agent}\0${id}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  };
+  const firsts = new Firsts();
+  let currentTurn = -Infinity;
+  const onRecord = (r: SourceRecord) => {
+    firsts.add(r);
+    if (r.type === "turn") {
+      if (r.session === currentId && r.agent === "" && !r.copied && r.t !== null)
+        currentTurn = Math.max(currentTurn, r.t);
+      return;
+    }
+    let holder = r.session;
+    if (r.copied) {
+      // The original is read where it is; a copy stands for it where gone.
+      if (present.has(r.session)) return;
+      holder = holderOf.get(r.locator) ?? r.session;
+    }
+    const base = {
+      host: hostOf.get(holder) ?? "claude",
+      session: r.session,
+      holder,
+      agent: r.agent,
+      locator: r.locator,
+    };
+    if (r.type === "message") {
+      const who = whoOf(r);
+      if (!keepPairs.has(`${who}:${r.kind}`) || !inTime(r.t) || !matchesAll(terms, r.text) || !once(r, r.id)) return;
+      add({ ...base, t: r.t, id: r.id, turn: r.turn, who, kind: r.kind, call: null, tool: null, text: r.text });
+    } else if (r.type === "result" && tools) {
+      const kind = r.outcome === "error" ? "error" : "result";
+      if (!keepPairs.has(`tool:${kind}`) || !inTime(r.t)) return;
+      const text = textOf(r.content);
+      if (!matchesAll(terms, text) || !once(r, r.call)) return;
+      add({ ...base, t: r.t, id: r.call, turn: r.turn, who: "tool", kind, call: r.call, tool: r.tool, text });
+    }
+  };
+  try {
+    const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? () => wanted : () => false), found);
+    const current = currentOf(o, got.sessions);
+    const ids = new Set(got.sessions.map((s) => s.id));
+    // The asking session's current turn is the question itself.
+    const kept = (m: Match) => !(m.holder === currentId && m.t >= currentTurn);
+    const lists = [...ids].map((id) => (best.get(id) ?? []).filter(kept));
+    const all = lists.flat().sort((a, b) => b.t - a.t);
+    const total = [...ids].reduce((n, id, i) => n + (id === currentId ? lists[i].length : (counts.get(id) ?? 0)), 0);
+    const top = all.slice(0, limit);
+    const redact = secretsRedactor();
+    const sessions: SearchAnswer["sessions"] = {};
+    const hits = top.map((m): Hit => {
+      const key = refOf(m.host, m.session);
+      if (!Object.hasOwn(sessions, key)) {
+        const s = got.known.get(m.session);
+        const project = s?.project || got.known.get(m.holder)?.project || "";
+        sessions[key] = { project, title: firsts.title(s, m.session, redact) };
+      }
+      return {
+        ref: refOf(m.host, m.session, m.agent, partOf(m.id, m.turn)),
+        t: stamp(m.t),
+        who: m.who,
+        kind: m.kind,
+        ...(m.agent && { subagent: m.agent }),
+        ...(m.tool && { tool: m.tool }),
+        ...(m.holder !== m.session && { copy: refOf(m.host, m.holder) }),
+        excerpt: excerpt(redact(m.text), terms),
+      };
+    });
+    const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
+    return {
+      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, current),
+      sessions,
+      hits,
+      more: total - hits.length,
+      ...(unreadable && { unreadable }),
+    };
+  } catch (e) {
+    if (e instanceof NotFound) return e.missing;
+    throw e;
+  }
+}
+
+// --- sessions ---------------------------------------------------------------
+
+/** A session as sessions lists it. */
+export interface SessionLine {
+  ref: string;
+  project: string;
+  title: string;
+  start: string;
+  /** Its last activity: its last record, or its transcript's last change. */
+  end: string;
+  /** Its turns: the prompts that opened them. */
+  turns: number;
+  /** How many subagents it ran, each a transcript of its own. */
+  subagents?: number;
+  /** The session it was forked from. */
+  fork?: string;
+}
+
+/** A session whose transcript is here and cannot be read: why, and when it
+ * last changed. */
+export interface UnreadableLine {
+  ref: string;
+  end: string;
+  unreadable: string;
+}
+
+/** What sessions answers: where it looked, the sessions the last active
+ * first, and how many more past the limit. */
+export interface SessionsAnswer {
+  scope: ScopeAnswer;
+  sessions: (SessionLine | UnreadableLine)[];
+  more: number;
+}
+
+/** The scope's sessions, the last active first: what reading only their
+ * prompts and titles tells. */
+export function sessions(o: Scope & { limit?: number }): SessionsAnswer | Missing {
+  const limit = o.limit ?? 20;
+  const turns = new Map<string, number>();
+  const firsts = new Firsts();
+  // A turn a session wrote twice counts once.
+  const seen = new Set<string>();
+  const onRecord = (r: SourceRecord) => {
+    firsts.add(r);
+    if (r.copied || r.agent !== "" || r.type !== "turn" || seen.has(`${r.session}\0${r.id}`)) return;
+    seen.add(`${r.session}\0${r.id}`);
+    turns.set(r.session, (turns.get(r.session) ?? 0) + 1);
+  };
+  try {
+    const got = scoped(o, (sources) => readAll(sources, onRecord, () => false));
+    const inWin = got.sessions.filter((s) => inWindow(s, o));
+    const redact = secretsRedactor();
+    const lines: { at: number; line: SessionLine | UnreadableLine }[] = inWin.map((s) => ({
+      at: lastActive(s),
+      line: {
+        ref: refOf(s.host, s.id),
+        project: s.project,
+        title: firsts.title(s, s.id, redact),
+        start: stamp(s.start),
+        end: stamp(lastActive(s)),
+        turns: turns.get(s.id) ?? 0,
+        ...(s.source.subagents.length && { subagents: s.source.subagents.length }),
+        ...(s.fork && { fork: refOf(s.host, s.fork.session) }),
+      },
+    }));
+    for (const { source, error } of got.failed)
+      if (o.since === undefined || source.updated >= o.since)
+        lines.push({
+          at: source.updated,
+          line: { ref: refOf(source.host, source.id), end: stamp(source.updated), unreadable: error },
+        });
+    lines.sort((a, b) => b.at - a.at);
+    const list = lines.slice(0, limit).map((x) => x.line);
+    return {
+      scope: scopeAnswer(got, inWin.length, currentOf(o, got.sessions)),
+      sessions: list,
+      more: lines.length - list.length,
+    };
+  } catch (e) {
+    if (e instanceof NotFound) return e.missing;
+    throw e;
+  }
+}
+
+// --- Finding what a reference names -----------------------------------------
+
+type TurnPart = MessageRecord | CallRecord | ResultRecord;
+
+/** The records of the turn that holds a record of a given id, as they are
+ * read: each (session, agent)'s current turn is kept until the next opens,
+ * and the one holding the record is kept whole. With no id, the record is
+ * the prompt that opens `agent`'s first turn. */
+/** Where a record is: its transcript and line. A turn opens where its
+ * record is, and the message there is its prompt. */
+const placeOf = (r: SourceRecord) => `${r.locator}\0${r.line}`;
+
+/** Whether a message is what a subagent was told: its records are in the
+ * turn of the call that started it, and each task it is given is shown as a
+ * turn of its own. */
+const isTask = (r: MessageRecord) => r.agent !== "" && r.role === "user" && r.kind === "task" && r.id !== null;
+/** Whether a message is a prompt: the person's words, a command, a shell
+ * line, another session's message or a notification, which the host may
+ * write after a summary or context it gives the same turn. */
+const PROMPTS: ReadonlySet<string> = new Set(["human", "command", "shell", "peer", "notification"]);
+const isPrompt = (r: MessageRecord) => r.role === "user" && PROMPTS.has(r.kind);
+/** Whether a message opens its group, the one the group has given: a
+ * subagent's task; a session's prompt, else the message where its turn
+ * opens, as a copied turn has no turn record and no place. */
+function opens(r: MessageRecord, group: Group): boolean {
+  if (r.agent) return group.opener === null && isTask(r);
+  if (isPrompt(r)) return group.opener === null || !isPrompt(group.opener);
+  return group.opener === null && group.opensAt === placeOf(r);
+}
+
+/** A turn's records, as read, and the message that opened it. */
+interface Group {
+  records: TurnPart[];
+  opener: MessageRecord | null;
+  opensAt: string | null;
+}
+
+class TurnOf {
+  readonly id: string | null;
+  readonly agent: string;
+  /** The record found, the turn it is in, the turn's records, and the
+   * message that opened it: a session's prompt, or a subagent's task. */
+  turn: string | null = null;
+  records: TurnPart[] = [];
+  private found: TurnPart | null = null;
+  private byTurn = false;
+  private group: Group | null = null;
+  get opener(): MessageRecord | null {
+    return this.group?.opener ?? null;
+  }
+  /** A turn named by its id stands for its opener, once read. */
+  get target(): TurnPart | null {
+    return this.byTurn ? (this.opener ?? this.found) : this.found;
+  }
+  /** The turns of `agent` read, its own, each once. */
+  turns = 0;
+  private turnIds = new Set<string>();
+  /** Each turn's records by session, agent, copy or not, and turn; a
+   * subagent's by its task. */
+  private groups = new Map<string, Group>();
+  private tasks = new Map<string, number>();
+  /** The turns the reference names, by their own id. */
+  private named = new Set<string>();
+
+  constructor(id: string | null, agent = "") {
+    this.id = id;
+    this.agent = agent;
+  }
+
+  /** Whether a record is the one looked for: a message by its id, a call by
+   * its own, and a result by its call's where the call was not read; with
+   * no id, a subagent's first task. */
+  private isTarget(r: TurnPart): boolean {
+    if (this.id === null) return r.type === "message" && r.agent === this.agent && !r.copied && isTask(r);
+    return r.type === "result" ? r.call === this.id : r.id === this.id;
+  }
+
+  private count(id: string) {
+    if (this.turnIds.has(id)) return;
+    this.turnIds.add(id);
+    this.turns += 1;
+  }
+
+  add = (r: SourceRecord) => {
+    const key = `${r.session}\0${r.agent}\0${r.copied ? 1 : 0}`;
+    if (r.type === "turn") {
+      if (r.agent === this.agent && !r.copied) this.count(r.id);
+      const g = `${key}\0${r.id}`;
+      if (this.found || this.groups.has(g)) return;
+      this.groups.set(g, { records: [], opener: null, opensAt: placeOf(r) });
+      if (r.id === this.id) this.named.add(g);
+      return;
+    }
+    if (r.type !== "message" && r.type !== "call" && r.type !== "result") return;
+    const task = r.type === "message" && isTask(r);
+    if (task) {
+      if (r.agent === this.agent && !r.copied) this.count(r.id!);
+      this.tasks.set(key, (this.tasks.get(key) ?? 0) + 1);
+    }
+    const g = r.agent ? `${key}\0#${this.tasks.get(key) ?? 0}` : `${key}\0${r.turn}`;
+    let group = this.groups.get(g);
+    if (this.found) {
+      // Only the target's turn is kept from here: a late record of it, as a
+      // result answered after the next prompt, or its prompt after a
+      // summary, joins it.
+      if (group && group === this.group) {
+        group.records.push(r);
+        if (r.type === "message" && opens(r, group)) group.opener = r;
+      }
+      return;
+    }
+    if (!group) {
+      this.groups.set(g, (group = { records: [], opener: null, opensAt: null }));
+      // A copied turn has no turn record: its first record names it.
+      if (r.copied && !r.agent && r.turn !== null && r.turn === this.id) this.named.add(g);
+    }
+    group.records.push(r);
+    if (r.type === "message" && opens(r, group)) group.opener = r;
+    // A call comes before its result, and is found first; a turn named by
+    // its id is found at its first record.
+    const byTurn = !this.isTarget(r) && this.named.has(g) && group.records.length === 1;
+    if (byTurn || this.isTarget(r)) {
+      this.found = r;
+      this.byTurn = byTurn;
+      this.turn = r.turn;
+      this.records = group.records;
+      this.group = group;
+      for (const [k, other] of this.groups) if (other !== group) this.groups.delete(k);
+    }
+  };
+
+  reset() {
+    this.found = null;
+    this.byTurn = false;
+    this.turn = null;
+    this.records = [];
+    this.group = null;
+    this.turns = 0;
+    this.turnIds.clear();
+    this.groups.clear();
+    this.tasks.clear();
+    this.named.clear();
+  }
+}
+
+/** What a session's own records say: its turns, each with its prompt, by
+ * the turn's own id; or a subagent's tasks, by their ids. */
+class Outline {
+  readonly session: string;
+  readonly agent: string;
+  turns: { id: string; t: number; kind: string; text: string }[] = [];
+  private opensAt = new Map<string, number>();
+  private byId = new Map<string, number>();
+
+  constructor(session: string, agent = "") {
+    this.session = session;
+    this.agent = agent;
+  }
+
+  add = (r: SourceRecord) => {
+    if (r.copied || r.session !== this.session || r.agent !== this.agent) return;
+    // A turn a session wrote twice is one.
+    const has = (id: string) => this.turns.some((x) => x.id === id);
+    if (r.type === "turn") {
+      if (this.agent || r.t === null || has(r.id)) return;
+      this.opensAt.set(placeOf(r), this.turns.length);
+      this.byId.set(r.id, this.turns.length);
+      this.turns.push({ id: r.id, t: r.t, kind: "", text: "" });
+      return;
+    }
+    if (r.type !== "message") return;
+    if (this.agent) {
+      if (isTask(r) && r.t !== null && !has(r.id!)) this.turns.push({ id: r.id!, t: r.t, kind: r.kind, text: r.text });
+      return;
+    }
+    // Its prompt, else the message where it opens: a summary or context
+    // the host gave the turn before it.
+    const i = this.opensAt.get(placeOf(r)),
+      j = r.turn === null ? undefined : this.byId.get(r.turn);
+    if (j !== undefined && isPrompt(r) && !PROMPTS.has(this.turns[j].kind))
+      Object.assign(this.turns[j], { kind: r.kind, text: r.text });
+    else if (i !== undefined && this.turns[i].kind === "") Object.assign(this.turns[i], { kind: r.kind, text: r.text });
+  };
+}
+
+/** The files among `files` whose bytes hold one of `needles`, read without
+ * parsing them: a transcript that holds a record holds its id as written. */
+export function holding(files: string[], needles: string[]): string[] {
+  const bufs = needles.map((n) => Buffer.from(n));
+  const overlap = Math.max(0, ...bufs.map((b) => b.length - 1));
+  const chunk = Buffer.allocUnsafe(8 << 20);
+  return files.filter((f) => {
+    let fd: number;
+    try {
+      fd = fs.openSync(f, "r");
+    } catch {
+      return false;
+    }
+    try {
+      for (let kept = 0; ;) {
+        const n = fs.readSync(fd, chunk, kept, chunk.length - kept, null);
+        if (n === 0) return false;
+        const view = chunk.subarray(0, kept + n);
+        if (bufs.some((b) => view.includes(b))) return true;
+        kept = Math.min(overlap, view.length);
+        view.copy(chunk, 0, view.length - kept);
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+  });
+}
+
+/** Where a session and one of its subagents are, as a source to read. */
+const narrowed = (src: SessionSource, part: SubagentSource | null): SessionSource => ({
+  ...src,
+  subagents: part ? [part] : [],
+});
+
+/**
+ * Reads a session, and one of its subagents' transcripts, handing the
+ * records to `sink` and to `firsts`: the subagent's whole, or the session's
+ * own where `full` and none is given, and of the others only what places the
+ * rest.
+ */
+function readSession(
+  src: SessionSource,
+  part: SubagentSource | null,
+  sink: { add: (r: SourceRecord) => void },
+  full: boolean,
+  firsts: Firsts,
+): Read {
+  const whole = part ? part.locator : full ? src.locator : null;
+  const got = readAll(
+    [narrowed(src, part)],
+    (r) => {
+      firsts.add(r);
+      sink.add(r);
+    },
+    (loc) => loc === whole,
+  );
+  for (const loc of [src.locator, part?.locator])
+    if (loc && got.failed.has(loc))
+      throw new NotFound({
+        ref: refOf(src.host, src.id, part?.id ?? ""),
+        error: "unreadable",
+        message: `the transcript of session ${src.id}${part ? `'s subagent ${part.id}` : ""} is here and cannot be read: ${got.failed.get(loc)}`,
+      });
+  return got;
+}
+
+/** What a reference names, found: the session, its subagent where it names
+ * one, and the record where it names one, with the turn it is in. */
+interface Located {
+  src: SessionSource;
+  session: Session | undefined;
+  part: SubagentSource | null;
+  agent: string;
+  turn: TurnOf | null;
+  firsts: Firsts;
+  /** The fork whose copy it was read from, where its own transcript is gone. */
+  copy: SessionSource | null;
+}
+
+/** Finds what a reference names, and reads the turn it is in where it names
+ * a record, or with `firstTurn` a subagent; a NotFound says why it cannot. */
+function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
+  const ref = parseRef(given);
+  const found = discoverAll();
+  let src: SessionSource;
+  try {
+    src = findSource(found, ref, given, false);
+  } catch (e) {
+    if (e instanceof NotFound && e.missing.error === "absent") return fromCopies(found, ref, given);
+    throw e;
+  }
+  const [a, b] = ref.rest;
+  const agentId = b !== undefined ? a : a !== undefined && isAgent(src, a) ? a : "";
+  const id = b ?? (agentId ? "" : (a ?? ""));
+  const part = src.subagents.find((s) => s.id === agentId) ?? null;
+  if (agentId && !part && agentId !== "sidechain")
+    throw new NotFound({ ref: given, error: "no-record", message: `session ${src.id} has no subagent ${agentId}` });
+  const firsts = new Firsts();
+  if (!id && !(agentId && firstTurn))
+    return { src, session: undefined, part, agent: agentId, turn: null, firsts, copy: null };
+  // An id as the host writes it, which a transcript that holds the record
+  // holds as bytes: a session whose files, all read, hold none of it has no
+  // record. One that cannot be read is read, to say so.
+  const files = [src.locator, ...src.subagents.map((s) => s.locator)];
+  const readable = (f: string) => {
+    try {
+      fs.accessSync(f, fs.constants.R_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (/^[\w-]{8,}$/.test(id) && files.every(readable) && !holding(files, [id]).length)
+    throw new NotFound({
+      ref: given,
+      error: "no-record",
+      message: `session ${src.id}${agentId ? `'s subagent ${agentId}` : ""} holds no ${ref.rest.length === 1 ? `record or subagent ${id}` : `record ${id}`}`,
+    });
+  const turn = new TurnOf(id || null, agentId);
+  let { sessions } = readSession(src, part, turn, true, firsts);
+  let where = part;
+  if (!turn.target && !agentId && src.subagents.length) {
+    // A subagent's record named without its subagent.
+    const files = holding(
+      src.subagents.map((s) => s.locator),
+      [id],
+    );
+    where = src.subagents.find((s) => s.locator === files[0]) ?? null;
+    if (where) {
+      turn.reset();
+      ({ sessions } = readSession(src, where, turn, true, firsts));
+    }
+  }
+  const t = turn.target;
+  if (!t)
+    throw new NotFound({
+      ref: given,
+      error: "no-record",
+      message: `session ${src.id}${agentId ? `'s subagent ${agentId}` : ""} holds no ${
+        !id ? "turn" : ref.rest.length === 1 ? `record or subagent ${id}` : `record ${id}`
+      }`,
+    });
+  if (t.copied && depth < 4 && found.some((s) => s.host === src.host && s.id === t.session)) {
+    // A copy: the record is the session's that wrote it first.
+    return locate(refOf(src.host, t.session, t.agent, recordId(t)), { depth: depth + 1 });
+  }
+  return {
+    src,
+    session: sessions.get(t.session),
+    part: where,
+    agent: t.agent,
+    turn,
+    firsts,
+    copy: t.copied ? src : null,
+  };
+}
+
+/** A record's own id, which its reference ends with: a result's is its
+ * call's; for a record the host wrote without one, its turn's. */
+const recordId = (r: TurnPart) => partOf(r.type === "result" ? r.call : r.id, r.turn);
+
+/** Whether a reference's second part names a subagent of the session. */
+const isAgent = (src: SessionSource, part: string) => part === "sidechain" || src.subagents.some((s) => s.id === part);
+
+/** A record of a session whose transcript is gone, read from the forks that
+ * copied it; a NotFound, naming them, where none holds it. */
+function fromCopies(found: SessionSource[], ref: ParsedRef, given: string): Located {
+  const id = ref.rest.at(-1);
+  const holders = forksHolding(found, ref);
+  const missing = absent(found, ref, given, holders);
+  if (!id || !holders.length) throw new NotFound(missing);
+  const turn = new TurnOf(id);
+  const firsts = new Firsts();
+  const { sessions } = readAll(
+    holders.map((s) => narrowed(s, null)),
+    (r) => {
+      firsts.add(r);
+      turn.add(r);
+    },
+  );
+  const t = turn.target;
+  if (!t || !t.session.toLowerCase().startsWith(ref.session.toLowerCase())) throw new NotFound(missing);
+  const copy = holders.find((s) => s.locator === t.locator)!;
+  return { src: copy, session: sessions.get(t.session), part: null, agent: t.agent, turn, firsts, copy };
+}
+
+// --- show -------------------------------------------------------------------
+
+/** A part of what show prints: a message, or a call with its result. Its
+ * reference follows its session's, and its time is its hour on the day of
+ * the answer's `t`, else its day and hour. */
+export interface Item {
+  ref: string;
+  t: string;
+  who: Who;
+  kind?: string;
+  text?: string;
+  /** A call's tool, its arguments in short, and what it answered. */
+  call?: string;
+  args?: string;
+  result?: string;
+  error?: true;
+  /** The subagent the call started, by its id. */
+  subagent?: string;
+  /** The item the reference names. */
+  at?: true;
+}
+
+/** The session a shown record is in, in short. */
+export interface SessionBrief {
+  ref: string;
+  project: string;
+  title: string;
+}
+
+/** The fewest characters show prints, which a turn's essentials fit in. */
+export const MIN_SIZE = 1000;
+
+/** What show answers for a record: the turn it is in, as items, and what was
+ * left out of them. */
+export interface TurnAnswer {
+  ref: string;
+  t: string;
+  session: SessionBrief;
+  turn?: string;
+  /** A subagent's turns, where it had more than the one shown. */
+  turns?: number;
+  items: Item[];
+  /** The items left out before and after those shown, and the characters
+   * of text not shown, theirs and what was cut of the others. */
+  left?: { before?: number; after?: number; chars?: number };
+  /** The fork whose copy was read, where the record's own transcript is gone. */
+  copy?: string;
+}
+
+/** What show answers for a session or a subagent: its turns, by their
+ * prompts, and its subagents, their references following its own. */
+export interface OutlineAnswer {
+  ref: string;
+  project: string;
+  title: string;
+  start?: string;
+  end: string;
+  turns: number;
+  fork?: string;
+  items: Item[];
+  subagents?: string[];
+  left?: { turns?: number; subagents?: number };
+}
+
+// What show gives a text at least, the record's, the prompt's and the final
+// answer's, then each other item's, before it gives any of them more; a
+// call's arguments at most; and a turn's prompt in a session's outline.
+const MIN_TEXT = 40;
+const TARGET_CAP = 1500;
+const MUST_CAP = 500;
+const ITEM_CAP = 160;
+const ARGS_CHARS = 120;
+const PROMPT_CHARS = 160;
+const SUBAGENTS = 10;
+// What `left` takes, at most.
+const LEFT = 64;
+
+/** The turn around what a reference names, in about `size` characters of
+ * JSON; for a session or a subagent, its turns. */
+export function show(given: string, { size = 4000 }: { size?: number } = {}): TurnAnswer | OutlineAnswer | Missing {
+  // Less than a turn's prompt, record and final answer take, cut short.
+  size = Math.max(size, MIN_SIZE);
+  try {
+    const at = locate(given, { firstTurn: true });
+    if (!at.turn) return outline(at, size);
+    return turnAnswer(at, at.turn, size);
+  } catch (e) {
+    if (e instanceof NotFound) return e.missing;
+    throw e;
+  }
+}
+
+/** The turns of a session or a subagent, each by its prompt: the first and
+ * the last, then those next to them, as many as `size` holds. */
+function outline(at: Located, size: number): OutlineAnswer {
+  const o = new Outline(at.src.id, at.agent);
+  const { sessions } = readSession(at.src, at.part, o, false, at.firsts);
+  const s = sessions.get(at.src.id);
+  const redact = secretsRedactor();
+  const host = at.src.host;
+  const times = o.turns.map((x) => x.t);
+  const day = times.length ? localDay(Math.min(...times)) : "";
+  const subs = at.agent ? [] : at.src.subagents.map((x) => x.id);
+  const shownSubs = subs.slice(0, SUBAGENTS);
+  const base: OutlineAnswer = {
+    ref: refOf(host, at.src.id, at.agent),
+    project: s?.project ?? "",
+    title: at.firsts.title(s, at.src.id, redact),
+    ...(times.length && { start: stamp(Math.min(...times)) }),
+    end: stamp(at.part ? Math.max(fileTime(at.part.locator), ...times) : lastActive(s ?? null, at.src)),
+    turns: o.turns.length,
+    ...(!at.agent && s?.fork && { fork: refOf(host, s.fork.session) }),
+    items: [],
+    ...(shownSubs.length && { subagents: shownSubs }),
+  };
+  const turnItem = (x: Outline["turns"][number]): Item => ({
+    ref: partOf(x.id),
+    t: clock(x.t, day),
+    who: at.agent ? "subagent" : USER_KINDS.has(x.kind) ? "user" : "host",
+    kind: x.kind,
+    text: clip(oneLine(redact(x.text)), PROMPT_CHARS, false),
+  });
+  let budget = size - JSON.stringify(base).length - LEFT;
+  const n = o.turns.length;
+  const order: number[] = [];
+  for (let i = 0; order.length < n; i++) {
+    order.push(i);
+    if (order.length < n) order.push(n - 1 - i);
+  }
+  const shown = new Map<number, Item>();
+  for (const i of order) {
+    const item = turnItem(o.turns[i]);
+    const cost = JSON.stringify(item).length + 1;
+    if (cost > budget && shown.size) break;
+    shown.set(i, item);
+    budget -= cost;
+  }
+  const items = [...shown.keys()].sort((a, b) => a - b).map((i) => shown.get(i)!);
+  const left = {
+    ...(n > items.length && { turns: n - items.length }),
+    ...(subs.length > shownSubs.length && { subagents: subs.length - shownSubs.length }),
+  };
+  return { ...base, items, ...(Object.keys(left).length && { left }) };
+}
+
+const fileTime = (file: string) => {
+  try {
+    return fs.statSync(file).mtimeMs / 1000;
+  } catch {
+    return 0;
+  }
+};
+
+const calls = callReader([]);
+
+// How much of a call's arguments, on one line, is blanked before it is cut:
+// what is printed is its head.
+const ARGS_READ = 4000;
+
+/** A call's arguments in short, blanked: what the build shows of it, else
+ * its JSON. */
+function argsOf(redact: Redactor, name: string, input: unknown): string {
+  const inp = redact.args(input);
+  const detail = calls.detailOf(name, inp);
+  return clip(oneLine(cut(detail || dumps(inp, { ascii: false }), ARGS_READ)), ARGS_CHARS, false);
+}
+
+/** An item of a turn, before it is cut: its texts whole, not blanked yet. */
+interface Draft {
+  item: Item;
+  /** Its texts as recorded, and what JSON writes of each. */
+  fields: { name: "text" | "result"; raw: string; length: number }[];
+  /** The call's arguments, blanked when the item is shown, and about how
+   * long JSON writes them then. */
+  input?: { name: string; value: unknown; estimate: number };
+}
+
+// What blanking may add to a call's arguments in short: a short secret
+// becomes "[redacted secret]".
+const BLANKING = 24;
+
+/** About how long JSON writes a call's arguments in short, blanked, from
+ * what they say unblanked, which is not printed. */
+function argsLength(name: string, input: unknown): number {
+  const detail = calls.detailOf(name, input) || (JSON.stringify(input) ?? "");
+  return Math.min(ARGS_CHARS, jsonLength(oneLine(cut(detail, 4 * ARGS_CHARS))) + BLANKING);
+}
+
+/** The turn a record is in, as items in `size` characters of JSON: the
+ * turn's prompt, the record and the final answer, then the items nearest the
+ * record, as many as fit; each text cut to its share, which never shrinks as
+ * the size grows. */
+function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
+  const t = turn.target!;
+  const host = at.src.host;
+  const session = t.session;
+  const redact = secretsRedactor();
+  const rel = (agent: string, id: string | null) => [agent, partOf(id, turn.turn)].filter(Boolean).join("/");
+  const day = t.t !== null ? localDay(Math.floor(t.t)) : "";
+  const results = new Map<string, ResultRecord>();
+  for (const r of turn.records) if (r.type === "result" && r.call !== null) results.set(r.call, r);
+  const called = new Set(turn.records.filter((r) => r.type === "call").map((r) => r.id));
+  // A message the reference names that holds no text, only calls: its calls
+  // stand for it.
+  const byCalls = t.type === "message" && !t.text && turn.records.some((r) => r.type === "call" && r.message === t.id);
+  const isAt = (r: TurnPart) => r === t || (byCalls && r.type === "call" && r.message === t.id);
+  const drafts: (Draft & { at: boolean; opener: boolean; final: boolean })[] = [];
+  const field = (name: "text" | "result", raw: string) => ({ name, raw, length: jsonLength(raw) });
+  const speaker = t.agent ? "subagent" : "agent";
+  for (const r of turn.records) {
+    if (r.t === null) continue;
+    const base = { ref: rel(r.agent, r.type === "result" ? r.call : r.id), t: clock(r.t, day) };
+    if (r.type === "message") {
+      const who = whoOf(r);
+      // The turn's prompt, words, and what the reference names; not what
+      // the host adds, nor a message that only holds calls.
+      const opener = r === turn.opener;
+      if (!(opener || (r === t && !byCalls) || (who !== "host" && r.text !== ""))) continue;
+      drafts.push({
+        item: { ...base, who, kind: r.kind },
+        fields: [field("text", r.text)],
+        at: isAt(r),
+        opener,
+        final: who === speaker && r.kind === "text" && r.agent === t.agent,
+      });
+    } else if (r.type === "call") {
+      const res = r.id !== null ? results.get(r.id) : undefined;
+      drafts.push({
+        item: {
+          ...base,
+          who: r.agent ? "subagent" : "agent",
+          call: r.name ?? "?",
+          ...(res?.outcome === "error" && { error: true as const }),
+          ...(res?.subagent && { subagent: res.subagent }),
+        },
+        fields: res ? [field("result", answerOf(res.content))] : [],
+        input: { name: r.name ?? "", value: r.input, estimate: argsLength(r.name ?? "", r.input) },
+        at: isAt(r),
+        opener: false,
+        final: false,
+      });
+    } else if (!called.has(r.call)) {
+      // A result whose call is not in the turn.
+      drafts.push({
+        item: { ...base, who: "tool", kind: r.outcome === "error" ? "error" : "result" },
+        fields: [field("result", answerOf(r.content))],
+        at: isAt(r),
+        opener: false,
+        final: false,
+      });
+    }
+  }
+  const target = Math.max(
+    0,
+    drafts.findIndex((d) => d.at),
+  );
+  const prompt = Math.max(
+    0,
+    drafts.findIndex((d) => d.opener),
+  );
+  const finalAt = drafts.findLastIndex((d) => d.final);
+  const envelope: Omit<TurnAnswer, "items"> & { items: Item[] } = {
+    ref: refOf(host, session, t.agent, recordId(t)),
+    t: t.t !== null ? stamp(t.t) : "",
+    session: {
+      ref: refOf(host, session),
+      project: at.session?.project ?? "",
+      title: at.firsts.title(at.session, session, redact),
+    },
+    ...(turn.turn && isPart(turn.turn) && { turn: rel(t.agent, turn.turn) }),
+    ...(turn.id === null && turn.turns > 1 && { turns: turn.turns }),
+    items: [],
+    ...(at.copy && { copy: refOf(host, at.copy.id) }),
+  };
+  const must = [...new Set([target, prompt, finalAt].filter((i) => i >= 0 && i < drafts.length))];
+  const near: number[] = [];
+  for (let d = 1; d < drafts.length; d++)
+    for (const i of [target - d, target + d]) if (i >= 0 && i < drafts.length && !must.includes(i)) near.push(i);
+  // What JSON writes of an item but its texts, its arguments about as long
+  // as once blanked.
+  const skeleton = (d: Draft) =>
+    JSON.stringify({
+      ...d.item,
+      ...Object.fromEntries(d.fields.map((f) => [f.name, ""])),
+      ...(d.input && { args: "" }),
+      at: true,
+    }).length +
+    1 +
+    (d.input?.estimate ?? 0);
+  const plan = (budget: number) => {
+    const allot = drafts.map((d) => d.fields.map(() => 0));
+    const placed = new Set<number>();
+    const place = (i: number, force: boolean) => {
+      const cost = skeleton(drafts[i]) + drafts[i].fields.reduce((n, f) => n + Math.min(f.length, MIN_TEXT), 0);
+      if (!force && cost > budget) return false;
+      placed.add(i);
+      budget -= cost;
+      drafts[i].fields.forEach((f, k) => (allot[i][k] = Math.min(f.length, MIN_TEXT)));
+      return true;
+    };
+    const raise = (i: number, cap: number) =>
+      drafts[i].fields.forEach((f, k) => {
+        const give = Math.max(0, Math.min(Math.min(f.length, cap) - allot[i][k], budget));
+        allot[i][k] += give;
+        budget -= give;
+      });
+    for (const i of must) place(i, true);
+    raise(target, TARGET_CAP);
+    for (const i of must) raise(i, MUST_CAP);
+    let all = true;
+    for (const i of near) {
+      if (!place(i, false)) {
+        all = false;
+        break;
+      }
+      raise(i, ITEM_CAP);
+    }
+    if (all) {
+      // Every item is shown: what is left goes to the texts still cut,
+      // shared evenly.
+      const cells = drafts.flatMap((d, i) => d.fields.map((f, k) => [i, k] as const));
+      const more = shares(
+        cells.map(([i, k]) => drafts[i].fields[k].length - allot[i][k]),
+        budget,
+      );
+      cells.forEach(([i, k], j) => (allot[i][k] += more[j]));
+    }
+    return { allot, placed };
+  };
+  const render = (budget: number): TurnAnswer => {
+    const { allot, placed } = plan(budget);
+    let chars = 0;
+    const items: Item[] = [];
+    drafts.forEach((d, i) => {
+      if (!placed.has(i)) {
+        chars += d.fields.reduce((n, f) => n + f.length, 0);
+        return;
+      }
+      const texts: Partial<Item> = {};
+      d.fields.forEach((f, k) => {
+        const whole = redact(f.raw);
+        const shown = clip(whole, allot[i][k], f.name === "result");
+        chars += Math.max(0, jsonLength(whole) - jsonLength(shown));
+        texts[f.name] = shown;
+      });
+      const { ref, t: when, who, kind, call, error, subagent } = d.item;
+      items.push({
+        ref,
+        t: when,
+        who,
+        ...(kind && { kind }),
+        ...(texts.text !== undefined && { text: texts.text }),
+        ...(call && { call }),
+        ...(d.input && { args: argsOf(redact, d.input.name, d.input.value) }),
+        ...(texts.result !== undefined && { result: texts.result }),
+        ...(error && { error }),
+        ...(subagent && { subagent }),
+        ...(d.at && { at: true as const }),
+      });
+    });
+    const shownAt = [...placed];
+    const before = drafts.filter((_, i) => i < target && !placed.has(i)).length;
+    const after = drafts.length - before - shownAt.length;
+    const left = { ...(before > 0 && { before }), ...(after > 0 && { after }), ...(chars > 0 && { chars }) };
+    return { ...envelope, items, ...(Object.keys(left).length && { left }) };
+  };
+  // Blanking may make arguments longer than planned: planned again with
+  // what they took over.
+  let room = size - JSON.stringify(envelope).length - LEFT;
+  let out = render(room);
+  for (let tries = 0; tries < 3; tries++) {
+    const over = JSON.stringify(out).length - size;
+    if (over <= 0) break;
+    room -= over;
+    out = render(room);
+  }
+  return out;
+}
+
+/** What a tool answered, as text: `[image]` for images alone. */
+const answerOf = (content: unknown) => textOf(content) || (Array.isArray(content) && content.length ? "[image]" : "");
+
+// --- resolve ----------------------------------------------------------------
+
+/** What resolve answers: what the reference names, its reference as
+ * spelled from the record's own session, and where it is. */
+export interface ResolveAnswer {
+  ref: string;
+  type: "session" | "subagent" | "turn" | "message" | "call";
+  project: string;
+  title: string;
+  t?: string;
+  who?: Who;
+  kind?: string;
+  /** A call's tool, and whether it failed. */
+  call?: string;
+  error?: true;
+  turn?: string;
+  turns?: number;
+  file: string;
+  line?: number;
+  copy?: string;
+}
+
+/** What a reference names, or why it cannot be found. */
+export function resolve(given: string): ResolveAnswer | Missing {
+  try {
+    const at = locate(given);
+    const host = at.src.host;
+    const redact = secretsRedactor();
+    if (!at.turn) {
+      const o = new Outline(at.src.id, at.agent);
+      const { sessions } = readSession(at.src, at.part, o, false, at.firsts);
+      const s = sessions.get(at.src.id);
+      return {
+        ref: refOf(host, at.src.id, at.agent),
+        type: at.agent ? "subagent" : "session",
+        project: s?.project ?? "",
+        title: at.firsts.title(s, at.src.id, redact),
+        turns: o.turns.length,
+        file: at.part ? at.part.locator : at.src.locator,
+      };
+    }
+    const t = at.turn.target!;
+    const s = at.session;
+    const id = recordId(t);
+    const call = t.type === "call" ? t : null;
+    const res =
+      t.type === "result"
+        ? t
+        : call
+          ? (at.turn.records.find((r) => r.type === "result" && r.call === call.id) as ResultRecord | undefined)
+          : undefined;
+    return {
+      ref: refOf(host, t.session, t.agent, id),
+      type: t.type === "message" ? (t === at.turn.opener && !t.agent ? "turn" : "message") : "call",
+      project: s?.project ?? "",
+      title: at.firsts.title(s, t.session, redact),
+      ...(t.t !== null && { t: stamp(t.t) }),
+      who: t.type === "message" ? whoOf(t) : t.agent ? "subagent" : "agent",
+      ...(call?.name && { call: call.name }),
+      ...(t.type === "message" && { kind: t.kind }),
+      ...(res?.outcome === "error" && { error: true as const }),
+      ...(isPart(at.turn.turn) && at.turn.turn !== id && { turn: refOf(host, t.session, t.agent, at.turn.turn) }),
+      file: t.locator,
+      line: t.line,
+      ...(at.copy && { copy: refOf(host, at.copy.id) }),
+    };
+  } catch (e) {
+    if (e instanceof NotFound) return e.missing;
+    throw e;
+  }
+}
+
+/** Whether an answer is a Missing. */
+export const isMissing = (a: object): a is Missing => "error" in a && typeof (a as Missing).error === "string";

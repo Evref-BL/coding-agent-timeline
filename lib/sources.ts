@@ -343,6 +343,9 @@ export interface SourceReader {
    * since to another folder and keeps where it moved; and maybe for others,
    * which the session's `project`, once read, tells apart. */
   mayBelongTo(source: SessionSource, project: string): boolean;
+  /** The project of a session found, read from as little of it as tells;
+   * null where that little does not, and a full read must. */
+  projectOf(source: SessionSource): string | null;
   /** The session this process runs in, by its id, where the host runs it and
    * says so; null where not. */
   current(): string | null;
