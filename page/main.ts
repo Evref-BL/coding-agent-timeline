@@ -21,19 +21,21 @@ import "./hit.ts";
 import "./hover.ts";
 import { renderPanel } from "./panel.ts";
 import "./picks.ts";
-import { renderHidden } from "./stats.ts";
+import "./stats.ts";
 import "./export.ts";
 import { HIST, applyFolds, folds, ours, restoreSel, setFold, setRestoring } from "./history.ts";
 import "./ui/popover.tsx";
 import { mountKeys } from "./ui/keys.tsx";
 import { mountLocations } from "./ui/locations.tsx";
 import { mountOrder } from "./ui/order.tsx";
+import { mountHidden } from "./ui/hidden.tsx";
 
 // The surfaces first: a draw that throws leaves them working. The page an
 // export clones was taken before any of this ran.
 mountKeys();
 mountLocations();
 mountOrder();
+mountHidden();
 
 $("foldPanel").onclick = () => setFold("panel", !folds.panel);
 $("foldTop").onclick = () => setFold("top", !folds.top);
@@ -43,7 +45,6 @@ buildRunning();
 buildPrSteps();
 buildOverview();
 relayout();
-renderHidden();
 // A reload goes back to the entry it was on, after the default view is set.
 const reloaded = HIST && ours(history.state);
 setRestoring(reloaded);

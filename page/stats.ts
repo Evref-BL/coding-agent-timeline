@@ -1,16 +1,14 @@
-// The counts over the timeline, and the list of hidden lanes.
+// The counts over the timeline, and what hides lanes and shows them again.
 
-import { D, KINDS, N, P, PK, RT, S, cF, cK, cS, cSe, cap, noun, repoIdx, repoNames, repoOf, work } from "./data.ts";
+import { D, KINDS, N, P, PK, cF, cK, cS, cSe, noun, repoOf, work } from "./data.ts";
 import { COST_TIP, WORK_TIP, esc, fmtN, fmtUsd, fmtWork, lowerBound, priceTip } from "./format.ts";
 import { state, toggled, view } from "./state.ts";
-import { sessionName } from "./search.ts";
 import { $ } from "./dom.ts";
 import { refilter } from "./controls.ts";
 import { shownPrs } from "./layout.ts";
 import { HIDDEN_KEY, shownRepo, shownSession } from "./lanes.ts";
 import { hideTip } from "./hover.ts";
 import { renderPanel } from "./panel.ts";
-import { placePop } from "./ui/popover.tsx";
 
 // ---- Stats ----------------------------------------------------------------
 let statTimer;
@@ -70,7 +68,6 @@ export function updateStats() {
 }
 
 // ---- Hidden lanes ---------------------------------------------------------
-const GROUPS = { repos: "Repositories", ...Object.fromEntries(RT.map((t) => [t.key, t.name])), sessions: "Sessions" };
 export const setHidden = (key, hide) => setHiddenMany([key], hide);
 export function setHiddenMany(keys, hide) {
   state.hiddenLanes = toggled(state.hiddenLanes, keys, hide);
@@ -81,57 +78,8 @@ export function setHiddenMany(keys, hide) {
   state.hover = null;
   hideTip();
   refilter();
-  renderHidden();
 }
-function hiddenName(key) {
-  const [kind, rest] = [key[0], key.slice(2)];
-  if (kind === "s") {
-    const i = S.findIndex((s) => s.id === rest);
-    return ["Session", i >= 0 ? `${sessionName(i)} · ${rest}` : rest];
-  }
-  if (kind === "r") {
-    const r = repoIdx.get(rest);
-    return ["Repository", r != null ? repoNames[r] : rest];
-  }
-  if (kind === "x") {
-    const at = rest.indexOf("/"),
-      t = RT.find((t) => t.key === rest.slice(0, at));
-    return [t ? cap(t.one) : "Item", rest.slice(at + 1)];
-  }
-  return ["Group", GROUPS[rest] || rest];
-}
-export function renderHidden() {
-  const n = state.hiddenLanes.size;
-  $("hid").hidden = !n;
-  $("hidBtn").textContent = `Hidden · ${n}`;
-  if (!n) {
-    $("hidPop").hidden = true;
-    $("hidBtn").setAttribute("aria-expanded", "false");
-  }
-  const keys = [...state.hiddenLanes].sort();
-  $("hidPop").innerHTML =
-    `<ul class="list">${keys
-      .map((k) => {
-        const [kind, name] = hiddenName(k);
-        return `<li><span class="kind">${esc(kind)}</span><span class="what" title="${esc(name)}">${esc(name)}</span><button class="btn" data-k="${esc(k)}">Show</button></li>`;
-      })
-      .join("")}</ul>` + `<div class="row"><button class="btn" id="showAll">Show all</button></div>`;
-  $("hidPop")
-    .querySelectorAll("[data-k]")
-    .forEach((b) => (b.onclick = () => setHidden(b.dataset.k, false)));
-  $("showAll").onclick = () => setHiddenMany([...state.hiddenLanes], false);
-}
-$("hidBtn").onclick = () => {
-  const open = $("hidPop").hidden;
-  $("hidPop").hidden = !open;
-  placePop($("hidPop"));
-  $("hidBtn").setAttribute("aria-expanded", String(open));
-};
 document.addEventListener("pointerdown", (e) => {
-  if (!$("hidPop").hidden && !$("hid").contains(e.target)) {
-    $("hidPop").hidden = true;
-    $("hidBtn").setAttribute("aria-expanded", "false");
-  }
   if (!$("expPop").hidden && !$("exp").contains(e.target)) {
     $("expPop").hidden = true;
     $("expBtn").setAttribute("aria-expanded", "false");

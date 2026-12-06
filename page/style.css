@@ -276,6 +276,10 @@ input[type="search"] {
 .hid {
   position: relative;
 }
+/* Hidden's place, while no lane is hidden and Hidden renders nothing. */
+#hid:empty {
+  display: none;
+}
 .pop {
   position: absolute;
   right: 0;

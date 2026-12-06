@@ -3,7 +3,7 @@
 // element that holds its button and box, or Esc closes it.
 
 import type { ComponentChildren, Signalish } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { $ } from "../dom.ts";
 
@@ -94,11 +94,18 @@ interface PopoverProps {
 }
 
 /** A popover: its button, and its box, which holds its children while it
- * is open. Both go in the element it renders into. */
+ * is open. Both go in the element it renders into. A popover that goes, as
+ * Hidden does once no lane is hidden, closes: it comes back closed. */
 export function Popover({ name, label, title, pressed, class: kind, children }: PopoverProps) {
   const box = useRef<HTMLDivElement>(null),
     shown = open.value === name;
   useLayoutEffect(() => placePop(box.current), [shown]);
+  useEffect(
+    () => () => {
+      if (open.value === name) open.value = null;
+    },
+    [name],
+  );
   return (
     <>
       <button

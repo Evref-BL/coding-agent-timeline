@@ -533,17 +533,76 @@ test("Esc closes a popover from the search field and leaves the field as it was,
   assert.deepEqual(errors, []);
 });
 
-test("opening Locations closes Order, from the keyboard too, and the other way round", async () => {
-  await page.locator("#ordBtn").focus();
-  await page.keyboard.press("Enter");
-  assert.ok(await page.locator("#ordPop").isVisible());
-  await page.locator("#locBtn").focus();
-  await page.keyboard.press("Enter");
-  assert.ok((await page.locator("#locPop").isVisible()) && (await page.locator("#ordPop").isHidden()));
-  await page.locator("#ordBtn").focus();
-  await page.keyboard.press("Enter");
-  assert.ok((await page.locator("#ordPop").isVisible()) && (await page.locator("#locPop").isHidden()));
-  assert.equal(await page.locator("#locBtn").getAttribute("aria-expanded"), "false");
+test("Hidden lists the lanes hidden and shows them again, and goes once none is; an export holds none of it", async () => {
+  const place = page.locator("#hid"),
+    button = page.locator("#hidBtn"),
+    focused = () => page.evaluate(() => document.activeElement!.getAttribute("data-k") || document.activeElement!.id);
+  assert.ok(await place.isHidden());
+  assert.equal(await place.innerHTML(), "");
+  await page.evaluate(() =>
+    localStorage.setItem("usage-timeline.hidden", JSON.stringify(["s:bbbb2222", "r:example/shop", "g:images"])),
+  );
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
+  assert.equal(await button.innerText(), "Hidden · 3");
+  await button.click();
+  assert.deepEqual(await page.locator("#hidPop .kind").allInnerTexts(), ["Group", "Repository", "Session"]);
+  assert.deepEqual(await page.locator("#hidPop .what").allInnerTexts(), [
+    "Pharo images",
+    "example/shop",
+    "Untitled session · bbbb2222",
+  ]);
+  // Show takes its row away, and gives the focus to the next row's.
+  await page.locator('#hidPop [data-k="r:example/shop"]').click();
+  assert.equal(await button.innerText(), "Hidden · 2");
+  assert.equal(await page.locator("#hidPop li").count(), 2);
+  assert.equal(await focused(), "s:bbbb2222");
+  // An export clones the page as it was served: Hidden's place is empty in
+  // it, even while Hidden is open. The clicks are the page's own, for a
+  // click outside would close it.
+  await page.evaluate(() => {
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined;
+    document.querySelector<HTMLElement>("#expBtn")!.click();
+  });
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.evaluate(() => document.querySelector<HTMLElement>("#expSave")!.click()),
+  ]);
+  assert.ok(await page.locator("#hidPop").isVisible());
+  const html = fs.readFileSync((await download.path())!, "utf8");
+  assert.ok(html.includes('<div class="hid" id="hid"></div>'), "the export does not hold Hidden's place, empty");
+  // Esc closes it and gives the focus back to its button.
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#hidPop").isHidden());
+  assert.equal(await focused(), "hidBtn");
+  // Show all: Hidden goes, and its place with it. A lane hidden again brings
+  // it back, closed.
+  await button.click();
+  await page.locator("#showAll").click();
+  assert.ok(await place.isHidden());
+  assert.equal(await place.innerHTML(), "");
+  const hide = (await tooltips({ width: 220 })).find((h) => h.t.startsWith("Hide this lane"))!;
+  await page.mouse.click(hide.x, hide.y);
+  assert.equal(await button.innerText(), "Hidden · 1");
+  assert.equal(await button.getAttribute("aria-expanded"), "false");
+  assert.ok(await page.locator("#hidPop").isHidden());
+  assert.deepEqual(errors, []);
+});
+
+test("opening a popover closes the one open, from the keyboard too", async () => {
+  // Hidden shows while a lane is hidden.
+  await page.evaluate(() => localStorage.setItem("usage-timeline.hidden", JSON.stringify(["s:bbbb2222"])));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
+  const names = ["loc", "ord", "hid"];
+  for (const name of [...names, names[0]]) {
+    await page.locator(`#${name}Btn`).focus();
+    await page.keyboard.press("Enter");
+    for (const other of names) {
+      assert.equal(await page.locator(`#${other}Pop`).isVisible(), other === name, `${other} after ${name}`);
+      assert.equal(await page.locator(`#${other}Btn`).getAttribute("aria-expanded"), String(other === name));
+    }
+  }
   assert.deepEqual(errors, []);
 });
 
