@@ -71,8 +71,11 @@ jobs:
       - run: npm test
       - run: npm run package:check
 
+      # What the package installs, and what every page it writes bundles.
       - if: runner.os == 'Linux'
         run: npm audit --omit=dev
+      - if: runner.os == 'Linux'
+        run: npm run audit:page
 
   # The page, in a headless browser, on Linux. A failed test leaves its trace
   # in test-results/, kept with the run.

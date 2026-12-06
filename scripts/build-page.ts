@@ -16,6 +16,44 @@ const ENTRY = path.join(PAGE, "main.ts");
 export const TEMPLATE = path.join(ROOT, "dist", "template.html");
 const DEV = path.join(ROOT, "dist", "dev");
 
+/** The packages bundled into the page, which every page and export ships:
+ * the script opens with their licences, and `npm run audit:page` audits
+ * them. The build fails when what it bundles is not this list. */
+export const BUNDLED = ["preact", "@preact/signals", "@preact/signals-core"];
+
+/** The script's opening comment: each bundled package's copyright, and the
+ * licence they share, from their LICENSE files. */
+function notice(): string {
+  const copyright = /^Copyright .*$/gm;
+  const read = BUNDLED.map((name) => {
+    const text = fs.readFileSync(path.join(ROOT, "node_modules", name, "LICENSE"), "utf8").replace(/\r\n/g, "\n");
+    return { name, lines: text.match(copyright) ?? [], terms: text.replace(copyright, "").replace(/\n{3,}/g, "\n\n") };
+  });
+  if (read.some((l) => !l.lines.length)) throw new Error("each bundled package's LICENSE is to name its copyright");
+  if (new Set(read.map((l) => l.terms)).size !== 1)
+    throw new Error("the bundled packages' licences differ: scripts/build-page.ts is to write each in the notice");
+  const text = [
+    "The page bundles these packages, under the licence below.",
+    ...read.flatMap((l) => l.lines.map((line) => `${l.name}: ${line}`)),
+    "",
+    ...read[0].terms.trim().split("\n"),
+  ];
+  if (text.some((line) => line.includes("*/"))) throw new Error("a bundled package's licence cannot hold */");
+  return "/*!\n" + text.map((line) => (line ? " * " + line : " *")).join("\n") + "\n */";
+}
+
+/** The packages a build bundled, by name, from its metafile. */
+function bundled(result: esbuild.BuildResult): Set<string> {
+  return new Set(
+    Object.keys(result.metafile!.inputs).flatMap((file) => {
+      const name = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\/(?:(?!node_modules\/).)*$/.exec(file)?.[1];
+      return name ? [name] : [];
+    }),
+  );
+}
+
+// The surfaces' JSX is compiled as page/tsconfig.json says, which esbuild
+// reads: Preact's automatic runtime, bundled with the rest.
 const options: esbuild.BuildOptions = {
   absWorkingDir: ROOT,
   entryPoints: [ENTRY],
@@ -27,6 +65,7 @@ const options: esbuild.BuildOptions = {
   minify: false,
   treeShaking: false,
   write: false,
+  metafile: true,
   logLevel: "warning",
 };
 
@@ -50,6 +89,11 @@ function template(script: string): string {
 }
 
 function write(result: esbuild.BuildResult): string {
+  const got = bundled(result);
+  if (got.size !== BUNDLED.length || BUNDLED.some((name) => !got.has(name)))
+    throw new Error(
+      `the page bundles ${[...got].join(", ") || "no package"}, and BUNDLED in scripts/build-page.ts names ${BUNDLED.join(", ")}`,
+    );
   const page = template(result.outputFiles![0].text);
   fs.mkdirSync(path.dirname(TEMPLATE), { recursive: true });
   fs.writeFileSync(TEMPLATE, page);
@@ -58,7 +102,7 @@ function write(result: esbuild.BuildResult): string {
 
 /** Writes dist/template.html. */
 export async function buildPage(): Promise<void> {
-  write(await esbuild.build(options));
+  write(await esbuild.build({ ...options, banner: { js: notice() } }));
 }
 
 /** Rebuilds the template on each change to page/, and writes a page of the
@@ -72,6 +116,7 @@ async function watch(): Promise<void> {
   const blob = JSON.stringify(data);
   const context = await esbuild.context({
     ...options,
+    banner: { js: notice() },
     plugins: [
       {
         name: "page",

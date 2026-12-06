@@ -48,3 +48,5 @@ function updateZoom() {
   back.title = back.disabled ? "Zoom back: no range before" : `Back to ${rangeName(zoomHist[zoomAt_ - 1])} (Z)`;
   fwd.title = fwd.disabled ? "Zoom forward: no range after" : `Forward to ${rangeName(zoomHist[zoomAt_ + 1])} (⇧Z)`;
 }
+$("zback").onclick = () => stepZoom(-1);
+$("zfwd").onclick = () => stepZoom(1);

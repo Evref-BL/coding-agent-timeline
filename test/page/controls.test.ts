@@ -2,6 +2,7 @@
 // search's lanes, the cursor, zoom history, markers and views, the key
 // sheet, Align and playback.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { test } from "@playwright/test";
 import { setUp, page, errors, tooltips } from "./helpers.ts";
 
@@ -251,7 +252,7 @@ test("M drops a marker where the pointer is; Locations names it, and saves views
   assert.deepEqual(errors, []);
 });
 
-test("? lists the keys and gestures, and Esc closes it", async () => {
+test("? lists the keys and gestures, and Esc closes it; an export holds none of it", async () => {
   await page.locator("#tl").focus();
   await page.keyboard.press("?");
   const sheet = page.locator("#keys");
@@ -259,8 +260,60 @@ test("? lists the keys and gestures, and Esc closes it", async () => {
   const text = await sheet.innerText();
   for (const part of ["MOVING", "SELECTING", "LANES", "MARKERS AND VIEWS", "PAGE"])
     assert.ok(text.includes(part), part);
+  // An export clones the page as it was served: the sheet's place is empty
+  // in it, even while the sheet shows. The sheet keeps the rest of the page
+  // from the pointer: the clicks are the page's own.
+  await page.evaluate(() => {
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined;
+    document.querySelector<HTMLElement>("#expBtn")!.click();
+  });
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.evaluate(() => document.querySelector<HTMLElement>("#expSave")!.click()),
+  ]);
+  const html = fs.readFileSync((await download.path())!, "utf8");
+  assert.ok(html.includes('<div id="keysSheet"></div>'), "the export does not hold the sheet's place, empty");
   await page.keyboard.press("Escape");
   assert.ok(await sheet.isHidden());
+  // The ? button opens it again, and a click beside it closes it.
+  await page.locator("#keysBtn").click();
+  assert.ok(await sheet.isVisible());
+  await page.mouse.click(10, 10);
+  assert.ok(await sheet.isHidden());
+  assert.deepEqual(errors, []);
+});
+
+test("the page's keys wait while the sheet shows, and work again as soon as Esc closes it", async () => {
+  const range = () =>
+    page.evaluate(() => [
+      document.querySelector<HTMLInputElement>("#from")!.value,
+      document.querySelector<HTMLInputElement>("#to")!.value,
+    ]);
+  const sheet = page.locator("#keys");
+  // Two ranges looked at, for Z to step back from the second to the first.
+  await page.fill("#from", "2026-11-02T09:00");
+  await page.fill("#to", "2026-11-02T12:00");
+  await page.locator("#to").press("Enter");
+  await page.waitForTimeout(650);
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  await page.waitForTimeout(650);
+  await page.locator("#tl").focus();
+  // While it shows, M drops no marker and Z steps back through no range.
+  await page.keyboard.press("?");
+  await page.keyboard.press("m");
+  await page.keyboard.press("z");
+  assert.equal(await page.locator("#locBtn").innerText(), "Locations");
+  assert.deepEqual(await range(), ["2026-11-02T09:59", "2026-11-02T10:02"]);
+  // Pressed with no wait after Esc, ? opens it again, and it stays open once
+  // the first close's late event has come; then Z steps back.
+  await Promise.all([page.keyboard.press("Escape"), page.keyboard.press("?")]);
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+  assert.ok(await sheet.isVisible(), "? right after Esc did not open the sheet");
+  await Promise.all([page.keyboard.press("Escape"), page.keyboard.press("z")]);
+  assert.ok(await sheet.isHidden());
+  assert.deepEqual(await range(), ["2026-11-02T09:00", "2026-11-02T12:00"]);
   assert.deepEqual(errors, []);
 });
 

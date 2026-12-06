@@ -1133,15 +1133,24 @@ const TEMPLATE = new URL(
 );
 
 /** From the sources, builds the template when it is missing or older than
- * page/ or its build script, before any data is read: a clone runs as it is
- * after `npm ci`, and after a pull. The package ships it built. */
+ * what it is built from, before any data is read: page/ with its
+ * tsconfig.json, the build script, the root tsconfig.json, package-lock.json,
+ * which pins the packages bundled into it, and the lock npm rewrites in
+ * node_modules on each install. A clone runs as it is after `npm ci`, and
+ * after a pull. The package ships it built. */
 export async function ensureTemplate(): Promise<void> {
   if (!import.meta.url.endsWith(".ts")) return;
   const root = new URL("../", import.meta.url);
   const page = fileURLToPath(new URL("page/", root));
   const script = new URL("scripts/build-page.ts", root);
   const built = fs.existsSync(TEMPLATE) ? fs.statSync(TEMPLATE).mtimeMs : 0;
-  const sources = [...fs.readdirSync(page).map((f) => path.join(page, f)), fileURLToPath(script)];
+  const sources = [
+    ...fs.readdirSync(page, { recursive: true, encoding: "utf8" }).map((f) => path.join(page, f)),
+    fileURLToPath(script),
+    ...["tsconfig.json", "package-lock.json", "node_modules/.package-lock.json"]
+      .map((f) => fileURLToPath(new URL(f, root)))
+      .filter((f) => fs.existsSync(f)),
+  ];
   if (sources.every((f) => fs.statSync(f).mtimeMs <= built)) return;
   let buildPage: () => Promise<void>;
   try {

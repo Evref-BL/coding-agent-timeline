@@ -13,7 +13,6 @@ import { renderLocations } from "./markers.ts";
 import "./playback.ts";
 import "./align.ts";
 import { keepRange } from "./zoom.ts";
-import "./keys.ts";
 import { buildRunning } from "./lanes.ts";
 import "./draw.ts";
 import { buildOverview } from "./overview.ts";
@@ -25,6 +24,11 @@ import "./picks.ts";
 import { renderHidden } from "./stats.ts";
 import "./export.ts";
 import { HIST, applyFolds, folds, ours, restoreSel, setFold, setRestoring } from "./history.ts";
+import { mountKeys } from "./ui/keys.tsx";
+
+// The surfaces first: a draw that throws leaves them working. The page an
+// export clones was taken before any of this ran.
+mountKeys();
 
 $("foldPanel").onclick = () => setFold("panel", !folds.panel);
 $("foldTop").onclick = () => setFold("top", !folds.top);

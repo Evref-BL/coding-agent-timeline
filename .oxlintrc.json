@@ -1,8 +1,13 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Oxlint's own plugins, and React's for the page's surfaces, written for
+  // Preact: lists carry keys, and markup never comes from strings of HTML.
+  "plugins": ["unicorn", "typescript", "oxc", "react"],
   "categories": { "correctness": "error" },
   "ignorePatterns": ["dist/**", "test/fixture/expected/**"],
   "rules": {
+    "react/jsx-key": "error",
+    "react/no-danger": "error",
     "typescript/no-floating-promises": [
       "error",
       {
