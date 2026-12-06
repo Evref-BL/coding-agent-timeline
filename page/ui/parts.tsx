@@ -1,6 +1,6 @@
 // The parts the panel's views share: sections that fold, facts, bars, the
-// buttons that solo or hide lanes, and the lists of a turn's messages,
-// subagents and calls.
+// buttons that solo or hide lanes, the rows a press acts on, and the lists of
+// a turn's messages, subagents and calls.
 
 import { Fragment, type ComponentChildren } from "preact";
 import type { AgentPrompt, Prompt } from "../../lib/data.ts";
@@ -58,7 +58,8 @@ export function toggleSection(id: string) {
   } catch {}
 }
 
-/** A section under a title that shuts and opens it. */
+/** A section under a title that shuts and opens it: a button, which says
+ * whether the section is open. */
 export const Section = ({
   id,
   title,
@@ -71,8 +72,10 @@ export const Section = ({
   children: ComponentChildren;
 }) => (
   <section class={shut.value.has(id) ? "sec shut" : "sec"} data-sec={id}>
-    <h3 class="tog" title={tip} onClick={() => toggleSection(id)}>
-      {title}
+    <h3 class="tog">
+      <button class="plain" title={tip} aria-expanded={!shut.value.has(id)} onClick={() => toggleSection(id)}>
+        {title}
+      </button>
     </h3>
     <div class="body">{children}</div>
   </section>
@@ -337,7 +340,7 @@ export function AllFoundLanes({ parts }: { parts: [g: string, keys: string[]][] 
 /** The controls of the panel that take the focus, in order: none disabled,
  * nor in a section shut. */
 const controls = () =>
-  [...(panel as HTMLElement).querySelectorAll<HTMLElement>("button, a[href], input, select")].filter(
+  [...(panel as HTMLElement).querySelectorAll<HTMLElement>("button, a[href], input, select, [role=button]")].filter(
     (c) => !(c as HTMLButtonElement).disabled && c.getClientRects().length > 0,
   );
 
@@ -367,6 +370,77 @@ export function keyKeepsFocus(act: () => void) {
   if (had instanceof HTMLElement && panel.contains(had)) keepFocus(had, act);
   else act();
 }
+
+/** What makes text a button where it cannot be a `<button>`: a name in a
+ * line, which a button would keep from wrapping, or a box of text that
+ * scrolls. The keyboard reaches it, and Enter presses it, as a
+ * click does; the focus stays in the panel as what it shows changes. */
+export const pressable = (press: (e: MouseEvent) => void) => ({
+  role: "button" as const,
+  tabIndex: 0,
+  onClick: (e: MouseEvent) => keepFocus(e.currentTarget as HTMLElement, () => press(e)),
+  onKeyDown: (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).click();
+  },
+});
+
+// ---- Rows ---------------------------------------------------------------------
+type Data = { [data: `data-${string}`]: string | number | undefined };
+
+/** A row of a list that a press acts on, `press`: a button that fills the
+ * row, laid out as the row was, its text still selected as text. `pressed`
+ * says whether what it picks is picked, for a row that picks something in
+ * and out; `current` that it is the one selected. The focus stays in the
+ * panel as what it shows changes. */
+export function ClickRow({
+  class: kind,
+  title,
+  pressed,
+  current,
+  press,
+  children,
+  ...data
+}: Data & {
+  class?: string;
+  title?: string;
+  pressed?: boolean;
+  current?: boolean;
+  press: (e: MouseEvent) => void;
+  children: ComponentChildren;
+}) {
+  return (
+    <li class={kind ? `click ${kind}` : "click"} {...data}>
+      <button
+        class="plain"
+        title={title}
+        aria-pressed={pressed}
+        aria-current={current || undefined}
+        onClick={(e) => keepFocus(e.currentTarget, () => press(e))}
+      >
+        {children}
+      </button>
+    </li>
+  );
+}
+
+/** A row that opens what it names, as `openRow` does `what`. */
+export const OpenRow = ({
+  what,
+  zoom = false,
+  class: kind,
+  children,
+}: {
+  what: string;
+  zoom?: boolean;
+  class?: string;
+  children: ComponentChildren;
+}) => (
+  <ClickRow class={kind} data-pk={what} data-z={zoom ? "1" : undefined} press={(e) => openRow(e, what, zoom)}>
+    {children}
+  </ClickRow>
+);
 
 // ---- A turn's lists -------------------------------------------------------------
 /** Opens what a row names, `what` as "turn:k", "item:rt:i" or "kind:i": a
@@ -413,16 +487,17 @@ export function Messages({
     <Section id={id} title={`Messages · ${p.mx.length}`} tip={tip}>
       <ul class="list">
         {shown.map(([off, text], j) => (
-          <li
+          <ClickRow
             key={j}
-            class={j === on ? "stack click on" : "stack click"}
+            class={j === on ? "stack on" : "stack"}
             data-msg={off}
             title="Select it on the timeline"
-            onClick={() => selectMsg(kind, k, off, false)}
+            current={j === on}
+            press={() => selectMsg(kind, k, off, false)}
           >
             <span class="when">{dfSec.format(dateOf(p.t + off))}</span>
             <span class="said">{text}</span>
-          </li>
+          </ClickRow>
         ))}
       </ul>
       {p.mx.length > 200 && <p class="meta">The first 200 are listed.</p>}
@@ -430,16 +505,18 @@ export function Messages({
   );
 }
 
-/** A turn's answer, which a click selects. */
+/** A turn's answer, which a press selects: a box of text that scrolls. */
 export function Answer({ p, kind, k }: { p: Prompt | AgentPrompt; kind: "msg" | "amsg"; k: number }) {
-  const off = p.aa?.[0] ?? 0;
+  const off = p.aa?.[0] ?? 0,
+    on = selected(kind, k, off, true);
   return (
     <div
-      class={selected(kind, k, off, true) ? "text answer go on" : "text answer go"}
+      class={on ? "text answer go on" : "text answer go"}
       data-msg={off}
       data-ans="1"
       title="Select it on the timeline"
-      onClick={() => selectMsg(kind, k, off, true)}
+      aria-current={on || undefined}
+      {...pressable(() => selectMsg(kind, k, off, true))}
     >
       {p.a}
     </div>
@@ -454,13 +531,13 @@ export const Subagents = ({ id, js }: { id: string; js: number[] }) => (
     title="Subagents"
     list={js}
     row={(j) => (
-      <li class="click" data-pk={`aprompt:${j}`} onClick={(e) => openRow(e, `aprompt:${j}`)}>
+      <OpenRow what={`aprompt:${j}`}>
         <span class="when">{dfSec.format(dateOf(AP[j].t))}</span>
         <span class="what">
           {`↳ ${agentName(AP[j].g)}${AP[j].x ? " " : ""}`}
           {AP[j].x && <span class="meta">{AP[j].x.slice(0, 120)}</span>}
         </span>
-      </li>
+      </OpenRow>
     )}
   />
 );
@@ -477,13 +554,7 @@ export function Calls({ id, calls, max = 80 }: { id: string; calls: number[]; ma
     <Section id={id} title={`Calls${calls.length > shown.length ? ` (first ${shown.length})` : ""}`}>
       <ul class="list">
         {shown.map((i) => (
-          <li
-            key={i}
-            class={cFail[i] >= 0 ? "click stack" : "click"}
-            data-pk={`call:${i}`}
-            data-z="1"
-            onClick={(e) => openRow(e, `call:${i}`, true)}
-          >
+          <OpenRow key={i} class={cFail[i] >= 0 ? "stack" : undefined} what={`call:${i}`} zoom>
             <div>
               <span class="when">{dfSec.format(dateOf(cS[i]))}</span>
               <span class="what">
@@ -507,7 +578,7 @@ export function Calls({ id, calls, max = 80 }: { id: string; calls: number[]; ma
               ) : null}
             </div>
             {cFail[i] >= 0 && <span class="msg mono">{`${FC[fCls[cFail[i]]]}: ${failMessage(cFail[i])}`}</span>}
-          </li>
+          </OpenRow>
         ))}
       </ul>
     </Section>

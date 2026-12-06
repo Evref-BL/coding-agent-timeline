@@ -81,6 +81,16 @@ function sections(): [title: string, rows: Row[]][] {
           "Its rows taller or shorter; double-click the edge to reset",
         ],
         ["Right-click a card", "Give the lane a colour"],
+        [
+          MAC ? (
+            <>Right-click or {k("⇧F10")} on a lane's name in Lanes</>
+          ) : (
+            <>
+              Right-click, {k("⇧F10")} or {k("Menu")} on a lane's name in Lanes
+            </>
+          ),
+          "Give the lane a colour",
+        ],
         ["A legend item", "Hide or show its marks"],
         ["Align", <>Sessions, turns, repositories or resources from their own start; {k("Esc")} leaves</>],
       ],

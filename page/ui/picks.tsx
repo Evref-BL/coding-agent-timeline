@@ -74,17 +74,20 @@ import {
   LaneSet,
   ListSection,
   Messages,
+  OpenRow,
   Section,
   Subagents,
   failMessage,
   keepFocus,
   openRow,
+  pressable,
   workFacts,
 } from "./parts.tsx";
 
-/** What opens the view of `what`, as "session:3" or "item:0:2": a click. */
+/** What opens the view of `what`, as "session:3" or "item:0:2": a name in
+ * a line, which a press opens. */
 const Go = ({ what, children }: { what: string; children: ComponentChildren }) => (
-  <span class="go" data-pk={what} onClick={(e) => openRow(e, what)}>
+  <span class="go" data-pk={what} {...pressable((e) => openRow(e, what))}>
     {children}
   </span>
 );
@@ -108,13 +111,13 @@ function Released({ q }: { q: Picked }) {
   );
 }
 
-/** A turn, by its prompt: a click opens it. */
+/** A turn, by its prompt: a press opens it. */
 function TurnCard({ k, title = "Its turn" }: { k: number; title?: string }) {
   const p = P[k];
   return (
     <Section id="v-turn" title={title}>
       <p class="meta">{`${PROMPT_KINDS[p.k]} · ${fmt(p.t)} · ${counted(pCalls[k].length, "call")} · ${fmtDur(pEnd[k] - p.t)}`}</p>
-      <div class="text go" data-pk={`turn:${k}`} title="Open the turn" onClick={(e) => openRow(e, `turn:${k}`)}>
+      <div class="text go" data-pk={`turn:${k}`} title="Open the turn" {...pressable((e) => openRow(e, `turn:${k}`))}>
         {p.x ? (
           p.x.slice(0, 600) + (p.x.length > 600 ? "…" : "")
         ) : (
@@ -127,21 +130,21 @@ function TurnCard({ k, title = "Its turn" }: { k: number; title?: string }) {
 const CommitRow = ({ i }: { i: number }) => {
   const c = D.commits[i];
   return (
-    <li class="click" data-pk={`commit:${i}`} onClick={(e) => openRow(e, `commit:${i}`)}>
+    <OpenRow what={`commit:${i}`}>
       <span class="when mono">{String(c[2]).slice(0, 7)}</span>
       <span class="what" title={c[3]}>
         {c[3]}
       </span>
-    </li>
+    </OpenRow>
   );
 };
 const PrRow = ({ i }: { i: number }) => {
   const p = D.prs[i];
   return (
-    <li class="click" data-pk={`pr:${i}`} onClick={(e) => openRow(e, `pr:${i}`)}>
+    <OpenRow what={`pr:${i}`}>
       <span class="when">{p.m != null ? "merged" : p.c != null ? "closed" : "open"}</span>
       <span class="what">{`${p.r.split("/").pop()}${prNum(p)} ${p.x}`}</span>
-    </li>
+    </OpenRow>
   );
 };
 
@@ -517,10 +520,10 @@ function sessionShown(q: Picked): Shown {
           title="Branches"
           list={kids}
           row={(i) => (
-            <li class="click" data-pk={`session:${i}`} onClick={(e) => openRow(e, `session:${i}`)}>
+            <OpenRow what={`session:${i}`}>
               <span class="when">{dfDay.format(dateOf(S[i].a))}</span>
               <span class="what">{sessionName(i)}</span>
-            </li>
+            </OpenRow>
           )}
         />
         <ListSection
@@ -541,12 +544,12 @@ function sessionShown(q: Picked): Shown {
           list={ps}
           max={80}
           row={(k) => (
-            <li class="click" data-pk={`turn:${k}`} onClick={(e) => openRow(e, `turn:${k}`)}>
+            <OpenRow what={`turn:${k}`}>
               <span class="when">{dfFull.format(dateOf(P[k].t))}</span>
               <span class="what">
                 {P[k].x ? P[k].x.slice(0, 140) : <span class="meta">{PROMPT_KINDS[P[k].k]}</span>}
               </span>
-            </li>
+            </OpenRow>
           )}
         />
       </>
@@ -605,13 +608,13 @@ function itemShown(q: Picked): Shown {
           title="Turns that called it"
           list={[...turns.keys()].sort((x, y) => P[x].t - P[y].t)}
           row={(k) => (
-            <li class="click" data-pk={`turn:${k}`} onClick={(e) => openRow(e, `turn:${k}`)}>
+            <OpenRow what={`turn:${k}`}>
               <span class="when">{dfDay.format(dateOf(P[k].t))}</span>
               <span class="what">{P[k].x ? P[k].x.slice(0, 120) : sessionName(P[k].s)}</span>
               <span class="when" style={{ marginLeft: "auto" }}>
                 {turns.get(k)}
               </span>
-            </li>
+            </OpenRow>
           )}
         />
         <ListSection

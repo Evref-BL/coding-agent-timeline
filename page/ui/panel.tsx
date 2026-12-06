@@ -61,15 +61,18 @@ import {
   AllFoundLanes,
   Answer,
   Calls,
+  ClickRow,
   Fact,
   KindBars,
   LaneSet,
   Messages,
+  OpenRow,
   Section,
   Subagents,
   failMessage,
   keepFocus,
   openRow,
+  pressable,
   workFacts,
 } from "./parts.tsx";
 
@@ -107,14 +110,15 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
   const q = state.fsel || {};
   const bar = (key: string, v: number, label: string, n: number, max: number, tip: string, color: string) => (
     <Fragment key={v}>
-      <span
-        class={q[key] === v ? "lbl pick on" : "lbl pick"}
+      <button
+        class={q[key] === v ? "plain lbl pick on" : "plain lbl pick"}
         data-fs={`${key}:${v}`}
         title={tip || undefined}
-        onClick={() => pickFails({ [key]: v })}
+        aria-pressed={q[key] === v}
+        onClick={(e) => keepFocus(e.currentTarget, () => pickFails({ [key]: v }))}
       >
         {label}
-      </span>
+      </button>
       <div class="track">
         <div class="fill" style={{ width: `${(n / max) * 100}%`, background: color }} />
       </div>
@@ -170,14 +174,20 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
       <Section id="failtools" title="Failing most">
         <ul class="list">
           {tl.map(([t, n]) => (
-            <li key={t} class={q.t === t ? "click on" : "click"} data-fs={`t:${t}`} onClick={() => pickFails({ t })}>
+            <ClickRow
+              key={t}
+              class={q.t === t ? "on" : undefined}
+              data-fs={`t:${t}`}
+              pressed={q.t === t}
+              press={() => pickFails({ t })}
+            >
               <span class="what">{D.tools[t]}</span>
               <span
                 class="when"
                 style={{ marginLeft: "auto" }}
                 title={`${n} of ${counted(tools.get(t), "call")} failed`}
               >{`${n.toLocaleString()} · ${Math.round((n / tools.get(t)) * 100)}%`}</span>
-            </li>
+            </ClickRow>
           ))}
         </ul>
       </Section>
@@ -188,11 +198,12 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
       >
         <ul class="list">
           {pats.map(([p, n]) => (
-            <li
+            <ClickRow
               key={p}
-              class={q.p === p ? "click stack on" : "click stack"}
+              class={q.p === p ? "stack on" : "stack"}
               data-fs={`p:${p}`}
-              onClick={() => pickFails({ p })}
+              pressed={q.p === p}
+              press={() => pickFails({ p })}
             >
               <div>
                 <span class="when">{`${n.toLocaleString()}×`}</span>
@@ -202,7 +213,7 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
                 </span>
               </div>
               <span class="msg mono">{FPAT[p]}</span>
-            </li>
+            </ClickRow>
           ))}
         </ul>
       </Section>
@@ -227,7 +238,7 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
           </p>
           <ul class="list">
             {shown.map((i) => (
-              <li key={i} class="click stack" data-fc={i} onClick={() => pick("call", i, true)}>
+              <ClickRow key={i} class="stack" data-fc={i} press={() => pick("call", i, true)}>
                 <div>
                   <span class="when">{fmt(cS[i])}</span>
                   <span class="what">
@@ -236,7 +247,7 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
                   </span>
                 </div>
                 {cFail[i] >= 0 && <span class="msg mono">{failMessage(cFail[i])}</span>}
-              </li>
+              </ClickRow>
             ))}
           </ul>
         </>
@@ -340,12 +351,12 @@ function InView() {
 // ---- Found ------------------------------------------------------------------
 const MAX_FOUND = 60;
 const short = (r: string) => r.split("/").pop();
-/** A row of what was found: a click goes to it. */
+/** A row of what was found: a press goes to it. */
 const Row = ({ go, i, t, children }: { go: string; i: number; t: number | null; children: ComponentChildren }) => (
-  <li class="click" data-go={go} data-i={i} onClick={() => goTo(go, i)}>
+  <ClickRow data-go={go} data-i={i} press={() => goTo(go, i)}>
     <span class="when">{t != null ? dfDay.format(dateOf(t)) : ""}</span>
     <span class="what">{children}</span>
-  </li>
+  </ClickRow>
 );
 /** A kind of what was found: the latest `MAX_FOUND`, and the lanes they
  * are or are in, `lanes` their group, key and whose. */
@@ -545,7 +556,7 @@ function Turn({ k }: { k: number }) {
   return (
     <>
       <h2>
-        <span class="go" data-pk={`session:${p.s}`} onClick={(e) => openRow(e, `session:${p.s}`)}>
+        <span class="go" data-pk={`session:${p.s}`} {...pressable((e) => openRow(e, `session:${p.s}`))}>
           {sessionName(p.s)}
         </span>
       </h2>
@@ -655,12 +666,12 @@ function Turn({ k }: { k: number }) {
             <Section key={t.key} id={"t-" + t.key} title={t.name}>
               <ul class="list">
                 {[...items[rt]].map(([i, n]) => (
-                  <li key={i} class="click" data-pk={`item:${rt}:${i}`} onClick={(e) => openRow(e, `item:${rt}:${i}`)}>
+                  <OpenRow key={i} what={`item:${rt}:${i}`}>
                     <span class="what">{t.items[i].n}</span>
                     <span class="when" style={{ marginLeft: "auto" }}>
                       {n}
                     </span>
-                  </li>
+                  </OpenRow>
                 ))}
               </ul>
             </Section>
@@ -672,12 +683,12 @@ function Turn({ k }: { k: number }) {
             {commits.map((i) => {
               const c = D.commits[i];
               return (
-                <li key={i} class="click" data-pk={`commit:${i}`} onClick={(e) => openRow(e, `commit:${i}`)}>
+                <OpenRow key={i} what={`commit:${i}`}>
                   <span class="when mono">{String(c[2]).slice(0, 7)}</span>
                   <span class="what" title={c[3]}>
                     {`${repoNames[c[1]]}: ${c[3]}`}
                   </span>
-                </li>
+                </OpenRow>
               );
             })}
           </ul>
@@ -689,19 +700,19 @@ function Turn({ k }: { k: number }) {
           <ul class="list">
             {prs.map((i) => {
               const q = D.prs[i];
-              return (
-                <li key={i} class="click" data-pk={`pr:${i}`} onClick={(e) => openRow(e, `pr:${i}`)}>
-                  <span class="what">
-                    {webUrl(q.u) ? (
-                      <>
-                        <a href={q.u} target="_blank" rel="noopener">{`${q.r}${prNum(q)}`}</a>
-                        {` ${q.x}`}
-                      </>
-                    ) : (
-                      `${q.r}${prNum(q)} ${q.x}`
-                    )}
-                  </span>
+              // Its link to the forge, where it has one, and a button that
+              // opens it in the panel, beside the link: not around it.
+              return webUrl(q.u) ? (
+                <li key={i} class="click linked" data-pk={`pr:${i}`}>
+                  <a href={q.u} target="_blank" rel="noopener">{`${q.r}${prNum(q)}`}</a>
+                  <button class="plain" onClick={(e) => keepFocus(e.currentTarget, () => openRow(e, `pr:${i}`))}>
+                    <span class="what">{q.x}</span>
+                  </button>
                 </li>
+              ) : (
+                <OpenRow key={i} what={`pr:${i}`}>
+                  <span class="what">{`${q.r}${prNum(q)} ${q.x}`}</span>
+                </OpenRow>
               );
             })}
           </ul>
