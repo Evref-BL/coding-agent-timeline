@@ -4,12 +4,11 @@
 
 import { render, type ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { signal, type ReadonlySignal } from "@preact/signals";
+import { signal } from "@preact/signals";
 import { $, MAC } from "../dom.ts";
 
+// Whether the sheet shows.
 const open = signal(false);
-/** Whether the sheet shows. */
-export const keysOpen: ReadonlySignal<boolean> = open;
 export function openKeys() {
   open.value = true;
 }
@@ -136,7 +135,9 @@ function Sheet() {
 }
 
 // The dialog shows while `open` is set, with the keys in it. Esc closes it by
-// itself, and `open` follows; a click beside it unsets `open`.
+// itself, and `open` follows at once, on `cancel`: `close` comes later, after
+// the next key, and is ignored if that key opened the sheet again. A click
+// beside it unsets `open`.
 function KeysSheet() {
   const dialog = useRef<HTMLDialogElement>(null),
     shown = open.value;
@@ -150,7 +151,10 @@ function KeysSheet() {
       id="keys"
       aria-labelledby="keysTitle"
       ref={dialog}
-      onClose={() => (open.value = false)}
+      onCancel={() => (open.value = false)}
+      onClose={(e) => {
+        if (!e.currentTarget.open) open.value = false;
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) open.value = false;
       }}

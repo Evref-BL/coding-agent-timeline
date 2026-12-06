@@ -284,6 +284,40 @@ test("? lists the keys and gestures, and Esc closes it; an export holds none of 
   assert.deepEqual(errors, []);
 });
 
+test("the page's keys wait while the sheet shows, and work again as soon as Esc closes it", async () => {
+  const range = () =>
+    page.evaluate(() => [
+      document.querySelector<HTMLInputElement>("#from")!.value,
+      document.querySelector<HTMLInputElement>("#to")!.value,
+    ]);
+  const sheet = page.locator("#keys");
+  // Two ranges looked at, for Z to step back from the second to the first.
+  await page.fill("#from", "2026-11-02T09:00");
+  await page.fill("#to", "2026-11-02T12:00");
+  await page.locator("#to").press("Enter");
+  await page.waitForTimeout(650);
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  await page.waitForTimeout(650);
+  await page.locator("#tl").focus();
+  // While it shows, M drops no marker and Z steps back through no range.
+  await page.keyboard.press("?");
+  await page.keyboard.press("m");
+  await page.keyboard.press("z");
+  assert.equal(await page.locator("#locBtn").innerText(), "Locations");
+  assert.deepEqual(await range(), ["2026-11-02T09:59", "2026-11-02T10:02"]);
+  // Pressed with no wait after Esc, ? opens it again, and it stays open once
+  // the first close's late event has come; then Z steps back.
+  await Promise.all([page.keyboard.press("Escape"), page.keyboard.press("?")]);
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+  assert.ok(await sheet.isVisible(), "? right after Esc did not open the sheet");
+  await Promise.all([page.keyboard.press("Escape"), page.keyboard.press("z")]);
+  assert.ok(await sheet.isHidden());
+  assert.deepEqual(await range(), ["2026-11-02T09:00", "2026-11-02T12:00"]);
+  assert.deepEqual(errors, []);
+});
+
 test("Align lays the sessions, turns, repositories or resources in view from their own start; a click opens one, Esc leaves", async () => {
   await page.locator("[data-span=all]").click();
   await page.locator("#alignBtn").click();

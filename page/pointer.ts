@@ -9,7 +9,7 @@ import { addMarker, recallView, stepMarker, views } from "./markers.ts";
 import { placeCursor, togglePlay } from "./playback.ts";
 import { align, closeAlign } from "./align.ts";
 import { stepZoom } from "./zoom.ts";
-import { keysOpen, openKeys } from "./ui/keys.tsx";
+import { openKeys } from "./ui/keys.tsx";
 import { laneKey, multiKey, saveOrder } from "./lanes.ts";
 import { clearHighlights, draw, tOf } from "./draw.ts";
 import { drawOverview, ovA, ovB } from "./overview.ts";
@@ -273,12 +273,14 @@ tl.addEventListener("dblclick", (e) => {
   if (!got || e.offsetX < cardEnd(got.L) || got.L.type === "group") return;
   zoomAt(tOf(e.offsetX), 0.4);
 });
+// The page's keys wait while a field or a modal dialog has them. The DOM says
+// a dialog closed by Esc is closed at once, before its close event.
 document.addEventListener("keydown", (e) => {
   if (
     (e.target as HTMLElement).tagName === "INPUT" ||
     (e.target as HTMLElement).tagName === "SELECT" ||
     document.querySelector(".expView") ||
-    keysOpen.value
+    document.querySelector("dialog:modal")
   )
     return;
   const plain = !e.altKey && !e.metaKey && !e.ctrlKey;
