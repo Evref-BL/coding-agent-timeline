@@ -6,6 +6,7 @@ import { isMissing, parseRef, resolve, search, sessions, show } from "./access.t
 import type { Scope } from "./access.ts";
 import { ArgumentError } from "./errors.ts";
 import { dayNumber, timeOf } from "./time.ts";
+import { page } from "./page.ts";
 import { calls, events, prs } from "./work.ts";
 
 /** What an argument takes: a text, a flag, a whole number of 1 or more, a
@@ -110,6 +111,20 @@ export const COMMANDS = {
       limit: { type: "count", help: "at most this many pull requests (default 10)" },
     },
   },
+  page: {
+    help: "Writes the timeline page of the sessions in scope, or of the work on a repository's pull requests, cut to the window and opening on it, with what the references name marked: answers its path, the address that opens it and what it holds. The page holds prompts: it is written outside the project, for the person to open.",
+    args: {
+      repo: {
+        type: "string",
+        help: "the sessions whose calls ran on this repository's pull requests, owner/name or name, with its commits, pull requests and releases alone",
+      },
+      mark: { type: "list", help: "references to mark, as the other tools and the page give them" },
+      plugin: { type: "list", help: "plugins to build in, such as pharo" },
+      out: { type: "string", help: "the file to write, instead of a page in this package's cache folder" },
+      ...WHERE,
+      session: SESSION,
+    },
+  },
 } as const satisfies Record<string, Command>;
 
 export type CommandName = keyof typeof COMMANDS;
@@ -163,10 +178,10 @@ export function wordsOf(words: Given[string]): string {
 
 /**
  * A command's answer: a plain object, a Missing (`isMissing`) where what it
- * names cannot be found. An ArgumentError, or a BuildError, for a mistake
- * in what it was given.
+ * names cannot be found; page's once it is written. An ArgumentError, or a
+ * BuildError, for a mistake in what it was given.
  */
-export function answer(name: CommandName, given: Given, context: Context = {}): object {
+export function answer(name: CommandName, given: Given, context: Context = {}): object | Promise<object> {
   const command: Command = COMMANDS[name];
   for (const k of Object.keys(given))
     if (given[k] !== undefined && !Object.hasOwn(command.args, k) && k !== command.takes?.name)
@@ -241,6 +256,8 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         refresh: flag("refresh"),
         limit,
       });
+    case "page":
+      return page({ ...scope, repo: str("repo"), marks: list("mark"), plugins: list("plugin"), out: str("out") });
     case "show":
     case "resolve": {
       const ref = str("ref");

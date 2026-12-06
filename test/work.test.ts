@@ -42,7 +42,8 @@ function put(file: string, lines: readonly unknown[]): void {
 
 /** A gh, in `dir`, that answers GraphQL from the forge in `forge`, by
  * repository: the pull requests, the last updated first, a page at a time,
- * and each one's checks and reviews; it logs each query, one a line. */
+ * and each one's checks and reviews, none where FAKE_GH_DETAILS is "none";
+ * it logs each query, one a line. */
 function fakeGh(dir: string, forge: string, log: string): void {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
@@ -62,7 +63,7 @@ for (const m of q.matchAll(/(r\\d+):repository\\(owner:"([^"]+)",name:"([^"]+)"\
   data[m[1]] = { pullRequests: { pageInfo: { hasNextPage: to < sorted.length, endCursor: String(to) },
     nodes: sorted.slice(from, to).map((p) => ({ ...p, updatedAt: updated(p) })) } };
 }
-for (const m of q.matchAll(/(p\\d+):repository\\(owner:"([^"]+)",name:"([^"]+)"\\)\\{pullRequest\\(number:(\\d+)\\)/g)) {
+for (const m of process.env.FAKE_GH_DETAILS === "none" ? [] : q.matchAll(/(p\\d+):repository\\(owner:"([^"]+)",name:"([^"]+)"\\)\\{pullRequest\\(number:(\\d+)\\)/g)) {
   const pr = (list[m[2] + "/" + m[3]] || []).find((p) => p.number === Number(m[4]));
   data[m[1]] = pr && { pullRequest: { state: pr.state, reviews: { totalCount: 1 }, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { totalCount: 2, nodes: [{ conclusion: "SUCCESS" }, { conclusion: "FAILURE" }] } } } }] } } };
 }
@@ -489,6 +490,27 @@ describe("prs", () => {
       [["example/shop#7", null]],
     );
     process.env.XDG_CACHE_HOME = path.join(root, "cache");
+  });
+
+  test("says how many pull requests the forge gave no checks or reviews of", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    process.env.XDG_CACHE_HOME = path.join(root, "cache-unchecked");
+    process.env.FAKE_GH_DETAILS = "none";
+    try {
+      const a = answer();
+      assert.deepEqual(
+        a.prs.map((p) => [p.pr, p.checks ?? null]),
+        [
+          ["example/shop#8", null],
+          ["example/shop#7", null],
+        ],
+      );
+      assert.equal(a.unchecked, 2);
+    } finally {
+      delete process.env.FAKE_GH_DETAILS;
+      process.env.XDG_CACHE_HOME = path.join(root, "cache");
+    }
   });
 
   test("reads where a call acts: its file, its folder, where its command goes", () => {

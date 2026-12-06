@@ -72,7 +72,7 @@ after(async () => {
 });
 
 describe("the MCP server", () => {
-  test("serves the seven commands as read-only tools of their names, with their arguments", async () => {
+  test("serves the eight commands as tools of their names, with their arguments, all but page read-only", async () => {
     const { tools } = await client.listTools();
     assert.deepEqual(
       tools.map((t) => [t.name, t.title, t.annotations?.readOnlyHint, t.annotations?.openWorldHint]),
@@ -84,8 +84,12 @@ describe("the MCP server", () => {
         ["calls", "List Calls", true, false],
         ["events", "List Events", true, false],
         ["prs", "List Pull Requests", true, true],
+        ["page", "Write Timeline Page", false, true],
       ],
     );
+    const page = tools.find((t) => t.name === "page")!.annotations!;
+    assert.equal(page.destructiveHint, false);
+    assert.equal(page.idempotentHint, true);
     const search = tools.find((t) => t.name === "search")!.inputSchema as {
       properties: Record<string, { type?: string; description?: string; minimum?: number }>;
       required?: string[];
@@ -193,6 +197,27 @@ describe("the MCP server", () => {
     assert.equal(r.page, `claude:${A}/@2026-11-02T09:00:40Z/Bash`);
     const back = JSON.parse((await call(client, "resolve", { ref: r.page })).text) as { ref: string };
     assert.equal(back.ref, `claude:${A}/toolu_a05`);
+  });
+
+  test("writes the page as the command line does, and says why it writes none", async (t) => {
+    if (process.platform === "win32") return t.skip("the fixture's gh is a script");
+    const more = {
+      PATH: path.join(import.meta.dirname, "fixture", "bin") + path.delimiter + (process.env.PATH ?? ""),
+      XDG_CACHE_HOME: path.join(tmp, "cache"),
+    };
+    const writer = await connect(shop, [], more);
+    try {
+      const r = await call(writer, "page", { session: `claude:${A}`, mark: `claude:${A}/toolu_a04` });
+      assert.equal(r.error, false, r.text);
+      assert.equal(r.text, cli(shop, ["page", "--session", `claude:${A}`, "--mark", `claude:${A}/toolu_a04`], more));
+      const { page, sessions } = JSON.parse(r.text) as { page: string; sessions: number };
+      assert.ok(page.startsWith(path.join(tmp, "cache") + path.sep), page);
+      assert.equal(sessions, 1);
+      const none = await call(writer, "page", { project: "nowhere" });
+      assert.deepEqual(none, { text: "no session in scope", error: true });
+    } finally {
+      await writer.close();
+    }
   });
 
   test("answers what cannot be found as an error holding the command line's JSON", async () => {

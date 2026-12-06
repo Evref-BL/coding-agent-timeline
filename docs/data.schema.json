@@ -1367,6 +1367,14 @@
             "type": "string"
           },
           "description": "the lanes solo safe"
+        },
+        "markRefs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "a reference, as the agent commands and the panel give it"
+          },
+          "description": "what the page marks as it opens, where no marker is on it yet"
         }
       },
       "description": "an export's view: what its page opens on"

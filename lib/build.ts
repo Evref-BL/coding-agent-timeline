@@ -32,9 +32,10 @@ import { BuildError } from "./errors.ts";
 import { FAIL_CLASSES, failures } from "./failures.ts";
 import { PR_URL, readGithub, readGitlab } from "./forges.ts";
 import type { GithubPr, MergeRequest, Release } from "./forges.ts";
-import { GIT_COMMIT, GIT_OPTS, authorPattern, commitUrl, readGit } from "./git.ts";
+import { GIT_COMMIT, GIT_OPTS, authorPattern, commitUrl, readGit, sameRepo } from "./git.ts";
 import type { Commit, Repo } from "./git.ts";
 import { claude } from "./hosts/claude.ts";
+import { log, quietly } from "./log.ts";
 import { READERS } from "./hosts/index.ts";
 import { identity, redactor } from "./redact.ts";
 import type { Redactor, Who } from "./redact.ts";
@@ -48,7 +49,6 @@ import { coverageLine, projectLabel, readTranscripts, sameFolder } from "./trans
 import type { SubPrompt } from "./transcripts.ts";
 import type { Plugin, PluginCall, PromptKind, StartedSession } from "./types.ts";
 
-const log = (s: string) => process.stderr.write(s + "\n");
 const ISSUES = "https://github.com/Evref-BL/coding-agent-timeline/issues";
 const count = (n: number) => n.toLocaleString("en-US");
 
@@ -216,6 +216,33 @@ export interface EvidenceRange {
  * or a list of them. */
 export type EvidenceGiven = object | ((range: EvidenceRange) => unknown) | null | undefined | EvidenceGiven[];
 
+/** A page of some sessions, which `page` writes: the sessions, by their
+ * whole ids; the window it holds, in seconds, cut at its edges, which it
+ * opens on, an end not given its sessions' with a minute's margin; the one repository whose commits, pull requests and releases it
+ * holds, owner/name, else those of the repositories the sessions worked in;
+ * what its markers and views are kept under; the references it marks; the
+ * GitHub user it reads GitHub as, else none; and what is told what it holds. */
+export interface PageScope {
+  sessions: ReadonlySet<string>;
+  window: readonly [number | null, number | null];
+  repo?: string | null;
+  id: string;
+  marks?: readonly string[];
+  github?: string | null;
+  held?: (holds: PageHolds, window: [number, number]) => void;
+}
+
+/** What a page holds: its sessions, turns, calls, commits, pull requests
+ * and releases. */
+export interface PageHolds {
+  sessions: number;
+  turns: number;
+  calls: number;
+  commits: number;
+  prs: number;
+  releases: number;
+}
+
 /** What build takes: see build. */
 export interface BuildOptions {
   dir?: string;
@@ -232,6 +259,7 @@ export interface BuildOptions {
   keep?: Iterable<string> | null;
   who?: Who | null;
   evidence?: EvidenceGiven;
+  page?: PageScope | null;
 }
 
 /**
@@ -248,9 +276,18 @@ export interface BuildOptions {
  * takes, or of functions answering it, called with the session's folder and
  * range, {cwd, start, end} in seconds since the epoch, and the resources its
  * calls used, {plugin: {kind: [name]}}. A function that throws leaves its
- * message in the report. Answers the page's path.
+ * message in the report.
+ * With `page`, the page holds those sessions alone, in its window, and is
+ * written to `out`; it reads no config.json, builds in the plugins named
+ * alone, keeps no data for --reuse, and says nothing on stderr. Answers the
+ * page's path.
  */
-export async function build({
+export function build(o: BuildOptions = {}): Promise<string> {
+  return o.page ? quietly(() => written(o)) : written(o);
+}
+
+/** What build writes, and where. */
+async function written({
   dir = process.cwd(),
   since,
   github = true,
@@ -265,16 +302,17 @@ export async function build({
   keep = null,
   who = null,
   evidence: given = null,
+  page = null,
 }: BuildOptions = {}): Promise<string> {
-  // A report whose plugins are named needs nothing of config.json, which
-  // may be another tool's in a folder it runs in.
-  const config: Config = session && pluginNames != null ? {} : loadConfig(dir);
+  // A report whose plugins are named, or a page, needs nothing of
+  // config.json, which may be another tool's in a folder it runs in.
+  const config: Config = (session && pluginNames != null) || page ? {} : loadConfig(dir);
   const plugins = await loadPlugins(
     pluginNames ?? config.plugins ?? [],
     pluginNames != null ? "--plugin" : "config.json",
   );
   for (const item of evidenceItems(given)) if (typeof item !== "function") checkEvidence(item);
-  since = since || config.since;
+  since = page ? "" : since || config.since;
   const cache = path.join(dir, ".data.json");
   if (since && dayNumber(since) === null)
     throw new BuildError(`--since is to be a day such as 2026-10-01, not ${JSON.stringify(since)}`);
@@ -291,7 +329,9 @@ export async function build({
     }
     return writePage(dir, toWrite(data, blob, ".data.json", "run it without --reuse to build it again"));
   }
-  const me = session ? null : authorPattern(config, dir); // before the long read, so that a missing author stops it
+  // Before the long read, so that a missing author stops it; a page takes
+  // git's author, else anyone's commits.
+  const me = session ? null : authorPattern(config, dir, !!page);
   const reader = callReader(plugins);
   const { failClass, failPattern } = failures(plugins);
   const projects = claude.home();
@@ -300,7 +340,11 @@ export async function build({
 
   // A session is read with the others of its folder, which its forks share:
   // a record copied from another session is that session's.
-  const sources = claude.discover(projects).filter((s) => !session || sameFolder(s, session));
+  const found = claude.discover(projects);
+  const pageFolders = page && new Set(found.filter((s) => page.sessions.has(s.id)).map((s) => path.dirname(s.locator)));
+  const sources = found.filter(
+    (s) => (!session || sameFolder(s, session)) && (!pageFolders || pageFolders.has(path.dirname(s.locator))),
+  );
   const {
     coverage,
     sessions,
@@ -343,14 +387,27 @@ export async function build({
 
   /** A session read to its end, as every session started holds. */
   const info = (s: string) => sessions.get(s) as StartedSession;
+  // A page's window: what it was given, else from its sessions' first
+  // record to their last, a minute wider each side, so that what starts or
+  // ends there is not cut. Its sessions are those it names that ran in it.
+  let pageWin: [number, number] = [0, 0];
+  if (page) {
+    const own = [...sessions.keys()].filter((s) => page.sessions.has(s) && sessions.get(s)!.start !== null).map(info);
+    const a = page.window[0] ?? Math.min(...own.map((v) => v.start)) - 60,
+      b = page.window[1] ?? Math.max(...own.map((v) => v.end)) + 60;
+    pageWin = [a, Math.max(b, a + 60)];
+  }
+  const onPage = (s: string) =>
+    !page || (page.sessions.has(s) && info(s).start <= pageWin[1] && info(s).end >= pageWin[0]);
   // Sessions in order of their start, each fork right after its parent.
   const started = [...sessions.keys()]
-    .filter((s) => sessions.get(s)!.start !== null && (!session || s === session.id))
+    .filter((s) => sessions.get(s)!.start !== null && (!session || s === session.id) && onPage(s))
     .sort((a, b) => info(a).start - info(b).start);
+  const startedSet = new Set(started);
   const parent = new Map<string, string>();
   for (const s of started) {
     const fork = info(s).fork;
-    if (fork && !session && sessions.get(fork.session)?.start != null) parent.set(s, fork.session);
+    if (fork && !session && startedSet.has(fork.session)) parent.set(s, fork.session);
   }
   const children = new Map<string, string[]>();
   for (const s of started) if (parent.has(s)) groupOf(children, parent.get(s)).push(s);
@@ -364,12 +421,17 @@ export async function build({
   for (const s of started) if (!parent.has(s)) visit(s, 0);
   if (!sids.length)
     throw new BuildError(
-      session ? `session ${session.id} holds no prompt or call yet` : `no Claude Code sessions in ${projects}`,
+      session
+        ? `session ${session.id} holds no prompt or call yet`
+        : page
+          ? "none of the sessions in scope is a Claude Code session with a prompt or a call"
+          : `no Claude Code sessions in ${projects}`,
     );
   const t0 = Math.floor(Math.trunc(sids.reduce((m, s) => Math.min(m, info(s).start), Infinity)) / 3600) * 3600;
-  since = since || localDay(t0);
-  // A report narrowed to a window keeps what ran in it, cut at its edges.
-  const win = session && (from || to) ? reportWindow(info(sids[0]), from, to) : null;
+  since = page ? localDay(pageWin[0]) : since || localDay(t0);
+  // A report narrowed to a window, and a page, keep what ran in it, cut at
+  // its edges.
+  const win = page ? pageWin : session && (from || to) ? reportWindow(info(sids[0]), from, to) : null;
   const clamp = (t: number) => Math.min(Math.max(t, win![0]), win![1]);
   const inWin = (a: number, b: number) => !win || (a <= win[1] && b >= win[0]);
   const sidx = new Map(sids.map((s, i) => [s, i]));
@@ -511,6 +573,12 @@ export async function build({
   // The prompts whose turn is in the window, by their index in plist.
   const pmap = plist.map(() => -1),
     outPrompts: OutPrompt[] = [];
+  /** The page's prompt a session was in at a time: -1 for none, or one the
+   * window leaves out. */
+  const shownAt = (sid: string, t: number) => {
+    const at = promptAt(sid, t);
+    return at >= 0 ? pmap[at] : -1;
+  };
   plist.forEach((p, i) => {
     if (!inWin(p.t, pEnd[i])) return;
     pmap[i] = outPrompts.length;
@@ -544,7 +612,13 @@ export async function build({
     if (mx.length) out.mx = mx;
     outPrompts.push(out);
   });
-  if (win) outSessions[0].cost = plist.reduce((sum, p, i) => sum + (pmap[i] >= 0 ? costs[i] : 0), 0);
+  // Cut to a window, a session costs what its turns in it cost.
+  if (win) {
+    for (const o of outSessions) o.cost = 0;
+    plist.forEach((p, i) => {
+      if (pmap[i] >= 0) outSessions[sidx.get(p.sid)!].cost += costs[i];
+    });
+  }
   for (const o of outSessions) o.cost = roundTo(o.cost, 2);
   if (unpriced.size)
     log(
@@ -572,7 +646,7 @@ export async function build({
   const cidx = new Map<string, number>(),
     agentSeqs: [t: number, seq: number][][] = [];
   // With a session: each call's id, which its reference spells.
-  const callIds: string[] | null = session ? [] : null;
+  const callIds: string[] | null = session || page ? [] : null;
   // With a session: each call's arguments and answer, by call.
   const inDepth: InDepth | null = session ? { args: [], answers: [] } : null;
   // Failed calls: call, class, pattern and message, the last two by index.
@@ -625,8 +699,7 @@ export async function build({
         });
       }
     }
-    const at = promptAt(c.sid, c.t),
-      k = at >= 0 ? pmap[at] : -1;
+    const k = shownAt(c.sid, c.t);
     if (res && res[1]) {
       const msg = res[2]!,
         pat = failPattern(msg);
@@ -736,11 +809,22 @@ export async function build({
     }
   }
 
-  // Git and GitHub.
+  // Git and GitHub: a page's, of its sessions' folders, of its one
+  // repository where it names one, in its window.
   const cwds = new Set<string>();
-  for (const v of sessions.values()) for (const c of v.cwds) cwds.add(c);
+  for (const v of page ? sids.map(info) : sessions.values()) for (const c of v.cwds) cwds.add(c);
   const skipDirs = new Set(["node_modules", "Library", ...plugins.flatMap((p) => [...(p.SKIP_DIRS ?? [])])]);
-  const [repos, commits]: [Repo[], Commit[]] = session ? [[], []] : readGit(cwds, since, me!, skipDirs);
+  const isRepo = (name: string) => !page?.repo || sameRepo(name, page.repo);
+  const inWindow = (t: number) => !page || (t >= pageWin[0] && t <= pageWin[1]);
+  let [repos, commits]: [Repo[], Commit[]] = session ? [[], []] : readGit(cwds, since, me!, skipDirs);
+  if (page) {
+    const kept = repos.map((r, i) => (isRepo(r.name) ? i : -1)).filter((i) => i >= 0);
+    const at = new Map(kept.map((i, j) => [i, j]));
+    commits = commits
+      .filter((c) => at.has(c[2]) && inWindow(c[0]))
+      .map(([t, ct, r, ...rest]): Commit => [t, ct, at.get(r)!, ...rest]);
+    repos = kept.map((i) => repos[i]);
+  }
   // A repository's projects: those of the sessions that worked in it, or in
   // a folder it was found under.
   const sep = path.sep;
@@ -801,7 +885,7 @@ export async function build({
       sha.slice(0, 10),
       subj,
       c ? (sidx.get(c.sid) ?? -1) : -1,
-      c ? promptAt(c.sid, c.t) : -1,
+      c ? shownAt(c.sid, c.t) : -1,
       ...(Math.abs(ct - t) > 60 ? [Math.trunc(ct - t0)] : []),
     ] as OutCommit);
   }
@@ -810,11 +894,22 @@ export async function build({
       `git: ${repos.length} repositories, ${commits.length} commits, ${commitOut.filter((c) => c[4] >= 0).length} tied to a session`,
     );
 
-  // Each forge is read when config.json names it.
-  const ghUser = config.github?.user,
+  // Each forge is read when config.json names it; a page reads GitHub as
+  // the user it is given: the pull requests open in its window and the
+  // releases in it, of its repositories.
+  const ghUser = page ? page.github : config.github?.user,
     gitlabHost = config.gitlab?.host;
-  const [ghPrs, ghReleases]: [GithubPr[], Release[]] =
-    ghUser && github && !session ? readGithub(since, repos, ghUser) : [[], []];
+  let [ghPrs, ghReleases]: [GithubPr[], Release[]] =
+    ghUser && github && !session ? readGithub(since, repos, ghUser, !!page) : [[], []];
+  if (page) {
+    const held = new Set(repos.map((r) => r.name.toLowerCase()));
+    const ours = (name: string) => (page.repo ? sameRepo(name, page.repo) : held.has(name.toLowerCase()));
+    const shut = (p: GithubPr) => ((p.mergedAt ?? p.closedAt) ? when(p.mergedAt ?? p.closedAt!) : Infinity);
+    ghPrs = ghPrs.filter(
+      (p) => ours(p.repository.nameWithOwner) && when(p.createdAt) <= pageWin[1] && shut(p) >= pageWin[0],
+    );
+    ghReleases = ghReleases.filter((x) => ours(x.repo) && inWindow(typeof x.t === "string" ? when(x.t) : x.t));
+  }
   const prs: PullRequest[] = ghPrs.map((p) => ({
     repo: p.repository.nameWithOwner,
     number: p.number,
@@ -847,7 +942,7 @@ export async function build({
     if (cid && calls.has(cid)) {
       const c = calls.get(cid)!;
       s = sidx.get(c.sid) ?? -1;
-      k = promptAt(c.sid, c.t);
+      k = shownAt(c.sid, c.t);
     } else if (linkByUrl.has(key)) s = sidx.get(linkByUrl.get(key)![0])!;
     const out: OutPr = {
       r: p.repo,
@@ -960,8 +1055,34 @@ export async function build({
     prs: outPrs,
     releases: outRel,
     plugins: outPlugins,
-    prices: { ref: PRICES_REF, rows: pricesOf(new Set([...usage.values()].map((u) => u[8]))) },
+    // The models of the sessions it holds: a report's or a page's folder
+    // holds others.
+    prices: {
+      ref: PRICES_REF,
+      rows: pricesOf(new Set([...usage.values()].filter((u) => sidx.has(u[0])).map((u) => u[8]))),
+    },
   };
+  page?.held?.(
+    {
+      sessions: outSessions.length,
+      turns: outPrompts.length,
+      calls: flat.length / 8,
+      commits: commitOut.length,
+      prs: outPrs.length,
+      releases: outRel.length,
+    },
+    pageWin,
+  );
+  if (page)
+    // A page: its window, what its markers and views are kept under, its
+    // calls' ids, which the agent's references name, and the references it
+    // marks as it opens.
+    Object.assign(data, {
+      id: page.id,
+      span: [Math.trunc(pageWin[0] - t0), Math.ceil(pageWin[1] - t0)],
+      callIds,
+      ...(page.marks?.length && { init: { markRefs: [...page.marks] } }),
+    });
   if (session) {
     // A report: the session's own view, its own lanes, and what the export
     // starts from in its page. Its range is what --from and --to give, else
@@ -988,6 +1109,7 @@ export async function build({
       path.resolve(dir, out ?? path.join(folder ?? ".", `report-${cut(session.id, 8)}.html`)),
     );
   }
+  if (page) return writePage(dir, blob, path.resolve(dir, out ?? "timeline.html"));
   fs.writeFileSync(cache, blob);
   return writePage(dir, blob);
 }

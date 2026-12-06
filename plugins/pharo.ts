@@ -23,6 +23,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { log } from "../lib/log.ts";
 import { Pattern, cut, isDict, length, or, show, splitLines, strip, truthy } from "../lib/text.ts";
 import type { Kind, PluginCall, ResourceItem, ResourceType } from "../lib/types.ts";
 
@@ -277,9 +278,9 @@ export function resources(calls: PluginCall<PharoFields>[], t0: number): Resourc
     }
   }
   const n = (x: number) => x.toLocaleString("en-US");
-  process.stderr.write(
+  log(
     `images: ${n(inferred)} of ${n(unnamed.length)} Pharo calls naming no image given to the one image up ` +
-      `(${n(noneUp)} with none up, ${n(severalUp)} with several)\n`,
+      `(${n(noneUp)} with none up, ${n(severalUp)} with several)`,
   );
 
   // When each image ran: from a create, start or call to a stop or delete.

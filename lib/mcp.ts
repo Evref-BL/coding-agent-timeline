@@ -21,11 +21,12 @@ const TITLES: Record<CommandName, string> = {
   calls: "List Calls",
   events: "List Events",
   prs: "List Pull Requests",
+  page: "Write Timeline Page",
 };
 
 const INSTRUCTIONS =
-  "Read-only answers about the coding agent sessions this machine keeps: what was asked, said and done, where, " +
-  "and the pull requests the work went to. Each answer names sessions, messages and calls by references that " +
+  "Answers about the coding agent sessions this machine keeps: what was asked, said and done, where, " +
+  "and the pull requests the work went to; page writes their timeline page for the person to open. Each answer names sessions, messages and calls by references that " +
   "show and resolve take back. Without all, project or session, a tool looks in the sessions started in the " +
   "working folder or under it.";
 
@@ -80,9 +81,9 @@ export function inputSchema(name: CommandName) {
 }
 
 /** A command's answer as a tool's result. */
-export function toolResult(name: CommandName, given: Given, context: Context): CallToolResult {
+export async function toolResult(name: CommandName, given: Given, context: Context): Promise<CallToolResult> {
   try {
-    const got = answer(name, given, context);
+    const got = await answer(name, given, context);
     return { content: [{ type: "text", text: JSON.stringify(got) }], ...(isMissing(got) && { isError: true }) };
   } catch (e) {
     if (e instanceof ArgumentError) return { content: [{ type: "text", text: e.worded((a) => a) }], isError: true };
@@ -120,7 +121,11 @@ export function timelineServer(context: Context): McpServer {
         title: TITLES[name],
         description: COMMANDS[name].help,
         inputSchema: inputSchema(name),
-        annotations: { readOnlyHint: true, openWorldHint: name === "prs" },
+        // page writes a file of its own, and each tool reads only.
+        annotations:
+          name === "page"
+            ? { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+            : { readOnlyHint: true, openWorldHint: name === "prs" },
       },
       (args) => toolResult(name, args as Given, context),
     );

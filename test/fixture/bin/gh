@@ -15,10 +15,52 @@ const field = (name) => {
 };
 if (args[0] === "auth" && args[1] === "token") {
   process.stdout.write(github.token + "\n");
+} else if (args[0] === "api" && args[1] === "user") {
+  // The user gh is logged in as, as --jq .login prints it.
+  process.stdout.write(args.includes("--jq") ? "tester\n" : JSON.stringify({ login: "tester" }));
+} else if (args[0] === "api" && args[1] === "graphql" && /\brepository\(/.test(field("query"))) {
+  // A repository's pull requests, all on one page, and each one's checks and
+  // reviews: what prs asks.
+  const q = field("query");
+  const data = {};
+  const of = (owner, name) => github.prs.filter((p) => p.repository.nameWithOwner === `${owner}/${name}`);
+  for (const m of q.matchAll(/(r\d+):repository\(owner:"([^"]+)",name:"([^"]+)"\)\{pullRequests\(/g))
+    data[m[1]] = {
+      pullRequests: {
+        pageInfo: { hasNextPage: false, endCursor: null },
+        nodes: of(m[2], m[3]).map((p) => ({ ...p, updatedAt: p.closedAt || p.createdAt })),
+      },
+    };
+  for (const m of q.matchAll(/(p\d+):repository\(owner:"([^"]+)",name:"([^"]+)"\)\{pullRequest\(number:(\d+)\)/g)) {
+    const pr = of(m[2], m[3]).find((p) => p.number === Number(m[4]));
+    data[m[1]] = pr && {
+      pullRequest: {
+        state: pr.state,
+        reviews: { totalCount: 0 },
+        commits: {
+          nodes: [
+            { commit: { statusCheckRollup: { contexts: { totalCount: 1, nodes: [{ conclusion: "SUCCESS" }] } } } },
+          ],
+        },
+      },
+    };
+  }
+  process.stdout.write(JSON.stringify({ data }));
 } else if (args[0] === "api" && args[1] === "graphql") {
-  // A week's pull requests, a page of one each, so that the build pages.
-  const m = /created:(\S+)\.\.(\S+)/.exec(field("q"));
-  const found = github.prs.filter((p) => p.createdAt.slice(0, 10) >= m[1] && p.createdAt.slice(0, 10) <= m[2]);
+  // A week's pull requests, or those created before a day and open or
+  // closed since, a page of one each, so that the build pages.
+  const q = field("q");
+  const range = /created:(\S+)\.\.(\S+)/.exec(q),
+    before = /created:<(\S+)/.exec(q),
+    updated = /updated:>=(\S+)/.exec(q);
+  const day = (t) => t.slice(0, 10);
+  const found = github.prs.filter(
+    (p) =>
+      (!range || (day(p.createdAt) >= range[1] && day(p.createdAt) <= range[2])) &&
+      (!before || day(p.createdAt) < before[1]) &&
+      (!updated || day(p.closedAt || p.createdAt) >= updated[1]) &&
+      (!/\bis:open\b/.test(q) || p.state === "OPEN"),
+  );
   const at = Number(field("after") ?? 0);
   const nodes = found.slice(at, at + 1);
   process.stdout.write(

@@ -244,6 +244,12 @@ it.
   and press Enter.
 - Add `#ref=` and the reference, URL-encoded, to the page's address to open
   it as the page opens.
+- Add `#view=FROM..TO` to show a range: days, such as
+  `2026-12-02..2026-12-06`, from the first one's midnight to the end of the
+  last, or times, such as `2026-12-02T14:00`. Add `mark=` and a reference,
+  given again for more, to put a marker on what each names, unless one is
+  there already. Join them with `&`:
+  `#view=2026-12-02..2026-12-06&mark=REF&mark=REF&ref=REF`.
 - Give it to an agent: `coding-agent-timeline show REF` gives the agent what
   it names.
 
