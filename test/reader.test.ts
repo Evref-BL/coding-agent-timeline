@@ -404,10 +404,11 @@ test("a session read alone gives the records it gives read with the others of it
     [K, 21],
   ] as const)
     fs.utimesSync(file(sid), at(s), at(s));
+  // K was created after the others, whose creation the read takes from the
+  // file system: only macOS moves it back with their times.
+  const created = Date.now() / 1000 + 1;
   const kept: SourceRecord[] = [];
-  const alone = claude.read([{ ...d.found.find((s) => s.id === K)!, updated: at(21), created: now / 1000 }], (x) =>
-    kept.push(x),
-  );
+  const alone = claude.read([{ ...d.found.find((s) => s.id === K)!, updated: at(21), created }], (x) => kept.push(x));
   assert.deepEqual([...alone.sessions.keys()].sort(), [P, K]);
   assert.equal(alone.sessions.get(P)!.end, at(11));
   assert.deepEqual(
@@ -421,7 +422,7 @@ test("a session read alone gives the records it gives read with the others of it
   // Not exact, K is read alone, and takes what it copied for its own.
   const quick: SourceRecord[] = [];
   const fast = claude.read(
-    [{ ...d.found.find((s) => s.id === K)!, updated: at(21), created: now / 1000 }],
+    [{ ...d.found.find((s) => s.id === K)!, updated: at(21), created }],
     (x) => quick.push(x),
     undefined,
     { exact: false },
@@ -733,10 +734,13 @@ test("a transcript holding copies after records of its own is read alone with th
   const all = claude.read(found, (x) => whole.push(x));
   // A copy read again tells nothing of its session: P's folder is its own.
   assert.deepEqual([...all.sessions.get(P)!.cwds], ["/work/c"]);
+  // Read alone, Q and R find P by its creation on the file system, which
+  // only macOS moves back with its times: they were created after it.
+  const created = Date.now() / 1000 + 1;
   for (const sid of [Q, R]) {
     const src = found.find((s) => s.id === sid)!;
     const got: SourceRecord[] = [];
-    const alone = claude.read([src], (x) => got.push(x));
+    const alone = claude.read([{ ...src, created }], (x) => got.push(x));
     const want = whole.filter((x) => x.locator === src.locator);
     assert.ok(want.some((x) => x.copied && x.session === P));
     assert.deepEqual(got, want);
