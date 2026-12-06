@@ -6,6 +6,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import type { ParseArgsOptionsConfig } from "node:util";
 import { isMissing, parseRef, resolve, search, sessions, show as showRef } from "./access.ts";
+import { calls, events, prs } from "./work.ts";
 import type { Scope } from "./access.ts";
 import { REPORT_PARTS, build, checkEvidence, ensureTemplate, openPage } from "./build.ts";
 import type { Evidence, EvidenceGiven } from "./build.ts";
@@ -61,8 +62,42 @@ const SHOW_OPTIONS = {
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
 const RESOLVE_OPTIONS = { help: { type: "boolean", short: "h" } } as const satisfies ParseArgsOptionsConfig;
+const CALLS_OPTIONS = {
+  ...SESSIONS_OPTIONS,
+  session: { type: "string" },
+  tool: { type: "string", multiple: true },
+  args: { type: "string", multiple: true },
+  who: { type: "string" },
+  failed: { type: "boolean" },
+  by: { type: "string", multiple: true },
+  split: { type: "string" },
+} as const satisfies ParseArgsOptionsConfig;
+const EVENTS_OPTIONS = {
+  kind: { type: "string", multiple: true },
+  since: { type: "string" },
+  until: { type: "string" },
+  limit: { type: "string" },
+  help: { type: "boolean", short: "h" },
+} as const satisfies ParseArgsOptionsConfig;
+const PRS_OPTIONS = {
+  ...SESSIONS_OPTIONS,
+  session: { type: "string" },
+  repo: { type: "string" },
+  state: { type: "string" },
+  tool: { type: "string", multiple: true },
+  args: { type: "string", multiple: true },
+  refresh: { type: "boolean" },
+} as const satisfies ParseArgsOptionsConfig;
 /** The commands an agent asks, and their options. */
-const ASK = { sessions: SESSIONS_OPTIONS, search: SEARCH_OPTIONS, show: SHOW_OPTIONS, resolve: RESOLVE_OPTIONS };
+const ASK = {
+  sessions: SESSIONS_OPTIONS,
+  search: SEARCH_OPTIONS,
+  show: SHOW_OPTIONS,
+  resolve: RESOLVE_OPTIONS,
+  calls: CALLS_OPTIONS,
+  events: EVENTS_OPTIONS,
+  prs: PRS_OPTIONS,
+};
 
 const reportSynopsis = (
   command: string,
@@ -76,7 +111,12 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} search WORDS... [--who WHO]... [--kind KIND]...
        ${" ".repeat(TIMELINE.length)}        [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
        ${TIMELINE} show REF [--size CHARS]
-       ${TIMELINE} resolve REF`;
+       ${TIMELINE} resolve REF
+       ${TIMELINE} calls [--tool NAME]... [--args WORDS]... [--who WHO] [--failed] [--by DIM]... [--split TIME]
+       ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
+       ${TIMELINE} events [--kind KIND]... [--since TIME] [--until TIME] [--limit N]
+       ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh]
+       ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]`;
 
 /** Text cut into lines of `width` at most, at spaces. */
 const wrap = (text: string, width = 78) =>
@@ -157,8 +197,8 @@ its own script and nothing else: nothing the sender wrote runs on your machine."
   --open           open it once written, in the app that opens .html files
 
 ${wrap(
-  "sessions, search, show and resolve answer an agent's questions about this machine's past sessions, in one line \
-of JSON. They tell the person's own words from what the host adds to them, name each session, message and call by \
+  "sessions, search, show, resolve, calls, events and prs answer an agent's questions about this machine's past sessions, \
+in one line of JSON. They tell the person's own words from what the host adds to them, name each session, message and call by \
 a reference that show and resolve take back, and blank strings shaped like secrets. docs/agent-access.md says what \
 each answers.",
 )}
@@ -185,7 +225,33 @@ each answers.",
                    for a session, its turns
   --size CHARS     how many characters of JSON to print at most (default 4000,
                    1000 at the least)
-  resolve REF      what a reference names, and where, or why it cannot be found`;
+  resolve REF      what a reference names, and where, or why it cannot be found
+  calls            the calls, newest first: each one's reference, tool,
+                   arguments in short, seconds until its result, and whether
+                   it failed
+  --tool NAME      calls of this tool only, in any case, * for any end, such
+                   as LSP or mcp__pharo*; may be given again
+  --args WORDS     calls whose arguments hold every word, matched as search
+                   matches them; given again, those holding either
+  --who WHO        calls only: agent (the session's own) or subagent
+  --failed         only the calls that failed
+  --by DIM         count the calls by tool, day, week, hour, session or
+                   project instead; may be given twice, as day then tool
+  --split TIME     count each side of a time apart, with its sessions and
+                   turns, by tool unless --by says otherwise
+  events           what changed on this machine, newest first: plugins
+                   installed, the host's version, settings and guidance
+                   written, releases tagged
+  --kind KIND      events only: plugin, host, config, guidance or release;
+                   may be given again
+  prs              the pull requests the sessions worked on, the last active
+                   first: the sessions whose calls ran on each one's branch,
+                   their turns, calls, failures and seconds, and from GitHub
+                   its title, state, dates, checks and reviews
+  --repo NAME      prs only: of this repository, owner/name or name
+  --state STATE    prs only: open, merged or closed
+  --refresh        prs only: ask GitHub again, not what it answered in the
+                   last 15 minutes`;
 
 /** A command's answer to a mistake in its arguments: status 2. */
 function usageError(synopsis: string, command: string, message: string): number {
@@ -365,6 +431,37 @@ function ask(name: keyof typeof ASK, argv: string[]): number {
         query: positionals.map((p) => (/\s/.test(p.trim()) && !p.includes('"') ? `"${p}"` : p)).join(" "),
         who: (args.who as string[] | undefined) ?? [],
         kinds: (args.kind as string[] | undefined) ?? [],
+        limit,
+      });
+    } else if (name === "calls") {
+      if (positionals.length) return fail(`calls takes no ${JSON.stringify(positionals[0])}: --tool names a tool`);
+      answer = calls({
+        ...scope,
+        tools: (args.tool as string[] | undefined) ?? [],
+        args: (args.args as string[] | undefined) ?? [],
+        who: str("who"),
+        failed: args.failed === true,
+        by: (args.by as string[] | undefined) ?? [],
+        split: str("split") === undefined ? undefined : timeArg("split", str("split")!),
+        limit,
+      });
+    } else if (name === "events") {
+      if (positionals.length) return fail(`events takes no ${JSON.stringify(positionals[0])}: --kind names a kind`);
+      answer = events({
+        kinds: (args.kind as string[] | undefined) ?? [],
+        since: scope.since,
+        until: scope.until,
+        limit,
+      });
+    } else if (name === "prs") {
+      if (positionals.length) return fail(`prs takes no ${JSON.stringify(positionals[0])}: --repo names a repository`);
+      answer = prs({
+        ...scope,
+        repo: str("repo"),
+        state: str("state"),
+        tools: (args.tool as string[] | undefined) ?? [],
+        args: (args.args as string[] | undefined) ?? [],
+        refresh: args.refresh === true,
         limit,
       });
     } else if (name === "sessions") {

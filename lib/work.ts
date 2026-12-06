@@ -1,0 +1,1471 @@
+// What an agent asks of the work itself: the calls, listed or counted by
+// tool, time, session or project, with their failures and how long they
+// took, and either side of a time; and what changed on this machine around
+// them: the plugins installed, the host updated, the settings and the
+// guidance written, the releases tagged. The same scope, references and
+// readers as lib/access.ts, and answers as plain objects, the essentials
+// first, with counts of what was left out.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  NotFound,
+  argsOf,
+  currentOf,
+  discoverAll,
+  inWindow,
+  lineFilter,
+  matchesAll,
+  parseQuery,
+  parseRef,
+  partOf,
+  readAll,
+  refOf,
+  scopeAnswer,
+  scoped,
+  stamp,
+} from "./access.ts";
+import type { Found, InScope, Missing, Scope, ScopeAnswer } from "./access.ts";
+import { waitsForUser } from "./calls.ts";
+import { BuildError } from "./errors.ts";
+import { git, repoName, run } from "./git.ts";
+import { READERS } from "./hosts/index.ts";
+import { secretsRedactor } from "./redact.ts";
+import type { HostName, LineHolds, SessionSource, SourceRecord } from "./sources.ts";
+import { localDay } from "./time.ts";
+
+// --- Lines read --------------------------------------------------------------
+
+const TOOL_USE = Buffer.from('"type":"tool_use"');
+const NAME_KEY = Buffer.from('"name":"');
+const CALL_KEY = Buffer.from('"tool_use_id":"');
+
+/** The string a line's bytes hold after `key`, up to its closing quote. */
+function valueAfter(line: Buffer, key: Buffer, from = 0): string | null {
+  const i = line.indexOf(key, from);
+  if (i < 0) return null;
+  const a = i + key.length,
+    b = line.indexOf(34, a);
+  return b > a && b - a <= 200 ? line.toString("latin1", a, b) : null;
+}
+
+/** Whether a response's bytes call a tool whose name `match` takes. */
+function callsMatching(line: Buffer, match: (name: string) => boolean): boolean {
+  for (let i = line.indexOf(NAME_KEY); i >= 0; i = line.indexOf(NAME_KEY, i + 1)) {
+    const name = valueAfter(line, NAME_KEY, i);
+    if (name !== null && match(name)) return true;
+  }
+  return false;
+}
+
+/** Tool names as given, matching a call's in any case, `*` matching any
+ * end; null for none given, which matches every call. */
+export function toolMatcher(given: readonly string[] = []): ((name: string) => boolean) | null {
+  const names = given
+    .flatMap((g) => g.split(","))
+    .map((g) => g.trim().toLowerCase())
+    .filter(Boolean);
+  if (!names.length) return null;
+  const tests = names.map((n) =>
+    n.endsWith("*") ? (x: string) => x.startsWith(n.slice(0, -1)) : (x: string) => x === n,
+  );
+  return (name) => {
+    const l = name.toLowerCase();
+    return tests.some((t) => t(l));
+  };
+}
+
+/** The records of a read that are not copies, or that stand for an original
+ * no longer on this machine, each with the session whose transcript holds
+ * it, which says whether it is in the scope. */
+function originals(present: Set<string>, holderOf: Map<string, string>) {
+  return (r: SourceRecord): string | null => {
+    if (!r.copied) return r.session;
+    return present.has(r.session) ? null : (holderOf.get(r.locator) ?? r.session);
+  };
+}
+
+/** The asking session's current turn, the question itself, which the
+ * answers leave out: `see` each turn as it is read, then `asks` says
+ * whether a record of a session, by its holder, at a time is in it. */
+function currentTurn(o: Scope) {
+  const id = o.current ? (o.current.includes(":") ? parseRef(o.current).session : o.current) : null;
+  let from = Infinity;
+  return {
+    see(r: SourceRecord) {
+      if (id !== null && r.type === "turn" && r.session === id && r.agent === "" && !r.copied && r.t !== null)
+        from = from === Infinity ? r.t : Math.max(from, r.t);
+    },
+    asks: (holder: string, t: number) => holder === id && t >= from,
+  };
+}
+
+/** Where each transcript is, by the session it is of. */
+function holders(found: ReturnType<typeof discoverAll>) {
+  const holderOf = new Map<string, string>();
+  for (const s of found) for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) holderOf.set(loc, s.id);
+  return holderOf;
+}
+
+// --- calls ------------------------------------------------------------------
+
+/** What calls takes: which calls, by tool name, by words their arguments
+ * hold (every word of one of `args`), whose, failed only; how to count them,
+ * `by` one or two of DIMS; a time to answer either side of; how many calls
+ * or rows at most; and where. */
+export interface CallsOptions extends Scope {
+  tools?: readonly string[];
+  args?: readonly string[];
+  who?: string;
+  failed?: boolean;
+  by?: readonly string[];
+  split?: number;
+  limit?: number;
+}
+
+/** What calls are counted by. */
+export const DIMS = ["tool", "day", "week", "hour", "session", "project"] as const;
+export type Dim = (typeof DIMS)[number];
+const TIMES = new Set<Dim>(["day", "week", "hour"]);
+
+/** A call, with its reference, when it was made, its tool, its arguments in
+ * short, how long it took until its result, whether it failed, whether it
+ * waited for the user's answer, and the subagent that made it. */
+export interface CallLine {
+  ref: string;
+  t: string;
+  tool: string;
+  args: string;
+  secs?: number;
+  error?: true;
+  waits?: true;
+  subagent?: string;
+}
+
+/** The calls of one value of each dimension counted by: how many, how many
+ * failed, and their seconds, each call's from it to its result. */
+export type CallRow = { [d in Dim]?: string } & { calls: number; failed: number; secs: number };
+
+/** What a span holds: its sessions, its turns, the calls asked for, the
+ * failed among them and their seconds. */
+export interface Totals {
+  sessions: number;
+  turns: number;
+  calls: number;
+  failed: number;
+  secs: number;
+}
+
+/** One side of a split: its totals and its rows, and how many rows were
+ * left out. */
+export interface Side extends Totals {
+  rows: CallRow[];
+  more?: number;
+}
+
+/** What calls answers: where it looked and its totals; then the calls,
+ * newest first, or the rows counted; or, split, each side's; and how many
+ * were left out. */
+export interface CallsAnswer {
+  scope: ScopeAnswer;
+  total?: Totals;
+  calls?: CallLine[];
+  rows?: CallRow[];
+  split?: string;
+  before?: Side;
+  after?: Side;
+  more?: number;
+  unreadable?: number;
+}
+
+interface Call {
+  host: HostName;
+  /** The session that made it, and the one whose transcript holds it. */
+  session: string;
+  holder: string;
+  agent: string;
+  id: string | null;
+  turn: string | null;
+  t: number;
+  tool: string;
+  /** Its arguments, read again for the calls listed only. */
+  input?: unknown;
+  end: number | null;
+  error: boolean;
+  waits: boolean;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** A time's ISO week, local, such as 2026-W49. */
+function isoWeek(t: number): string {
+  const d = new Date(t * 1000);
+  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const dow = (day.getDay() + 6) % 7;
+  day.setDate(day.getDate() - dow + 3); // the week's Thursday names its year
+  const first = new Date(day.getFullYear(), 0, 4);
+  const week = 1 + Math.round(((day.getTime() - first.getTime()) / 86400000 - 3 + ((first.getDay() + 6) % 7)) / 7);
+  return `${day.getFullYear()}-W${pad(week)}`;
+}
+
+const secs = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * The calls in a scope: the newest first, or counted `by` one or two
+ * dimensions; either side of `split`, a time, each side with its sessions
+ * and turns, so that rates compare. A call's seconds run from it to its
+ * result: calls made at once each count theirs.
+ */
+export function calls(o: CallsOptions): CallsAnswer | Missing {
+  const match = toolMatcher(o.tools);
+  const queries = (o.args ?? []).map(parseQuery).filter((q) => q.length);
+  const argLines = queries.map(lineFilter);
+  const argsMatch = (input: unknown) => {
+    if (!queries.length) return true;
+    const text = typeof input === "string" ? input : (JSON.stringify(input) ?? "");
+    return queries.some((q) => matchesAll(q, text));
+  };
+  const who = o.who === undefined ? null : o.who.trim().toLowerCase();
+  if (who !== null && who !== "agent" && who !== "subagent")
+    throw new BuildError(`--who takes agent or subagent, not ${JSON.stringify(o.who)}`);
+  const by = (o.by ?? [])
+    .flatMap((b) => b.split(","))
+    .map((b) => b.trim().toLowerCase())
+    .filter(Boolean);
+  for (const b of by)
+    if (!(DIMS as readonly string[]).includes(b))
+      throw new BuildError(`--by takes ${DIMS.join(", ")}, not ${JSON.stringify(b)}`);
+  if (by.length > 2) throw new BuildError("--by takes one or two of them");
+  const dims = (by.length ? by : o.split !== undefined ? ["tool"] : []) as Dim[];
+  const limit = o.limit ?? (dims.length ? 50 : 20);
+  const inTime = (t: number | null): t is number =>
+    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+
+  const found = discoverAll();
+  const present = new Set(found.map((s) => s.id));
+  const hostOf = new Map(found.map((s) => [s.id, s.host]));
+  const original = originals(present, holders(found));
+  const wantedCalls = new Set<string>();
+  const wanted = (line: Buffer, holds: LineHolds) => {
+    if (holds === "response")
+      return (
+        line.includes(TOOL_USE) &&
+        (match === null || callsMatching(line, match)) &&
+        (!argLines.length || argLines.some((f) => f(line)))
+      );
+    if (holds !== "result") return false;
+    const id = valueAfter(line, CALL_KEY);
+    return id !== null && wantedCalls.has(id);
+  };
+  const all: Call[] = [];
+  const byId = new Map<string, Call>();
+  const turns: { session: string; holder: string; t: number }[] = [];
+  const seenTurns = new Set<string>();
+  const seenCalls = new Set<string>();
+  const asking = currentTurn(o);
+  const onRecord = (r: SourceRecord) => {
+    const holder = original(r);
+    if (holder === null) return;
+    asking.see(r);
+    if (r.type === "turn") {
+      if (r.agent !== "" || !inTime(r.t)) return;
+      const key = `${r.session}\0${r.id}`;
+      if (seenTurns.has(key)) return;
+      seenTurns.add(key);
+      turns.push({ session: r.session, holder, t: r.t });
+    } else if (r.type === "call") {
+      if (r.name === null || !inTime(r.t) || (match !== null && !match(r.name)) || !argsMatch(r.input)) return;
+      if (who !== null && (who === "agent") !== (r.agent === "")) return;
+      if (r.id !== null) {
+        const key = `${r.session}\0${r.agent}\0${r.id}`;
+        if (seenCalls.has(key)) return;
+        seenCalls.add(key);
+        wantedCalls.add(r.id);
+      }
+      const c: Call = {
+        host: hostOf.get(holder) ?? "claude",
+        session: r.session,
+        holder,
+        agent: r.agent,
+        id: r.id,
+        turn: r.turn,
+        t: r.t,
+        tool: r.name,
+        end: null,
+        error: false,
+        waits: waitsForUser(r.name, r.input),
+      };
+      all.push(c);
+      if (r.id !== null) byId.set(`${r.session}\0${r.agent}\0${r.id}`, c);
+    } else if (r.type === "result" && r.call !== null) {
+      const c = byId.get(`${r.session}\0${r.agent}\0${r.call}`);
+      if (!c || c.end !== null) return;
+      c.end = r.t;
+      c.error = r.outcome === "error";
+    }
+  };
+  try {
+    const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? () => wanted : () => false), found);
+    const ids = new Set(got.sessions.map((s) => s.id));
+    const kept = all.filter((c) => ids.has(c.holder) && (!o.failed || c.error) && !asking.asks(c.holder, c.t));
+    const keptTurns = turns.filter((t) => ids.has(t.holder) && !asking.asks(t.holder, t.t));
+    const current = currentOf(o, got.sessions);
+    const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
+    const base = {
+      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, current),
+      ...(unreadable && { unreadable }),
+    };
+    const project = (sid: string) => got.known.get(sid)?.project ?? "";
+    if (o.split !== undefined) {
+      const at = o.split;
+      const side = (before: boolean): Side =>
+        sideOf(
+          kept.filter((c) => c.t < at === before),
+          keptTurns.filter((t) => t.t < at === before),
+          dims,
+          limit,
+          project,
+        );
+      return { ...base, split: stamp(at), before: side(true), after: side(false) };
+    }
+    const total = totalsOf(kept, keptTurns);
+    if (dims.length) {
+      const { rows, more } = rowsOf(kept, dims, limit, project);
+      return { ...base, total, rows, ...(more && { more }) };
+    }
+    const newest = kept.sort((a, b) => b.t - a.t).slice(0, limit);
+    inputsOf(newest, found);
+    const redact = secretsRedactor();
+    const lines = newest.map((c): CallLine => ({
+      ref: refOf(c.host, c.session, c.agent, partOf(c.id)),
+      t: stamp(c.t),
+      tool: c.tool,
+      args: argsOf(redact, c.tool, c.input ?? {}),
+      ...(c.end !== null && { secs: secs(c.end - c.t) }),
+      ...(c.error && { error: true as const }),
+      ...(c.waits && { waits: true as const }),
+      ...(c.agent && { subagent: c.agent }),
+    }));
+    return { ...base, total, calls: lines, ...(kept.length > lines.length && { more: kept.length - lines.length }) };
+  } catch (e) {
+    if (e instanceof NotFound) return e.missing;
+    throw e;
+  }
+}
+
+/** Reads again the arguments of the calls listed, which the first read does
+ * not keep, as calls are many and some arguments long: of their sessions'
+ * transcripts, only the lines that hold their ids. */
+function inputsOf(list: Call[], found: SessionSource[]) {
+  const want = new Map<string, Call>();
+  for (const c of list) if (c.id !== null) want.set(`${c.session}\0${c.agent}\0${c.id}`, c);
+  if (!want.size) return;
+  const holders = new Set(list.map((c) => c.holder));
+  const needles = [...new Set(list.map((c) => c.id).filter((id) => id !== null))].map((id) => Buffer.from(`"${id}"`));
+  readAll(
+    found.filter((s) => holders.has(s.id)),
+    (r) => {
+      if (r.type !== "call" || r.id === null) return;
+      const c = want.get(`${r.session}\0${r.agent}\0${r.id}`);
+      if (c && c.input === undefined) c.input = r.input;
+    },
+    () => (line, holds) => holds === "response" && needles.some((n) => line.includes(n)),
+  );
+}
+
+/** A span's totals: its sessions and turns, and the calls'. */
+function totalsOf(list: Call[], turns: { holder: string }[]): Totals {
+  return {
+    sessions: new Set([...turns.map((t) => t.holder), ...list.map((c) => c.holder)]).size,
+    turns: turns.length,
+    calls: list.length,
+    failed: list.filter((c) => c.error).length,
+    secs: secs(list.reduce((n, c) => n + (c.end === null ? 0 : c.end - c.t), 0)),
+  };
+}
+
+/** The calls counted by each value of `dims`: times in order, the others
+ * by how many calls each holds, the most first. */
+function rowsOf(
+  list: Call[],
+  dims: Dim[],
+  limit: number,
+  project: (sid: string) => string,
+): { rows: CallRow[]; more: number } {
+  const keyOf = (d: Dim, c: Call): string => {
+    switch (d) {
+      case "tool":
+        return c.tool;
+      case "day":
+        return localDay(c.t);
+      case "hour":
+        return `${localDay(c.t)}T${pad(new Date(c.t * 1000).getHours())}`;
+      case "week":
+        return isoWeek(c.t);
+      case "session":
+        return refOf(c.host, c.holder);
+      case "project":
+        return project(c.holder);
+    }
+  };
+  const rows = new Map<string, CallRow>();
+  const sizes = dims.map(() => new Map<string, number>());
+  for (const c of list) {
+    const keys = dims.map((d) => keyOf(d, c));
+    const k = keys.join("\0");
+    let row = rows.get(k);
+    if (!row) {
+      row = { calls: 0, failed: 0, secs: 0 };
+      dims.forEach((d, i) => (row![d] = keys[i]));
+      rows.set(k, row);
+    }
+    row.calls += 1;
+    if (c.error) row.failed += 1;
+    if (c.end !== null) row.secs += c.end - c.t;
+    keys.forEach((key, i) => sizes[i].set(key, (sizes[i].get(key) ?? 0) + 1));
+  }
+  const order = [...rows.values()].sort((a, b) => {
+    for (const [i, d] of dims.entries()) {
+      const x = a[d]!,
+        y = b[d]!;
+      if (x === y) continue;
+      if (TIMES.has(d)) return x < y ? -1 : 1;
+      return sizes[i].get(y)! - sizes[i].get(x)! || byName(x, y);
+    }
+    return 0;
+  });
+  for (const r of order) r.secs = secs(r.secs);
+  return { rows: order.slice(0, limit), more: Math.max(0, order.length - limit) };
+}
+
+/** Names in order, in any case first. */
+const byName = (x: string, y: string) => {
+  const a = x.toLowerCase(),
+    b = y.toLowerCase();
+  return a < b ? -1 : a > b ? 1 : x < y ? -1 : x > y ? 1 : 0;
+};
+
+/** One side of a split: its totals and its rows. */
+function sideOf(
+  list: Call[],
+  turns: { holder: string }[],
+  dims: Dim[],
+  limit: number,
+  project: (sid: string) => string,
+): Side {
+  const { rows, more } = rowsOf(list, dims, limit, project);
+  return { ...totalsOf(list, turns), rows, ...(more && { more }) };
+}
+
+// --- events -----------------------------------------------------------------
+
+/** What changed: a plugin installed or updated; the host's version, first
+ * seen in a session; a settings file written; guidance written, a CLAUDE.md,
+ * an AGENTS.md, a memory, a skill; a release tagged. */
+export const EVENT_KINDS = ["plugin", "host", "config", "guidance", "release"] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
+/** A change, newest first: when, what kind, in a few words, the reference of
+ * the call or session it was made in where one made it, and for writes, how
+ * many in that turn. */
+export interface ChangeEvent {
+  t: string;
+  kind: EventKind;
+  what: string;
+  ref?: string;
+  n?: number;
+}
+
+/** What events answers: the changes, newest first, and how many were left
+ * out. */
+export interface EventsAnswer {
+  events: ChangeEvent[];
+  more?: number;
+}
+
+/** What events takes: which kinds, the time, how many at most. */
+export interface EventsOptions {
+  kinds?: readonly string[];
+  since?: number;
+  until?: number;
+  limit?: number;
+}
+
+const WRITES = new Set(["Edit", "Write", "MultiEdit"]);
+const FILE_KEY = Buffer.from('"file_path":"');
+// What a written file's path holds where it may be settings or guidance.
+const NEEDLES = [
+  "CLAUDE",
+  "AGENTS",
+  "SKILL.md",
+  ...["memory", "skills", "agents", "commands", "output-styles", "hooks"].flatMap((d) => [
+    `/${d}/`,
+    // A Windows path, its backslashes doubled in JSON.
+    `\\\\${d}\\\\`,
+  ]),
+  "settings.json",
+  "settings.local.json",
+  ".mcp.json",
+  ".claude.json",
+  "keybindings.json",
+].map((n) => Buffer.from(n));
+
+/** Whether a written file is settings or guidance, by its path. */
+export function changeKind(file: string): "config" | "guidance" | null {
+  const f = file.replace(/\\/g, "/");
+  const base = f.slice(f.lastIndexOf("/") + 1);
+  if (/^(?:CLAUDE|AGENTS|CLAUDE\.local)\.md$|\.AGENTS\.md$|^SKILL\.md$/i.test(base)) return "guidance";
+  if (/\/\.claude\/(?:skills|agents|commands|output-styles)\//.test(f)) return "guidance";
+  if (/\/\.claude\/projects\/[^/]+\/memory\//.test(f)) return "guidance";
+  if (/\/\.claude\/(?:settings(?:\.local)?|keybindings)\.json$|\/\.claude\/hooks\/|\/\.claude\.json$/.test(f))
+    return "config";
+  if (base === ".mcp.json") return "config";
+  return null;
+}
+
+/** A path as a person reads it, the home folder as `~`. */
+function homeShort(file: string): string {
+  const home = os.homedir();
+  return file === home || file.startsWith(home + path.sep) ? "~" + file.slice(home.length) : file;
+}
+
+/**
+ * What changed on this machine, newest first: from the hosts' own records,
+ * the plugins; from every session, the host's versions and the settings and
+ * guidance its calls wrote, a file's writes in one turn once; from the
+ * repositories the sessions worked in, their tags.
+ */
+export function events(o: EventsOptions = {}): EventsAnswer {
+  const kinds = new Set<EventKind>();
+  for (const k of (o.kinds ?? [])
+    .flatMap((x) => x.split(","))
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean)) {
+    if (!(EVENT_KINDS as readonly string[]).includes(k))
+      throw new BuildError(`--kind takes ${EVENT_KINDS.join(", ")}, not ${JSON.stringify(k)}`);
+    kinds.add(k as EventKind);
+  }
+  const wants = (k: EventKind) => !kinds.size || kinds.has(k);
+  const limit = o.limit ?? 30;
+  const inTime = (t: number | null): t is number =>
+    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+  const out: (Omit<ChangeEvent, "t"> & { t: number })[] = [];
+
+  if (wants("plugin"))
+    for (const r of Object.values(READERS))
+      for (const c of r.changes?.() ?? []) if (inTime(c.t)) out.push({ t: c.t, kind: c.kind, what: c.what });
+
+  if (wants("host") || wants("config") || wants("guidance") || wants("release")) {
+    const found = discoverAll();
+    const present = new Set(found.map((s) => s.id));
+    const hostOf = new Map(found.map((s) => [s.id, s.host]));
+    const original = originals(present, holders(found));
+    const writes = wants("config") || wants("guidance");
+    const wantedCalls = new Set<string>();
+    const wanted = (line: Buffer, holds: LineHolds) => {
+      if (!writes) return false;
+      if (holds === "response")
+        return line.includes(TOOL_USE) && line.includes(FILE_KEY) && NEEDLES.some((n) => line.includes(n));
+      if (holds !== "result") return false;
+      const id = valueAfter(line, CALL_KEY);
+      return id !== null && wantedCalls.has(id);
+    };
+    interface Write {
+      host: HostName;
+      session: string;
+      agent: string;
+      id: string | null;
+      turn: string | null;
+      t: number;
+      kind: "config" | "guidance";
+      file: string;
+      failed: boolean;
+    }
+    const written: Write[] = [];
+    const byCall = new Map<string, Write>();
+    const onRecord = (r: SourceRecord) => {
+      if (original(r) === null) return;
+      if (r.type === "call") {
+        if (r.name === null || !WRITES.has(r.name) || !inTime(r.t)) return;
+        const file = r.input && typeof r.input === "object" ? (r.input as { file_path?: unknown }).file_path : null;
+        if (typeof file !== "string") return;
+        const kind = changeKind(file);
+        if (kind === null || !wants(kind)) return;
+        const w: Write = {
+          host: hostOf.get(r.session) ?? "claude",
+          session: r.session,
+          agent: r.agent,
+          id: r.id,
+          turn: r.turn,
+          t: r.t,
+          kind,
+          file,
+          failed: false,
+        };
+        written.push(w);
+        if (r.id !== null) {
+          wantedCalls.add(r.id);
+          byCall.set(`${r.session}\0${r.agent}\0${r.id}`, w);
+        }
+      } else if (r.type === "result" && r.call !== null && r.outcome === "error") {
+        const w = byCall.get(`${r.session}\0${r.agent}\0${r.call}`);
+        if (w) w.failed = true;
+      }
+    };
+    const got: InScope = scoped(
+      { all: true, since: o.since, until: o.until },
+      (sources, want) => readAll(sources, onRecord, want ? () => wanted : () => false),
+      found,
+    );
+
+    if (wants("host")) {
+      // A version is first seen in the first session of all that ran it,
+      // whatever the time asked for: those before it are read too, of each
+      // only what places its records, which says its version.
+      const all =
+        o.since === undefined && o.until === undefined
+          ? got.sessions
+          : scoped(
+              { all: true },
+              (sources) =>
+                readAll(
+                  sources,
+                  () => {},
+                  () => false,
+                ),
+              found,
+            ).sessions;
+      const first = new Map<string, Found>();
+      for (const s of all)
+        if (s.version) {
+          const key = `${s.host}\0${s.client ?? ""}\0${s.version}`;
+          const had = first.get(key);
+          if (!had || s.start < had.start) first.set(key, s);
+        }
+      for (const s of first.values())
+        if (inTime(s.start))
+          out.push({
+            t: s.start,
+            kind: "host",
+            what: `${READERS[s.host].label} ${s.version}${s.client ? ` (${s.client})` : ""}`,
+            ref: refOf(s.host, s.id),
+          });
+    }
+
+    // A file's writes in one turn are one change.
+    const once = new Map<string, Omit<ChangeEvent, "t"> & { t: number }>();
+    for (const w of written) {
+      if (w.failed) continue;
+      const key = `${w.session}\0${w.turn ?? w.id}\0${w.file}`;
+      const had = once.get(key);
+      if (had) had.n = (had.n ?? 1) + 1;
+      else
+        once.set(key, {
+          t: w.t,
+          kind: w.kind,
+          what: `wrote ${homeShort(w.file)}`,
+          ref: refOf(w.host, w.session, w.agent, partOf(w.id)),
+        });
+    }
+    out.push(...once.values());
+
+    if (wants("release")) {
+      const cwds = new Set<string>();
+      for (const s of got.sessions) for (const c of s.cwds) cwds.add(c);
+      out.push(...tagsIn(cwds).filter((e) => inTime(e.t)));
+    }
+  }
+  out.sort((a, b) => b.t - a.t || a.what.localeCompare(b.what));
+  const shown = out.slice(0, limit).map((e) => ({ ...e, t: stamp(e.t) }));
+  return { events: shown, ...(out.length > shown.length && { more: out.length - shown.length }) };
+}
+
+/** The tags of the repositories that hold the folders, each repository
+ * once, its worktrees with it: when each was made, and its name. */
+function tagsIn(cwds: Iterable<string>): { t: number; kind: "release"; what: string }[] {
+  const tops: string[] = [];
+  const commons = new Map<string, string>();
+  for (const cwd of [...cwds].sort()) {
+    if (tops.some((t) => cwd === t || cwd.startsWith(t + path.sep))) continue;
+    try {
+      if (!fs.statSync(cwd).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    const lines = git(["rev-parse", "--show-toplevel", "--git-common-dir"], cwd).split("\n");
+    if (lines.length < 2 || !lines[0]) continue;
+    const top = path.resolve(lines[0]);
+    tops.push(top);
+    const common = path.resolve(cwd, lines[1]);
+    if (!commons.has(common)) commons.set(common, top);
+  }
+  const out: { t: number; kind: "release"; what: string }[] = [];
+  for (const [common, top] of commons) {
+    // A repository is named after its main checkout, which holds its git folder.
+    const name = path.basename(path.basename(common) === ".git" ? path.dirname(common) : top);
+    const refs = git(["for-each-ref", "--format=%(creatordate:unix)\t%(refname:short)", "refs/tags"], top);
+    for (const line of refs.split("\n")) {
+      const [t, tag] = line.split("\t");
+      if (tag && Number(t) > 0) out.push({ t: Number(t), kind: "release", what: `tagged ${name} ${tag}` });
+    }
+  }
+  return out;
+}
+
+// --- prs --------------------------------------------------------------------
+
+/** What prs takes: which pull requests, by repository and state; which
+ * calls to count, as calls takes them; whether to ask the forge again; how
+ * many at most; and where. */
+export interface PrsOptions extends Scope {
+  repo?: string;
+  state?: string;
+  tools?: readonly string[];
+  args?: readonly string[];
+  refresh?: boolean;
+  limit?: number;
+}
+
+/** A pull request and the work on it: the sessions whose calls ran on its
+ * branch, their turns, the calls counted, failed and their seconds, the
+ * first and last of them; the call or session that created it; and from the
+ * forge its title, state, dates, checks and reviews. */
+export interface PrLine {
+  pr: string;
+  url: string;
+  title?: string;
+  state?: "open" | "merged" | "closed";
+  opened?: string;
+  merged?: string;
+  closed?: string;
+  branch?: string;
+  sessions: string[];
+  others?: number;
+  turns: number;
+  calls: number;
+  failed: number;
+  secs: number;
+  first?: string;
+  last?: string;
+  created?: string;
+  checks?: { runs: number; failed: number };
+  reviews?: number;
+}
+
+/** What prs answers: where it looked, the pull requests, the last active
+ * first, how many were left out, and the forge's repositories it could not
+ * ask, answered from what it kept of them, or not at all; and how many calls
+ * counted ran in a folder since removed whose branch nothing tells. */
+export interface PrsAnswer {
+  scope: ScopeAnswer;
+  prs: PrLine[];
+  more?: number;
+  cached?: string[];
+  unasked?: string[];
+  unreadable?: number;
+  unplaced?: number;
+}
+
+/** A pull request as kept from the forge. */
+interface ForgePr {
+  number: number;
+  title: string;
+  url: string;
+  state: "open" | "merged" | "closed";
+  createdAt: string;
+  mergedAt: string | null;
+  closedAt: string | null;
+  headRefName: string;
+}
+/** A pull request's checks on its last commit, and its reviews. */
+interface Details {
+  checks: { runs: number; failed: number };
+  reviews: number;
+}
+/** What is kept of the forge's answers, with when each was asked. */
+interface Kept {
+  /** Each repository's pull requests, and the time the last of them was
+   * updated, the answer reaching back to then; null where it holds all. */
+  repos: Record<string, { at: number; prs: ForgePr[]; reach?: number | null }>;
+  details: Record<string, { at: number; final: boolean } & Details>;
+}
+
+const PR_LINK = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
+const PULL = Buffer.from("/pull/");
+// The branches a pull request is not made from in its own repository.
+const TRUNKS = new Set(["main", "master", "develop", "trunk"]);
+// How long the forge's answers are kept before it is asked again; those of
+// a pull request merged or closed, for good.
+const FRESH = 15 * 60;
+const FAILED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
+
+/** Where the forge's answers are kept between questions. */
+function cacheFile(): string {
+  const base =
+    process.env.XDG_CACHE_HOME ||
+    (process.platform === "win32" && process.env.LOCALAPPDATA) ||
+    path.join(os.homedir(), ".cache");
+  return path.join(base, "coding-agent-timeline", "github-prs.json");
+}
+function readKept(): Kept {
+  try {
+    const v = JSON.parse(fs.readFileSync(cacheFile(), "utf8")) as Partial<Kept>;
+    return { repos: v.repos ?? {}, details: v.details ?? {} };
+  } catch {
+    return { repos: {}, details: {} };
+  }
+}
+function writeKept(kept: Kept) {
+  try {
+    fs.mkdirSync(path.dirname(cacheFile()), { recursive: true });
+    fs.writeFileSync(cacheFile(), JSON.stringify(kept));
+  } catch {
+    // Kept or not, the answer stands.
+  }
+}
+
+/** GitHub's answer to a GraphQL query of a field per alias, through gh: the
+ * aliases it answered, or null where it could not be asked. A repository it
+ * cannot see answers null and leaves the others. */
+function askGithub(query: string): Record<string, unknown> | null {
+  const r = run("gh", ["api", "graphql", "-f", `query=${query}`], { timeout: 120 });
+  if (r.error) return null;
+  try {
+    const data = (JSON.parse(r.stdout) as { data?: Record<string, unknown> }).data;
+    return data && typeof data === "object" ? data : null;
+  } catch {
+    return null;
+  }
+}
+const ownerName = (repo: string) => {
+  const [owner, name] = repo.split("/");
+  return `owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}`;
+};
+
+// How many pull requests a page of the forge's answer holds, and how many
+// pages are asked at most.
+const PAGE = 100;
+const PAGES = 20;
+
+/** The forge's pull requests of each repository, the last updated first,
+ * back to the first updated since `from`, a time: asked a page at a time,
+ * the repositories together, where the kept answer is older than FRESH,
+ * reaches less far, or `refresh`; else kept. A pull request on which a call
+ * ran was updated since it opened, as it merged or closed after the call
+ * ran, or less than an hour before. And the repositories answered from what
+ * was kept, or not at all. */
+function forgePrs(
+  repos: string[],
+  from: number,
+  kept: Kept,
+  refresh: boolean,
+): { prs: Map<string, ForgePr[]>; cached: string[]; unasked: string[] } {
+  const now = Date.now() / 1000;
+  const out = new Map<string, ForgePr[]>();
+  const cached: string[] = [],
+    unasked: string[] = [];
+  const pending = new Map<string, { prs: ForgePr[]; after: string | null; reach: number | null }>();
+  for (const repo of repos) {
+    const had = Object.hasOwn(kept.repos, repo) ? kept.repos[repo] : undefined;
+    if (
+      had &&
+      !refresh &&
+      now - had.at < FRESH &&
+      (had.reach === null || (had.reach !== undefined && had.reach <= from))
+    )
+      out.set(repo, had.prs);
+    else pending.set(repo, { prs: [], after: null, reach: null });
+  }
+  const done = (repo: string, prs: ForgePr[], reach: number | null) => {
+    pending.delete(repo);
+    kept.repos[repo] = { at: now, prs, reach };
+    out.set(repo, prs);
+  };
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  for (let page = 0; pending.size && page < PAGES; page++) {
+    const ask = [...pending];
+    const got = askGithub(
+      `{${ask
+        .map(
+          ([repo, p], i) =>
+            `r${i}:repository(${ownerName(repo)}){pullRequests(first:${PAGE}${p.after ? `,after:${JSON.stringify(p.after)}` : ""},orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title url state createdAt updatedAt mergedAt closedAt headRefName}}}`,
+        )
+        .join(" ")}}`,
+    );
+    ask.forEach(([repo, p], i) => {
+      const prs = (
+        got?.[`r${i}`] as {
+          pullRequests?: {
+            pageInfo?: { hasNextPage?: boolean; endCursor?: string };
+            nodes?: Record<string, unknown>[];
+          };
+        } | null
+      )?.pullRequests;
+      if (!prs || !Array.isArray(prs.nodes)) {
+        // A page not answered: what came before it stands, as far as it reaches.
+        if (p.prs.length) done(repo, p.prs, p.reach);
+        else {
+          pending.delete(repo);
+          if (Object.hasOwn(kept.repos, repo)) {
+            out.set(repo, kept.repos[repo].prs);
+            cached.push(repo);
+          } else unasked.push(repo);
+        }
+        return;
+      }
+      for (const n of prs.nodes)
+        p.prs.push({
+          number: Number(n.number),
+          title: text(n.title),
+          url: text(n.url),
+          state: text(n.state).toLowerCase() as ForgePr["state"],
+          createdAt: text(n.createdAt),
+          mergedAt: text(n.mergedAt) || null,
+          closedAt: text(n.closedAt) || null,
+          headRefName: text(n.headRefName),
+        });
+      const last = timeOrNull(text(prs.nodes.at(-1)?.updatedAt));
+      if (last !== null) p.reach = last;
+      if (!prs.pageInfo?.hasNextPage || !prs.pageInfo.endCursor) done(repo, p.prs, null);
+      else if (last !== null && last < from) done(repo, p.prs, last);
+      else p.after = prs.pageInfo.endCursor;
+    });
+  }
+  for (const [repo, p] of pending) done(repo, p.prs, p.reach);
+  return { prs: out, cached, unasked };
+}
+
+/** The checks and reviews of the pull requests `keys`, owner/name#number,
+ * asked in one query where not kept: for good once merged or closed, else
+ * for FRESH. */
+function forgeDetails(keys: string[], kept: Kept, refresh: boolean): Map<string, Details> {
+  const now = Date.now() / 1000;
+  const out = new Map<string, Details>();
+  const ask = keys.filter((key) => {
+    const had = Object.hasOwn(kept.details, key) ? kept.details[key] : undefined;
+    if (had && (had.final || (!refresh && now - had.at < FRESH)))
+      out.set(key, { checks: had.checks, reviews: had.reviews });
+    return !out.has(key);
+  });
+  const got = ask.length
+    ? askGithub(
+        `{${ask
+          .map((key, i) => {
+            const [repo, n] = key.split("#");
+            return `p${i}:repository(${ownerName(repo)}){pullRequest(number:${Number(n)}){state reviews{totalCount} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{...on CheckRun{conclusion} ...on StatusContext{state}}}}}}}}}`;
+          })
+          .join(" ")}}`,
+      )
+    : null;
+  ask.forEach((key, i) => {
+    const pr = (got?.[`p${i}`] as { pullRequest?: Record<string, any> } | null)?.pullRequest;
+    if (!pr) {
+      const had = Object.hasOwn(kept.details, key) ? kept.details[key] : undefined;
+      if (had) out.set(key, { checks: had.checks, reviews: had.reviews });
+      return;
+    }
+    const ctx = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
+    const nodes: { conclusion?: string | null; state?: string | null }[] = Array.isArray(ctx?.nodes) ? ctx.nodes : [];
+    const d: Details = {
+      checks: {
+        runs: Number(ctx?.totalCount ?? 0),
+        failed: nodes.filter((c) => FAILED.has((c.conclusion ?? c.state ?? "").toUpperCase())).length,
+      },
+      reviews: Number(pr.reviews?.totalCount ?? 0),
+    };
+    kept.details[key] = { at: now, final: pr.state !== "OPEN", ...d };
+    out.set(key, d);
+  });
+  return out;
+}
+
+/** A checkout: the GitHub repository it is of, owner/name, or null; and
+ * the branch it was on at a time, from its reflog's moves between branches,
+ * else the one it is on. */
+interface Checkout {
+  repo: string | null;
+  branchAt(t: number): string | null;
+  /** When its reflog starts, where it has one: a worktree's, when it was
+   * made, which may be after an earlier folder of the same place. */
+  since: number | null;
+}
+// A reflog line: the old and new commits, who, when, and its message.
+const MOVE = / (\d+) [+-]\d{4}\tcheckout: moving from (\S+) to (\S+)$/;
+
+/** The checkout a folder or file is in, from the nearest folder of it that
+ * exists, as a file written later or deleted since is in its checkout; null
+ * where it is in none; "gone" where it is missing and in none, as in a
+ * worktree removed once its work merged. `known` keeps them by place and by
+ * checkout. */
+function checkoutOf(place: string, known: Map<string, Checkout | null | "gone">): Checkout | null | "gone" {
+  if (known.has(place)) return known.get(place)!;
+  let d = place;
+  while (!isDir(d) && path.dirname(d) !== d) d = path.dirname(d);
+  let c: Checkout | null | "gone" = null;
+  // The nearest folder holding .git, a folder or a worktree's file.
+  for (; ; d = path.dirname(d)) {
+    const kept = known.get("\0" + d);
+    if (kept !== undefined) {
+      c = kept;
+      break;
+    }
+    if (fs.existsSync(path.join(d, ".git"))) {
+      c = readCheckout(d);
+      known.set("\0" + d, c);
+      break;
+    }
+    if (path.dirname(d) === d) break;
+  }
+  if (c === null && !fs.existsSync(place)) c = "gone";
+  known.set(place, c);
+  return c;
+}
+
+const homed = (p: string) => p.replace(/^~(?=\/|$)/, os.homedir());
+
+/** A shell command's parts, each its words, quotes taken off, without the
+ * variables it sets for itself before its first word. */
+function commandParts(command: string): string[][] {
+  return command.split(/&&|\|\||;|\n/).map((part) => {
+    const words = [...part.replace(/^\s*\(/, "").matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(
+      (m) => m[1] ?? m[2] ?? m[3],
+    );
+    let i = 0;
+    while (i < words.length && /^[A-Za-z_]\w*=/.test(words[i])) i++;
+    return words.slice(i);
+  });
+}
+
+/** The folder a part that goes to one, with cd or pushd, goes to; else null. */
+const goesTo = (words: string[], base: string) =>
+  (words[0] === "cd" || words[0] === "pushd") && words.length === 2 && words[1] !== "-"
+    ? path.resolve(base, homed(words[1]))
+    : null;
+
+/** Where git's options before its verb send it, -C followed, and where its
+ * verb is. */
+function gitAt(words: string[], base: string): { at: string; i: number } {
+  let i = 1,
+    at = base;
+  for (; i < words.length && words[i].startsWith("-"); i++)
+    if (words[i] === "-C" && i + 1 < words.length) at = path.resolve(at, words[++i]);
+    else if (words[i] === "-c" && i + 1 < words.length) i++;
+  return { at, i };
+}
+
+/** Where a call acts: the file it reads or writes, the folder it searches,
+ * the folder a shell command goes to with cd, pushd or git's -C before it
+ * does anything, else the folder it ran in. */
+export function placeOf(name: string, input: unknown, cwd: string): string {
+  const inp = (input !== null && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const at = [inp.file_path, inp.notebook_path, inp.filePath, inp.path].find(
+    (v): v is string => typeof v === "string" && v !== "",
+  );
+  if (at) return path.resolve(cwd, homed(at));
+  if (name !== "Bash" || typeof inp.command !== "string") return cwd;
+  let base = cwd;
+  for (const words of commandParts(inp.command)) {
+    if (!words.length) continue;
+    const to = goesTo(words, base);
+    if (to !== null) {
+      base = to;
+      continue;
+    }
+    return words[0] === "git" ? gitAt(words, base).at : base;
+  }
+  return base;
+}
+
+/** The checkout whose top is `top`: its repository from its remote, and
+ * its HEAD and reflog read from its git folder. */
+function readCheckout(top: string): Checkout {
+  const [name, url] = repoName(top);
+  const read = (f: string) => {
+    try {
+      return fs.readFileSync(f, "utf8");
+    } catch {
+      return "";
+    }
+  };
+  let dir = path.join(top, ".git");
+  const link = /^gitdir: (.+)$/m.exec(read(dir));
+  if (link) dir = path.resolve(top, link[1].trim());
+  const now = /^ref: refs\/heads\/(.+)$/m.exec(read(path.join(dir, "HEAD")))?.[1].trim() ?? null;
+  const log = read(path.join(dir, "logs", "HEAD"));
+  const moves = log
+    .split("\n")
+    .map((l) => MOVE.exec(l))
+    .filter((m) => m !== null)
+    .map((m) => ({ t: Number(m[1]), from: m[2], to: m[3] }));
+  const first = / (\d+) [+-]\d{4}\t/.exec(log);
+  return {
+    repo: /github\.com/i.test(url) ? name : null,
+    since: first ? Number(first[1]) : null,
+    branchAt(t) {
+      let b: string | null = null;
+      for (const m of moves) {
+        if (m.t <= t) b = m.to;
+        else {
+          b ??= m.from;
+          break;
+        }
+      }
+      b ??= now;
+      return b && b !== "HEAD" ? b : null;
+    },
+  };
+}
+
+/** The branches a shell command puts folders on, in the folder `cwd`, `cd`
+ * and -C followed: `git worktree add` with -b, -B or a branch after the
+ * folder, and `git checkout` or `git switch` to a branch, new or not. */
+export function branchMoves(command: string, cwd: string): { dir: string; branch: string }[] {
+  const out: { dir: string; branch: string }[] = [];
+  let base = cwd;
+  // A branch's name, not a remote's, a commit's or a file's.
+  const named = (w: string | undefined, at: string) =>
+    w &&
+    !/^(origin|upstream)\/|^[0-9a-f]{7,40}$|^HEAD|^[.~/]|\.(ts|tsx|js|mjs|json|md|st|ston|txt|py|go|ya?ml|css|html)$/.test(
+      w,
+    ) &&
+    !isFile(path.resolve(at, w))
+      ? w
+      : null;
+  for (const words of commandParts(command)) {
+    const to = goesTo(words, base);
+    if (to !== null) {
+      base = to;
+      continue;
+    }
+    if (words[0] !== "git") continue;
+    const { at, i } = gitAt(words, base);
+    const verb = words[i] === "worktree" && words[i + 1] === "add" ? "add" : words[i];
+    if (verb !== "add" && verb !== "checkout" && verb !== "switch") continue;
+    let branch: string | null = null,
+      files = false;
+    const loose: string[] = [];
+    for (let j = i + (verb === "add" ? 2 : 1); j < words.length; j++) {
+      const w = words[j];
+      if (/^-[bBcC]$/.test(w) && j + 1 < words.length) branch = words[++j];
+      else if (w === "--") files = true;
+      else if (w === "--reason" || w === "--orphan") j++;
+      else if (!w.startsWith("-")) loose.push(w);
+    }
+    if (verb === "add") {
+      branch ??= named(loose[1], at);
+      if (loose[0] && branch) out.push({ dir: path.resolve(at, loose[0]), branch });
+    } else {
+      branch ??= !files && loose.length === 1 ? named(loose[0], at) : null;
+      if (branch) out.push({ dir: at, branch });
+    }
+  }
+  return out;
+}
+
+const isFile = (f: string) => {
+  try {
+    return fs.statSync(f).isFile();
+  } catch {
+    return false;
+  }
+};
+const isDir = (d: string) => {
+  try {
+    return fs.statSync(d).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/** The folders a shell command runs git in, cd and -C followed. */
+export function gitPlaces(command: string, cwd: string): string[] {
+  const out: string[] = [];
+  let base = cwd;
+  for (const words of commandParts(command)) {
+    const to = goesTo(words, base);
+    if (to !== null) base = to;
+    else if (words[0] === "git") out.push(gitAt(words, base).at);
+  }
+  return out;
+}
+
+const timeOrNull = (s: string | null) => (s ? Date.parse(s) / 1000 : null);
+
+/**
+ * The pull requests the sessions in a scope worked on, the last active
+ * first: a call ran on a pull request's branch, in a checkout of its
+ * repository, or where the checkout is gone, on the one branch of that name
+ * among the repositories' pull requests, before it was merged or closed; a
+ * branch reused goes to the first pull request still open when the call ran.
+ * A pull request a session created, with no call on its branch, is listed
+ * with none.
+ */
+export function prs(o: PrsOptions): PrsAnswer | Missing {
+  const match = toolMatcher(o.tools);
+  const queries = (o.args ?? []).map(parseQuery).filter((q) => q.length);
+  const counted = (name: string, input: unknown) =>
+    (match === null || match(name)) &&
+    (!queries.length ||
+      queries.some((q) => matchesAll(q, typeof input === "string" ? input : (JSON.stringify(input) ?? ""))));
+  const state = o.state?.trim().toLowerCase();
+  if (state !== undefined && !["open", "merged", "closed"].includes(state))
+    throw new BuildError(`--state takes open, merged or closed, not ${JSON.stringify(o.state)}`);
+  const repoWanted = o.repo?.trim().toLowerCase();
+  const limit = o.limit ?? 10;
+  const inTime = (t: number | null): t is number =>
+    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+
+  const found = discoverAll();
+  const present = new Set(found.map((s) => s.id));
+  const hostOf = new Map(found.map((s) => [s.id, s.host]));
+  const original = originals(present, holders(found));
+  const wantedCalls = new Set<string>();
+  const wanted = (line: Buffer, holds: LineHolds) => {
+    if (holds === "response") return line.includes(TOOL_USE) || line.includes(PULL);
+    if (holds === "result") {
+      const id = valueAfter(line, CALL_KEY);
+      return (id !== null && wantedCalls.has(id)) || line.includes(PULL);
+    }
+    return false;
+  };
+  interface Work {
+    host: HostName;
+    session: string;
+    holder: string;
+    agent: string;
+    id: string | null;
+    turn: string | null;
+    t: number;
+    cwd: string;
+    place: string;
+    recorded: string | null;
+    branch: string | null;
+    /** The repository of the checkout it acted in, where known. */
+    repo: string | null;
+    counted: boolean;
+    end: number | null;
+    error: boolean;
+  }
+  const work: Work[] = [];
+  const byId = new Map<string, Work>();
+  const seen = new Set<string>();
+  // The pull requests the sessions created, by owner/name#number, from the
+  // address gh pr create answers; the calls that ran it.
+  const created = new Map<string, { t: number; ref: string; holder: string }>();
+  const creating = new Set<string>();
+  // The branches the calls put folders on: the branch of a folder since
+  // removed.
+  const added: { dir: string; branch: string; t: number }[] = [];
+  // The folders git ran in: a folder removed since was a checkout.
+  const gitRan = new Set<string>();
+  const asking = currentTurn(o);
+  const onRecord = (r: SourceRecord) => {
+    const holder = original(r);
+    if (holder === null) return;
+    asking.see(r);
+    if (r.type === "call") {
+      const command =
+        r.name === "Bash" && r.input && typeof (r.input as { command?: unknown }).command === "string"
+          ? (r.input as { command: string }).command
+          : "";
+      if (r.cwd !== null && r.t !== null && /\b(worktree|checkout|switch)\b/.test(command))
+        for (const a of branchMoves(command, r.cwd)) added.push({ ...a, t: r.t });
+      if (r.cwd !== null && /\bgit\b/.test(command)) for (const g of gitPlaces(command, r.cwd)) gitRan.add(g);
+      if (r.name === null || !inTime(r.t)) return;
+      if (r.id !== null && /\bgh\s+pr\s+create\b/.test(command)) creating.add(`${r.session}\0${r.agent}\0${r.id}`);
+      if (r.id !== null) {
+        const key = `${r.session}\0${r.agent}\0${r.id}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        wantedCalls.add(r.id);
+      }
+      if (r.cwd === null) return;
+      const w: Work = {
+        host: hostOf.get(holder) ?? "claude",
+        session: r.session,
+        holder,
+        agent: r.agent,
+        id: r.id,
+        turn: r.turn,
+        t: r.t,
+        cwd: r.cwd,
+        place: placeOf(r.name, r.input, r.cwd),
+        recorded: r.branch,
+        branch: null,
+        repo: null,
+        counted: counted(r.name, r.input),
+        end: null,
+        error: false,
+      };
+      work.push(w);
+      if (r.id !== null) byId.set(`${r.session}\0${r.agent}\0${r.id}`, w);
+    } else if (r.type === "result") {
+      const w = r.call === null ? undefined : byId.get(`${r.session}\0${r.agent}\0${r.call}`);
+      if (w && w.end === null) {
+        w.end = r.t;
+        w.error = r.outcome === "error";
+      }
+      if (!inTime(r.t) || r.outcome === "error" || !creating.has(`${r.session}\0${r.agent}\0${r.call}`)) return;
+      const text = typeof r.content === "string" ? r.content : (JSON.stringify(r.content) ?? "");
+      for (const m of text.matchAll(PR_LINK)) {
+        const key = `${m[1]}#${m[2]}`;
+        if (!created.has(key))
+          created.set(key, {
+            t: r.t,
+            ref: refOf(hostOf.get(holder) ?? "claude", r.session, r.agent, partOf(r.call)),
+            holder,
+          });
+      }
+    }
+  };
+  try {
+    const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? () => wanted : () => false), found);
+    const ids = new Set(got.sessions.map((s) => s.id));
+    // A call's branch is the branch of the checkout it acted in at the
+    // time, which the host's record does not tell where the call acted
+    // elsewhere than its folder; where the checkout is gone, the branch the
+    // calls last put it on, else the host's record for a call in its own
+    // folder, gone too. The forge is asked of the repositories worked on off their
+    // trunk.
+    const checkouts = new Map<string, Checkout | null | "gone">();
+    const repos = new Set<string>();
+    const mine: Work[] = [];
+    added.sort((a, b) => b.dir.length - a.dir.length || a.t - b.t);
+    const within = (place: string, dir: string) => place === dir || place.startsWith(dir + path.sep);
+    const addedAt = (place: string, t: number) => {
+      const dir = added.find((a) => within(place, a.dir))?.dir;
+      const same = added.filter((a) => a.dir === dir);
+      return (same.findLast((a) => a.t <= t) ?? same[0])?.branch ?? null;
+    };
+    const missing = new Map<string, boolean>();
+    const isMissing = (d: string) => {
+      if (!missing.has(d)) missing.set(d, !isDir(d));
+      return missing.get(d)!;
+    };
+    let unplaced = 0;
+    const ranGit = [...gitRan];
+    for (const w of work) {
+      if (!ids.has(w.holder) || asking.asks(w.holder, w.t)) continue;
+      let c = checkoutOf(w.place, checkouts);
+      // A folder removed inside another checkout, as a worktree in its
+      // repository's own folder, is gone: the checkout above is another's.
+      const inGoneCwd = within(w.place, w.cwd) && isMissing(w.cwd);
+      const inGoneAdded = added.some((a) => within(w.place, a.dir) && isMissing(a.dir));
+      if (c !== null && c !== "gone" && (inGoneCwd || inGoneAdded)) c = "gone";
+      if (c === null) continue;
+      if (c !== "gone") {
+        // Before its reflog starts, a worktree's folder may have been
+        // another's, on the branch a command put it on.
+        w.branch = (c.since !== null && w.t < c.since ? addedAt(w.place, w.t) : null) ?? c.branchAt(w.t);
+        w.repo = c.repo;
+      } else
+        w.branch =
+          addedAt(w.place, w.t) ??
+          // The host's record is of the folder the call ran in: one gone too.
+          (w.recorded !== "HEAD" && inGoneCwd ? w.recorded : null);
+      if (c === "gone" && w.branch === null && w.counted && ranGit.some((g) => within(w.place, g))) unplaced++;
+      if (w.branch === null || TRUNKS.has(w.branch)) continue;
+      mine.push(w);
+      if (w.repo) repos.add(w.repo);
+    }
+    for (const [key, made] of created) if (ids.has(made.holder)) repos.add(key.split("#")[0]);
+    const kept = readKept();
+    // The forge's pull requests back to the first a call could be on: one
+    // merged or closed an hour or more before the first call is on none.
+    let from = Infinity;
+    for (const w of mine) from = Math.min(from, w.t - 3600);
+    for (const m of created.values()) if (ids.has(m.holder)) from = Math.min(from, m.t - 3600);
+    const forge = forgePrs(
+      [...repos].filter(
+        (r) => !repoWanted || r.toLowerCase() === repoWanted || r.toLowerCase().endsWith("/" + repoWanted),
+      ),
+      from,
+      kept,
+      o.refresh === true,
+    );
+    // The pull requests by their branch, in each repository and in all.
+    const byBranch = new Map<string, { repo: string; pr: ForgePr }[]>();
+    for (const [repo, list] of forge.prs)
+      for (const pr of list) {
+        if (!pr.headRefName || TRUNKS.has(pr.headRefName)) continue;
+        const k = pr.headRefName;
+        byBranch.set(k, [...(byBranch.get(k) ?? []), { repo, pr }]);
+      }
+    for (const list of byBranch.values())
+      list.sort((a, b) => (timeOrNull(a.pr.createdAt) ?? 0) - (timeOrNull(b.pr.createdAt) ?? 0));
+    const endOf = (pr: ForgePr) => (timeOrNull(pr.mergedAt) ?? timeOrNull(pr.closedAt) ?? Infinity) + 3600;
+    const onIt = new Map<string, Work[]>();
+    for (const w of mine) {
+      const repo = w.repo;
+      const candidates = (byBranch.get(w.branch!) ?? []).filter((c) => (repo === null ? true : c.repo === repo));
+      // Where the checkout is gone, the branch's name alone, when it names one.
+      if (repo === null && new Set(candidates.map((c) => c.repo)).size !== 1) continue;
+      const hit = candidates.find((c) => endOf(c.pr) >= w.t);
+      if (!hit) continue;
+      const key = `${hit.repo}#${hit.pr.number}`;
+      onIt.set(key, [...(onIt.get(key) ?? []), w]);
+    }
+    const forgeOf = new Map<string, ForgePr>();
+    for (const [repo, list] of forge.prs) for (const pr of list) forgeOf.set(`${repo}#${pr.number}`, pr);
+    const keys = new Set([...onIt.keys(), ...[...created].filter(([, m]) => ids.has(m.holder)).map(([k]) => k)]);
+    const lines: { active: number; line: PrLine }[] = [];
+    for (const key of keys) {
+      const [repo, n] = key.split("#");
+      if (repoWanted && repo.toLowerCase() !== repoWanted && !repo.toLowerCase().endsWith("/" + repoWanted)) continue;
+      const pr = forgeOf.get(key);
+      if (state && pr?.state !== state) continue;
+      const ws = onIt.get(key) ?? [];
+      const calls = ws.filter((w) => w.counted);
+      const sessions = [...new Set(ws.map((w) => refOf(w.host, w.holder)))];
+      const turns = new Set(ws.map((w) => `${w.session}\0${w.turn}`)).size;
+      const times = ws.map((w) => w.t);
+      const made = created.get(key);
+      const active = Math.max(...times, timeOrNull(pr?.createdAt ?? null) ?? 0, made?.t ?? 0);
+      lines.push({
+        active,
+        line: {
+          pr: key,
+          url: pr?.url ?? `https://github.com/${repo}/pull/${n}`,
+          ...(pr && {
+            title: pr.title,
+            state: pr.state,
+            opened: stamp(timeOrNull(pr.createdAt)!),
+            ...(pr.mergedAt && { merged: stamp(timeOrNull(pr.mergedAt)!) }),
+            ...(pr.closedAt && !pr.mergedAt && { closed: stamp(timeOrNull(pr.closedAt)!) }),
+            branch: pr.headRefName,
+          }),
+          sessions: sessions.slice(0, 5),
+          ...(sessions.length > 5 && { others: sessions.length - 5 }),
+          turns,
+          calls: calls.length,
+          failed: calls.filter((w) => w.error).length,
+          secs: secs(calls.reduce((s, w) => s + (w.end === null ? 0 : w.end - w.t), 0)),
+          ...(times.length && { first: stamp(Math.min(...times)), last: stamp(Math.max(...times)) }),
+          ...(made && { created: made.ref }),
+        },
+      });
+    }
+    lines.sort((a, b) => b.active - a.active || (a.line.pr < b.line.pr ? -1 : 1));
+    const shown = lines.slice(0, limit).map((l) => l.line);
+    const details = forgeDetails(
+      shown.filter((l) => l.state).map((l) => l.pr),
+      kept,
+      o.refresh === true,
+    );
+    for (const l of shown) Object.assign(l, details.get(l.pr));
+    writeKept(kept);
+    const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
+    return {
+      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, currentOf(o, got.sessions)),
+      prs: shown,
+      ...(lines.length > shown.length && { more: lines.length - shown.length }),
+      ...(forge.cached.length && { cached: forge.cached }),
+      ...(forge.unasked.length && { unasked: forge.unasked }),
+      ...(unreadable && { unreadable }),
+      ...(unplaced && { unplaced }),
+    };
+  } catch (e) {
+    if (e instanceof NotFound) return e.missing;
+    throw e;
+  }
+}

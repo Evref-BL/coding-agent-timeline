@@ -1,0 +1,800 @@
+// What calls, events and prs answer: the calls listed, filtered and
+// counted, either side of a time; what changed on the machine, from the
+// plugin registry, the sessions and the repositories they worked in; and the
+// pull requests the calls worked on, through the branch of the checkout each
+// acted in.
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { isMissing, stamp } from "../lib/access.ts";
+import { BuildError } from "../lib/errors.ts";
+import { branchMoves, calls, changeKind, events, placeOf, prs, toolMatcher } from "../lib/work.ts";
+import type { CallsAnswer, CallsOptions, EventsAnswer, PrsAnswer } from "../lib/work.ts";
+import { session, text } from "./fixture/make.ts";
+
+const A = "aaaa0001-0000-4000-8000-000000000001",
+  K = "aaaa0002-0000-4000-8000-000000000002",
+  B = "aaaa0003-0000-4000-8000-000000000003";
+const ref = (id: string, ...rest: string[]) => [`claude:${id}`, ...rest].join("/");
+const T = (h: number, m = 0, s = 0) =>
+  `2026-12-01T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.000Z`;
+const at = (h: number, m = 0) => Date.parse(T(h, m)) / 1000;
+
+let tmp: string, home: string, projects: string, repo: string;
+const saved = {
+  HOME: process.env.HOME,
+  USERPROFILE: process.env.USERPROFILE,
+  CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
+};
+const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
+
+/** Writes a transcript last changed when its last record was. */
+function put(file: string, lines: readonly unknown[]): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l) + "\n").join(""));
+  const times = lines.map((l) => (l as { timestamp?: string }).timestamp).filter((t) => t !== undefined);
+  const last = new Date(times.sort().at(-1)!);
+  fs.utimesSync(file, last, last);
+}
+
+/** A gh, in `dir`, that answers GraphQL from the forge in `forge`, by
+ * repository: the pull requests, the last updated first, a page at a time,
+ * and each one's checks and reviews; it logs each query, one a line. */
+function fakeGh(dir: string, forge: string, log: string): void {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "gh"),
+    `#!/usr/bin/env node
+const fs = require("fs");
+const q = (process.argv.find((a) => a.startsWith("query=")) || "").slice(6);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(q) + "\\n");
+const list = JSON.parse(fs.readFileSync(${JSON.stringify(forge)}, "utf8"));
+const updated = (p) => p.updatedAt || p.closedAt || p.createdAt;
+const data = {};
+for (const m of q.matchAll(/(r\\d+):repository\\(owner:"([^"]+)",name:"([^"]+)"\\)\\{pullRequests\\(first:(\\d+)(?:,after:"(\\d+)")?/g)) {
+  const all = list[m[2] + "/" + m[3]];
+  if (!all) { data[m[1]] = null; continue; }
+  const sorted = [...all].sort((a, b) => updated(b).localeCompare(updated(a)));
+  const from = m[5] ? Number(m[5]) : 0, to = from + Number(m[4]);
+  data[m[1]] = { pullRequests: { pageInfo: { hasNextPage: to < sorted.length, endCursor: String(to) },
+    nodes: sorted.slice(from, to).map((p) => ({ ...p, updatedAt: updated(p) })) } };
+}
+for (const m of q.matchAll(/(p\\d+):repository\\(owner:"([^"]+)",name:"([^"]+)"\\)\\{pullRequest\\(number:(\\d+)\\)/g)) {
+  const pr = (list[m[2] + "/" + m[3]] || []).find((p) => p.number === Number(m[4]));
+  data[m[1]] = pr && { pullRequest: { state: pr.state, reviews: { totalCount: 1 }, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { totalCount: 2, nodes: [{ conclusion: "SUCCESS" }, { conclusion: "FAILURE" }] } } } }] } } };
+}
+process.stdout.write(JSON.stringify({ data }));
+`,
+  );
+  fs.chmodSync(path.join(dir, "gh"), 0o755);
+}
+
+const got = (o: CallsOptions = {}) => {
+  const a = calls({ all: true, ...o });
+  assert.ok(!isMissing(a), JSON.stringify(a));
+  return a as CallsAnswer;
+};
+
+before(() => {
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-work-")));
+  home = path.join(tmp, "home");
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
+  projects = path.join(home, ".claude", "projects");
+  repo = path.join(home, "repo");
+  fs.mkdirSync(repo, { recursive: true });
+  const g = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], {
+      cwd: repo,
+      env: { ...process.env, GIT_COMMITTER_DATE: "2026-12-01T12:00:00Z", GIT_AUTHOR_DATE: "2026-12-01T12:00:00Z" },
+    });
+  g("init", "-q");
+  g("commit", "-q", "--allow-empty", "-m", "one");
+  g("tag", "-a", "v1.0.0", "-m", "v1.0.0");
+
+  // A: its own calls, a subagent's, a failed one, guidance and settings
+  // written, on host version 2.1.0.
+  const a = session(A, repo)
+    .prompt(T(9), "Find the parser")
+    .call(T(9, 0, 5), "toolu_a1", "Bash", { command: "grep -rn parse lib/" })
+    .result(T(9, 0, 7), "toolu_a1", "lib/x.ts:1: parse")
+    .call(T(9, 1), "toolu_a2", "LSP", { operation: "findReferences", filePath: "lib/x.ts" })
+    .result(T(9, 1, 1), "toolu_a2", "2 references")
+    .call(T(9, 2), "toolu_a3", "Read", { file_path: "missing.md" })
+    .result(T(9, 2, 1), "toolu_a3", "File does not exist", true)
+    .call(T(9, 3), "toolu_a4", "Agent", { description: "Look", prompt: "Look around" })
+    .result(T(9, 6), "toolu_a4", [text("Done.")], false, { toolUseResult: { status: "completed", agentId: "look" } })
+    .prompt(T(11), "Write the guidance")
+    .call(T(11, 0, 5), "toolu_a5", "Edit", {
+      file_path: path.join(repo, "CLAUDE.md"),
+      old_string: "a",
+      new_string: "b",
+    })
+    .result(T(11, 0, 6), "toolu_a5", "ok")
+    .call(T(11, 0, 8), "toolu_a6", "Edit", {
+      file_path: path.join(repo, "CLAUDE.md"),
+      old_string: "b",
+      new_string: "c",
+    })
+    .result(T(11, 0, 9), "toolu_a6", "ok")
+    .call(T(11, 1), "toolu_a7", "Edit", { file_path: path.join(repo, "AGENTS.md"), old_string: "x", new_string: "y" })
+    .result(T(11, 1, 1), "toolu_a7", "String to replace not found", true)
+    .call(T(11, 2), "toolu_a8", "Write", { file_path: path.join(repo, ".mcp.json"), content: "{}" })
+    .result(T(11, 2, 1), "toolu_a8", "ok");
+  put(path.join(projects, folderOf(repo), `${A}.jsonl`), a.lines);
+  const sub = session(A, repo, { tag: "s" })
+    .prompt(T(9, 3, 10), "Look around", { isSidechain: true })
+    .call(T(9, 3, 20), "toolu_s1", "Bash", { command: "rg parse" }, { sidechain: true })
+    .result(T(9, 3, 30), "toolu_s1", "x", false, { isSidechain: true })
+    .say(T(9, 5), [text("Done.")], { sidechain: true });
+  put(path.join(projects, folderOf(repo), A, "subagents", "agent-look.jsonl"), sub.lines);
+
+  // K: a fork of A, its copies keeping A's ids, then a call of its own, on
+  // version 2.2.0.
+  const k = session(K, repo, { version: "2.2.0" })
+    .raw(...a.lines.slice(0, 3))
+    .prompt(T(14), "Go on")
+    .call(T(14, 0, 5), "toolu_k1", "lsp", { operation: "hover" })
+    .result(T(14, 0, 6), "toolu_k1", "a type");
+  put(path.join(projects, folderOf(repo), `${K}.jsonl`), k.lines);
+
+  // B: another project, a day later.
+  const b = session(B, path.join(home, "other"), { version: "2.2.0" })
+    .prompt("2026-12-02T09:00:00.000Z", "Hello")
+    .call("2026-12-02T09:00:05.000Z", "toolu_b1", "mcp__plugin_pharo_x__evaluate", { code: "3 + 4" })
+    .result("2026-12-02T09:00:06.000Z", "toolu_b1", "7");
+  put(path.join(projects, folderOf(path.join(home, "other")), `${B}.jsonl`), b.lines);
+
+  fs.mkdirSync(path.join(home, ".claude", "plugins"), { recursive: true });
+  fs.writeFileSync(
+    path.join(home, ".claude", "plugins", "installed_plugins.json"),
+    JSON.stringify({
+      version: 2,
+      plugins: {
+        "lsp@local": [{ scope: "user", version: "7.0.2", installedAt: T(10, 30), lastUpdated: T(10, 30) }],
+        "pharo@x": [{ scope: "user", version: "1.9.1", installedAt: "2026-11-01T08:00:00.000Z", lastUpdated: T(8) }],
+      },
+    }),
+  );
+});
+
+after(() => {
+  for (const [k, v] of Object.entries(saved)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+describe("calls", () => {
+  test("lists the calls newest first, each with its reference, arguments, seconds and outcome", () => {
+    const a = got({ limit: 4 });
+    assert.deepEqual(
+      a.calls!.map((c) => [c.ref, c.tool, c.secs, c.error ?? false, c.subagent ?? ""]),
+      [
+        [ref(B, "toolu_b1"), "mcp__plugin_pharo_x__evaluate", 1, false, ""],
+        [ref(K, "toolu_k1"), "lsp", 1, false, ""],
+        [ref(A, "toolu_a8"), "Write", 1, false, ""],
+        [ref(A, "toolu_a7"), "Edit", 1, true, ""],
+      ],
+    );
+    assert.equal(a.more, 7);
+    // A fork's copies of its parent's calls count once, as its parent's.
+    assert.deepEqual(a.total, { sessions: 3, turns: 4, calls: 11, failed: 2, secs: 200 });
+    assert.equal(a.calls![0].args, "3 + 4");
+  });
+
+  test("keeps the calls of the tools named, in any case, * for any end; of the words their arguments hold; whose", () => {
+    const tools = (o: CallsOptions) => got(o).calls!.map((c) => c.ref.split("/").at(-1));
+    assert.deepEqual(tools({ tools: ["LSP"] }), ["toolu_k1", "toolu_a2"]);
+    assert.deepEqual(tools({ tools: ["mcp__plugin_pharo*"] }), ["toolu_b1"]);
+    assert.deepEqual(tools({ tools: ["bash"], args: ["grep", "rg"] }), ["toolu_s1", "toolu_a1"]);
+    assert.deepEqual(tools({ tools: ["bash"], args: ["grep parse"] }), ["toolu_a1"]);
+    assert.deepEqual(tools({ who: "subagent" }), ["toolu_s1"]);
+    assert.deepEqual(tools({ failed: true }), ["toolu_a7", "toolu_a3"]);
+    assert.equal(got({ tools: ["bash"], who: "subagent" }).calls![0].subagent, "agent-look");
+    assert.throws(() => calls({ who: "someone" }), BuildError);
+  });
+
+  test("counts by one or two dimensions: times in order, the others the most first", () => {
+    const a = got({ by: ["day", "tool"] });
+    assert.deepEqual(
+      a.rows!.map((r) => [r.day, r.tool, r.calls]),
+      [
+        ["2026-12-01", "Edit", 3],
+        ["2026-12-01", "Bash", 2],
+        ["2026-12-01", "Agent", 1],
+        ["2026-12-01", "LSP", 1],
+        ["2026-12-01", "lsp", 1],
+        ["2026-12-01", "Read", 1],
+        ["2026-12-01", "Write", 1],
+        ["2026-12-02", "mcp__plugin_pharo_x__evaluate", 1],
+      ],
+    );
+    const p = got({ by: ["project"] });
+    assert.deepEqual(
+      p.rows!.map((r) => [r.project, r.calls, r.failed]),
+      [
+        ["repo", 10, 2],
+        ["other", 1, 0],
+      ],
+    );
+    assert.equal(got({ by: ["tool"], limit: 2 }).more, 6);
+    assert.throws(() => calls({ by: ["colour"] }), BuildError);
+    assert.throws(() => calls({ by: ["day", "tool", "week"] }), BuildError);
+  });
+
+  test("answers each side of a time apart, with its sessions and turns", () => {
+    const a = got({ tools: ["lsp", "bash"], split: at(10, 30) });
+    assert.equal(a.split, stamp(at(10, 30)));
+    assert.deepEqual(
+      [a.before!.sessions, a.before!.turns, a.before!.rows.map((r) => [r.tool, r.calls])],
+      [
+        1,
+        1,
+        [
+          ["Bash", 2],
+          ["LSP", 1],
+        ],
+      ],
+    );
+    assert.deepEqual(
+      [a.after!.sessions, a.after!.turns, a.after!.rows.map((r) => [r.tool, r.calls])],
+      [3, 3, [["lsp", 1]]],
+    );
+  });
+
+  test("keeps what was made in the time asked for", () => {
+    const a = got({ since: at(10), until: at(12) });
+    assert.deepEqual(
+      a.calls!.map((c) => c.ref.split("/").at(-1)),
+      ["toolu_a8", "toolu_a7", "toolu_a6", "toolu_a5"],
+    );
+    assert.equal(a.total!.turns, 1);
+  });
+
+  test("leaves out the current turn of the session asking, and keeps its earlier ones", () => {
+    const all = got().total!,
+      asking = got({ current: A }).total!;
+    // A's last turn: its four edits and writes.
+    assert.deepEqual([all.calls - asking.calls, all.turns - asking.turns], [4, 1]);
+    assert.ok(got({ current: ref(A) }).calls!.every((c) => !c.ref.endsWith("toolu_a8")));
+    assert.deepEqual(got({ current: K }).total!.calls, all.calls - 1);
+  });
+
+  test("tool names match in any case, a star at the end for any end", () => {
+    const m = toolMatcher(["Bash", "mcp__pharo*"])!;
+    assert.ok(m("bash") && m("mcp__pharo__evaluate") && m("MCP__PHAROS"));
+    assert.ok(!m("Read"));
+    assert.equal(toolMatcher([]), null);
+  });
+});
+
+describe("events", () => {
+  const all = (o = {}) => events(o) as EventsAnswer;
+
+  test("tells the plugins installed and updated, the host's versions, what was written and the tags", () => {
+    assert.deepEqual(
+      all().events.map((e) => [e.kind, e.what, e.ref ?? "", e.n ?? 1]),
+      [
+        ["host", "Claude Code 2.2.0 (cli)", ref(K), 1],
+        ["release", "tagged repo v1.0.0", "", 1],
+        ["config", `wrote ${path.join("~", "repo", ".mcp.json")}`, ref(A, "toolu_a8"), 1],
+        ["guidance", `wrote ${path.join("~", "repo", "CLAUDE.md")}`, ref(A, "toolu_a5"), 2],
+        ["plugin", "installed lsp@local 7.0.2", "", 1],
+        ["host", "Claude Code 2.1.0 (cli)", ref(A), 1],
+        ["plugin", "updated pharo@x to 1.9.1", "", 1],
+        ["plugin", "installed pharo@x", "", 1],
+      ],
+    );
+  });
+
+  test("keeps the kinds and the time asked for, and as many as asked", () => {
+    assert.deepEqual(
+      all({ kinds: ["plugin"], since: at(9) }).events.map((e) => e.what),
+      ["installed lsp@local 7.0.2"],
+    );
+    const two = all({ limit: 2 });
+    assert.equal(two.events.length, 2);
+    assert.equal(two.more, 6);
+    assert.throws(() => events({ kinds: ["weather"] }), BuildError);
+    // A version first run before the time asked for was not first run in it.
+    assert.deepEqual(all({ kinds: ["host"], since: Date.parse("2026-12-02T00:00:00Z") / 1000 }).events, []);
+    assert.deepEqual(
+      all({ kinds: ["host"], since: at(13) }).events.map((e) => e.what),
+      ["Claude Code 2.2.0 (cli)"],
+    );
+  });
+
+  test("tells settings from guidance by the path written", () => {
+    assert.equal(changeKind("/h/.claude/settings.json"), "config");
+    assert.equal(changeKind("/h/.claude/settings.local.json"), "config");
+    assert.equal(changeKind("/w/.mcp.json"), "config");
+    assert.equal(changeKind("/w/AGENTS.md"), "guidance");
+    assert.equal(changeKind("/w/.claude/pharo.AGENTS.md"), "guidance");
+    assert.equal(changeKind("/h/.claude/projects/-w/memory/a-fact.md"), "guidance");
+    assert.equal(changeKind("/w/.claude/skills/x/SKILL.md"), "guidance");
+    assert.equal(changeKind("/w/notes/a.md"), null);
+    assert.equal(changeKind("C:\\w\\CLAUDE.md"), "guidance");
+  });
+});
+
+describe("prs", () => {
+  const S = "bbbb0001-0000-4000-8000-000000000001";
+  const was = { config: "", path: "", cache: undefined as string | undefined };
+  let root: string, shop: string, bin: string, log: string;
+  const ghRuns = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean).length : 0);
+  const answer = (o: Parameters<typeof prs>[0] = {}) => {
+    const a = prs({ all: true, ...o });
+    assert.ok(!isMissing(a), JSON.stringify(a));
+    return a as PrsAnswer;
+  };
+
+  before(() => {
+    was.config = process.env.CLAUDE_CONFIG_DIR!;
+    was.path = process.env.PATH!;
+    was.cache = process.env.XDG_CACHE_HOME;
+    root = path.join(tmp, "prs");
+    process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
+    process.env.XDG_CACHE_HOME = path.join(root, "cache");
+    shop = path.join(root, "shop");
+    fs.mkdirSync(shop, { recursive: true });
+    const g = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: shop });
+    g("init", "-q", "-b", "main");
+    g("remote", "add", "origin", "https://github.com/example/shop.git");
+    g("commit", "-q", "--allow-empty", "-m", "one");
+    // On feature-x from 10:00 to 13:00.
+    const z = "0".repeat(40);
+    const move = (t: number, from: string, to: string) =>
+      `${z} ${z} T <t@example.com> ${t} +0000\tcheckout: moving from ${from} to ${to}\n`;
+    fs.writeFileSync(
+      path.join(shop, ".git", "logs", "HEAD"),
+      move(at(10), "main", "feature-x") + move(at(13), "feature-x", "main"),
+    );
+    const gone = path.join(root, "gone-wt"),
+      lost = path.join(root, "lost");
+    // The workspace above the checkout is no checkout, as the session's
+    // folder: its calls act in the checkout by path, cd or git -C.
+    const s = session(S, root)
+      .prompt(T(10, 30), "Add the feature")
+      .call(T(10, 31), "toolu_p1", "Edit", {
+        file_path: path.join(shop, "lib", "x.ts"),
+        old_string: "a",
+        new_string: "b",
+      })
+      .result(T(10, 31, 1), "toolu_p1", "ok")
+      .call(T(10, 32), "toolu_p2", "Bash", { command: `cd ${shop} && npm test` })
+      .result(T(10, 32, 5), "toolu_p2", "1 failing", true)
+      .call(T(10, 40), "toolu_p3", "Bash", { command: "gh pr create --repo example/shop --fill" })
+      .result(T(10, 40, 2), "toolu_p3", "https://github.com/example/shop/pull/7\n")
+      .prompt(T(11), "Another feature, in a worktree")
+      .call(T(11, 0, 5), "toolu_p4", "Bash", { command: `git -C ${shop} worktree add --detach ${gone}` })
+      .result(T(11, 0, 6), "toolu_p4", "")
+      .call(T(11, 0, 8), "toolu_p5", "Bash", { command: `cd ${gone} && git checkout -b feature-y` })
+      .result(T(11, 0, 9), "toolu_p5", "")
+      .call(T(11, 10), "toolu_p6", "Write", { file_path: path.join(gone, "y.ts"), content: "y" })
+      .result(T(11, 10, 1), "toolu_p6", "ok")
+      .call(T(11, 19), "toolu_p9", "Bash", { command: `cd ${lost} && git status` })
+      .result(T(11, 19, 1), "toolu_p9", "")
+      .call(T(11, 20), "toolu_p7", "Write", { file_path: path.join(lost, "z.ts"), content: "z" })
+      .result(T(11, 20, 1), "toolu_p7", "ok")
+      .call(T(11, 21), "toolu_p10", "Write", { file_path: path.join(root, "scratch", "s.ts"), content: "s" })
+      .result(T(11, 21, 1), "toolu_p10", "ok")
+      .prompt(T(13, 30), "Back on main")
+      .call(T(13, 31), "toolu_p8", "Edit", {
+        file_path: path.join(shop, "README.md"),
+        old_string: "a",
+        new_string: "b",
+      })
+      .result(T(13, 31, 1), "toolu_p8", "ok");
+    put(path.join(root, ".claude", "projects", folderOf(root), `${S}.jsonl`), s.lines);
+
+    // A gh that answers from a file, and logs each run.
+    bin = path.join(root, "bin");
+    log = path.join(root, "gh.log");
+    const forge = path.join(root, "forge.json");
+    fs.writeFileSync(
+      forge,
+      JSON.stringify({
+        "example/shop": [
+          {
+            number: 8,
+            title: "Feature Y",
+            url: "https://github.com/example/shop/pull/8",
+            state: "OPEN",
+            createdAt: T(11, 15),
+            mergedAt: null,
+            closedAt: null,
+            headRefName: "feature-y",
+          },
+          {
+            number: 7,
+            title: "Feature X",
+            url: "https://github.com/example/shop/pull/7",
+            state: "MERGED",
+            createdAt: T(10, 40),
+            mergedAt: T(12),
+            closedAt: T(12),
+            headRefName: "feature-x",
+          },
+          {
+            number: 6,
+            title: "Release",
+            url: "https://github.com/example/shop/pull/6",
+            state: "MERGED",
+            createdAt: T(9),
+            mergedAt: T(9, 5),
+            closedAt: T(9, 5),
+            headRefName: "main",
+          },
+        ],
+      }),
+    );
+    fakeGh(bin, forge, log);
+  });
+
+  after(() => {
+    process.env.CLAUDE_CONFIG_DIR = was.config;
+    process.env.PATH = was.path;
+    if (was.cache === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = was.cache;
+  });
+
+  test("lists each pull request with the calls on its branch, in the checkout each acted in", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    const a = answer();
+    assert.deepEqual(
+      a.prs.map((p) => [p.pr, p.state, p.calls, p.failed, p.secs, p.turns, p.created ?? null]),
+      [
+        // The branch made, then the file written, in the worktree since removed.
+        ["example/shop#8", "open", 2, 0, 2, 1, null],
+        // The edit of a file new to the checkout, the tests, and the worktree
+        // added from it, in the next turn.
+        ["example/shop#7", "merged", 3, 1, 7, 2, ref(S, "toolu_p3")],
+      ],
+    );
+    const seven = a.prs[1];
+    assert.deepEqual(
+      [seven.branch, seven.sessions, seven.checks, seven.reviews],
+      ["feature-x", [ref(S)], { runs: 2, failed: 1 }, 1],
+    );
+    // The calls in a folder gone that git ran in, which no command put on a
+    // branch; not the write in a folder gone that was no checkout.
+    assert.equal(a.unplaced, 2);
+    // Kept: asked again, the forge is not.
+    const runs = ghRuns();
+    answer();
+    assert.equal(ghRuns(), runs);
+    assert.deepEqual(
+      answer({ state: "merged" }).prs.map((p) => p.pr),
+      ["example/shop#7"],
+    );
+  });
+
+  test("says which repositories the forge could not be asked about", () => {
+    process.env.PATH = path.join(root, "nowhere");
+    process.env.XDG_CACHE_HOME = path.join(root, "cache-empty");
+    const a = answer();
+    assert.deepEqual(a.unasked, ["example/shop"]);
+    // What a session created is listed all the same.
+    assert.deepEqual(
+      a.prs.map((p) => [p.pr, p.state ?? null]),
+      [["example/shop#7", null]],
+    );
+    process.env.XDG_CACHE_HOME = path.join(root, "cache");
+  });
+
+  test("reads where a call acts: its file, its folder, where its command goes", () => {
+    const cwd = path.resolve("/w");
+    assert.equal(placeOf("Edit", { file_path: "lib/x.ts" }, cwd), path.join(cwd, "lib", "x.ts"));
+    assert.equal(placeOf("Grep", { pattern: "x", path: "/r/src" }, cwd), path.resolve("/r/src"));
+    assert.equal(placeOf("Bash", { command: "cd sources/a && npm test" }, cwd), path.join(cwd, "sources", "a"));
+    assert.equal(placeOf("Bash", { command: "git -C ../b status" }, cwd), path.resolve(cwd, "../b"));
+    assert.equal(placeOf("Bash", { command: "npm test; cd elsewhere" }, cwd), cwd);
+    assert.equal(placeOf("mcp__pharo__evaluate", { code: "1" }, cwd), cwd);
+    assert.equal(placeOf("LSP", { operation: "hover", filePath: "lib/y.ts" }, cwd), path.join(cwd, "lib", "y.ts"));
+    assert.equal(placeOf("Bash", { command: "pushd sources/b && make" }, cwd), path.join(cwd, "sources", "b"));
+    assert.equal(placeOf("Bash", { command: "FORCE=1 git -c core.pager=cat -C c log" }, cwd), path.join(cwd, "c"));
+    // git log's own -C, after its verb, finds copies: it goes nowhere.
+    assert.equal(placeOf("Bash", { command: "git log -C src" }, cwd), cwd);
+  });
+
+  test("reads the branches a command puts folders on", () => {
+    const cwd = path.resolve("/w");
+    const moves = (c: string) => branchMoves(c, cwd).map((m) => [path.relative(cwd, m.dir), m.branch]);
+    assert.deepEqual(moves("git -C sources/a worktree add -b fix-x ../../wt/x origin/main"), [
+      [path.join("wt", "x"), "fix-x"],
+    ]);
+    assert.deepEqual(moves("git worktree add wt/y existing-branch"), [[path.join("wt", "y"), "existing-branch"]]);
+    assert.deepEqual(moves("git worktree add --detach wt/z origin/main"), []);
+    assert.deepEqual(moves("cd wt/z && git checkout -b fix-z"), [[path.join("wt", "z"), "fix-z"]]);
+    assert.deepEqual(moves("git switch -c fix-w && git push"), [["", "fix-w"]]);
+    assert.deepEqual(moves("git switch topic"), [["", "topic"]]);
+    assert.deepEqual(moves("git checkout -- lib/x.ts"), []);
+    assert.deepEqual(moves("git checkout origin/main"), []);
+    assert.deepEqual(moves("git checkout README.md"), []);
+    assert.deepEqual(moves("git -c core.hooksPath=/dev/null checkout -b q"), [["", "q"]]);
+    assert.deepEqual(moves("GIT_TRACE=1 git switch -c r"), [["", "r"]]);
+    assert.deepEqual(moves("pushd wt/p && git checkout -b p"), [[path.join("wt", "p"), "p"]]);
+    // A file of the folder is no branch, whatever its name.
+    const here = fs.mkdtempSync(path.join(tmp, "moves-"));
+    fs.writeFileSync(path.join(here, "Makefile"), "");
+    assert.deepEqual(branchMoves("git checkout Makefile", here), []);
+    assert.deepEqual(branchMoves("git checkout topic", here), [{ dir: here, branch: "topic" }]);
+  });
+});
+
+describe("prs, in harder cases", () => {
+  const P = "cccc0001-0000-4000-8000-000000000001",
+    N = "cccc0002-0000-4000-8000-000000000002",
+    R = "cccc0003-0000-4000-8000-000000000003",
+    F = "cccc0004-0000-4000-8000-000000000004";
+  const was = { config: "", path: "", cache: undefined as string | undefined };
+  let root: string, big: string, bin: string, log: string;
+  const queries = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+  const answer = (o: Parameters<typeof prs>[0] = {}) => {
+    const a = prs({ all: true, ...o });
+    assert.ok(!isMissing(a), JSON.stringify(a));
+    return a as PrsAnswer;
+  };
+  const pr = (number: number, headRefName: string, createdAt: string, end: string | null, updatedAt?: string) => ({
+    number,
+    title: `PR ${number}`,
+    url: `https://github.com/example/big/pull/${number}`,
+    state: end ? "MERGED" : "OPEN",
+    createdAt,
+    mergedAt: end,
+    closedAt: end,
+    headRefName,
+    ...(updatedAt && { updatedAt }),
+  });
+
+  before(() => {
+    was.config = process.env.CLAUDE_CONFIG_DIR!;
+    was.path = process.env.PATH!;
+    was.cache = process.env.XDG_CACHE_HOME;
+    root = path.join(tmp, "prs2");
+    const projects2 = path.join(root, ".claude", "projects");
+    process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
+    process.env.XDG_CACHE_HOME = path.join(root, "cache");
+    big = path.join(root, "big");
+    fs.mkdirSync(big, { recursive: true });
+    const g = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: big });
+    g("init", "-q", "-b", "main");
+    g("remote", "add", "origin", "https://github.com/example/big.git");
+    g("commit", "-q", "--allow-empty", "-m", "one");
+    const wt = path.join(root, "big-wt");
+    g("worktree", "add", "-q", "-b", "fc", wt);
+    const z = "0".repeat(40);
+    const line = (t: number, msg: string) => `${z} ${z} T <t@example.com> ${t} +0000\t${msg}\n`;
+    const move = (t: number, from: string, to: string) => line(t, `checkout: moving from ${from} to ${to}`);
+    // big: on old-one from 9:00 to 9:30, on again from 10:00 to 13:00, on
+    // later now.
+    fs.writeFileSync(
+      path.join(big, ".git", "logs", "HEAD"),
+      move(at(9), "main", "old-one") +
+        move(at(9, 30), "old-one", "main") +
+        move(at(10), "main", "again") +
+        move(at(13), "again", "later"),
+    );
+    fs.writeFileSync(path.join(big, ".git", "HEAD"), "ref: refs/heads/later\n");
+    // big-wt: made again at 14:00, on fc; a folder of that place was made
+    // at 11:30 on fa, and removed.
+    fs.writeFileSync(
+      path.join(big, ".git", "worktrees", "big-wt", "logs", "HEAD"),
+      line(at(14), "reset: moving to HEAD"),
+    );
+    const nested = path.join(big, ".claude", "worktrees", "wt");
+
+    const p = session(P, big)
+      .prompt(T(8, 45), "Start")
+      // Before the first move: on main, not on the branch big is on now.
+      .call(T(8, 50), "toolu_c0", "Edit", { file_path: path.join(big, "c.ts"), old_string: "a", new_string: "b" })
+      .result(T(8, 50, 1), "toolu_c0", "ok")
+      .call(T(9, 10), "toolu_c1", "Edit", { file_path: path.join(big, "a.ts"), old_string: "a", new_string: "b" })
+      .result(T(9, 10, 1), "toolu_c1", "ok")
+      .call(T(10, 10), "toolu_c2", "Edit", { file_path: path.join(big, "b.ts"), old_string: "a", new_string: "b" })
+      .result(T(10, 10, 1), "toolu_c2", "ok")
+      // Within the hour after #160 merged.
+      .call(T(10, 50), "toolu_c3", "Edit", { file_path: path.join(big, "b.ts"), old_string: "b", new_string: "c" })
+      .result(T(10, 50, 1), "toolu_c3", "ok")
+      .prompt(T(12), "Go on")
+      .call(T(12, 10), "toolu_c4", "Edit", { file_path: path.join(big, "b.ts"), old_string: "c", new_string: "d" })
+      .result(T(12, 10, 1), "toolu_c4", "ok")
+      .call(T(12, 20), "toolu_c5", "Read", { file_path: path.join(big, "b.ts") })
+      .result(T(12, 20, 1), "toolu_c5", "d")
+      .call(T(12, 25), "toolu_c6", "Bash", { command: "gh pr create --fill" })
+      .result(T(12, 25, 1), "toolu_c6", "a pull request already exists: https://github.com/example/big/pull/999", true);
+    // The read written again, in a record of its own, as a host that sends
+    // a message again does.
+    const read = structuredClone(p.lines.find((l) => JSON.stringify(l).includes('"toolu_c5","name"'))!) as {
+      uuid: string;
+      message: { id: string };
+    };
+    read.uuid = "cccc0001-again";
+    read.message.id = "msg_again";
+    put(path.join(projects2, folderOf(big), `${P}.jsonl`), [...p.lines, read]);
+
+    // N: in a worktree in big's own folder, removed since.
+    const n = session(N, nested)
+      .prompt(T(11), "Nested")
+      .call(T(11, 0, 5), "toolu_n1", "Bash", { command: "git checkout -b nested" })
+      .result(T(11, 0, 6), "toolu_n1", "")
+      .call(T(11, 5), "toolu_n2", "Write", { file_path: path.join(nested, "n.ts"), content: "n" })
+      .result(T(11, 5, 1), "toolu_n2", "ok");
+    put(path.join(projects2, folderOf(nested), `${N}.jsonl`), n.lines);
+
+    // R: big-wt on fa, removed, then made again on fc.
+    const r = session(R, big)
+      .prompt(T(11, 30), "Two worktrees")
+      .call(T(11, 30, 5), "toolu_r1", "Bash", { command: `git worktree add ${wt} -b fa` })
+      .result(T(11, 30, 6), "toolu_r1", "")
+      .call(T(11, 35), "toolu_r2", "Write", { file_path: path.join(wt, "x.ts"), content: "x" })
+      .result(T(11, 35, 1), "toolu_r2", "ok")
+      .call(T(12, 40), "toolu_r3", "Bash", { command: `git worktree add ${wt} -b fc` })
+      .result(T(12, 40, 1), "toolu_r3", "")
+      .call(T(14, 5), "toolu_r4", "Write", { file_path: path.join(wt, "y.ts"), content: "y" })
+      .result(T(14, 5, 1), "toolu_r4", "ok");
+    put(path.join(projects2, folderOf(big), `${R}.jsonl`), r.lines);
+
+    // F: a failed read, then many calls; and a memory written on Windows.
+    let f = session(F, path.join(root, "else"))
+      .prompt(T(14, 40), "Many")
+      .call(T(14, 50), "toolu_f0", "Read", { file_path: "missing.md" })
+      .result(T(14, 50, 1), "toolu_f0", "File does not exist", true);
+    for (let i = 0; i < 30; i++)
+      f = f
+        .call(T(15, i), `toolu_f${i + 1}`, "Bash", { command: `echo ${i}` })
+        .result(T(15, i, 1), `toolu_f${i + 1}`, String(i));
+    f = f
+      .call(T(16), "toolu_fw", "Write", {
+        file_path: "C:\\Users\\x\\.claude\\projects\\-w\\memory\\fact.md",
+        content: "a fact",
+      })
+      .result(T(16, 0, 1), "toolu_fw", "ok");
+    put(path.join(projects2, folderOf(path.join(root, "else")), `${F}.jsonl`), f.lines);
+
+    const fillers = Array.from({ length: 150 }, (_, i) =>
+      pr(200 + i, `filler-${i}`, T(15), null, `2026-12-01T16:${String(i % 60).padStart(2, "0")}:00.000Z`),
+    );
+    // Updated between 10:20 and 11:05, after #160 and #1.
+    const mids = Array.from({ length: 100 }, (_, i) =>
+      pr(400 + i, `mid-${i}`, T(10), null, new Date(Date.parse(T(10, 20)) + i * 27_000).toISOString()),
+    );
+    const forge = path.join(root, "forge.json");
+    fs.writeFileSync(
+      forge,
+      JSON.stringify({
+        "example/big": [
+          ...fillers,
+          ...mids,
+          pr(1, "old-one", T(8, 30), T(9, 20)),
+          pr(160, "again", T(9, 50), T(10, 15)),
+          pr(161, "again", T(12, 30), null, T(12, 30)),
+          pr(162, "nested", T(11, 10), null, T(11, 10)),
+          pr(163, "fa", T(11, 40), T(12, 50)),
+          pr(164, "fc", T(14, 10), null, T(14, 10)),
+          pr(165, "later", T(8), null, T(8)),
+        ],
+      }),
+    );
+    bin = path.join(root, "bin");
+    log = path.join(root, "gh.log");
+    fakeGh(bin, forge, log);
+  });
+
+  after(() => {
+    process.env.CLAUDE_CONFIG_DIR = was.config;
+    process.env.PATH = was.path;
+    if (was.cache === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = was.cache;
+  });
+
+  test("finds each call's pull request, however many came after it, and wherever its worktree was", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    const a = answer({ limit: 20 });
+    assert.deepEqual(
+      a.prs
+        .map((p) => [p.pr, p.calls, [...p.sessions].sort((x, y) => x.localeCompare(y))] as const)
+        .sort((x, y) => x[0].localeCompare(y[0])),
+      [
+        // A page back: 150 pull requests were updated after it. The edit
+        // before big's first move was on main, not on the branch big is on now.
+        ["example/big#1", 1, [ref(P)]],
+        // Its own, and the one in the hour after it merged.
+        ["example/big#160", 2, [ref(P)]],
+        // The branch's next, open after the first merged: the read written
+        // twice counts once, and the failed gh pr create created nothing;
+        // with R's commands, which ran in big.
+        ["example/big#161", 5, [ref(P), ref(R)]],
+        // The worktree in big's own folder, removed: its branch, not big's.
+        ["example/big#162", 2, [ref(N)]],
+        // The folder before it was made again, then after.
+        ["example/big#163", 1, [ref(R)]],
+        ["example/big#164", 1, [ref(R)]],
+      ].sort((x, y) => (x[0] as string).localeCompare(y[0] as string)),
+    );
+    // Three pages of pull requests, back to #1, and one of details.
+    assert.equal(queries().filter((q) => q.includes("pullRequests(")).length, 3);
+    assert.equal(a.unplaced, undefined);
+
+    // The session asking leaves out its current turn.
+    const asking = answer({ limit: 20, current: P }).prs.find((p) => p.pr === "example/big#161")!;
+    assert.deepEqual([asking.calls, asking.sessions], [2, [ref(R)]]);
+  });
+
+  test("asks the forge again once what it kept is old, but the details of a pull request merged", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    answer({ limit: 20 });
+    const before = queries().length;
+    answer({ limit: 20 });
+    assert.equal(queries().length, before);
+    const file = path.join(root, "cache", "coding-agent-timeline", "github-prs.json");
+    const kept = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      repos: Record<string, { at: number }>;
+      details: Record<string, { at: number }>;
+    };
+    for (const r of Object.values(kept.repos)) r.at -= 3600;
+    for (const d of Object.values(kept.details)) d.at -= 3600;
+    fs.writeFileSync(file, JSON.stringify(kept));
+    answer({ limit: 20 });
+    const asked = queries().slice(before);
+    assert.equal(asked.filter((q) => q.includes("pullRequests(")).length, 3);
+    const details = asked.find((q) => q.includes("pullRequest(number:")) ?? "";
+    // The open ones, not those merged.
+    assert.deepEqual(
+      [...details.matchAll(/pullRequest\(number:(\d+)\)/g)].map((m) => Number(m[1])).sort((x, y) => x - y),
+      [161, 162, 164],
+    );
+  });
+
+  test("asks the forge further back for a question further back than what it kept", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    process.env.XDG_CACHE_HOME = path.join(root, "cache-reach");
+    try {
+      const before = queries().length;
+      // From noon, two pages reach back to the mids.
+      assert.deepEqual(
+        answer({ limit: 20, since: at(12) })
+          .prs.map((p) => p.pr)
+          .includes("example/big#1"),
+        false,
+      );
+      assert.equal(
+        queries()
+          .slice(before)
+          .filter((q) => q.includes("pullRequests(")).length,
+        2,
+      );
+      const all = answer({ limit: 20 }).prs.map((p) => p.pr);
+      assert.ok(all.includes("example/big#1") && all.includes("example/big#160"), all.join(" "));
+    } finally {
+      process.env.XDG_CACHE_HOME = path.join(root, "cache");
+    }
+  });
+
+  test("lists a failed call with its arguments, however many calls came after it", () => {
+    const a = calls({ all: true, failed: true, limit: 1 }) as CallsAnswer;
+    assert.deepEqual(
+      a.calls!.map((c) => [c.ref, c.args]),
+      [[ref(F, "toolu_f0"), "missing.md"]],
+    );
+  });
+
+  test("tells a memory written on Windows", () => {
+    assert.deepEqual(
+      (events({ kinds: ["guidance"] }) as EventsAnswer).events.map((e) => [e.what, e.ref]),
+      [["wrote C:\\Users\\x\\.claude\\projects\\-w\\memory\\fact.md", ref(F, "toolu_fw")]],
+    );
+  });
+});

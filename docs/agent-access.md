@@ -1,22 +1,26 @@
 # Agent access
 
-Four commands answer an agent's questions about the sessions this machine
-keeps: what was asked, what was said, what was done, and where. Each prints
-one JSON object on one line.
+Seven commands answer an agent's questions about the sessions this machine
+keeps: what was asked, what was said, what was done, and where; and of the
+work itself, the calls counted, what changed around them, and the pull
+requests they went into. Each prints one JSON object on one line.
 
 ```sh
 coding-agent-timeline sessions                       # this folder's sessions, the last active first
 coding-agent-timeline search release notes           # the messages that hold both words
 coding-agent-timeline show claude:6f0c…/toolu_01X…   # the turn around a reference
 coding-agent-timeline resolve claude:6f0c…           # what a reference names, and where
+coding-agent-timeline calls --tool LSP --by day      # the calls of a tool, counted by day
+coding-agent-timeline events --kind plugin           # the plugins installed and updated
+coding-agent-timeline prs --state merged             # the pull requests worked on, with the work on each
 ```
 
 The status is 0 for an answer, 1 for a reference that cannot be found, with
 its reason in the JSON, and 2 for a mistake in the arguments, said on stderr.
 
-The functions behind them, in `lib/access.ts`, return the same objects:
-`sessions`, `search`, `show`, `resolve`, and `isMissing` to tell an answer
-from what cannot be found.
+The functions behind them return the same objects: `sessions`, `search`,
+`show`, `resolve`, and `isMissing` to tell an answer from what cannot be
+found, in `lib/access.ts`; `calls`, `events` and `prs` in `lib/work.ts`.
 
 ## Where it looks
 
@@ -164,6 +168,145 @@ without its text:
 ```
 
 `type` is `session`, `subagent`, `turn`, `message` or `call`.
+
+## calls
+
+```sh
+coding-agent-timeline calls --tool bash --args grep --all --since 2026-11-01
+```
+
+```json
+{"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5},
+ "calls":[{"ref":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_a09","t":"2026-11-02T10:12:00+01:00",
+           "tool":"Bash","args":"grep -rn total lib/","secs":0.4}, …],
+ "more":31}
+```
+
+The calls, newest first, each with its reference, which `show` and `resolve`
+take, its tool, its arguments in short, the seconds until its result, and
+`error`, `waits` (it waited for the person's answer, as a question does) and
+`subagent` where they hold. `total` counts the sessions and turns in the
+time asked for, and the calls kept, their failures and seconds. The current
+turn of the session asking, the question itself, is left out, here and in
+`prs`. A call's
+seconds run from it to its result: calls made at once each count theirs,
+where a session's report merges them.
+
+- `--tool NAME` keeps the calls of that tool, in any case, `*` matching any
+  end, as `mcp__plugin_pharo*`; given again, of either.
+- `--args WORDS` keeps the calls whose arguments hold every word, matched as
+  `search` matches them; given again, those that hold either. It filters
+  every call kept, the other tools' too.
+- `--who agent` keeps the session's own agent's calls; `--who subagent`, its
+  subagents'.
+- `--failed` keeps the calls that failed.
+- `--by DIM` counts them instead, by `tool`, `day`, `week`, `hour`,
+  `session` or `project`; given twice, by both, as `--by day --by tool`.
+  Times come in order, the rest the most calls first:
+
+  ```json
+  {"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5},
+   "rows":[{"day":"2026-11-02","tool":"Bash","calls":30,"failed":2,"secs":50.1}, …]}
+  ```
+
+- `--split TIME` answers each side of a time apart, `before` and `after`,
+  each with its sessions, turns and calls, so that a rate compares; counted
+  by tool unless `--by` says otherwise:
+
+  ```json
+  {"scope":{"all":true,"sessions":7},"split":"2026-12-06T10:54:00+01:00",
+   "before":{"sessions":39,"turns":870,"calls":8802,"failed":0,"secs":0,"rows":[{"tool":"Bash","calls":8802,…}]},
+   "after":{"sessions":2,"turns":35,"calls":940,"failed":0,"secs":0,"rows":[…]}}
+  ```
+
+- `--limit N` keeps N calls (default 20) or rows (default 50); `more` counts
+  the others.
+
+The scope is that of `search`: this folder's sessions, `--all`,
+`--project`, `--session`, `--since` and `--until`.
+
+## events
+
+```json
+{"events":[{"t":"2026-12-06T10:54:00+01:00","kind":"plugin","what":"installed typescript7-lsp@local 1.0.0"},
+           {"t":"2026-12-06T09:12:30+01:00","kind":"guidance","what":"wrote ~/work/shop/AGENTS.md",
+            "ref":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_a12","n":3}, …],
+ "more":12}
+```
+
+What changed on this machine, newest first, by `kind`:
+
+- `plugin`: a plugin installed or updated, from the host's registry, which
+  keeps each plugin's install and its last update only, and the version it
+  has now.
+- `host`: the host's version, when a session first ran it, with the client
+  that ran it; `ref` names that session.
+- `config`: a settings file, `.mcp.json` or a hook written by a call.
+- `guidance`: a CLAUDE.md, an AGENTS.md, a memory, a skill, an agent or a
+  command written by a call.
+- `release`: a tag in a repository the sessions worked in.
+
+A file written several times in one turn is one change, `n` counting the
+writes; `ref` names the first call, which `show` opens. A write that failed
+is not one. Writes by a shell command are not seen, only those by the
+writing tools. `events` looks at every session on this machine:
+`--kind KIND` (given again, either), `--since`, `--until` and `--limit N`
+(default 30) narrow it.
+
+The answer to whether a change helped is in these two: `events` dates the
+change, `calls --split` at its time counts each side, and the sessions,
+turns and other changes in each side say how far the counts can tell.
+
+## prs
+
+```json
+{"scope":{"dir":"/home/me/work"},
+ "prs":[{"pr":"example/shop#7","url":"https://github.com/example/shop/pull/7","title":"Feature X",
+         "state":"merged","opened":"2026-12-01T11:40:00+01:00","merged":"2026-12-01T13:00:00+01:00",
+         "branch":"feature-x","sessions":["claude:aaaa1111-0000-4000-8000-000000000001"],"turns":2,
+         "calls":3,"failed":1,"secs":7,"first":"2026-12-01T11:31:00+01:00","last":"2026-12-01T12:00:05+01:00",
+         "created":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_p3",
+         "checks":{"runs":2,"failed":1},"reviews":1}, …],
+ "more":4,"unplaced":12}
+```
+
+The pull requests the sessions in scope worked on, the last active first:
+for each, the sessions, turns and calls on its branch, the calls that
+failed, their seconds until their results, the first and last of them, the
+call that created it, and from GitHub its title, state, dates, checks on its
+last commit and reviews.
+
+A call is on a branch when the checkout it acted in was on that branch at
+the time: the checkout of the file it read or wrote, of the folder it
+searched, or of the folder its shell command went to with `cd`, `pushd` or
+`git -C` before anything else, else of the folder it ran in. The branch at a
+time is read from the checkout's reflog. For a worktree since removed, even
+one in its repository's own folder, it is the branch the calls last put
+that folder on: `git worktree add` with a branch, or `git checkout` or
+`git switch` to one there. So it is too before a worktree's reflog starts,
+where a folder of the same place was removed before. `unplaced` counts the
+calls in removed folders that git ran in that no call put on a branch. A call is on a pull request when its branch is
+the pull request's, in that checkout's repository, until an hour after the
+pull request was merged or closed; where several pull requests had that
+branch, the first not merged or closed an hour before the call. Calls on
+`main`, `master`, `develop` or `trunk` are on none. A pull request created
+by a session, through `gh pr create`, is listed even with no call on its
+branch.
+
+GitHub is asked through `gh` for the pull requests of every repository
+worked on off its trunk, the last updated first, a hundred at a time, back
+to an hour before the first call; and once more for the checks and reviews
+of those listed. Its answers are kept for fifteen minutes, and those
+of a pull request merged or closed for good, in
+`~/.cache/coding-agent-timeline/github-prs.json` (`XDG_CACHE_HOME` or
+`LOCALAPPDATA` where set); `--refresh` asks again. `cached` names the
+repositories answered from what was kept because GitHub could not be asked,
+and `unasked` those it could not be asked about at all.
+
+`--repo NAME`, owner/name or name, and `--state open|merged|closed` narrow the
+pull requests; `--tool` and `--args`, as `calls` takes them, the calls
+counted; the scope, `--since`, `--until` and `--limit N` (default 10) as
+elsewhere.
 
 ## References
 

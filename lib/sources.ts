@@ -186,6 +186,10 @@ export interface CallRecord extends RecordBase {
   /** The agent's message that made it. */
   message: string | null;
   turn: string | null;
+  /** The folder the agent worked in when it made it, and the git branch
+   * checked out there, where the host records them. */
+  cwd: string | null;
+  branch: string | null;
 }
 
 /** A tool call's result. A result whose call is not read stays one. It has
@@ -323,6 +327,14 @@ export type LineHolds = "response" | "result" | "attachment";
  */
 export type LineSelection = (locator: string) => boolean | ((line: Buffer, holds: LineHolds) => boolean);
 
+/** A change to the host on this machine, in seconds since the epoch, said
+ * in a few words: a plugin installed or updated. */
+export interface HostChange {
+  t: number;
+  kind: "plugin";
+  what: string;
+}
+
 /** A host's reader. */
 export interface SourceReader {
   host: HostName;
@@ -349,6 +361,9 @@ export interface SourceReader {
   /** The session this process runs in, by its id, where the host runs it and
    * says so; null where not. */
   current(): string | null;
+  /** What changed in the host on this machine that its sessions do not
+   * record, as far as the host keeps it: the plugins installed and updated. */
+  changes?(): HostChange[];
   /** Reads the sessions' records, handing each on as it is read, in an order
    * the host's format needs: a session is read with those whose records it
    * may have copied, as a fork with its parent, which are read whether given

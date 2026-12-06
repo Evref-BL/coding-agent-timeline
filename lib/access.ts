@@ -79,7 +79,7 @@ export const refOf = (host: HostName, session: string, agent = "", id = "") =>
 const isPart = (id: string | null | undefined): id is string => typeof id === "string" && PART.test(id);
 
 /** The first of the ids that can end a reference, or "". */
-const partOf = (...ids: (string | null | undefined)[]) => ids.find(isPart) ?? "";
+export const partOf = (...ids: (string | null | undefined)[]) => ids.find(isPart) ?? "";
 
 // --- Who said it ------------------------------------------------------------
 
@@ -176,7 +176,7 @@ export function parseQuery(query: string): Term[] {
   return terms;
 }
 
-const matchesAll = (terms: Term[], text: string) => terms.every((t) => t.re.test(text));
+export const matchesAll = (terms: Term[], text: string) => terms.every((t) => t.re.test(text));
 
 // The letters other than ASCII ones that a case-insensitive Unicode match
 // takes for an ASCII letter: the long s for s, the Kelvin sign for k, as
@@ -186,7 +186,7 @@ const FOLDS: Record<string, string> = { s: "Å¿", k: "â\u0084ª" };
 /** Whether a raw line holds every word of the terms, in any case: a line that
  * does not cannot match, and stays unparsed. It takes every line the terms'
  * own matching would: it never leaves out a message that matches. */
-function lineFilter(terms: Term[]): (line: Buffer) => boolean {
+export function lineFilter(terms: Term[]): (line: Buffer) => boolean {
   const words = [...new Set(terms.flatMap((t) => t.raw))].sort((a, b) => b.length - a.length);
   // ASCII words are found in the line's bytes read one a character, as
   // Latin-1 reads them, which costs less than decoding UTF-8; any other word
@@ -370,7 +370,7 @@ export interface Missing {
 }
 
 /** A Missing, thrown by what reads a scope and caught by the operation. */
-class NotFound extends Error {
+export class NotFound extends Error {
   readonly missing: Missing;
   constructor(missing: Missing) {
     super(missing.message);
@@ -379,20 +379,20 @@ class NotFound extends Error {
 }
 
 /** Each host's sessions on this machine, the last changed first. */
-const discoverAll = (): SessionSource[] =>
+export const discoverAll = (): SessionSource[] =>
   Object.values(READERS)
     .flatMap((r) => r.discover())
     .sort((a, b) => b.updated - a.updated);
 
 /** What reading sources says: their sessions, and the transcripts that could
  * not be read, by locator, with why. */
-interface Read {
+export interface Read {
   sessions: Map<string, Session>;
   failed: Map<string, string>;
 }
 
 /** Reads sources of any host, handing on each record. */
-function readAll(sources: SessionSource[], onRecord: (r: SourceRecord) => void, select?: LineSelection): Read {
+export function readAll(sources: SessionSource[], onRecord: (r: SourceRecord) => void, select?: LineSelection): Read {
   const sessions = new Map<string, Session>();
   const failed = new Map<string, string>();
   const byHost = new Map<HostName, SessionSource[]>();
@@ -493,15 +493,15 @@ function forksHolding(found: SessionSource[], ref: ParsedRef): SessionSource[] {
 /** How an operation reads sources into its own state: with what it wants
  * of them, or, for those that hold nothing of the time asked for, only what
  * places the records. */
-type ReadInto = (sources: SessionSource[], wanted: boolean) => Read;
+export type ReadInto = (sources: SessionSource[], wanted: boolean) => Read;
 
 /** A session read, with a transcript of its own and a first record. */
-type Found = Session & { source: SessionSource; start: number };
+export type Found = Session & { source: SessionSource; start: number };
 
 /** The sessions of a scope, read: what it names, every session read by
  * id, those in it whatever their time, and those of its transcripts that
  * could not be read, with why. */
-interface InScope {
+export interface InScope {
   scope: { dir: string } | { all: true } | { project: string } | { session: string };
   known: Map<string, Session>;
   sessions: Found[];
@@ -517,7 +517,7 @@ interface InScope {
  * A transcript last changed before `since` holds nothing from then on, and
  * is read only where it says whether a folder has sessions.
  */
-function scoped(scope: Scope, read: ReadInto, found = discoverAll()): InScope {
+export function scoped(scope: Scope, read: ReadInto, found = discoverAll()): InScope {
   const known = new Map<string, Session>();
   const failed = new Map<string, string>();
   const done = new Set<string>();
@@ -609,18 +609,18 @@ function lastActive(s: Session | null, src: SessionSource | null = s?.source ?? 
 }
 
 /** Whether a session was active in the time asked for. */
-const inWindow = (s: Found, o: Scope) =>
+export const inWindow = (s: Found, o: Scope) =>
   (o.until === undefined || s.start < o.until) && (o.since === undefined || lastActive(s) >= o.since);
 
 /** The session asking, by its id, among those read. */
-function currentOf(o: Scope, sessions: Found[]): Found | undefined {
+export function currentOf(o: Scope, sessions: Found[]): Found | undefined {
   if (!o.current) return undefined;
   const id = o.current.includes(":") ? parseRef(o.current).session : o.current;
   return sessions.find((s) => s.id === id);
 }
 
 /** The scope as an answer names it. */
-function scopeAnswer(got: InScope, sessions: number, current: Found | undefined): ScopeAnswer {
+export function scopeAnswer(got: InScope, sessions: number, current: Found | undefined): ScopeAnswer {
   return {
     ...got.scope,
     sessions,
@@ -1450,7 +1450,7 @@ const ARGS_READ = 4000;
 
 /** A call's arguments in short, blanked: what the build shows of it, else
  * its JSON. */
-function argsOf(redact: Redactor, name: string, input: unknown): string {
+export function argsOf(redact: Redactor, name: string, input: unknown): string {
   const inp = redact.args(input);
   const detail = calls.detailOf(name, inp);
   return clip(oneLine(cut(detail || dumps(inp, { ascii: false }), ARGS_READ)), ARGS_CHARS, false);
