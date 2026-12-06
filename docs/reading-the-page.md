@@ -1,12 +1,14 @@
 # Reading the page
 
-![The page, each part named: the header, the legend, the range strip, the timeline with its time axis, a group header, a group, a lane, a lane header and a row, and the panel with its view, a section and a fact](page-parts.png)
+![The page, each part named: the header, the counts, the legend, the range strip, the timeline with its time axis, a group header, a group, a lane, a lane header and a row, and the panel with a section and a fact](page-parts.png)
 
 Each part of the page has one name, the same in these docs, on the page and
 in its code:
 
 - [**header**](#the-header): the bar at the top, with the title and the
   controls.
+- [**counts**](#the-panel): the line under the header that counts what is
+  in view.
 - [**legend**](#the-legend): above the timeline, each mark with what it
   belongs to.
 - [**range strip**](#moving-through-time): the band above the time axis, to
@@ -23,10 +25,9 @@ in its code:
 - [**row**](#the-lanes): one strip of a lane: a session's prompt row, a row
   per kind of call, a subagent's row of its own, a repository's pull
   requests.
-- [**panel**](#the-panel): right of the timeline, one view at a time.
-- [**view**](#the-panel): what the panel shows: In view, a turn, a call, a
-  session, what a search found.
-- [**section**](#the-panel): a part of a view under a heading that folds it,
+- [**panel**](#the-panel): right of the timeline: what is in view, or what
+  is open in it, such as a turn, a call, a session or what a search found.
+- [**section**](#the-panel): a part of the panel under a heading that folds it,
   such as Agent work.
 - [**fact**](#the-panel): a label and its value, such as Model requests.
 
@@ -120,7 +121,7 @@ hid, and an export starts from it.
 
 ## The panel
 
-The panel beside the timeline shows one view at a time. It opens on **In
+The panel beside the timeline shows one thing at a time. It opens on **In
 view**, what happened in view, in sections: the agent's work, calls by kind,
 the tools used most with the time they took, and the failed calls, by class,
 by what the agent did next, by tool, and by error message when the same one

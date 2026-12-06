@@ -166,20 +166,6 @@ const partsOf = (page: Page) =>
       other = others.find((i) => i > last) ?? others.at(-1)!,
       third = others.find((i) => i !== other);
     const panel = box($("#panelBox"), -1),
-      aside = $("#panel"),
-      css = getComputedStyle(aside),
-      inner = box(aside),
-      left = parseFloat(css.paddingLeft),
-      right = parseFloat(css.paddingRight),
-      top = parseFloat(css.paddingTop);
-    // What the panel shows, in its padding, as far as it shows it.
-    const view: Box = {
-      x: inner.x + left - 9,
-      y: inner.y + top - 9,
-      w: inner.w - left - right + 18,
-      h: inner.h - top + 9 - 7,
-    };
-    const title = box($("#panel h2")),
       section = box($("#panel [data-sec=work]"), 5),
       facts = [...document.querySelectorAll("#panel [data-sec=work] .facts > div")],
       fact = box(facts[1] ?? facts[0], 2);
@@ -187,6 +173,7 @@ const partsOf = (page: Page) =>
       timeline = box($(".tl-box"), -1);
     return [
       { name: "header", box: box($("header.top"), -1), side: "left", at: 0 },
+      { name: "counts", box: box($("#stats"), -1), side: "left", at: 0 },
       { name: "legend", box: box($("#legend"), -1), side: "left", at: 0 },
       { name: "range strip", box: box($("#ov"), -1), side: "left", at: 0 },
       { name: "timeline", box: timeline, side: "left", at: timeline.y + timeline.h - 16 },
@@ -197,7 +184,6 @@ const partsOf = (page: Page) =>
       { name: "row", box: across(lane + 1, lane + 1, 7), side: "left", at: 0 },
       { name: "lane header", box: inset(across(other, other, 5, gutter), 0, 3), side: "left", at: 0 },
       { name: "panel", box: panel, side: "right", at: panel.y + panel.h - 40 },
-      { name: "view", box: view, side: "right", at: mid(title) },
       { name: "section", box: section, side: "right", at: section.y + 12 },
       { name: "fact", box: fact, side: "right", at: 0 },
     ].map((p) => ({ ...p, side: p.side as Part["side"], at: p.at || mid(p.box) }));
@@ -207,6 +193,7 @@ const partsOf = (page: Page) =>
 // beside.
 const COLOURS: Record<string, string> = {
   header: "#c92a2a",
+  counts: "#e67700",
   legend: "#1971c2",
   "range strip": "#2b8a3e",
   timeline: "#d9480f",
@@ -217,7 +204,6 @@ const COLOURS: Record<string, string> = {
   row: "#1864ab",
   "lane header": "#862e9c",
   panel: "#2b8a3e",
-  view: "#6741d9",
   section: "#c92a2a",
   fact: "#1971c2",
 };
