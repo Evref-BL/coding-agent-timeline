@@ -12,7 +12,12 @@ import { COMMANDS } from "../lib/ask.ts";
 import { makeFixture } from "./fixture/make.ts";
 
 const BIN = path.join(import.meta.dirname, "..", "bin", "coding-agent-timeline.ts");
-const NODE = [process.execPath, "--conditions=timeline-source", "--disable-warning=ExperimentalWarning"];
+const NODE = [
+  process.execPath,
+  "--experimental-strip-types",
+  "--disable-warning=ExperimentalWarning",
+  "--conditions=timeline-source",
+];
 const A = "aaaa1111-0000-4000-8000-000000000001";
 
 let tmp: string, env: Record<string, string>, shop: string;
