@@ -435,28 +435,32 @@ export const PALETTE = {
 const COLORS_KEY = D.span
   ? "usage-timeline.export.colors." + (D.id || `${D.span[0]}-${D.span[1]}`)
   : "usage-timeline.colors";
-type Colours = Readonly<Record<string, string>>;
+type Colours = Readonly<Record<string, keyof typeof PALETTE>>;
+/** Whether `c` is the name of a colour of `PALETTE`. */
+export const isColour = (c: unknown): c is keyof typeof PALETTE => typeof c === "string" && Object.hasOwn(PALETTE, c);
+/** The colours `v` gives the lanes, the names of `PALETTE` only: what the
+ * storage or a page's data holds may be anything. */
+const ofPalette = (v: unknown): Colours =>
+  Object.freeze(Object.fromEntries(Object.entries(v && typeof v === "object" ? v : {}).filter(([, c]) => isColour(c))));
 const colours = signal<Colours>(
-  Object.freeze(
-    (() => {
-      try {
-        const v = JSON.parse(localStorage.getItem(COLORS_KEY) || "null");
-        return v && typeof v === "object" ? v : init.colors || {};
-      } catch {
-        return init.colors || {};
-      }
-    })(),
-  ),
+  (() => {
+    try {
+      const v: unknown = JSON.parse(localStorage.getItem(COLORS_KEY) || "null");
+      return ofPalette(v && typeof v === "object" ? v : init.colors);
+    } catch {
+      return ofPalette(init.colors);
+    }
+  })(),
 );
 /** Each lane's colour, a name of `PALETTE`, by the lane's key. An export
  * holds them. */
 export const laneColors: ReadonlySignal<Colours> = colours;
-/** Gives the lane `key` the colour `c`, or none, and keeps the colours in
- * storage: the colours, in ui/colors.tsx, do as a right-click on its card
- * asks. */
+/** Gives the lane `key` the colour `c`, or none where `c` is no name of
+ * `PALETTE`, and keeps the colours in storage: the colours, in
+ * ui/colors.tsx, do as a right-click on its card asks. */
 export function setColour(key: string, c: string) {
   const next = { ...colours.peek() };
-  if (c) next[key] = c;
+  if (isColour(c)) next[key] = c;
   else delete next[key];
   colours.value = Object.freeze(next);
   try {

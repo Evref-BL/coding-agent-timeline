@@ -151,8 +151,10 @@ pointer.
   other, from the keyboard as with the pointer. `openPopover` opens one,
   with what the focus goes back to from inside its box: a toolbar
   popover's button, or what had the focus before the press that opened the
-  colours. A toolbar popover's button opens and closes it, a press outside
-  its place closes it, and so does Esc, before the page's keys see it and
+  colours, which `focusBack` gives as the button of the toolbar popover the
+  press closed where the focus was in its box. The focus goes back only to
+  an element still in the page. A toolbar popover's button opens and closes
+  it, a press outside its place closes it, and so does Esc, before the page's keys see it and
   doing nothing else: the next Esc is the page's, or the search field's,
   which keeps what it holds until then. From inside the box, Esc gives the
   focus back; from elsewhere, as the search field, the focus stays. The Esc
@@ -165,8 +167,13 @@ pointer.
 - `PopBox` is a popover's box, the one a `Popover` renders under its
   button: its `onShow` runs as it shows, before the paint, and places it.
   The colours render one as a dialog, its swatches buttons, the lane's
-  colour pressed: its `onShow` places it at the pointer and moves the focus
-  to the colour pressed.
+  colour pressed, else None: its `onShow` places it at the pointer and
+  moves the focus to the button pressed. A lane's colour is a name of
+  `PALETTE`: `draw.ts` keeps no other as it reads the storage or a page's
+  data, and the dialog takes any other for none. The focus leaving the
+  colours closes them, as a press outside does, for a control outside them
+  or by Tab out of the page; the focus the window loses leaves them open,
+  and so does the focus leaving a toolbar popover.
 - The focus never drops to the page:
   - A button that takes its row away, as × does in Locations and Show in
     Hidden, calls `removeRow`, which gives the focus to the same button in

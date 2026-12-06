@@ -35,6 +35,15 @@ function close(refocus = false) {
   if (refocus && inside && to?.isConnected) to.focus();
 }
 
+/** Where the focus on `el` goes back to after the popover open closes: the
+ * button of the toolbar popover whose box holds `el`, as its box goes and
+ * the button stays; else `el`. */
+export function focusBack(el: Element | null): HTMLElement | null {
+  const name = open.value,
+    button: HTMLElement | null = name && $(`${name}Btn`);
+  return button && $(`${name}Pop`).contains(el) ? button : (el as HTMLElement | null);
+}
+
 /** Closes the popover `name`, if it is the one open: for code outside it, as
  * the export's preview, or for a choice in it that closes it, which gives
  * the focus back with `refocus`. */
