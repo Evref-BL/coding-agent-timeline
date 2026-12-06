@@ -65,7 +65,8 @@ function Search() {
         }
         aria-label="Search"
         value={typed.value}
-        onInput={(e) => typeSearch(e.currentTarget.value)}
+        onInput={(e) => typeSearch(e.currentTarget.value, (e as InputEvent).isComposing)}
+        onCompositionEnd={(e) => typeSearch(e.currentTarget.value)}
       />
       <Popover name="scope" label={label} title={"Search in: " + label.toLowerCase()}>
         <Scopes />

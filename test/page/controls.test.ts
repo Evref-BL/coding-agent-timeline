@@ -799,6 +799,30 @@ test("the scope names what the search looks in; a press in the search field leav
   }
 });
 
+test("the search waits for what an input method composes", async () => {
+  const searching = () => page.locator("#clearBtn").isEnabled(),
+    settled = () => page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
+  await page.locator("#q").focus();
+  await page.evaluate(() => {
+    const q = document.querySelector<HTMLInputElement>("#q")!;
+    q.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    q.value = "pri";
+    q.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+  });
+  await settled();
+  assert.equal(await page.inputValue("#q"), "pri");
+  assert.equal(await searching(), false, "the search ran on unfinished text");
+  await page.evaluate(() => {
+    const q = document.querySelector<HTMLInputElement>("#q")!;
+    q.value = "price";
+    q.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+    q.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "price" }));
+  });
+  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#clearBtn")!.disabled);
+  assert.equal(await page.inputValue("#q"), "price");
+  assert.deepEqual(errors, []);
+});
+
 test("opening a popover closes the one open, from the keyboard too", async () => {
   // Hidden shows while a lane is hidden.
   await page.evaluate(() => localStorage.setItem("usage-timeline.hidden", JSON.stringify(["s:bbbb2222"])));

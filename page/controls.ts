@@ -101,10 +101,12 @@ const typedSignal = signal<string>(state.q);
 export const typed: ReadonlySignal<string> = typedSignal;
 let qTimer;
 /** Takes what is typed in the search field, and searches for it a moment
- * after the last key. */
-export function typeSearch(text: string) {
+ * after the last key: not while it is `composing`, typed with an input
+ * method, which leaves it unfinished until the composition ends. */
+export function typeSearch(text: string, composing = false) {
   typedSignal.value = text;
   clearTimeout(qTimer);
+  if (composing) return;
   qTimer = setTimeout(() => {
     state.q = typed.value.trim().toLowerCase();
     drawAll();
