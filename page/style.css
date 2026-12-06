@@ -270,6 +270,10 @@ input[type="search"] {
   font-variant-numeric: tabular-nums;
   min-width: 0;
 }
+/* The project's place lays its select out as one of the controls. */
+#proj {
+  display: contents;
+}
 .range input[aria-invalid="true"] {
   border-color: var(--critical);
 }
@@ -983,8 +987,11 @@ main.panel-folded .panel-box {
   border-radius: inherit;
   touch-action: none;
 }
-.align[hidden],
-.alignBar[hidden] {
+.align[hidden] {
+  display: none;
+}
+/* Align's bar's place, while Align is closed and its bar renders nothing. */
+.alignBar:empty {
   display: none;
 }
 .alignBar {

@@ -26,6 +26,7 @@ import {
   times,
   wEnd,
 } from "./data.ts";
+import { signal, type ReadonlySignal } from "@preact/signals";
 import { dateOf, dfDay, esc, fmt, fmtDur, fmtWork } from "./format.ts";
 import { colors, state, view } from "./state.ts";
 import { sessionName } from "./search.ts";
@@ -369,6 +370,17 @@ RT.forEach((t, rt) => {
     open: (R) => pick("item", R.i, false, rt),
   };
 });
+/** What the bar over Align's view shows while it is open: what it aligns,
+ * in what order, and each unit with how many it has in view. */
+interface Bar {
+  by: string;
+  sort: "start" | "length";
+  units: readonly (readonly [key: string, name: string, n: number])[];
+}
+const bar = signal<Readonly<Bar> | null>(null);
+/** The bar over Align's view, which ui/align.tsx shows: null while it is
+ * closed. */
+export const alignBar: ReadonlySignal<Readonly<Bar> | null> = bar;
 function openAlign(by = alignPref.by) {
   if (!ALIGN_UNITS[by]) by = "sessions";
   const U = ALIGN_UNITS[by],
@@ -383,30 +395,30 @@ function openAlign(by = alignPref.by) {
     localStorage.setItem(ALIGN_KEY, JSON.stringify(alignPref));
   } catch {}
   alignC.hidden = false;
-  $("alignBar").hidden = false;
   $("alignBtn").setAttribute("aria-pressed", "true");
-  $("alignBy").innerHTML = Object.entries(ALIGN_UNITS)
-    .map(
-      ([k, u]) =>
-        `<option value="${esc(k)}"${k === by ? " selected" : ""}>${esc(u.name)} · ${(k === by ? rows.length : u.rows().length).toLocaleString()}</option>`,
-    )
-    .join("");
-  $("alignSort").value = alignPref.sort === "length" ? "length" : "start";
+  bar.value = Object.freeze({
+    by,
+    sort: alignPref.sort === "length" ? "length" : "start",
+    units: Object.entries(ALIGN_UNITS).map(([k, u]) => [k, u.name, k === by ? rows.length : u.rows().length] as const),
+  });
   sizeAlign();
 }
 export function closeAlign() {
   align = null;
   alignC.hidden = true;
-  $("alignBar").hidden = true;
+  bar.value = null;
   hideTip();
   $("alignBtn").setAttribute("aria-pressed", "false");
 }
-$("alignBtn").onclick = () => (align ? closeAlign() : openAlign());
-$("alignBy").onchange = (e) => openAlign(e.target.value);
-$("alignSort").onchange = (e) => {
-  alignPref.sort = e.target.value;
+/** Aligns the unit `by`: sessions, turns, repositories or a kind of
+ * resource. */
+export const alignBy = (by: string) => openAlign(by);
+/** Aligns them in the order `sort`: by start, or the longest first. */
+export function sortAlign(sort: string) {
+  alignPref.sort = sort;
   openAlign(align.by);
-};
+}
+$("alignBtn").onclick = () => (align ? closeAlign() : openAlign());
 function sizeAlign() {
   if (!align) return;
   alignC.width = Math.round(alignC.clientWidth * dpr);

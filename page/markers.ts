@@ -3,7 +3,6 @@
 import { signal, type ReadonlySignal } from "@preact/signals";
 import { D, T0 } from "./data.ts";
 import { EXPORT_ID, MARKS_KEY, init, state, view } from "./state.ts";
-import { projSel } from "./dom.ts";
 import { refilter, renderLegend } from "./controls.ts";
 import { HIDDEN_KEY } from "./lanes.ts";
 import { draw, flagW, xOf } from "./draw.ts";
@@ -179,7 +178,6 @@ export function recallView(v) {
   } catch {}
   const p = v.project == null ? -1 : D.projects.indexOf(v.project);
   state.project = p;
-  projSel.value = String(p);
   if (v.folds) {
     setFold("panel", !!v.folds.panel);
     setFold("top", !!v.folds.top);

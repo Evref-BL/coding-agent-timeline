@@ -3,7 +3,6 @@
 export const $ = (id: string): any => document.getElementById(id);
 // Mac keys or the others', in tooltips and the keys sheet.
 export const MAC = /Mac|iP/.test(navigator.platform);
-export const projSel = $("project");
 export const wrap = $("wrap"),
   tl = $("tl"),
   spacer = $("spacer"),

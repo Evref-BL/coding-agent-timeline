@@ -32,15 +32,23 @@ import { mountHidden } from "./ui/hidden.tsx";
 import { mountExport } from "./ui/export.tsx";
 import { mountSearch } from "./ui/search.tsx";
 import { mountPanel } from "./ui/panel.tsx";
+import { mountTotals } from "./ui/totals.tsx";
+import { mountProject } from "./ui/project.tsx";
+import { mountStats } from "./ui/stats.tsx";
+import { mountAlign } from "./ui/align.tsx";
 
 // The surfaces first: a draw that throws leaves them working. The page an
 // export clones was taken before any of this ran.
+mountTotals();
+mountProject();
 mountKeys();
 mountLocations();
 mountOrder();
 mountHidden();
 mountExport();
 mountSearch();
+mountStats();
+mountAlign();
 mountPanel();
 
 $("foldPanel").onclick = () => setFold("panel", !folds.panel);

@@ -60,16 +60,19 @@ and reload.
 
 The timeline is canvas code. The DOM around it, the page's surfaces, is
 written with Preact, and the surfaces still built from strings of HTML move
-to it one by one, as the keys sheet, `ui/keys.tsx`, the toolbar's popovers
-and the panel's views did.
+to it one by one, as the keys sheet, `ui/keys.tsx`, the header's totals,
+`ui/totals.tsx`, the project, `ui/project.tsx`, the counts, `ui/stats.tsx`,
+Align's bar, `ui/align.tsx`, the toolbar's popovers and the panel's views
+did.
 
 - A surface is a component in `page/ui/`, in a `.tsx` file named after it.
 - `index.html` holds an empty element where it goes, by an id of its own;
-  the surface renders into it and owns everything in it. Its module exports
-  a function that mounts it, which `main.ts` calls before the first draw, so
-  that a draw that throws leaves the surfaces working. An export clones the
-  page as it was served, before any module ran, which keeps what a surface
-  renders out of it.
+  the surface renders into it and owns everything in it. A place that holds
+  only a control laid out among others, as the project's `#proj`, is
+  `display: contents`. Its module exports a function that mounts it, which
+  `main.ts` calls before the first draw, so that a draw that throws leaves
+  the surfaces working. An export clones the page as it was served, before
+  any module ran, which keeps what a surface renders out of it.
 - What a surface shows is in signals, which its component reads and renders
   again on. Each lives in one of three places:
   - A surface's own state, such as whether it is open, is a signal in its
@@ -174,9 +177,11 @@ share, sections that fold, facts, bars and lists, in `ui/parts.tsx`.
   microtask, and renders nothing under a `render()` of its parent where its
   props and signals did not change: code that reads what a surface shows
   right after changing it calls `flushRenders`, of `ui/flush.ts`, first.
-- What is in view follows `settled`, the view as `renderPanel` last took it,
-  not the view itself: the counts call it once a drag or a zoom rests, and
-  it renders then, not at each move.
+- What is in view, and the counts over the timeline, follow `settled`, the
+  view as it last settled, not the view itself: `updateStats`, of
+  `stats.ts`, settles it a moment after the last draw, and `renderPanel`
+  as it renders, so that they render once a drag or a zoom rests, not at
+  each move. The panel's fold follows its scrollbar by itself.
 - A colour the theme sets is a CSS variable in the markup, as
   `var(--k0, var(--ink-2))` for a kind's, which a theme switch changes
   without a render. `colors`, read from the stylesheet, is the canvas's.
