@@ -4,8 +4,11 @@
 /** The version of the data the contract describes and the page reads. */
 export const VERSION = 2;
 
-/** A session's id in the data: the start of its UUID. */
+/** A session's id in the data: the start of its UUID, or the whole of it. */
 export const SESSION_ID = /^[\w-]+$/;
+/** A record's id, as a reference spells it: a prompt's, a call's, a
+ * subagent's, as the transcript gives it. */
+export const RECORD_ID = /^[\w.-]{1,200}$/;
 /** A colour's token: the name of one of the page's colours, such as k1. */
 export const COLOR_TOKEN = /^[\w-]+$/;
 /** A resource type's key: a word of its own, which names lanes, storage and markup. */

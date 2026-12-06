@@ -28,8 +28,13 @@ Its shape, in short:
 - An index that may point at nothing is -1.
 - A plugin's data sits under its name in `plugins`: its kinds of call and its
   resources.
-- A report adds `report`, `evidence`, `depth`, `span`, `id` and `left`; an
-  export adds `span`, `id`, `left` and `init`, the view it opens on.
+- Elements keep the ids their sources give them, which references are made
+  of: a session's whole id, `uid`; a prompt's and a subagent's prompt's
+  record id, `id`; a subagent's id, the third item of its `agents` entry; and,
+  in a report, each call's `tool_use` id, in `callIds`.
+- A report adds `report`, `evidence`, `depth`, `span`, `callIds`, `id` and
+  `left`; an export adds `span`, `id`, `left` and `init`, the view it opens
+  on, its markers with their anchors and comments.
 
 ## What is checked
 
