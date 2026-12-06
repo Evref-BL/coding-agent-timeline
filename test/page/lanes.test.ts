@@ -284,6 +284,55 @@ test("Context adds a row of each session's context; a card meters its calls, tak
   assert.deepEqual(errors, []);
 });
 
+test("a card's colours are a dialog: the focus moves into it and back, Esc closes it, and it is the one popover open", async () => {
+  await page.locator("[data-span=all]").click();
+  const card = (await tooltips({ width: 220, dx: 20 })).find((h) => h.t.startsWith("Price list\n"))!;
+  const pop = page.locator("#colorPop"),
+    focus = () =>
+      page.evaluate(() => {
+        const a = document.activeElement!;
+        return a.matches("#colorPop button") ? `swatch ${(a as HTMLElement).dataset.c}` : a.id || a.tagName;
+      });
+  // What had the focus gets it back: here, All, just pressed.
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  assert.equal(await pop.getAttribute("role"), "dialog");
+  assert.equal(await focus(), "swatch ", "the focus is not on None, the lane having no colour");
+  assert.deepEqual(await pop.locator("[aria-pressed=true]").evaluateAll((bs) => bs.map((b) => b.textContent)), [
+    "None",
+  ]);
+  await page.keyboard.press("Shift+Tab");
+  assert.equal(await focus(), "swatch pink");
+  await page.keyboard.press("Enter");
+  assert.ok(await pop.isHidden());
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), '{"s:aaaa1111":"pink"}');
+  assert.equal(
+    await page.evaluate(() => (document.activeElement as HTMLElement).dataset.span),
+    "all",
+    "the focus did not go back to what had it",
+  );
+  // Again, on the lane's colour; Esc closes it and gives the focus back.
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  assert.equal(await focus(), "swatch pink");
+  assert.equal(await pop.locator('[data-c="pink"]').getAttribute("aria-pressed"), "true");
+  await page.keyboard.press("Escape");
+  assert.ok(await pop.isHidden());
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.span), "all");
+  // A toolbar popover opened closes the colours, and a right-click closes it.
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.locator("#ordBtn").focus();
+  await page.keyboard.press("Enter");
+  assert.ok((await page.locator("#ordPop").isVisible()) && (await pop.isHidden()));
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  assert.ok((await page.locator("#ordPop").isHidden()) && (await pop.isVisible()));
+  // A press outside closes it.
+  await page.mouse.click(card.x + 400, card.y);
+  assert.ok(await pop.isHidden());
+  await page.mouse.click(card.x, card.y, { button: "right" });
+  await page.locator('#colorPop [data-c=""]').click();
+  assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), "{}");
+  assert.deepEqual(errors, []);
+});
+
 test("the panel's Lanes lists the lanes in view, busiest first, with their S and ×", async () => {
   await page.locator("[data-span=all]").click();
   await page.waitForFunction(() => document.querySelector("[data-sec=mixer] .nm")?.textContent === "Parser loader");

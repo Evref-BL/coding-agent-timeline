@@ -25,7 +25,6 @@ import {
   cP,
   cS,
   cSe,
-  cap,
   commitsBy,
   counted,
   kindMark,
@@ -47,7 +46,7 @@ import { signal, type ReadonlySignal } from "@preact/signals";
 import { dateOf, dfDay, dfTime, esc, fmtDur, lowerBound, prNum } from "./format.ts";
 import { colors, failMatch, init, markOn, readColors, state, toggled, view } from "./state.ts";
 import { search, sessionName } from "./search.ts";
-import { $, MAC, ctx, tl, wrap } from "./dom.ts";
+import { $, MAC, ctx, wrap } from "./dom.ts";
 import { CTX_MAX, clearSearch } from "./controls.ts";
 import {
   AXIS,
@@ -79,7 +78,6 @@ import { placeCursor, placePlayhead } from "./playback.ts";
 import { laneKey, soloPick, soloed } from "./lanes.ts";
 import { drawOverview } from "./overview.ts";
 import { drawLaneDrag } from "./pointer.ts";
-import { laneAt } from "./hit.ts";
 import { renderPanel } from "./panel.ts";
 import { REPORTS, picked, reportCommand } from "./picks.ts";
 import { updateStats } from "./stats.ts";
@@ -454,8 +452,9 @@ const colours = signal<Colours>(
  * holds them. */
 export const laneColors: ReadonlySignal<Colours> = colours;
 /** Gives the lane `key` the colour `c`, or none, and keeps the colours in
- * storage. */
-function setColour(key: string, c: string) {
+ * storage: the colours, in ui/colors.tsx, do as a right-click on its card
+ * asks. */
+export function setColour(key: string, c: string) {
   const next = { ...colours.peek() };
   if (c) next[key] = c;
   else delete next[key];
@@ -479,39 +478,6 @@ function drawColors(top, first) {
     ctx.fillRect(0, y + 1, 4, L.h - 2);
   }
 }
-function openColors(e, key) {
-  const pop = $("colorPop");
-  pop.innerHTML =
-    Object.entries(PALETTE)
-      .map(
-        ([n, c]) =>
-          `<button class="sw${laneColors.value[key] === n ? " on" : ""}" data-c="${n}" title="${cap(n)}" aria-label="${cap(n)}" style="background:${c}"></button>`,
-      )
-      .join("") + `<button class="btn" data-c="" title="No colour">None</button>`;
-  pop.hidden = false;
-  pop.style.left = Math.min(innerWidth - pop.offsetWidth - 8, e.clientX) + "px";
-  pop.style.top = Math.min(innerHeight - pop.offsetHeight - 8, e.clientY) + "px";
-  pop.querySelectorAll("[data-c]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        setColour(key, b.dataset.c);
-        pop.hidden = true;
-        draw();
-      }),
-  );
-}
-tl.addEventListener("contextmenu", (e) => {
-  const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null,
-    key = got && laneKey(got.L);
-  if (!key) return;
-  e.preventDefault();
-  openColors(e, key);
-});
-// A press outside the colours closes them.
-document.addEventListener("pointerdown", (e) => {
-  const pop = $("colorPop");
-  if (!pop.hidden && !pop.contains(e.target)) pop.hidden = true;
-});
 // A lane's activity in view, a bar along its card's foot against its group's
 // busiest.
 function drawMeters(top, first) {

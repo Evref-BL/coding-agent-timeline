@@ -114,7 +114,9 @@ popovers and the panel's views did.
 The toolbar's popovers, each a button and a box under it, are written on
 `ui/popover.tsx`: the search's scope in `ui/search.tsx`, Hidden in
 `ui/hidden.tsx`, Locations in `ui/locations.tsx`, Order in `ui/order.tsx`
-and Export in `ui/export.tsx`.
+and Export in `ui/export.tsx`. So is a lane's colours, in `ui/colors.tsx`:
+a box with no button, which a right-click on the lane's card opens at the
+pointer.
 
 - What the box shows is in signals, set where the page sets it: the lanes'
   order is a signal of `lanes.ts`, which the layout reads too, and Hidden's
@@ -144,17 +146,27 @@ and Export in `ui/export.tsx`.
   surface renders nothing, by a rule that hides it when `:empty`. A
   `Popover` that goes closes, so that it comes back closed, and no press or
   key looks for its box once it is gone.
-- `Popover` holds whether it is open: one signal names the popover open, so
-  opening one closes the other, from the keyboard as with the pointer. Its
-  button opens and closes it, a press outside its place closes it, and so
-  does Esc, before the page's keys see it and doing nothing else: the next
-  Esc is the page's, or the search field's, which keeps what it holds until
-  then. From inside the box, Esc gives the focus back to the button; from
-  elsewhere, as the search field, the focus stays. The Esc that ends a
-  composition, in a field typed with an input method, is the field's.
-  Closing blurs first the field in the box that has the focus, which commits
-  what was typed in it. Code that closes a popover from elsewhere, as the
-  export's preview does, calls `closePopover` with its name.
+- `ui/popover.tsx` holds whether a popover is open: one signal names the
+  popover open, a toolbar's or the colours, so opening one closes the
+  other, from the keyboard as with the pointer. `openPopover` opens one,
+  with what the focus goes back to from inside its box: a toolbar
+  popover's button, or what had the focus before the press that opened the
+  colours. A toolbar popover's button opens and closes it, a press outside
+  its place closes it, and so does Esc, before the page's keys see it and
+  doing nothing else: the next Esc is the page's, or the search field's,
+  which keeps what it holds until then. From inside the box, Esc gives the
+  focus back; from elsewhere, as the search field, the focus stays. The Esc
+  that ends a composition, in a field typed with an input method, is the
+  field's. Closing blurs first the field in the box that has the focus,
+  which commits what was typed in it. Code that closes a popover from
+  elsewhere, as the export's preview does, calls `closePopover` with its
+  name; a choice in the box that closes it, as a colour does, gives the
+  focus back too, with `closePopover(name, true)`.
+- `PopBox` is a popover's box, the one a `Popover` renders under its
+  button: its `onShow` runs as it shows, before the paint, and places it.
+  The colours render one as a dialog, its swatches buttons, the lane's
+  colour pressed: its `onShow` places it at the pointer and moves the focus
+  to the colour pressed.
 - The focus never drops to the page:
   - A button that takes its row away, as × does in Locations and Show in
     Hidden, calls `removeRow`, which gives the focus to the same button in
