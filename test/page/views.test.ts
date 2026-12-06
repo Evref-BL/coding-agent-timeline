@@ -156,7 +156,6 @@ test("the tooltip says what the pointer is on, reads its size once for each, and
     on(/^Add the price list\nexample\/shop 0882f275\n/),
     on(/^example\/shop v1\.0\n/),
     on(/^Collapse this group to its header$/),
-    on(/^Put the playhead here\n/),
   ];
   // Each, and back: each move to another reads the size once more.
   const there = [...targets, ...targets.slice(0, -1).reverse()],

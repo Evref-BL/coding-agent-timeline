@@ -5,7 +5,6 @@ import { AG, API_ERROR_TURN, COMPACTION_TURN, P, S, pEnd, sessPrompts } from "./
 import { state, toggled, view } from "./state.ts";
 import { tip, tl, wrap } from "./dom.ts";
 import { lanes, relayout, sessionLane } from "./layout.ts";
-import { placePlayhead, setPlayT } from "./playback.ts";
 import { laneKey, soloClick } from "./lanes.ts";
 import { draw, drawAll, frames, stepGroup, stepOk, toggleGroup } from "./draw.ts";
 import { setView, siblingsOf } from "./pointer.ts";
@@ -13,6 +12,7 @@ import { cardEnd, hit, laneAt } from "./hit.ts";
 import { renderPanel } from "./panel.ts";
 import { copyText, pick, reportCommand } from "./picks.ts";
 import { setHidden } from "./stats.ts";
+import { centreOnMarker, keyOf, markers } from "./markers.ts";
 import { hideTip, placeTip, showTip, timelineTip } from "./ui/tip.tsx";
 
 // What the pointer was on when the timeline was last drawn for it: a move
@@ -58,9 +58,10 @@ export function hover(e) {
 export function click(e) {
   const h = hit(e);
   if (!h) return;
-  if (h.kind === "axis") {
-    setPlayT(h.t);
-    placePlayhead();
+  // A marker's flag centres the view on it, as its Go in Locations does.
+  if (h.kind === "marker") {
+    const m = markers.value[h.m];
+    if (m) centreOnMarker(keyOf(m));
     return;
   }
   if (h.kind === "hide") {

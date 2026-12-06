@@ -43,8 +43,6 @@ function sections(): [title: string, rows: Row[]][] {
         [<>{k("Z", "⇧Z")}, ↶ ↷</>, "Back and forth through the ranges looked at"],
         [<>{k(alt)}-scroll, ↕ − ↕ +</>, "Shorter or taller rows"],
         ["Drag across the strip above", "Pick a range"],
-        [<>{k("Space")}, ▶</>, "Play: the playhead sweeps the view, which follows it"],
-        ["Click the time axis", "Put the playhead there"],
       ],
     ],
     [

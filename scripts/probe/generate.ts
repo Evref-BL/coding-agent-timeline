@@ -429,7 +429,11 @@ export function generate({ sessions = 500, seed = 1, days = 7, end = END }: Opti
     }
     session.data.cost = Math.round(cost * 100) / 100;
   }
-  // Pull requests no session opened, and releases every few days.
+  // Commits and pull requests no session made, and releases every few days.
+  for (let k = Math.ceil(sessions / 25); k > 0; k--) {
+    const repo = pick(repos);
+    commits.push({ t: int(0, span - 600), repo: repos.indexOf(repo), hash: hex(10), x: pick(SUBJECTS), turn: null });
+  }
   for (let k = Math.ceil(sessions / 50); k > 0; k--)
     prs.push({ pr: pullRequest(pick(forges), pick(SUBJECTS), int(0, span - 3600)), turn: null });
   const releases: Release[] = [];

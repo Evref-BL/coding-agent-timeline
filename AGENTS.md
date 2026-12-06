@@ -160,7 +160,8 @@ the legend, `ui/legend.tsx`, Align's bar, `ui/align.tsx`, the tooltip,
   or picks it in and out, says so by `aria-pressed`, as the legend's marks,
   S and a failure's class do: a legend's group is `mixed` while some of its
   marks show. One that folds a part of the page, as a section's title, says
-  so by `aria-expanded`.
+  so by `aria-expanded`. Enter and Space press the control that has the
+  focus, and the page gives Space no shortcut of its own.
 
 The toolbar's popovers, each a button and a box under it, are written on
 `ui/popover.tsx`: the search's scope in `ui/search.tsx`, Hidden in
@@ -209,16 +210,16 @@ The browser's menu never opens over them.
   colours, which `focusBack` gives as the button of the toolbar popover the
   press closed where the focus was in its box. The focus goes back only to
   an element still in the page. A toolbar popover's button opens and closes
-  it, a press outside its place closes it, and so does Esc, before the page's keys see it and
-  doing nothing else: the next Esc is the page's, or the search field's,
-  which keeps what it holds until then. From inside the box, Esc gives the
-  focus back; from elsewhere, as the search field, the focus stays. The Esc
-  that ends a composition, in a field typed with an input method, is the
-  field's. Closing blurs first the field in the box that has the focus,
-  which commits what was typed in it. Code that closes a popover from
-  elsewhere, as the export's preview does, calls `closePopover` with its
-  name; a choice in the box that closes it, as a colour does, gives the
-  focus back too, with `closePopover(name, true)`.
+  it, a press outside its place closes it, and so does Esc, before the
+  page's keys see it and doing nothing else: the next Esc is the page's, or
+  the search field's, which keeps what it holds until then. From inside the
+  box, Esc gives the focus back; from elsewhere, as the search field, the
+  focus stays. The Esc that ends a composition, in a field typed with an
+  input method, is the field's. Closing blurs first the field in the box
+  that has the focus, which commits what was typed in it. Code that closes
+  a popover from elsewhere, as the export's preview does, calls
+  `closePopover` with its name; a choice in the box that closes it, as a
+  colour does, gives the focus back too, with `closePopover(name, true)`.
 - `PopBox` is a popover's box, the one a `Popover` renders under its
   button: its `onShow` runs as it shows, before the paint, and places it.
   The colours render one as a dialog, its swatches buttons, the lane's
@@ -301,23 +302,28 @@ share, sections that fold, facts, bars and lists, in `ui/parts.tsx`.
   content only, a line of it a `span` of class `line`. A name in a line,
   which a button would keep from wrapping, and a box of text that scrolls,
   as a turn's answer, take `pressable` instead: the role of a button, the
-  focus, and Enter. A row that links to a forge has its link beside its
-  button, not in it, the two sharing the line: where both are long, each
-  has half of it, cut with an ellipsis.
+  focus, and Enter and Space, as a button takes them. A row that links to
+  a forge has its link beside its button, not in it, the two sharing the
+  line: where both are long, each has half of it, cut with an ellipsis.
 - The focus never drops to the page from the panel: a button in it acts
   through `keepFocus`, in `ui/parts.tsx`, which renders what the action
   changed, and so do Esc and ← and → where the focus is in the panel,
   through `keyKeepsFocus`. Each call says what the press shows, never
   guessed from what the render kept, since Preact keeps the elements of
-  one pick for the next: `"other"` for a press that opens another item, a
-  row, a name or a link to another pick, and Close, whose focus goes to
-  the panel itself, which shows a ring only where a key moved the focus,
-  and Tab goes on from it to its controls; `"same"` for a step, Previous,
-  Next, ← and →, a pick in or out, S or ×. Where a press in the same view
-  took the control away, disabled it or hid it in a section shut, the
-  focus goes to the control now at its place, the next one, else the one
-  before. A Copy button stays, and takes the focus back from the field it
-  copies from where the clipboard refuses.
+  one pick for the next.
+  - `"other"`, another view: a row, a name or a link that opens an item in
+    the panel, Close, and Esc from a search, a pick or a turn. The panel
+    scrolls to its top and takes the focus, which shows a ring only where
+    a key moved it, and Tab goes on from it to its controls.
+  - `"same"`, the view it was in: Previous, Next, ← and →, a pick in or
+    out, S and ×, and a repository's row in a search or its name in Lanes,
+    which shows its lane on the timeline. The scroll stays; where the press
+    took the control away, disabled it or hid it in a section shut, the
+    focus goes to the control now at its place, the next one, else the one
+    before.
+
+  A Copy button stays, and takes the focus back from the field it copies
+  from where the clipboard refuses.
 
 The packages the page bundles are devDependencies: the package's users
 install none of them. `BUNDLED`, in `scripts/build-page.ts`, names them: the
@@ -348,11 +354,11 @@ signals hold:
 
 `view`, the range in view, is a signal read as `view.a` and `view.b`.
 `placeView`, in `state.ts`, gives it a new range, which `setView` in
-`pointer.ts`, a drag and the playback call. The lanes' heights,
-`laneScale` of `layout.ts`, and colours, `laneColors` of `draw.ts`, are
-signals too. A draw reads the view once as it starts, into the range it
-draws, which `xOf` and `tOf` place everything against: read through the
-signal for each call, the view slowed every redraw.
+`pointer.ts` and a drag call. The lanes' heights, `laneScale` of
+`layout.ts`, and colours, `laneColors` of `draw.ts`, are signals too. A
+draw reads the view once as it starts, into the range it draws, which
+`xOf` and `tOf` place everything against: read through the signal for each
+call, the view slowed every redraw.
 
 - Read a field as `state.sel`, anywhere: a component that reads it renders
   again when it is set.

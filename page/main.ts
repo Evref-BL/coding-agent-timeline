@@ -10,7 +10,6 @@ import { $ } from "./dom.ts";
 import "./controls.ts";
 import { buildPrSteps, relayout } from "./layout.ts";
 import "./markers.ts";
-import "./playback.ts";
 import "./align.ts";
 import { keepRange } from "./zoom.ts";
 import { buildRunning } from "./lanes.ts";

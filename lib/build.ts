@@ -225,6 +225,7 @@ export interface BuildOptions {
   spans?: boolean;
   session?: SessionSource | null;
   out?: string | null;
+  folder?: string | null;
   plugins?: string[] | null;
   from?: string | null;
   to?: string | null;
@@ -238,9 +239,10 @@ export interface BuildOptions {
  * that findSession answered, the page is that session's report: it holds that
  * session alone, with each call's arguments and answer, and no git or forge,
  * what identifies the machine and its user blanked. It is written to `out`,
- * and no data is kept for --reuse. `from` and `to` narrow the report to what
- * ran between them; `keep`, the parts of REPORT_PARTS it keeps, leaves the
- * others out; `who` is the identity to blank, this machine's by default.
+ * else as report-<id>.html in `folder`, `dir` by default, and no data is kept
+ * for --reuse. `from` and `to` narrow the report to what ran between them;
+ * `keep`, the parts of REPORT_PARTS it keeps, leaves the others out; `who` is
+ * the identity to blank, this machine's by default.
  * `evidence` is what the tools that ran in the session say of this machine,
  * which the report holds beside its own facts: a list of what checkEvidence
  * takes, or of functions answering it, called with the session's folder and
@@ -256,6 +258,7 @@ export async function build({
   spans = false,
   session = null,
   out = null,
+  folder = null,
   plugins: pluginNames = null,
   from = null,
   to = null,
@@ -946,7 +949,11 @@ export async function build({
   // cannot fix.
   const blob = toWrite(data, JSON.stringify(data), "the data built", `report this bug at ${ISSUES} with these lines`);
   if (session) {
-    return writePage(dir, blob, path.resolve(dir, out ?? `report-${cut(session.id, 8)}.html`));
+    return writePage(
+      dir,
+      blob,
+      path.resolve(dir, out ?? path.join(folder ?? ".", `report-${cut(session.id, 8)}.html`)),
+    );
   }
   fs.writeFileSync(cache, blob);
   return writePage(dir, blob);

@@ -3,9 +3,9 @@
 // something none of these does; `--only` runs those whose name matches.
 import type { Page } from "@playwright/test";
 import type { Pages } from "./trees.ts";
-import type { Window } from "./browser.ts";
+import type { Viewport } from "./browser.ts";
 
-export interface State extends Window {
+export interface State extends Viewport {
   /** Its name, in the report and the files: words joined by -. */
   name: string;
   /** The page it opens. */
@@ -15,6 +15,9 @@ export interface State extends Window {
   /** What may differ whatever the change, as the size of an export that
    * holds the page's own script: its text reads ▒ on both sides. */
   mask?: string[];
+  /** Whether it shows what the pointer is on, as a tooltip: the pointer then
+   * stays where `go` left it. */
+  pointer?: boolean;
 }
 
 /** Presses a range of the header: All, Week, Day or Hour. */
@@ -54,6 +57,25 @@ async function colours(p: Page, title: string) {
   }, title);
   if (!at) throw new Error(`no session's card is titled ${title}`);
   await p.mouse.click(at.x, at.y, { button: "right" });
+}
+
+/** Moves the pointer onto the timeline where its tooltip holds `text`,
+ * found by moving over it in small steps. */
+async function hover(p: Page, text: string) {
+  const at = await p.evaluate((text) => {
+    const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
+      tip = document.querySelector<HTMLElement>("#tip")!,
+      box = tl.getBoundingClientRect();
+    for (let y = box.top + 30; y < Math.min(box.bottom, innerHeight); y += 3)
+      for (let x = box.left + 212; x < box.right - 20; x += 3) {
+        tl.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+        if (!tip.hidden && tip.innerText.includes(text)) return { x, y };
+      }
+    return null;
+  }, text);
+  if (!at) throw new Error(`no tooltip on the timeline holds ${text}`);
+  await p.mouse.move(at.x, at.y);
+  await p.waitForFunction(() => !document.querySelector<HTMLElement>("#tip")!.hidden);
 }
 
 /** Hides marks of the legend, by their names. */
@@ -143,6 +165,28 @@ export const STATES: State[] = [
     },
   },
   { name: "keys", page: "fixture", go: (p) => p.click("#keysBtn") },
+  {
+    name: "tooltip",
+    page: "fixture",
+    pointer: true,
+    go: async (p) => {
+      await turn(p);
+      await p.locator('#panel button:text-is("Zoom to turn")').click();
+      await hover(p, "Bash · Shell");
+    },
+  },
+  { name: "locations", page: "fixture", go: (p) => p.click("#locBtn") },
+  { name: "order", page: "fixture", go: (p) => p.click("#ordBtn") },
+  {
+    name: "hidden",
+    page: "fixture",
+    go: async (p) => {
+      await range(p, "All");
+      await p.locator("[data-sec=mixer] [data-mh]").first().click();
+      await p.click("#hidBtn");
+    },
+  },
+  { name: "scope", page: "fixture", go: (p) => p.click("#scopeBtn") },
   { name: "dark", page: "fixture", dark: true, go: (p) => range(p, "All") },
   { name: "dark-turn", page: "fixture", dark: true, go: turn },
   { name: "narrow", page: "fixture", width: 760, go: (p) => range(p, "All") },

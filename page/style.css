@@ -1025,17 +1025,6 @@ main.panel-folded .panel-box {
   left: auto;
   right: 4px;
 }
-.cursor.playhead {
-  background: var(--marker);
-  opacity: 1;
-  width: 2px;
-  margin-left: -1px;
-  z-index: 2;
-}
-.cursor.playhead span {
-  background: var(--marker);
-  top: 24px;
-}
 .align {
   position: absolute;
   inset: 0;

@@ -353,9 +353,10 @@ function InView() {
 // ---- Found ------------------------------------------------------------------
 const MAX_FOUND = 60;
 const short = (r: string) => r.split("/").pop();
-/** A row of what was found: a press goes to it. */
+/** A row of what was found: a press goes to it, opening it in the panel, or
+ * showing a repository's lane on the timeline. */
 const Row = ({ go, i, t, children }: { go: string; i: number; t: number | null; children: ComponentChildren }) => (
-  <ClickRow data-go={go} data-i={i} shows="other" press={() => goTo(go, i)}>
+  <ClickRow data-go={go} data-i={i} shows={go === "g" ? "same" : "other"} press={() => goTo(go, i)}>
     <span class="when">{t != null ? dfDay.format(dateOf(t)) : ""}</span>
     <span class="what">{children}</span>
   </ClickRow>

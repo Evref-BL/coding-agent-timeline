@@ -265,13 +265,6 @@ export function timelineTip(h): ComponentChildren {
         </>
       );
     }
-    case "axis":
-      return (
-        <>
-          <b>Put the playhead here</b>
-          <div class="k">Space plays from it.</div>
-        </>
-      );
     case "edge":
       return (
         <>

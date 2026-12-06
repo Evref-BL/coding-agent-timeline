@@ -346,45 +346,54 @@ const controls = () =>
 
 /** What a press shows in the panel, as the press says, never guessed from
  * what the render kept: "same", the view it was in, as a step, a pick in or
- * out, S or × do; "other", another view, as a row, a name or a link that
- * opens an item does, and Close. */
+ * out, S or × do, and a repository's row or name, which shows its lane on
+ * the timeline; "other", another view, as a row, a name or a link that opens
+ * an item does, and Close. */
 export type Shows = "same" | "other";
 
 /** Runs `act`, a press of `control` in the panel, and renders what it
- * changed. Where it shows another view, the focus the control had goes to
- * the panel itself; in the same view, where the press takes the control
- * away, disables it or hides it, to the control now at its place, the next
- * one, else the one before: never to the page. */
+ * changed. Where it shows another view, the panel scrolls to its top, and
+ * the focus the control had goes to the panel itself; in the same view, the
+ * scroll stays, and where the press takes the control away, disables it or
+ * hides it, the focus goes to the control now at its place, the next one,
+ * else the one before: never to the page. */
 export function keepFocus(control: HTMLElement, shows: Shows, act: () => void) {
   const had = document.activeElement === control,
     at = controls().indexOf(control);
   act();
   flushRenders();
+  if (shows === "other") {
+    panel.scrollTop = 0;
+    if (had) panel.focus();
+    return;
+  }
   if (!had) return;
-  if (shows === "other") return panel.focus();
   if (control.isConnected && control.getClientRects().length > 0 && !(control as HTMLButtonElement).disabled) return;
   const after = controls();
   (after.length ? after[Math.max(0, Math.min(at, after.length - 1))] : panel).focus();
 }
 
 /** Runs `act`, a key's that changes what the panel shows, as `keepFocus`
- * does where the focus is in the panel. */
+ * does where the focus is in the panel; elsewhere, the focus stays, and
+ * another view scrolls the panel to its top all the same. */
 export function keyKeepsFocus(shows: Shows, act: () => void) {
   const had = document.activeElement;
-  if (had instanceof HTMLElement && panel.contains(had)) keepFocus(had, shows, act);
-  else act();
+  if (had instanceof HTMLElement && panel.contains(had)) return keepFocus(had, shows, act);
+  act();
+  flushRenders();
+  if (shows === "other") panel.scrollTop = 0;
 }
 
 /** What makes text a button where it cannot be a `<button>`: a name in a
  * line, which a button would keep from wrapping, or a box of text that
- * scrolls. The keyboard reaches it, and Enter presses it, as a
+ * scrolls. The keyboard reaches it, and Enter or Space presses it, as a
  * click does; the focus stays in the panel as what it shows changes. */
 export const pressable = (shows: Shows, press: (e: MouseEvent) => void) => ({
   role: "button" as const,
   tabIndex: 0,
   onClick: (e: MouseEvent) => keepFocus(e.currentTarget as HTMLElement, shows, () => press(e)),
   onKeyDown: (e: KeyboardEvent) => {
-    if (e.key !== "Enter" || e.altKey || e.ctrlKey || e.metaKey) return;
+    if ((e.key !== "Enter" && e.key !== " ") || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     (e.currentTarget as HTMLElement).click();
   },
