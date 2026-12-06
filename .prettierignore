@@ -4,6 +4,7 @@
 page/index.html
 test/fixture/expected/
 dist/
+docs/data.schema.json
 test-results/
 package-lock.json
 .github/workflows/release.yml

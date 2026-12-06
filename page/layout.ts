@@ -99,7 +99,9 @@ function applySizes() {
 // as a factor of the others'; its lane takes the room they need and its
 // context row.
 export let CTXH = 0;
-const HEIGHTS_KEY = D.span ? "usage-timeline.export.heights." + (D.id || D.span.join("-")) : "usage-timeline.heights";
+const HEIGHTS_KEY = D.span
+  ? "usage-timeline.export.heights." + (D.id || `${D.span[0]}-${D.span[1]}`)
+  : "usage-timeline.heights";
 export const laneScale = (() => {
   try {
     const v = JSON.parse(localStorage.getItem(HEIGHTS_KEY) || "null");

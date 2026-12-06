@@ -78,7 +78,7 @@ $("q").value = state.q;
 projSel.innerHTML =
   `<option value="-1">All projects</option>` +
   D.projects
-    .map((p, i) => [p, i])
+    .map((p, i): [string, number] => [p, i])
     .sort((x, y) => x[0].localeCompare(y[0]))
     .map(([p, i]) => `<option value="${i}">${esc(p)}</option>`)
     .join("");

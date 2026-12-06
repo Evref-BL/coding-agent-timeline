@@ -14,7 +14,20 @@ import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { KINDS, callReader, clipEnds, kindOf } from "./calls.ts";
 import { PRICES_REF, costOf, priced, pricesOf } from "./cost.ts";
-import type { PriceRow } from "./cost.ts";
+import { PAGE_KEYS, RESOURCE_KEY, VERSION } from "./data-rules.ts";
+import { readData } from "./data.ts";
+import type {
+  AgentPrompt as OutAgentPrompt,
+  Commit as OutCommit,
+  Depth as InDepth,
+  LeftOut,
+  PageData,
+  PluginData as OutPlugin,
+  Prompt as OutPrompt,
+  PullRequest as OutPr,
+  Section,
+  Session as OutSession,
+} from "./data.ts";
 import { BuildError } from "./errors.ts";
 import { FAIL_CLASSES, failures } from "./failures.ts";
 import { PR_URL, readGithub, readGitlab } from "./forges.ts";
@@ -25,14 +38,17 @@ import { identity, redactor } from "./redact.ts";
 import type { Redactor, Who } from "./redact.ts";
 import { writeSpans } from "./spans.ts";
 import { linkTo } from "./terminal.ts";
-import { Pattern, compare, cut, isDict, or, roundEven, roundTo, sorted } from "./text.ts";
+import { Pattern, compare, cut, firstText, isDict, roundEven, roundTo, sorted } from "./text.ts";
 import type { Dict } from "./text.ts";
 import { dayNumber, localDay, when } from "./time.ts";
 import { projectName, projectsDir, readTranscripts } from "./transcripts.ts";
 import type { SessionFile, SubPrompt } from "./transcripts.ts";
-import type { Kind, Plugin, PluginCall, PromptKind, ResourceType, StartedSession } from "./types.ts";
+import type { Plugin, PluginCall, PromptKind, StartedSession } from "./types.ts";
 
 const log = (s: string) => process.stderr.write(s + "\n");
+const ISSUES = "https://github.com/Evref-BL/coding-agent-timeline/issues";
+/** A string as the transcripts hold it, or empty when they hold another value. */
+const str = (v: unknown) => (typeof v === "string" ? v : "");
 const count = (n: number) => n.toLocaleString("en-US");
 
 /** config.json: whose commits, which forges, which plugins. */
@@ -126,21 +142,6 @@ export async function loadPlugins(names: unknown[], where = "config.json"): Prom
   return plugins;
 }
 
-// Keys the page uses itself, which a resource type's key would collide with.
-const PAGE_KEYS = [
-  "repos",
-  "sessions",
-  "groups",
-  "sort",
-  "prompts",
-  "commits",
-  "prs",
-  "rels",
-  "calls",
-  "kinds",
-  "tools",
-];
-
 /** A resource type's key keys its group, lanes, sort and search scope in the
  * page: one of its own, unique, and no `/`; its items unique by project and
  * name, which key their lanes. */
@@ -149,7 +150,7 @@ function checkResources(plugins: Record<string, OutPlugin>): void {
   for (const [name, p] of Object.entries(plugins)) {
     for (const t of p.resources) {
       const key = t.key;
-      if (typeof key !== "string" || !/^[A-Za-z][\w-]*$/.test(key) || PAGE_KEYS.includes(key)) {
+      if (typeof key !== "string" || !RESOURCE_KEY.test(key) || PAGE_KEYS.includes(key)) {
         throw new BuildError(
           `plugin ${name}: the resource key ${JSON.stringify(key)} is to be a word of its own, none of ${JSON.stringify([...PAGE_KEYS].sort())}`,
         );
@@ -191,136 +192,8 @@ function mostUsed(models: Map<string, number>): string {
 
 const MERGING = new Pattern(String.raw`gh pr merge|` + GIT_OPTS + String.raw`(?:merge|rebase|cherry-pick)\b`);
 
-// The page's data as the build packs it. The page reads it by these short
-// names; their meanings are in the comments where each is packed.
-
-/** A session in the page's data. */
-interface OutSession {
-  id: string;
-  title: string;
-  p: number;
-  entry: string;
-  a: number;
-  b: number;
-  cost: number;
-  f?: number;
-  ft?: number;
-  d?: number;
-}
-
-/** A prompt in the page's data. */
-interface OutPrompt {
-  s: number;
-  t: number;
-  e: number;
-  k: number;
-  x: string;
-  br: unknown;
-  tk: number[];
-  m: string;
-  c: number;
-  mr?: Record<string, number>;
-  cx?: number;
-  a?: string;
-  am?: number[];
-  aa?: number[];
-  mx?: [number, string][];
-}
-
-/** A prompt to a subagent in the page's data. */
-interface OutAgentPrompt {
-  g: number;
-  t: number;
-  x: string;
-  a?: string;
-  am?: number[];
-  aa?: number[];
-  mx?: [number, string][];
-}
-
-/** A commit in the page's data: time, repository, hash, subject, session,
- * prompt, and its commit time when it is not when it was written. */
-type OutCommit = [t: number, repo: number, sha: string, subject: string, s: number, k: number, ct?: number];
-
-/** A pull or merge request in the page's data. */
-interface OutPr {
-  r: string;
-  n: number;
-  x: string;
-  u: string;
-  a: number;
-  m: number | null;
-  c: number | null;
-  st: string;
-  dr: boolean;
-  s: number;
-  k: number;
-  ad: number;
-  de: number;
-  gl?: 1;
-}
-
-/** A plugin in the page's data: its label, kinds with their calls, and resources. */
-interface OutPlugin {
-  label: string;
-  kinds: (Kind & { calls: number[] })[];
-  resources: ResourceType[];
-}
-
 /** A pull request as the build reads them, GitHub's or GitLab's. */
 type PullRequest = Omit<MergeRequest, "gitlab"> & { additions?: number; deletions?: number; gitlab?: true };
-
-/** A report's calls in depth: each call's arguments and answer. */
-export interface InDepth {
-  args: unknown[];
-  answers: (string | null)[];
-}
-
-/** The page's data. */
-export interface PageData {
-  v: 2;
-  t0: number;
-  built: string;
-  kinds: Kind[];
-  projects: string[];
-  sessions: OutSession[];
-  prompts: OutPrompt[];
-  tools: string[];
-  details: string[];
-  calls: number[];
-  agents: [s: number, call: number][];
-  callAgents: number[];
-  agentPrompts: OutAgentPrompt[];
-  failClasses: string[];
-  fails: number[];
-  failPats: string[];
-  failMsgs: string[];
-  compactions: [t: number, s: number, manual: number, preTokens: number][];
-  apiErrors: [t: number, s: number, attempt: number, retries: number, reason: string][];
-  repos: string[];
-  repoProjects: number[][];
-  commitUrls: Record<string, string>;
-  commits: OutCommit[];
-  prs: OutPr[];
-  releases: { r: string; g: string; t: number; u: string; by: string }[];
-  plugins: Record<string, OutPlugin>;
-  prices: { ref: string; rows: PriceRow[] };
-  // A report's own.
-  report?: 1;
-  evidence?: Section[];
-  id?: string;
-  span?: [number, number];
-  depth?: InDepth;
-  left?: string[];
-}
-
-/** A section of evidence: a title with facts, [label, value], or a log's text. */
-export interface Section {
-  source?: string;
-  title: string;
-  facts?: [label: string, value: string][];
-  text?: string;
-}
 
 /** Evidence: the tool that gives it, and its sections. */
 export interface Evidence {
@@ -403,7 +276,16 @@ export async function build({
     throw new BuildError(`--since is to be a day such as 2026-10-01, not ${JSON.stringify(since)}`);
   if (reuse) {
     if (!fs.existsSync(cache)) throw new BuildError("no data to reuse yet: run it without --reuse first");
-    return writePage(dir, fs.readFileSync(cache, "utf8"));
+    const blob = fs.readFileSync(cache, "utf8");
+    // writePage refuses an older build's.
+    if (!blob.startsWith(DATA_START)) return writePage(dir, blob);
+    let data: unknown;
+    try {
+      data = JSON.parse(blob);
+    } catch {
+      throw new BuildError(".data.json is not JSON: run it without --reuse");
+    }
+    return writePage(dir, toWrite(data, blob, ".data.json", "run it without --reuse to build it again"));
   }
   const me = session ? null : authorPattern(config, dir); // before the long read, so that a missing author stops it
   const reader = callReader(plugins);
@@ -485,9 +367,9 @@ export async function build({
     }
     const out: OutSession = {
       id: cut(s, 8),
-      title: or(v.title, v.agentName, v.copiedTitle, v.copiedAgentName, "") as string,
+      title: firstText(v.title, v.agentName, v.copiedTitle, v.copiedAgentName),
       p: pidx.get(pname)!,
-      entry: v.entry ?? "",
+      entry: str(v.entry),
       a: Math.trunc((win ? clamp(v.start) : v.start) - t0),
       b: Math.trunc((win ? clamp(v.end) : v.end) - t0),
       cost: 0,
@@ -518,7 +400,7 @@ export async function build({
     return k >= 0 ? g.idx[k] : -1;
   };
 
-  const tokens = plist.map(() => [0, 0, 0, 0, 0]),
+  const tokens = plist.map((): OutPrompt["tk"] => [0, 0, 0, 0, 0]),
     costs = plist.map(() => 0),
     models = plist.map(() => new Map<string, number>());
   // The largest context the main agent sent in each turn: its input, read
@@ -611,7 +493,7 @@ export async function build({
       e: Math.trunc((win ? clamp(pEnd[i]) : pEnd[i]) - t0),
       k: KIND[p.kind],
       x: p.text,
-      br: p.branch,
+      br: str(p.branch),
       tk: tokens[i],
       m: mostUsed(models[i]),
       c: roundTo(costs[i], 3),
@@ -924,7 +806,7 @@ export async function build({
   for (const [sid, url, t] of prlinks) {
     const m = PR_URL.search(typeof url === "string" ? url : "");
     const key = m && `${m[1]}#${m[2]}`;
-    if (m && sidx.has(sid) && !linkByUrl.has(key!)) linkByUrl.set(key!, [sid, t ? when(t) : null]);
+    if (m && sidx.has(sid) && !linkByUrl.has(key!)) linkByUrl.set(key!, [sid, t]);
   }
   const outPrs = prs.map((p) => {
     const key = `${p.repo}${p.gitlab ? "!" : "#"}${p.number}`;
@@ -1045,18 +927,22 @@ export async function build({
   };
   if (session) {
     // A report: the session's own view, its own lanes, and what the export
-    // starts from in its page.
-    const s = outSessions[0],
-      margin = Math.max(60, Math.round((s.b - s.a) / 50));
+    // starts from in its page. Its range is what --from and --to give, else
+    // the session's own, with a margin.
+    const given = (t: number | undefined, round: (x: number) => number) =>
+      t !== undefined && Number.isFinite(t) ? round(t - t0) : null;
     Object.assign(data, {
       report: 1,
       evidence,
       id: Math.random().toString(36).slice(2, 10),
-      span: win ? [Math.trunc(win[0] - t0), Math.ceil(win[1] - t0)] : [s.a - margin, s.b + margin],
+      span: reportSpan(outSessions[0], given(win?.[0], Math.trunc), given(win?.[1], Math.ceil)),
     });
     report(data, inDepth!, redact!, keep);
   }
-  const blob = JSON.stringify(data);
+  // What the page reads, else a bug of the build's: said, and the page
+  // written all the same, as what it reads comes from records the user
+  // cannot fix.
+  const blob = toWrite(data, JSON.stringify(data), "the data built", `report this bug at ${ISSUES} with these lines`);
   if (session) {
     return writePage(dir, blob, path.resolve(dir, out ?? `report-${cut(session.id, 8)}.html`));
   }
@@ -1065,7 +951,16 @@ export async function build({
 }
 
 /** What a report can keep, beside the calls, which it always holds. */
-export const REPORT_PARTS = ["prompts", "answers", "titles", "branches", "details", "fails", "depth", "logs"];
+export const REPORT_PARTS: LeftOut[] = [
+  "prompts",
+  "answers",
+  "titles",
+  "branches",
+  "details",
+  "fails",
+  "depth",
+  "logs",
+];
 
 /**
  * Evidence, as {source, sections}: the name of the tool that gives it, and
@@ -1198,9 +1093,9 @@ function report(data: PageData, inDepth: InDepth, redact: Redactor, keep: Iterab
   );
   if (keep == null) return;
   const kept = new Set(keep);
-  if (!kept.has("prompts")) for (const p of [...data.prompts, ...data.agentPrompts]) p.x = "";
+  if (!kept.has("prompts")) for (const p of [...data.prompts, ...(data.agentPrompts ?? [])]) p.x = "";
   if (!kept.has("answers"))
-    for (const p of [...data.prompts, ...data.agentPrompts]) {
+    for (const p of [...data.prompts, ...(data.agentPrompts ?? [])]) {
       delete p.a;
       delete p.mx;
     }
@@ -1212,11 +1107,11 @@ function report(data: PageData, inDepth: InDepth, redact: Redactor, keep: Iterab
   const logs = data.evidence.some((x) => !x.facts);
   if (!kept.has("logs")) data.evidence = data.evidence.filter((x) => x.facts);
   // A part the report never had is not said to be left out.
-  data.left = REPORT_PARTS.filter((k) => !kept.has(k) && (k !== "logs" || logs));
+  const left = (data.left = REPORT_PARTS.filter((k) => !kept.has(k) && (k !== "logs" || logs)));
   log(
     `kept: the calls${REPORT_PARTS.filter((k) => kept.has(k))
       .map((k) => ", " + k)
-      .join("")}; left out: ${data.left.join(", ") || "nothing"}`,
+      .join("")}; left out: ${left.join(", ") || "nothing"}`,
   );
 }
 
@@ -1263,7 +1158,7 @@ export async function ensureTemplate(): Promise<void> {
  * written with `template`, the built one unless given. Answers the path
  * written. */
 export function writePage(dir: string, blob: string, out = path.join(dir, "timeline.html"), template?: string): string {
-  if (!blob.startsWith('{"v":2,')) throw new BuildError(".data.json is from an older build: run it without --reuse");
+  if (!blob.startsWith(DATA_START)) throw new BuildError(".data.json is from an older build: run it without --reuse");
   try {
     template ??= fs.readFileSync(TEMPLATE, "utf8");
   } catch {
@@ -1312,7 +1207,50 @@ export function openPage(file: string, out: string): string {
     throw new BuildError(`${file} is not a page of the timeline`);
   }
   if (!isDict(data) || !Number.isInteger(data.v)) throw new BuildError(`${file} is not a page of the timeline`);
-  if (data.v !== 2)
-    throw new BuildError(`${file} is from another version of the timeline, whose data is v${String(data.v)}, not v2`);
-  return writePage(path.dirname(out), JSON.stringify({ v: 2, ...data }), out);
+  if (data.v !== VERSION)
+    throw new BuildError(
+      `${file} is from another version of the timeline, whose data is v${String(data.v)}, not v${VERSION}`,
+    );
+  // Reports from 0.2.0 and 0.3.0 made with --from or --to alone hold no time
+  // for the other end: it is the session's, as the build now gives it.
+  const span = data.span,
+    s = Array.isArray(data.sessions) ? data.sessions[0] : null;
+  if (Array.isArray(span) && span.includes(null) && isDict(s) && typeof s.a === "number" && typeof s.b === "number")
+    data.span = reportSpan({ a: s.a, b: s.b }, span[0] as number | null, span[1] as number | null);
+  // Its data as the page reads it, or not at all: a page someone sent may
+  // hold anything. What is written is what was read, and only that.
+  const r = readData(data);
+  if (r.problems)
+    throw new BuildError(withProblems(`${file} is not opened: its data is not what the page reads`, r.problems));
+  if (r.warnings) log(withProblems(`${file} holds text that is not a string, which the page shows empty`, r.warnings));
+  return writePage(path.dirname(out), JSON.stringify(r.data), out);
+}
+
+/** What a page's data starts with, of this version. */
+const DATA_START = `{"v":${VERSION},`;
+
+/** A report's range: from `from` to `to`, each the session's start or end,
+ * with a margin, where it is null. */
+function reportSpan(s: { a: number; b: number }, from: number | null, to: number | null): [number, number] {
+  const margin = Math.max(60, Math.round((s.b - s.a) / 50));
+  return [from ?? s.a - margin, to ?? s.b + margin];
+}
+
+/** The blob of `data` to write: `blob` itself, or the data with the text
+ * that is not a string read as empty. What the page would read wrong is said
+ * with `then`, and the page written all the same. */
+function toWrite(data: unknown, blob: string, what: string, then: string): string {
+  const r = readData(data);
+  if (r.problems) {
+    log(withProblems(`${what} is not what the page reads, which may show it wrong: ${then}`, r.problems));
+    return blob;
+  }
+  if (!r.warnings) return blob;
+  log(withProblems(`${what} holds text that is not a string, which the page shows empty: ${then}`, r.warnings));
+  return JSON.stringify(r.data);
+}
+
+/** A message, then each problem on a line of its own. */
+function withProblems(message: string, problems: string[]): string {
+  return [message + ":", ...problems.map((p) => "  " + p)].join("\n");
 }

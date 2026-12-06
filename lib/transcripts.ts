@@ -10,9 +10,22 @@ import { COMMIT_OUT, GIT_COMMIT } from "./git.ts";
 import { BuildError } from "./errors.ts";
 import { MR_URL, PR_URL, shortRepo } from "./forges.ts";
 import type { Redactor } from "./redact.ts";
-import { Pattern, compareStrings, cut, cutEnd, floatText, isDict, lstrip, or, show, strip, truthy } from "./text.ts";
+import {
+  Pattern,
+  compareStrings,
+  cut,
+  cutEnd,
+  firstText,
+  floatText,
+  isDict,
+  lstrip,
+  or,
+  show,
+  strip,
+  truthy,
+} from "./text.ts";
 import type { Dict } from "./text.ts";
-import { when } from "./time.ts";
+import { timeOf } from "./time.ts";
 import type { Call, Prompt, PromptKind, Result, SessionInfo, StartedSession, Usage } from "./types.ts";
 
 // What the host puts before a prompt for the agent to read, not typed.
@@ -173,7 +186,7 @@ export function recentSessions(n = 10, projects = projectsDir()): RecentSession[
         file: s.file,
         project: projectName(baseName(path.dirname(s.file)), v.cwd ?? ""),
         end: v.end,
-        title: or(v.title, v.agentName, first?.text, "") as string,
+        title: firstText(v.title, v.agentName, first?.text),
       });
     }
     found.sort((a, b) => b.end - a.end);
@@ -274,6 +287,9 @@ export function errorReason(e: unknown): string {
   return typeof code === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(code) ? code : "error";
 }
 
+/** A count as the transcripts hold it: a whole number, 0 for anything else. */
+const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0);
+
 const getOr = <K, V>(map: Map<K, V>, key: K, make: () => V): V => {
   let v = map.get(key);
   if (v === undefined) map.set(key, (v = make()));
@@ -335,7 +351,7 @@ export function readTranscripts(
   // The main agent's context compactions, uuid -> [session, time, asked for,
   // tokens before], and the API's errors, uuid -> [session, time, attempt,
   // retries allowed, reason].
-  const compactions = new Map<string, [sid: string, t: number, manual: number, preTokens: number]>();
+  const compactions = new Map<string, [sid: string, t: number, manual: 0 | 1, preTokens: number]>();
   const apiErrors = new Map<string, [sid: string, t: number, attempt: number, retries: number, reason: string]>();
   // The call that started each subagent: its transcript's name -> call id,
   // from Claude Code's answer to the call, which names the subagent.
@@ -344,7 +360,7 @@ export function readTranscripts(
   // key -> [session, agent, time, order read, text].
   const subPrompts = new Map<string, SubPrompt>();
   const subTexts = new Map<string, [sid: string, agent: string, t: number, seq: number, text: string]>();
-  const prlinks: [sid: string, url: unknown, t: unknown][] = [];
+  const prlinks: [sid: string, url: unknown, t: number | null][] = [];
   let seq = 0;
   const session = (sid: string) => getOr(sessions, sid, (): SessionInfo => ({}));
   const mains = mainTranscripts(projects).filter(only);
@@ -374,7 +390,10 @@ export function readTranscripts(
         }
         if (!isDict(o)) return;
         const typ = o.type;
-        let rsid = or(o.sessionId, sid) as string;
+        // When it was written; a record whose time is no time is read as one
+        // with none.
+        const at = truthy(o.timestamp) ? timeOf(o.timestamp) : null;
+        let rsid = typeof o.sessionId === "string" && o.sessionId ? o.sessionId : sid;
         // Some forks rewrite the copied records' sessionId but keep their
         // uuids: the session that wrote a uuid first owns it.
         const u = (o.uuid ?? null) as string | null;
@@ -390,7 +409,7 @@ export function readTranscripts(
             isDict(a) &&
             a.type === "queued_command" &&
             a.commandMode === "prompt" &&
-            truthy(o.timestamp) &&
+            at !== null &&
             !sidechainFile &&
             !truthy(o.isSidechain) &&
             (u === null || !prompts.has(u))
@@ -402,7 +421,7 @@ export function readTranscripts(
             if (got && got[0] !== "notification") {
               prompts.set(or(u, `${show(rsid)}:${show(o.timestamp)}`) as string, {
                 sid: rsid,
-                t: when(o.timestamp),
+                t: at,
                 kind: got[0],
                 text: got[1],
                 branch: or(o.gitBranch, ""),
@@ -422,24 +441,23 @@ export function readTranscripts(
           return;
         }
         if (typ === "pr-link") {
-          prlinks.push([rsid, o.prUrl ?? null, o.timestamp ?? null]);
+          prlinks.push([rsid, o.prUrl ?? null, at]);
           return;
         }
-        if (typ === "system" && truthy(o.timestamp)) {
+        if (typ === "system" && at !== null) {
           // Numbers and codes only: a compaction's record also holds the
           // prompt and the messages it kept, an error's its message.
           const key = or(u, `${show(rsid)}:${show(o.timestamp)}`) as string;
-          const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0);
           if (o.subtype === "compact_boundary" && !sidechainFile && !truthy(o.isSidechain) && !compactions.has(key)) {
             const m: Dict = isDict(o.compactMetadata) ? o.compactMetadata : {};
-            compactions.set(key, [rsid, when(o.timestamp), m.trigger === "manual" ? 1 : 0, n(m.preTokens)]);
+            compactions.set(key, [rsid, at, m.trigger === "manual" ? 1 : 0, count(m.preTokens)]);
           } else if (o.subtype === "api_error" && !apiErrors.has(key)) {
-            apiErrors.set(key, [rsid, when(o.timestamp), n(o.retryAttempt), n(o.maxRetries), errorReason(o.error)]);
+            apiErrors.set(key, [rsid, at, count(o.retryAttempt), count(o.maxRetries), errorReason(o.error)]);
           }
           return;
         }
-        if (!truthy(o.timestamp) || (typ !== "user" && typ !== "assistant")) return;
-        const t = when(o.timestamp);
+        if (at === null || (typ !== "user" && typ !== "assistant")) return;
+        const t = at;
         if (!sidechainFile) {
           if (!own) lastForeign = [rsid, t];
           else if (lastForeign) {
@@ -453,12 +471,13 @@ export function readTranscripts(
         if (!("dir" in s)) s.dir = pdir;
         s.start = s.start === undefined ? t : Math.min(s.start, t);
         s.end = s.end === undefined ? t : Math.max(s.end, t);
-        if (truthy(o.cwd) && !sidechainFile) {
-          if (!("cwd" in s)) s.cwd = o.cwd as string;
-          (s.cwds ??= new Set()).add(o.cwd as string);
+        if (typeof o.cwd === "string" && o.cwd && !sidechainFile) {
+          if (!("cwd" in s)) s.cwd = o.cwd;
+          (s.cwds ??= new Set()).add(o.cwd);
         }
-        if (truthy(o.entrypoint) && !sidechainFile && !("entry" in s)) s.entry = o.entrypoint as string;
-        if (truthy(o.version) && !sidechainFile) s.version = o.version as string;
+        if (typeof o.entrypoint === "string" && o.entrypoint && !sidechainFile && !("entry" in s))
+          s.entry = o.entrypoint;
+        if (typeof o.version === "string" && o.version && !sidechainFile) s.version = o.version;
         const sideRec = sidechainFile || truthy(o.isSidechain);
         const m = or(o.message, {}) as Dict;
         const content = m.content;
@@ -469,15 +488,16 @@ export function readTranscripts(
           if (truthy(use)) {
             // A message is written once per content block, each with the
             // usage so far: keep the largest.
-            const tok = use as Dict;
+            const tok = use as Dict,
+              of = (v: unknown, key: string) => (isDict(v) ? count(v[key]) : 0);
             const got = [
-              or(tok.input_tokens, 0),
-              or(tok.output_tokens, 0),
-              or(tok.cache_read_input_tokens, 0),
-              or(tok.cache_creation_input_tokens, 0),
-              or((or(tok.cache_creation, {}) as Dict).ephemeral_1h_input_tokens, 0),
-              or((or(tok.server_tool_use, {}) as Dict).web_search_requests, 0),
-            ] as number[];
+              count(tok.input_tokens),
+              count(tok.output_tokens),
+              count(tok.cache_read_input_tokens),
+              count(tok.cache_creation_input_tokens),
+              of(tok.cache_creation, "ephemeral_1h_input_tokens"),
+              of(tok.server_tool_use, "web_search_requests"),
+            ];
             const fast = tok.speed === "fast";
             const old = usage.get(mid);
             if (old) {
@@ -489,7 +509,7 @@ export function readTranscripts(
                 old[9] || fast,
               ] as Usage);
             } else {
-              usage.set(mid, [sid, t, ...got, "model" in m ? m.model : "", fast] as Usage);
+              usage.set(mid, [sid, t, ...got, typeof m.model === "string" ? m.model : "", fast] as Usage);
               usageAgent.set(mid, agentId || (sideRec ? "sidechain" : ""));
             }
           }
@@ -508,7 +528,7 @@ export function readTranscripts(
             }
             for (const x of content) {
               if (isDict(x) && x.type === "tool_use" && !calls.has((x.id ?? null) as string)) {
-                const name = ("name" in x ? x.name : "?") as string;
+                const name = typeof x.name === "string" ? x.name : "?";
                 const r = blank(sid),
                   inp = r ? r.args(or(x.input, {})) : or(x.input, {});
                 calls.set(x.id as string, {
@@ -520,7 +540,7 @@ export function readTranscripts(
                   detail: detailOf(name, inp),
                   plugins: pluginFields(name, inp),
                   asks: waitsForUser(name, inp),
-                  cmd: name === "Bash" && isDict(inp) ? ((inp.command ?? "") as string) : "",
+                  cmd: name === "Bash" && isDict(inp) && typeof inp.command === "string" ? inp.command : "",
                   agent: agentId || (sideRec ? "sidechain" : ""),
                   inp: keepArgs || deep(sid) ? clip(inp) : null,
                 });

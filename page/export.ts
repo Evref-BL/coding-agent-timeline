@@ -1,5 +1,7 @@
 // Export: the view as a page of its own.
 
+import type { LeftOut, PageData, Picked, Session, View } from "../lib/data.ts";
+import { VERSION } from "../lib/data-rules.ts";
 import {
   AG,
   AP,
@@ -103,7 +105,7 @@ const keepable = (k) =>
 const keptEvidence = (list) => (exportKeep.logs ? list : list.filter((x) => !isLog(x)));
 let exportCounts: Record<string, number> = {};
 const exportPlugins = Object.fromEntries(PLUGINS.map(([name]) => [name, true]));
-function exportData() {
+function exportData(): PageData {
   const A = Math.floor(view.a),
     B = Math.ceil(view.b),
     keep = exportKeep;
@@ -144,12 +146,12 @@ function exportData() {
     proj = (p) => index(projIdx, projects, p, D.projects[p]);
   // Sessions keep their order, a branch after the session it came from.
   const sMap = new Int32Array(S.length).fill(-1),
-    sessions = [];
+    sessions: Session[] = [];
   S.forEach((s, i) => {
     if (!used[i]) return;
     sMap[i] = sessions.length;
     const whole = s.a >= A && s.b <= B;
-    const o: Record<string, any> = {
+    const o: Session = {
       id: s.id,
       title: keep.titles ? s.title : "Session " + s.id,
       p: proj(s.p),
@@ -322,27 +324,20 @@ function exportData() {
   // lanes shown, re-indexed.
   const plugins: Record<string, any> = {},
     dropped = new Set(RT.filter((t) => !exportPlugins[t.plugin]).map((t) => t.key));
-  const q = state.pick;
-  let pickOut: any = !q
-    ? null
-    : q.k === "item"
-      ? null
-      : {
-          k: q.k,
-          i:
-            (q.k === "commit"
-              ? kMap.get(q.i)
-              : q.k === "pr"
-                ? qMap.get(q.i)
-                : q.k === "release"
-                  ? lMap.get(q.i)
-                  : q.k === "call"
-                    ? cMap[q.i]
-                    : q.k === "aprompt"
-                      ? apMap[q.i]
-                      : sMap[q.i]) ?? -1,
-        };
-  if (pickOut && pickOut.i < 0) pickOut = null;
+  // What the view has picked, by its index in the export: an item's is
+  // found with its resource type, below.
+  const pickedAt = {
+    session: (i: number) => sMap[i],
+    call: (i: number) => cMap[i],
+    aprompt: (i: number) => apMap[i],
+    commit: (i: number) => kMap.get(i),
+    pr: (i: number) => qMap.get(i),
+    release: (i: number) => lMap.get(i),
+    item: () => undefined,
+  } satisfies Record<Picked["k"], (i: number) => number | undefined>;
+  const q = state.pick,
+    at = q ? (pickedAt[q.k](q.i) ?? -1) : -1;
+  let pickOut: View["pick"] = q && at >= 0 ? { k: q.k, i: at } : null;
   let rtOut = 0;
   PLUGINS.forEach(([name, p]) => {
     if (!exportPlugins[name]) return;
@@ -378,7 +373,7 @@ function exportData() {
     };
   });
   return {
-    v: 2,
+    v: VERSION,
     t0: D.t0 + A,
     kinds: D.kinds,
     projects,
@@ -412,7 +407,7 @@ function exportData() {
       }),
     span: [0, B - A],
     id: Math.random().toString(36).slice(2, 10),
-    left: Object.keys(EXPORT_KEEP).filter((k) => leftOut(k) || (keepable(k) && !keep[k])),
+    left: (Object.keys(EXPORT_KEEP) as LeftOut[]).filter((k) => leftOut(k) || (keepable(k) && !keep[k])),
     init: {
       side: state.side,
       notes: state.notes,
@@ -440,7 +435,7 @@ function exportScope(dropped) {
 }
 // The lane order, for the export's lanes only: the others' keys would name
 // them, and so would the sorts of the resources left out.
-function exportOrder(projects, sessions, repos, prs, releases, plugins: Record<string, any>, dropped) {
+function exportOrder(projects, sessions, repos, prs, releases, plugins: Record<string, any>, dropped): View["order"] {
   const types = Object.values(plugins).flatMap((p) => p.resources);
   const keep = new Set([
     "g:repos",
@@ -457,7 +452,7 @@ function exportOrder(projects, sessions, repos, prs, releases, plugins: Record<s
         kind,
         Array.isArray(v)
           ? v.filter((k) => keep.has(k))
-          : Object.fromEntries(Object.entries(v).filter(([k]) => kinds.has(k))),
+          : Object.fromEntries(Object.entries(v as Record<string, string>).filter(([k]) => kinds.has(k))),
       ]),
   );
 }

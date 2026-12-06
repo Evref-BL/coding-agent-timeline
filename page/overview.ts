@@ -8,12 +8,15 @@ import { shownSession } from "./lanes.ts";
 import { localMidnight } from "./draw.ts";
 
 // ---- Overview -------------------------------------------------------------
+// It spans the data to now, ten years at most, as it counts calls by the hour
+// and marks the days one by one: a commit may carry an odd date.
+const OV_SPAN = 10 * 365 * 86400;
 export let ovBins = null,
   ovA = 0,
   ovB = 1;
 export function buildOverview() {
   ovA = dataStart - 3600;
-  ovB = nowRel + 3600;
+  ovB = Math.min(nowRel + 3600, ovA + OV_SPAN);
   const n = Math.ceil((ovB - ovA) / 3600);
   ovBins = new Float32Array(n);
   for (let i = 0; i < N; i++) if (shownSession(cSe[i])) ovBins[((cS[i] - ovA) / 3600) | 0]++;

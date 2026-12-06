@@ -9,7 +9,9 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { test, type BrowserContext, type Page } from "@playwright/test";
-import { writePage, type PageData } from "../../lib/build.ts";
+import { writePage } from "../../lib/build.ts";
+import { pageData, readData } from "../../lib/data.ts";
+import type { PageData } from "../../lib/data.ts";
 
 export const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const EXPECTED = path.join(ROOT, "test", "fixture", "expected", "page.json");
@@ -25,7 +27,8 @@ export interface View {
 }
 
 /** What an export holds: the page's data, and the view it opens on. */
-export type Exported = PageData & { init: { subs?: string[]; [more: string]: unknown } };
+export type Exported = PageData &
+  Required<Pick<PageData, "init" | "agents" | "callAgents" | "agentPrompts" | "compactions" | "apiErrors">>;
 
 /** A tooltip `tooltips` found: where the pointer was, and the text. */
 export interface Tip {
@@ -148,6 +151,19 @@ export const tooltips = ({
 
 export const press = (name: string) => page.locator(`#presets button:text-is("${name}")`).click();
 
+/** The data of an export the page saved. It keeps to the strict contract,
+ * and reads back whole: the page writes no field the contract does not name. */
+export function exported(file: string): Exported {
+  const html = fs.readFileSync(file, "utf8"),
+    start = html.indexOf('<script type="text/plain" id="data">') + 36;
+  const data = JSON.parse(
+    zlib.gunzipSync(Buffer.from(html.slice(start, html.indexOf("</script>", start)), "base64")).toString("utf8"),
+  ) as Exported;
+  assert.deepEqual(Object.keys(readData(data)), ["data"]);
+  assert.deepEqual(pageData.parse(data), data);
+  return data;
+}
+
 /** The data of the export the dialog saves, and where it saved it. */
 export async function saveExport(name: string): Promise<[data: Exported, file: string, suggested: string]> {
   await page.evaluate(() => {
@@ -156,15 +172,7 @@ export async function saveExport(name: string): Promise<[data: Exported, file: s
   const [download] = await Promise.all([page.waitForEvent("download"), page.click("#expSave")]);
   const file = path.join(tmp, name);
   await download.saveAs(file);
-  const html = fs.readFileSync(file, "utf8"),
-    start = html.indexOf('<script type="text/plain" id="data">') + 36;
-  return [
-    JSON.parse(
-      zlib.gunzipSync(Buffer.from(html.slice(start, html.indexOf("</script>", start)), "base64")).toString("utf8"),
-    ) as Exported,
-    file,
-    download.suggestedFilename(),
-  ];
+  return [exported(file), file, download.suggestedFilename()];
 }
 
 /** How many pixels of the accent colour each point has around it, on the

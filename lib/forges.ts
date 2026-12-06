@@ -20,7 +20,7 @@ export interface GithubPr {
   createdAt: string;
   mergedAt: string | null;
   closedAt: string | null;
-  state: string;
+  state: "OPEN" | "CLOSED" | "MERGED";
   isDraft: boolean;
   additions?: number;
   deletions?: number;
@@ -37,7 +37,7 @@ export interface MergeRequest {
   createdAt: string;
   mergedAt: string | null;
   closedAt: string | null;
-  state: string;
+  state: "OPEN" | "CLOSED" | "MERGED";
   isDraft: boolean;
   gitlab: true;
 }
@@ -227,7 +227,7 @@ export function readGitlab(since: string, localRepos: Repo[], host: string, dir:
     );
     return [[], []];
   }
-  const state: Record<string, string> = { opened: "OPEN", merged: "MERGED" };
+  const state: Record<string, "OPEN" | "MERGED"> = { opened: "OPEN", merged: "MERGED" };
   const projectOf = (url: string) => after(url.split("/-/")[0], host + "/");
   const out = mrs.map((m): MergeRequest => ({
     repo: shortRepo(projectOf(m.web_url)),

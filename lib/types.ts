@@ -1,13 +1,10 @@
 // The shapes the build's parts hand each other: what the transcripts are read
-// into, and what a plugin gives. They type the build as it is; the page's
-// data has no written contract of its own yet.
+// into, and what a plugin gives. The page's data is lib/data.ts's contract,
+// which a plugin's kinds and resources are part of.
+import type { Kind, ResourceItem, ResourceType } from "./data.ts";
 import type { Dict } from "./text.ts";
 
-/** A kind of call, in the page's legend: its name and its colour token. */
-export interface Kind {
-  n: string;
-  c: string;
-}
+export type { Kind, ResourceItem, ResourceType };
 
 /** A call a plugin kept fields of, which its resources are made from. */
 export interface PluginCall<F = unknown> {
@@ -19,24 +16,6 @@ export interface PluginCall<F = unknown> {
   project: number;
   cwd: string;
   fields: F;
-}
-
-/** An item of a resource type: a lane in the page, keyed by project and name. */
-export interface ResourceItem {
-  n: string;
-  p: number;
-  [more: string]: unknown;
-}
-
-/** A plugin's kind of resource, such as Pharo images. */
-export interface ResourceType {
-  key: string;
-  name: string;
-  one: string;
-  many: string;
-  how: string[];
-  items: ResourceItem[];
-  calls: number[];
 }
 
 /** A plugin: a module of plugins/, named in config.json's `plugins`. Each

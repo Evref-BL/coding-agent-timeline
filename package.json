@@ -32,7 +32,8 @@
   },
   "files": [
     "dist",
-    "config.example.json"
+    "config.example.json",
+    "docs/data.schema.json"
   ],
   "engines": {
     "node": ">=22.15.0"
@@ -50,6 +51,7 @@
     "test": "node --conditions=timeline-source --test test/*.test.ts",
     "test:page": "playwright test",
     "package:check": "node scripts/check-package.ts",
+    "schema": "node scripts/data-schema.ts",
     "screenshot": "npm run build:page && node scripts/screenshot.ts"
   },
   "devDependencies": {
@@ -60,5 +62,8 @@
     "oxlint-tsgolint": "7.0.2009",
     "prettier": "3.10.2",
     "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
   }
 }

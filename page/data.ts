@@ -1,6 +1,8 @@
 // The page's data: unpacked from its element, then decoded into the tables
 // the page draws from.
 
+import type { LeftOut, PageData, PluginData } from "../lib/data.ts";
+import { COLOR_TOKEN, PAGE_KEYS, RESOURCE_KEY, VERSION } from "../lib/data-rules.ts";
 import { lowerBound } from "./format.ts";
 
 // The data sits in its own element, packed (JSON, gzip, base64), read once and
@@ -21,7 +23,19 @@ export async function pack(text) {
   return btoa(bin);
 }
 const dataEl = document.getElementById("data");
-export const D = JSON.parse(await unpack(dataEl.textContent));
+export const D: PageData = JSON.parse(await unpack(dataEl.textContent));
+// A page holding data of another version (lib/data.ts) says so instead of
+// drawing it wrong: only a page put together by hand can, as the build and
+// `open` write this version only.
+const version: unknown = (D as { v?: unknown } | null)?.v;
+if (version !== (VERSION satisfies PageData["v"])) {
+  const which = typeof version === "number" ? `data v${version}` : "data of no version";
+  const p = document.createElement("p");
+  p.style.cssText = "margin: 2em; max-width: 40em";
+  p.textContent = `This page holds the timeline's ${which}, and it reads v${VERSION} only: open it with the coding-agent-timeline that made it.`;
+  document.body.replaceChildren(p);
+  throw new Error(`the page holds ${which}, not v${VERSION}`);
+}
 dataEl.textContent = "";
 export const SKELETON = document.documentElement.cloneNode(true);
 export const T0 = D.t0;
@@ -37,7 +51,7 @@ export const counted = (n, one, many?) => {
 };
 export const times = (n) => (n === 1 ? "once" : counted(n, "time"));
 // A colour named by the data is one of the page's tokens.
-const token = (c) => (/^[\w-]+$/.test(c || "") ? c : "ink-2");
+const token = (c) => (COLOR_TOKEN.test(c || "") ? c : "ink-2");
 
 // ---- Decoding -------------------------------------------------------------
 // A call is 8 integers: start, duration in tenths, the base's kind, session,
@@ -68,7 +82,7 @@ for (let i = 0, j = 0; i < N; i++, j += 8) {
 // Plugins: a context's data under its own name, drawn by the base. Their
 // kinds come first, in the plugins' order, then the base's; a call's kind is
 // the last plugin's that takes it, else the base's.
-export const PLUGINS: [string, any][] = Object.entries(D.plugins || {});
+export const PLUGINS: [string, PluginData][] = Object.entries(D.plugins || {});
 export const KINDS = [...PLUGINS.flatMap(([, p]) => p.kinds || []), ...D.kinds].map((k) => ({ ...k, c: token(k.c) }));
 export const kindMark = KINDS.map((k) => "kind:" + k.n);
 export const PK = KINDS.length - D.kinds.length;
@@ -86,22 +100,9 @@ for (let i = 0; i < N; i++) cK[i] += PK;
 // and each call's item and how it was tied to it.
 // A resource key names lanes, storage keys and markup. The build makes each
 // a word of its own (checkResources); a sent page whose key is not gets one.
-const PAGE_KEYS = [
-    "repos",
-    "sessions",
-    "groups",
-    "sort",
-    "prompts",
-    "commits",
-    "prs",
-    "rels",
-    "calls",
-    "kinds",
-    "tools",
-  ],
-  resKeys = new Set();
+const resKeys = new Set();
 const resourceKey = (k) => {
-  let key = typeof k === "string" && /^[A-Za-z][\w-]*$/.test(k) && !PAGE_KEYS.includes(k) && !resKeys.has(k) ? k : null;
+  let key = typeof k === "string" && RESOURCE_KEY.test(k) && !PAGE_KEYS.includes(k) && !resKeys.has(k) ? k : null;
   for (let n = 0; key == null; n++) if (!resKeys.has("res" + n) && !PAGE_KEYS.includes("res" + n)) key = "res" + n;
   resKeys.add(key);
   return key;
@@ -407,7 +408,7 @@ if (D.span) [dataStart, dataEnd] = D.span;
 export const nowRel = D.span ? D.span[1] : Math.max(dataEnd, Math.floor(Date.now() / 1000) - T0);
 export const leftOut = (what) => (D.left || []).includes(what);
 // What an export may leave out (see Export).
-export const EXPORT_KEEP = {
+export const EXPORT_KEEP: Record<LeftOut, string> = {
   prompts: "Prompt text",
   answers: "Agent answers",
   titles: "Session titles",

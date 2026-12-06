@@ -22,6 +22,15 @@ export function when(s: unknown): number {
   return (whole * 1e6 + micro) / 1e6;
 }
 
+/** when(s), or null when s is no ISO 8601 time. */
+export function timeOf(s: unknown): number | null {
+  try {
+    return when(s);
+  } catch {
+    return null;
+  }
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** The local day of a time in seconds: 2026-12-03. */
