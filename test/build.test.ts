@@ -16,7 +16,7 @@ import type { PageData } from "../lib/data.ts";
 import { waitsForUser } from "../lib/calls.ts";
 import { opener } from "../lib/terminal.ts";
 import { compare } from "../lib/text.ts";
-import { errorReason } from "../lib/transcripts.ts";
+import { errorReason } from "../lib/hosts/claude.ts";
 import { makeFixture, session, text, write } from "./fixture/make.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -524,6 +524,29 @@ test("the recent sessions and latest go by last activity, not by when a transcri
   assert.equal(latest.status, 0, latest.log);
   assert.deepEqual(fs.readdirSync(latest.dir), ["report-a1a1a1a1.html"]);
 });
+
+test(
+  "a report on a session whose transcript cannot be read says why, and the list shows it",
+  { skip: process.platform === "win32" || process.getuid?.() === 0 },
+  () => {
+    const config = path.join(tmp, "locked"),
+      sid = "c3c3c3c3-0000-4000-8000-000000000003";
+    const transcript = path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`);
+    write(transcript, session(sid, path.join(machine.HOME, "work", "lab")).prompt("2026-11-05T10:00:00Z", "Hi").lines);
+    fs.chmodSync(transcript, 0);
+    try {
+      const env = { CLAUDE_CONFIG_DIR: config };
+      const report = run(["report", "--session", "c3c3"], { config: null, env });
+      assert.equal(report.status, 1, report.log);
+      assert.equal(report.last, `session ${sid} could not be read: EACCES`);
+      const list = run(["report"], { config: null, env });
+      assert.equal(list.status, 0, list.log);
+      assert.match(list.stdout, /^ {2}c3c3c3c3 .* {2}could not be read: EACCES$/m);
+    } finally {
+      fs.chmodSync(transcript, 0o644);
+    }
+  },
+);
 
 test("--from and --to narrow a report to what ran between them, cut at its edges", () => {
   // The fixture's machine is in Paris: C ran from 15:00 to 15:32 there.

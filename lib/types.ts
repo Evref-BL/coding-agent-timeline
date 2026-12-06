@@ -1,10 +1,11 @@
-// The shapes the build's parts hand each other: what the transcripts are read
-// into, and what a plugin gives. The page's data is lib/data.ts's contract,
-// which a plugin's kinds and resources are part of.
+// The shapes the build's parts hand each other: what it takes of the
+// sessions' records, and what a plugin gives. The page's data is
+// lib/data.ts's contract, which a plugin's kinds and resources are part of.
 import type { Kind, ResourceItem, ResourceType } from "./data.ts";
+import type { PromptKind, Session } from "./sources.ts";
 import type { Dict } from "./text.ts";
 
-export type { Kind, ResourceItem, ResourceType };
+export type { Kind, PromptKind, ResourceItem, ResourceType };
 
 /** A call a plugin kept fields of, which its resources are made from. */
 export interface PluginCall<F = unknown> {
@@ -34,39 +35,18 @@ export interface Plugin<F = unknown> {
   resources?(calls: PluginCall<F>[], t0: number): ResourceType[];
 }
 
-/** A prompt's kind, as classify reads it. */
-export type PromptKind = "human" | "command" | "shell" | "peer" | "notification";
-
-/** What the transcripts say of a session. A title is as the transcript holds
- * it, which is a string when Claude Code writes it. */
-export interface SessionInfo {
-  dir?: string;
-  start?: number;
-  end?: number;
-  cwd?: string;
-  cwds?: Set<string>;
-  entry?: string;
-  version?: string;
-  said?: number[];
-  fork?: [sid: string, t: number];
-  title?: unknown;
-  copiedTitle?: unknown;
-  agentName?: unknown;
-  copiedAgentName?: unknown;
-}
-
 /** A session read to its end: one with a record that has a time. */
-export type StartedSession = SessionInfo & { dir: string; start: number; end: number };
+export type StartedSession = Session & { folder: string; start: number; end: number };
 
-/** A prompt: its session, time, kind and text, and the branch and folder it
- * was typed in, as the transcript holds them. */
+/** A prompt: its session, time, kind and text as the page shows it, and the
+ * branch and folder it was typed in, empty where not recorded. */
 export interface Prompt {
   sid: string;
   t: number;
   kind: PromptKind;
   text: string;
-  branch: unknown;
-  cwd: unknown;
+  branch: string;
+  cwd: string;
 }
 
 /** A tool call as read. */

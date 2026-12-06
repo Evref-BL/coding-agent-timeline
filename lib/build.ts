@@ -34,21 +34,22 @@ import { PR_URL, readGithub, readGitlab } from "./forges.ts";
 import type { GithubPr, MergeRequest, Release } from "./forges.ts";
 import { GIT_COMMIT, GIT_OPTS, authorPattern, commitUrl, readGit } from "./git.ts";
 import type { Commit, Repo } from "./git.ts";
+import { claude } from "./hosts/claude.ts";
+import { READERS } from "./hosts/index.ts";
 import { identity, redactor } from "./redact.ts";
 import type { Redactor, Who } from "./redact.ts";
+import type { SessionSource } from "./sources.ts";
 import { writeSpans } from "./spans.ts";
 import { linkTo } from "./terminal.ts";
 import { Pattern, compare, cut, firstText, isDict, roundEven, roundTo, sorted } from "./text.ts";
 import type { Dict } from "./text.ts";
 import { dayNumber, localDay, when } from "./time.ts";
-import { projectName, projectsDir, readTranscripts } from "./transcripts.ts";
-import type { SessionFile, SubPrompt } from "./transcripts.ts";
+import { coverageLine, projectLabel, readTranscripts, sameFolder } from "./transcripts.ts";
+import type { SubPrompt } from "./transcripts.ts";
 import type { Plugin, PluginCall, PromptKind, StartedSession } from "./types.ts";
 
 const log = (s: string) => process.stderr.write(s + "\n");
 const ISSUES = "https://github.com/Evref-BL/coding-agent-timeline/issues";
-/** A string as the transcripts hold it, or empty when they hold another value. */
-const str = (v: unknown) => (typeof v === "string" ? v : "");
 const count = (n: number) => n.toLocaleString("en-US");
 
 /** config.json: whose commits, which forges, which plugins. */
@@ -222,7 +223,7 @@ export interface BuildOptions {
   github?: boolean;
   reuse?: boolean;
   spans?: boolean;
-  session?: SessionFile | null;
+  session?: SessionSource | null;
   out?: string | null;
   folder?: string | null;
   plugins?: string[] | null;
@@ -293,14 +294,17 @@ export async function build({
   const me = session ? null : authorPattern(config, dir); // before the long read, so that a missing author stops it
   const reader = callReader(plugins);
   const { failClass, failPattern } = failures(plugins);
-  const projects = projectsDir();
+  const projects = claude.home();
   // A report blanks what identifies the machine and its user.
   const redact = session ? redactor(who ?? identity()) : null;
 
   // A session is read with the others of its folder, which its forks share:
   // a record copied from another session is that session's.
+  const sources = claude.discover(projects).filter((s) => !session || sameFolder(s, session));
   const {
+    coverage,
     sessions,
+    said: saidAt,
     prompts,
     calls,
     results,
@@ -316,26 +320,37 @@ export async function build({
     spawns,
     subPrompts,
     subTexts,
-  } = readTranscripts(projects, reader, {
+  } = readTranscripts(sources, reader, {
     keepArgs: spans,
     ...(session && {
-      only: (f: string) => path.dirname(f) === path.dirname(session.file),
       deep: (s: string) => s === session.id,
       redact,
     }),
   });
+  const late = coverage.filter((c) => c.agent === "" && c.byLastChange).length;
+  if (late)
+    log(
+      `no creation time for ${late} transcripts: ordered by their last change, ` +
+        "a fork resumed after its parent may take some of its parent's records",
+    );
   if (!session) log(`transcripts: ${sessions.size} sessions, ${prompts.size} prompts, ${calls.size} tool calls`);
+  // What could not be read: the session's own transcripts' for a report.
+  const covered = session ? coverage.filter((c) => c.session === session.id) : coverage;
+  const unreadable = session && covered.find((c) => c.agent === "" && c.error !== null);
+  if (unreadable) throw new BuildError(`session ${session.id} could not be read: ${unreadable.error}`);
+  const left = coverageLine(covered);
+  if (left) log(left);
 
   /** A session read to its end, as every session started holds. */
   const info = (s: string) => sessions.get(s) as StartedSession;
   // Sessions in order of their start, each fork right after its parent.
   const started = [...sessions.keys()]
-    .filter((s) => "start" in sessions.get(s)! && (!session || s === session.id))
+    .filter((s) => sessions.get(s)!.start !== null && (!session || s === session.id))
     .sort((a, b) => info(a).start - info(b).start);
   const parent = new Map<string, string>();
   for (const s of started) {
     const fork = info(s).fork;
-    if (fork && !session && "start" in (sessions.get(fork[0]) ?? {})) parent.set(s, fork[0]);
+    if (fork && !session && sessions.get(fork.session)?.start != null) parent.set(s, fork.session);
   }
   const children = new Map<string, string[]>();
   for (const s of started) if (parent.has(s)) groupOf(children, parent.get(s)).push(s);
@@ -363,22 +378,22 @@ export async function build({
     outSessions: OutSession[] = [];
   for (const s of sids) {
     const v = info(s);
-    const pname = projectName(v.dir, v.cwd ?? "");
+    const pname = projectLabel(v);
     if (!pidx.has(pname)) {
       pidx.set(pname, projectNames.length);
       projectNames.push(pname);
     }
     const out: OutSession = {
       id: cut(s, 8),
-      title: firstText(v.title, v.agentName, v.copiedTitle, v.copiedAgentName),
+      title: firstText(v.title, v.name, v.copiedTitle, v.copiedName),
       p: pidx.get(pname)!,
-      entry: str(v.entry),
+      entry: v.client ?? "",
       a: Math.trunc((win ? clamp(v.start) : v.start) - t0),
       b: Math.trunc((win ? clamp(v.end) : v.end) - t0),
       cost: 0,
     };
     if (parent.has(s))
-      Object.assign(out, { f: sidx.get(parent.get(s)!), ft: Math.trunc(v.fork![1] - t0), d: depth.get(s) });
+      Object.assign(out, { f: sidx.get(parent.get(s)!), ft: Math.trunc(v.fork!.t - t0), d: depth.get(s) });
     outSessions.push(out);
   }
 
@@ -444,7 +459,7 @@ export async function build({
 
   // A turn ends with the main agent's last message before the next prompt,
   // which comes after its last call when it closes with some text.
-  const said = new Map([...bySession.keys()].map((sid) => [sid, [...(info(sid).said ?? [])].sort((a, b) => a - b)]));
+  const said = new Map([...bySession.keys()].map((sid) => [sid, [...(saidAt.get(sid) ?? [])].sort((a, b) => a - b)]));
   const pEnd = plist.map((p, i) => {
     const g = bySession.get(p.sid)!,
       k = position[i];
@@ -496,7 +511,7 @@ export async function build({
       e: Math.trunc((win ? clamp(pEnd[i]) : pEnd[i]) - t0),
       k: KIND[p.kind],
       x: p.text,
-      br: str(p.branch),
+      br: p.branch,
       tk: tokens[i],
       m: mostUsed(models[i]),
       c: roundTo(costs[i], 3),
@@ -685,7 +700,7 @@ export async function build({
         facts: [
           ["System", `${os.platform()} ${os.release()}`],
           ["Processor", os.arch()],
-          ["Agent", `Claude Code${v.version ? " " + v.version : ""}${v.entry ? ` (${v.entry})` : ""}`],
+          ["Agent", `${READERS[v.host].label}${v.version ? " " + v.version : ""}${v.client ? ` (${v.client})` : ""}`],
         ],
       },
     ];
@@ -710,7 +725,7 @@ export async function build({
 
   // Git and GitHub.
   const cwds = new Set<string>();
-  for (const v of sessions.values()) for (const c of v.cwds ?? []) cwds.add(c);
+  for (const v of sessions.values()) for (const c of v.cwds) cwds.add(c);
   const skipDirs = new Set(["node_modules", "Library", ...plugins.flatMap((p) => [...(p.SKIP_DIRS ?? [])])]);
   const [repos, commits]: [Repo[], Commit[]] = session ? [[], []] : readGit(cwds, since, me!, skipDirs);
   // A repository's projects: those of the sessions that worked in it, or in
@@ -728,7 +743,7 @@ export async function build({
     [
       ...new Set(
         sids
-          .filter((s) => [...(info(s).cwds ?? [])].some((c) => [...r.tops].some((top) => holds(c, top))))
+          .filter((s) => [...info(s).cwds].some((c) => [...r.tops].some((top) => holds(c, top))))
           .map((s) => outSessions[sidx.get(s)!].p),
       ),
     ].sort((a, b) => a - b),
