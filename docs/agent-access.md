@@ -17,6 +17,7 @@ coding-agent-timeline prs --state merged             # the pull requests worked 
 
 The status is 0 for an answer, 1 for a reference that cannot be found, with
 its reason in the JSON, and 2 for a mistake in the arguments, said on stderr.
+The same seven are an MCP server's tools: see [The MCP server](#the-mcp-server).
 
 The functions behind them return the same objects: `sessions`, `search`,
 `show`, `resolve`, and `isMissing` to tell an answer from what cannot be
@@ -310,6 +311,28 @@ and `unasked` those it could not be asked about at all.
 pull requests; `--tool` and `--args`, as `calls` takes them, the calls
 counted; the scope, `--since`, `--until` and `--limit N` (default 10) as
 elsewhere.
+
+## The MCP server
+
+`coding-agent-timeline mcp` serves the seven commands as an MCP server's
+tools, over stdio. Each tool has its command's name and takes its options as
+arguments of the same names; `search` takes its words as `words`, and `show`
+and `resolve` their reference as `ref`. Each answers its command's JSON as
+its text. A reference that cannot be found is a tool error holding the same
+JSON, and a mistake in the arguments a tool error saying what to give.
+
+```sh
+claude mcp add timeline -- npx -y @evref-bl/coding-agent-timeline mcp --project-env CLAUDE_PROJECT_DIR
+```
+
+```json
+{ "mcpServers": { "timeline": { "command": "npx", "args": ["-y", "@evref-bl/coding-agent-timeline", "mcp"] } } }
+```
+
+The tools look from the folder the server runs in, as the commands look
+from the current folder. `--project-env NAME` makes it the folder in that
+variable, such as `CLAUDE_PROJECT_DIR`, which Claude Code gives the servers
+it starts, with `CLAUDE_CODE_SESSION_ID`, the session asking.
 
 ## References
 

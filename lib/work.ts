@@ -227,15 +227,15 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   };
   const who = o.who === undefined ? null : o.who.trim().toLowerCase();
   if (who !== null && who !== "agent" && who !== "subagent")
-    throw new BuildError(`--who takes agent or subagent, not ${JSON.stringify(o.who)}`);
+    throw new BuildError(`who takes agent or subagent, not ${JSON.stringify(o.who)}`);
   const by = (o.by ?? [])
     .flatMap((b) => b.split(","))
     .map((b) => b.trim().toLowerCase())
     .filter(Boolean);
   for (const b of by)
     if (!(DIMS as readonly string[]).includes(b))
-      throw new BuildError(`--by takes ${DIMS.join(", ")}, not ${JSON.stringify(b)}`);
-  if (by.length > 2) throw new BuildError("--by takes one or two of them");
+      throw new BuildError(`by takes ${DIMS.join(", ")}, not ${JSON.stringify(b)}`);
+  if (by.length > 2) throw new BuildError("by takes one or two of them");
   const dims = (by.length ? by : o.split !== undefined ? ["tool"] : []) as Dim[];
   const limit = o.limit ?? (dims.length ? 50 : 20);
   const inTime = (t: number | null): t is number =>
@@ -542,7 +542,7 @@ export function events(o: EventsOptions = {}): EventsAnswer {
     .map((x) => x.trim().toLowerCase())
     .filter(Boolean)) {
     if (!(EVENT_KINDS as readonly string[]).includes(k))
-      throw new BuildError(`--kind takes ${EVENT_KINDS.join(", ")}, not ${JSON.stringify(k)}`);
+      throw new BuildError(`kind takes ${EVENT_KINDS.join(", ")}, not ${JSON.stringify(k)}`);
     kinds.add(k as EventKind);
   }
   const wants = (k: EventKind) => !kinds.size || kinds.has(k);
@@ -1209,7 +1209,7 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
       queries.some((q) => matchesAll(q, typeof input === "string" ? input : (JSON.stringify(input) ?? ""))));
   const state = o.state?.trim().toLowerCase();
   if (state !== undefined && !["open", "merged", "closed"].includes(state))
-    throw new BuildError(`--state takes open, merged or closed, not ${JSON.stringify(o.state)}`);
+    throw new BuildError(`state takes open, merged or closed, not ${JSON.stringify(o.state)}`);
   const repoWanted = o.repo?.trim().toLowerCase();
   const limit = o.limit ?? 10;
   const inTime = (t: number | null): t is number =>

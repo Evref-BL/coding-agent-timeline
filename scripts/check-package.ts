@@ -21,7 +21,7 @@ delete plainEnv.NODE_OPTIONS;
  * failure fails the check. On Windows the installed command is a .cmd file,
  * which only a shell runs: by its full path, quoted, as cmd.exe finds a
  * batch file's own folder only that way. */
-const run = (cmd: string, args: string[], cwd: string, env = process.env) => {
+const run = (cmd: string, args: string[], cwd: string, env = process.env, input?: string) => {
   const shell = WINDOWS && /\.cmd$/i.test(cmd);
   const quote = (s: string) => (shell ? `"${s}"` : s);
   return execFileSync(quote(cmd), args.map(quote), {
@@ -29,7 +29,8 @@ const run = (cmd: string, args: string[], cwd: string, env = process.env) => {
     env,
     encoding: "utf8",
     shell,
-    stdio: ["ignore", "pipe", "inherit"],
+    input,
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "inherit"],
   });
 };
 
@@ -54,6 +55,16 @@ try {
     : path.join(prefix, "bin", "coding-agent-timeline");
   const help = run(bin, ["--help"], tmp, plainEnv);
   if (!help.startsWith("usage: coding-agent-timeline")) throw new Error(`--help says:\n${help}`);
+  // Its MCP server, as a host starts it: it answers the opening request,
+  // and ends when the host closes its input.
+  const opening = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "check", version: "0" } },
+  };
+  const served = run(bin, ["mcp"], tmp, plainEnv, JSON.stringify(opening) + "\n");
+  if (!served.includes('"name":"coding-agent-timeline"')) throw new Error(`mcp answers:\n${served}`);
 
   // The library, as a project that depends on it imports it.
   const project = path.join(tmp, "project");
@@ -90,7 +101,9 @@ try {
     process.env,
   );
   assert.deepEqual(installedData, sourcesData, "the installed command's data differs from the sources'");
-  console.log(`${path.basename(tarball)}: its command runs and builds as the sources do, and its library imports`);
+  console.log(
+    `${path.basename(tarball)}: its command runs, serves MCP and builds as the sources do, and its library imports`,
+  );
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
