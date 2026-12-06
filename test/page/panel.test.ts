@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { test } from "@playwright/test";
+import { test, type Locator } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
 import type { PageData } from "../../lib/data.ts";
 import {
@@ -212,6 +212,56 @@ test("a turn's boxes that scroll start at their top on another turn", async () =
   }
 });
 
+test("a turn's pull request shares its line between its forge path and its title, each cut where it is long", async () => {
+  const path86 = "example-organisation/a-very-long-group-name/another-subgroup/and-the-repository-name-x",
+    title = "Add the price list, with the taxes of every country we sell in, and the currencies they pay with";
+  const main = page;
+  for (const [r, x] of [
+    [path86, "Add the price list"],
+    [path86, title],
+    ["example/shop", title],
+  ]) {
+    const data = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+    ) as PageData;
+    data.built = "2026-11-05T12:00:00+00:00";
+    Object.assign(data.prs[0], { r, x });
+    const file = path.join(tmp, "long-pr.html");
+    writePage(tmp, JSON.stringify(data), file);
+    usePage(await open(file));
+    try {
+      await page.setViewportSize({ width: 1400, height: 900 });
+      await press("All");
+      await search("price list");
+      await page.locator("#panel [data-go='p'] button", { hasText: "Add the price list" }).first().click();
+      const got = await page.evaluate(() => {
+        const panel = document.querySelector("#panel")!,
+          li = panel.querySelector("[data-sec=t-prs] li")!,
+          a = li.querySelector("a")!,
+          what = li.querySelector(".what")!,
+          w = (e: Element) => e.getBoundingClientRect().width;
+        return {
+          scrolls: panel.scrollWidth > panel.clientWidth,
+          link: [a.scrollWidth > a.clientWidth, w(a) / w(li)] as const,
+          title: [what.scrollWidth > what.clientWidth, w(what) / w(li)] as const,
+        };
+      });
+      assert.equal(got.scrolls, false, `the panel scrolls sideways: ${r} ${x}`);
+      const [linkCut, linkShare] = got.link,
+        [titleCut, titleShare] = got.title;
+      // Where both are long, each has half the line; else the shorter is
+      // whole, and the longer has the rest.
+      assert.equal(linkCut, r === path86, `the link is ${linkCut ? "" : "not "}cut: ${r} ${x}`);
+      assert.equal(titleCut, x === title, `the title is ${titleCut ? "" : "not "}cut: ${r} ${x}`);
+      if (linkCut && titleCut) assert.ok(Math.abs(linkShare - titleShare) < 0.05, `${linkShare} ${titleShare}`);
+      assert.deepEqual(errors, []);
+    } finally {
+      await page.close();
+      usePage(main);
+    }
+  }
+});
+
 test("a pick's steps, Its turn and Close leave the focus in the panel", async () => {
   await press("All");
   await search("image_start");
@@ -229,7 +279,7 @@ test("a pick's steps, Its turn and Close leave the focus in the panel", async ()
   assert.equal(await page.locator("#pv").isEnabled(), false);
   assert.match(await focused(), /^button/);
   // Its turn shows the turn in the pick's place.
-  await page.locator("#panel button", { hasText: "Its turn" }).focus();
+  await page.locator("#panel .row button", { hasText: "Its turn" }).focus();
   await page.keyboard.press("Enter");
   assert.equal((await page.locator("#panel [data-msg]").count()) > 0, true);
   assert.equal(await focused(), "panel");
@@ -358,5 +408,185 @@ test("failed calls picked scroll into view in the panel, listed", async () => {
       head = document.querySelector("#fpicked")?.getBoundingClientRect();
     return head && head.top >= panel.top - 1 && head.top < panel.bottom;
   });
+  assert.deepEqual(errors, []);
+});
+
+test("a press that opens another item scrolls the panel to its top and gives it the focus; a step keeps both", async () => {
+  await page.setViewportSize({ width: 1400, height: 520 });
+  const scroll = () => page.evaluate(() => document.querySelector("#panel")!.scrollTop);
+  /** Presses `l` by a click, or Enter where `key`, from where the panel
+   * shows it, and says what has the focus then, and how far the panel is
+   * scrolled. */
+  const opens = async (l: Locator, key = false) => {
+    await l.scrollIntoViewIfNeeded();
+    if (key) await l.focus();
+    await (key ? page.keyboard.press("Enter") : l.click());
+    return [await focused(), await scroll()];
+  };
+  const title = () => page.locator("#panel h2").textContent();
+  const commit = async () => {
+    await page.keyboard.press("Escape");
+    await search("price");
+    await page.locator("#panel [data-go='c'] button").first().click();
+  };
+  await press("All");
+  await commit();
+  // A commit's session opens in the commit's place, the same kind of view:
+  // the focus does not go to the control at the place of the one pressed.
+  const session = page.locator("#panel .facts [role=button]", { hasText: "Price list" });
+  assert.deepEqual(await opens(session), ["panel", 0]);
+  assert.equal(await title(), "Price list");
+  // From low in its lists, by a click and by key: another session, the
+  // session's subagent, a commit's release.
+  const other = page.locator("#panel [data-pk='session:1'] button");
+  await other.scrollIntoViewIfNeeded();
+  assert.ok((await scroll()) > 0, "the session's lists are in view at its top");
+  assert.deepEqual(await opens(other), ["panel", 0]);
+  assert.equal(await title(), "Untitled session");
+  await commit();
+  await session.click();
+  assert.deepEqual(await opens(other, true), ["panel", 0]);
+  await commit();
+  await session.click();
+  assert.deepEqual(await opens(page.locator("#panel [data-pk^='aprompt:'] button").first(), true), ["panel", 0]);
+  assert.match((await title())!, /Look around/);
+  await commit();
+  assert.deepEqual(await opens(page.locator("#panel .facts [role=button]", { hasText: "v1.0" }), true), ["panel", 0]);
+  assert.equal(await title(), "shop v1.0");
+  // A step to the next session keeps the scroll, and the control at its
+  // place.
+  await commit();
+  await session.click();
+  await other.scrollIntoViewIfNeeded();
+  await page.evaluate(() => document.querySelector<HTMLElement>("#nx")!.focus({ preventScroll: true }));
+  await page.keyboard.press("Enter");
+  assert.equal(await title(), "Untitled session");
+  assert.equal(await page.evaluate(() => document.activeElement!.id), "nx");
+  assert.ok((await scroll()) > 0, "a step scrolled the panel to its top");
+  assert.deepEqual(errors, []);
+});
+
+test("a repository's row in a search, or its name in Lanes, shows its lane, and the focus stays on it", async () => {
+  await press("All");
+  await search("shop");
+  const row = page.locator("#panel [data-go='g'] button", { hasText: "example/shop" }),
+    found = await page.locator("#panel h2").textContent();
+  await row.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#panel h2").textContent(), found);
+  assert.ok(await row.evaluate((b) => b === document.activeElement), `the focus went to ${await focused()}`);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelector("[data-sec=mixer] [data-mgo=g]"));
+  const name = page.locator("[data-sec=mixer] [data-mgo=g]").first();
+  await name.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#panel h2").textContent(), "In view");
+  assert.match(await focused(), /^button /);
+  assert.notEqual(await focused(), "panel");
+  assert.deepEqual(errors, []);
+});
+
+test("what a click acts on in the panel is a button, which Enter presses as a click does", async () => {
+  // The parts a click acts on that are no button and hold none, and what a
+  // button holds that is no phrasing content or is a control, by text.
+  const loose = () =>
+    page.evaluate(() => [
+      ...[...document.querySelectorAll("#panel li.click, #panel .pick, #panel .nm, #panel h3.tog, #panel .go")]
+        .filter((e) => !e.matches("button, [role=button][tabindex='0']") && !e.querySelector(":scope > button"))
+        .map((e) => e.textContent!.slice(0, 40)),
+      ...[
+        ...document.querySelectorAll(
+          "#panel button :is(div, p, ul, ol, li, h1, h2, h3, h4, table, a, button, input, select, textarea), #panel [role=button] :is(a, button, input, select, textarea)",
+        ),
+      ].map((e) => `${e.tagName.toLowerCase()} in a button: ${e.textContent!.slice(0, 40)}`),
+    ]);
+  const at = () =>
+    page.evaluate(() => {
+      const a = document.activeElement as HTMLElement;
+      return a.id === "panel" ? "panel" : a.dataset.fs || a.dataset.mgo || a.textContent!.trim().slice(0, 30);
+    });
+  await press("All");
+  await page.waitForFunction(() => document.querySelector("[data-sec=mixer] .nm")?.textContent === "Parser loader");
+  assert.deepEqual(await loose(), []);
+  // A failure's class picks its calls, and picks them out again: the focus
+  // stays on it.
+  const cls = page.locator("#panel .bars [data-fs]").first(),
+    which = await cls.getAttribute("data-fs");
+  await cls.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await cls.getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("#fpicked").count(), 1);
+  assert.deepEqual(await loose(), []);
+  await page.keyboard.press("Enter");
+  assert.equal(await cls.getAttribute("aria-pressed"), "false");
+  assert.equal(await page.locator("#fpicked").count(), 0);
+  assert.equal(await at(), which);
+  // A tool failing most is a row that picks its calls too.
+  const tool = page.locator("[data-sec=failtools] li button").first();
+  await tool.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await tool.getAttribute("aria-pressed"), "true");
+  await page.keyboard.press("Enter");
+  // A section's title folds it and opens it, and says which.
+  const title = page.locator("[data-sec=kinds] > h3 > button");
+  await title.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await title.getAttribute("aria-expanded"), "false");
+  assert.match((await page.locator("[data-sec=kinds]").getAttribute("class"))!, /\bshut\b/);
+  await page.keyboard.press("Enter");
+  assert.equal(await title.getAttribute("aria-expanded"), "true");
+  // S says whether its lane is soloed.
+  const s = page.locator("[data-sec=mixer] [data-mk]").first();
+  await s.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await s.getAttribute("aria-pressed"), "true");
+  await page.keyboard.press("Enter");
+  assert.equal(await s.getAttribute("aria-pressed"), "false");
+  // A lane's name opens it; the panel keeps the focus.
+  const name = page.locator("[data-sec=mixer] [data-mgo=s]").first(),
+    named = await name.textContent();
+  await name.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#panel h2").textContent(), named);
+  assert.equal(await at(), "panel");
+  assert.deepEqual(await loose(), []);
+  // A row found opens its turn.
+  await page.keyboard.press("Escape");
+  await search("price");
+  assert.deepEqual(await loose(), []);
+  await page.locator("#panel [data-go='p'] button", { hasText: "Add the price list" }).focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#panel h2").textContent(), "Price list");
+  assert.equal(await at(), "panel");
+  assert.deepEqual(await loose(), []);
+  // A message and the answer are selected; the focus stays on them.
+  await page.locator("#panel [data-msg] button").first().focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#panel li[data-msg].on button").getAttribute("aria-current"), "true");
+  await page.locator("#panel .answer").focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#panel .answer").getAttribute("aria-current"), "true");
+  assert.match(await at(), /^Done: the price list is in/);
+  // The session's name over the turn opens the session.
+  await page.locator("#panel h2 [role=button]").focus();
+  await page.keyboard.press("Enter");
+  assert.match((await page.locator("#panel .meta").first().textContent())!, /^Session · shop/);
+  assert.equal(await at(), "panel");
+  assert.deepEqual(await loose(), []);
+  // A commit's view: its turn, and its session, open by key.
+  await page.keyboard.press("Escape");
+  await search("price");
+  await page.locator("#panel [data-go='c'] button").first().focus();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await loose(), []);
+  await page.locator("#panel .text.go").focus();
+  await page.keyboard.press("Enter");
+  assert.ok((await page.locator("#panel [data-msg]").count()) > 0, "the commit's turn did not open");
+  await page.keyboard.press("Escape");
+  await search("price");
+  await page.locator("#panel [data-go='c'] button").first().click();
+  await page.locator("#panel .facts [role=button]").first().focus();
+  await page.keyboard.press("Enter");
+  assert.match((await page.locator("#panel .meta").first().textContent())!, /^Session · shop/);
   assert.deepEqual(errors, []);
 });

@@ -298,8 +298,9 @@ document.addEventListener("keydown", (e) => {
     return togglePlay();
   }
   if (e.key === "Escape" && align) return closeAlign();
-  // A key that changes what the panel shows leaves the focus in it.
-  if (e.key === "Escape") keyKeepsFocus(clearHighlights);
+  // A key that changes what the panel shows leaves the focus in it. Esc
+  // goes back from a search, a pick or a turn to what is in view.
+  if (e.key === "Escape") keyKeepsFocus(state.q || state.pick || state.sel >= 0 ? "other" : "same", clearHighlights);
   if (
     (state.pick || state.sel >= 0) &&
     (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
@@ -308,7 +309,7 @@ document.addEventListener("keydown", (e) => {
     !e.ctrlKey
   ) {
     const d = e.key === "ArrowLeft" ? -1 : 1;
-    keyKeepsFocus(() => (state.pick ? stepPick(d) : stepPrompt(d, e.shiftKey)));
+    keyKeepsFocus("same", () => (state.pick ? stepPick(d) : stepPrompt(d, e.shiftKey)));
     e.preventDefault();
   }
 });

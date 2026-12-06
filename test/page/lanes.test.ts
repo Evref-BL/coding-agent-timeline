@@ -427,6 +427,84 @@ test("the colours close as the focus leaves them, and give it back to a toolbar 
   assert.deepEqual(errors, []);
 });
 
+test("a lane's name in Lanes opens its colours under it, by a right-click, Shift+F10 or the menu key", async () => {
+  await press("All");
+  // Once the panel shows all of it, settled.
+  await page.waitForFunction(() => document.querySelector("[data-sec=mixer] .nm")?.textContent === "Parser loader");
+  const name = page.locator("[data-sec=mixer] [data-mgo=s]").first(),
+    pop = page.locator("#colorPop");
+  // Under the name, inside the window.
+  const under = () =>
+    page.evaluate(() => {
+      const n = document.querySelector("[data-sec=mixer] [data-mgo=s]")!.getBoundingClientRect(),
+        b = document.querySelector<HTMLElement>("#colorPop")!;
+      return (
+        b.offsetLeft === Math.round(Math.min(innerWidth - b.offsetWidth - 8, n.left)) &&
+        b.offsetTop === Math.round(Math.min(innerHeight - b.offsetHeight - 8, n.bottom))
+      );
+    });
+  const onName = () =>
+    page.evaluate(() => document.activeElement === document.querySelector("[data-sec=mixer] [data-mgo=s]"));
+  for (const keys of ["Shift+F10", "ContextMenu"]) {
+    await name.focus();
+    await page.keyboard.press(keys);
+    assert.ok(await pop.isVisible(), `${keys} did not open the colours`);
+    assert.ok(await under(), `${keys} opened the colours elsewhere than under the name`);
+    assert.ok(await page.evaluate(() => document.activeElement!.matches('#colorPop [data-c=""]')));
+    await page.keyboard.press("Escape");
+    assert.ok(await pop.isHidden());
+    assert.ok(await onName(), `the focus did not go back to the name from ${keys}`);
+  }
+  await name.scrollIntoViewIfNeeded();
+  const at = (await name.boundingBox())!;
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2, { button: "right" });
+  assert.ok(await pop.isVisible(), "a right-click did not open the colours");
+  assert.ok(await under(), "a right-click opened the colours elsewhere than under the name");
+  const key = await page.locator("[data-sec=mixer] .mix").first().locator("[data-mk]").getAttribute("data-mk");
+  await pop.locator('[data-c="green"]').click();
+  assert.equal(
+    await page.evaluate(() => localStorage.getItem("usage-timeline.colors")),
+    JSON.stringify({ [key!]: "green" }),
+  );
+  assert.ok(await onName(), "the focus did not go back to the name from a colour");
+  // The keys sheet says so.
+  await page.locator("#panel").focus();
+  await page.keyboard.press("?");
+  assert.match(
+    await page.locator("#keys").innerText(),
+    /Right-click(, ⇧F10 or Menu| or ⇧F10) on a lane's name in Lanes\s+Give the lane a colour/,
+  );
+  assert.deepEqual(errors, []);
+});
+
+test("the menu key opens a lane's colours once, whichever event comes, and never the browser's menu over them", async () => {
+  await press("All");
+  await page.waitForFunction(() => document.querySelector("[data-sec=mixer] .nm")?.textContent === "Parser loader");
+  const pop = page.locator("#colorPop");
+  /** Sends the menu's event to `sel`, or to what has the focus, and says
+   * whether the page took it from the browser. */
+  const menu = (sel?: string) =>
+    page.evaluate((sel) => {
+      const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      (sel ? document.querySelector(sel)! : document.activeElement!).dispatchEvent(e);
+      return e.defaultPrevented;
+    }, sel);
+  await page.locator("[data-sec=mixer] [data-mgo=s]").first().focus();
+  await page.keyboard.press("ContextMenu");
+  assert.ok(await pop.isVisible());
+  // On Windows, the key's release sends the menu's event to the swatch the
+  // focus went to.
+  assert.equal(await menu(), true, "the browser's menu opens over the colours");
+  assert.ok(await pop.isVisible());
+  // A browser that sends it to the name as well opens them no second time:
+  // the focus stays where it went in them.
+  await pop.locator('[data-c="green"]').focus();
+  assert.equal(await menu("[data-sec=mixer] [data-mgo=s]"), true);
+  assert.ok(await pop.isVisible());
+  assert.ok(await page.evaluate(() => document.activeElement!.matches('#colorPop [data-c="green"]')));
+  assert.deepEqual(errors, []);
+});
+
 test("the panel's Lanes lists the lanes in view, busiest first, with their S and ×", async () => {
   await page.locator("[data-span=all]").click();
   await page.waitForFunction(() => document.querySelector("[data-sec=mixer] .nm")?.textContent === "Parser loader");

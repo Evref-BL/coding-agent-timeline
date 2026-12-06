@@ -41,6 +41,7 @@ import { pick } from "../picks.ts";
 import { goTo, sessionWork } from "../panel.ts";
 import { setHiddenMany } from "../stats.ts";
 import { Section, keepFocus } from "./parts.tsx";
+import { openColors } from "./colors.tsx";
 
 const MIX_MAX = 10;
 
@@ -157,32 +158,55 @@ function groups(a: number, b: number): [g: string, title: string, rows: Channel[
   return out.filter((g) => g[2].length);
 }
 
-/** Opens a channel's lane: a session or a resource in a view of its own,
- * anything else as a search result would. */
+/** Opens a channel's lane: a session or a resource in a view of its own; a
+ * repository's lane is shown on the timeline, as a search result does. */
 function open(r: Channel) {
   if (r.go === "s") pick("session", r.i);
   else if (r.go[0] === "m") pick("item", r.i, false, +r.go.slice(1));
   else goTo(r.go, r.i);
 }
 
-/** A channel: its name, which opens it, its S and ×, its meter against
- * `top`, and its figures. */
+/** Opens the colours of a channel's lane under its name, `name`: a
+ * right-click on it does, and the context menu's key or ⇧F10. */
+function colours(r: Channel, name: HTMLElement) {
+  const at = name.getBoundingClientRect();
+  openColors(r.key, at.left, at.bottom, name);
+}
+
+/** A channel: its name, which opens it, or its colours, its S and ×, its
+ * meter against `top`, and its figures. */
 function Strip({ g, r, top }: { g: string; r: Channel; top: number }) {
   const [one, many] = groupNames(g),
     on = soloed(g) && state.solo[g].has(r.key),
     safe = state.soloSafe.has(r.key);
   return (
     <div class={soloOn(g, r.key) ? "mix" : "mix off"}>
-      <span class="nm click" data-mgo={r.go} data-i={r.i} title={`Open this ${one}`} onClick={() => open(r)}>
+      <button
+        class="plain nm"
+        data-mgo={r.go}
+        data-i={r.i}
+        title={`Open this ${one}`}
+        onClick={(e) => keepFocus(e.currentTarget, r.go === "g" ? "same" : "other", () => open(r))}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          colours(r, e.currentTarget);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
+          e.preventDefault();
+          colours(r, e.currentTarget);
+        }}
+      >
         {r.name}
-      </span>
+      </button>
       <button
         class={"mb" + (on ? " on" : "") + (safe ? " safe" : "")}
+        aria-pressed={on}
         data-mg={g}
         data-mk={r.key}
         title={`Solo: show only this ${one} among the ${many}; ${MAC ? "⌘" : "Ctrl"}-click to add it, ${MAC ? "⌥" : "Alt"}-click for solo safe`}
         onClick={(e) =>
-          keepFocus(e.currentTarget, () => {
+          keepFocus(e.currentTarget, "same", () => {
             openGroup(g);
             soloClick({ g, key: r.key }, e);
           })
@@ -194,7 +218,7 @@ function Strip({ g, r, top }: { g: string; r: Channel; top: number }) {
         class="mb"
         data-mh={r.key}
         title={`Mute: hide this ${one}, as its ×; “Hidden” at the top brings it back`}
-        onClick={(e) => keepFocus(e.currentTarget, () => setHiddenMany([r.key], true))}
+        onClick={(e) => keepFocus(e.currentTarget, "same", () => setHiddenMany([r.key], true))}
       >
         ×
       </button>

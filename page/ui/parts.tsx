@@ -1,6 +1,6 @@
 // The parts the panel's views share: sections that fold, facts, bars, the
-// buttons that solo or hide lanes, and the lists of a turn's messages,
-// subagents and calls.
+// buttons that solo or hide lanes, the rows a press acts on, and the lists of
+// a turn's messages, subagents and calls.
 
 import { Fragment, type ComponentChildren } from "preact";
 import type { AgentPrompt, Prompt } from "../../lib/data.ts";
@@ -58,7 +58,8 @@ export function toggleSection(id: string) {
   } catch {}
 }
 
-/** A section under a title that shuts and opens it. */
+/** A section under a title that shuts and opens it: a button, which says
+ * whether the section is open. */
 export const Section = ({
   id,
   title,
@@ -71,8 +72,10 @@ export const Section = ({
   children: ComponentChildren;
 }) => (
   <section class={shut.value.has(id) ? "sec shut" : "sec"} data-sec={id}>
-    <h3 class="tog" title={tip} onClick={() => toggleSection(id)}>
-      {title}
+    <h3 class="tog">
+      <button class="plain" title={tip} aria-expanded={!shut.value.has(id)} onClick={() => toggleSection(id)}>
+        {title}
+      </button>
     </h3>
     <div class="body">{children}</div>
   </section>
@@ -267,7 +270,7 @@ const LaneButtons = ({
       class="btn"
       data-act="only"
       title={soloTip}
-      onClick={(e) => keepFocus(e.currentTarget, () => soloLanes(by))}
+      onClick={(e) => keepFocus(e.currentTarget, "same", () => soloLanes(by))}
     >
       {only}
     </button>
@@ -275,7 +278,7 @@ const LaneButtons = ({
       class="btn"
       data-act="hide"
       title={muteTip}
-      onClick={(e) => keepFocus(e.currentTarget, () => hideLanes(by))}
+      onClick={(e) => keepFocus(e.currentTarget, "same", () => hideLanes(by))}
     >
       {hide}
     </button>
@@ -337,36 +340,128 @@ export function AllFoundLanes({ parts }: { parts: [g: string, keys: string[]][] 
 /** The controls of the panel that take the focus, in order: none disabled,
  * nor in a section shut. */
 const controls = () =>
-  [...(panel as HTMLElement).querySelectorAll<HTMLElement>("button, a[href], input, select")].filter(
+  [...(panel as HTMLElement).querySelectorAll<HTMLElement>("button, a[href], input, select, [role=button]")].filter(
     (c) => !(c as HTMLButtonElement).disabled && c.getClientRects().length > 0,
   );
 
+/** What a press shows in the panel, as the press says, never guessed from
+ * what the render kept: "same", the view it was in, as a step, a pick in or
+ * out, S or × do, and a repository's row or name, which shows its lane on
+ * the timeline; "other", another view, as a row, a name or a link that opens
+ * an item does, and Close. */
+export type Shows = "same" | "other";
+
 /** Runs `act`, a press of `control` in the panel, and renders what it
- * changed. Where that takes the control away, disables it or hides it, the
- * focus it had goes to the control now at its place, the next one, else the
- * one before; where it shows another view, to the panel itself: not to the
- * page. */
-export function keepFocus(control: HTMLElement, act: () => void) {
+ * changed. Where it shows another view, the panel scrolls to its top, and
+ * the focus the control had goes to the panel itself; in the same view, the
+ * scroll stays, and where the press takes the control away, disables it or
+ * hides it, the focus goes to the control now at its place, the next one,
+ * else the one before: never to the page. */
+export function keepFocus(control: HTMLElement, shows: Shows, act: () => void) {
   const had = document.activeElement === control,
-    before = controls(),
-    at = before.indexOf(control),
-    title = panel.querySelector("h2");
+    at = controls().indexOf(control);
   act();
   flushRenders();
-  if (!had || (control.isConnected && control.getClientRects().length > 0 && !(control as HTMLButtonElement).disabled))
+  if (shows === "other") {
+    panel.scrollTop = 0;
+    if (had) panel.focus();
     return;
+  }
+  if (!had) return;
+  if (control.isConnected && control.getClientRects().length > 0 && !(control as HTMLButtonElement).disabled) return;
   const after = controls();
-  // The same view keeps its title.
-  (title?.isConnected && after.length ? after[Math.max(0, Math.min(at, after.length - 1))] : panel).focus();
+  (after.length ? after[Math.max(0, Math.min(at, after.length - 1))] : panel).focus();
 }
 
 /** Runs `act`, a key's that changes what the panel shows, as `keepFocus`
- * does where the focus is in the panel. */
-export function keyKeepsFocus(act: () => void) {
+ * does where the focus is in the panel; elsewhere, the focus stays, and
+ * another view scrolls the panel to its top all the same. */
+export function keyKeepsFocus(shows: Shows, act: () => void) {
   const had = document.activeElement;
-  if (had instanceof HTMLElement && panel.contains(had)) keepFocus(had, act);
-  else act();
+  if (had instanceof HTMLElement && panel.contains(had)) return keepFocus(had, shows, act);
+  act();
+  flushRenders();
+  if (shows === "other") panel.scrollTop = 0;
 }
+
+/** What makes text a button where it cannot be a `<button>`: a name in a
+ * line, which a button would keep from wrapping, or a box of text that
+ * scrolls. The keyboard reaches it, and Enter presses it, as a
+ * click does; the focus stays in the panel as what it shows changes. */
+export const pressable = (shows: Shows, press: (e: MouseEvent) => void) => ({
+  role: "button" as const,
+  tabIndex: 0,
+  onClick: (e: MouseEvent) => keepFocus(e.currentTarget as HTMLElement, shows, () => press(e)),
+  onKeyDown: (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).click();
+  },
+});
+
+// ---- Rows ---------------------------------------------------------------------
+type Data = { [data: `data-${string}`]: string | number | undefined };
+
+/** A row of a list that a press acts on, `press`, which `shows` the same
+ * view or another: a button that fills the row, laid out as the row was,
+ * its text still selected as text. `pressed` says whether what it picks is
+ * picked, for a row that picks something in and out; `current` that it is
+ * the one selected. The focus stays in the panel as what it shows changes. */
+export function ClickRow({
+  class: kind,
+  title,
+  pressed,
+  current,
+  shows,
+  press,
+  children,
+  ...data
+}: Data & {
+  class?: string;
+  title?: string;
+  pressed?: boolean;
+  current?: boolean;
+  shows: Shows;
+  press: (e: MouseEvent) => void;
+  children: ComponentChildren;
+}) {
+  return (
+    <li class={kind ? `click ${kind}` : "click"} {...data}>
+      <button
+        class="plain"
+        title={title}
+        aria-pressed={pressed}
+        aria-current={current || undefined}
+        onClick={(e) => keepFocus(e.currentTarget, shows, () => press(e))}
+      >
+        {children}
+      </button>
+    </li>
+  );
+}
+
+/** A row that opens what it names, as `openRow` does `what`: another view. */
+export const OpenRow = ({
+  what,
+  zoom = false,
+  class: kind,
+  children,
+}: {
+  what: string;
+  zoom?: boolean;
+  class?: string;
+  children: ComponentChildren;
+}) => (
+  <ClickRow
+    class={kind}
+    data-pk={what}
+    data-z={zoom ? "1" : undefined}
+    shows="other"
+    press={(e) => openRow(e, what, zoom)}
+  >
+    {children}
+  </ClickRow>
+);
 
 // ---- A turn's lists -------------------------------------------------------------
 /** Opens what a row names, `what` as "turn:k", "item:rt:i" or "kind:i": a
@@ -413,16 +508,18 @@ export function Messages({
     <Section id={id} title={`Messages · ${p.mx.length}`} tip={tip}>
       <ul class="list">
         {shown.map(([off, text], j) => (
-          <li
+          <ClickRow
             key={j}
-            class={j === on ? "stack click on" : "stack click"}
+            class={j === on ? "stack on" : "stack"}
             data-msg={off}
             title="Select it on the timeline"
-            onClick={() => selectMsg(kind, k, off, false)}
+            current={j === on}
+            shows="same"
+            press={() => selectMsg(kind, k, off, false)}
           >
             <span class="when">{dfSec.format(dateOf(p.t + off))}</span>
             <span class="said">{text}</span>
-          </li>
+          </ClickRow>
         ))}
       </ul>
       {p.mx.length > 200 && <p class="meta">The first 200 are listed.</p>}
@@ -430,16 +527,18 @@ export function Messages({
   );
 }
 
-/** A turn's answer, which a click selects. */
+/** A turn's answer, which a press selects: a box of text that scrolls. */
 export function Answer({ p, kind, k }: { p: Prompt | AgentPrompt; kind: "msg" | "amsg"; k: number }) {
-  const off = p.aa?.[0] ?? 0;
+  const off = p.aa?.[0] ?? 0,
+    on = selected(kind, k, off, true);
   return (
     <div
-      class={selected(kind, k, off, true) ? "text answer go on" : "text answer go"}
+      class={on ? "text answer go on" : "text answer go"}
       data-msg={off}
       data-ans="1"
       title="Select it on the timeline"
-      onClick={() => selectMsg(kind, k, off, true)}
+      aria-current={on || undefined}
+      {...pressable("same", () => selectMsg(kind, k, off, true))}
     >
       {p.a}
     </div>
@@ -454,13 +553,13 @@ export const Subagents = ({ id, js }: { id: string; js: number[] }) => (
     title="Subagents"
     list={js}
     row={(j) => (
-      <li class="click" data-pk={`aprompt:${j}`} onClick={(e) => openRow(e, `aprompt:${j}`)}>
+      <OpenRow what={`aprompt:${j}`}>
         <span class="when">{dfSec.format(dateOf(AP[j].t))}</span>
         <span class="what">
           {`↳ ${agentName(AP[j].g)}${AP[j].x ? " " : ""}`}
           {AP[j].x && <span class="meta">{AP[j].x.slice(0, 120)}</span>}
         </span>
-      </li>
+      </OpenRow>
     )}
   />
 );
@@ -477,14 +576,8 @@ export function Calls({ id, calls, max = 80 }: { id: string; calls: number[]; ma
     <Section id={id} title={`Calls${calls.length > shown.length ? ` (first ${shown.length})` : ""}`}>
       <ul class="list">
         {shown.map((i) => (
-          <li
-            key={i}
-            class={cFail[i] >= 0 ? "click stack" : "click"}
-            data-pk={`call:${i}`}
-            data-z="1"
-            onClick={(e) => openRow(e, `call:${i}`, true)}
-          >
-            <div>
+          <OpenRow key={i} class={cFail[i] >= 0 ? "stack" : undefined} what={`call:${i}`} zoom>
+            <span class="line">
               <span class="when">{dfSec.format(dateOf(cS[i]))}</span>
               <span class="what">
                 <i
@@ -505,9 +598,9 @@ export function Calls({ id, calls, max = 80 }: { id: string; calls: number[]; ma
                   ✕
                 </span>
               ) : null}
-            </div>
+            </span>
             {cFail[i] >= 0 && <span class="msg mono">{`${FC[fCls[cFail[i]]]}: ${failMessage(cFail[i])}`}</span>}
-          </li>
+          </OpenRow>
         ))}
       </ul>
     </Section>
