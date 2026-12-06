@@ -1,9 +1,9 @@
 # Agent access
 
-Six commands answer an agent's questions about the sessions this machine
+Seven commands answer an agent's questions about the sessions this machine
 keeps: what was asked, what was said, what was done, and where; and of the
-work itself, the calls counted and what changed around them. Each prints one
-JSON object on one line.
+work itself, the calls counted, what changed around them, and the pull
+requests they went into. Each prints one JSON object on one line.
 
 ```sh
 coding-agent-timeline sessions                       # this folder's sessions, the last active first
@@ -12,6 +12,7 @@ coding-agent-timeline show claude:6f0c…/toolu_01X…   # the turn around a ref
 coding-agent-timeline resolve claude:6f0c…           # what a reference names, and where
 coding-agent-timeline calls --tool LSP --by day      # the calls of a tool, counted by day
 coding-agent-timeline events --kind plugin           # the plugins installed and updated
+coding-agent-timeline prs --state merged             # the pull requests worked on, with the work on each
 ```
 
 The status is 0 for an answer, 1 for a reference that cannot be found, with
@@ -19,7 +20,7 @@ its reason in the JSON, and 2 for a mistake in the arguments, said on stderr.
 
 The functions behind them return the same objects: `sessions`, `search`,
 `show`, `resolve`, and `isMissing` to tell an answer from what cannot be
-found, in `lib/access.ts`; `calls` and `events` in `lib/work.ts`.
+found, in `lib/access.ts`; `calls`, `events` and `prs` in `lib/work.ts`.
 
 ## Where it looks
 
@@ -253,6 +254,53 @@ writing tools. `events` looks at every session on this machine:
 The answer to whether a change helped is in these two: `events` dates the
 change, `calls --split` at its time counts each side, and the sessions,
 turns and other changes in each side say how far the counts can tell.
+
+## prs
+
+```json
+{"scope":{"dir":"/home/me/work"},
+ "prs":[{"pr":"example/shop#7","url":"https://github.com/example/shop/pull/7","title":"Feature X",
+         "state":"merged","opened":"2026-12-01T11:40:00+01:00","merged":"2026-12-01T13:00:00+01:00",
+         "branch":"feature-x","sessions":["claude:aaaa1111-0000-4000-8000-000000000001"],"turns":2,
+         "calls":3,"failed":1,"secs":7,"first":"2026-12-01T11:31:00+01:00","last":"2026-12-01T12:00:05+01:00",
+         "created":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_p3",
+         "checks":{"runs":2,"failed":1},"reviews":1}, …],
+ "more":4,"unplaced":12}
+```
+
+The pull requests the sessions in scope worked on, the last active first:
+for each, the sessions, turns and calls on its branch, the calls that
+failed, their seconds until their results, the first and last of them, the
+call that created it, and from GitHub its title, state, dates, checks on its
+last commit and reviews.
+
+A call is on a branch when the checkout it acted in was on that branch at
+the time: the checkout of the file it read or wrote, of the folder it
+searched, or of the folder its shell command went to with `cd` or `git -C`
+before anything else, else of the folder it ran in. The branch at a time is
+read from the checkout's reflog. For a worktree since removed, it is the
+branch the calls last put that folder on: `git worktree add` with a branch,
+or `git checkout` or `git switch` to one there; `unplaced` counts the calls
+in removed folders that no call put on a branch. A call is on a pull request
+when its branch is the pull request's, in that checkout's repository, while
+the pull request was open or within the hour after it closed. Calls on
+`main`, `master`, `develop` or `trunk` are on none. A pull request created
+by a session, through `gh pr create`, is listed even with no call on its
+branch.
+
+GitHub is asked through `gh`, once for the last hundred pull requests of
+every repository worked on off its trunk, and once more for the checks and
+reviews of those listed. Its answers are kept for fifteen minutes, and those
+of a pull request merged or closed for good, in
+`~/.cache/coding-agent-timeline/github-prs.json` (`XDG_CACHE_HOME` or
+`LOCALAPPDATA` where set); `--refresh` asks again. `cached` names the
+repositories answered from what was kept because GitHub could not be asked,
+and `unasked` those it could not be asked about at all.
+
+`--repo NAME`, owner/name or name, and `--state open|merged|closed` narrow the
+pull requests; `--tool` and `--args`, as `calls` takes them, the calls
+counted; the scope, `--since`, `--until` and `--limit N` (default 10) as
+elsewhere.
 
 ## References
 

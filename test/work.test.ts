@@ -1,6 +1,8 @@
-// What calls and events answer: the calls listed, filtered and counted,
-// either side of a time; what changed on the machine, from the plugin
-// registry, the sessions and the repositories they worked in.
+// What calls, events and prs answer: the calls listed, filtered and
+// counted, either side of a time; what changed on the machine, from the
+// plugin registry, the sessions and the repositories they worked in; and the
+// pull requests the calls worked on, through the branch of the checkout each
+// acted in.
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -9,8 +11,8 @@ import os from "node:os";
 import path from "node:path";
 import { isMissing } from "../lib/access.ts";
 import { BuildError } from "../lib/errors.ts";
-import { calls, changeKind, events, toolMatcher } from "../lib/work.ts";
-import type { CallsAnswer, CallsOptions, EventsAnswer } from "../lib/work.ts";
+import { branchMoves, calls, changeKind, events, placeOf, prs, toolMatcher } from "../lib/work.ts";
+import type { CallsAnswer, CallsOptions, EventsAnswer, PrsAnswer } from "../lib/work.ts";
 import { session, text } from "./fixture/make.ts";
 
 const A = "aaaa0001-0000-4000-8000-000000000001",
@@ -266,5 +268,212 @@ describe("events", () => {
     assert.equal(changeKind("/w/.claude/skills/x/SKILL.md"), "guidance");
     assert.equal(changeKind("/w/notes/a.md"), null);
     assert.equal(changeKind("C:\\w\\CLAUDE.md"), "guidance");
+  });
+});
+
+describe("prs", () => {
+  const S = "bbbb0001-0000-4000-8000-000000000001";
+  const was = { config: "", path: "", cache: undefined as string | undefined };
+  let root: string, shop: string, bin: string, log: string;
+  const ghRuns = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean).length : 0);
+  const answer = (o: Parameters<typeof prs>[0] = {}) => {
+    const a = prs({ all: true, ...o });
+    assert.ok(!isMissing(a), JSON.stringify(a));
+    return a as PrsAnswer;
+  };
+
+  before(() => {
+    was.config = process.env.CLAUDE_CONFIG_DIR!;
+    was.path = process.env.PATH!;
+    was.cache = process.env.XDG_CACHE_HOME;
+    root = path.join(tmp, "prs");
+    process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
+    process.env.XDG_CACHE_HOME = path.join(root, "cache");
+    shop = path.join(root, "shop");
+    fs.mkdirSync(shop, { recursive: true });
+    const g = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: shop });
+    g("init", "-q", "-b", "main");
+    g("remote", "add", "origin", "https://github.com/example/shop.git");
+    g("commit", "-q", "--allow-empty", "-m", "one");
+    // On feature-x from 10:00 to 13:00.
+    const z = "0".repeat(40);
+    const move = (t: number, from: string, to: string) =>
+      `${z} ${z} T <t@example.com> ${t} +0000\tcheckout: moving from ${from} to ${to}\n`;
+    fs.writeFileSync(
+      path.join(shop, ".git", "logs", "HEAD"),
+      move(at(10), "main", "feature-x") + move(at(13), "feature-x", "main"),
+    );
+    const gone = path.join(root, "gone-wt"),
+      lost = path.join(root, "lost");
+    // The workspace above the checkout is no checkout, as the session's
+    // folder: its calls act in the checkout by path, cd or git -C.
+    const s = session(S, root)
+      .prompt(T(10, 30), "Add the feature")
+      .call(T(10, 31), "toolu_p1", "Edit", {
+        file_path: path.join(shop, "lib", "x.ts"),
+        old_string: "a",
+        new_string: "b",
+      })
+      .result(T(10, 31, 1), "toolu_p1", "ok")
+      .call(T(10, 32), "toolu_p2", "Bash", { command: `cd ${shop} && npm test` })
+      .result(T(10, 32, 5), "toolu_p2", "1 failing", true)
+      .call(T(10, 40), "toolu_p3", "Bash", { command: "gh pr create --repo example/shop --fill" })
+      .result(T(10, 40, 2), "toolu_p3", "https://github.com/example/shop/pull/7\n")
+      .prompt(T(11), "Another feature, in a worktree")
+      .call(T(11, 0, 5), "toolu_p4", "Bash", { command: `git -C ${shop} worktree add --detach ${gone}` })
+      .result(T(11, 0, 6), "toolu_p4", "")
+      .call(T(11, 0, 8), "toolu_p5", "Bash", { command: `cd ${gone} && git checkout -b feature-y` })
+      .result(T(11, 0, 9), "toolu_p5", "")
+      .call(T(11, 10), "toolu_p6", "Write", { file_path: path.join(gone, "y.ts"), content: "y" })
+      .result(T(11, 10, 1), "toolu_p6", "ok")
+      .call(T(11, 20), "toolu_p7", "Write", { file_path: path.join(lost, "z.ts"), content: "z" })
+      .result(T(11, 20, 1), "toolu_p7", "ok")
+      .prompt(T(13, 30), "Back on main")
+      .call(T(13, 31), "toolu_p8", "Edit", {
+        file_path: path.join(shop, "README.md"),
+        old_string: "a",
+        new_string: "b",
+      })
+      .result(T(13, 31, 1), "toolu_p8", "ok");
+    put(path.join(root, ".claude", "projects", folderOf(root), `${S}.jsonl`), s.lines);
+
+    // A gh that answers from a file, and logs each run.
+    bin = path.join(root, "bin");
+    log = path.join(root, "gh.log");
+    fs.mkdirSync(bin);
+    const forge = path.join(root, "forge.json");
+    fs.writeFileSync(
+      forge,
+      JSON.stringify({
+        "example/shop": [
+          {
+            number: 8,
+            title: "Feature Y",
+            url: "https://github.com/example/shop/pull/8",
+            state: "OPEN",
+            createdAt: T(11, 15),
+            mergedAt: null,
+            closedAt: null,
+            headRefName: "feature-y",
+          },
+          {
+            number: 7,
+            title: "Feature X",
+            url: "https://github.com/example/shop/pull/7",
+            state: "MERGED",
+            createdAt: T(10, 40),
+            mergedAt: T(12),
+            closedAt: T(12),
+            headRefName: "feature-x",
+          },
+          {
+            number: 6,
+            title: "Release",
+            url: "https://github.com/example/shop/pull/6",
+            state: "MERGED",
+            createdAt: T(9),
+            mergedAt: T(9, 5),
+            closedAt: T(9, 5),
+            headRefName: "main",
+          },
+        ],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(bin, "gh"),
+      `#!/usr/bin/env node
+const fs = require("fs");
+fs.appendFileSync(${JSON.stringify(log)}, "run\\n");
+const q = (process.argv.find((a) => a.startsWith("query=")) || "").slice(6);
+const list = JSON.parse(fs.readFileSync(${JSON.stringify(forge)}, "utf8"));
+const data = {};
+for (const m of q.matchAll(/(r\\d+):repository\\(owner:"([^"]+)",name:"([^"]+)"\\)\\{pullRequests/g))
+  data[m[1]] = list[m[2] + "/" + m[3]] ? { pullRequests: { nodes: list[m[2] + "/" + m[3]] } } : null;
+for (const m of q.matchAll(/(p\\d+):repository\\(owner:"([^"]+)",name:"([^"]+)"\\)\\{pullRequest\\(number:(\\d+)\\)/g)) {
+  const pr = (list[m[2] + "/" + m[3]] || []).find((p) => p.number === Number(m[4]));
+  data[m[1]] = pr && { pullRequest: { state: pr.state, reviews: { totalCount: 1 }, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { totalCount: 2, nodes: [{ conclusion: "SUCCESS" }, { conclusion: "FAILURE" }] } } } }] } } };
+}
+process.stdout.write(JSON.stringify({ data }));
+`,
+    );
+    fs.chmodSync(path.join(bin, "gh"), 0o755);
+  });
+
+  after(() => {
+    process.env.CLAUDE_CONFIG_DIR = was.config;
+    process.env.PATH = was.path;
+    if (was.cache === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = was.cache;
+  });
+
+  test("lists each pull request with the calls on its branch, in the checkout each acted in", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    const a = answer();
+    assert.deepEqual(
+      a.prs.map((p) => [p.pr, p.state, p.calls, p.failed, p.secs, p.turns, p.created ?? null]),
+      [
+        // The branch made, then the file written, in the worktree since removed.
+        ["example/shop#8", "open", 2, 0, 2, 1, null],
+        // The edit of a file new to the checkout, the tests, and the worktree
+        // added from it, in the next turn.
+        ["example/shop#7", "merged", 3, 1, 7, 2, ref(S, "toolu_p3")],
+      ],
+    );
+    const seven = a.prs[1];
+    assert.deepEqual(
+      [seven.branch, seven.sessions, seven.checks, seven.reviews],
+      ["feature-x", [ref(S)], { runs: 2, failed: 1 }, 1],
+    );
+    // The write in a folder gone, which no command put on a branch.
+    assert.equal(a.unplaced, 1);
+    // Kept: asked again, the forge is not.
+    const runs = ghRuns();
+    answer();
+    assert.equal(ghRuns(), runs);
+    assert.deepEqual(
+      answer({ state: "merged" }).prs.map((p) => p.pr),
+      ["example/shop#7"],
+    );
+  });
+
+  test("says which repositories the forge could not be asked about", () => {
+    process.env.PATH = path.join(root, "nowhere");
+    process.env.XDG_CACHE_HOME = path.join(root, "cache-empty");
+    const a = answer();
+    assert.deepEqual(a.unasked, ["example/shop"]);
+    // What a session created is listed all the same.
+    assert.deepEqual(
+      a.prs.map((p) => [p.pr, p.state ?? null]),
+      [["example/shop#7", null]],
+    );
+    process.env.XDG_CACHE_HOME = path.join(root, "cache");
+  });
+
+  test("reads where a call acts: its file, its folder, where its command goes", () => {
+    const cwd = path.resolve("/w");
+    assert.equal(placeOf("Edit", { file_path: "lib/x.ts" }, cwd), path.join(cwd, "lib", "x.ts"));
+    assert.equal(placeOf("Grep", { pattern: "x", path: "/r/src" }, cwd), path.resolve("/r/src"));
+    assert.equal(placeOf("Bash", { command: "cd sources/a && npm test" }, cwd), path.join(cwd, "sources", "a"));
+    assert.equal(placeOf("Bash", { command: "git -C ../b status" }, cwd), path.resolve(cwd, "../b"));
+    assert.equal(placeOf("Bash", { command: "npm test; cd elsewhere" }, cwd), cwd);
+    assert.equal(placeOf("mcp__pharo__evaluate", { code: "1" }, cwd), cwd);
+  });
+
+  test("reads the branches a command puts folders on", () => {
+    const cwd = path.resolve("/w");
+    const moves = (c: string) => branchMoves(c, cwd).map((m) => [path.relative(cwd, m.dir), m.branch]);
+    assert.deepEqual(moves("git -C sources/a worktree add -b fix-x ../../wt/x origin/main"), [
+      [path.join("wt", "x"), "fix-x"],
+    ]);
+    assert.deepEqual(moves("git worktree add wt/y existing-branch"), [[path.join("wt", "y"), "existing-branch"]]);
+    assert.deepEqual(moves("git worktree add --detach wt/z origin/main"), []);
+    assert.deepEqual(moves("cd wt/z && git checkout -b fix-z"), [[path.join("wt", "z"), "fix-z"]]);
+    assert.deepEqual(moves("git switch -c fix-w && git push"), [["", "fix-w"]]);
+    assert.deepEqual(moves("git switch topic"), [["", "topic"]]);
+    assert.deepEqual(moves("git checkout -- lib/x.ts"), []);
+    assert.deepEqual(moves("git checkout origin/main"), []);
+    assert.deepEqual(moves("git checkout README.md"), []);
   });
 });

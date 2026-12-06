@@ -88,7 +88,7 @@ is the package's own: `lib/index.ts` does not export it.
 
 `lib/access.ts` answers an agent's questions from the same records:
 `sessions`, `search`, `show` and `resolve`, and `lib/work.ts` those about
-the work, `calls` and `events`, which the commands of the same names print
+the work, `calls`, `events` and `prs`, which the commands of the same names print
 and [docs/agent-access.md](docs/agent-access.md) describes. Their
 references are spelled from the records' own ids, and a copied record's names
 the session that wrote it first.

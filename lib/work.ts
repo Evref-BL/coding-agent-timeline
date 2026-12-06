@@ -904,31 +904,38 @@ interface Checkout {
 // A reflog line: the old and new commits, who, when, and its message.
 const MOVE = / (\d+) [+-]\d{4}\tcheckout: moving from (\S+) to (\S+)$/;
 
-/** The checkout a folder or file is in; null where it is in none, "gone"
- * where it is gone, as a worktree removed once its work merged. `known`
- * keeps them by place and by checkout. */
+/** The checkout a folder or file is in, from the nearest folder of it that
+ * exists, as a file written later or deleted since is in its checkout; null
+ * where it is in none; "gone" where it is missing and in none, as in a
+ * worktree removed once its work merged. `known` keeps them by place and by
+ * checkout. */
 function checkoutOf(place: string, known: Map<string, Checkout | null | "gone">): Checkout | null | "gone" {
   if (known.has(place)) return known.get(place)!;
-  let c: Checkout | null | "gone" = null;
-  try {
-    const st = fs.statSync(place);
-    // The nearest folder holding .git, a folder or a worktree's file.
-    for (let d = st.isDirectory() ? place : path.dirname(place); ; d = path.dirname(d)) {
-      const kept = known.get("\0" + d);
-      if (kept !== undefined) {
-        c = kept;
-        break;
-      }
-      if (fs.existsSync(path.join(d, ".git"))) {
-        c = readCheckout(d);
-        known.set("\0" + d, c);
-        break;
-      }
-      if (path.dirname(d) === d) break;
+  const isDir = (d: string) => {
+    try {
+      return fs.statSync(d).isDirectory();
+    } catch {
+      return false;
     }
-  } catch {
-    c = "gone";
+  };
+  let d = place;
+  while (!isDir(d) && path.dirname(d) !== d) d = path.dirname(d);
+  let c: Checkout | null | "gone" = null;
+  // The nearest folder holding .git, a folder or a worktree's file.
+  for (; ; d = path.dirname(d)) {
+    const kept = known.get("\0" + d);
+    if (kept !== undefined) {
+      c = kept;
+      break;
+    }
+    if (fs.existsSync(path.join(d, ".git"))) {
+      c = readCheckout(d);
+      known.set("\0" + d, c);
+      break;
+    }
+    if (path.dirname(d) === d) break;
   }
+  if (c === null && !fs.existsSync(place)) c = "gone";
   known.set(place, c);
   return c;
 }
@@ -1170,7 +1177,7 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
     // time, which the host's record does not tell where the call acted
     // elsewhere than its folder; where the checkout is gone, the branch the
     // calls last put it on, else the host's record for a call in its own
-    // folder. The forge is asked of the repositories worked on off their
+    // folder, gone too. The forge is asked of the repositories worked on off their
     // trunk.
     const checkouts = new Map<string, Checkout | null | "gone">();
     const repos = new Set<string>();
@@ -1190,7 +1197,11 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
       w.branch =
         c !== "gone"
           ? c.branchAt(w.t)
-          : (addedAt(w.place, w.t) ?? (w.recorded !== "HEAD" && within(w.place, w.cwd) ? w.recorded : null));
+          : (addedAt(w.place, w.t) ??
+            // The host's record is of the folder the call ran in: one gone too.
+            (w.recorded !== "HEAD" && within(w.place, w.cwd) && checkoutOf(w.cwd, checkouts) === "gone"
+              ? w.recorded
+              : null));
       if (c === "gone" && w.branch === null && w.counted) unplaced++;
       if (w.branch === null || TRUNKS.has(w.branch)) continue;
       mine.push(w);
