@@ -2,7 +2,7 @@
 // platform's keys. ? and the ? button open it; Esc, or a click beside it,
 // closes it.
 
-import { render, type ComponentChildren } from "preact";
+import { Fragment, render, type ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { $, MAC } from "../dom.ts";
@@ -16,10 +16,10 @@ export function openKeys() {
 /** Keys, each in its cap, a space apart. */
 const k = (...keys: string[]) =>
   keys.map((key, i) => (
-    <>
+    <Fragment key={key}>
       {i > 0 && " "}
       <kbd>{key}</kbd>
-    </>
+    </Fragment>
   ));
 
 type Row = [gesture: ComponentChildren, meaning: ComponentChildren];
@@ -117,14 +117,15 @@ function Sheet() {
       <p class="meta">Esc closes this.</p>
       <div class="cols">
         {sections().map(([title, rows]) => (
-          <section>
+          <section key={title}>
             <h3>{title}</h3>
             <dl>
-              {rows.map(([gesture, meaning]) => (
-                <>
+              {/* The rows never change order: their place is their key. */}
+              {rows.map(([gesture, meaning], i) => (
+                <Fragment key={i}>
                   <dt>{gesture}</dt>
                   <dd>{meaning}</dd>
-                </>
+                </Fragment>
               ))}
             </dl>
           </section>
