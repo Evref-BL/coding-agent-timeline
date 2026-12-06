@@ -116,9 +116,9 @@ interface Shared {
   // Marks the legend hides, by key.
   hiddenMarks: ReadonlySet<string>;
 }
-/** `Shared`, and what stays plain: what the pointer is on, the card it is
- * over and the report whose command was copied, which each move sets or
- * clears and the canvas draws, the tooltip given what the pointer is on
+/** `Shared`, and what stays plain: what the pointer is on, the lane header
+ * it is over and the report whose command was copied, which each move sets
+ * or clears and the canvas draws, the tooltip given what the pointer is on
  * where it changes; whether the panel's next render scrolls to the message
  * selected, a flag that render reads and clears; and the rows' vertical
  * zoom, which no surface shows. */

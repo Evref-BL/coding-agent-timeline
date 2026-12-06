@@ -42,7 +42,7 @@ function sections(): [title: string, rows: Row[]][] {
         ["Double-click", "Zoom in there"],
         [<>{k("Z", "⇧Z")}, ↶ ↷</>, "Back and forth through the ranges looked at"],
         [<>{k(alt)}-scroll, ↕ − ↕ +</>, "Shorter or taller rows"],
-        ["Drag across the strip above", "Pick a range"],
+        ["Drag across the range strip", "Pick a range"],
       ],
     ],
     [
@@ -58,8 +58,8 @@ function sections(): [title: string, rows: Row[]][] {
     [
       "Lanes",
       [
-        ["Drag a card", "Move the lane"],
-        ["S on a card", "Show it alone in its group (solo)"],
+        ["Drag a lane header", "Move the lane"],
+        ["S on a lane header", "Show it alone in its group (solo)"],
         [
           <>
             {k(mod)}-click, {k("⇧")}-click S
@@ -69,16 +69,16 @@ function sections(): [title: string, rows: Row[]][] {
         [<>{k(alt)}-click S</>, "Solo safe: no solo hides it"],
         [
           <>
-            {k(mod)}- or {k("⇧")}-scroll over the cards
+            {k(mod)}- or {k("⇧")}-scroll over the lane headers
           </>,
           "Scroll the lanes",
         ],
-        ["× on a card", "Hide it (mute)"],
+        ["× on a lane header", "Hide it (mute)"],
         [
-          <>Drag a session card's lower edge, {k(alt)}-scroll over it</>,
+          <>Drag a session's lane header by its lower edge, {k(alt)}-scroll over it</>,
           "Its rows taller or shorter; double-click the edge to reset",
         ],
-        ["Right-click a card", "Give the lane a colour"],
+        ["Right-click a lane header", "Give the lane a colour"],
         [
           MAC ? (
             <>Right-click or {k("⇧F10")} on a lane's name in Lanes</>
@@ -111,7 +111,7 @@ function sections(): [title: string, rows: Row[]][] {
       "Page",
       [
         [k("?"), "This sheet"],
-        ["» on the axis", "Fold the panel"],
+        ["» on the time axis", "Fold the panel"],
         ["⌃ beside the title", "Fold the header"],
       ],
     ],

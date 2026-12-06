@@ -14,7 +14,7 @@ import { keyKeepsFocus } from "./ui/parts.tsx";
 import { laneKey, multiKey, saveOrder } from "./lanes.ts";
 import { clearHighlights, draw, tOf } from "./draw.ts";
 import { drawOverview, ovA, ovB } from "./overview.ts";
-import { cardEnd, hit, laneAt } from "./hit.ts";
+import { headerEnd, hit, laneAt } from "./hit.ts";
 import { click, hover, stepPrompt } from "./hover.ts";
 import { hideTip } from "./ui/tip.tsx";
 import { stepPick } from "./picks.ts";
@@ -53,7 +53,7 @@ export function zoomAt(t, f) {
 tl.addEventListener(
   "wheel",
   (e) => {
-    // Over the cards, the keys that pick lanes to solo scroll through them.
+    // Over the lane headers, the keys that pick lanes to solo scroll through them.
     if (e.offsetX < GUTTER && (multiKey(e) || e.shiftKey)) {
       e.preventDefault();
       wrap.scrollTop += e.deltaY || e.deltaX;
@@ -61,7 +61,7 @@ tl.addEventListener(
     }
     if (e.altKey) {
       e.preventDefault();
-      // Over a session's card, its rows only.
+      // Over a session's lane header, its rows only.
       const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null;
       if (got && got.L.type === "session" && VK.length) {
         const key = laneKey(got.L),
@@ -259,8 +259,8 @@ tl.addEventListener("pointerleave", () => {
     draw();
   }
 });
-// A double click zooms on the time it points at; on a card or a group's
-// header, it is two clicks on what is there.
+// A double click zooms on the time it points at; on a lane header or a
+// group header, it is two clicks on what is there.
 tl.addEventListener("dblclick", (e) => {
   const eh = hit(e);
   if (eh && eh.kind === "edge") {
@@ -270,7 +270,7 @@ tl.addEventListener("dblclick", (e) => {
     return;
   }
   const got = laneAt(e.offsetY);
-  if (!got || e.offsetX < cardEnd(got.L) || got.L.type === "group") return;
+  if (!got || e.offsetX < headerEnd(got.L) || got.L.type === "group") return;
   zoomAt(tOf(e.offsetX), 0.4);
 });
 // The page's keys wait while a field or a modal dialog has them. The DOM says

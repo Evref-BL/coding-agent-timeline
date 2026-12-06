@@ -86,7 +86,7 @@ function applySizes() {
   });
   RH = VK.length ? Math.floor((KINDS.length * KROW) / VK.length) : 0;
   CALLH = RH * VK.length;
-  // Room for its card's two lines, whatever rows it keeps.
+  // Room for its lane header's two lines, whatever rows it keeps.
   SESSION = Math.max(32, PROW + CALLH + (VK.length ? 9 : 5));
   AGENT = AP.length ? SESSION : Math.max(14, CALLH + 8);
   PRH = Math.max(5, Math.round(6 * v));

@@ -12,8 +12,8 @@ another sits under it, indented. Point at a message's tick to read it, at the
 taller one to read the answer; click either to open its turn.
 
 A subagent's calls are drawn faded in its session's rows, over the main
-agent's. **▸ 3 subagents**, on the session's card, gives each subagent a row
-of its own under the session, its calls taken out of the session's rows. The
+agent's. **▸ 3 subagents**, on the session's lane header, gives each subagent
+a row of its own under the session, its calls taken out of the session's rows. The
 row is named by the description of the call that started it; click its name
 to open that call. A ▼ in the colour of the Agents calls marks what the
 subagent was told: the prompt that started it, and each sent to it after,
@@ -26,29 +26,31 @@ per resource, with a thin line from its making to its deletion, a bar, or its
 last call, its runs over it and a tick for each of its calls; or, folded, how
 many ran at once.
 
-Each group's card has a − and a + that collapse and expand it a step: from
-its header alone to one lane for all, then to a lane each; the sessions then
-to a lane each with its subagents' rows. Point at one to see what it does.
-The group's header hides its lanes, and shows them again as they were.
+Each group header has a − and a + that collapse and expand its group a step:
+from the group header alone to one lane for all, then to a lane each; the
+sessions then to a lane each with its subagents' rows. Point at one to see
+what it does. A click on the group header hides its lanes, and another shows
+them again as they were.
 
-The **S** on a card, beside its ×, solos the lane: its group shows it alone,
-and counts only it. ⌘-click (ctrl-click off a Mac) adds a lane or takes it
-out, and ⇧-click adds the lanes from the last one clicked; while the key is
-held, the group's other lanes come back, dimmed, to be picked, and ⌘- or
-⇧-scroll over the cards scrolls through them. The **S** on the group's header
-shows all its lanes again. Each group solos on its own: soloing sessions hides
+The **S** on a lane header, beside its ×, solos the lane: its group shows it
+alone, and counts only it. ⌘-click (ctrl-click off a Mac) adds a lane or
+takes it out, and ⇧-click adds the lanes from the last one clicked; while the
+key is held, the group's other lanes come back, dimmed, to be picked, and ⌘-
+or ⇧-scroll over the lane headers scrolls through them. The **S** on the
+group header shows all its lanes again. Each group solos on its own: soloing sessions hides
 no repository. A reload shows every lane again. ⌥-click (Alt-click off a Mac)
 on an **S** makes its lane solo safe, drawn dashed: no solo in its group hides
 it. The page remembers solo safe lanes.
 
-A bar along the foot of each card meters its activity in view against the
-busiest lane of its group: a session's or a resource's calls, a repository's
-commits, pull requests and releases. The card's tooltip gives the figures.
+A bar along the foot of each lane header meters its activity in view against
+the busiest lane of its group: a session's or a resource's calls, a
+repository's commits, pull requests and releases. The lane header's tooltip
+gives the figures.
 
-Drag a session card's lower edge, or ⌥-scroll over the card, to make that
-session's rows taller or shorter; double-click the edge to give it the others'
-size again. Right-click a card to give its lane a colour: a strip on the card
-and a faint band across the lane. The page remembers heights and colours, and
+Drag a session's lane header by its lower edge, or ⌥-scroll over it, to make
+that session's rows taller or shorter; double-click the edge to give it the
+others' size again. Right-click a lane header to give its lane a colour: a
+strip on the lane header and a faint band across the lane. The page remembers heights and colours, and
 an export starts from them.
 
 Point at a call to outline it in every lane that shows it: its session's or
@@ -57,10 +59,11 @@ up; where the resources share one lane, the call's resource is named at it.
 The call open in the panel stays outlined in all of them.
 
 Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll for
-taller rows, and drag across the strip above to pick a range. **Z** and **⇧Z**,
+taller rows, and drag across the range strip to pick a range. **Z** and **⇧Z**,
 or ↶ and ↷ beside + and −, go back and forth through the ranges you looked at.
-A line follows the pointer down every lane, with its time on the axis, to read
-what happened at the same moment elsewhere. **?** lists every key and gesture.
+A line follows the pointer down every lane, with its time on the time axis,
+to read what happened at the same moment elsewhere. **?** lists every key and
+gesture.
 
 The legend above the timeline puts each mark with what it belongs to: a
 session's lane, its calls, the repositories, each plugin's resources. Click a
@@ -74,10 +77,12 @@ hid, and an export starts from it.
 
 ## The panel
 
-The panel beside the timeline shows what happened in view: the agent's work,
-calls by kind, the tools used most with the time they took, and the failed
-calls, by class, by what the agent did next, by tool, and by error message
-when the same one repeats. Click one to outline its calls and list them.
+The panel beside the timeline shows one view at a time. It opens on **In
+view**, what happened in view, in sections: the agent's work, calls by kind,
+the tools used most with the time they took, and the failed calls, by class,
+by what the agent did next, by tool, and by error message when the same one
+repeats. Click one to outline its calls and list them. A section's heading
+folds it.
 
 What a click or a search lights stays lit while you move around: the failed
 calls outlined, what is open in the panel, the search's matches. **Clear**,
@@ -91,21 +96,21 @@ and a reload keeps the selection.
 
 » at the panel's top right folds it away, giving its room to the timeline;
 « at the right end of the time axis brings it back, and its tooltip names what
-is open in it. The button beside ‹ › folds the header into its title line. The page
-remembers both.
+is open in it. The button beside ‹ › folds the header into its title line.
+The page remembers both.
 
-**Lanes**, in the panel, lists each group's lanes in view, busiest first, as a
+**Lanes**, a section of In view, lists each group's lanes in view, busiest first, as a
 mixer lists its channels: a session's worktime, calls, failures and cost, a
 repository's commits, pull requests and releases, a resource's calls, each
 with a meter, its **S** and its ×. A lane a solo hides stays listed, dimmed,
 for its **S** to bring it back. Click a name to open it.
 
-The agent's work is its worktime, the sum of its turns less the time it
-waited for your answers, beside the sessions' length; how much of it went to
-the main agent's tool calls; the models it ran; the largest context it sent;
-the compactions of that context; and the API's errors. The bar above the
-timeline also counts the worktime in view, the output tokens, and the cost at
-API list prices, whose tooltip gives the list prices of the models it ran and
+The facts of **Agent work** are the agent's worktime, the sum of its turns
+less the time it waited for your answers, beside the sessions' length; how
+much of it went to the main agent's tool calls; the models it ran; the largest
+context it sent; the compactions of that context; and the API's errors. The
+counts under the header also give the worktime in view, the output tokens,
+and the cost at API list prices, whose tooltip gives the list prices of the models it ran and
 where they come from. The line under the title counts the same for all the
 data.
 
@@ -130,8 +135,8 @@ its arguments and its answer.
 The page of all sessions keeps a summary of each call: a command's first line,
 a file's name, with … where it is cut. A call's panel and a session's give the
 command that makes the session's report, with a **Copy** button, and so does
-the button beside a session card's **S**. Run it in the page's folder: it
-writes the report and opens it.
+the button beside the **S** on a session's lane header. Run it in the page's
+folder: it writes the report and opens it.
 
 ## Search
 
@@ -150,8 +155,9 @@ group, as their **S** would; Hide hides them, as their × would.
 ## Markers and views
 
 **M** drops a marker where the pointer is on the timeline: a dashed line down
-the lanes, and a numbered flag on the axis that centres the view when clicked.
-**,** and **.** go to the marker before and after the middle of the view.
+the lanes, and a numbered flag on the time axis that centres the view when
+clicked. **,** and **.** go to the marker before and after the middle of the
+view.
 
 **Locations**, at the top, renames and deletes markers, and saves the view as
 it is: its range, the lanes hidden and soloed, the groups open, the marks the
@@ -182,14 +188,16 @@ Esc leaves.
   cost, project, or title. A session's branches stay under it, sorted the same
   way.
 
-Drag a lane by its name to move it by hand: a group among the groups, a
-repository or a resource within its group, a session among the sessions
-branching from the same one, its branches moving with it. A lane moved by hand
+Drag a lane by its lane header to move it by hand: a group by its group
+header among the groups, a repository or a resource within its group, a
+session among the sessions branching from the same one, its branches moving
+with it. A lane moved by hand
 keeps its place on top of the sort. Picking a sort, or **Put back** in the
 menu, returns that group's lanes to the sort. **Default order** resets
 everything. The page remembers all of it.
 
-Point at a lane's name and click × to hide it; **Hidden** brings it back.
+Point at a lane header and click its × to hide the lane; **Hidden** brings it
+back.
 
 ## Export a view
 

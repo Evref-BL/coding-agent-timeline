@@ -41,8 +41,8 @@ export async function find(p: Page, q: string, go: string, text?: string) {
     .click();
 }
 
-/** Opens a lane's colours, by a right-click on the session's card titled
- * `title`, found by its tooltip. */
+/** Opens a lane's colours, by a right-click on the lane header of the
+ * session titled `title`, found by its tooltip. */
 async function colours(p: Page, title: string) {
   const at = await p.evaluate((title) => {
     const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
@@ -55,7 +55,7 @@ async function colours(p: Page, title: string) {
       }
     return null;
   }, title);
-  if (!at) throw new Error(`no session's card is titled ${title}`);
+  if (!at) throw new Error(`no session's lane header is titled ${title}`);
   await p.mouse.click(at.x, at.y, { button: "right" });
 }
 

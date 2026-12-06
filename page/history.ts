@@ -204,8 +204,8 @@ export function applyFolds() {
   document.body.classList.toggle("top-folded", folds.top);
   const t = $("foldTop"),
     tip = folds.top
-      ? "Unfold the header: the controls, the counts, the legend and the overview"
-      : "Fold the header: the controls, the counts, the legend and the overview";
+      ? "Unfold the header: the controls, the counts, the legend and the range strip"
+      : "Fold the header: the controls, the counts, the legend and the range strip";
   t.setAttribute("aria-expanded", String(!folds.top));
   t.title = tip;
   t.setAttribute("aria-label", folds.top ? "Unfold the header" : "Fold the header");

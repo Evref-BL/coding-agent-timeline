@@ -153,7 +153,7 @@ const saidAt = (p, h) =>
         .map((m) => m[1])
         .join("\n\n");
 // A lane's activity in view against its group's busiest, which the bar
-// along its card's foot draws.
+// along its lane header's foot draws.
 const meter = (L, what: string) =>
   L && L.busy != null ? (
     <div class="k">
@@ -243,7 +243,7 @@ function step(h) {
         ? "the sessions without their subagents' rows"
         : each
           ? `one lane for all the ${many[0]}`
-          : `no lane for the ${many[0]}, only this header`;
+          : `no lane for the ${many[0]}, only this group header`;
   return (
     <>
       <b>{h.d > 0 ? "Expand" : "Collapse"}</b> <span class="k">{`· ${what}`}</span>

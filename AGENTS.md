@@ -128,7 +128,7 @@ The toolbar's popovers, each a button and a box under it, are written on
 `ui/popover.tsx`: the search's scope in `ui/search.tsx`, Hidden in
 `ui/hidden.tsx`, Locations in `ui/locations.tsx`, Order in `ui/order.tsx`
 and Export in `ui/export.tsx`. So is a lane's colours, in `ui/colors.tsx`:
-a box with no button, which a right-click on the lane's card opens at the
+a box with no button, which a right-click on the lane header opens at the
 pointer, and one on the lane's name in the panel's Lanes, or the context
 menu's key or ⇧F10 there, under the name, through `openColors`, which
 leaves them as they are where they are open for the lane already: the key

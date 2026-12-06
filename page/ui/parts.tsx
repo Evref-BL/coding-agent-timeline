@@ -284,7 +284,7 @@ export function LaneSet({ g, keys, whose }: { g: string; keys: string[]; whose: 
       by={{ [g]: ks }}
       only={`Show only ${what}`}
       hide={`Hide ${what}`}
-      soloTip={`Solo: the ${many} show only ${what}, until the S of their group's header shows all again`}
+      soloTip={`Solo: the ${many} show only ${what}, until the S of their group header shows all again`}
       muteTip={`Mute: ${what} leave${n === 1 ? "s" : ""} the timeline and the counts, as with their ×, until “Hidden” at the top brings ${n === 1 ? "it" : "them"} back`}
     />
   );
@@ -312,7 +312,7 @@ export function AllFoundLanes({ parts }: { parts: [g: string, keys: string[]][] 
       by={by}
       only="Show only all found"
       hide="Hide all found"
-      soloTip={`Solo in each group the lanes found or holding what was found: ${what}; the S of a group's header shows its lanes all again`}
+      soloTip={`Solo in each group the lanes found or holding what was found: ${what}; the S of a group header shows its lanes all again`}
       muteTip={`Mute the lanes found or holding what was found: ${what}; “Hidden” at the top brings them back`}
     />
   );
