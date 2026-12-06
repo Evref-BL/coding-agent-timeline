@@ -31,8 +31,20 @@ export interface Marker {
   t: number;
   n: string;
 }
-/** A saved view: its name, its range, and what it brings back. */
-export type SavedView = ReturnType<typeof captureView>;
+/** A saved view: its name, its range, and what it brings back, which a view
+ * an older page saved may lack. */
+export interface SavedView {
+  n: string;
+  a: number;
+  b: number;
+  hidden?: string[];
+  solo?: Record<string, string[]>;
+  open?: Record<string, boolean>;
+  shut?: string[];
+  marks?: string[];
+  project?: string | null;
+  folds?: { panel?: boolean; top?: boolean };
+}
 const markerList = signal<readonly Marker[]>(
   loadList(MARKERS_KEY, Array.isArray(init.markers) ? init.markers : [])
     .filter((m) => m && isFinite(m.t) && typeof m.n === "string")
@@ -45,10 +57,13 @@ const viewList = signal<readonly SavedView[]>(
 export const markers: ReadonlySignal<readonly Marker[]> = markerList;
 /** The views saved, in the order they were saved. */
 export const views: ReadonlySignal<readonly SavedView[]> = viewList;
-// Each marker and view has a key while the page is open, for a list to
-// follow it through renames, inserts and deletes. It is kept beside the item,
-// which storage and exports keep as it is; an item that takes another's
-// place takes its key.
+// Each marker and view has a key while the page is open, which names it to
+// a list and its buttons through renames, inserts and deletes. It is kept
+// beside the item, which storage and exports keep as it is; an item that
+// takes another's place takes its key. The functions below that change an
+// item take its key, and find the item as they run: a button rendered before
+// a rename finds the renamed item, and one rendered before a delete finds
+// none.
 const keys = new WeakMap<object, number>();
 let lastKey = 0;
 export function keyOf(item: Marker | SavedView): number {
@@ -86,26 +101,31 @@ export function addMarker(t) {
   keepMarkers([...list, { t: t + T0, n: `Marker ${list.length + 1}` }]);
 }
 /** Names a marker; a name left empty is its number's. */
-export function renameMarker(m: Marker, name: string) {
+export function renameMarker(key: number, name: string) {
   const list = markers.value,
-    n = name.trim() || `Marker ${list.indexOf(m) + 1}`;
-  keepMarkers(list.map((x) => (x === m ? inPlaceOf(m, { ...m, n }) : x)));
+    i = list.findIndex((m) => keyOf(m) === key);
+  if (i < 0) return;
+  const n = name.trim() || `Marker ${i + 1}`;
+  keepMarkers(list.map((m, j) => (j === i ? inPlaceOf(m, { ...m, n }) : m)));
 }
-export function deleteMarker(m: Marker) {
-  keepMarkers(markers.value.filter((x) => x !== m));
+export function deleteMarker(key: number) {
+  keepMarkers(markers.value.filter((m) => keyOf(m) !== key));
 }
 const centreOn = (t) => {
   const span = view.b - view.a;
   setView(t - span / 2, t + span / 2);
 };
-export const centreOnMarker = (m: Marker) => centreOn(m.t - T0);
+export function centreOnMarker(key: number) {
+  const m = markers.value.find((m) => keyOf(m) === key);
+  if (m) centreOn(m.t - T0);
+}
 export function stepMarker(d) {
   const c = (view.a + view.b) / 2 + T0,
     eps = 1e-3 * (view.b - view.a);
   const m = d < 0 ? markers.value.findLast((m) => m.t < c - eps) : markers.value.find((m) => m.t > c + eps);
   if (m) centreOn(m.t - T0);
 }
-const captureView = (n) => ({
+const captureView = (n: string): SavedView => ({
   n,
   a: view.a + T0,
   b: view.b + T0,
@@ -127,17 +147,24 @@ export function saveView() {
   keepViews([...list, captureView(`View ${list.length + 1}`)]);
 }
 /** Names a view; a name left empty is its number's. */
-export function renameView(v: SavedView, name: string) {
+export function renameView(key: number, name: string) {
   const list = views.value,
-    n = name.trim() || `View ${list.indexOf(v) + 1}`;
-  keepViews(list.map((x) => (x === v ? inPlaceOf(v, { ...v, n }) : x)));
+    i = list.findIndex((v) => keyOf(v) === key);
+  if (i < 0) return;
+  const n = name.trim() || `View ${i + 1}`;
+  keepViews(list.map((v, j) => (j === i ? inPlaceOf(v, { ...v, n }) : v)));
 }
 /** Keeps the view as it is now under a saved view's name, in its place. */
-export function updateView(v: SavedView) {
-  keepViews(views.value.map((x) => (x === v ? inPlaceOf(v, captureView(v.n)) : x)));
+export function updateView(key: number) {
+  keepViews(views.value.map((v) => (keyOf(v) === key ? inPlaceOf(v, captureView(v.n)) : v)));
 }
-export function deleteView(v: SavedView) {
-  keepViews(views.value.filter((x) => x !== v));
+export function deleteView(key: number) {
+  keepViews(views.value.filter((v) => keyOf(v) !== key));
+}
+/** Brings back a saved view. */
+export function recallSavedView(key: number) {
+  const v = views.value.find((v) => keyOf(v) === key);
+  if (v) recallView(v);
 }
 export function recallView(v) {
   setHiddenLanes(new Set(v.hidden || []));

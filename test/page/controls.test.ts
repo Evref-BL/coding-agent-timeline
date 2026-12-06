@@ -255,9 +255,24 @@ test("M drops a marker where the pointer is; Locations names it, and saves views
 test("a click outside closes Locations, keeping the name typed in it; an export holds none of it", async () => {
   await page.locator("#locBtn").click();
   await page.locator("#vsave").click();
-  // A name typed and not yet entered goes with the click that closes it.
+  // A name typed and not yet entered goes with the click that closes it,
+  // committed while its field is in the page and the box open: not every
+  // browser commits a field it takes away, and Chromium, which does, says it
+  // is still in the page as it does.
+  await page.evaluate(() =>
+    document.addEventListener(
+      "change",
+      (e) =>
+        ((window as { committed?: boolean[] }).committed = [
+          (e.target as Element).isConnected,
+          !document.querySelector<HTMLElement>("#locPop")!.hidden,
+        ]),
+      true,
+    ),
+  );
   await page.locator("#locPop [data-vw] input").fill("Morning");
   await page.mouse.click(5, 5);
+  assert.deepEqual(await page.evaluate(() => (window as { committed?: boolean[] }).committed), [true, true]);
   assert.ok(await page.locator("#locPop").isHidden());
   assert.equal(await page.locator("#locBtn").getAttribute("aria-expanded"), "false");
   await page.locator("#locBtn").click();
@@ -276,6 +291,77 @@ test("a click outside closes Locations, keeping the name typed in it; an export 
   assert.ok(await page.locator("#locPop").isVisible());
   const html = fs.readFileSync((await download.path())!, "utf8");
   assert.ok(html.includes('<div class="hid" id="loc"></div>'), "the export does not hold Locations' place, empty");
+  assert.deepEqual(errors, []);
+});
+
+test("Esc closes Locations and gives the focus back to its button; the next Esc clears the highlights", async () => {
+  const focused = () => page.evaluate(() => document.activeElement!.id);
+  await page.fill("#q", "shop");
+  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#clearBtn")!.disabled);
+  await page.locator("#locBtn").click();
+  await page.locator("#vsave").click();
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#locPop").isHidden());
+  assert.equal(await page.locator("#locBtn").getAttribute("aria-expanded"), "false");
+  assert.equal(await focused(), "locBtn");
+  assert.equal(await page.inputValue("#q"), "shop", "the Esc that closed Locations cleared the search");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.inputValue("#q"), "");
+  // From a name being typed, Esc closes it too, keeping the name.
+  await page.keyboard.press("Enter");
+  await page.locator("#locPop [data-vw] input").fill("Morning");
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#locPop").isHidden());
+  assert.equal(await focused(), "locBtn");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#locPop [data-vw] input").inputValue(), "Morning");
+  assert.deepEqual(errors, []);
+});
+
+test("Locations' buttons act on their row as it is when pressed, renamed a moment before", async () => {
+  const stored = (key: string) =>
+    page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? "[]") as { n: string; a: number }[], key);
+  const box = (await page.locator("#tl").boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.6, box.y + 200);
+  await page.keyboard.press("m");
+  await page.locator("#locBtn").click();
+  await page.locator("#vsave").click();
+  const [saved] = await stored("usage-timeline.views");
+  await page.fill("#from", "2026-11-02T09:00");
+  await page.fill("#to", "2026-11-02T12:00");
+  await page.locator("#to").press("Enter");
+  // The name entered and Update pressed in one go, before Locations renders
+  // again: Update keeps the view as it is now, under the new name.
+  await page.locator("#locPop [data-vw] input").fill("Morning");
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#locPop [data-vw] input")!.blur();
+    document.querySelector<HTMLElement>("#locPop [data-vw] [data-set]")!.click();
+  });
+  const [updated] = await stored("usage-timeline.views");
+  assert.equal(updated.n, "Morning");
+  assert.notEqual(updated.a, saved.a, "Update kept the range the view was saved with");
+  // A marker renamed and deleted in one go is deleted.
+  await page.locator("#locPop [data-mk] input").fill("Lunch");
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>("#locPop [data-mk] input")!.blur();
+    document.querySelector<HTMLElement>("#locPop [data-mk] [data-del]")!.click();
+  });
+  assert.deepEqual(await stored("usage-timeline.markers"), []);
+  assert.deepEqual(errors, []);
+});
+
+test("× in Locations gives the focus to the next row's ×, else the row before's, else Locations' button", async () => {
+  const focused = () =>
+    page.evaluate(() => document.activeElement!.getAttribute("aria-label") || document.activeElement!.id);
+  await page.locator("#locBtn").click();
+  for (let i = 0; i < 3; i++) await page.locator("#vsave").click();
+  await page.locator('#locPop [aria-label="Delete view View 2"]').click();
+  assert.equal(await focused(), "Delete view View 3");
+  await page.keyboard.press("Enter");
+  assert.equal(await focused(), "Delete view View 1");
+  await page.keyboard.press("Enter");
+  assert.equal(await focused(), "locBtn");
+  assert.ok(await page.locator("#locPop").isVisible());
   assert.deepEqual(errors, []);
 });
 
