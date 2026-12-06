@@ -181,7 +181,8 @@ them for a subagent's record.
 None of these parts is a position, so a reference stays the same as the
 session goes on, as other sessions come, and from one build to the next. A
 record the host wrote without an id of its own is named by its turn, else by
-its session. `show` and `resolve` also take the start of a session's id
+its session. A turn's reference stands for its prompt, past any context
+or summary the host gave the turn before it. `show` and `resolve` also take the start of a session's id
 where no other session starts the same way, a reference without `claude:`,
 and a subagent's record named without its subagent.
 

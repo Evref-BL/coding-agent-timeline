@@ -814,9 +814,10 @@ describe("turns and scopes", () => {
     const dir = at("kumquats");
     const id = sid(30);
     let s = session(id, dir);
-    for (let i = 1; i <= 30; i++) s = s.prompt(minute("2026-11-25T09:00:00.000Z", i), `kumquat number ${i}`);
+    // As many as make the newest arrive before the last trim of the list.
+    for (let i = 1; i <= 24; i++) s = s.prompt(minute("2026-11-25T09:00:00.000Z", i), `kumquat number ${i}`);
     putIn(dir, id, s.lines);
-    assert.deepEqual(said(find("kumquat", { cwd: dir, limit: 2 })), ["kumquat number 30", "kumquat number 29"]);
+    assert.deepEqual(said(find("kumquat", { cwd: dir, limit: 2 })), ["kumquat number 24", "kumquat number 23"]);
   });
 
   test("a result written after the next prompt is in its call's turn", () => {
@@ -912,7 +913,68 @@ describe("turns and scopes", () => {
       const [h] = found<SearchAnswer>(search({ query: w, cwd: dir, who: ["user"] })).hits;
       assert.equal(h.copy, ref(f));
       found<TurnAnswer>(show(h.ref));
+      assert.equal(found<ResolveAnswer>(resolve(h.ref)).type, "turn");
     }
+  });
+
+  test("a fork's copied turn opens by the host's id for it, in the fork and once its parent is gone", () => {
+    const dir = at("copied-turns");
+    const [p, f] = [sid(39), sid(40)];
+    const parent = session(p, dir)
+      .prompt("2026-11-26T12:00:00.000Z", "first turn about herons", { promptId: "h-1" })
+      .say("2026-11-26T12:00:05.000Z", [text("Herons noted.")]);
+    const lines = parent.lines.map((l) =>
+      typeof l === "object" && l.type === "assistant" ? { ...l, promptId: "h-1" } : l,
+    );
+    putIn(dir, p, lines);
+    putIn(dir, f, [
+      ...lines,
+      ...session(f, dir, { tag: "f" }).prompt("2026-11-26T13:00:00.000Z", "the fork's own", { promptId: "h-2" }).lines,
+    ]);
+    const noted = (a: TurnAnswer) => a.items.some((i) => i.text === "Herons noted.");
+    assert.ok(noted(found<TurnAnswer>(show(ref(f, "h-1")))));
+    fs.renameSync(transcript(dir, p), path.join(tmp, "gone-herons.jsonl"));
+    assert.ok(noted(found<TurnAnswer>(show(ref(p, "h-1")))));
+    assert.ok(noted(found<TurnAnswer>(show(ref(f, "h-1")))));
+  });
+
+  test("a turn the host opened with context or a summary opens on its prompt", () => {
+    const dir = at("summarised");
+    const id = sid(41);
+    const s = session(id, dir)
+      .prompt("2026-11-26T14:00:00.000Z", "Read this first.", { isMeta: true, promptId: "s-1" })
+      .prompt("2026-11-26T14:00:00.500Z", "This session is being continued from a previous conversation.", {
+        isCompactSummary: true,
+        promptId: "s-1",
+      })
+      .prompt("2026-11-26T14:00:01.000Z", "Harvest the figs", { promptId: "s-1" })
+      .say("2026-11-26T14:00:05.000Z", [text("Figs harvested.")]);
+    // More than a turn's answer holds: what it keeps first is its prompt.
+    for (let i = 0; i < 12; i++) s.say(minute("2026-11-26T14:00:10.000Z", i), [text(`fig ${i} `.repeat(40))]);
+    // A turn of the host's alone opens on what it wrote.
+    s.prompt("2026-11-26T15:00:00.000Z", "The figs are ripe.", { isMeta: true, promptId: "s-2" });
+    putIn(
+      dir,
+      id,
+      s.lines.map((l) => (typeof l === "object" && l.type === "assistant" ? { ...l, promptId: "s-1" } : l)),
+    );
+    const o = found<OutlineAnswer>(show(ref(id)));
+    assert.deepEqual(
+      o.items.map((i) => [i.ref, i.text]),
+      [
+        ["s-1", "Harvest the figs"],
+        ["s-2", "The figs are ripe."],
+      ],
+    );
+    assert.equal(found<ResolveAnswer>(resolve(ref(id, "s-2"))).type, "turn");
+    const [hit] = found<SearchAnswer>(search({ query: "harvest", cwd: dir, who: ["user"] })).hits;
+    assert.equal(found<ResolveAnswer>(resolve(hit.ref)).type, "turn");
+    // The turn's id names its prompt.
+    assert.deepEqual(
+      [found<ResolveAnswer>(resolve(ref(id, "s-1"))).type, found<ResolveAnswer>(resolve(ref(id, "s-1"))).ref],
+      ["turn", hit.ref],
+    );
+    assert.ok(found<TurnAnswer>(show(ref(id, "s-1"))).items.some((i) => i.text === "Harvest the figs"));
   });
 
   test("a transcript last changed before --since is not read", () => {

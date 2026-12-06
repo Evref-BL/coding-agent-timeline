@@ -561,10 +561,15 @@ function scoped(scope: Scope, read: ReadInto, found = discoverAll()): InScope {
     const maybe = found.filter((s) => READERS[s.host].mayBelongTo(s, name));
     readNew(maybe, false);
     // A session the host moved to another folder is its project's too: the
-    // others' first records, read alone, say whose they are.
-    const others = found.filter((s) => !done.has(s.locator));
-    const peek = others.length ? read(others, false) : null;
-    const moved = others.filter((s) => peek?.sessions.get(s.id)?.project.toLowerCase() === name);
+    // others' first records say whose they are, and where they do not, a
+    // read of their own. One last written before the window is in none.
+    const others = found.filter(
+      (s) => !done.has(s.locator) && (scope.since === undefined || s.updated >= scope.since - 1),
+    );
+    const told = new Map(others.map((s) => [s, READERS[s.host].projectOf(s)]));
+    const untold = others.filter((s) => told.get(s) === null);
+    const peek = untold.length ? read(untold, false) : null;
+    const moved = others.filter((s) => (told.get(s) ?? peek?.sessions.get(s.id)?.project ?? "").toLowerCase() === name);
     readNew(moved, false);
     return inScope([...maybe, ...moved], (s) => s.project.toLowerCase() === name, { project: scope.project });
   }
@@ -929,6 +934,19 @@ const placeOf = (r: SourceRecord) => `${r.locator}\0${r.line}`;
  * turn of the call that started it, and each task it is given is shown as a
  * turn of its own. */
 const isTask = (r: MessageRecord) => r.agent !== "" && r.role === "user" && r.kind === "task" && r.id !== null;
+/** Whether a message is a prompt: the person's words, a command, a shell
+ * line, another session's message or a notification, which the host may
+ * write after a summary or context it gives the same turn. */
+const PROMPTS: ReadonlySet<string> = new Set(["human", "command", "shell", "peer", "notification"]);
+const isPrompt = (r: MessageRecord) => r.role === "user" && PROMPTS.has(r.kind);
+/** Whether a message opens its group, the one the group has given: a
+ * subagent's task; a session's prompt, else the message where its turn
+ * opens, as a copied turn has no turn record and no place. */
+function opens(r: MessageRecord, group: Group): boolean {
+  if (r.agent) return group.opener === null && isTask(r);
+  if (isPrompt(r)) return group.opener === null || !isPrompt(group.opener);
+  return group.opener === null && group.opensAt === placeOf(r);
+}
 
 /** A turn's records, as read, and the message that opened it. */
 interface Group {
@@ -942,10 +960,18 @@ class TurnOf {
   readonly agent: string;
   /** The record found, the turn it is in, the turn's records, and the
    * message that opened it: a session's prompt, or a subagent's task. */
-  target: TurnPart | null = null;
   turn: string | null = null;
   records: TurnPart[] = [];
-  opener: MessageRecord | null = null;
+  private found: TurnPart | null = null;
+  private byTurn = false;
+  private group: Group | null = null;
+  get opener(): MessageRecord | null {
+    return this.group?.opener ?? null;
+  }
+  /** A turn named by its id stands for its opener, once read. */
+  get target(): TurnPart | null {
+    return this.byTurn ? (this.opener ?? this.found) : this.found;
+  }
   /** The turns of `agent` read, its own, each once. */
   turns = 0;
   private turnIds = new Set<string>();
@@ -980,7 +1006,7 @@ class TurnOf {
     if (r.type === "turn") {
       if (r.agent === this.agent && !r.copied) this.count(r.id);
       const g = `${key}\0${r.id}`;
-      if (this.target || this.groups.has(g)) return;
+      if (this.found || this.groups.has(g)) return;
       this.groups.set(g, { records: [], opener: null, opensAt: placeOf(r) });
       if (r.id === this.id) this.named.add(g);
       return;
@@ -993,32 +1019,42 @@ class TurnOf {
     }
     const g = r.agent ? `${key}\0#${this.tasks.get(key) ?? 0}` : `${key}\0${r.turn}`;
     let group = this.groups.get(g);
-    if (this.target) {
+    if (this.found) {
       // Only the target's turn is kept from here: a late record of it, as a
-      // result answered after the next prompt, joins it.
-      if (group?.records === this.records) group.records.push(r);
+      // result answered after the next prompt, or its prompt after a
+      // summary, joins it.
+      if (group && group === this.group) {
+        group.records.push(r);
+        if (r.type === "message" && opens(r, group)) group.opener = r;
+      }
       return;
     }
-    if (!group) this.groups.set(g, (group = { records: [], opener: null, opensAt: null }));
+    if (!group) {
+      this.groups.set(g, (group = { records: [], opener: null, opensAt: null }));
+      // A copied turn has no turn record: its first record names it.
+      if (r.copied && !r.agent && r.turn !== null && r.turn === this.id) this.named.add(g);
+    }
     group.records.push(r);
-    if (r.type === "message" && group.opener === null && (task || (!r.agent && group.opensAt === placeOf(r))))
-      group.opener = r;
+    if (r.type === "message" && opens(r, group)) group.opener = r;
     // A call comes before its result, and is found first; a turn named by
     // its id is found at its first record.
-    if (this.isTarget(r) || (this.named.has(g) && group.records.length === 1)) {
-      this.target = r;
+    const byTurn = !this.isTarget(r) && this.named.has(g) && group.records.length === 1;
+    if (byTurn || this.isTarget(r)) {
+      this.found = r;
+      this.byTurn = byTurn;
       this.turn = r.turn;
       this.records = group.records;
-      this.opener = group.opener;
+      this.group = group;
       for (const [k, other] of this.groups) if (other !== group) this.groups.delete(k);
     }
   };
 
   reset() {
-    this.target = null;
+    this.found = null;
+    this.byTurn = false;
     this.turn = null;
     this.records = [];
-    this.opener = null;
+    this.group = null;
     this.turns = 0;
     this.turnIds.clear();
     this.groups.clear();
@@ -1034,6 +1070,7 @@ class Outline {
   readonly agent: string;
   turns: { id: string; t: number; kind: string; text: string }[] = [];
   private opensAt = new Map<string, number>();
+  private byId = new Map<string, number>();
 
   constructor(session: string, agent = "") {
     this.session = session;
@@ -1047,6 +1084,7 @@ class Outline {
     if (r.type === "turn") {
       if (this.agent || r.t === null || has(r.id)) return;
       this.opensAt.set(placeOf(r), this.turns.length);
+      this.byId.set(r.id, this.turns.length);
       this.turns.push({ id: r.id, t: r.t, kind: "", text: "" });
       return;
     }
@@ -1055,8 +1093,13 @@ class Outline {
       if (isTask(r) && r.t !== null && !has(r.id!)) this.turns.push({ id: r.id!, t: r.t, kind: r.kind, text: r.text });
       return;
     }
-    const i = this.opensAt.get(placeOf(r));
-    if (i !== undefined && this.turns[i].kind === "") Object.assign(this.turns[i], { kind: r.kind, text: r.text });
+    // Its prompt, else the message where it opens: a summary or context
+    // the host gave the turn before it.
+    const i = this.opensAt.get(placeOf(r)),
+      j = r.turn === null ? undefined : this.byId.get(r.turn);
+    if (j !== undefined && isPrompt(r) && !PROMPTS.has(this.turns[j].kind))
+      Object.assign(this.turns[j], { kind: r.kind, text: r.text });
+    else if (i !== undefined && this.turns[i].kind === "") Object.assign(this.turns[i], { kind: r.kind, text: r.text });
   };
 }
 
@@ -1160,6 +1203,24 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
   const firsts = new Firsts();
   if (!id && !(agentId && firstTurn))
     return { src, session: undefined, part, agent: agentId, turn: null, firsts, copy: null };
+  // An id as the host writes it, which a transcript that holds the record
+  // holds as bytes: a session whose files, all read, hold none of it has no
+  // record. One that cannot be read is read, to say so.
+  const files = [src.locator, ...src.subagents.map((s) => s.locator)];
+  const readable = (f: string) => {
+    try {
+      fs.accessSync(f, fs.constants.R_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (/^[\w-]{8,}$/.test(id) && files.every(readable) && !holding(files, [id]).length)
+    throw new NotFound({
+      ref: given,
+      error: "no-record",
+      message: `session ${src.id}${agentId ? `'s subagent ${agentId}` : ""} holds no ${ref.rest.length === 1 ? `record or subagent ${id}` : `record ${id}`}`,
+    });
   const turn = new TurnOf(id || null, agentId);
   let { sessions } = readSession(src, part, turn, true, firsts);
   let where = part;

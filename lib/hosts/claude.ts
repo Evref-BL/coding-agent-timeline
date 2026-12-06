@@ -3,6 +3,7 @@
 // <projects>/<folder>/<session>/. The records are read into the shapes of
 // lib/sources.ts.
 import fs from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 import os from "node:os";
 import path from "node:path";
 import { baseName } from "../calls.ts";
@@ -202,6 +203,52 @@ function mayBelongTo(source: SessionSource, project: string): boolean {
   const name = folderName(project).toLowerCase(),
     folder = source.folder.toLowerCase();
   return folder.length > FOLDER_CUT || folder === name || folder.endsWith("-" + name);
+}
+
+/** A session's project, from the first record of its own that names its
+ * folder: found as bytes, past the records a fork copied first, and read
+ * from there, within a few megabytes; null where none is found so. */
+function projectOf(source: SessionSource): string | null {
+  const own = Buffer.from(`"sessionId":"${source.id}"`);
+  let fd: number;
+  try {
+    fd = fs.openSync(source.locator, "r");
+  } catch {
+    return null;
+  }
+  try {
+    const buf = Buffer.allocUnsafe(8 << 20);
+    // The line of the first record of its own.
+    let from = -1;
+    for (let at = 0, n = 0; (n = fs.readSync(fd, buf, 0, buf.length, at)) > 0; at += n - own.length) {
+      const i = buf.subarray(0, n).indexOf(own);
+      if (i >= 0) {
+        const nl = buf.lastIndexOf(10, i);
+        from = nl >= 0 ? at + nl + 1 : at;
+        break;
+      }
+      if (n < buf.length) break;
+    }
+    if (from < 0) return null;
+    const text = new StringDecoder("utf8");
+    let rest = "";
+    for (let at = from, n = 0; at < from + (4 << 20) && (n = fs.readSync(fd, buf, 0, 1 << 16, at)) > 0; at += n) {
+      const lines = (rest + text.write(buf.subarray(0, n))).split("\n");
+      rest = lines.pop()!;
+      for (const line of lines) {
+        if (!line.includes(own.toString()) || !line.includes('"cwd":"')) continue;
+        try {
+          const o = JSON.parse(line) as Dict;
+          if (typeof o.cwd === "string" && o.cwd && !truthy(o.isSidechain)) return projectName(source.folder, o.cwd);
+        } catch {
+          // A line cut, or not JSON: the next may tell.
+        }
+      }
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return null;
 }
 
 /** The session this process runs in, where Claude Code runs it. */
@@ -1152,6 +1199,7 @@ export const claude: SourceReader = {
   discover,
   mayHaveStartedIn,
   mayBelongTo,
+  projectOf,
   current,
   read,
 };
