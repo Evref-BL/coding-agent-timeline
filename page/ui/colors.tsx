@@ -15,7 +15,7 @@ import { GUTTER } from "../layout.ts";
 import { laneKey } from "../lanes.ts";
 import { PALETTE, draw, isColour, laneColors, setColour } from "../draw.ts";
 import { laneAt } from "../hit.ts";
-import { PopBox, closePopover, focusBack, openPopover } from "./popover.tsx";
+import { PopBox, closePopover, focusBack, isOpen, openPopover } from "./popover.tsx";
 
 /** The lane the colours are for, by its key, and where the pointer was. */
 interface For {
@@ -76,8 +76,12 @@ function Colors() {
 }
 
 /** Opens the colours of the lane `key` at `x`, `y` in the window: the focus
- * goes back to `back` from them. */
+ * goes back to `back` from them. Open for the lane already, they stay as
+ * they are: the context menu's key opens them as it goes down, and a
+ * browser may send its menu's event for it too. A press elsewhere closes
+ * them before a right-click opens them again. */
 export function openColors(key: string, x: number, y: number, back: HTMLElement | null) {
+  if (isOpen("color") && target.value?.key === key) return;
   target.value = Object.freeze({ key, x, y });
   openPopover("color", back);
 }
@@ -92,6 +96,9 @@ export function mountColors() {
   // open, as does a choice or Esc that closes them and blurs what had it.
   // The focusout after a Tab is the Tab's: each moves the focus.
   let tab = false;
+  // The browser's menu has no use over the swatches. On Windows, the context
+  // menu's key brings it as it comes up, once the focus is in them.
+  host.addEventListener("contextmenu", (e) => e.preventDefault());
   host.addEventListener("keydown", (e) => {
     tab = e.key === "Tab";
   });

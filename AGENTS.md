@@ -129,7 +129,10 @@ The toolbar's popovers, each a button and a box under it, are written on
 and Export in `ui/export.tsx`. So is a lane's colours, in `ui/colors.tsx`:
 a box with no button, which a right-click on the lane's card opens at the
 pointer, and one on the lane's name in the panel's Lanes, or the context
-menu's key or ⇧F10 there, under the name, through `openColors`.
+menu's key or ⇧F10 there, under the name, through `openColors`, which
+leaves them as they are where they are open for the lane already: the key
+opens them as it goes down, and a browser may send its menu's event too.
+The browser's menu never opens over them.
 
 - What the box shows is in signals, set where the page sets it: the lanes'
   order is a signal of `lanes.ts`, which the layout reads too, and Hidden's
