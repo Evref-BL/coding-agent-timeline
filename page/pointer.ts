@@ -5,7 +5,8 @@ import { RT, dataStart, nowRel } from "./data.ts";
 import { colors, placeView, state, view } from "./state.ts";
 import { ctx, ov, tl, wrap } from "./dom.ts";
 import { AXIS, GUTTER, H, RH, VK, W, keepHeights, lanes, relayout, rhOf, setLaneScale, vzoom } from "./layout.ts";
-import { addMarker, recallView, stepMarker, views } from "./markers.ts";
+import { addMarker, markTarget, recallView, stepMarker, views } from "./markers.ts";
+import { targetOfHit } from "./refs.ts";
 import { placeCursor } from "./cursor.ts";
 import { align, closeAlign } from "./align.ts";
 import { stepZoom } from "./zoom.ts";
@@ -20,6 +21,9 @@ import { hideTip } from "./ui/tip.tsx";
 import { stepPick } from "./picks.ts";
 
 export let cursorX = null;
+// Where the pointer last was on the page, which M reads again: the view may
+// have scrolled or zoomed under it since.
+let pointerAt: { cx: number; cy: number } | null = null;
 let ovDown = null;
 ov.addEventListener("pointerdown", (e) => {
   ov.setPointerCapture(e.pointerId);
@@ -170,6 +174,7 @@ tl.addEventListener("pointermove", (e) => {
     return;
   }
   cursorX = laneDrag ? null : e.offsetX;
+  pointerAt = { cx: e.clientX, cy: e.clientY };
   placeCursor();
   if (laneDrag && (laneDrag.drop || Math.abs(e.clientY - laneDrag.y0) > 4)) {
     if (e.offsetY < AXIS + 24) wrap.scrollTop -= 12;
@@ -273,12 +278,39 @@ tl.addEventListener("dblclick", (e) => {
   if (!got || e.offsetX < headerEnd(got.L) || got.L.type === "group") return;
   zoomAt(tOf(e.offsetX), 0.4);
 });
+// M anchors a marker to what the pointer is on now: an element, or a lane's
+// header for its session, subagent or resource. Elsewhere, and on what is
+// part of a turn but no element of its own, such as an agent's message, it
+// drops a time marker where the pointer is; off the timeline, in the middle
+// of the view.
+const OWN_ELEMENT = new Set([
+  "prompt",
+  "aprompt",
+  "call",
+  "commit",
+  "pr",
+  "selPr",
+  "release",
+  "session",
+  "agent",
+  "item",
+]);
+function dropMarker() {
+  if (cursorX == null || pointerAt === null) return addMarker((view.a + view.b) / 2);
+  const r = tl.getBoundingClientRect(),
+    at = { offsetX: pointerAt.cx - r.left, offsetY: pointerAt.cy - r.top },
+    h = hit(at),
+    t = h && OWN_ELEMENT.has(h.kind) && !(h.kind === "item" && at.offsetX > GUTTER) ? targetOfHit(h) : null;
+  if (t) markTarget(t);
+  else addMarker(at.offsetX > GUTTER ? tOf(at.offsetX) : (view.a + view.b) / 2);
+}
 // The page's keys wait while a field or a modal dialog has them. The DOM says
 // a dialog closed by Esc is closed at once, before its close event.
 document.addEventListener("keydown", (e) => {
   if (
     (e.target as HTMLElement).tagName === "INPUT" ||
     (e.target as HTMLElement).tagName === "SELECT" ||
+    (e.target as HTMLElement).tagName === "TEXTAREA" ||
     document.querySelector("dialog:modal")
   )
     return;
@@ -288,8 +320,7 @@ document.addEventListener("keydown", (e) => {
     return openKeys();
   }
   if (plain && (e.key === "z" || e.key === "Z")) return stepZoom(e.shiftKey ? 1 : -1);
-  if (plain && (e.key === "m" || e.key === "M"))
-    return addMarker(cursorX != null && cursorX > GUTTER ? tOf(cursorX) : (view.a + view.b) / 2);
+  if (plain && (e.key === "m" || e.key === "M")) return dropMarker();
   if (plain && (e.key === "," || e.key === ".")) return stepMarker(e.key === "," ? -1 : 1);
   if (plain && /^[1-9]$/.test(e.key) && views.value[+e.key - 1]) return recallView(views.value[+e.key - 1]);
   if (e.key === "Escape" && align) return closeAlign();

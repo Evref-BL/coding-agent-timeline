@@ -184,7 +184,7 @@ folder: it writes the report and opens it.
 ## Search
 
 The search looks in everything, or in the kinds chosen beside it: sessions
-(by name, project or id), prompts, agent answers, repositories (by name),
+(by name, project or id, whole or its start), prompts, agent answers, repositories (by name),
 commits, pull requests, releases, each kind of resource, tool calls, or any
 few of them. What it finds is blue on the timeline and listed in the panel.
 
@@ -195,19 +195,90 @@ all found** and **Hide all found**, above them, take every kind's lanes at
 once. A panel open on one thing offers them for its lane. Show only solos the lanes in their
 group, as their **S** would; Hide hides them, as their × would.
 
+A [reference](#references) pasted into the search box, or typed and entered,
+opens what it names.
+
 ## Markers and views
 
-**M** drops a marker where the pointer is on the timeline: a dashed line down
-the lanes, and a numbered flag on the time axis that centres the view when
-clicked. **,** and **.** go to the marker before and after the middle of the
-view.
+A marker is a dashed line down the lanes and a numbered flag on the time
+axis, with a name and, if you write one, a comment. To make one:
 
-**Locations**, at the top, renames and deletes markers, and saves the view as
-it is: its range, the lanes hidden and soloed, the groups open, the marks the
-legend hides, the project and the folds. **1** to **9** bring the first nine
-views back; **Update** keeps the view as it is now under the same name. The page
-remembers markers and views, and an export starts from the markers in its
-range.
+- **Mark**, in the panel, marks what the panel shows: a turn, a call, a
+  session, a subagent's prompt, a commit, a pull request, a release or a
+  resource.
+- **M** marks what the pointer is on in the timeline; where it is on no such
+  thing, such as an agent's message, it drops a marker at the pointer's time.
+
+A marker on an element keeps the element's ids, never its place in the page,
+so it stays on the element when the page is built again. It sits at the
+element's time, rings the element on the timeline, and its flag opens the
+element in the panel. A marker whose element is not in the page, such as a
+session another build left out, marks its time only, keeps its element, and
+says so in its tooltip. A flag centres the view on its marker; **,** and
+**.** go to the marker before and after the middle of the view.
+
+**Locations**, at the top, lists the markers: rename one, write its comment,
+**Open** its element, or **Go** to a marker of a time only, **Copy** it, or
+delete it. **Copy markers** copies every marker
+in view as text, to paste into a prompt, an issue or a chat: each marker's
+number, name and time, its element's reference, and its comment. The panel
+lists the markers on what it shows under **Markers**, and In view lists those
+in view, with the same controls.
+
+Locations also saves the view as it is: its range, the lanes hidden and
+soloed, the groups open, the marks the legend hides, the project and the
+folds. **1** to **9** bring the first nine views back; **Update** keeps the
+view as it is now under the same name. The page remembers markers, their
+comments and views, and an export starts from the markers in its range.
+
+## References
+
+A reference names one element for good: it is made of the ids the
+transcripts and the forges give, never of a place in the page, so it names
+the same element in any page that holds it and outside any page. The panel
+shows the reference of what it opens, with a **Copy** button, and a copied
+marker carries its element's reference. A resource has none: no source names
+it.
+
+- Paste a reference into the search box to open what it names, or type it
+  and press Enter.
+- Add `#ref=` and the reference, URL-encoded, to the page's address to open
+  it as the page opens.
+- Give it to an agent: `coding-agent-timeline show REF` gives the agent what
+  it names.
+
+A session's, a turn's and a call's reference take Claude Code's ids:
+
+| Element                | Reference                                 |
+| ---------------------- | ----------------------------------------- |
+| session                | `claude:SESSION`                          |
+| turn                   | `claude:SESSION/PROMPT`                   |
+| subagent's prompt      | `claude:SESSION/AGENT/PROMPT`             |
+| call, in a report      | `claude:SESSION/CALL`                     |
+| call, in other pages   | `claude:SESSION/@TIME/TOOL`               |
+| subagent's call        | the call's, with `/AGENT` after `SESSION` |
+| commit, PR and release | its page on GitHub or GitLab              |
+
+- `SESSION` is the session's id, the UUID its transcript is named after.
+- `PROMPT` is the `uuid` of the prompt's record in the transcript.
+- `AGENT` is the subagent's id, the name of its transcript, such as
+  `agent-a1b2c3`.
+- `CALL` is the call's `tool_use` id, such as `toolu_01AbC`. A report holds
+  each call's id; other pages do not, and name a call by its time and tool.
+- `TIME` is when the call started, the timestamp of the record that holds
+  its `tool_use`, in UTC to the second, its fraction dropped:
+  `2026-11-02T09:00:20Z`.
+- `TOOL` is the tool's name, or an MCP tool's own name: the part after the
+  last `__` of `mcp__SERVER__NAME`. A character other than a letter, a digit,
+  `_`, `.` and `-` is written `%` and the two hex digits of each of its UTF-8
+  bytes. `#N` follows it for the N-th call of a tool of that name its agent
+  started in that second, in the order they started, those at the same instant in the
+  order the transcript records them: `@2026-11-02T09:00:20Z/Bash#2`. The
+  first has no `#N`.
+
+A turn, a subagent's prompt or a call that a page holds no id for shows its
+turn's or its session's reference, and says so. So does a call at the very
+start of an export's range: the export cut there what started before it.
 
 ## Align
 
@@ -256,9 +327,15 @@ rows.
 Times in it count from the range's start, and what crosses its edges is cut
 there: a pull request merged after the range is open in the export.
 
+The markers in range go with it, with their comments unless **Comments** is
+unticked. A marker stays on its element where the export holds the element;
+on one the export leaves out, it marks its time only, and the export does not
+name the element.
+
 Before saving, the dialog counts what the export holds and can leave out
 prompt text, agent answers, session titles, branch names, commit messages and
-pull request titles, call details, failure messages and the search text. The
+pull request titles, call details, failure messages, the search text and the
+markers' comments. The
 names of projects, repositories and resources, release tags and commit hashes
 always stay. It also lists the plugins: one left out takes its kinds and resources
 out of the file, and its calls show as the base's kinds, their details and
@@ -266,7 +343,8 @@ failure messages kept unless left out too. **Preview** shows the file as
 someone opening it would. Save from a browser such as Chrome or Safari.
 
 A session's report opens on its session, and its export is the report to
-send. That export starts with what holds nothing private: the calls, their
+send, with the markers in its range. A report built again for the same
+session keeps the markers made on it. That export starts with what holds nothing private: the calls, their
 tools, times, details and failures. Prompt text, agent answers, the session's
 title, branch names and each call's arguments and answer start left out, and
 the dialog says, before anything is ticked, that the report is for the

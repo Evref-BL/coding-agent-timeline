@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { KINDS, callReader, clipEnds, kindOf } from "./calls.ts";
 import { PRICES_REF, costOf, priced, pricesOf } from "./cost.ts";
-import { PAGE_KEYS, RESOURCE_KEY, VERSION } from "./data-rules.ts";
+import { PAGE_KEYS, RECORD_ID, RESOURCE_KEY, SESSION_ID, VERSION } from "./data-rules.ts";
 import { readData } from "./data.ts";
 import type {
   AgentPrompt as OutAgentPrompt,
@@ -385,6 +385,7 @@ export async function build({
     }
     const out: OutSession = {
       id: cut(s, 8),
+      ...(SESSION_ID.test(s) && { uid: s }),
       title: firstText(v.title, v.name, v.copiedTitle, v.copiedName),
       p: pidx.get(pname)!,
       entry: v.client ?? "",
@@ -396,6 +397,15 @@ export async function build({
       Object.assign(out, { f: sidx.get(parent.get(s)!), ft: Math.trunc(v.fork!.t - t0), d: depth.get(s) });
     outSessions.push(out);
   }
+
+  // A prompt's and a subagent's prompt's record id, which the maps are keyed
+  // by: none for a record the transcript gave no id, keyed by its time.
+  const recordIds = new Map<object, string>();
+  for (const m of [prompts, subPrompts]) for (const [k, p] of m) if (RECORD_ID.test(k)) recordIds.set(p, k);
+  const withId = <T extends object>(p: object, out: T): T => {
+    const id = recordIds.get(p);
+    return id ? { id, ...out } : out;
+  };
 
   // Prompts, by session and time; every call and token count belongs to the
   // last prompt of its session before it.
@@ -505,7 +515,7 @@ export async function build({
     if (!inWin(p.t, pEnd[i])) return;
     pmap[i] = outPrompts.length;
     const t = win ? clamp(p.t) : p.t;
-    const out: OutPrompt = {
+    const out: OutPrompt = withId(p, {
       s: sidx.get(p.sid)!,
       t: Math.trunc(t - t0),
       e: Math.trunc((win ? clamp(pEnd[i]) : pEnd[i]) - t0),
@@ -515,7 +525,7 @@ export async function build({
       tk: tokens[i],
       m: mostUsed(models[i]),
       c: roundTo(costs[i], 3),
-    };
+    });
     if (models[i].size) out.mr = Object.fromEntries(models[i]);
     if (context[i]) out.cx = context[i];
     let [reply, am, aa, said] = answer(i);
@@ -561,6 +571,8 @@ export async function build({
     aidx = new Map<string, number>();
   const cidx = new Map<string, number>(),
     agentSeqs: [t: number, seq: number][][] = [];
+  // With a session: each call's id, which its reference spells.
+  const callIds: string[] | null = session ? [] : null;
   // With a session: each call's arguments and answer, by call.
   const inDepth: InDepth | null = session ? { args: [], answers: [] } : null;
   // Failed calls: call, class, pattern and message, the last two by index.
@@ -649,6 +661,7 @@ export async function build({
       agentSeqs[aidx.get(key)!].push([c.t, c.seq]);
       callAgents.push(aidx.get(key)! + 1);
     } else callAgents.push(0);
+    callIds?.push(RECORD_ID.test(cid) ? cid : "");
     if (inDepth) {
       inDepth.args.push(c.inp);
       inDepth.answers.push(answers.has(cid) ? clipEnds(answers.get(cid)!) : null);
@@ -892,7 +905,7 @@ export async function build({
           ),
         ].sort((a, b) => a - b);
       const ans = msgs.filter((m) => m[0] > last),
-        out: OutAgentPrompt = { g, t: Math.trunc(t - t0), x: p.text };
+        out: OutAgentPrompt = withId(p, { g, t: Math.trunc(t - t0), x: p.text });
       const reply = ans.map((m) => m[2]).join("\n\n"),
         am = offsets(msgs.filter((m) => m[0] <= last)),
         aa = offsets(ans);
@@ -925,7 +938,13 @@ export async function build({
     tools,
     details,
     calls: flat,
-    agents: agents.map(([s, agent]) => [s, cidx.get(spawns.get(agent)!) ?? -1]),
+    agents: agents.map(([s, agent]) => [
+      s,
+      cidx.get(spawns.get(agent)!) ?? -1,
+      // Subagents inline in the session's transcript, as older versions
+      // wrote them, share one name, which names none of them.
+      ...(agent !== "sidechain" && RECORD_ID.test(agent) ? [agent] : []),
+    ]) as PageData["agents"],
     callAgents,
     agentPrompts,
     failClasses: FAIL_CLASSES,
@@ -952,8 +971,9 @@ export async function build({
     Object.assign(data, {
       report: 1,
       evidence,
-      id: Math.random().toString(36).slice(2, 10),
+      id: `report-${session.id}`,
       span: reportSpan(outSessions[0], given(win?.[0], Math.trunc), given(win?.[1], Math.ceil)),
+      callIds,
     });
     report(data, inDepth!, redact!, keep);
   }

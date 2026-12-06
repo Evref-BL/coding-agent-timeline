@@ -1,26 +1,34 @@
 // Locations, a popover of the toolbar: the markers and the views saved, to
-// name, go to, update and delete. M drops a marker where the pointer is, and
-// 1 to 9 bring a view back.
+// name, comment on, copy, go to, update and delete. M marks what the pointer
+// is on, and 1 to 9 bring a view back.
 
 import { render } from "preact";
 import { T0 } from "../data.ts";
 import { dateOf, dfDay, dfFull } from "../format.ts";
 import { $ } from "../dom.ts";
+import { settled } from "../state.ts";
+import { openTarget } from "../hover.ts";
+import { targetName } from "../refs.ts";
 import {
   centreOnMarker,
   deleteMarker,
   deleteView,
   keyOf,
+  markerText,
   markers,
+  markersIn,
+  markersText,
   recallSavedView,
   renameMarker,
   renameView,
   saveView,
+  targetOf,
   updateView,
   views,
   type SavedView,
 } from "../markers.ts";
 import { Popover, removeRow } from "./popover.tsx";
+import { Copy, MarkerNote } from "./parts.tsx";
 
 /** What a view brings back, in a line: its range, project, lanes hidden and
  * soloed. */
@@ -51,30 +59,70 @@ const Delete = ({ label, onDelete }: { label: string; onDelete: () => void }) =>
 );
 
 function Markers() {
-  const list = markers.value;
-  if (!list.length) return <p class="note">None yet: M drops one where the pointer is on the timeline.</p>;
+  const list = markers.value,
+    { a, b } = settled.value,
+    inView = markersIn(a, b).length;
+  if (!list.length)
+    return (
+      <p class="note">
+        None yet: M marks what the pointer is on in the timeline, or drops a marker where it is; Mark marks what the
+        panel shows.
+      </p>
+    );
   return (
-    <ul class="list">
-      {list.map((m, i) => {
-        const key = keyOf(m);
-        return (
-          <li key={key} data-mk={i}>
-            <span class="num">{i + 1}</span>
-            <input
-              class="name"
-              value={m.n}
-              aria-label={`Marker ${i + 1}'s name`}
-              onChange={(e) => renameMarker(key, e.currentTarget.value)}
-            />
-            <span class="at">{dfFull.format(dateOf(m.t - T0))}</span>
-            <button class="btn" data-go="" title="Centre the view on it" onClick={() => centreOnMarker(key)}>
-              Go
-            </button>
-            <Delete label={`Delete marker ${i + 1}`} onDelete={() => deleteMarker(key)} />
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <ul class="list">
+        {list.map((m, i) => {
+          const key = keyOf(m),
+            t = targetOf(m);
+          return (
+            <li key={key} data-mk={i}>
+              <span class="num">{i + 1}</span>
+              <input
+                class="name"
+                value={m.n}
+                aria-label={`Marker ${i + 1}'s name`}
+                onChange={(e) => renameMarker(key, e.currentTarget.value)}
+              />
+              <span class="at">{dfFull.format(dateOf(m.t - T0))}</span>
+              <button
+                class="btn"
+                data-go=""
+                title={t ? `Centre the view on it and open ${targetName(t)}` : "Centre the view on it"}
+                onClick={() => {
+                  centreOnMarker(key);
+                  if (t) openTarget(t);
+                }}
+              >
+                {t ? "Open" : "Go"}
+              </button>
+              <Copy
+                text={() => markerText(markers.value.find((x) => keyOf(x) === key) ?? m)}
+                tag="mcopy"
+                of={`marker ${i + 1}`}
+                title="Copy it as text: its number, name and time, its element's reference and its comment"
+              />
+              <Delete label={`Delete marker ${i + 1}`} onDelete={() => deleteMarker(key)} />
+              <MarkerNote m={m} n={i + 1} />
+            </li>
+          );
+        })}
+      </ul>
+      <div class="row">
+        <Copy
+          id="mcopy"
+          tag="mcopy"
+          label={inView ? `Copy markers · ${inView}` : "Copy markers"}
+          text={() => markersText(settled.value.a, settled.value.b)}
+          disabled={!inView}
+          title={
+            inView
+              ? "Copy the markers in view as text, to paste into a prompt, an issue or a chat"
+              : "No marker is in view"
+          }
+        />
+      </div>
+    </>
   );
 }
 
@@ -131,7 +179,7 @@ function Locations() {
       name="loc"
       class="loc"
       label={n ? `Locations · ${n}` : "Locations"}
-      title="Markers and saved views: M drops a marker where the pointer is, 1 to 9 bring a view back"
+      title="Markers and saved views: M marks what the pointer is on, 1 to 9 bring a view back"
     >
       <h4>Markers</h4>
       <Markers />

@@ -226,6 +226,22 @@ export function generate({ sessions = 500, seed = 1, days = 7, end = END }: Opti
     return list.at(-1)!;
   };
   const hex = (n: number) => Array.from({ length: n }, () => Math.floor(random() * 16).toString(16)).join("");
+  // The ids the transcripts would give, made of the seed and `parts`, not
+  // drawn: the rest of the data stays as it was without them.
+  const digits = (n: number, ...parts: number[]) => {
+    let h = Math.imul(seed, 0x85ebca6b) ^ 0x811c9dc5,
+      out = "";
+    while (out.length < n) {
+      for (const x of [...parts, out.length]) h = Math.imul(h ^ x, 0x01000193);
+      h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+      out += (h >>> 0).toString(16).padStart(8, "0");
+    }
+    return out.slice(0, n);
+  };
+  const uuid = (start: string, ...parts: number[]) => {
+    const x = start + digits(32 - start.length, ...parts);
+    return `${x.slice(0, 8)}-${x.slice(8, 12)}-4${x.slice(13, 16)}-8${x.slice(17, 20)}-${x.slice(20)}`;
+  };
 
   const span = days * 86400,
     t0 = Math.floor(Date.parse(end) / 1000) - span;
@@ -520,14 +536,20 @@ export function generate({ sessions = 500, seed = 1, days = 7, end = END }: Opti
     built: end,
     kinds: KINDS,
     projects: PROJECTS.map((p) => p.name),
-    sessions: S.map((s) => ({ ...s.data, p: s.project, ...(s.from ? { f: s.from.i } : {}) })),
-    prompts: T.map((u) => ({ s: u.session.i, ...u.prompt })),
+    sessions: S.map(({ data: { id, ...data }, project, from, i }) => ({
+      id,
+      uid: uuid(id, 1, i),
+      ...data,
+      p: project,
+      ...(from ? { f: from.i } : {}),
+    })),
+    prompts: T.map((u) => ({ id: uuid("", 2, u.i), s: u.session.i, ...u.prompt })),
     tools: tools.list,
     details: details.list,
     calls,
-    agents: A.map((g): [number, number] => [g.session.i, g.start.i]),
+    agents: A.map((g): [number, number, string] => [g.session.i, g.start.i, "agent-a" + digits(16, 3, g.i)]),
     callAgents: C.map((c) => (c.agent ? c.agent.i + 1 : 0)),
-    agentPrompts: agentPrompts.map(({ agent, ...p }) => ({ g: agent.i, ...p })),
+    agentPrompts: agentPrompts.map(({ agent, ...p }, j) => ({ id: uuid("", 4, j), g: agent.i, ...p })),
     failClasses: FAIL_CLASSES,
     fails,
     failPats: pats.list,

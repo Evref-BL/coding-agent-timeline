@@ -96,7 +96,7 @@ function sections(): [title: string, rows: Row[]][] {
     [
       "Markers and views",
       [
-        [k("M"), "Drop a marker where the pointer is"],
+        [k("M"), "Mark what the pointer is on, else drop a marker where it is"],
         [k(",", "."), "Go to the marker before, after"],
         [
           <>
@@ -104,7 +104,8 @@ function sections(): [title: string, rows: Row[]][] {
           </>,
           "Bring back a saved view",
         ],
-        ["Locations", "Name markers, save and update views"],
+        ["Mark", "Mark what the panel shows"],
+        ["Locations", "Name markers, comment on them, copy them; save and update views"],
       ],
     ],
     [

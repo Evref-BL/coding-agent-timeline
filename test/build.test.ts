@@ -94,7 +94,6 @@ type RunResult = ReturnType<typeof run>;
 function stable(text: string | null): string {
   const data: Partial<PageData> = parse(text);
   delete data.built;
-  delete data.id; // a report's, made at random
   // A report's facts about the machine building it.
   for (const x of data.evidence ?? [])
     if (x.title === "This machine") x.facts = x.facts!.map(([l, v]) => [l, l === "Agent" ? v : "…"]);

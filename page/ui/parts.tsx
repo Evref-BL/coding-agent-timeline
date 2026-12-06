@@ -1,19 +1,35 @@
 // The parts the panel's views share: sections that fold, facts, bars, the
-// buttons that solo or hide lanes, the rows a press acts on, and the lists of
-// a turn's messages, subagents and calls.
+// buttons that solo or hide lanes, the rows a press acts on, the lists of a
+// turn's messages, subagents and calls, Copy, references and markers.
 
 import { Fragment, type ComponentChildren } from "preact";
 import type { AgentPrompt, Prompt } from "../../lib/data.ts";
+import { useState } from "preact/hooks";
 import { signal, type ReadonlySignal } from "@preact/signals";
-import { AP, D, FC, FMSG, KINDS, P, agentName, cDe, cF, cFail, cK, cS, cT, fCls, fMsg, pEnd } from "../data.ts";
-import { apiReason, dateOf, dfSec, fmtN, fmtWork } from "../format.ts";
+import { AP, D, FC, FMSG, KINDS, P, T0, agentName, cDe, cF, cFail, cK, cS, cT, fCls, fMsg, pEnd } from "../data.ts";
+import { apiReason, dateOf, dfFull, dfSec, fmtN, fmtWork } from "../format.ts";
 import { panel } from "../dom.ts";
 import { flushRenders } from "./flush.ts";
-import { state, toggled, view } from "../state.ts";
+import { settled, state, toggled, view } from "../state.ts";
 import { groupNames } from "../draw.ts";
-import { select } from "../hover.ts";
-import { pick } from "../picks.ts";
+import { openTarget, select } from "../hover.ts";
+import { copyText, pick } from "../picks.ts";
 import { hideLanes, selectMsg, soloLanes } from "../panel.ts";
+import {
+  centreOnMarker,
+  commentMarker,
+  deleteMarker,
+  keyOf,
+  markTarget,
+  markerText,
+  markers,
+  markersIn,
+  markersOn,
+  renameMarker,
+  targetOf,
+  type Marker,
+} from "../markers.ts";
+import { anchorOf, anchorText, refOf, sameTarget, targetName, type Target } from "../refs.ts";
 
 // ---- Sections ---------------------------------------------------------------
 // The sections shut, by id, which the page keeps.
@@ -38,6 +54,11 @@ export function toggleSection(id: string) {
   try {
     localStorage.setItem(SHUT_KEY, JSON.stringify([...shut.peek()]));
   } catch {}
+}
+
+/** Opens the section `id`, where it is shut, and keeps it so. */
+export function openSection(id: string) {
+  if (shut.peek().has(id)) toggleSection(id);
 }
 
 /** A section under a title that shuts and opens it: a button, which says
@@ -322,9 +343,9 @@ export function AllFoundLanes({ parts }: { parts: [g: string, keys: string[]][] 
 /** The controls of the panel that take the focus, in order: none disabled,
  * nor in a section shut. */
 const controls = () =>
-  [...(panel as HTMLElement).querySelectorAll<HTMLElement>("button, a[href], input, select, [role=button]")].filter(
-    (c) => !(c as HTMLButtonElement).disabled && c.getClientRects().length > 0,
-  );
+  [
+    ...(panel as HTMLElement).querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [role=button]"),
+  ].filter((c) => !(c as HTMLButtonElement).disabled && c.getClientRects().length > 0);
 
 /** What a press shows in the panel, as the press says, never guessed from
  * what the render kept: "same", the view it was in, as a step, a pick in or
@@ -585,6 +606,224 @@ export function Calls({ id, calls, max = 80 }: { id: string; calls: number[]; ma
           </OpenRow>
         ))}
       </ul>
+    </Section>
+  );
+}
+
+// ---- Copy ---------------------------------------------------------------------
+// The Copy button that copied last, by the token it holds, and whether it
+// could, for a moment.
+const copied = signal<{ by: symbol; ok: boolean } | null>(null);
+let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+async function copy(text: string, by: symbol) {
+  const ok = await copyText(text);
+  copied.value = { by, ok };
+  clearTimeout(copiedTimer);
+  copiedTimer = setTimeout(() => (copied.value = null), 1800);
+}
+/** A button that copies `text`, or what `text()` gives as it is pressed,
+ * and says whether it could: the button pressed only, which another view
+ * does not reuse. Its `data-${tag}` holds a text given as it is. */
+export function Copy({
+  text,
+  label = "Copy",
+  tag = "copy",
+  title,
+  id,
+  disabled,
+  of,
+}: {
+  text: string | (() => string);
+  label?: string;
+  tag?: string;
+  title?: string;
+  id?: string;
+  disabled?: boolean;
+  /** What it copies, where buttons beside it copy others: "marker 3". */
+  of?: string;
+}) {
+  const [own] = useState(() => Symbol("copy")),
+    c = copied.value,
+    shown = c?.by !== own ? label : c.ok ? "Copied" : "Select it to copy";
+  return (
+    <button
+      class="btn"
+      id={id}
+      title={title}
+      disabled={disabled}
+      aria-label={of ? `${shown} ${of}` : undefined}
+      {...{ ["data-" + tag]: typeof text === "string" ? text : "" }}
+      onClick={() => void copy(typeof text === "string" ? text : text(), own)}
+    >
+      {shown}
+    </button>
+  );
+}
+
+// ---- References ---------------------------------------------------------------
+/** The reference of what the panel shows, to copy: what an agent reads with
+ * `coding-agent-timeline show`, and the search box opens. Where the data
+ * holds no id of its own for it, its turn's or its session's. */
+export function RefLine({ t }: { t: Target }) {
+  const r = refOf(t);
+  if (!r) return null;
+  return (
+    <>
+      <div class="ref">
+        <code class="mono">{r.ref}</code>
+        <Copy text={r.ref} tag="ref" title="Copy its reference: paste it to an agent, or into the search box" />
+      </div>
+      {r.of && <p class="meta">{`Its ${r.of}'s reference: this page holds no id of its own for it.`}</p>}
+    </>
+  );
+}
+
+// ---- Markers ------------------------------------------------------------------
+/** Mark, which drops a marker on what the panel shows, anchored to it, and
+ * takes the focus to its comment. */
+export function MarkButton({ t }: { t: Target }) {
+  // What the page holds no id for has no marker of its own: M drops one at
+  // its time.
+  if (!anchorOf(t)) return null;
+  return (
+    <button
+      class="btn"
+      id="mark"
+      title="Drop a marker on it, at its time; its comment goes under Markers (M marks what the pointer is on)"
+      onClick={(e) => {
+        let key = 0;
+        keepFocus(e.currentTarget, "same", () => (key = markTarget(t)));
+        focusComment(key);
+      }}
+    >
+      Mark
+    </button>
+  );
+}
+
+/** Takes the focus to the comment of the marker `key` in the panel,
+ * opening its section where that is shut. */
+function focusComment(key: number) {
+  const box = () => (panel as HTMLElement).querySelector<HTMLElement>(`[data-key="${key}"] textarea`);
+  const sec = box()?.closest<HTMLElement>("[data-sec]")?.dataset.sec;
+  if (sec && shut.peek().has(sec)) {
+    openSection(sec);
+    flushRenders();
+  }
+  box()?.focus();
+}
+
+/** What a marker says beyond its name: the element it is on, or that its
+ * element is not on this page, and its comment, to type with `edit`, else
+ * to read. */
+export function MarkerNote({ m, n, edit = true }: { m: Marker; n: number; edit?: boolean }) {
+  const key = keyOf(m),
+    t = targetOf(m);
+  return (
+    <div class="mnote">
+      {t ? (
+        <div class="on">{`On ${targetName(t)}`}</div>
+      ) : m.at ? (
+        <div class="meta">{`Its element, ${anchorText(m.at)}, is not on this page: it marks the time only.`}</div>
+      ) : null}
+      {edit ? (
+        <textarea
+          class="comment"
+          rows={1}
+          value={m.c ?? ""}
+          placeholder="Comment"
+          aria-label={`Marker ${n}'s comment`}
+          onInput={(e) => commentMarker(key, e.currentTarget.value)}
+        />
+      ) : m.c ? (
+        <div class="said">{m.c}</div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Markers in the panel, each with its name, time, element and comment, to
+ * rename, copy and delete, and to comment on with `edit`; Open, or Go for a
+ * time marker, for those not on `here`, the element the panel shows. */
+function MarkerRows({ list, here, edit }: { list: readonly Marker[]; here?: Target; edit: boolean }) {
+  const all = markers.value;
+  return (
+    <ul class="list markers">
+      {list.map((m) => {
+        const key = keyOf(m),
+          n = all.indexOf(m) + 1,
+          t = targetOf(m);
+        return (
+          <li key={key} data-marker={n - 1} data-key={key}>
+            <div class="line">
+              <span class="num">{n}</span>
+              <input
+                class="name"
+                value={m.n}
+                aria-label={`Marker ${n}'s name`}
+                onChange={(e) => renameMarker(key, e.currentTarget.value)}
+              />
+              <span class="at">{dfFull.format(dateOf(m.t - T0))}</span>
+              {!(here && sameTarget(t, here)) && (
+                <button
+                  class="btn"
+                  data-go=""
+                  title={t ? `Open ${targetName(t)}` : "Centre the view on it"}
+                  onClick={(e) =>
+                    keepFocus(e.currentTarget, t ? "other" : "same", () => {
+                      centreOnMarker(key);
+                      if (t) openTarget(t);
+                    })
+                  }
+                >
+                  {t ? "Open" : "Go"}
+                </button>
+              )}
+              <Copy
+                text={() => markerText(markers.value.find((x) => keyOf(x) === key) ?? m)}
+                tag="mcopy"
+                of={`marker ${n}`}
+                title="Copy it as text: its number, name and time, its element's reference and its comment"
+              />
+              <button
+                class="btn"
+                data-del=""
+                aria-label={`Delete marker ${n}`}
+                title={`Delete marker ${n}`}
+                onClick={(e) => keepFocus(e.currentTarget, "same", () => deleteMarker(key))}
+              >
+                ×
+              </button>
+            </div>
+            <MarkerNote m={m} n={n} edit={edit} />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** The markers on the element the panel shows, `t`, with their comments to
+ * type, in the section `id`: nothing where none is. */
+export function MarkersOn({ id, t }: { id: string; t: Target }) {
+  const list = markersOn(t);
+  if (!list.length) return null;
+  return (
+    <Section id={id} title={`Markers · ${list.length}`}>
+      <MarkerRows list={list} here={t} edit />
+    </Section>
+  );
+}
+
+/** The markers in the range in view once it settled, their comments to
+ * read: nothing where none is. */
+export function MarkersInView() {
+  const { a, b } = settled.value,
+    list = markersIn(a, b);
+  if (!list.length) return null;
+  return (
+    <Section id="markers" title={`Markers · ${list.length}`}>
+      <MarkerRows list={list} edit={false} />
     </Section>
   );
 }

@@ -307,6 +307,9 @@ share, sections that fold, facts, bars and lists, in `ui/parts.tsx`.
 - A box that scrolls is keyed by what it shows, a turn's prompt and answer
   by the turn, a pick's body by the pick: the same element would keep the
   scroll of the one before.
+- A reference, and a marker's anchor, name an element by the ids its source
+  gives it, never by its index in the data, which another build changes:
+  `refs.ts` makes and reads both.
 - What a page someone sent links to goes through `webUrl`, which keeps an
   http(s) address only. The command for a session's report shows only where
   `reportCommand` takes its id for a session's, and its Copy button copies

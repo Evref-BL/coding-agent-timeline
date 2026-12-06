@@ -6,7 +6,8 @@ import { render } from "preact";
 import { $ } from "../dom.ts";
 import { SCOPES, state, toggled } from "../state.ts";
 import { allScopes, scopeLabel } from "../search.ts";
-import { setScope, typeSearch, typed } from "../controls.ts";
+import { goToRef, openRef, setScope, typeSearch, typed } from "../controls.ts";
+import { looksLikeRef } from "../refs.ts";
 import { Popover } from "./popover.tsx";
 
 function Scopes() {
@@ -65,8 +66,17 @@ function Search() {
         }
         aria-label="Search"
         value={typed.value}
-        onInput={(e) => typeSearch(e.currentTarget.value, (e as InputEvent).isComposing)}
+        onInput={(e) => {
+          typeSearch(e.currentTarget.value, (e as InputEvent).isComposing);
+          // A reference pasted opens what it names, and empties the search.
+          if ((e as InputEvent).inputType === "insertFromPaste") openRef(e.currentTarget.value);
+        }}
         onCompositionEnd={(e) => typeSearch(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || !looksLikeRef(e.currentTarget.value)) return;
+          e.preventDefault();
+          goToRef(e.currentTarget.value);
+        }}
       />
       <Popover name="scope" label={label} title={"Search in: " + label.toLowerCase()}>
         <Scopes />

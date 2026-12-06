@@ -15,7 +15,7 @@
 // empty when it is not a string, and everything that keeps the page whole
 // (indexes, ids, URLs, keys, times) is as strict as in the other.
 import { z } from "zod";
-import { COLOR_TOKEN, PAGE_KEYS, RESOURCE_KEY, SESSION_ID, VERSION } from "./data-rules.ts";
+import { COLOR_TOKEN, PAGE_KEYS, RECORD_ID, RESOURCE_KEY, SESSION_ID, VERSION } from "./data-rules.ts";
 /** What an export may leave out, as its `left` names them. */
 export const LEFT_OUT = [
   "prompts",
@@ -58,6 +58,11 @@ const url = (what: string) =>
     .describe(what);
 /** Strings the page goes by, which no reading lets be anything else. */
 const keys = (what: string) => z.array(z.string()).describe(what);
+const sessionId = (what: string) =>
+  z.string().regex(SESSION_ID, { error: "expected a session id: letters, digits, _ and -" }).describe(what);
+/** A record's id as the transcript gives it, which a reference ends with. */
+const recordId = (what: string) =>
+  z.string().regex(RECORD_ID, { error: "expected a record's id: 1 to 200 letters, digits, _, . and -" }).describe(what);
 
 /** The contract's schemas, with `plain` the schema of a text that is only
  * shown: a string, or in the lenient reading anything, read as empty when it
@@ -78,10 +83,8 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
 
   const session = z
     .object({
-      id: z
-        .string()
-        .regex(SESSION_ID, { error: "expected a session id: letters, digits, _ and -" })
-        .describe("its id: the first 8 characters of its UUID"),
+      id: sessionId("its id: the first 8 characters of its UUID"),
+      uid: sessionId("its whole id: the UUID Claude Code gave it, which its references spell").optional(),
       title: text("its title, as Claude Code names it, or empty"),
       p: index("projects", "its project"),
       entry: text("what it was started from: Claude Code's entrypoint, such as cli"),
@@ -106,6 +109,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
 
   const prompt = z
     .object({
+      id: recordId("its record's id in the transcript, which its references spell").optional(),
       s: index("sessions", "its session"),
       t: time("when it was sent"),
       e: time("when its turn ended: the agent's last message before the next prompt"),
@@ -137,6 +141,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
 
   const agentPrompt = z
     .object({
+      id: recordId("its record's id in the subagent's transcript, which its references spell").optional(),
       g: index("agents", "the subagent it was sent to"),
       t: time("when it was sent"),
       x: text("its text"),
@@ -255,6 +260,29 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
     })
     .describe("what the view has picked");
 
+  const anchor = z
+    .object({
+      s: sessionId("a session, by its whole id, or the start of it").optional(),
+      g: recordId("a subagent of the session, by its id").optional(),
+      p: recordId("a turn, or a subagent's prompt, by its prompt's id").optional(),
+      c: z
+        .string()
+        .min(1)
+        .max(300)
+        .describe("a call of the session: its id, or @TIME/TOOL as its reference spells it")
+        .optional(),
+      r: z.string().min(1).describe("a repository: owner/name, or its name").optional(),
+      h: z
+        .string()
+        .regex(/^[0-9a-f]+$/, { error: "expected a hash in hex" })
+        .describe("a commit of the repository, by its hash")
+        .optional(),
+      pr: count("a pull request of the repository, by its number").optional(),
+      tag: z.string().min(1).describe("a release of the repository, by its tag").optional(),
+      i: z.string().min(1).describe("a resource's item: its kind's key, project and name, joined by /").optional(),
+    })
+    .describe("what a marker is about, by the ids its source gives it, never by a place in the data");
+
   const view = z
     .object({
       side: z.boolean().describe("whether subagents' calls show").optional(),
@@ -270,7 +298,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       open: z.record(z.string(), z.boolean()).describe("the groups open, by key").optional(),
       shut: keys("the groups shut").optional(),
       subs: z
-        .array(z.string().regex(SESSION_ID, { error: "expected a session id: letters, digits, _ and -" }))
+        .array(sessionId("a session's id"))
         .describe("the sessions whose subagents have rows of their own, by id")
         .optional(),
       marks: keys("the marks the legend hides").optional(),
@@ -280,6 +308,8 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
             .object({
               t: z.number().min(-TIME_RANGE).max(TIME_RANGE).describe("its time, in seconds since 1970"),
               n: text("its name"),
+              c: text("its comment: the reader's own words").optional(),
+              at: anchor.optional(),
             })
             .describe("a marker"),
         )
@@ -314,7 +344,13 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
             "4 no result, 8 waits for the user's answer), tool, detail, prompt (or -1)",
         ),
       agents: z
-        .array(z.tuple([index("sessions", "its session"), ref("calls", "the call that started it")]))
+        .array(
+          z.tuple([
+            index("sessions", "its session"),
+            ref("calls", "the call that started it"),
+            recordId("its id in its session: its transcript's name, such as agent-a1b2c3").optional(),
+          ]),
+        )
         .describe("the subagents")
         .optional(),
       callAgents: z
@@ -378,10 +414,21 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .optional(),
       report: z.literal(1).describe("1 for a session's report").optional(),
       evidence: z.array(section).describe("a report's evidence: its own facts, then what tools say").optional(),
-      id: z.string().describe("an export's or report's id, at random, which its stored view is kept under").optional(),
+      id: z
+        .string()
+        .describe(
+          "what an export's or report's stored view and markers are kept under: an export's at random, a report's its session's, so that a report built again keeps them",
+        )
+        .optional(),
       span: z
         .tuple([time("start"), time("end")])
         .describe("an export's or report's range")
+        .optional(),
+      callIds: z
+        .array(
+          z.string().regex(/^[\w.-]{0,200}$/, { error: "expected a call's id: up to 200 letters, digits, _, . and -" }),
+        )
+        .describe("a report's calls' ids, by call: Claude Code's tool_use id, or empty where it gave none")
         .optional(),
       depth: z
         .object({
@@ -397,7 +444,22 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       "what a page of the timeline holds: its sessions, calls, commits, pull requests, releases and what plugins add",
     );
 
-  return { kind, session, prompt, agentPrompt, commit, pr, release, item, resource, plugin, section, view, pageData };
+  return {
+    kind,
+    session,
+    prompt,
+    agentPrompt,
+    commit,
+    pr,
+    release,
+    item,
+    resource,
+    plugin,
+    section,
+    anchor,
+    view,
+    pageData,
+  };
 }
 
 const strict = contract(() => z.string());
@@ -420,6 +482,8 @@ export type PluginData = z.output<typeof strict.plugin>;
 export type Section = z.output<typeof strict.section>;
 export type Depth = NonNullable<PageData["depth"]>;
 export type View = z.output<typeof strict.view>;
+export type Anchor = z.output<typeof strict.anchor>;
+export type SavedMarker = NonNullable<View["markers"]>[number];
 export type Picked = NonNullable<View["pick"]>;
 export type LeftOut = (typeof LEFT_OUT)[number];
 
@@ -558,6 +622,7 @@ function crossCheck(d: PageData, bad: Bad): void {
     });
   }
 
+  if (d.callIds && d.callIds.length !== n) bad(["callIds"], `expected one per call, ${n}, got ${d.callIds.length}`);
   if (d.depth) {
     if (d.depth.args.length !== n) bad(["depth", "args"], `expected one per call, ${n}, got ${d.depth.args.length}`);
     if (d.depth.answers.length !== n)

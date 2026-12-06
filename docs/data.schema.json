@@ -58,6 +58,11 @@
             "pattern": "^[\\w-]+$",
             "description": "its id: the first 8 characters of its UUID"
           },
+          "uid": {
+            "type": "string",
+            "pattern": "^[\\w-]+$",
+            "description": "its whole id: the UUID Claude Code gave it, which its references spell"
+          },
           "title": {
             "type": "string",
             "description": "its title, as Claude Code names it, or empty"
@@ -123,6 +128,11 @@
       "items": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,200}$",
+            "description": "its record's id in the transcript, which its references spell"
+          },
           "s": {
             "type": "integer",
             "minimum": 0,
@@ -309,11 +319,16 @@
             "type": "integer",
             "minimum": -1,
             "description": "the call that started it: an index into calls, or -1 for none"
+          },
+          {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,200}$",
+            "description": "its id in its session: its transcript's name, such as agent-a1b2c3"
           }
         ],
         "items": false,
         "minItems": 2,
-        "maxItems": 2
+        "maxItems": 3
       },
       "description": "the subagents"
     },
@@ -330,6 +345,11 @@
       "items": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[\\w.-]{1,200}$",
+            "description": "its record's id in the subagent's transcript, which its references spell"
+          },
           "g": {
             "type": "integer",
             "minimum": 0,
@@ -1040,7 +1060,7 @@
     },
     "id": {
       "type": "string",
-      "description": "an export's or report's id, at random, which its stored view is kept under"
+      "description": "what an export's or report's stored view and markers are kept under: an export's at random, a report's its session's, so that a report built again keeps them"
     },
     "span": {
       "type": "array",
@@ -1062,6 +1082,14 @@
       "minItems": 2,
       "maxItems": 2,
       "description": "an export's or report's range"
+    },
+    "callIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[\\w.-]{0,200}$"
+      },
+      "description": "a report's calls' ids, by call: Claude Code's tool_use id, or empty where it gave none"
     },
     "depth": {
       "type": "object",
@@ -1221,7 +1249,8 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[\\w-]+$"
+            "pattern": "^[\\w-]+$",
+            "description": "a session's id"
           },
           "description": "the sessions whose subagents have rows of their own, by id"
         },
@@ -1246,6 +1275,62 @@
               "n": {
                 "type": "string",
                 "description": "its name"
+              },
+              "c": {
+                "type": "string",
+                "description": "its comment: the reader's own words"
+              },
+              "at": {
+                "type": "object",
+                "properties": {
+                  "s": {
+                    "type": "string",
+                    "pattern": "^[\\w-]+$",
+                    "description": "a session, by its whole id, or the start of it"
+                  },
+                  "g": {
+                    "type": "string",
+                    "pattern": "^[\\w.-]{1,200}$",
+                    "description": "a subagent of the session, by its id"
+                  },
+                  "p": {
+                    "type": "string",
+                    "pattern": "^[\\w.-]{1,200}$",
+                    "description": "a turn, or a subagent's prompt, by its prompt's id"
+                  },
+                  "c": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300,
+                    "description": "a call of the session: its id, or @TIME/TOOL as its reference spells it"
+                  },
+                  "r": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "a repository: owner/name, or its name"
+                  },
+                  "h": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]+$",
+                    "description": "a commit of the repository, by its hash"
+                  },
+                  "pr": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "a pull request of the repository, by its number"
+                  },
+                  "tag": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "a release of the repository, by its tag"
+                  },
+                  "i": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "a resource's item: its kind's key, project and name, joined by /"
+                  }
+                },
+                "description": "what a marker is about, by the ids its source gives it, never by a place in the data"
               }
             },
             "required": [

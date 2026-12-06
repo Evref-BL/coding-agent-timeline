@@ -50,7 +50,9 @@ export function search() {
   });
   if (in_("sessions")) {
     S.forEach((x, i) => {
-      if (visibleProject(x.p) && (has(sessionName(i)) || has(D.projects[x.p]) || has(x.id))) {
+      // Its id matches whole or by its start, as a reference spells it.
+      const byId = [x.id, x.uid].some((v) => typeof v === "string" && v.toLowerCase().startsWith(q));
+      if (visibleProject(x.p) && (has(sessionName(i)) || has(D.projects[x.p]) || byId)) {
         m.session[i] = 1;
         m.sessions.push(i);
       }

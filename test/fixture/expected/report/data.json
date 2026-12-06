@@ -29,6 +29,7 @@
  "sessions": [
   {
    "id": "cccc3333",
+   "uid": "cccc3333-0000-4000-8000-000000000003",
    "title": "Parser loader",
    "p": 0,
    "entry": "claude-desktop",
@@ -39,6 +40,7 @@
  ],
  "prompts": [
   {
+   "id": "cccc3333-u001",
    "s": 0,
    "t": 0,
    "e": 1920,
@@ -410,9 +412,25 @@
    "text": "MessageNotUnderstood: Parser>>tokens\n3 November 2026 3:02:01.25 pm\n\nParser(Object)>>doesNotUnderstand: #tokens\n\tReceiver: a Parser"
   }
  ],
+ "id": "report-cccc3333-0000-4000-8000-000000000003",
  "span": [
   -60,
   1980
+ ],
+ "callIds": [
+  "toolu_c01",
+  "toolu_c02",
+  "toolu_c03",
+  "toolu_c04",
+  "toolu_c05",
+  "toolu_c06",
+  "toolu_c07",
+  "toolu_c13",
+  "toolu_c08",
+  "toolu_c09",
+  "toolu_c10",
+  "toolu_c12",
+  "toolu_c11"
  ],
  "depth": {
   "args": [

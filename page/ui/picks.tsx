@@ -5,8 +5,6 @@
 
 import { Fragment, type ComponentChildren } from "preact";
 import type { Picked } from "../../lib/data.ts";
-import { useState } from "preact/hooks";
-import { signal } from "@preact/signals";
 import {
   AG,
   AP,
@@ -55,26 +53,20 @@ import { dateOf, dfDay, dfFull, dfFullSec, fmt, fmtDur, fmtIn, fmtUsd, prNum, we
 import { sessionName } from "../search.ts";
 import { itemKey, repoKey } from "../lanes.ts";
 import { releaseOf, releaseParts } from "../draw.ts";
-import {
-  PICK_STEPS,
-  REPORTS,
-  closePick,
-  copyText,
-  pick,
-  pickSiblings,
-  pickTurn,
-  reportCommand,
-  stepPick,
-} from "../picks.ts";
+import { PICK_STEPS, REPORTS, closePick, pick, pickSiblings, pickTurn, reportCommand, stepPick } from "../picks.ts";
 import {
   Answer,
   Calls,
+  Copy,
   Fact,
   KindBars,
   LaneSet,
   ListSection,
+  MarkButton,
+  MarkersOn,
   Messages,
   OpenRow,
+  RefLine,
   Section,
   Subagents,
   failMessage,
@@ -154,28 +146,6 @@ const PrRow = ({ i }: { i: number }) => {
 };
 
 // ---- A session's report -------------------------------------------------------
-// The Copy button that copied last, by the token it holds, and whether it
-// could, for a moment.
-const copied = signal<{ by: symbol; ok: boolean } | null>(null);
-let copiedTimer: ReturnType<typeof setTimeout> | undefined;
-async function copy(text: string, by: symbol) {
-  const ok = await copyText(text);
-  copied.value = { by, ok };
-  clearTimeout(copiedTimer);
-  copiedTimer = setTimeout(() => (copied.value = null), 1800);
-}
-/** A button that copies `text`, which shows beside it, and says whether it
- * could: the button pressed only, which another pick's view does not
- * reuse. */
-function Copy({ text }: { text: string }) {
-  const [own] = useState(() => Symbol("copy")),
-    c = copied.value;
-  return (
-    <button class="btn" data-copy={text} onClick={() => void copy(text, own)}>
-      {c?.by !== own ? "Copy" : c.ok ? "Copied" : "Select it to copy"}
-    </button>
-  );
-}
 /** The command that writes the session `s`'s report, to copy: none for an
  * id the page does not take for a session's. */
 function ReportBox({ s }: { s: number }) {
@@ -719,6 +689,7 @@ export function PickView({ q }: { q: Picked }) {
         >
           Zoom to it
         </button>
+        <MarkButton t={q} />
         <button
           class="btn"
           id="cl"
@@ -728,6 +699,8 @@ export function PickView({ q }: { q: Picked }) {
           Close
         </button>
       </div>
+      <RefLine t={q} />
+      <MarkersOn id="v-markers" t={q} />
       <PickLanes q={q} />
       <div class="facts">{shown.facts}</div>
       {/* The pick's own: its boxes that scroll start at their top on another. */}
