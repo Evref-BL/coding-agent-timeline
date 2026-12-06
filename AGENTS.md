@@ -106,11 +106,10 @@ popovers and the panel's views did.
 - A surface writes its markup in JSX, its text and attributes as values,
   which Preact escapes: the page opens pages other people send. Oxlint
   checks that no markup comes from a string.
-- What a click does, a key does: a control is a button, or a field, which
-  the keyboard reaches and presses, even where it looks like text, as the
-  legend's marks and its groups' names do. One that shows or hides
-  something says so by `aria-pressed`: a legend's group is `mixed` while
-  some of its marks show.
+- The legend's marks and its groups' names look like text and are
+  buttons, which the keyboard reaches and presses as a click does. Each
+  says by `aria-pressed` whether what it shows or hides shows: a group's
+  name is `mixed` while some of its marks show.
 
 The toolbar's popovers, each a button and a box under it, are written on
 `ui/popover.tsx`: the search's scope in `ui/search.tsx`, Hidden in
