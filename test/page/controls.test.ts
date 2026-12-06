@@ -254,6 +254,35 @@ test("M drops a marker where the pointer is; Locations names it, and saves views
   assert.deepEqual(errors, []);
 });
 
+test("a click on a marker's flag centres the view on it, keeping its width, and ↶ goes back", async () => {
+  const range = async () => [await page.inputValue("#from"), await page.inputValue("#to")];
+  await page.fill("#from", "2026-11-02T09:00");
+  await page.fill("#to", "2026-11-02T11:00");
+  await page.locator("#to").press("Enter");
+  const box = (await page.locator("#tl").boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.8, box.y + 200);
+  await page.keyboard.press("m");
+  // The range is kept in the zoom history once it rests.
+  await page.waitForTimeout(600);
+  const flag = (await tooltips()).find((h) => h.t.startsWith("Marker 1 · marker 1\n"))!;
+  await page.mouse.click(flag.x, flag.y);
+  const [from, to] = await range();
+  assert.equal(Date.parse(to) - Date.parse(from), 2 * 3600e3, "the view's width changed");
+  assert.ok(from > "2026-11-02T09:00", "the view did not move to the marker");
+  // The flag is in the middle of the view now.
+  const middle = await page.evaluate(() => {
+      const tl = document.querySelector("#tl")!,
+        r = tl.getBoundingClientRect();
+      return r.x + 210 + (tl.clientWidth - 210 - 10) / 2;
+    }),
+    moved = (await tooltips()).find((h) => h.t.startsWith("Marker 1 · marker 1\n"))!;
+  assert.ok(Math.abs(moved.x - middle) < 8, `the flag is at ${moved.x}, the middle at ${middle}`);
+  await page.waitForTimeout(600);
+  await page.locator("#zback").click();
+  assert.deepEqual(await range(), ["2026-11-02T09:00", "2026-11-02T11:00"]);
+  assert.deepEqual(errors, []);
+});
+
 test("a click outside closes Locations, keeping the name typed in it; an export holds none of it", async () => {
   await page.locator("#locBtn").click();
   await page.locator("#vsave").click();
