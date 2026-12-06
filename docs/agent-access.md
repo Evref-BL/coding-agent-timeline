@@ -23,6 +23,29 @@ The functions behind them return the same objects: `sessions`, `search`,
 `show`, `resolve`, and `isMissing` to tell an answer from what cannot be
 found, in `lib/access.ts`; `calls`, `events` and `prs` in `lib/work.ts`.
 
+## Hosts
+
+The commands read Claude Code's sessions and Codex's threads alike, each
+named by a reference that starts with its host, `claude:` or `codex:`.
+Codex keeps its threads in `~/.codex`, or the folder `CODEX_HOME` names:
+`sessions/` and `archived_sessions/`, one rollout of JSON lines per
+thread, compressed with zstd or not, a long thread in several. A thread's
+title is the last name Codex's index gives it, else its first prompt.
+
+What Codex records is read as Claude Code's is:
+
+- Messages, calls and results are the model's history. What Codex adds to
+  a user message for the agent to read (its environment, `AGENTS.md`,
+  skills, the editor's context before the person's words) is the host's
+  context, and its notices of a subagent's end are notifications.
+- The calls the `exec` tool makes itself, MCP tools', shell commands and
+  file changes, are calls too, of the agent that ran `exec`, named as the
+  model names them: `mcp__SERVER__TOOL`, `exec_command`, `apply_patch`.
+- A call failed where Codex says so: a shell's exit code other than 0, a
+  patch's, or an MCP call that Codex marked failed.
+- Codex names to the tools it runs no thread, so a Codex session's current
+  turn is not left out of `calls` and `prs`.
+
 ## Where it looks
 
 Without an option, `sessions` and `search` look in the sessions started in
@@ -364,6 +387,15 @@ started and its tool's name, an MCP tool's own after the last `__`, such as
 its agent started several calls of it in that second: `#2` is the second of
 them. A subagent's call has the subagent's id before `@`. `show` and
 `resolve` take it, and answer the call by its id.
+
+Codex's threads are named the same way, from `codex:`: `codex:THREAD` for
+a thread, `codex:THREAD/RECORD` for a message by its id, a call or its
+result by its `call_id`, and a turn by Codex's turn id. A subagent is a
+thread of its own that Codex starts from another; it is that thread's
+subagent, `codex:THREAD/SUBAGENT/RECORD`, its id the subagent thread's.
+Where Codex gave a message no id, as it did before version 0.142, the
+message is named by `o` and its ordinal, the number Codex gives each item
+of a thread's history, such as `codex:019a…/o31`.
 
 A fork's transcript copies its parent's records with their ids. A copied
 record is the session's that wrote it first: its reference names that

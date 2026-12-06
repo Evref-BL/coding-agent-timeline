@@ -20,7 +20,7 @@ and needs no server, only a browser from 2023 or later. Any view of it exports
 as a page of its own, holding only what that view shows, to send or to host
 anywhere.
 
-It reads Claude Code's sessions today.
+The page shows Claude Code's sessions. The [agent commands](docs/agent-access.md) read Codex's threads too.
 
 ![A day of six sessions over three repositories: each session's prompts and tool calls by kind, the Pharo image they ran, and the commits, pull requests and release they led to; beside it, the calls in view by kind and tool.](docs/timeline.png)
 
