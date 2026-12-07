@@ -6,6 +6,8 @@ Plugins add a context, as `plugins/pharo.ts` does; the base names none.
 Other tools add evidence to a session's report, through `--evidence` or the
 package's `report` function, and the timeline names none of them either:
 what `lib/index.ts` exports is the package's promise to them, under semver.
+The `/viewer` and `/data` exports are the browser and dataset promises;
+`docs/embedding.md` describes their ownership and lifecycle.
 
 ## What stays on the machine
 
@@ -107,12 +109,19 @@ them, in the code, the docs, the page's text and the commits.
 The page is `page/`: `index.html`, its shell and markup; `style.css`;
 TypeScript modules, one per area, from the data to the export; and its
 surfaces, in `ui/`. `main.ts` is the entry: it imports every module, then
-draws. Modules run once each,
+draws. Modules run once each inside a statically bundled factory,
 depth first as their imports reach them, and esbuild makes their top-level
 `let`s `var`s: a module that reads another's value at its top level gets
 `undefined` if that module has not run yet. Read other modules' values in
-functions; constants every module needs live in `dom.ts`, which imports
-nothing. `npm run build:page` bundles them with esbuild into one inline
+functions; constants every module needs live in `dom.ts`. `environment.ts`
+receives the instance's data, its roots and owned browser effects from the
+factory. An embedded page is split across roots, one per surface a host
+placed (`browser/surfaces.ts`), so a module reaches the page through `env`:
+`env.byId`, `env.query`, `env.active()` for the focus, `env.modal()` for an
+open dialog, `env.listenRoot` for the keys and presses, and `env.adopt` to
+bring an overlay into the surface that opens it; never `document`. A region
+of `index.html` a host may place apart is one of the surfaces' regions.
+`npm run build:page` bundles them with esbuild into one inline
 module of `dist/template.html`, the template the build writes each page
 with; `npm run build`, `npm test` and the page tests build it first. Keep
 the bundle one module, with no `import()`: the page's policy runs one script,
@@ -123,9 +132,12 @@ wires, and leaves drawing to `main.ts`. A `let` is set only in the module
 that declares it; another module calls a setter it exports. The page is
 type-checked without strict mode so far, by `page/tsconfig.json`.
 
-`npm run watch:page` rebuilds on each change to `page/` and writes
+`npm run watch:page` rebuilds the template and public browser runtimes when
+`page/`, `browser/` or the data contract changes. It also writes
 `dist/dev/timeline.html`, the tests' made-up machine, to open in a browser
-and reload.
+and reload. Browser TypeScript emits declarations only; esbuild owns its
+runtime outputs and checks every build layer against the bundled dependency
+notice and audit list.
 
 ## The page's surfaces
 
@@ -360,11 +372,12 @@ share, sections that fold, facts, bars and lists, in `ui/parts.tsx`.
   A Copy button stays, and takes the focus back from the field it copies
   from where the clipboard refuses.
 
-The packages the page bundles are devDependencies: the package's users
-install none of them. `BUNDLED`, in `scripts/build-page.ts`, names them: the
-script opens with their licences, read from their LICENSE files, and
-`npm run audit:page` audits them, which `npm audit --omit=dev` leaves out.
-The build fails when it bundles a package `BUNDLED` does not name.
+`BUNDLED`, in `scripts/build-page.ts`, names the packages admitted to every
+browser build layer, including the validator. Each script opens with their
+licences, read from their LICENSE files, and `npm run audit:page` audits
+them. Some are devDependencies compiled into the page, so an audit that omits
+development dependencies misses shipped code. The build fails when any layer
+bundles a package `BUNDLED` does not name.
 
 ## The page's shared state
 

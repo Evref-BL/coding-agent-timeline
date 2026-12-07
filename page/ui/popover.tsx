@@ -1,3 +1,4 @@
+import { env } from "../environment.ts";
 // The page's popovers: the toolbar's, each a button and a box under it that
 // it opens and closes, and the lane colours, a box a right-click opens. One
 // is open at a time. A press outside the element that holds its box, and its
@@ -29,7 +30,7 @@ export function openPopover(name: string, to: HTMLElement | null) {
  * and not every browser commits a field it takes away. With `refocus`, the
  * focus that was in the box goes back to where it came from. */
 function close(refocus = false) {
-  const field = document.activeElement as HTMLElement,
+  const field = env.active() as HTMLElement,
     inside = $(`${open.value}Pop`).contains(field),
     to = back;
   if (inside) field.blur();
@@ -57,9 +58,19 @@ export function closePopover(name: string, refocus = false) {
 // A press outside the element that holds the open popover's box, and its
 // button, closes it: on another popover's button too, which then opens its
 // own, and on the timeline, where a right-click opens the colours.
-document.addEventListener("pointerdown", (e) => {
+env.listenRoot("pointerdown", (e) => {
   if (open.value && !$(`${open.value}Pop`).parentElement.contains(e.target as Node)) close();
 });
+
+// A surface taken out, or a host's press outside the timeline's surfaces,
+// closes it too.
+env.onLeave(() => {
+  if (open.value) close();
+});
+if (!env.standalone)
+  env.listen(env.document, "pointerdown", (e) => {
+    if (open.value && !e.composedPath().some((node) => (node as Element).tagName === "CAT-VIEWER")) close();
+  });
 
 // Esc closes the popover open, before the page's keys see it, and does
 // nothing else: the next Esc is the page's, or a search field's, which keeps
@@ -67,11 +78,11 @@ document.addEventListener("pointerdown", (e) => {
 // it came from, a toolbar popover's button; from elsewhere, as the search
 // field, it stays. The Esc that ends a composition is the field's, and a
 // modal dialog over the popover takes its own.
-addEventListener(
+env.listenGlobal(
   "keydown",
   (e) => {
     if (e.isComposing || e.keyCode === 229) return;
-    if (e.key !== "Escape" || !open.value || document.querySelector("dialog:modal")) return;
+    if (e.key !== "Escape" || !open.value || env.modal()) return;
     e.stopPropagation();
     e.preventDefault();
     close(true);

@@ -21,7 +21,7 @@
     {
       // The page is type-checked without strict null checks so far, which
       // this rule needs.
-      "files": ["page/**"],
+      "files": ["page/**", "browser/**"],
       "rules": { "typescript/no-useless-default-assignment": "off" }
     },
     {
@@ -30,7 +30,7 @@
       // the properties that write a string as markup, or parse it into
       // elements, on whatever object: a guard against a mistake, which a
       // name looked up another way passes.
-      "files": ["page/**"],
+      "files": ["page/**", "browser/**"],
       "rules": {
         "eslint/no-restricted-properties": [
           "error",

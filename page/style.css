@@ -1,4 +1,5 @@
-:root {
+:root,
+.cat-root {
   --page: #f9f9f9;
   --surface: #ffffff;
   --surface-2: #f2f3f5;
@@ -23,7 +24,8 @@
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme="light"]),
+  .cat-root:not([data-theme="light"]) {
     --page: #0b0b0b;
     --surface: #191919;
     --surface-2: #222326;
@@ -47,7 +49,8 @@
     color-scheme: dark;
   }
 }
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+.cat-root[data-theme="dark"] {
   --page: #0b0b0b;
   --surface: #191919;
   --surface-2: #222326;
@@ -74,11 +77,13 @@
   box-sizing: border-box;
 }
 html,
-body {
+body,
+.cat-root {
   height: 100%;
   margin: 0;
 }
-body {
+body,
+.cat-root {
   background: var(--page);
   color: var(--ink);
   font:
@@ -414,7 +419,8 @@ input[type="search"] {
   font-size: 12px;
   margin-right: auto;
 }
-.expView iframe {
+.expView iframe,
+.expView .preview-page {
   flex: 1;
   border: 0;
   width: 100%;
@@ -1029,13 +1035,20 @@ a.btn {
 .fold-top svg {
   transition: transform 0.15s;
 }
-body.top-folded .fold-top svg {
+body.top-folded .fold-top svg,
+.cat-root.top-folded .fold-top svg {
   transform: rotate(180deg);
 }
+/* The header folds the page's own regions; surfaces shown apart do not
+   fold one another away. */
 body.top-folded .controls,
+.cat-surface-page.top-folded .controls,
 body.top-folded .stats,
+.cat-surface-page.top-folded .stats,
 body.top-folded .legend,
-body.top-folded .overview {
+.cat-surface-page.top-folded .legend,
+body.top-folded .overview,
+.cat-surface-page.top-folded .overview {
   display: none;
 }
 .tl-box {
@@ -1313,21 +1326,107 @@ a {
     overflow: auto;
     height: auto;
   }
-  main {
+  :where(body) main {
     flex-direction: column;
   }
-  .tl-wrap {
+  :where(body) .tl-wrap {
     height: 70vh;
     flex: none;
   }
-  .panel {
+  :where(body) .panel {
     width: auto;
     max-height: none;
   }
-  .tl-box {
+  :where(body) .tl-box {
     flex: none;
   }
-  .panel-box .panel {
+  :where(body) .panel-box .panel {
+    flex: 1;
+  }
+  :where(body) input[type="search"] {
+    width: 100%;
+  }
+  :where(body) .find {
+    width: 100%;
+  }
+  :where(body) .find input[type="search"] {
+    flex: 1;
+    width: auto;
+  }
+}
+
+/* Embedded geometry is owned by this disposable host, not the document. */
+:host {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  container: cat-viewer / size;
+}
+.cat-root {
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+.cat-root .tip,
+.cat-root .colors {
+  position: absolute;
+  max-width: min(380px, calc(100cqw - 16px));
+  max-height: calc(100cqh - 16px);
+  overflow: auto;
+}
+/* A surface shown apart: the strips take their content's height, and the
+   timeline and the panel fill the host's element, which sizes them. */
+:host([surface="header"]),
+:host([surface="counts"]),
+:host([surface="legend"]),
+:host([surface="strip"]) {
+  block-size: auto;
+  container-type: inline-size;
+}
+.cat-surface-header,
+.cat-surface-counts,
+.cat-surface-legend,
+.cat-surface-strip {
+  height: auto;
+  overflow: visible;
+}
+.cat-surface-timeline .tl-box,
+.cat-surface-panel .panel-box {
+  flex: 1;
+  min-height: 0;
+}
+.cat-surface-panel .panel {
+  flex: 1;
+  width: auto;
+}
+/* The host lays its surfaces out: they do not fold one another away. */
+.cat-surface-timeline .fold,
+.cat-surface-panel .fold,
+.cat-surface-header .fold-top {
+  display: none;
+}
+@container cat-viewer (max-width: 900px) {
+  .cat-surface-page {
+    overflow: auto;
+  }
+  .cat-surface-page main {
+    overflow: visible;
+    flex: none;
+    flex-direction: column;
+  }
+  :where(.cat-surface-page) .tl-wrap {
+    height: 70cqh;
+    flex: none;
+  }
+  :where(.cat-surface-page) .panel {
+    width: auto;
+    max-height: none;
+  }
+  :where(.cat-surface-page) .tl-box {
+    flex: none;
+  }
+  :where(.cat-surface-page) .panel-box .panel {
     flex: 1;
   }
   input[type="search"] {

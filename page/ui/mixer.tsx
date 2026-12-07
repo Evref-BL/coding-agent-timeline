@@ -170,7 +170,7 @@ function open(r: Channel) {
  * right-click on it does, and the context menu's key or ⇧F10. */
 function colours(r: Channel, name: HTMLElement) {
   const at = name.getBoundingClientRect();
-  openColors(r.key, at.left, at.bottom, name);
+  openColors(r.key, at.left, at.bottom, name, name);
 }
 
 /** A channel: its name, which opens it, or its colours, its S and ×, its

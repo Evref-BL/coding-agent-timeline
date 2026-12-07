@@ -25,7 +25,15 @@
       "types": "./dist/lib/index.d.ts",
       "default": "./dist/lib/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./viewer": {
+      "types": "./dist/browser/index.d.ts",
+      "default": "./dist/viewer.js"
+    },
+    "./data": {
+      "types": "./dist/browser/data.d.ts",
+      "default": "./dist/browser/data.js"
+    }
   },
   "bin": {
     "coding-agent-timeline": "dist/bin/coding-agent-timeline.js"
@@ -39,11 +47,11 @@
     "node": ">=22.15.0"
   },
   "scripts": {
-    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && npm run build:page",
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && tsc -p browser/tsconfig.build.json && npm run build:page",
     "build:page": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/build-page.ts",
     "watch:page": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/build-page.ts --watch",
     "prepack": "npm run build",
-    "typecheck": "tsc -p tsconfig.json && tsc -p test/page/tsconfig.json && tsc -p page/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/page/tsconfig.json && tsc -p page/tsconfig.json && tsc -p browser/tsconfig.json",
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -64,11 +72,15 @@
     "@playwright/test": "1.65.1",
     "@preact/signals": "2.11.4",
     "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "preact": "11.3.0",
     "prettier": "3.10.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "7.0.2"
   },
   "dependencies": {

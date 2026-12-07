@@ -1,3 +1,4 @@
+import { env } from "../environment.ts";
 // The parts the panel's views share: sections that fold, facts, bars, the
 // buttons that solo or hide lanes, the rows a press acts on, the lists of a
 // turn's messages, subagents and calls, Copy, references and markers.
@@ -38,7 +39,7 @@ const shut = signal<ReadonlySet<string>>(
   new Set(
     (() => {
       try {
-        const v = JSON.parse(localStorage.getItem(SHUT_KEY) || "[]");
+        const v = JSON.parse(env.storage.getItem(SHUT_KEY) || "[]");
         return Array.isArray(v) ? v : [];
       } catch {
         return [];
@@ -52,7 +53,7 @@ export const shutSections: ReadonlySignal<ReadonlySet<string>> = shut;
 export function toggleSection(id: string) {
   shut.value = toggled(shut.peek(), [id], !shut.peek().has(id));
   try {
-    localStorage.setItem(SHUT_KEY, JSON.stringify([...shut.peek()]));
+    env.storage.setItem(SHUT_KEY, JSON.stringify([...shut.peek()]));
   } catch {}
 }
 
@@ -361,7 +362,7 @@ export type Shows = "same" | "other";
  * hides it, the focus goes to the control now at its place, the next one,
  * else the one before: never to the page. */
 export function keepFocus(control: HTMLElement, shows: Shows, act: () => void) {
-  const had = document.activeElement === control,
+  const had = env.active() === control,
     at = controls().indexOf(control);
   act();
   flushRenders();
@@ -380,7 +381,7 @@ export function keepFocus(control: HTMLElement, shows: Shows, act: () => void) {
  * does where the focus is in the panel; elsewhere, the focus stays, and
  * another view scrolls the panel to its top all the same. */
 export function keyKeepsFocus(shows: Shows, act: () => void) {
-  const had = document.activeElement;
+  const had = env.active();
   if (had instanceof HTMLElement && panel.contains(had)) return keepFocus(had, shows, act);
   act();
   flushRenders();
@@ -618,8 +619,8 @@ let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 async function copy(text: string, by: symbol) {
   const ok = await copyText(text);
   copied.value = { by, ok };
-  clearTimeout(copiedTimer);
-  copiedTimer = setTimeout(() => (copied.value = null), 1800);
+  env.clearTimeout(copiedTimer);
+  copiedTimer = env.setTimeout(() => (copied.value = null), 1800);
 }
 /** A button that copies `text`, or what `text()` gives as it is pressed,
  * and says whether it could: the button pressed only, which another view

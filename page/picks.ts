@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // What a click opens in the panel: a commit, pull request, release, call,
 // subagent's prompt, session or resource. Its view is ui/picks.tsx.
 
@@ -183,16 +184,16 @@ export async function copyText(t) {
     return true;
   } catch {}
   // A field to copy from takes the focus a moment: it goes back after.
-  const had = document.activeElement,
-    ta = document.createElement("textarea");
+  const had = env.active(),
+    ta = env.document.createElement("textarea");
   ta.value = t;
   ta.style.position = "fixed";
   ta.style.opacity = "0";
-  document.body.appendChild(ta);
+  env.layer(had).appendChild(ta);
   ta.select();
   let ok = false;
   try {
-    ok = document.execCommand("copy");
+    ok = env.document.execCommand("copy");
   } catch {}
   ta.remove();
   if (had instanceof HTMLElement && had.isConnected) had.focus({ preventScroll: true });

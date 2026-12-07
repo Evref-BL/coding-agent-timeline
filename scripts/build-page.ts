@@ -8,21 +8,21 @@
 import esbuild from "esbuild";
 import fs from "node:fs";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
+import { pagePolicy } from "../lib/build.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PAGE = path.join(ROOT, "page");
-const ENTRY = path.join(PAGE, "main.ts");
+const BROWSER = path.join(ROOT, "browser");
 export const TEMPLATE = path.join(ROOT, "dist", "template.html");
 const DEV = path.join(ROOT, "dist", "dev");
 
-/** The packages bundled into the page, which every page and export ships:
- * the script opens with their licences, and `npm run audit:page` audits
- * them. The build fails when what it bundles is not this list. */
-export const BUNDLED = ["preact", "@preact/signals", "@preact/signals-core"];
+/** Packages admitted to all browser bundles: their notices and audit share
+ * this list, and every build layer rejects an unlisted package. */
+export const BUNDLED = ["preact", "@preact/signals", "@preact/signals-core", "zod"];
 
-/** The script's opening comment: each bundled package's copyright, and the
- * licence they share, from their LICENSE files. */
+/** The scripts' opening notice, grouped by the packages' licence texts. */
 function notice(): string {
   const copyright = /^Copyright .*$/gm;
   const read = BUNDLED.map((name) => {
@@ -30,13 +30,16 @@ function notice(): string {
     return { name, lines: text.match(copyright) ?? [], terms: text.replace(copyright, "").replace(/\n{3,}/g, "\n\n") };
   });
   if (read.some((l) => !l.lines.length)) throw new Error("each bundled package's LICENSE is to name its copyright");
-  if (new Set(read.map((l) => l.terms)).size !== 1)
-    throw new Error("the bundled packages' licences differ: scripts/build-page.ts is to write each in the notice");
+  const groups = new Map<string, typeof read>();
+  for (const item of read) groups.set(item.terms, [...(groups.get(item.terms) ?? []), item]);
   const text = [
-    "The page bundles these packages, under the licence below.",
-    ...read.flatMap((l) => l.lines.map((line) => `${l.name}: ${line}`)),
-    "",
-    ...read[0].terms.trim().split("\n"),
+    "Licences carried with CAT's browser bundles.",
+    ...[...groups].flatMap(([terms, items]) => [
+      "",
+      ...items.flatMap((item) => item.lines.map((line) => `${item.name}: ${line}`)),
+      "",
+      ...terms.trim().split("\n"),
+    ]),
   ];
   if (text.some((line) => line.includes("*/"))) throw new Error("a bundled package's licence cannot hold */");
   return "/*!\n" + text.map((line) => (line ? " * " + line : " *")).join("\n") + "\n */";
@@ -54,9 +57,15 @@ function bundled(result: esbuild.BuildResult): Set<string> {
 
 // The surfaces' JSX is compiled as page/tsconfig.json says, which esbuild
 // reads: Preact's automatic runtime, bundled with the rest.
+function checked(result: esbuild.BuildResult): esbuild.BuildResult {
+  const unknown = [...bundled(result)].filter((name) => !BUNDLED.includes(name));
+  if (unknown.length)
+    throw new Error(`Unregistered bundled packages: ${unknown.join(", ")}; update BUNDLED, its notice and audit first`);
+  return result;
+}
+
 const options: esbuild.BuildOptions = {
   absWorkingDir: ROOT,
-  entryPoints: [ENTRY],
   bundle: true,
   format: "esm",
   platform: "browser",
@@ -89,38 +98,126 @@ function template(script: string): string {
 }
 
 function write(result: esbuild.BuildResult): string {
-  const got = bundled(result);
-  if (got.size !== BUNDLED.length || BUNDLED.some((name) => !got.has(name)))
-    throw new Error(
-      `the page bundles ${[...got].join(", ") || "no package"}, and BUNDLED in scripts/build-page.ts names ${BUNDLED.join(", ")}`,
-    );
+  checked(result);
   const page = template(result.outputFiles![0].text);
   fs.mkdirSync(path.dirname(TEMPLATE), { recursive: true });
   fs.writeFileSync(TEMPLATE, page);
   return page;
 }
 
-/** Writes dist/template.html. */
-export async function buildPage(): Promise<void> {
-  write(await esbuild.build({ ...options, banner: { js: notice() } }));
-}
-
-/** A template for a script that reads the page's own values, as
- * `npm run docs:parts` reads its layout: its module runs `after` once the
- * page's modules have run. `after` is a module of page/, which imports
- * them by `./`. It is answered, never written: the template the package
- * ships holds no such module. */
-export async function probeTemplate(after: string): Promise<string> {
-  const { entryPoints: _, ...rest } = options;
+/** Bundle the existing module graph inside one statically scoped instance. */
+async function core(after = ""): Promise<{ source: string; files: string[] }> {
   const result = await esbuild.build({
-    ...rest,
-    stdin: { contents: `import "./main.ts";\n${after}`, resolveDir: PAGE, sourcefile: "probe.ts", loader: "ts" },
+    ...options,
+    format: "iife",
+    globalName: "CATCore",
+    stdin: { contents: `export * from "./entry.ts";\n${after}`, resolveDir: PAGE, sourcefile: "core.ts", loader: "ts" },
   });
-  return template(result.outputFiles![0].text);
+  checked(result);
+  return {
+    source: `export function createCore(catEnvironment) {\n${result.outputFiles![0].text}\nreturn CATCore;\n}`,
+    files: [
+      ...Object.keys(result.metafile!.inputs)
+        .filter((file) => !file.includes("node_modules") && fs.existsSync(path.resolve(ROOT, file)))
+        .map((file) => path.resolve(ROOT, file)),
+      path.join(PAGE, "index.html"),
+      path.join(PAGE, "style.css"),
+      path.join(ROOT, "lib/data.ts"),
+      ...fs.readdirSync(BROWSER, { recursive: true, encoding: "utf8" }).map((file) => path.join(BROWSER, file)),
+    ],
+  };
 }
 
-/** Rebuilds the template on each change to page/, and writes a page of the
- * fixture with it, to open in a browser and reload. */
+function generated(after = ""): esbuild.Plugin {
+  return {
+    name: "cat-viewer",
+    setup(build) {
+      build.onResolve({ filter: /^cat:/ }, (args) => ({ path: args.path, namespace: "cat" }));
+      build.onLoad({ filter: /^cat:core$/, namespace: "cat" }, async () => {
+        const built = await core(after);
+        return { contents: built.source, loader: "js", watchFiles: built.files };
+      });
+      build.onLoad({ filter: /^cat:shell$/, namespace: "cat" }, () => {
+        const html = fs.readFileSync(path.join(PAGE, "index.html"), "utf8");
+        const shell = /<body>([\s\S]*?)<script type="text\/plain"/.exec(html)?.[1];
+        if (!shell || /<script\b/i.test(shell)) throw new Error("the viewer shell must be static markup");
+        const style = fs.readFileSync(path.join(PAGE, "style.css"), "utf8");
+        return {
+          contents: `export const shell=${JSON.stringify(shell)}; export const style=${JSON.stringify(style)};`,
+          loader: "js",
+        };
+      });
+      build.onLoad({ filter: /^cat:template$/, namespace: "cat" }, () => {
+        const text = fs.readFileSync(TEMPLATE, "utf8");
+        return {
+          contents: `export const packedTemplate=${JSON.stringify(gzipSync(text).toString("base64"))}; export const policy=${JSON.stringify(pagePolicy(text))};`,
+          loader: "js",
+        };
+      });
+    },
+  };
+}
+
+function standalone(after = ""): esbuild.BuildOptions {
+  return {
+    ...options,
+    entryPoints: [path.join(BROWSER, "standalone.ts")],
+    plugins: [generated(after)],
+    banner: { js: notice() },
+  };
+}
+
+/** Browser runtime JS is bundled; tsc emits its declarations only. */
+async function browserAssets(): Promise<void> {
+  for (const [entry, output] of [
+    ["data.ts", "browser/data.js"],
+    ["index.ts", "viewer.js"],
+  ]) {
+    const result = checked(
+      await esbuild.build({
+        ...options,
+        entryPoints: [path.join(BROWSER, entry)],
+        plugins: [
+          generated(),
+          {
+            name: "private-validator",
+            setup(build) {
+              if (entry === "index.ts")
+                build.onResolve({ filter: /^\.\/data\.ts$/ }, () => ({ path: "./browser/data.js", external: true }));
+            },
+          },
+        ],
+        // Zod's global configuration lives in this validator bundle only.
+        // Its interpreter never probes eval or changes the host's Zod settings.
+        ...(entry === "data.ts"
+          ? { minify: true, treeShaking: true, define: { globalThis: "catValidatorGlobals" } }
+          : {}),
+        banner: {
+          js:
+            notice() +
+            (entry === "data.ts" ? "\nconst catValidatorGlobals = { __zod_globalConfig: { jitless: true } };" : ""),
+        },
+      }),
+    );
+    const file = path.join(ROOT, "dist", output);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, result.outputFiles![0].text);
+  }
+}
+
+/** Writes the offline page and every importable browser runtime. */
+export async function buildPage(): Promise<void> {
+  write(await esbuild.build(standalone()));
+  await browserAssets();
+}
+
+/** A probe runs its private module inside the same instance as the page. */
+export async function probeTemplate(after: string): Promise<string> {
+  const result = await esbuild.build(standalone(after));
+  return template(checked(result).outputFiles![0].text);
+}
+
+/** Rebuilds all browser outputs and the fixture page on source changes. */
 async function watch(): Promise<void> {
   const { writePage } = await import("../lib/build.ts");
   const data = JSON.parse(
@@ -129,23 +226,24 @@ async function watch(): Promise<void> {
   data.built = new Date().toISOString();
   const blob = JSON.stringify(data);
   const context = await esbuild.context({
-    ...options,
-    banner: { js: notice() },
+    ...standalone(),
     plugins: [
+      generated(),
       {
         name: "page",
         setup(build) {
           // The shell and the style are no module's imports: they are
           // watched as the entry's.
-          build.onLoad({ filter: /[\\/]page[\\/]main\.ts$/ }, (args) => ({
+          build.onLoad({ filter: /[\\/]browser[\\/]standalone\.ts$/ }, (args) => ({
             contents: fs.readFileSync(args.path, "utf8"),
             loader: "ts",
             watchFiles: [path.join(PAGE, "index.html"), path.join(PAGE, "style.css")],
           }));
-          build.onEnd((result) => {
+          build.onEnd(async (result) => {
             if (result.errors.length) return;
             try {
               write(result);
+              await browserAssets();
               writePage(DEV, blob);
             } catch (e) {
               console.error((e as Error).message);
@@ -156,7 +254,7 @@ async function watch(): Promise<void> {
     ],
   });
   await context.watch();
-  console.log("watching page/; reload the page after each change");
+  console.log("watching page/, browser/ and the data contract; reload after each change");
 }
 
 // Run as a script, not imported by the page tests' setup.

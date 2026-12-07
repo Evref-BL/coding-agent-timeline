@@ -1,10 +1,11 @@
+import { env } from "../environment.ts";
 // Export, a popover of the toolbar: the view as a page of its own, what it
 // keeps, and the page previewed over this one.
 
-import { render } from "preact";
+import { render } from "./render.ts";
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { effect, signal, type ReadonlySignal } from "@preact/signals";
-import type { LeftOut } from "../../lib/data.ts";
+import type { LeftOut, PageData } from "../../lib/data.ts";
 import { D, EXPORT_KEEP, PLUGINS, REPORT } from "../data.ts";
 import { fmt } from "../format.ts";
 import { $ } from "../dom.ts";
@@ -248,35 +249,47 @@ const Export = () => (
 // ---- Preview ----------------------------------------------------------------
 // The export in a frame over the page, as someone opening the file sees it:
 // a modal dialog, which the page's keys wait for.
-const previewed = signal<{ html: string; name: string; id: string } | null>(null);
+const previewed = signal<{ html: string; name: string; id: string; data: PageData } | null>(null);
 /** Previews the export the box shows, and closes the box. */
 async function preview(snap: Snapshot) {
   const html = await snap.file;
+  env.adopt($("exportPreview"), $("expBtn"));
   closePopover("exp");
-  previewed.value = { html, name: snap.name, id: snap.d.id };
+  previewed.value = { html, name: snap.name, id: snap.d.id, data: snap.d };
 }
 /** Takes the preview away, with what its page kept, and gives the focus back
  * to Export's button. */
-function closePreview(id: string) {
+function closePreview(id: string, refocus = true) {
   previewed.value = null;
   // The frame shares this page's storage: what it kept goes with it.
   try {
-    for (const k of Object.keys(localStorage))
-      if (k.startsWith("usage-timeline.export.") && k.endsWith("." + id)) localStorage.removeItem(k);
+    for (const k of env.storage.keys())
+      if (k.startsWith("usage-timeline.export.") && k.endsWith("." + id)) env.storage.removeItem(k);
   } catch {}
-  $("expBtn").focus();
+  if (refocus) $("expBtn").focus();
 }
+// A surface taken out takes the preview away, closed.
+env.onLeave(() => {
+  const p = previewed.value;
+  if (!p) return;
+  const dialog = $("exportPreview").querySelector("dialog");
+  if (dialog?.open) dialog.close();
+  closePreview(p.id, false);
+});
 // Shown while there is a preview. Close and Esc close it, and the page takes
 // the focus back once it is closed: a modal dialog leaves nothing else to
 // focus while it shows.
 function Preview() {
   const p = previewed.value,
     dialog = useRef<HTMLDialogElement>(null),
+    viewport = useRef<HTMLDivElement>(null),
     close = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (!p) return;
+    if (dialog.current.open) dialog.current.close();
     dialog.current.showModal();
     close.current.focus();
+    if (env.preview) return env.preview(viewport.current, p.data);
   }, [p]);
   if (!p) return null;
   const done = () => {
@@ -295,7 +308,11 @@ function Preview() {
           Close
         </button>
       </div>
-      <iframe title="Preview of the export" srcdoc={p.html} />
+      {env.preview ? (
+        <div class="preview-page" ref={viewport} />
+      ) : (
+        <iframe title="Preview of the export" srcdoc={p.html} />
+      )}
     </dialog>
   );
 }

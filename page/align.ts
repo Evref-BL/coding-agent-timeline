@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // Align at start: what is in view, each from its own start.
 
 import {
@@ -47,7 +48,7 @@ const ALIGN_KEY = "usage-timeline.align";
 export let align = null,
   alignPref = (() => {
     try {
-      return JSON.parse(localStorage.getItem(ALIGN_KEY) || "null") || {};
+      return JSON.parse(env.storage.getItem(ALIGN_KEY) || "null") || {};
     } catch {
       return {};
     }
@@ -402,7 +403,7 @@ function openAlign(by = alignPref.by) {
   if (!ALIGN_UNITS[by]) by = "sessions";
   alignPref.by = by;
   try {
-    localStorage.setItem(ALIGN_KEY, JSON.stringify(alignPref));
+    env.storage.setItem(ALIGN_KEY, JSON.stringify(alignPref));
   } catch {}
   alignC.hidden = false;
   $("alignBtn").setAttribute("aria-pressed", "true");
@@ -445,7 +446,7 @@ function sizeAlign() {
   alignC.height = Math.round(alignC.clientHeight * dpr);
   drawAlign();
 }
-new ResizeObserver(sizeAlign).observe(alignC);
+new env.ResizeObserver(sizeAlign).observe(alignC);
 const aW = () => alignC.clientWidth,
   aH = () => alignC.clientHeight;
 const axOf = (e) => GUTTER + ((e - align.x0) / align.span) * (aW() - GUTTER - 10);
@@ -546,12 +547,12 @@ const sameTip = (h, was) =>
   h.r === was.r &&
   along(h) === along(was);
 let aDrag = null;
-alignC.addEventListener("pointerdown", (e) => {
+env.listen(alignC, "pointerdown", (e) => {
   if (e.button !== 0) return;
   aDrag = { x: e.clientX, y: e.clientY, x0: align.x0, top: align.top, moved: false };
   alignC.setPointerCapture(e.pointerId);
 });
-alignC.addEventListener("pointermove", (e) => {
+env.listen(alignC, "pointermove", (e) => {
   if (aDrag) {
     const dx = e.clientX - aDrag.x,
       dy = e.clientY - aDrag.y;
@@ -573,7 +574,7 @@ alignC.addEventListener("pointermove", (e) => {
   else showTip(alignTip, h, e);
   tipWas = h;
 });
-alignC.addEventListener("pointerup", (e) => {
+env.listen(alignC, "pointerup", (e) => {
   const d = aDrag;
   aDrag = null;
   if (!d || d.moved) return;
@@ -584,14 +585,15 @@ alignC.addEventListener("pointerup", (e) => {
   else if (h.kind === "commit" || h.kind === "pr" || h.kind === "release") pick(h.kind, h.i);
   else align.U.open(h.R);
 });
-alignC.addEventListener("pointerleave", () => {
+env.listen(alignC, "pointerleave", () => {
   if (align) {
     align.hover = null;
     hideTip();
     drawAlign();
   }
 });
-alignC.addEventListener(
+env.listen(
+  alignC,
   "wheel",
   (e) => {
     e.preventDefault();

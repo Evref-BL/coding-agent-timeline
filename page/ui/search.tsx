@@ -2,7 +2,7 @@
 // search looks in. Both are in #find, so that a press in the field leaves the
 // scope open.
 
-import { render } from "preact";
+import { render } from "./render.ts";
 import { $ } from "../dom.ts";
 import { SCOPES, state, toggled } from "../state.ts";
 import { allScopes, scopeLabel } from "../search.ts";

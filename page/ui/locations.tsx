@@ -2,7 +2,7 @@
 // name, comment on, copy, go to, update and delete. M marks what the pointer
 // is on, and 1 to 9 bring a view back.
 
-import { render } from "preact";
+import { render } from "./render.ts";
 import { T0 } from "../data.ts";
 import { dateOf, dfDay, dfFull } from "../format.ts";
 import { $ } from "../dom.ts";

@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // The range strip: the whole period in one band, and the view's place in it.
 
 import { N, cS, cSe, dataStart, nowRel } from "./data.ts";
@@ -26,7 +27,7 @@ export function drawOverview() {
   if (!ovBins) return;
   const w = ov.clientWidth,
     h = ov.clientHeight,
-    r = window.devicePixelRatio || 1;
+    r = env.window.devicePixelRatio || 1;
   ov.width = Math.round(w * r);
   ov.height = Math.round(h * r);
   octx.setTransform(r, 0, 0, r, 0, 0);

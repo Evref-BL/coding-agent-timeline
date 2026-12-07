@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // The panel beside the timeline: what its controls do, and when it renders.
 // Its views are the surface of ui/panel.tsx, with the mixer of ui/mixer.tsx
 // and a pick's view of ui/picks.tsx.
@@ -29,6 +30,7 @@ export function renderPanel() {
   foldTip();
   placeFold();
   syncHistory();
+  env.selectionChanged();
 }
 /** Scrolls the panel to the message selected, once, where `state.msgScroll`
  * asks it, as a click on its mark on the timeline does: after the render,
@@ -137,6 +139,7 @@ export function selectMsg(kind: "msg" | "amsg", k: number, off: number, ans: boo
   if (t < view.a || t > view.b) setView(t - span / 2, t + span / 2);
   else drawAll();
   syncHistory();
+  env.selectionChanged();
 }
 /** Outlines the failed calls `q` picks, or none when they are those
  * outlined already, and lists them in the panel. */

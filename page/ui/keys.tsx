@@ -2,16 +2,26 @@
 // platform's keys. ? and the ? button open it; Esc, or a click beside it,
 // closes it.
 
-import { Fragment, render, type ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
+import { render } from "./render.ts";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { $, MAC } from "../dom.ts";
+import { env } from "../environment.ts";
 
 // Whether the sheet shows.
 const open = signal(false);
-export function openKeys() {
+export function openKeys(from: Element | null = env.active()) {
+  // Its dialog opens in the surface the key or the button was in.
+  env.adopt($("keysSheet"), from);
   open.value = true;
 }
+// A surface taken out takes the sheet with it, closed.
+env.onLeave(() => {
+  const dialog = $("keys") as HTMLDialogElement | null;
+  if (dialog?.open) dialog.close();
+  open.value = false;
+});
 
 /** Keys, each in its cap, a space apart. */
 const k = (...keys: string[]) =>
@@ -152,6 +162,8 @@ function KeysSheet() {
   const dialog = useRef<HTMLDialogElement>(null),
     shown = open.value;
   useLayoutEffect(() => {
+    // A sheet left open where the dialog was not modal opens again as one.
+    if (shown && dialog.current.open && !dialog.current.matches(":modal")) dialog.current.close();
     if (shown && !dialog.current.open) dialog.current.showModal();
     else if (!shown && dialog.current.open) dialog.current.close();
   }, [shown]);
@@ -179,4 +191,4 @@ export function mountKeys() {
   render(<KeysSheet />, $("keysSheet"));
 }
 
-$("keysBtn").onclick = openKeys;
+$("keysBtn").onclick = (e) => openKeys(e.currentTarget as Element);

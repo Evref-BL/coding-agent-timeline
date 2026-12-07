@@ -3,7 +3,8 @@
 // that hides it on the timeline or shows it again; a group's name, all of the
 // group's.
 
-import { render, type ComponentChildren } from "preact";
+import { type ComponentChildren } from "preact";
+import { render } from "./render.ts";
 import { AP, KINDS, RT, apKind, cap, kindMark, numWord } from "../data.ts";
 import { $ } from "../dom.ts";
 import { markOn } from "../state.ts";

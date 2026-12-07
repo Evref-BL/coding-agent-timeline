@@ -1,7 +1,6 @@
-// Audits the packages bundled into the page, which every page and export
-// ships. They are devDependencies, which `npm audit --omit=dev` leaves out,
-// and the other devDependencies are tools that never reach a page: this
-// reads npm's whole audit and fails on the bundled packages only.
+// Audits all browser bundles, including dependencies declared for Node and
+// devDependencies compiled into the page. Other development tools never
+// reach a browser: read npm's whole audit and fail on bundled packages only.
 //   npm run audit:page
 import { spawnSync } from "node:child_process";
 import { BUNDLED } from "./build-page.ts";

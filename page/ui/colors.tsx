@@ -1,3 +1,4 @@
+import { env } from "../environment.ts";
 // A lane's colour: a dialog a right-click on the lane header opens at the
 // pointer, and a right-click, the context menu's key or ⇧F10 on the lane's
 // name in the panel's Lanes under the name: a popover that shares the one
@@ -6,7 +7,7 @@
 // what had it as a choice or Esc closes it; a press outside closes it too,
 // and so does the focus leaving it.
 
-import { render } from "preact";
+import { render } from "./render.ts";
 import { useCallback } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { cap } from "../data.ts";
@@ -62,8 +63,9 @@ function Colors() {
   const show = useCallback(
     (box: HTMLDivElement) => {
       if (box.hidden || !at) return;
-      box.style.left = Math.min(innerWidth - box.offsetWidth - 8, at.x) + "px";
-      box.style.top = Math.min(innerHeight - box.offsetHeight - 8, at.y) + "px";
+      const point = env.point(at.x, at.y, box);
+      box.style.left = Math.max(point.left + 8, Math.min(point.right - box.offsetWidth - 8, point.x)) + "px";
+      box.style.top = Math.max(point.top + 8, Math.min(point.bottom - box.offsetHeight - 8, point.y)) + "px";
       (box.querySelector<HTMLElement>('[aria-pressed="true"]') ?? box.querySelector("button"))?.focus();
     },
     [at],
@@ -75,13 +77,14 @@ function Colors() {
   );
 }
 
-/** Opens the colours of the lane `key` at `x`, `y` in the window: the focus
- * goes back to `back` from them. Open for the lane already, they stay as
+/** Opens the colours of the lane `key` at `x`, `y` in the window, beside
+ * `from`, which opened them: the focus goes back to `back` from them. Open for the lane already, they stay as
  * they are: the context menu's key opens them as it goes down, and a
  * browser may send its menu's event for it too. A press elsewhere closes
  * them before a right-click opens them again. */
-export function openColors(key: string, x: number, y: number, back: HTMLElement | null) {
+export function openColors(key: string, x: number, y: number, back: HTMLElement | null, from: Element) {
   if (isOpen("color") && target.value?.key === key) return;
+  env.adopt($("colors"), from);
   target.value = Object.freeze({ key, x, y });
   openPopover("color", back);
 }
@@ -98,11 +101,11 @@ export function mountColors() {
   let tab = false;
   // The browser's menu has no use over the swatches. On Windows, the context
   // menu's key brings it as it comes up, once the focus is in them.
-  host.addEventListener("contextmenu", (e) => e.preventDefault());
-  host.addEventListener("keydown", (e) => {
+  env.listen(host, "contextmenu", (e) => e.preventDefault());
+  env.listen(host, "keydown", (e) => {
     tab = e.key === "Tab";
   });
-  host.addEventListener("focusout", (e) => {
+  env.listen(host, "focusout", (e) => {
     const to = e.relatedTarget as Node | null,
       tabbed = tab;
     tab = false;
@@ -114,13 +117,13 @@ export function mountColors() {
 // page: where it goes back to from the colours. Where the press closes a
 // toolbar popover that had it in its box, which goes, it is its button.
 let before: HTMLElement | null = null;
-tl.addEventListener("pointerdown", () => {
-  if (!$("colorPop")?.contains(document.activeElement)) before = focusBack(document.activeElement);
+env.listen(tl, "pointerdown", () => {
+  if (!$("colorPop")?.contains(env.active())) before = focusBack(env.active());
 });
-tl.addEventListener("contextmenu", (e) => {
+env.listen(tl, "contextmenu", (e) => {
   const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null,
     key = got && laneKey(got.L);
   if (!key) return;
   e.preventDefault();
-  openColors(key, e.clientX, e.clientY, before);
+  openColors(key, e.clientX, e.clientY, before, tl);
 });
