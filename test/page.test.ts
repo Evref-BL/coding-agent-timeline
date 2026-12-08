@@ -19,6 +19,9 @@ import { calls, events } from "../lib/work.ts";
 import type { CallsAnswer } from "../lib/work.ts";
 import { makeFixture } from "./fixture/make.ts";
 
+// The machine's answers come from the CLI, run in the fixture's zone; the
+// page's are read here, so this process takes the same zone.
+process.env.TZ = "Europe/Paris";
 const BIN = path.join(import.meta.dirname, "..", "bin", "coding-agent-timeline.ts");
 const C = "cccc3333-0000-4000-8000-000000000003";
 
