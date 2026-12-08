@@ -17,6 +17,7 @@ coding-agent-timeline cost --since 2026-12-05        # what the work cost, the s
 coding-agent-timeline events --kind plugin           # the plugins installed and updated
 coding-agent-timeline prs --state merged             # the pull requests worked on, with the work on each
 coding-agent-timeline page --repo shop --all         # the page of the work on a repository's pull requests
+coding-agent-timeline calls --page report-6f0c1a2b.html  # the calls of a report someone sent
 ```
 
 The status is 0 for an answer, 1 for a reference that cannot be found, with
@@ -90,6 +91,64 @@ Where no session started in the folder or under it, `scope` says so in
 The session asking, named by `CLAUDE_CODE_SESSION_ID` in the agent's
 environment, is named once in `scope.current`. Its current turn, the question
 being asked, is never a hit; its earlier turns are.
+
+## A page
+
+`--page FILE` reads a page of the timeline instead of this machine: a
+session's report someone sent, or a whole timeline. `sessions`, `search`,
+`show`, `resolve`, `calls`, `cost` and `events` take it, and answer what they
+would of the same sessions here, as far as the page holds them. Only the
+page's data is read, as the page reads it; none of its script runs. A page
+of another version of the data, or whose data the page cannot read, is
+refused.
+
+```json
+{"scope":{"page":"/Users/x/Downloads/timeline.html","sessions":9,"lacks":["depth","ids"]}, …}
+```
+
+- The page's sessions are the scope: `--project` and `--session` narrow it;
+  the folder plays no part, and a relative `FILE` is read from it. A page
+  names a project as it shows it, such as `Probe · work`: `--project` takes
+  that name. No session asks: a page's turns are all answered.
+- `scope.lacks` names what the page does not hold: the parts a report left
+  out, as `--keep` names them; `depth`, each call's arguments and answer,
+  which a whole timeline never holds; and `ids`, its calls' own ids. A call
+  without its arguments gives what it acted on as its `args`, or none, and
+  an empty answer; a prompt a report left out reads empty.
+- A call without its id is `call-N`, a prompt `prompt-N` and a subagent
+  `agent-K`, their places in the page: references only that page answers.
+  `resolve` gives each call's `page` reference, by its time and tool, which
+  holds in any page of the session and on the machine it ran on. Its `file`
+  is the page and the session, `timeline.html#claude:ID`, and its `line`
+  the record's place in what the page holds of that session.
+- A prompt keeps its number in its session's whole transcript, as the page
+  shows it, even in a report cut to a window: `#38` is the prompt the page
+  labels 38.
+- `scope.warnings` names the page's text that is not text, read as empty.
+- A turn is a prompt and what followed until the next, as the page draws it:
+  a prompt queued while the agent worked opens one of its own, and a Codex
+  turn is named by its prompt. An agent's answer is one message, however
+  many it was written in, and a message is named by its turn's reference: a
+  page holds no message's id. A subagent's messages and calls are in the
+  turn of its prompt before them, where the page holds that prompt's id.
+- A tool is named as the page shows it, such as `pharo · evaluate`, which
+  `--tool` takes; a reference by time and tool takes its own name,
+  `evaluate`, as here.
+- `sessions` adds a report's `evidence`: its sections, each with its facts
+  and its text, a long text cut in its middle, blanked as all answers are.
+- `cost` counts each turn's figures, which is what a page holds of the
+  requests: by `turn` by default, never by `who`, `agent` or `model`, nor
+  with `--who`. A turn counts whole at its prompt's time, for `--since`,
+  `--until`, `--split` and the times it is counted by. A cache write for an
+  hour counts in `cacheWrite`; `webSearch` is what a turn cost beyond its
+  tokens; a page holds no mean context, nor `agents` and `fresh`.
+- `events` answers the page's releases and the settings and guidance its
+  calls wrote, as far as what they acted on names the file: without
+  `depth`, a call holds only the file's name, which tells `CLAUDE.md`,
+  `AGENTS.md`, `SKILL.md` and `.mcp.json` alone. Its `lacks` names `plugin`
+  and `host`, which only this machine holds.
+- The MCP server keeps the two pages it read last, and reads a page again
+  when its file changes.
 
 ## sessions
 

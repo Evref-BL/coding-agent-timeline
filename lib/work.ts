@@ -12,6 +12,7 @@ import {
   NotFound,
   argsOf,
   currentOf,
+  discover,
   discoverAll,
   inWindow,
   lineFilter,
@@ -20,6 +21,7 @@ import {
   parseRef,
   partOf,
   readAll,
+  readerOf,
   refOf,
   scopeAnswer,
   scoped,
@@ -31,8 +33,17 @@ import { ArgumentError } from "./errors.ts";
 import { textOf } from "./failures.ts";
 import { git, repoName, run, sameRepo } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
+import { readPage } from "./page-source.ts";
 import { secretsRedactor } from "./redact.ts";
-import type { HostName, LineCalls, LineHolds, LineSelection, SessionSource, SourceRecord } from "./sources.ts";
+import type {
+  HostName,
+  LineCalls,
+  LineHolds,
+  LineSelection,
+  SessionSource,
+  SourceReader,
+  SourceRecord,
+} from "./sources.ts";
 import { localDay } from "./time.ts";
 
 // --- Lines read --------------------------------------------------------------
@@ -43,10 +54,11 @@ function byCalls(
   found: SessionSource[],
   wanted: (calls: LineCalls, line: Buffer, holds: LineHolds) => boolean,
 ): LineSelection {
-  const hostOf = new Map<string, HostName>();
-  for (const s of found) for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) hostOf.set(loc, s.host);
+  const readers = new Map<string, SourceReader>();
+  for (const s of found)
+    for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) readers.set(loc, readerOf(s));
   return (loc) => {
-    const reader = READERS[hostOf.get(loc) ?? "claude"];
+    const reader = readers.get(loc) ?? READERS.claude;
     return (line, holds) => wanted(reader.lineCalls(line, holds), line, holds);
   };
 }
@@ -234,7 +246,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   const inTime = (t: number | null): t is number =>
     t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
 
-  const found = discoverAll();
+  const found = discover(o);
   const present = new Set(found.map((s) => s.id));
   const hostOf = new Map(found.map((s) => [s.id, s.host]));
   const original = originals(present, holders(found));
@@ -331,7 +343,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       ref: refOf(c.host, c.session, c.agent, partOf(c.id)),
       t: stamp(c.t),
       tool: c.tool,
-      args: argsOf(redact, c.tool, c.input ?? {}),
+      args: c.input == null ? "" : argsOf(redact, c.tool, c.input),
       ...(c.end !== null && { secs: secs(c.end - c.t) }),
       ...(c.error && { error: true as const }),
       ...(c.waits && { waits: true as const }),
@@ -468,18 +480,25 @@ export interface ChangeEvent {
 }
 
 /** What events answers: the changes, newest first, and how many were left
- * out. */
+ * out; of a page, the page, and the kinds asked for that a page does not
+ * hold, as they are this machine's. */
 export interface EventsAnswer {
+  page?: string;
+  lacks?: EventKind[];
+  /** The page's text that is not text, read as empty. */
+  warnings?: string[];
   events: ChangeEvent[];
   more?: number;
 }
 
-/** What events takes: which kinds, the time, how many at most. */
+/** What events takes: which kinds, the time, how many at most, and a page
+ * to read instead of this machine. */
 export interface EventsOptions {
   kinds?: readonly string[];
   since?: number;
   until?: number;
   limit?: number;
+  page?: string;
 }
 
 const WRITES = new Set(["Edit", "Write", "MultiEdit"]);
@@ -542,12 +561,15 @@ export function events(o: EventsOptions = {}): EventsAnswer {
     t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
   const out: (Omit<ChangeEvent, "t"> & { t: number })[] = [];
 
-  if (wants("plugin"))
+  // A page holds its sessions' calls and the releases it shows, not what
+  // this machine installed or ran.
+  const page = o.page ? readPage(o.page) : null;
+  if (wants("plugin") && !page)
     for (const r of Object.values(READERS))
       for (const c of r.changes?.() ?? []) if (inTime(c.t)) out.push({ t: c.t, kind: c.kind, what: c.what });
 
   if (wants("host") || wants("config") || wants("guidance") || wants("release")) {
-    const found = discoverAll();
+    const found = discover(o);
     const present = new Set(found.map((s) => s.id));
     const hostOf = new Map(found.map((s) => [s.id, s.host]));
     const original = originals(present, holders(found));
@@ -576,7 +598,13 @@ export function events(o: EventsOptions = {}): EventsAnswer {
       if (original(r) === null) return;
       if (r.type === "call") {
         if (r.name === null || !WRITES.has(r.name) || !inTime(r.t)) return;
-        const file = r.input && typeof r.input === "object" ? (r.input as { file_path?: unknown }).file_path : null;
+        // A page without its calls' arguments holds what each acted on.
+        const file =
+          r.input && typeof r.input === "object"
+            ? (r.input as { file_path?: unknown }).file_path
+            : page && typeof r.input === "string"
+              ? r.input
+              : null;
         if (typeof file !== "string") return;
         const kind = changeKind(file);
         if (kind === null || !wants(kind)) return;
@@ -602,12 +630,12 @@ export function events(o: EventsOptions = {}): EventsAnswer {
       }
     };
     const got: InScope = scoped(
-      { all: true, since: o.since, until: o.until },
+      { all: true, since: o.since, until: o.until, ...(page && { page: o.page }) },
       (sources, want) => readAll(sources, onRecord, want ? wanted : () => false),
       found,
     );
 
-    if (wants("host")) {
+    if (wants("host") && !page) {
       // A version is first seen in the first session of all that ran it,
       // whatever the time asked for: those before it are read too, of each
       // only what places its records, which says its version.
@@ -658,7 +686,12 @@ export function events(o: EventsOptions = {}): EventsAnswer {
     }
     out.push(...once.values());
 
-    if (wants("release")) {
+    if (wants("release") && page) {
+      const d = page.data;
+      for (const r of d.releases)
+        if (inTime(d.t0 + r.t))
+          out.push({ t: d.t0 + r.t, kind: "release", what: `tagged ${r.r.split("/").at(-1)} ${r.g}` });
+    } else if (wants("release")) {
       const cwds = new Set<string>();
       for (const s of got.sessions) for (const c of s.cwds) cwds.add(c);
       out.push(...tagsIn(cwds).filter((e) => inTime(e.t)));
@@ -666,7 +699,14 @@ export function events(o: EventsOptions = {}): EventsAnswer {
   }
   out.sort((a, b) => b.t - a.t || a.what.localeCompare(b.what));
   const shown = out.slice(0, limit).map((e) => ({ ...e, t: stamp(e.t) }));
-  return { events: shown, ...(out.length > shown.length && { more: out.length - shown.length }) };
+  const lacks = page ? (["plugin", "host"] as const).filter(wants) : [];
+  return {
+    ...(page && { page: page.file }),
+    ...(lacks.length && { lacks }),
+    ...(page?.warnings && { warnings: page.warnings }),
+    events: shown,
+    ...(out.length > shown.length && { more: out.length - shown.length }),
+  };
 }
 
 /** The tags of the repositories that hold the folders, each repository

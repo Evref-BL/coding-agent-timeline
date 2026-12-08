@@ -35,6 +35,7 @@ import type { GithubPr, MergeRequest, Release } from "./forges.ts";
 import { GIT_COMMIT, GIT_OPTS, authorPattern, commitUrl, readGit, sameRepo } from "./git.ts";
 import type { Commit, Repo } from "./git.ts";
 import { log, quietly } from "./log.ts";
+import { readPageFile, reportSpan, withProblems } from "./page-file.ts";
 import { READERS } from "./hosts/index.ts";
 import { identity, redactor } from "./redact.ts";
 import type { Redactor, Who } from "./redact.ts";
@@ -1403,60 +1404,18 @@ export function writePage(dir: string, blob: string, out = path.join(dir, "timel
   return out;
 }
 
-// The largest data a received page may unpack to: a whole machine's timeline
-// is tens of MB.
-const MAX_DATA = 512 * 2 ** 20;
-
 /** A page of the timeline that someone sent, such as a session's report,
  * written to `out` with this template: only the data it holds is read, so
- * nothing else of the file runs. */
+ * nothing else of the file runs. What is written is what was read, and only
+ * that. */
 export function openPage(file: string, out: string): string {
-  let html: string;
-  try {
-    html = fs.readFileSync(file, "utf8");
-  } catch (e) {
-    const err = e as NodeJS.ErrnoException;
-    throw new BuildError(`${file}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
-  }
-  const held = [...html.matchAll(/<script type="text\/plain" id="data">([A-Za-z0-9+/=\s]+)<\/script>/g)];
-  let data: unknown;
-  try {
-    if (held.length !== 1) throw new Error("not one data element");
-    data = JSON.parse(
-      zlib.gunzipSync(Buffer.from(held[0][1], "base64"), { maxOutputLength: MAX_DATA }).toString("utf8"),
-    );
-  } catch {
-    throw new BuildError(`${file} is not a page of the timeline`);
-  }
-  if (!isDict(data) || !Number.isInteger(data.v)) throw new BuildError(`${file} is not a page of the timeline`);
-  if (data.v !== VERSION)
-    throw new BuildError(
-      `${file} is from another version of the timeline, whose data is v${String(data.v)}, not v${VERSION}`,
-    );
-  // Reports from 0.2.0 and 0.3.0 made with --from or --to alone hold no time
-  // for the other end: it is the session's, as the build now gives it.
-  const span = data.span,
-    s = Array.isArray(data.sessions) ? data.sessions[0] : null;
-  if (Array.isArray(span) && span.includes(null) && isDict(s) && typeof s.a === "number" && typeof s.b === "number")
-    data.span = reportSpan({ a: s.a, b: s.b }, span[0] as number | null, span[1] as number | null);
-  // Its data as the page reads it, or not at all: a page someone sent may
-  // hold anything. What is written is what was read, and only that.
-  const r = readData(data);
-  if (r.problems)
-    throw new BuildError(withProblems(`${file} is not opened: its data is not what the page reads`, r.problems));
+  const r = readPageFile(file, "is not opened");
   if (r.warnings) log(withProblems(`${file} holds text that is not a string, which the page shows empty`, r.warnings));
   return writePage(path.dirname(out), JSON.stringify(r.data), out);
 }
 
 /** What a page's data starts with, of this version. */
 const DATA_START = `{"v":${VERSION},`;
-
-/** A report's range: from `from` to `to`, each the session's start or end,
- * with a margin, where it is null. */
-function reportSpan(s: { a: number; b: number }, from: number | null, to: number | null): [number, number] {
-  const margin = Math.max(60, Math.round((s.b - s.a) / 50));
-  return [from ?? s.a - margin, to ?? s.b + margin];
-}
 
 /** The blob of `data` to write: `blob` itself, or the data with the text
  * that is not a string read as empty. What the page would read wrong is said
@@ -1470,9 +1429,4 @@ function toWrite(data: unknown, blob: string, what: string, then: string): strin
   if (!r.warnings) return blob;
   log(withProblems(`${what} holds text that is not a string, which the page shows empty: ${then}`, r.warnings));
   return JSON.stringify(r.data);
-}
-
-/** A message, then each problem on a line of its own. */
-function withProblems(message: string, problems: string[]): string {
-  return [message + ":", ...problems.map((p) => "  " + p)].join("\n");
 }

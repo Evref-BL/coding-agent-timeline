@@ -2,6 +2,7 @@
 // their type and what they say, which the command line parses and the MCP
 // server advertises, and what each answers. A mistake in the arguments is
 // an ArgumentError, which each side words in its own spelling.
+import path from "node:path";
 import { isMissing, parseRef, resolve, search, sessions, show } from "./access.ts";
 import type { Scope } from "./access.ts";
 import { ArgumentError } from "./errors.ts";
@@ -36,6 +37,10 @@ const WHERE = {
   until: { type: "time", help: "before a day, that day included, or a time" },
 } as const satisfies Record<string, Arg>;
 const SESSION = { type: "string", help: "one session's reference: its messages, and its subagents'" } as const;
+const PAGE = {
+  type: "string",
+  help: "a page of the timeline, such as a session's report someone sent: its sessions instead of this machine's",
+} as const;
 const TOOL = {
   type: "list",
   help: "calls of these tools only, in any case, * for any end, such as LSP or mcp__pharo*",
@@ -49,11 +54,11 @@ const REF = "a reference, such as claude:<session id>/<record id>, as an answer 
 /** The commands, by name. */
 export const COMMANDS = {
   sessions: {
-    help: "This machine's coding agent sessions, the last active first: each one's reference, project, title, start, end and turns.",
-    args: { ...WHERE, limit: { type: "count", help: "at most this many sessions (default 20)" } },
+    help: "The coding agent sessions on this machine, or on a page, the last active first: each one's reference, project, title, start, end and turns.",
+    args: { ...WHERE, page: PAGE, limit: { type: "count", help: "at most this many sessions (default 20)" } },
   },
   search: {
-    help: "The messages of this machine's coding agent sessions that hold every word, newest first: each hit's reference, time, who said it and an excerpt. A word matches the start of a word, in any case.",
+    help: "The messages of the coding agent sessions on this machine, or on a page, that hold every word, newest first: each hit's reference, time, who said it and an excerpt. A word matches the start of a word, in any case.",
     takes: { name: "words", help: 'the words to look for; "a phrase" in quotes matches as written' },
     args: {
       who: {
@@ -63,21 +68,25 @@ export const COMMANDS = {
       kind: { type: "list", help: "of these kinds only, such as command or error" },
       ...WHERE,
       session: SESSION,
+      page: PAGE,
       limit: { type: "count", help: "at most this many hits (default 10)" },
     },
   },
   show: {
     help: "The turn around a reference: its prompt, the agent's text, each call with its arguments in short and its result. For a session, its turns; for a subagent, what it was told, did and answered.",
     takes: { name: "ref", help: REF },
-    args: { size: { type: "count", help: "the most characters of JSON to answer (default 4000, 1000 at the least)" } },
+    args: {
+      size: { type: "count", help: "the most characters of JSON to answer (default 4000, 1000 at the least)" },
+      page: PAGE,
+    },
   },
   resolve: {
     help: "What a reference names, and where its transcript holds it, or why it cannot be found. For a call, page is its reference as the timeline page opens it.",
     takes: { name: "ref", help: REF },
-    args: {},
+    args: { page: PAGE },
   },
   calls: {
-    help: "The tool calls of this machine's coding agent sessions, newest first: each one's reference, tool, arguments in short, seconds until its result, and whether it failed; or counts of them.",
+    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first: each one's reference, tool, arguments in short, seconds until its result, and whether it failed; or counts of them.",
     args: {
       tool: TOOL,
       args: ARGS,
@@ -87,29 +96,32 @@ export const COMMANDS = {
       split: { type: "time", help: "count each side of this time apart, with its sessions and turns" },
       ...WHERE,
       session: SESSION,
+      page: PAGE,
       limit: { type: "count", help: "at most this many calls (default 20) or rows (default 50)" },
     },
   },
   cost: {
-    help: "What the model requests of this machine's coding agent sessions would cost at API list prices, to tell why some work cost what it did: their tokens of each kind (input, written to the cache, read from it, output) and what each kind cost, the mean and largest context sent, and the agents that made them with what their first requests cost; counted by who made them, the sessions' own agents or their subagents, or as asked.",
+    help: "What the model requests of the coding agent sessions on this machine, or on a page, would cost at API list prices, to tell why some work cost what it did: their tokens of each kind (input, written to the cache, read from it, output) and what each kind cost, the mean and largest context sent, and the agents that made them with what their first requests cost; counted by who made them, the sessions' own agents or their subagents, or as asked.",
     args: {
       who: { type: "string", help: "agent (the sessions' own requests) or subagent" },
       by: {
         type: "list",
-        help: "count by who, agent, session, turn, model, project, day, week or hour instead of who; two, as session then who",
+        help: "count by who (the default), agent, session, turn, model, project, day, week or hour; two, as session then who; on a page, by turn (the default), session, project, day, week or hour",
       },
       split: { type: "time", help: "count each side of this time apart" },
       ...WHERE,
       session: SESSION,
+      page: PAGE,
       limit: { type: "count", help: "at most this many rows (default 20)" },
     },
   },
   events: {
-    help: "What changed on this machine, newest first: plugins installed, the host's version, settings and guidance written, releases tagged.",
+    help: "What changed on this machine, or in a page's sessions, newest first: plugins installed, the host's version, settings and guidance written, releases tagged.",
     args: {
       kind: { type: "list", help: "plugin, host, config, guidance or release" },
       since: WHERE.since,
       until: WHERE.until,
+      page: PAGE,
       limit: { type: "count", help: "at most this many events (default 30)" },
     },
   },
@@ -227,14 +239,19 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
     return countArg(k, v);
   };
 
+  // A page is read from the folder the command runs in, and holds no session
+  // asking: the asking session's current turn is in no page.
+  const pageFile = str("page");
+  if (pageFile !== undefined && !pageFile.trim()) throw new ArgumentError("takes a page's file", "page");
   const scope: Scope = {
+    ...(pageFile !== undefined && { page: path.resolve(context.cwd ?? process.cwd(), pageFile) }),
     all: flag("all"),
     project: str("project"),
     session: str("session"),
     since: time("since"),
     until: time("until", true),
     ...(context.cwd !== undefined && { cwd: context.cwd }),
-    current: context.current || undefined,
+    current: pageFile === undefined ? context.current || undefined : undefined,
   };
   const scopes = ["all", "project", "session"].filter((k) => given[k] !== undefined && given[k] !== false);
   if (scopes.length > 1) throw new ArgumentError("each say where to look: give one", scopes[0], scopes[1]);
@@ -262,7 +279,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
     case "cost":
       return cost({ ...scope, who: str("who"), by: list("by"), split: time("split"), limit });
     case "events":
-      return events({ kinds: list("kind"), since: scope.since, until: scope.until, limit });
+      return events({ kinds: list("kind"), since: scope.since, until: scope.until, page: scope.page, limit });
     case "prs":
       return prs({
         ...scope,
@@ -281,7 +298,9 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
       if (ref === undefined || !ref.trim())
         throw new ArgumentError(`${name} takes a reference, such as claude:<session id>/<record id>`);
       parseRef(ref);
-      return name === "show" ? show(ref, { size: count("size") }) : resolve(ref);
+      return name === "show"
+        ? show(ref, { size: count("size"), page: scope.page })
+        : resolve(ref, { page: scope.page });
     }
   }
 }

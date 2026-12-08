@@ -107,6 +107,7 @@ describe("the MCP server", () => {
       "since",
       "until",
       "session",
+      "page",
       "limit",
     ]);
     assert.deepEqual(search.properties.limit, {
