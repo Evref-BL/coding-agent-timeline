@@ -197,7 +197,7 @@ export function workFacts(w, length: number | null = null) {
     <Fact
       key="compactions"
       label="Compactions"
-      tip="Claude Code summarised the conversation to free the agent's context, and the agent went on from the summary"
+      tip="The host summarised the conversation to free the agent's context, and the agent went on from the summary"
     >
       {n ? (
         <>

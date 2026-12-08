@@ -95,6 +95,11 @@ test("what breaks the contract is named by its path, with what was expected", as
       "sessions[1].f: expected a session before it (0 to 0), got 3",
     ],
     [
+      "a Codex thread forked from a Claude Code session",
+      (d) => Object.assign(d.sessions[1], { f: 0, host: "codex" }),
+      "sessions[1].f: expected a session of its host, codex, got 0",
+    ],
+    [
       "a time a million years away",
       (d) => (d.sessions[0].a = -1e12),
       "sessions[0].a: Too small: expected number to be >=",

@@ -56,16 +56,24 @@
           "id": {
             "type": "string",
             "pattern": "^[\\w-]+$",
-            "description": "its id: the first 8 characters of its UUID"
+            "description": "its short id: the first 8 characters of its UUID; of a Codex thread's, which start with its time, the last 8"
           },
           "uid": {
             "type": "string",
             "pattern": "^[\\w-]+$",
-            "description": "its whole id: the UUID Claude Code gave it, which its references spell"
+            "description": "its whole id: the UUID its host gave it, which its references spell"
+          },
+          "host": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "codex"
+            ],
+            "description": "the host it ran in, whose name its references start with: codex for Codex; claude where absent"
           },
           "title": {
             "type": "string",
-            "description": "its title, as Claude Code names it, or empty"
+            "description": "its title, as its host names it, or empty"
           },
           "p": {
             "type": "integer",
@@ -74,7 +82,7 @@
           },
           "entry": {
             "type": "string",
-            "description": "what it was started from: Claude Code's entrypoint, such as cli"
+            "description": "what it was started from: Claude Code's entrypoint, such as cli, or Codex's client"
           },
           "a": {
             "type": "integer",
@@ -124,7 +132,7 @@
           "b",
           "cost"
         ],
-        "description": "a session of Claude Code"
+        "description": "a session of Claude Code, or a thread of Codex"
       },
       "description": "the sessions, a fork after the session it came from"
     },
@@ -1336,6 +1344,14 @@
                     "type": "string",
                     "pattern": "^[\\w-]+$",
                     "description": "a session, by its whole id, or the start of it"
+                  },
+                  "host": {
+                    "type": "string",
+                    "enum": [
+                      "claude",
+                      "codex"
+                    ],
+                    "description": "the session's host: codex for Codex; claude where absent"
                   },
                   "g": {
                     "type": "string",

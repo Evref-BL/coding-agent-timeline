@@ -7,7 +7,7 @@ import path from "node:path";
 import { test } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
 import { CALL } from "../../lib/data.ts";
-import { setUp, page, errors, open, view, ROOT, tmp, usePage } from "./helpers.ts";
+import { setUp, page, errors, open, view, ROOT, tmp, usePage, saveExport } from "./helpers.ts";
 
 setUp();
 
@@ -94,6 +94,45 @@ test("a turn's cost says what its subagents' requests cost of it", async () => {
   const fact = page.locator("#panel .facts > div", { hasText: "At API prices" });
   await fact.waitFor();
   assert.equal((await fact.textContent())!.replace(/\s+/g, " ").trim(), "At API prices$0.02 ($0.00 by subagents)");
+  assert.deepEqual(errors, []);
+});
+
+test("a Codex thread's reference opens it, and its prompts and its subagent's by their numbers", async () => {
+  const thread = "019a0000-0000-7000-8000-00000000c0de",
+    helper = "019a0000-0000-7000-8000-0000000005ab";
+  await at("#ref=" + encodeURIComponent(`codex:${thread}`));
+  await page.locator("#panel", { hasText: "Price the jams and damsons" }).first().waitFor();
+  // Its panel gives the command that makes its report, which takes its host.
+  assert.match(
+    await page.locator("#panel").innerText(),
+    /coding-agent-timeline report --session codex:0000c0de --open/,
+  );
+  const go = (r: string) => page.evaluate((r) => (location.hash = "#ref=" + encodeURIComponent(r)), r);
+  await go(`codex:${thread}/#2`);
+  await page.locator("#panel .meta", { hasText: " · Prompt 2 of 4 · " }).first().waitFor();
+  assert.match(await page.locator("#panel").innerText(), /ask a helper to check the marmalade/);
+  // A call by its time and tool, as the agent commands give it; the thread by
+  // its short id.
+  await go(`codex:0000c0de/@2026-11-03T09:00:05Z/class_get`);
+  await page.waitForFunction(
+    (r) => document.querySelector("#panel .ref code")?.textContent === r,
+    `codex:${thread}/@2026-11-03T09:00:05Z/class_get`,
+  );
+  await go(`codex:${thread}/${helper}/#1`);
+  await page.locator("#panel .meta", { hasText: "Subagent prompt 1" }).first().waitFor();
+  assert.match(await page.locator("#panel").innerText(), /Check the marmalade/);
+  // An export keeps whose thread it is.
+  await page.keyboard.press("Escape");
+  await page.click("#expBtn");
+  const [data] = await saveExport("codex.html");
+  assert.ok(
+    data.sessions.some((s) => s.uid === thread && s.host === "codex"),
+    "the export lost the thread's host",
+  );
+  await page.keyboard.press("Escape");
+  // A Claude Code session of that id there is none.
+  await go(`claude:${thread}`);
+  await page.locator("#panel", { hasText: "Price the jams and damsons" }).first().waitFor({ state: "detached" });
   assert.deepEqual(errors, []);
 });
 

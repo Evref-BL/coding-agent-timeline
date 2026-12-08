@@ -180,7 +180,12 @@ test("the tooltip says what the pointer is on, reads its size once for each, and
     assert.equal(s.left, along[0].left + d, "the tooltip did not follow the pointer");
   }
   // Align's view: a row's name, then along its bar, where the tooltip says
-  // how far into it the pointer is.
+  // how far into it the pointer is. Its day alone, which a thread of a day
+  // and the next would draw short.
+  await page.fill("#from", "2026-11-02T00:00");
+  await page.fill("#to", "2026-11-03T00:00");
+  await page.locator("#to").press("Enter");
+  await page.locator("#panel", { hasText: "Mon 2 Nov, 00:00 – Tue 3 Nov, 00:00" }).first().waitFor();
   await page.locator("#alignBtn").click();
   const box = (await page.locator("#align").boundingBox())!,
     name = await tipsAt(
@@ -284,7 +289,7 @@ test("an export is a page of its own, holding only what its view shows", async (
   usePage(await open(file));
   try {
     await expectView("export");
-    assert.match((await view()).sub, /^3 sessions · /);
+    assert.match((await view()).sub, /^4 sessions · /);
   } finally {
     await page.close();
     usePage(main);

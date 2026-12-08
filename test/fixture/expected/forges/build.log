@@ -1,8 +1,8 @@
-transcripts: 7 sessions, 15 prompts, 28 tool calls
+transcripts: 9 sessions, 21 prompts, 48 tool calls
 not read: 1 malformed line
-no price for: claude-unknown-9 (1)
+no price for: claude-unknown-9 (1), gpt-5.5 (1)
 cost at API prices: $0
-images: 1 of 2 Pharo calls naming no image given to the one image up (1 with none up, 0 with several)
-git: 3 repositories, 7 commits, 5 tied to a session
+images: 1 of 6 Pharo calls naming no image given to the one image up (5 with none up, 0 with several)
+git: 3 repositories, 8 commits, 6 tied to a session
 github and gitlab: 3 pull requests, 2 merge requests, 2 releases
 wrote timeline.html (… MB)

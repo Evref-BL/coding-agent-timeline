@@ -5,6 +5,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { makeCodex } from "./codex.ts";
 
 /** A transcript's record, or a line of it that is not JSON. */
 type Rec = Record<string, unknown>;
@@ -26,7 +27,6 @@ export function makeFixture(root: string): Record<string, string> {
     HOME: home,
     USERPROFILE: home,
     CLAUDE_CONFIG_DIR: config,
-    // Codex keeps no thread here.
     CODEX_HOME: path.join(root, "codex"),
     TZ: "Europe/Paris",
     GIT_CONFIG_GLOBAL: gitconfig,
@@ -37,6 +37,7 @@ export function makeFixture(root: string): Record<string, string> {
   fs.mkdirSync(path.join(work, "lab", ".pharo-agent"));
   fs.writeFileSync(path.join(work, "lab", ".pharo-agent", "config.json"), JSON.stringify({ defaultImage: "lab-dev" }));
   transcripts(config, work, home, sha);
+  makeCodex(env.CODEX_HOME, work, sha.quince);
   toolEvidence(root, home);
   return env;
 }
@@ -67,7 +68,7 @@ function toolEvidence(root: string, home: string): void {
   );
 }
 
-function repositories(work: string, env: Record<string, string>): { prices: string; parser: string } {
+function repositories(work: string, env: Record<string, string>): { prices: string; parser: string; quince: string } {
   const gitEnv = { ...process.env, ...env };
   const git = (cwd: string, ...args: string[]) =>
     execFileSync("git", ["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", ...args], {
@@ -128,6 +129,10 @@ function repositories(work: string, env: Record<string, string>): { prices: stri
   // named after the first's remote.
   git(work, "clone", "-q", shop, "shop-copy");
   commit(path.join(work, "shop-copy"), "copy.md", "copy\n", "Note the copy", { at: "2026-11-02T14:00:00+01:00" });
+  // Codex's commit, from its shell.
+  const quince = commit(shop, "season.md", "quince: autumn\n", "Note the quince season", {
+    at: "2026-11-03T10:01:10+01:00",
+  });
 
   const lab = repo("lab", "https://gitlab.example.com/group/sub/lab.git");
   const parser = commit(lab, "parser.st", "Object subclass: #Parser\n", "Load the parser", {
@@ -136,7 +141,7 @@ function repositories(work: string, env: Record<string, string>): { prices: stri
 
   const tools = repo("tools", null); // no remote: named after its folder
   commit(tools, "run.sh", "echo run\n", "Add the runner", { at: "2026-11-04T10:00:01+01:00" });
-  return { prices, parser };
+  return { prices, parser, quince };
 }
 
 // --- Transcripts -----------------------------------------------------------

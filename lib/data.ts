@@ -83,11 +83,17 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
 
   const session = z
     .object({
-      id: sessionId("its id: the first 8 characters of its UUID"),
-      uid: sessionId("its whole id: the UUID Claude Code gave it, which its references spell").optional(),
-      title: text("its title, as Claude Code names it, or empty"),
+      id: sessionId(
+        "its short id: the first 8 characters of its UUID; of a Codex thread's, which start with its time, the last 8",
+      ),
+      uid: sessionId("its whole id: the UUID its host gave it, which its references spell").optional(),
+      host: z
+        .enum(["claude", "codex"])
+        .describe("the host it ran in, whose name its references start with: codex for Codex; claude where absent")
+        .optional(),
+      title: text("its title, as its host names it, or empty"),
       p: index("projects", "its project"),
-      entry: text("what it was started from: Claude Code's entrypoint, such as cli"),
+      entry: text("what it was started from: Claude Code's entrypoint, such as cli, or Codex's client"),
       a: time("when it started"),
       b: time("when it ended: its last record"),
       cost: z.number().min(0).describe("what its model requests would cost at API list prices, in US dollars"),
@@ -100,7 +106,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .describe("how many prompts a person sent in it, in its whole transcript: those its prompts' n count")
         .optional(),
     })
-    .describe("a session of Claude Code");
+    .describe("a session of Claude Code, or a thread of Codex");
 
   const agentText = {
     a: text("the agent's answer: what it wrote after its last call in the turn").optional(),
@@ -286,6 +292,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
   const anchor = z
     .object({
       s: sessionId("a session, by its whole id, or the start of it").optional(),
+      host: z.enum(["claude", "codex"]).describe("the session's host: codex for Codex; claude where absent").optional(),
       g: recordId("a subagent of the session, by its id").optional(),
       p: recordId("a turn, or a subagent's prompt, by its prompt's id").optional(),
       c: z
@@ -558,6 +565,9 @@ function crossCheck(d: PageData, bad: Bad): void {
           ? `expected a session before it (0 to ${i - 1}), got ${s.f}`
           : `expected none, as it is the first, got ${s.f}`,
       );
+    // A host forks only its own sessions.
+    else if (s.f != null && (d.sessions[s.f].host ?? "claude") !== (s.host ?? "claude"))
+      bad(["sessions", i, "f"], `expected a session of its host, ${s.host ?? "claude"}, got ${s.f}`);
   });
   d.prompts.forEach((p, i) => into(["prompts", i, "s"], p.s, S, "sessions"));
 

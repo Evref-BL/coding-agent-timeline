@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 import { readData } from "../lib/data.ts";
 import type { PageData } from "../lib/data.ts";
-import { waitsForUser } from "../lib/calls.ts";
+import { KINDS, callReader, kindOf, waitsForUser } from "../lib/calls.ts";
 import { opener } from "../lib/terminal.ts";
 import { compare } from "../lib/text.ts";
 import { errorReason } from "../lib/hosts/claude.ts";
@@ -46,6 +46,10 @@ before(() => {
   machine = makeFixture(path.join(tmp, "machine"));
 });
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+/** The environment that reads the Claude Code sessions under `config` alone,
+ * no Codex thread. */
+const alone = (config: string) => ({ CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(tmp, "no-codex") });
 
 /** Runs the CLI, or `bin`, in a folder holding `config` (none for null), a
  * new one unless `dir` names one, and answers what it printed and wrote. */
@@ -124,7 +128,24 @@ test("the page, its data and the spans stay what they were", () => {
   const r = run(["--spans"]);
   assert.equal(r.status, 0, r.log);
   expect(stable(r.data), "local", "data.json");
-  expect(r.spans, "local", "host.jsonl");
+  // A Codex call's arguments name the folder it ran in, on the test's machine.
+  const at = (p: string) => JSON.stringify(JSON.stringify(p).slice(1, -1)).slice(1, -1);
+  expect(r.spans!.replaceAll(at(tmp), "/tmp").replaceAll(tmp, "/tmp"), "local", "host.jsonl");
+  // Each host's spans name it, and its models' provider.
+  const named = new Set(
+    r
+      .spans!.trim()
+      .split("\n")
+      .map((l) => JSON.parse(l).resourceSpans[0])
+      .map((rs) => {
+        const service = rs.resource.attributes.find((a: { key: string }) => a.key === "service.name").value.stringValue;
+        const chat = rs.scopeSpans[0].spans.find((x: { name: string }) => x.name.startsWith("chat"));
+        const provider = chat?.attributes.find((a: { key: string }) => a.key === "gen_ai.provider.name").value
+          .stringValue;
+        return `${service} ${provider ?? ""}`.trim();
+      }),
+  );
+  assert.ok(named.has("claude-code anthropic") && named.has("codex openai"), [...named].join(", "));
   expect(r.log, "local", "build.log");
   const [packed, rest, policy] = unpack(r.page!);
   assert.equal(packed, r.data);
@@ -154,7 +175,7 @@ test("--no-github leaves the forges out", () => {
 test("--reuse makes the page again from the last data, reading nothing else", () => {
   const first = run([]);
   fs.rmSync(path.join(first.dir, "timeline.html"));
-  const again = run(["--reuse"], { dir: first.dir, env: { CLAUDE_CONFIG_DIR: path.join(tmp, "nowhere"), PATH: "" } });
+  const again = run(["--reuse"], { dir: first.dir, env: { ...alone(path.join(tmp, "nowhere")), PATH: "" } });
   assert.equal(again.status, 0, again.log);
   assert.match(again.log, /^wrote timeline\.html \(… MB\)\n$/);
   assert.equal(unpack(again.page!)[0], first.data);
@@ -243,7 +264,7 @@ test("records holding what the transcripts never write are read as empty, and th
       { type: "pr-link", sessionId: sid, prUrl: "https://github.com/example/shop/pull/7", timestamp: "later" },
     );
   write(path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`), s.lines);
-  const r = run([], { env: { CLAUDE_CONFIG_DIR: config } });
+  const r = run([], { env: alone(config) });
   assert.equal(r.status, 0, r.log);
   assert.match(r.log, /^wrote timeline\.html \(… MB\)$/m);
   assert.doesNotMatch(r.log, /page reads|not a string/);
@@ -317,6 +338,7 @@ test("a folder with no config.json takes git's own author", () => {
 test("--since bounds the commits, before config.json's `since`", () => {
   const subjects = (r: RunResult) => parse(r.data).commits.map((c) => c[3]);
   assert.deepEqual(subjects(run([], { config: { ...LOCAL, since: "2026-11-03" } })), [
+    "Note the quince season",
     "Load the parser",
     "Add the runner",
   ]);
@@ -362,9 +384,9 @@ test("what the CLI says when it cannot build", async (t) => {
     });
   }
   await t.test("no sessions", () => {
-    const r = run([], { env: { CLAUDE_CONFIG_DIR: path.join(tmp, "nowhere") } });
+    const r = run([], { env: alone(path.join(tmp, "nowhere")) });
     assert.equal(r.status, 1);
-    assert.equal(r.last, `no Claude Code sessions in ${path.join(tmp, "nowhere", "projects")}`);
+    assert.equal(r.last, `no sessions in ${path.join(tmp, "nowhere", "projects")} or ${path.join(tmp, "no-codex")}`);
   });
   await t.test("an option it does not know", () => {
     const r = run(["--bogus"]);
@@ -453,10 +475,29 @@ test("an answer is what the call answered, failed, in parts or by a subagent", (
 test("--session latest is the session last active, and --out names the page", () => {
   const r = run(["report", "--session", "latest", "--out", path.join("reports", "mine.html")], { config: null });
   assert.equal(r.status, 0, r.log);
+  // Of any host: here a Codex fork.
   assert.deepEqual(
-    reportData(r, path.join("reports", "mine.html")).sessions.map((s) => s.id),
-    ["abcd7777"],
+    reportData(r, path.join("reports", "mine.html")).sessions.map((s) => [s.id, s.host]),
+    [["0000f0f0", "codex"]],
   );
+});
+
+test("a Codex thread's report holds its own records, named by its short id or the end of its id", () => {
+  for (const spec of ["0000c0de", "codex:0000c0de", "codex:019a0000-0000-7000-8000-00000000c0de"]) {
+    const r = run(["report", "--session", spec], { config: null });
+    assert.equal(r.status, 0, r.log);
+    const data = reportData(r, "report-0000c0de.html");
+    assert.deepEqual(
+      data.sessions.map((s) => [s.id, s.host]),
+      [["0000c0de", "codex"]],
+    );
+    assert.ok(data.prompts.some((p) => p.x === "Now ask a helper to check the marmalade"));
+    assert.equal(data.depth.args.length, data.calls.length / 8);
+    // A call's id, which its reference names.
+    assert.ok(data.callIds!.includes("call_spawn1"));
+  }
+  // The start of a Claude session's id is not the end of a Codex thread's.
+  assert.equal(run(["report", "--session", "claude:0000c0de"], { config: null }).status, 1);
 });
 
 test("the page's path is a link that opens it, where the terminal shows links", () => {
@@ -510,7 +551,7 @@ test("the recent sessions and latest go by last activity, not by when a transcri
   // again today, with no activity.
   fs.utimesSync(transcript(active), new Date("2026-11-05T10:00:00Z"), new Date("2026-11-05T10:00:00Z"));
   fs.utimesSync(transcript(renamed), new Date(), new Date());
-  const env = { CLAUDE_CONFIG_DIR: config };
+  const env = alone(config);
   const list = run(["report"], { config: null, env });
   assert.equal(list.status, 0, list.log);
   assert.deepEqual(
@@ -535,7 +576,7 @@ test(
     write(transcript, session(sid, path.join(machine.HOME, "work", "lab")).prompt("2026-11-05T10:00:00Z", "Hi").lines);
     fs.chmodSync(transcript, 0);
     try {
-      const env = { CLAUDE_CONFIG_DIR: config };
+      const env = alone(config);
       const report = run(["report", "--session", "c3c3"], { config: null, env });
       assert.equal(report.status, 1, report.log);
       assert.equal(report.last, `session ${sid} could not be read: EACCES`);
@@ -601,16 +642,17 @@ test("the main agent's compactions and the API's errors keep their numbers and c
   const r = run([]);
   assert.equal(r.status, 0, r.log);
   const data = parse(r.data);
-  // A's compaction, not its subagent's; C's, asked for. A's errors, its
-  // subagent's among them, and C's.
+  // A's compaction, not its subagent's; C's, asked for; the Codex thread's,
+  // which says no size. A's errors, its subagent's among them, and C's.
   assert.deepEqual(data.compactions, [
     [901, 0, 0, 168000],
-    [105090, 3, 1, 120000],
+    [105090, 5, 1, 120000],
+    [169206, 3, 0, 0],
   ]);
   assert.deepEqual(data.apiErrors, [
     [43, 0, 1, 10, "ENOTFOUND"],
     [320, 0, 2, 10, "529"],
-    [105630, 3, 1, 10, "ECONNRESET"],
+    [105630, 5, 1, 10, "ECONNRESET"],
   ]);
   assert.equal(r.data!.includes("The words of the compacted turn"), false);
   assert.equal(r.data!.includes("private host"), false);
@@ -630,24 +672,48 @@ test("each call says which subagent made it, and each subagent the call that sta
   // A's subagent, started by the Agent call whose answer names its transcript.
   assert.deepEqual(
     data.agents.map(([s, c]) => [data.sessions[s].id, data.tools[call(c, 5)], data.details[call(c, 6)]]),
-    [["aaaa1111", "Agent", "Look around"]],
+    [
+      ["aaaa1111", "Agent", "Look around"],
+      ["0000c0de", "spawn_agent", "Check the marmalade"],
+    ],
   );
   assert.deepEqual(
     data.callAgents.flatMap((a, i) => (a ? [[a - 1, data.tools[call(i, 5)]]] : [])),
-    [[0, "Grep"]],
+    [
+      [0, "Grep"],
+      [1, "exec_command"],
+    ],
   );
   // A subagent's calls are those flagged as a subagent's, and no others.
   data.callAgents.forEach((a, i) => assert.equal(Boolean(a), Boolean(call(i, 4) & 1)));
   // What it was told, and its answer: what it wrote after its last call.
   assert.deepEqual(
     data.agentPrompts.map(({ g, x, a, am }) => [g, x, a, am]),
-    [[0, "Find the totals", "The totals are in prices.md.", undefined]],
+    [
+      [0, "Find the totals", "The totals are in prices.md.", undefined],
+      [1, "Check the marmalade", "Marmalade is listed.", undefined],
+    ],
   );
   // Its prompt is not the user's.
   assert.equal(
     data.prompts.some((p) => p.x === "Find the totals"),
     false,
   );
+});
+
+test("records named by their place in a thread are each their thread's, as a fork's and its parent's", () => {
+  const r = run([]);
+  assert.equal(r.status, 0, r.log);
+  const data = parse(r.data);
+  // The fork's first prompt and its parent's second have no id, at the same
+  // place in their threads: each keeps its own.
+  const said = (x: string) =>
+    data.prompts.filter((p) => p.x.endsWith(x)).map((p) => [data.sessions[p.s].host, data.sessions[p.s].f != null]);
+  assert.deepEqual(said("Try the jam in the lab"), [["codex", true]]);
+  assert.deepEqual(said("Now ask a helper to check the marmalade"), [["codex", false]]);
+  // And so do two web searches, which Codex gives no id.
+  const searches = data.calls.filter((_, i) => i % 8 === 5).filter((t) => data.tools[t] === "web_search");
+  assert.equal(searches.length, 2);
 });
 
 test("a question, a plan's approval and an offer wait for the user's answer; other calls do not", () => {
@@ -657,6 +723,17 @@ test("a question, a plan's approval and an offer wait for the user's answer; oth
   assert.equal(waitsForUser("mcp__ccd_session__start_session", { initiation: "offer", title: "x" }), true);
   assert.equal(waitsForUser("mcp__ccd_session__start_session", { initiation: "user_asked" }), false);
   assert.equal(waitsForUser("Bash", { command: "read answer" }), false);
+  // Codex's question.
+  assert.equal(waitsForUser("request_user_input", { questions: [{ question: "Which?" }] }), true);
+});
+
+test("Codex's agent tools are of the agents' kind, and say what they tell or ask", () => {
+  for (const name of ["spawn_agent", "send_input", "resume_agent", "wait_agent", "close_agent"])
+    assert.equal(KINDS[kindOf(name)].n, KINDS[kindOf("Agent")].n, name);
+  const { detailOf } = callReader([]);
+  assert.equal(detailOf("spawn_agent", { message: "Check the marmalade" }), "Check the marmalade");
+  assert.equal(detailOf("spawn_agent", { items: [{ type: "text", text: "Check the quince" }] }), "Check the quince");
+  assert.equal(detailOf("request_user_input", { questions: [{ id: "q", question: "Which jam?" }] }), "Which jam?");
 });
 
 test("an API error's reason is its HTTP status or its connection's code, never its message", () => {
@@ -836,7 +913,7 @@ test("a report blanks secrets and emails, and writes the home folder ~", () => {
     .result("2026-11-05T10:00:06.000Z", "toolu_s01", `GITHUB_TOKEN=${token}\nDB_PASSWORD=hunter22`)
     .say("2026-11-05T10:00:10.000Z", [text(`Read ${env}.`)]);
   write(path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`), s.lines);
-  const r = run(["report", "--session", "latest"], { config: null, env: { CLAUDE_CONFIG_DIR: config } });
+  const r = run(["report", "--session", "latest"], { config: null, env: alone(config) });
   assert.equal(r.status, 0, r.log);
   const packed = unpack(fs.readFileSync(path.join(r.dir, "report-eeee9999.html"), "utf8"))[0];
   for (const secret of [token, "jane.doe@", "hunter22", machine.HOME, JSON.stringify(machine.HOME).slice(1, -1)])
@@ -1014,7 +1091,7 @@ test("what report says when it cannot build", async (t) => {
     [
       ["report", "--session", "a"],
       1,
-      'several sessions\' ids start with "a": abcd7777-0000-4000-8000-000000000007, aaaa1111-0000-4000-8000-000000000001',
+      'several sessions\' ids start with "a": claude:abcd7777-0000-4000-8000-000000000007, claude:aaaa1111-0000-4000-8000-000000000001',
     ],
     [["report", "--since", "2026-11-01"], 2, "coding-agent-timeline: --since is not report's; --help says more"],
     [
@@ -1071,10 +1148,10 @@ test("what report says when it cannot build", async (t) => {
   await t.test("no sessions", () => {
     const r = run(["report", "--session", "latest"], {
       config: null,
-      env: { CLAUDE_CONFIG_DIR: path.join(tmp, "nowhere") },
+      env: alone(path.join(tmp, "nowhere")),
     });
     assert.equal(r.status, 1);
-    assert.equal(r.last, `no Claude Code sessions in ${path.join(tmp, "nowhere", "projects")}`);
+    assert.equal(r.last, `no sessions in ${path.join(tmp, "nowhere", "projects")} or ${path.join(tmp, "no-codex")}`);
   });
 });
 
@@ -1163,13 +1240,14 @@ test("page cuts the sessions to the window and marks what --mark names", { skip:
   assert.deepEqual(data.init, { markRefs: [mark] });
   assert.ok(data.callIds!.includes("toolu_a04"));
   // A commit is tied to its turn among those the window keeps, after the
-  // turns it leaves out.
+  // turns it leaves out; a Codex thread's, by its shell call, too.
   const cut = pageOf(["--project", "shop", "--since", "2026-11-02T10:10"]).data;
   assert.deepEqual(
-    cut.commits.filter((c) => c[5] >= 0).map((c) => [c[0], cut.prompts[c[5]].t]),
+    cut.commits.filter((c) => c[5] >= 0).map((c) => [c[0], cut.prompts[c[5]].t, cut.sessions[c[4]].host ?? "claude"]),
     [
-      [5405, 5400],
-      [7200, 9540],
+      [5405, 5400, "claude"],
+      [7200, 9540, "claude"],
+      [86470, 86460, "codex"],
     ],
   );
 });
@@ -1226,7 +1304,7 @@ test("page looks from the folder it runs in, and writes each folder a page of it
     const r = run(["page"], {
       config: null,
       dir: cwd,
-      env: { CLAUDE_CONFIG_DIR: config, XDG_CACHE_HOME: path.join(tmp, "cache") },
+      env: { ...alone(config), XDG_CACHE_HOME: path.join(tmp, "cache") },
     });
     assert.equal(r.status, 0, r.stderr);
     const answer = JSON.parse(r.stdout);

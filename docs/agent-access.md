@@ -42,11 +42,13 @@ What Codex records is read as Claude Code's is:
 - Messages, calls and results are the model's history. What Codex adds to
   a user message for the agent to read (its environment, `AGENTS.md`,
   skills, the editor's context before the person's words) is the host's
-  context, and its notices of a subagent's end are notifications.
+  context, and its notices of a subagent's end are notifications, which
+  read as the subagent's state and answer.
 - A subagent's thread is its session's subagent, a subagent's own subagent
   too. A fork's thread starts with the lines it copied of the thread it
   was forked from: those are that thread's records, as a Claude Code
-  fork's copies are, and the fork's own start after them. Where the thread
+  fork's copies are, at the times they were first written, and the fork's
+  own start after them. Where the thread
   forked from is gone, the copies cannot be told from the fork's own.
 - The calls the `exec` tool makes itself, MCP tools', shell commands and
   file changes, are calls too, of the agent that ran `exec`, named as the
@@ -417,10 +419,10 @@ Writes the timeline page of the sessions in scope and answers where it is,
 the address that opens it, the window it holds and what it holds. Give the
 person the address: the page holds their prompts, and is theirs to open.
 
-- **Sessions**: Claude Code's sessions in scope, as `sessions` finds them;
-  with `--repo NAME`, owner/name or name, those whose calls ran on that
-  repository's pull requests, or created one, as `prs` places them. `codex`
-  counts the Codex threads in scope, which the page does not show yet.
+- **Sessions**: the sessions in scope, Claude Code's and Codex's, as
+  `sessions` finds them; with `--repo NAME`, owner/name or name, those whose
+  calls ran on that repository's pull requests, or created one, as `prs`
+  places them.
 - **Window**: `--since` and `--until`, else from the start of the first of
   those calls to the end of the last with `--repo`, else from the sessions'
   first record to their last, a minute wider each side. The page holds what

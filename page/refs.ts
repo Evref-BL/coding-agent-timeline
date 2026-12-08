@@ -130,7 +130,8 @@ export function targetName(t: Target): string {
 }
 
 // ---- References -------------------------------------------------------------------
-// A session is claude:SESSION, its whole id; a turn claude:SESSION/PROMPT, its
+// A reference starts with its session's host, claude: or codex:. A session is
+// claude:SESSION, its whole id; a turn claude:SESSION/PROMPT, its
 // prompt's id; a subagent's record puts /AGENT, the subagent's id, between
 // them; a call is claude:SESSION/CALL where the data holds its id, as a
 // report does, else claude:SESSION/@TIME/TOOL, its start to the second, in
@@ -144,7 +145,14 @@ const sessionPart = (s: number) => (typeof S[s].uid === "string" && SESSION_ID.t
 const recordPart = (id: unknown) => (typeof id === "string" && RECORD_ID.test(id) ? id : "");
 /** A subagent's id, where the data holds it. */
 const agentPart = (g: number) => recordPart(AG[g]?.[2]);
-const sessionRef = (s: number) => `claude:${sessionPart(s)}`;
+/** The host a session ran in, whose name its references start with. */
+const hostOf = (s: number): "claude" | "codex" => (S[s].host === "codex" ? "codex" : "claude");
+const sessionRef = (s: number) => `${hostOf(s)}:${sessionPart(s)}`;
+/** A session in an anchor: its id, and its host where not claude. */
+const sessionAnchor = (s: number) => ({
+  s: sessionPart(s),
+  ...(hostOf(s) !== "claude" && { host: hostOf(s) }),
+});
 
 /** A call's tool, as its reference names it: the tool's name, the last part
  * of an MCP tool's, which the page's label ends with. */
@@ -246,23 +254,29 @@ export function refOf(t: Target): { ref: string; of?: "turn" | "session" } | nul
 
 // ---- Reading a reference -------------------------------------------------------------
 /** Whether a text is shaped as a reference: a host's, or a link. */
-export const looksLikeRef = (text: string) => /^(?:claude:\S+|https?:\/\/\S+)$/i.test(text.trim());
+export const looksLikeRef = (text: string) => /^(?:(?:claude|codex):\S+|https?:\/\/\S+)$/i.test(text.trim());
 
-/** The session `id` names: its whole id, or the start of it where no other
- * session starts the same way; a page whose data holds only the start of
+/** The session of `host` that `id` names: its whole id, or the start of it
+ * where no other session of the host starts the same way, or the end of a
+ * Codex thread's, its short id; a page whose data holds only the start of
  * each id takes a whole one that starts with it. -1 for none. */
-function sessionOf(id: string): number {
+function sessionOf(id: string, host = "claude"): number {
   if (!id) return -1;
   let exact = -1,
     exacts = 0,
     starts = -1,
     n = 0;
   S.forEach((s, i) => {
+    if (hostOf(i) !== host) return;
     const whole = typeof s.uid === "string" ? s.uid : "";
     if (whole === id || (!whole && s.id === id)) {
       exact = i;
       exacts++;
-    } else if ((whole || s.id).startsWith(id) || (!whole && id.startsWith(s.id))) {
+    } else if (
+      (whole || s.id).startsWith(id) ||
+      (host === "codex" && whole.endsWith(id)) ||
+      (!whole && id.startsWith(s.id))
+    ) {
       starts = i;
       n++;
     }
@@ -364,10 +378,10 @@ function atForge(url: string): Target | null {
 export function parseRef(text: string): Target | null {
   const r = text.trim().replace(/\/+$/, "");
   if (/^https?:\/\//i.test(r)) return atForge(r);
-  const m = /^claude:(.+)$/i.exec(r);
+  const m = /^(claude|codex):(.+)$/i.exec(r);
   if (!m) return null;
-  const [s, ...rest] = m[1].split("/"),
-    i = sessionOf(s);
+  const [s, ...rest] = m[2].split("/"),
+    i = sessionOf(s, m[1].toLowerCase());
   return i >= 0 ? inSession(i, rest) : null;
 }
 
@@ -377,21 +391,21 @@ export function parseRef(text: string): Target | null {
 export function anchorOf(t: Target): Anchor | null {
   switch (t.k) {
     case "session":
-      return { s: sessionPart(t.i) };
+      return sessionAnchor(t.i);
     case "turn": {
       const p = recordPart(P[t.i].id);
-      return p ? { s: sessionPart(P[t.i].s), p } : null;
+      return p ? { ...sessionAnchor(P[t.i].s), p } : null;
     }
     case "aprompt": {
       const p = recordPart(AP[t.i].id),
         g = agentPart(AP[t.i].g);
-      return p ? { s: sessionPart(AG[AP[t.i].g][0]), ...(g && { g }), p } : null;
+      return p ? { ...sessionAnchor(AG[AP[t.i].g][0]), ...(g && { g }), p } : null;
     }
     case "call": {
       const part = callPart(t.i);
       if (!part) return null;
       const g = cA[t.i] >= 0 ? agentPart(cA[t.i]) : "";
-      return { s: sessionPart(cSe[t.i]), ...(g && { g }), c: g ? part.slice(g.length + 1) : part };
+      return { ...sessionAnchor(cSe[t.i]), ...(g && { g }), c: g ? part.slice(g.length + 1) : part };
     }
     case "commit":
       return { r: repoNames[D.commits[t.i][1]], h: D.commits[t.i][2] };
@@ -432,7 +446,7 @@ export function resolveAnchor(a: Anchor): Target | null {
     return null;
   }
   if (a.s == null) return null;
-  const s = sessionOf(a.s);
+  const s = sessionOf(a.s, a.host ?? "claude");
   if (s < 0) return null;
   const rest = [a.g, a.p ?? a.c].filter((x) => x != null);
   if (a.c != null && a.c.startsWith("@")) rest.splice(-1, 1, ...a.c.split("/"));
@@ -446,7 +460,7 @@ export function anchorText(a: Anchor): string {
   const t = resolveAnchor(a),
     r = t && refOf(t);
   if (r && !r.of) return r.ref;
-  if (a.s != null) return ["claude:" + a.s, a.g, a.p ?? a.c].filter(Boolean).join("/");
+  if (a.s != null) return [`${a.host ?? "claude"}:${a.s}`, a.g, a.p ?? a.c].filter(Boolean).join("/");
   if (a.i != null) return a.i;
   if (a.h != null) return `commit ${a.h} of ${a.r}`;
   if (a.pr != null) return `${a.r}#${a.pr}`;

@@ -293,7 +293,7 @@ export const FAIL_TIPS = {
   domain: "The tool refused what was asked: nothing found, already there, not possible",
   timeout: "The call ran out of time",
   unreachable: "The server behind the tool did not answer: not running, connection refused or closed",
-  "refused by the host": "Claude Code refused the call: a permission check, a hook, a file not read first",
+  "refused by the host": "The agent's host refused the call: a permission check, a hook, a file not read first",
   declined: "The user declined or interrupted the call",
   "exit code": "A shell command ended with an exit code other than 0",
   other: "None of the above",

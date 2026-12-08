@@ -3,24 +3,15 @@
 // the page shows them, the agent's messages, tool calls and their results,
 // and the model requests' usage, keyed by the records' own ids.
 import path from "node:path";
-import { baseName, clip, waitsForUser } from "./calls.ts";
+import { baseName, clip, shellOf, waitsForUser } from "./calls.ts";
 import type { CallReader } from "./calls.ts";
 import { failMessage, textOf } from "./failures.ts";
 import { COMMIT_OUT, GIT_COMMIT } from "./git.ts";
 import { BuildError } from "./errors.ts";
 import { MR_URL, PR_URL, shortRepo } from "./forges.ts";
-import { claude } from "./hosts/claude.ts";
 import { READERS } from "./hosts/index.ts";
 import type { Redactor } from "./redact.ts";
-import type {
-  Coverage,
-  HostName,
-  MessageRecord,
-  Session,
-  SessionSource,
-  SourceReader,
-  SourceRecord,
-} from "./sources.ts";
+import type { Coverage, HostName, MessageRecord, Session, SessionSource, SourceRecord } from "./sources.ts";
 import { Pattern, cut, cutEnd, firstText, floatText, isDict, or, strip } from "./text.ts";
 import type { Call, Prompt, PromptKind, Result, Usage } from "./types.ts";
 
@@ -51,16 +42,25 @@ export function projectLabel({ folder, cwd, project }: Pick<Session, "folder" | 
   return project;
 }
 
-/** The session `spec` names among the host's: `latest`, the last active, or
- * its id or the start of it. */
-export function findSession(spec: string, reader: SourceReader = claude, home = reader.home()): SessionSource {
+/** The session `spec` names among every host's, or `homes`' where given:
+ * `latest`, the last active, or its id, the start of it, or a Codex
+ * thread's short id, the end of it, after its host's name and a colon where
+ * given, such as codex:THREAD. */
+export function findSession(spec: string, homes?: Partial<Record<HostName, string>>): SessionSource {
   if (spec === "latest") {
-    const [last] = recentSessions(1, reader, home);
-    if (!last) throw new BuildError(`no ${reader.label} sessions in ${home}`);
+    const [last] = recentSessions(1, homes);
+    if (!last) throw new BuildError(`no sessions in ${placesOf(homes)}`);
     return last.source;
   }
-  const id = strip(spec).toLowerCase();
-  const found = id ? reader.discover(home).filter((s) => s.id.toLowerCase().startsWith(id)) : [];
+  const given = strip(spec).toLowerCase();
+  const [, host, id] = /^(?:(claude|codex):)?(.*)$/.exec(given)!;
+  const found = id
+    ? discovered(homes).filter(
+        (s) =>
+          (!host || s.host === host) &&
+          (s.id.toLowerCase().startsWith(id) || (s.host === "codex" && s.id.toLowerCase().endsWith(id))),
+      )
+    : [];
   if (found.length === 1) return found[0];
   if (!found.length)
     throw new BuildError(
@@ -69,18 +69,30 @@ export function findSession(spec: string, reader: SourceReader = claude, home = 
   throw new BuildError(
     `several sessions' ids start with ${JSON.stringify(spec)}: ${found
       .slice(0, 5)
-      .map((s) => s.id)
+      .map((s) => `${s.host}:${s.id}`)
       .join(", ")}${found.length > 5 ? ", …" : ""}`,
   );
 }
 
-/** The last `n` sessions active, the last first: their id, transcript,
- * project, last activity and title, or first prompt when they have none. A
- * transcript also changes when the session is renamed, so the last changed
- * are read until none left changed after the nth session's last activity. A
- * transcript that could not be read is listed by its last change, with why. */
-export function recentSessions(n = 10, reader: SourceReader = claude, home = reader.home()): RecentSession[] {
-  const sources = reader.discover(home);
+/** Every host's sessions, in `homes` where given, the last changed first. */
+const discovered = (homes?: Partial<Record<HostName, string>>) =>
+  Object.values(READERS)
+    .flatMap((r) => r.discover(homes?.[r.host] ?? r.home()))
+    .sort((a, b) => b.updated - a.updated);
+/** Where the hosts keep their sessions, said in a few words. */
+const placesOf = (homes?: Partial<Record<HostName, string>>) =>
+  Object.values(READERS)
+    .map((r) => homes?.[r.host] ?? r.home())
+    .join(" or ");
+
+/** The last `n` sessions active of every host, the last first: their id,
+ * transcript, project, last activity and title, or first prompt when they
+ * have none. A transcript also changes when the session is renamed, so the
+ * last changed are read until none left changed after the nth session's last
+ * activity. A transcript that could not be read is listed by its last
+ * change, with why. */
+export function recentSessions(n = 10, homes?: Partial<Record<HostName, string>>): RecentSession[] {
+  const sources = discovered(homes);
   const calls = { detailOf: () => "", pluginFields: () => ({}) };
   const found: RecentSession[] = [];
   for (let i = 0; i < sources.length; i += n) {
@@ -138,6 +150,7 @@ export interface ReadOptions {
 /** What subagents were told: their session, agent, time and text. */
 export interface SubPrompt {
   sid: string;
+  id: string | null;
   agent: string;
   t: number;
   text: string;
@@ -188,8 +201,10 @@ export function readTranscripts(
   const subTexts = new Map<string, [sid: string, agent: string, t: number, seq: number, text: string]>();
   const prlinks: [sid: string, url: unknown, t: number | null][] = [];
   let seq = 0;
-  /** The id keying a record, or one made of its session and time. */
-  const keyOf = (id: string | null, sid: string, t: number) => id || `${sid}:${floatText(t)}`;
+  /** What keys a record: its session and its id, else its time. A host
+   * names some records by their place in their session, which another's may
+   * share; a copy keeps the session of its original, and so its key. */
+  const keyOf = (id: string | null, sid: string, t: number) => `${sid}\0${id || floatText(t)}`;
 
   const message = (m: MessageRecord) => {
     const t = m.t!,
@@ -212,7 +227,7 @@ export function readTranscripts(
       // host gave it.
       const uid = keyOf(m.id, sid, t);
       if (m.kind === "task" && !subPrompts.has(uid))
-        subPrompts.set(uid, { sid, agent: m.agent, t, text: strip(m.text) });
+        subPrompts.set(uid, { sid, id: m.id, agent: m.agent, t, text: strip(m.text) });
       return;
     }
     if (!PROMPTS.has(m.kind)) return;
@@ -222,7 +237,15 @@ export function readTranscripts(
     if (m.queued && kind === "notification") return;
     const uid = keyOf(m.id, sid, t);
     if (prompts.has(uid)) return;
-    prompts.set(uid, { sid, t, kind, text: shownPrompt(kind, m.text), branch: m.branch ?? "", cwd: m.cwd ?? "" });
+    prompts.set(uid, {
+      sid,
+      id: m.id,
+      t,
+      kind,
+      text: shownPrompt(kind, m.text),
+      branch: m.branch ?? "",
+      cwd: m.cwd ?? "",
+    });
   };
 
   const onRecord = (r: SourceRecord) => {
@@ -245,7 +268,8 @@ export function readTranscripts(
         return;
       }
       case "usage": {
-        const mid = r.response!;
+        // A response's parts share its id; one without is its own.
+        const mid = r.response ?? keyOf(null, r.session, r.t!);
         const got = [r.input, r.output, r.cacheRead, r.cacheWrite, r.cacheWrite1h, r.webSearches];
         const old = usage.get(mid);
         // A response written in parts: the largest of each count.
@@ -264,7 +288,8 @@ export function readTranscripts(
         return;
       }
       case "call": {
-        const cid = r.id!;
+        if (r.id === null) return;
+        const cid = keyOf(r.id, r.session, 0);
         if (calls.has(cid)) return;
         const name = r.name ?? "?",
           sid = r.session;
@@ -272,6 +297,7 @@ export function readTranscripts(
           inp = b ? b.args(or(r.input, {})) : or(r.input, {});
         calls.set(cid, {
           sid,
+          id: r.id,
           t: r.t!,
           seq,
           name,
@@ -279,30 +305,27 @@ export function readTranscripts(
           detail: detailOf(name, inp),
           plugins: pluginFields(name, inp),
           asks: waitsForUser(name, inp),
-          cmd: name === "Bash" && isDict(inp) && typeof inp.command === "string" ? inp.command : "",
+          cmd: shellOf(name, inp) ?? "",
           agent: r.agent,
           inp: keepArgs || deep(sid) ? clip(inp) : null,
         });
         return;
       }
       case "result": {
-        const cid = r.call!;
+        if (r.call === null) return;
+        const cid = keyOf(r.call, r.session, 0);
         if (results.has(cid)) return;
         const err = r.outcome === "error";
         const c = calls.get(cid),
           b = c && blank(c.sid),
           content = b ? blankContent(b, r.content) : r.content;
         results.set(cid, [r.t!, err, err ? failMessage(content) : null]);
-        if (c && (c.name === "Agent" || c.name === "Task") && r.subagent) spawns.set(r.subagent, cid);
+        if (c && r.subagent) spawns.set(r.subagent, cid);
         if (c && deep(c.sid)) {
           const images = Array.isArray(content) && content.some((x) => isDict(x) && x.type === "image");
           answers.set(cid, textOf(content) || (images ? "[image]" : ""));
         }
-        if (
-          c &&
-          c.name === "Bash" &&
-          (GIT_COMMIT.search(c.cmd) || c.cmd.includes("gh pr") || c.cmd.includes("glab mr create"))
-        ) {
+        if (c?.cmd && (GIT_COMMIT.search(c.cmd) || c.cmd.includes("gh pr") || c.cmd.includes("glab mr create"))) {
           const out = textOf(r.content);
           if (GIT_COMMIT.search(c.cmd)) {
             for (const mm of COMMIT_OUT.all(out))

@@ -177,7 +177,9 @@ export const REPORTS = !D.depth && !D.span;
 // A session id goes into a command the user pastes into a shell: only one
 // shaped as the agents write them.
 export const reportCommand = (s) =>
-  SESSION_ID.test(S[s].id) ? `coding-agent-timeline report --session ${S[s].id} --open` : "";
+  SESSION_ID.test(S[s].id)
+    ? `coding-agent-timeline report --session ${S[s].host === "codex" ? "codex:" : ""}${S[s].id} --open`
+    : "";
 export async function copyText(t) {
   try {
     await navigator.clipboard.writeText(t);

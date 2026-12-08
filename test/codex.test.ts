@@ -77,8 +77,8 @@ describe("Codex's threads", () => {
     );
     const [fork, main] = all;
     assert.ok(main.locator.endsWith(".jsonl.zst"));
-    assert.equal(main.created, Date.parse("2026-11-20T09:00:00Z") / 1000);
-    assert.equal(main.updated, Date.parse("2026-11-21T08:00:07Z") / 1000, "its last rollout's change");
+    assert.equal(main.created, Date.parse("2026-11-03T09:00:00Z") / 1000);
+    assert.equal(main.updated, Date.parse("2026-11-04T08:00:07Z") / 1000, "its last rollout's change");
     assert.deepEqual(
       [codex.mayHaveStartedIn(main, shop), codex.mayHaveStartedIn(main, lab), codex.mayHaveStartedIn(fork, lab)],
       [true, false, true],
@@ -99,7 +99,7 @@ describe("Codex's threads", () => {
       out.filter((r) => r.type === "turn").map((r) => [r.id, r.copied]),
       [["turn-f1", false]],
     );
-    const said = (r: SourceRecord) => r.type === "message" && [r.id, r.kind, r.turn, r.copied];
+    const said = (r: SourceRecord) => r.type === "message" && [r.id?.replace(/^o\d+$/, "o#"), r.kind, r.turn, r.copied];
     assert.deepEqual(out.filter((r) => r.type === "message").map(said), [
       ["msg_dev1", "context", null, true],
       ["msg_env1", "context", null, true],
@@ -107,16 +107,22 @@ describe("Codex's threads", () => {
       ["msg_a1", "text", "turn-1", true],
       // The fork's own records before its first turn continue the last it copied.
       ["msg_fdev", "context", "turn-1", false],
-      ["msg_f1", "human", "turn-f1", false],
+      ["o#", "human", "turn-f1", false],
       ["msg_f2", "text", "turn-f1", false],
     ]);
     // An output the fork wrote out longer, between lines it copied as they were.
     const sh1 = out.find((r): r is ResultRecord => r.type === "result" && r.call === "call_sh1")!;
     assert.deepEqual([sh1.session, sh1.copied], [M, true]);
+    // Codex writes a copy when it forks: a copy is when its original was.
+    const main = records([M]).out;
+    for (const r of out.filter((r) => r.copied && r.type === "message")) {
+      const original = main.find((o) => o.type === "message" && o.id === (r as { id: string }).id)!;
+      assert.equal(r.t, original.t, (r as { id: string }).id);
+    }
     const s = got.sessions.get(FORK)!;
     assert.deepEqual(
       [s.fork, s.start],
-      [{ session: M, t: Date.parse("2026-11-20T09:00:13.200Z") / 1000 }, Date.parse("2026-11-22T10:00:00.000Z") / 1000],
+      [{ session: M, t: Date.parse("2026-11-03T09:00:13.200Z") / 1000 }, Date.parse("2026-11-05T10:00:00.000Z") / 1000],
     );
     assert.equal(found<ResolveAnswer>(resolve(`codex:${FORK}/msg_u1`)).ref, `codex:${M}/msg_u1`);
   });
@@ -124,7 +130,7 @@ describe("Codex's threads", () => {
   test("keep as a fork's own a line it wrote other than its parent did, past the last it copied as it was", () => {
     const home = path.join(tmp, "codex-rewritten");
     makeCodex(home, path.join(tmp, "work"));
-    const day = path.join(home, "sessions", "2026", "11", "22");
+    const day = path.join(home, "sessions", "2026", "11", "05");
     const file = path.join(day, fs.readdirSync(day)[0]);
     const lines = zlib.zstdDecompressSync(fs.readFileSync(file)).toString().split("\n");
     const end = lines.findIndex((l) => l.includes('"task_complete"'));
@@ -134,18 +140,18 @@ describe("Codex's threads", () => {
     try {
       const { out, got } = records([FORK]);
       assert.deepEqual(
-        out.filter((r) => r.type === "message").map((r) => [r.id, r.copied]),
+        out.filter((r) => r.type === "message").map((r) => [r.id?.replace(/^o\d+$/, "o#"), r.copied]),
         [
           ["msg_dev1", true],
           ["msg_env1", true],
           ["msg_u1", true],
           ["msg_a1", true],
           ["msg_fdev", false],
-          ["msg_f1", false],
+          ["o#", false],
           ["msg_f2", false],
         ],
       );
-      assert.deepEqual(got.sessions.get(FORK)!.fork, { session: M, t: Date.parse("2026-11-20T09:00:13.100Z") / 1000 });
+      assert.deepEqual(got.sessions.get(FORK)!.fork, { session: M, t: Date.parse("2026-11-03T09:00:13.100Z") / 1000 });
     } finally {
       process.env.CODEX_HOME = path.join(tmp, "codex");
     }
@@ -166,7 +172,7 @@ describe("Codex's threads", () => {
         ["msg_env1", "user", "context", false, null],
         ["msg_u1", "user", "human", false, "turn-1"],
         ["msg_a1", "agent", "text", false, "turn-1"],
-        ["msg_u2", "user", "human", false, "turn-2"],
+        ["o#", "user", "human", false, "turn-2"],
         ["msg_hb1", "user", "context", false, "turn-2"],
         ["msg_n1", "user", "notification", false, "turn-2"],
         ["msg_a2", "agent", "text", false, "turn-2"],
@@ -187,6 +193,10 @@ describe("Codex's threads", () => {
     const results = new Map(
       own.filter((r): r is ResultRecord => r.type === "result").map((r) => [r.call, [r.tool, r.outcome]]),
     );
+    // Each web search is named by its place in the thread, apart from the others.
+    const search = callsMade.filter((r) => r.name === "web_search").map((r) => r.id!);
+    assert.match(search.join(" "), /^o\d+ o\d+$/);
+    assert.notEqual(search[0], search[1]);
     assert.deepEqual(
       callsMade.map((r) => [r.id, r.name, results.get(r.id)]),
       [
@@ -199,11 +209,13 @@ describe("Codex's threads", () => {
         [NESTED(2), "exec_command", ["exec_command", "error"]],
         ["call_spawn1", "spawn_agent", ["spawn_agent", "ok"]],
         ["call_sh2", "exec_command", ["exec_command", "error"]],
-        ["ws_1", "web_search", undefined],
+        [search[0], "web_search", ["web_search", "ok"]],
+        [search[1], "web_search", ["web_search", "ok"]],
         ["call_in1", "write_stdin", ["write_stdin", "error"]],
         ["call_in2", "write_stdin", ["write_stdin", "error"]],
         ["call_patch2", "apply_patch", ["apply_patch", "error"]],
         ["call_patch3", "apply_patch", ["apply_patch", "error"]],
+        ["call_commit1", "exec_command", ["exec_command", "ok"]],
         ["call_exec2", "exec", ["exec", "error"]],
         [NESTED(3), "mcp__pharo__class_remove", ["mcp__pharo__class_remove", "error"]],
         ["call_sh3", "exec_command", ["exec_command", "error"]],
@@ -212,8 +224,8 @@ describe("Codex's threads", () => {
     const at = (id: string) => callsMade.find((r) => r.id === id)!;
     assert.equal(at("call_sh1").cwd, path.join(shop, "repo"), "an exec_command runs in its workdir");
     assert.deepEqual(at("call_mcp1").input, { name: "Jam" });
-    assert.equal(at(NESTED(1)).t, Date.parse("2026-11-20T09:00:08.500Z") / 1000);
-    assert.equal(at(NESTED(2)).t, Date.parse("2026-11-20T09:00:10.500Z") / 1000);
+    assert.equal(at(NESTED(1)).t, Date.parse("2026-11-03T09:00:08.500Z") / 1000);
+    assert.equal(at(NESTED(2)).t, Date.parse("2026-11-03T09:00:10.500Z") / 1000);
     const usage = own.filter((r): r is UsageRecord => r.type === "usage");
     assert.deepEqual(
       usage.map((u) => [u.response, u.model, u.input, u.cacheRead, u.output, u.turn]),
@@ -228,19 +240,19 @@ describe("Codex's threads", () => {
         "shop",
         "0.173.0",
         "Codex Desktop",
-        Date.parse("2026-11-20T09:00:00Z") / 1000,
-        Date.parse("2026-11-21T08:00:07Z") / 1000,
+        Date.parse("2026-11-03T09:00:00Z") / 1000,
+        Date.parse("2026-11-04T08:00:07Z") / 1000,
         null,
       ],
     );
     assert.deepEqual(
       got.coverage.map((c) => [path.basename(path.dirname(c.locator)), c.agent, c.malformed.count]),
       [
-        ["20", "", 0],
-        ["21", "", 0],
-        ["20", SUB, 0],
-        ["20", CODEX.sub2, 0],
-        ["20", CODEX.guard, 0],
+        ["03", "", 0],
+        ["04", "", 0],
+        ["03", SUB, 0],
+        ["03", CODEX.sub2, 0],
+        ["03", CODEX.guard, 0],
       ],
     );
   });
@@ -289,6 +301,19 @@ describe("Codex's threads", () => {
         "response",
       ),
       { calls: [{ id: "call_long", name: "exec_command" }], results: [] },
+    );
+    // A web search has no id: its place in the thread names it, as the reader does.
+    assert.deepEqual(
+      codex.lineCalls(
+        line({
+          timestamp: "t",
+          ordinal: 7,
+          type: "response_item",
+          payload: { type: "web_search_call", status: "completed", action: { type: "open_page", url: "u" } },
+        }),
+        "response",
+      ),
+      { calls: [{ id: "o7", name: "web_search" }], results: [] },
     );
     assert.deepEqual(
       codex.lineCalls(
@@ -356,8 +381,10 @@ describe("the agent commands, on Codex's threads", () => {
     const call = found<ResolveAnswer>(resolve(`codex:${M}/call_mcp1`));
     assert.deepEqual(
       [call.type, call.call, call.error, call.turn, call.page],
-      ["call", "mcp__pharo__class_get", true, `codex:${M}/turn-1`, undefined],
+      ["call", "mcp__pharo__class_get", true, `codex:${M}/turn-1`, `codex:${M}/@2026-11-03T09:00:05Z/class_get`],
     );
+    // A thread's short id, the end of its id, names it too.
+    assert.equal(found<ResolveAnswer>(resolve(`codex:${M.slice(-8)}/call_mcp1`)).ref, `codex:${M}/call_mcp1`);
     const sub = found<ResolveAnswer>(resolve(`codex:${M}/${SUB}/msg_s2`));
     assert.deepEqual([sub.type, sub.who], ["message", "subagent"]);
     const turn = found(show(`codex:${M}/call_patch1`)) as TurnAnswer;
@@ -421,13 +448,13 @@ describe("the agent commands, on Codex's threads", () => {
     if (process.getuid?.() === 0) return t.skip("root reads every file");
     if (process.platform === "win32") return t.skip("Windows reads a file whatever its mode");
     const page = codex.discover().find((s) => s.id === M)!;
-    const second = path.join(path.dirname(path.dirname(page.locator)), "21");
+    const second = path.join(path.dirname(path.dirname(page.locator)), "04");
     const file = path.join(second, fs.readdirSync(second)[0]);
     fs.chmodSync(file, 0o000);
     try {
       const r = resolve(`codex:${M}/msg_u1`) as Missing;
       assert.equal(r.error, "unreadable");
-      assert.match(r.message, /rollout-2026-11-21T08-00-00-.*EACCES/);
+      assert.match(r.message, /rollout-2026-11-04T08-00-00-.*EACCES/);
       const listed = found<SessionsAnswer>(sessions({ all: true })).sessions.find((x) => x.ref === `codex:${M}`);
       assert.match((listed as { unreadable?: string }).unreadable ?? "", /EACCES/);
     } finally {

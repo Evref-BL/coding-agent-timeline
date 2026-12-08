@@ -42,6 +42,8 @@ export type StartedSession = Session & { folder: string; start: number; end: num
  * branch and folder it was typed in, empty where not recorded. */
 export interface Prompt {
   sid: string;
+  /** Its message's id, where its host gave or named one. */
+  id: string | null;
   t: number;
   kind: PromptKind;
   text: string;
@@ -52,6 +54,8 @@ export interface Prompt {
 /** A tool call as read. */
 export interface Call {
   sid: string;
+  /** Its id, as its host wrote or named it. */
+  id: string;
   t: number;
   seq: number;
   name: string;

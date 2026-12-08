@@ -26,7 +26,7 @@ import {
   stamp,
 } from "./access.ts";
 import type { Found, InScope, Missing, Scope, ScopeAnswer } from "./access.ts";
-import { waitsForUser } from "./calls.ts";
+import { shellOf, waitsForUser } from "./calls.ts";
 import { ArgumentError } from "./errors.ts";
 import { git, repoName, run, sameRepo } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
@@ -1072,20 +1072,6 @@ function gitAt(words: string[], base: string): { at: string; i: number } {
     if (words[i] === "-C" && i + 1 < words.length) at = path.resolve(at, words[++i]);
     else if (words[i] === "-c" && i + 1 < words.length) i++;
   return { at, i };
-}
-
-/** The shell command a call ran: a Bash call's, Codex's exec_command's, or
- * the argument vector of a command Codex's exec tool ran, its script where
- * a shell was given one; null for any other call. */
-export function shellOf(name: string | null, input: unknown): string | null {
-  if (name !== "Bash" && name !== "exec_command") return null;
-  const inp = (input !== null && typeof input === "object" ? input : {}) as Record<string, unknown>;
-  if (typeof inp.command === "string") return inp.command;
-  if (typeof inp.cmd === "string") return inp.cmd;
-  const argv = Array.isArray(inp.cmd) ? inp.cmd : Array.isArray(inp.command) ? inp.command : null;
-  if (!argv?.every((a) => typeof a === "string")) return null;
-  const i = argv.findIndex((a) => a === "-c" || a === "-lc");
-  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : argv.join(" ");
 }
 
 /** Where a call acts: the file it reads or writes, the folder it searches,
