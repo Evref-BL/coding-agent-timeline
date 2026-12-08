@@ -119,7 +119,9 @@ export function parseRef(text: string): ParsedRef {
       );
     return { host, session: parts[0], rest: parts.slice(1, i), at };
   }
-  if (parts.length > 3 || !parts.every((p) => PART.test(p))) throw no();
+  // A prompt may be named by its number, last: host:session[/agent]/#N.
+  const numbered = (p: string, i: number) => i > 0 && i === parts.length - 1 && /^#[1-9]\d*$/.test(p);
+  if (parts.length > 3 || !parts.every((p, i) => PART.test(p) || numbered(p, i))) throw no();
   return { host, session: parts[0], rest: parts.slice(1) };
 }
 
@@ -1011,8 +1013,10 @@ const placeOf = (r: SourceRecord) => `${r.locator}\0${r.line}`;
 
 /** Whether a message is what a subagent was told: its records are in the
  * turn of the call that started it, and each task it is given is shown as a
- * turn of its own. */
-const isTask = (r: MessageRecord) => r.agent !== "" && r.role === "user" && r.kind === "task" && r.id !== null;
+ * turn of its own. A forked subagent's first task has no id: it is named by
+ * the subagent. */
+const isTold = (r: MessageRecord) => r.agent !== "" && r.role === "user" && r.kind === "task";
+const isTask = (r: MessageRecord) => isTold(r) && r.id !== null;
 /** Whether a message is a prompt: the person's words, a command, a shell
  * line, another session's message or a notification, which the host may
  * write after a summary or context it gives the same turn. */
@@ -1070,7 +1074,7 @@ class TurnOf {
    * its own, and a result by its call's where the call was not read; with
    * no id, a subagent's first task. */
   private isTarget(r: TurnPart): boolean {
-    if (this.id === null) return r.type === "message" && r.agent === this.agent && !r.copied && isTask(r);
+    if (this.id === null) return r.type === "message" && r.agent === this.agent && !r.copied && isTold(r);
     return r.type === "result" ? r.call === this.id : r.id === this.id;
   }
 
@@ -1091,9 +1095,9 @@ class TurnOf {
       return;
     }
     if (r.type !== "message" && r.type !== "call" && r.type !== "result") return;
-    const task = r.type === "message" && isTask(r);
+    const task = r.type === "message" && isTold(r);
     if (task) {
-      if (r.agent === this.agent && !r.copied) this.count(r.id!);
+      if (r.agent === this.agent && !r.copied) this.count(r.id ?? "");
       this.tasks.set(key, (this.tasks.get(key) ?? 0) + 1);
     }
     const g = r.agent ? `${key}\0#${this.tasks.get(key) ?? 0}` : `${key}\0${r.turn}`;
@@ -1147,7 +1151,10 @@ class TurnOf {
 class Outline {
   readonly session: string;
   readonly agent: string;
-  turns: { id: string; t: number; kind: string; text: string }[] = [];
+  /** Each with the message that opens it, by its id, where it has one. */
+  turns: { id: string; t: number; kind: string; text: string; said?: string }[] = [];
+  /** A session's prompts a person sent, the queued ones too, each once. */
+  sent = new Map<string, number>();
   private opensAt = new Map<string, number>();
   private byId = new Map<string, number>();
 
@@ -1168,18 +1175,29 @@ class Outline {
       return;
     }
     if (r.type !== "message") return;
+    if (!this.agent && r.role === "user" && USER_KINDS.has(r.kind) && r.id && r.t !== null && !this.sent.has(r.id))
+      this.sent.set(r.id, r.t);
     if (this.agent) {
-      if (isTask(r) && r.t !== null && !has(r.id!)) this.turns.push({ id: r.id!, t: r.t, kind: r.kind, text: r.text });
+      if (isTold(r) && r.t !== null && !has(r.id ?? ""))
+        this.turns.push({ id: r.id ?? "", t: r.t, kind: r.kind, text: r.text });
       return;
     }
     // Its prompt, else the message where it opens: a summary or context
     // the host gave the turn before it.
     const i = this.opensAt.get(placeOf(r)),
       j = r.turn === null ? undefined : this.byId.get(r.turn);
-    if (j !== undefined && isPrompt(r) && !PROMPTS.has(this.turns[j].kind))
-      Object.assign(this.turns[j], { kind: r.kind, text: r.text });
-    else if (i !== undefined && this.turns[i].kind === "") Object.assign(this.turns[i], { kind: r.kind, text: r.text });
+    const opened = { kind: r.kind, text: r.text, ...(r.id && { said: r.id }) };
+    if (j !== undefined && isPrompt(r) && !PROMPTS.has(this.turns[j].kind)) Object.assign(this.turns[j], opened);
+    else if (i !== undefined && this.turns[i].kind === "") Object.assign(this.turns[i], opened);
   };
+}
+
+/** The prompts an outline numbers, by id, in the order the page numbers
+ * them from 1: a session's prompts a person sent, the queued ones too; a
+ * subagent's prompts, each. */
+function promptNumbers(o: Outline): string[] {
+  const sent: [string, number][] = o.agent ? o.turns.map((x) => [x.id, x.t]) : [...o.sent];
+  return sent.sort((a, b) => a[1] - b[1]).map(([id]) => id);
 }
 
 /** The transcripts of `host` among `files` whose bytes hold one of
@@ -1292,6 +1310,21 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
   if (agentId && !part && agentId !== "sidechain")
     throw new NotFound({ ref: given, error: "no-record", message: `session ${src.id} has no subagent ${agentId}` });
   const firsts = new Firsts();
+  const numbered = /^#([1-9]\d*)$/.exec(id);
+  if (numbered) {
+    // A prompt by its number: the turn it opens, by its id.
+    const o = new Outline(src.id, agentId);
+    readSession(src, part, o, false, firsts);
+    const numbers = promptNumbers(o),
+      at = +numbered[1] - 1;
+    if (at >= numbers.length)
+      throw new NotFound({
+        ref: given,
+        error: "no-record",
+        message: `session ${src.id}${agentId ? `'s subagent ${agentId}` : ""} has no prompt ${numbered[1]}: it has ${numbers.length}`,
+      });
+    return locate(refOf(src.host, src.id, agentId, numbers[at]), { firstTurn, depth: depth + 1 });
+  }
   if (!id && !(agentId && firstTurn))
     return { src, session: undefined, part, agent: agentId, turn: null, firsts, copy: null };
   // An id as the host writes it, which a transcript that holds the record
@@ -1468,6 +1501,9 @@ function fromCopies(found: SessionSource[], ref: ParsedRef, given: string): Loca
  * the answer's `t`, else its day and hour. */
 export interface Item {
   ref: string;
+  /** A prompt's number: among those a person sent in its session, or among
+   * its subagent's prompts, as the page shows it and `#N` names it. */
+  n?: number;
   t: string;
   who: Who;
   kind?: string;
@@ -1576,8 +1612,10 @@ function outline(at: Located, size: number): OutlineAnswer {
     items: [],
     ...(shownSubs.length && { subagents: shownSubs }),
   };
+  const numbers = new Map(promptNumbers(o).map((id, i) => [id, i + 1]));
   const turnItem = (x: Outline["turns"][number]): Item => ({
     ref: partOf(x.id),
+    ...(numbers.has(x.said ?? x.id) && { n: numbers.get(x.said ?? x.id) }),
     t: clock(x.t, day),
     who: at.agent ? "subagent" : USER_KINDS.has(x.kind) ? "user" : "host",
     kind: x.kind,

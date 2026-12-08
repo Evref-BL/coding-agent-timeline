@@ -14,6 +14,8 @@ import {
   NEXT,
   P,
   PROMPT_KINDS,
+  turnName,
+  agentPromptName,
   RT,
   S,
   agentName,
@@ -54,6 +56,7 @@ import { sessionName } from "../search.ts";
 import { itemKey, repoKey } from "../lanes.ts";
 import { releaseOf, releaseParts } from "../draw.ts";
 import { PICK_STEPS, REPORTS, closePick, pick, pickSiblings, pickTurn, reportCommand, stepPick } from "../picks.ts";
+import { fitLanes, sessionLane } from "../layout.ts";
 import {
   Answer,
   Calls,
@@ -108,7 +111,7 @@ function TurnSection({ k, title = "Its turn" }: { k: number; title?: string }) {
   const p = P[k];
   return (
     <Section id="v-turn" title={title}>
-      <p class="meta">{`${PROMPT_KINDS[p.k]} · ${fmt(p.t)} · ${counted(pCalls[k].length, "call")} · ${fmtDur(pEnd[k] - p.t)}`}</p>
+      <p class="meta">{`${turnName(p)} · ${fmt(p.t)} · ${counted(pCalls[k].length, "call")} · ${fmtDur(pEnd[k] - p.t)}`}</p>
       <div
         class="text go"
         data-pk={`turn:${k}`}
@@ -390,7 +393,7 @@ function apromptShown(q: Picked, turn: number): Shown {
     calls = apCalls[q.i];
   return {
     title: "↳ " + agentName(g),
-    meta: `Subagent prompt · ${fmt(p.t)}`,
+    meta: `${agentPromptName(p)} · ${fmt(p.t)}`,
     facts: (
       <>
         <Fact label="Session">
@@ -522,6 +525,7 @@ function sessionShown(q: Picked): Shown {
             <OpenRow what={`turn:${k}`}>
               <span class="when">{dfFull.format(dateOf(P[k].t))}</span>
               <span class="what">
+                {P[k].n ? <span class="meta">{`${P[k].n} · `}</span> : null}
                 {P[k].x ? P[k].x.slice(0, 140) : <span class="meta">{PROMPT_KINDS[P[k].k]}</span>}
               </span>
             </OpenRow>
@@ -689,6 +693,21 @@ export function PickView({ q }: { q: Picked }) {
         >
           Zoom to it
         </button>
+        {q.k === "session" && (
+          <button
+            class="btn"
+            id="fitS"
+            title="Fit its lane, its subagents' rows opened and its forks', to the timeline's height; Restore at the top gives back the layout before"
+            onClick={(e) =>
+              keepFocus(e.currentTarget, "same", () => {
+                if (sessionLane[q.i] < 0) pick(q.k, q.i, true);
+                fitLanes(q.i);
+              })
+            }
+          >
+            Fit session
+          </button>
+        )}
         <MarkButton t={q} />
         <button
           class="btn"

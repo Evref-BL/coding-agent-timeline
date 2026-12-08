@@ -1119,3 +1119,169 @@ describe("turns and scopes", () => {
     assert.ok(mine.includes(ref(id)), all.project);
   });
 });
+
+/** The page's data, as the build wrote it. */
+interface Numbered {
+  sessions: { uid?: string; np?: number }[];
+  prompts: { s: number; id?: string; n?: number }[];
+  agents: [number, number, string][];
+  agentPrompts: { g: number; id?: string; n?: number; x: string }[];
+}
+
+/** Checks that show numbers the prompts of `data` as the page does, and
+ * names each by its number; how many it checked. */
+function numbersAgree(data: Numbered): number {
+  let checked = 0;
+  data.sessions.forEach((s, i) => {
+    if (!s.uid) return;
+    const outline = found<OutlineAnswer>(show(ref(s.uid), { size: 100_000 }));
+    const numbers = new Map(data.prompts.filter((p) => p.s === i && p.id).map((p) => [p.id!, p.n]));
+    // A turn's number is its prompt's, the message that opens it; a prompt
+    // queued in a turn opens none.
+    for (const item of outline.items) {
+      const turn = found<TurnAnswer>(show(ref(s.uid, item.ref), { size: 100_000 }));
+      const opener: Item | undefined = turn.items.find((x) => x.who === "user" && x.kind === item.kind);
+      const id: string = opener?.ref.split("/").at(-1) ?? "";
+      assert.equal(item.n, numbers.get(id), `${s.uid} ${item.ref}`);
+    }
+    for (const [id, n] of numbers) {
+      if (!n) continue;
+      assert.equal(found<TurnAnswer>(show(ref(s.uid, `#${n}`))).ref, found<TurnAnswer>(show(ref(s.uid, id))).ref);
+      checked++;
+    }
+    const missing = show(ref(s.uid, `#${(s.np ?? 0) + 1}`)) as Missing;
+    assert.equal(missing.error, "no-record");
+    assert.match(missing.message, new RegExp(`it has ${s.np ?? 0}$`));
+  });
+  data.agentPrompts.forEach((p) => {
+    const [s, , agent] = data.agents[p.g];
+    const uid = data.sessions[s].uid;
+    if (!uid || !p.n || !agent) return;
+    const turn = found<TurnAnswer>(show(ref(uid, agent, `#${p.n}`), { size: 100_000 }));
+    // A forked subagent's first task has no id of its own: its text names it.
+    if (p.id) assert.equal(turn.ref, ref(uid, agent, p.id));
+    else assert.equal(turn.items.find((x) => x.kind === "task")?.text, p.x);
+    checked++;
+  });
+  return checked;
+}
+
+describe("prompt numbers", () => {
+  test("number the prompts as the page does, and name a prompt by its number", () => {
+    const data = JSON.parse(
+      fs.readFileSync(path.join(import.meta.dirname, "fixture", "expected", "local", "data.json"), "utf8"),
+    ) as Numbered;
+    const checked = numbersAgree(data);
+    assert(checked > 5, `only ${checked} prompts checked`);
+  });
+
+  test("number as the page does the prompts the host names, a forked subagent's, and none a summary opens", () => {
+    const machine = path.join(tmp, "numbers");
+    fs.mkdirSync(machine);
+    const env = makeFixture(machine);
+    const T = (s: number) => new Date(Date.parse("2026-11-25T10:00:00.000Z") + s * 1000).toISOString();
+    const write = (dir: string, id: string, lines: Parameters<typeof put>[1], agent = "") => {
+      const folder = path.join(env.CLAUDE_CONFIG_DIR, "projects", folderOf(dir));
+      fs.mkdirSync(dir, { recursive: true });
+      put(agent ? path.join(folder, id, "subagents", `agent-${agent}.jsonl`) : path.join(folder, `${id}.jsonl`), lines);
+    };
+    const named = "c0de0101-0000-4000-8000-000000000101",
+      forked = "c0de0202-0000-4000-8000-000000000202",
+      summed = "c0de0303-0000-4000-8000-000000000303";
+    // Prompts whose promptId, the turn's id, is not their own.
+    write(
+      path.join(env.HOME, "named"),
+      named,
+      session(named, path.join(env.HOME, "named"))
+        .prompt(T(0), "Plant the fennel", { promptId: "p-1" })
+        .say(T(5), [text("Planted.")])
+        .prompt(T(60), "Water the fennel", { promptId: "p-2" })
+        .say(T(65), [text("Watered.")]).lines,
+    );
+    // A subagent forked from the session's agent, whose first task its
+    // transcript names only by the call that started it.
+    const fork = path.join(env.HOME, "fork");
+    write(
+      fork,
+      forked,
+      session(forked, fork)
+        .prompt(T(1), "Split the work", { promptId: "p1" })
+        .call(T(2), "toolu_f", "Agent", { prompt: "Count the lines" })
+        .result(T(30), "toolu_f", [text("42")], false, { promptId: "p1", toolUseResult: { agentId: "f01" } }).lines,
+    );
+    write(
+      fork,
+      forked,
+      session(forked, fork, { tag: "f" })
+        .raw({ type: "fork-context-ref", agentId: "f01", parentSessionId: forked })
+        .say(T(3), [text("Counting.")], { sidechain: true })
+        .call(T(4), "toolu_fc1", "Bash", { command: "wc -l" }, { sidechain: true })
+        .result(T(5), "toolu_fc1", "42", false, { isSidechain: true })
+        .prompt(T(10), "Also the tests", { isSidechain: true })
+        .say(T(12), [text("ok")], { sidechain: true }).lines,
+      "f01",
+    );
+    // A subagent's summary, after a compaction, is not a prompt.
+    const summ = path.join(env.HOME, "summ");
+    write(
+      summ,
+      summed,
+      session(summed, summ)
+        .prompt(T(1), "Go")
+        .call(T(2), "toolu_g", "Agent", { prompt: "Work" })
+        .result(T(90), "toolu_g", [text("done")], false, { toolUseResult: { agentId: "g01" } }).lines,
+    );
+    write(
+      summ,
+      summed,
+      session(summed, summ, { tag: "g" })
+        .prompt(T(3), "Work", { isSidechain: true })
+        .say(T(4), [text("working")], { sidechain: true })
+        .call(T(5), "toolu_gc1", "Bash", { command: "ls" }, { sidechain: true })
+        .result(T(6), "toolu_gc1", "x", false, { isSidechain: true })
+        .prompt(T(20), "This session is being continued from a previous conversation.", {
+          isSidechain: true,
+          isCompactSummary: true,
+        })
+        .say(T(21), [text("still")], { sidechain: true })
+        .prompt(T(40), "And the docs", { isSidechain: true })
+        .say(T(41), [text("ok")], { sidechain: true }).lines,
+      "g01",
+    );
+    const out = path.join(machine, "out");
+    fs.mkdirSync(out);
+    fs.writeFileSync(path.join(out, "config.json"), JSON.stringify({ author: "Test Author" }));
+    const r = spawnSync(process.execPath, ["--conditions=timeline-source", BIN, "--since", "2026-11-20"], {
+      cwd: out,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        ...env,
+        PATH: path.join(import.meta.dirname, "fixture", "bin") + path.delimiter + process.env.PATH,
+      },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const data = JSON.parse(fs.readFileSync(path.join(out, ".data.json"), "utf8").replace(/^[^{]*/, "")) as Numbered;
+    const kept = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
+    Object.assign(process.env, { CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR, CODEX_HOME: env.CODEX_HOME });
+    try {
+      const ns = found<OutlineAnswer>(show(ref(named))).items.map((x) => x.n);
+      assert.deepEqual(ns, [1, 2]);
+      const told = (sid: string, agent: string) =>
+        data.agentPrompts
+          .filter((p) => data.sessions[data.agents[p.g][0]].uid === sid && data.agents[p.g][2] === agent)
+          .map((p) => [p.n, p.x]);
+      assert.deepEqual(told(forked, "agent-f01"), [
+        [1, "Count the lines"],
+        [2, "Also the tests"],
+      ]);
+      assert.deepEqual(told(summed, "agent-g01"), [
+        [1, "Work"],
+        [2, "And the docs"],
+      ]);
+      assert(numbersAgree(data) >= 8);
+    } finally {
+      Object.assign(process.env, kept);
+    }
+  });
+});

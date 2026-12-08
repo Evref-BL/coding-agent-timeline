@@ -208,9 +208,10 @@ export function readTranscripts(
     }
     if (m.agent) {
       // A prompt to a subagent: the one that starts it, and each sent to it
-      // after, queued while it works or not.
+      // after, queued while it works or not; not a summary or a mark the
+      // host gave it.
       const uid = keyOf(m.id, sid, t);
-      if (m.kind !== "context" && !subPrompts.has(uid))
+      if (m.kind === "task" && !subPrompts.has(uid))
         subPrompts.set(uid, { sid, agent: m.agent, t, text: strip(m.text) });
       return;
     }

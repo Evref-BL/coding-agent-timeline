@@ -310,6 +310,17 @@ function inSession(s: number, rest: string[]): Target | null {
   const id = rest.at(-1),
     g = rest.length === 2 ? agentOf(s, rest[0]) : -1;
   if (rest.length === 2 && g < 0) return null;
+  // A prompt by its number: the session's, or its subagent's.
+  const numbered = /^#([1-9]\d*)$/.exec(id);
+  if (numbered) {
+    const n = +numbered[1];
+    if (g < 0) {
+      const k = sessPrompts[s].find((k) => P[k].n === n);
+      return k != null ? { k: "turn", i: k } : null;
+    }
+    const j = agentPromptsOf[g].find((j) => AP[j].n === n);
+    return j != null ? { k: "aprompt", i: j } : null;
+  }
   if (g < 0) {
     const k = sessPrompts[s].find((k) => P[k].id === id);
     if (k != null) return { k: "turn", i: k };

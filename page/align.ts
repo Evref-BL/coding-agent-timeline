@@ -5,6 +5,7 @@ import {
   D,
   P,
   PROMPT_KINDS,
+  turnName,
   RT,
   S,
   cD,
@@ -217,7 +218,7 @@ const ALIGN_UNITS = {
     },
     tip: (R) => [
       R.name.slice(0, 160),
-      `${PROMPT_KINDS[P[R.k].k]} · ${fmtDur(R.b - R.a)} · ${counted(pCalls[R.k].length, "tool call")} · ${fmt(R.a)}`,
+      `${turnName(P[R.k])} · ${fmtDur(R.b - R.a)} · ${counted(pCalls[R.k].length, "tool call")} · ${fmt(R.a)}`,
       sessionName(P[R.k].s),
     ],
     open: (R) => select(R.k),

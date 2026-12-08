@@ -96,3 +96,15 @@ test("a turn's cost says what its subagents' requests cost of it", async () => {
   assert.equal((await fact.textContent())!.replace(/\s+/g, " ").trim(), "At API prices$0.02 ($0.00 by subagents)");
   assert.deepEqual(errors, []);
 });
+
+test("a prompt's number names it in the address, as the panel says it", async () => {
+  // The prompt sent while the agent worked is numbered with the others.
+  await at("#ref=" + encodeURIComponent(`claude:${UID0}/#5`));
+  const meta = page.locator("#panel .meta").first();
+  await meta.waitFor();
+  assert.match((await meta.textContent())!, / · Prompt 5 of 6 · /);
+  assert.match((await page.locator("#panel").innerText())!, /and the coffee/);
+  await page.evaluate((r) => (location.hash = "#ref=" + encodeURIComponent(r)), `claude:${UID0}/agent-a1b2c3/#1`);
+  await page.locator("#panel .meta", { hasText: "Subagent prompt 1" }).first().waitFor();
+  assert.deepEqual(errors, []);
+});

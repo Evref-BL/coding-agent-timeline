@@ -142,7 +142,7 @@ their dataset identity in each one's callback.
 selected reference, or null. `setView(view)` applies the range and selection.
 The range must be finite and at least one minute; CAT keeps it within its
 navigable bounds. This captures selection/range, not every filter or marker.
-`theme` and `setTheme` accept `system`, `light` and `dark`.
+`theme` and `setTheme` accept `system`, `light` and `dark`. `theme` is the one the timeline starts with; the header's theme button changes it as on CAT's page, and `setTheme` sets it again.
 
 ## Isolation and cleanup
 

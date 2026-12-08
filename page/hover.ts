@@ -4,7 +4,7 @@
 import { AG, API_ERROR_TURN, COMPACTION_TURN, P, S, pEnd, sessPrompts } from "./data.ts";
 import { state, toggled, view } from "./state.ts";
 import { tip, tl, wrap } from "./dom.ts";
-import { lanes, relayout, sessionLane } from "./layout.ts";
+import { keepByKind, lanes, relayout, sessionLane } from "./layout.ts";
 import { laneKey, soloClick } from "./lanes.ts";
 import { draw, drawAll, frames, stepGroup, stepOk, toggleGroup } from "./draw.ts";
 import { setView, siblingsOf } from "./pointer.ts";
@@ -25,6 +25,8 @@ let hoverWas = { key: null, frame: -1 };
 const hoverKey = (h) =>
   state.gut +
   "|" +
+  state.head +
+  "|" +
   state.copied +
   "|" +
   (h
@@ -34,6 +36,7 @@ export function hover(e) {
   const at = laneAt(e.offsetY),
     got = at && e.offsetX < headerEnd(at.L) ? at : null;
   state.gut = got && laneKey(got.L) ? lanes.indexOf(got.L) : -1;
+  state.head = got ? lanes.indexOf(got.L) : -1;
   const h = hit(e),
     key = hoverKey(h);
   state.hover = h;
@@ -46,7 +49,7 @@ export function hover(e) {
   if (!(h && h.kind === "report")) state.copied = -1;
   const grab =
     state.gut >= 0 &&
-    !(h && ["hide", "solo", "report", "step", "subs", "edge"].includes(h.kind)) &&
+    !(h && ["hide", "solo", "report", "step", "subs", "edge", "kinds"].includes(h.kind)) &&
     siblingsOf(state.gut);
   if (!h) {
     hideTip();
@@ -71,6 +74,10 @@ export function click(e) {
   }
   if (h.kind === "hide") {
     setHidden(h.key, true);
+    return;
+  }
+  if (h.kind === "kinds") {
+    keepByKind(lanes[h.li], h.one);
     return;
   }
   if (h.kind === "solo") {

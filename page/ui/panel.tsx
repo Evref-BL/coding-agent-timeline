@@ -14,7 +14,7 @@ import {
   N,
   NEXT,
   P,
-  PROMPT_KINDS,
+  turnName,
   RT,
   S,
   cD,
@@ -648,7 +648,7 @@ function Turn({ k }: { k: number }) {
           {sessionName(p.s)}
         </span>
       </h2>
-      <p class="meta">{`${D.projects[s.p]}${p.br ? " · " + p.br : ""} · ${PROMPT_KINDS[p.k]} · ${fmt(p.t)}`}</p>
+      <p class="meta">{`${D.projects[s.p]}${p.br ? " · " + p.br : ""} · ${turnName(p, s.np)} · ${fmt(p.t)}`}</p>
       <div class="row">
         <Step
           id="pv"

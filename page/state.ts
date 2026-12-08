@@ -1,3 +1,4 @@
+import { applyTheme } from "./theme.ts";
 import { env } from "./environment.ts";
 // What the page shows and keeps: the view, the filters, the marks and the
 // colours, some of it kept in storage.
@@ -129,6 +130,8 @@ interface State extends Shared {
   copied: number;
   msgScroll?: boolean;
   vz?: number;
+  compact?: boolean;
+  head?: number;
 }
 /** `v`, frozen when it is a plain object. */
 const frozen = <V>(v: V): V =>
@@ -233,6 +236,7 @@ export function readColors() {
     colors[k] = cs.getPropertyValue("--" + k).trim();
   colors.kinds = KINDS.map((k) => colors[k.c] || colors["ink-2"]);
 }
+applyTheme();
 readColors();
 
 export const visibleProject = (p) => state.project < 0 || p === state.project;

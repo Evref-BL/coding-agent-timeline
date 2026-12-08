@@ -10,6 +10,13 @@ import { lowerBound } from "./format.ts";
 export const D: PageData = env.data!;
 export const T0 = D.t0;
 export const PROMPT_KINDS = ["Prompt", "Command", "Shell", "From another session", "Notification"];
+/** A turn's name, by its prompt: its number among those a person sent in
+ * its session, and of how many with `of`, then its kind but a typed
+ * prompt's; else its kind alone. */
+export const turnName = (p: { k: number; n?: number }, of?: number) =>
+  p.n ? `Prompt ${p.n}${of ? ` of ${of}` : ""}${p.k ? ` · ${PROMPT_KINDS[p.k]}` : ""}` : PROMPT_KINDS[p.k];
+/** A subagent prompt's name: its number among its subagent's. */
+export const agentPromptName = (p: { n?: number }) => (p.n ? `Subagent prompt ${p.n}` : "Subagent prompt");
 export const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
 const NUMS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 export const numWord = (n) => NUMS[n] ?? String(n);

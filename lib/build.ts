@@ -483,6 +483,18 @@ async function written({
     g.ts.push(p.t);
     g.idx.push(i);
   });
+  // Each prompt a person sent, numbered in its session's whole transcript,
+  // whatever window the page shows of it; and how many each session holds.
+  const PERSON: ReadonlySet<PromptKind> = new Set(["human", "command", "shell"]);
+  const numbers = new Map<number, number>(),
+    sent = new Map<string, number>();
+  plist.forEach((p, i) => {
+    if (!PERSON.has(p.kind)) return;
+    const n = (sent.get(p.sid) ?? 0) + 1;
+    sent.set(p.sid, n);
+    numbers.set(i, n);
+  });
+  for (const [sid, n] of sent) outSessions[sidx.get(sid)!].np = n;
   const promptAt = (sid: string, t: number) => {
     const g = bySession.get(sid);
     if (!g) return -1;
@@ -603,6 +615,7 @@ async function written({
       e: Math.trunc((win ? clamp(pEnd[i]) : pEnd[i]) - t0),
       k: KIND[p.kind],
       x: p.text,
+      ...(numbers.has(i) && { n: numbers.get(i) }),
       br: p.branch,
       tk: tokens[i],
       m: mostUsed(models[i]),
@@ -1016,7 +1029,7 @@ async function written({
           ),
         ].sort((a, b) => a - b);
       const ans = msgs.filter((m) => m[0] > last),
-        out: OutAgentPrompt = withId(p, { g, t: Math.trunc(t - t0), x: p.text });
+        out: OutAgentPrompt = withId(p, { g, t: Math.trunc(t - t0), x: p.text, n: j + 1 });
       const reply = ans.map((m) => m[2]).join("\n\n"),
         am = offsets(msgs.filter((m) => m[0] <= last)),
         aa = offsets(ans);

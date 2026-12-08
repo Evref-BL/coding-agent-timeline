@@ -35,7 +35,8 @@
    "entry": "claude-desktop",
    "a": 0,
    "b": 1920,
-   "cost": 0.14
+   "cost": 0.14,
+   "np": 1
   }
  ],
  "prompts": [
@@ -46,6 +47,7 @@
    "e": 1920,
    "k": 0,
    "x": "Load the parser in an image",
+   "n": 1,
    "br": "main",
    "tk": [
     9300,

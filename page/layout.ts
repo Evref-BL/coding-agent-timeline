@@ -28,8 +28,8 @@ import {
 } from "./data.ts";
 import { lowerBound } from "./format.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
-import { init, markOn, prMark, state, view } from "./state.ts";
-import { spacer, tl, wrap } from "./dom.ts";
+import { init, markOn, prMark, state, toggled, view } from "./state.ts";
+import { $, spacer, tl, wrap } from "./dom.ts";
 import { noteRange } from "./zoom.ts";
 import {
   callsIn,
@@ -47,7 +47,7 @@ import {
   soloed,
   sortLanes,
 } from "./lanes.ts";
-import { draw, drawAll } from "./draw.ts";
+import { draw, drawAll, openGroup } from "./draw.ts";
 import { drawOverview } from "./overview.ts";
 import { placeFold, syncRange } from "./history.ts";
 
@@ -71,15 +71,56 @@ export let VK = [],
   kRow = new Int32Array(KINDS.length),
   RH = 5,
   CALLH = 0;
+const VZ_KEY = "usage-timeline.vz",
+  COMPACT_KEY = "usage-timeline.compact";
+const VZ_MIN = 0.6,
+  VZ_MAX = 4;
 try {
-  state.vz = Math.min(4, Math.max(0.6, +env.storage.getItem("usage-timeline.vz") || 1));
+  state.vz = Math.min(VZ_MAX, Math.max(VZ_MIN, +env.storage.getItem(VZ_KEY) || 1));
+  state.compact = env.storage.getItem(COMPACT_KEY) === "1";
 } catch {
   state.vz = 1;
 }
+// Compact: each session and subagent a band of calls of all kinds under its
+// prompts, its header one line; those named in `byKind` keep a row per kind.
+// BAND is the band's height.
+export let BAND = 4;
+const byKind = new Set<string>();
+/** A session's or a subagent's lane's key, which Compact keeps by kind. */
+export const actorKey = (L) => (L.type === "agent" ? `a:${S[L.s].id}/${AG[L.a][2]}` : `s:${S[L.s].id}`);
+/** Whether the session's or subagent's lane `L` keeps a row per kind while
+ * the page is compact. */
+export const keptByKind = (L) => byKind.has(actorKey(L));
+/** Gives the lane `L` a row per kind while the page is compact, or its band
+ * again. */
+export function keepByKind(L, on: boolean) {
+  if (on) byKind.add(actorKey(L));
+  else byKind.delete(actorKey(L));
+  relayout();
+}
+/** Makes the page compact, or gives each lane its rows by kind again. */
+export function setCompact(on: boolean) {
+  keepCompact(on);
+  relayout();
+}
+function keepCompact(on: boolean) {
+  state.compact = on;
+  $("compact").checked = on;
+  try {
+    if (on) env.storage.setItem(COMPACT_KEY, "1");
+    else env.storage.removeItem(COMPACT_KEY);
+  } catch {}
+}
+/** The call row of kind `k` in the lane `L`: its band where it has one, -1
+ * for a kind hidden. */
+export const rowOf = (L, k: number) => (kRow[k] < 0 ? -1 : L.one ? 0 : kRow[k]);
 function applySizes() {
   const v = state.vz;
   KROW = Math.max(3, Math.round(5 * v));
-  PROW = Math.round(Math.min(18, Math.max(11, 11 + 2.5 * (v - 1))));
+  PROW = state.compact
+    ? Math.round(Math.min(14, Math.max(8, 9 + 2 * (v - 1))))
+    : Math.round(Math.min(18, Math.max(11, 11 + 2.5 * (v - 1))));
+  BAND = Math.max(4, Math.round(5 * v));
   VK = KINDS.map((k, i) => i).filter((i) => markOn(kindMark[i]));
   kRow.fill(-1);
   VK.forEach((k, r) => {
@@ -138,16 +179,132 @@ const laneRH = (key) => {
   return f > 0 && VK.length ? Math.max(2, Math.round(RH * f)) : RH;
 };
 export const rhOf = (L) => L.rh ?? RH;
-const sessionH = (rh) => Math.max(32, PROW + rh * VK.length + (VK.length ? 9 : 5)) + CTXH;
+/** How many call rows the lane `L` has: one where it is a band. */
+export const rowsOf = (L) => (L.one ? 1 : VK.length);
+// A session's lane: its prompts' row, its call rows and its context's; a
+// band's, its header one line.
+const sessionH = (rh, one = false) =>
+  (one ? Math.max(14, PROW + rh + 4) : Math.max(32, PROW + rh * VK.length + (VK.length ? 9 : 5))) + CTXH;
+const keepVz = () => {
+  try {
+    env.storage.setItem(VZ_KEY, String(state.vz));
+  } catch {}
+};
 export function vzoom(f, anchorY) {
   const before = (wrap.scrollTop + anchorY) / Math.max(1, totalH);
-  state.vz = Math.min(4, Math.max(0.6, state.vz * f));
-  try {
-    env.storage.setItem("usage-timeline.vz", String(state.vz));
-  } catch {}
+  state.vz = Math.min(VZ_MAX, Math.max(VZ_MIN, state.vz * f));
+  keepVz();
   relayout();
   wrap.scrollTop = Math.max(0, before * totalH - anchorY);
 }
+// Fit: the row height, and Compact where rows by kind cannot fit, that put
+// the lanes shown, or a session's with its subagents', in the room the
+// timeline has; and the layout before it, which Restore gives back.
+interface Layout {
+  vz: number;
+  compact: boolean;
+  scroll: number;
+  /** The sessions whose subagents' rows Fit opened, by id, and whether it
+   * gave the sessions a lane each: what Restore shuts again. */
+  opened: string[];
+  split: boolean;
+}
+let preFit: Layout | null = null;
+/** Fits the lanes shown to the timeline's height, or, given `s`, the
+ * session `s`'s lane with its subagents' and its forks', opened, and
+ * scrolls to it. Rows by kind where they fit, else Compact, unless the page
+ * is compact already; where even Compact's shortest rows cannot fit, they
+ * stay so, and the page says how much room they lack. A row height that
+ * changes nothing, as where no lane has rows, stays as it was. */
+export function fitLanes(s = -1) {
+  if (s >= 0 && sessionLane[s] < 0) return;
+  const room = Math.max(0, wrap.clientHeight - AXIS - 8);
+  const before: Layout = { vz: state.vz, compact: !!state.compact, scroll: wrap.scrollTop, opened: [], split: false };
+  noteRange();
+  if (s >= 0) {
+    // In a lane of its own, not the one all the sessions share.
+    if (!state.open.sessions) {
+      openGroup("sessions");
+      before.split = true;
+      layOut();
+    }
+    if (sessAgents[s].length && !state.subs.has(S[s].id)) {
+      state.subs = toggled(state.subs, [S[s].id], true);
+      before.opened.push(S[s].id);
+    }
+  }
+  const need = () => {
+    layOut();
+    if (s < 0) return totalH - AXIS - 8;
+    const at = sessionLane[s],
+      last = lanes[(lanes[at].end ?? at + 1) - 1];
+    return last.y + last.h - lanes[at].y;
+  };
+  const fits = (vz: number) => {
+    state.vz = vz;
+    return need() <= room;
+  };
+  let short = 0,
+    done = false;
+  for (const compact of state.compact ? [true] : [false, true]) {
+    state.compact = compact;
+    if (!fits(VZ_MIN)) continue;
+    const least = need();
+    let lo = VZ_MIN,
+      hi = VZ_MAX;
+    if (fits(hi)) lo = need() > least ? hi : before.vz;
+    else
+      for (let n = 0; n < 14; n++) {
+        const mid = (lo + hi) / 2;
+        if (fits(mid)) lo = mid;
+        else hi = mid;
+      }
+    state.vz = lo;
+    done = true;
+    break;
+  }
+  if (!done) {
+    state.compact = true;
+    state.vz = VZ_MIN;
+    short = Math.ceil(need() - room);
+  }
+  if (preFit) {
+    preFit.opened.push(...before.opened);
+    preFit.split ||= before.split;
+  } else if (state.vz !== before.vz || state.compact !== before.compact || before.opened.length || before.split)
+    preFit = before;
+  keepVz();
+  keepCompact(state.compact);
+  relayout();
+  wrap.scrollTop = s >= 0 ? lanes[sessionLane[s]].y : 0;
+  paintFit(short, s);
+}
+/** Gives back the row height, the detail and the scroll from before Fit,
+ * and shuts what it opened. */
+export function restoreLayout() {
+  if (!preFit) return;
+  const { vz, compact, scroll, opened, split } = preFit;
+  preFit = null;
+  state.vz = vz;
+  state.subs = toggled(state.subs, opened, false);
+  if (split) state.open = { ...state.open, sessions: false };
+  keepVz();
+  setCompact(compact);
+  wrap.scrollTop = scroll;
+  paintFit(0, -1);
+}
+/** Whether Fit changed the layout, which Restore gives back. */
+export const fitted = () => preFit !== null;
+function paintFit(short: number, s: number) {
+  const b = $("fitBtn");
+  b.textContent = preFit ? "Restore" : "Fit";
+  b.title = preFit
+    ? "Restore the row height and detail from before Fit"
+    : "Fit the lanes shown to the timeline's height, in Compact where rows by kind cannot fit";
+  $("fitNote").textContent =
+    short > 0 ? `${s >= 0 ? "Its lanes" : "The lanes"} need ${short} px more, even compact: scroll` : "";
+}
+
 // Pull requests in view, each on the first row free when it opens; past
 // MAXPR rows, they are counted, not drawn.
 const MAXPR = 10;
@@ -222,6 +379,13 @@ export let W = 0,
   totalH = 0;
 export function relayout() {
   noteRange();
+  layOut();
+  resize();
+  syncRange();
+}
+/** Where each lane goes and how tall it is, and how tall all of them are,
+ * nothing drawn. */
+function layOut() {
   const a = view.a,
     b = view.b,
     moved = order.value;
@@ -341,7 +505,8 @@ export function relayout() {
           on.forEach((i) => {
             sessionLane[i] = lanes.length;
           });
-          add("sessionAll", sessionH(RH), { ss: on });
+          const one = state.compact && VK.length > 0;
+          add("sessionAll", sessionH(one ? BAND : RH, one), { ss: on, one, ...(one && { rh: BAND }) });
         }
         return;
       }
@@ -371,15 +536,24 @@ export function relayout() {
           agents = inView(i),
           open = agents.length > 0 && state.subs.has(S[i].id);
         const dim = !soloOn("sessions", key(i));
-        const rh = laneRH(key(i));
+        const one = state.compact && VK.length > 0 && !byKind.has(key(i));
+        const rh = one ? BAND : laneRH(key(i));
         sessionLane[i] = at;
-        add("session", sessionH(rh), { s: i, pv, agents, open, dim, rh });
+        add("session", sessionH(rh, one), { s: i, pv, agents, open, dim, rh, one });
         if (agents.length && !open) G.more = true;
         if (open) {
           G.open = true;
           agents.forEach((g) => {
             agentLane[g] = lanes.length;
-            add("agent", AGENT, { a: g, s: i, dim });
+            const one = state.compact && VK.length > 0 && !byKind.has(`a:${S[i].id}/${AG[g][2]}`);
+            if (!one) return add("agent", AGENT, { a: g, s: i, dim });
+            add("agent", AP.length ? Math.max(14, PROW + BAND + 4) : Math.max(12, BAND + 8), {
+              a: g,
+              s: i,
+              dim,
+              one,
+              rh: BAND,
+            });
           });
         }
         ordered(sortLanes(moved, "sessions", kids.get(i) || []), key, moved.sessions).forEach((c) => emit(c, i));
@@ -403,8 +577,6 @@ export function relayout() {
   }
   for (const L of lanes) if (L.busy != null) L.meter = most[L.type] ? L.busy / most[L.type] : 0;
   totalH = y + AXIS + 8;
-  resize();
-  syncRange();
 }
 function resize() {
   dpr = env.window.devicePixelRatio || 1;

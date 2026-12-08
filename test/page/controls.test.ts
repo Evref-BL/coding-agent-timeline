@@ -1042,3 +1042,46 @@ test("Space presses the control that has the focus, as Enter does, and the page 
   assert.ok(await page.locator("#tip").isHidden(), "the time axis has a tooltip");
   assert.deepEqual(errors, []);
 });
+
+test("the header's theme button steps through the system's, light and dark, and the page keeps the choice", async () => {
+  await page.emulateMedia({ colorScheme: "light" });
+  const button = page.locator("#themeBtn");
+  const root = () => page.evaluate(() => document.documentElement.dataset.theme ?? null);
+  const surface = () =>
+    page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--surface").trim());
+  // What the canvas holds: the sum of its sampled colours.
+  const canvas = () =>
+    page.locator("#tl").evaluate((c: HTMLCanvasElement) => {
+      const pixels = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+      let sum = 0;
+      for (let i = 0; i < pixels.length; i += 4 * 53) sum += pixels[i] + pixels[i + 1] + pixels[i + 2];
+      return sum;
+    });
+  assert.equal(await root(), null);
+  assert.equal(await button.getAttribute("title"), "Theme: the system's, light. Click for light");
+  const light = [await surface(), await canvas()];
+  await button.click();
+  assert.equal(await root(), "light");
+  assert.equal(await button.getAttribute("title"), "Theme: light. Click for dark");
+  await button.click();
+  assert.equal(await root(), "dark");
+  assert.equal(await button.getAttribute("aria-label"), "Theme: dark");
+  const dark = [await surface(), await canvas()];
+  assert.notEqual(dark[0], light[0]);
+  assert.notEqual(dark[1], light[1]);
+  // A reload keeps it.
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
+  assert.equal(await root(), "dark");
+  assert.deepEqual([await surface(), await canvas()], dark);
+  // The system's again: it follows the system as it changes.
+  await page.locator("#themeBtn").click();
+  assert.equal(await root(), null);
+  assert.deepEqual([await surface(), await canvas()], light);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForFunction(() =>
+    document.querySelector("#themeBtn")!.getAttribute("title")!.includes("system's, dark"),
+  );
+  assert.deepEqual([await surface(), await canvas()], dark);
+  assert.deepEqual(errors, []);
+});

@@ -94,6 +94,11 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       f: index("sessions", "the session it was forked from").optional(),
       ft: time("when it was forked").optional(),
       d: z.int().min(1).describe("how many forks it is from a session that was not forked").optional(),
+      np: z
+        .int()
+        .min(0)
+        .describe("how many prompts a person sent in it, in its whole transcript: those its prompts' n count")
+        .optional(),
     })
     .describe("a session of Claude Code");
 
@@ -121,6 +126,13 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
           "its kind: 0 typed by a person, 1 a command, 2 a shell command, 3 another session's, 4 a notification",
         ),
       x: text("its text"),
+      n: z
+        .int()
+        .min(1)
+        .describe(
+          "its number among the prompts a person sent in its session, kinds 0 to 2, from 1, in the session's whole transcript",
+        )
+        .optional(),
       br: text("the git branch it was sent on"),
       tk: z
         .tuple([
@@ -155,6 +167,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       g: index("agents", "the subagent it was sent to"),
       t: time("when it was sent"),
       x: text("its text"),
+      n: z.int().min(1).describe("its number among its subagent's prompts, from 1").optional(),
       ...agentText,
     })
     .describe("a prompt to a subagent: the one that started it, or one sent to it after");

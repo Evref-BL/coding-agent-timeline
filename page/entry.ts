@@ -1,5 +1,7 @@
 import "./main.ts";
-import type { TimelineView } from "../browser/contracts.ts";
+import type { TimelineTheme, TimelineView } from "../browser/contracts.ts";
+import { chooseTheme } from "./theme.ts";
+import { labelTheme } from "./main.ts";
 import { T0 } from "./data.ts";
 import { state, view, readColors } from "./state.ts";
 import { refOf } from "./refs.ts";
@@ -42,4 +44,9 @@ export function resume(carried: { view: SavedView; q: string }) {
 export function refreshTheme() {
   readColors();
   drawAll();
+  labelTheme();
+}
+export function setTheme(next: TimelineTheme) {
+  chooseTheme(next);
+  refreshTheme();
 }

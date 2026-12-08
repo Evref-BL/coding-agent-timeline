@@ -38,7 +38,8 @@
    "entry": "cli",
    "a": 0,
    "b": 1265,
-   "cost": 0.12
+   "cost": 0.12,
+   "np": 6
   },
   {
    "id": "bbbb2222",
@@ -51,7 +52,8 @@
    "cost": 0.03,
    "f": 0,
    "ft": 4,
-   "d": 1
+   "d": 1,
+   "np": 2
   },
   {
    "id": "ffff6666",
@@ -64,7 +66,8 @@
    "cost": 0.01,
    "f": 0,
    "ft": 4,
-   "d": 1
+   "d": 1,
+   "np": 1
   },
   {
    "id": "cccc3333",
@@ -74,7 +77,8 @@
    "entry": "claude-desktop",
    "a": 104400,
    "b": 106320,
-   "cost": 0.14
+   "cost": 0.14,
+   "np": 1
   },
   {
    "id": "dddd4444",
@@ -84,7 +88,8 @@
    "entry": "claude-desktop",
    "a": 169200,
    "b": 169500,
-   "cost": 0.01
+   "cost": 0.01,
+   "np": 1
   },
   {
    "id": "eeee5555",
@@ -94,7 +99,8 @@
    "entry": "cli",
    "a": 172800,
    "b": 172805,
-   "cost": 0.01
+   "cost": 0.01,
+   "np": 1
   },
   {
    "id": "abcd7777",
@@ -104,7 +110,8 @@
    "entry": "cli",
    "a": 183600,
    "b": 183606,
-   "cost": 0.01
+   "cost": 0.01,
+   "np": 1
   }
  ],
  "prompts": [
@@ -115,6 +122,7 @@
    "e": 45,
    "k": 0,
    "x": "Add the price list 💶",
+   "n": 1,
    "br": "main",
    "tk": [
     4300,
@@ -157,6 +165,7 @@
    "e": 310,
    "k": 1,
    "x": "/review the prices",
+   "n": 2,
    "br": "main",
    "tk": [
     4900,
@@ -187,6 +196,7 @@
    "e": 600,
    "k": 2,
    "x": "! ls",
+   "n": 3,
    "br": "main",
    "tk": [
     0,
@@ -205,6 +215,7 @@
    "e": 905,
    "k": 0,
    "x": "Write the catalogue: 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 tea, 🍵 t",
+   "n": 4,
    "br": "main",
    "tk": [
     100,
@@ -233,6 +244,7 @@
    "e": 906,
    "k": 0,
    "x": "and the coffee",
+   "n": 5,
    "br": "",
    "tk": [
     0,
@@ -272,6 +284,7 @@
    "e": 1265,
    "k": 0,
    "x": "line one\nline two\n\nWhat is this?",
+   "n": 6,
    "br": "main",
    "tk": [
     200,
@@ -304,6 +317,7 @@
    "e": 5404,
    "k": 0,
    "x": "Fix the totals �",
+   "n": 1,
    "br": "layout",
    "tk": [
     600,
@@ -332,6 +346,7 @@
    "e": 9620,
    "k": 0,
    "x": "Rename the list",
+   "n": 2,
    "br": "layout",
    "tk": [
     700,
@@ -364,6 +379,7 @@
    "e": 10805,
    "k": 0,
    "x": "Another way to list the prices",
+   "n": 1,
    "br": "main",
    "tk": [
     200,
@@ -396,6 +412,7 @@
    "e": 106320,
    "k": 0,
    "x": "Load the parser in an image",
+   "n": 1,
    "br": "main",
    "tk": [
     9300,
@@ -429,6 +446,7 @@
    "e": 169203,
    "k": 0,
    "x": "What does the shop sell?",
+   "n": 1,
    "br": "main",
    "tk": [
     100,
@@ -479,6 +497,7 @@
    "e": 172805,
    "k": 0,
    "x": "Run the tools",
+   "n": 1,
    "br": "main",
    "tk": [
     200,
@@ -507,6 +526,7 @@
    "e": 183605,
    "k": 0,
    "x": "Is the parser still there?",
+   "n": 1,
    "br": "main",
    "tk": [
     300,
@@ -841,6 +861,7 @@
    "g": 0,
    "t": 312,
    "x": "Find the totals",
+   "n": 1,
    "a": "The totals are in prices.md.",
    "aa": [
     38

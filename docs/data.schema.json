@@ -108,6 +108,11 @@
             "type": "integer",
             "minimum": 1,
             "description": "how many forks it is from a session that was not forked"
+          },
+          "np": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "how many prompts a person sent in it, in its whole transcript: those its prompts' n count"
           }
         },
         "required": [
@@ -159,6 +164,11 @@
           "x": {
             "type": "string",
             "description": "its text"
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "its number among the prompts a person sent in its session, kinds 0 to 2, from 1, in the session's whole transcript"
           },
           "br": {
             "type": "string",
@@ -398,6 +408,11 @@
           "x": {
             "type": "string",
             "description": "its text"
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "its number among its subagent's prompts, from 1"
           },
           "a": {
             "type": "string",
