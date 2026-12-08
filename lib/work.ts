@@ -28,6 +28,7 @@ import {
 import type { Found, InScope, Missing, Scope, ScopeAnswer } from "./access.ts";
 import { shellOf, waitsForUser } from "./calls.ts";
 import { ArgumentError } from "./errors.ts";
+import { textOf } from "./failures.ts";
 import { git, repoName, run, sameRepo } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
 import { secretsRedactor } from "./redact.ts";
@@ -714,9 +715,17 @@ export interface PrsOptions extends Scope {
   limit?: number;
 }
 
+/** What says a call's branch: the reflog of the checkout it acted in; a
+ * command of the sessions that put its folder on the branch; the host's
+ * record of the folder the call ran in, since removed; else, where neither
+ * the reflog nor a command reaches the call, the branch the reflog's first
+ * move left, or the one the checkout has now. */
+export type Evidence = "reflog" | "command" | "host" | "head";
+
 /** A pull request and the work on it: the sessions whose calls ran on its
- * branch, their turns, the calls counted, failed and their seconds, the
- * first and last of them; the call or session that created it; and from the
+ * branch, their turns, the calls counted, failed and their seconds, what
+ * places them and how many of them rest on a weak clue, the first and last
+ * of them; the call or session that created it; and from the
  * forge its title, state, dates, checks and reviews. */
 export interface PrLine {
   pr: string;
@@ -731,6 +740,14 @@ export interface PrLine {
   others?: number;
   turns: number;
   calls: number;
+  /** The calls counted by what says their branch. */
+  evidence?: Partial<Record<Evidence, number>>;
+  /** The calls counted whose repository is known by the branch's name
+   * alone: no checkout there tells it. */
+  named?: number;
+  /** The calls counted that rest on one weak clue, `head` evidence or a
+   * branch's name, which nothing else of their session backs. */
+  weak?: number;
   failed: number;
   secs: number;
   first?: string;
@@ -767,6 +784,9 @@ interface ForgePr {
   mergedAt: string | null;
   closedAt: string | null;
   headRefName: string;
+  /** The repository its branch is in, as a fork; null where it was
+   * deleted, none where kept by a version that did not ask. */
+  head?: string | null;
 }
 /** A pull request's checks on its last commit, and its reviews. */
 interface Details {
@@ -892,7 +912,7 @@ function forgePrs(
       `{${ask
         .map(
           ([repo, p], i) =>
-            `r${i}:repository(${ownerName(repo)}){pullRequests(first:${PAGE}${p.after ? `,after:${JSON.stringify(p.after)}` : ""},orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title url state createdAt updatedAt mergedAt closedAt headRefName}}}`,
+            `r${i}:repository(${ownerName(repo)}){pullRequests(first:${PAGE}${p.after ? `,after:${JSON.stringify(p.after)}` : ""},orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title url state createdAt updatedAt mergedAt closedAt headRefName headRepository{nameWithOwner}}}}`,
         )
         .join(" ")}}`,
     );
@@ -927,6 +947,7 @@ function forgePrs(
           mergedAt: text(n.mergedAt) || null,
           closedAt: text(n.closedAt) || null,
           headRefName: text(n.headRefName),
+          head: text((n.headRepository as { nameWithOwner?: unknown } | null)?.nameWithOwner) || null,
         });
       const last = timeOrNull(text(prs.nodes.at(-1)?.updatedAt));
       if (last !== null) p.reach = last;
@@ -1069,7 +1090,7 @@ function gitAt(words: string[], base: string): { at: string; i: number } {
   let i = 1,
     at = base;
   for (; i < words.length && words[i].startsWith("-"); i++)
-    if (words[i] === "-C" && i + 1 < words.length) at = path.resolve(at, words[++i]);
+    if (words[i] === "-C" && i + 1 < words.length) at = path.resolve(at, homed(words[++i]));
     else if (words[i] === "-c" && i + 1 < words.length) i++;
   return { at, i };
 }
@@ -1140,10 +1161,12 @@ function readCheckout(top: string): Checkout {
 }
 
 /** The branches a shell command puts folders on, in the folder `cwd`, `cd`
- * and -C followed: `git worktree add` with -b, -B or a branch after the
- * folder, and `git checkout` or `git switch` to a branch, new or not. */
-export function branchMoves(command: string, cwd: string): { dir: string; branch: string }[] {
-  const out: { dir: string; branch: string }[] = [];
+ * and -C followed: `git worktree add` with -b, -B, a branch after the folder,
+ * detached at its tip or not, or the folder's name, else none, and the
+ * checkout it adds it from; and `git checkout` or `git switch` to a branch,
+ * new or not. */
+export function branchMoves(command: string, cwd: string): { dir: string; branch: string | null; from?: string }[] {
+  const out: { dir: string; branch: string | null; from?: string }[] = [];
   let base = cwd;
   // A branch's name, not a remote's, a commit's or a file's.
   const named = (w: string | undefined, at: string) =>
@@ -1162,21 +1185,32 @@ export function branchMoves(command: string, cwd: string): { dir: string; branch
     }
     if (words[0] !== "git") continue;
     const { at, i } = gitAt(words, base);
-    const verb = words[i] === "worktree" && words[i + 1] === "add" ? "add" : words[i];
-    if (verb !== "add" && verb !== "checkout" && verb !== "switch") continue;
+    // git add, which stages files, is not git worktree add.
+    const verb = words[i] === "worktree" && words[i + 1] === "add" ? "worktree add" : words[i];
+    if (verb !== "worktree add" && verb !== "checkout" && verb !== "switch") continue;
     let branch: string | null = null,
-      files = false;
+      files = false,
+      detach = false;
     const loose: string[] = [];
-    for (let j = i + (verb === "add" ? 2 : 1); j < words.length; j++) {
+    for (let j = i + (verb === "worktree add" ? 2 : 1); j < words.length; j++) {
       const w = words[j];
       if (/^-[bBcC]$/.test(w) && j + 1 < words.length) branch = words[++j];
       else if (w === "--") files = true;
-      else if (w === "--reason" || w === "--orphan") j++;
-      else if (!w.startsWith("-")) loose.push(w);
+      else if (w === "--detach" || w === "-d") detach = true;
+      else if (w === "--reason") j++;
+      // git worktree add's --orphan is a flag; git checkout's and git
+      // switch's names the new branch.
+      else if (w === "--orphan") {
+        if (verb !== "worktree add" && j + 1 < words.length) branch = words[++j];
+      } else if (!w.startsWith("-")) loose.push(w);
     }
-    if (verb === "add") {
-      branch ??= named(loose[1], at);
-      if (loose[0] && branch) out.push({ dir: path.resolve(at, loose[0]), branch });
+    if (verb === "worktree add") {
+      if (!loose[0]) continue;
+      // A branch, even detached at its tip; with no branch and no commit,
+      // the folder's name is the branch's.
+      branch ??= loose[1] === undefined ? (detach ? null : path.basename(loose[0])) : named(loose[1], at);
+      // A folder in a variable the shell would expand is none known.
+      out.push({ dir: path.resolve(at, homed(loose[0])), branch, ...(!at.includes("$") && { from: at }) });
     } else {
       branch ??= !files && loose.length === 1 ? named(loose[0], at) : null;
       if (branch) out.push({ dir: at, branch });
@@ -1214,15 +1248,6 @@ export function gitPlaces(command: string, cwd: string): string[] {
 
 const timeOrNull = (s: string | null) => (s ? Date.parse(s) / 1000 : null);
 
-/**
- * The pull requests the sessions in a scope worked on, the last active
- * first: a call ran on a pull request's branch, in a checkout of its
- * repository, or where the checkout is gone, on the one branch of that name
- * among the repositories' pull requests, before it was merged or closed; a
- * branch reused goes to the first pull request still open when the call ran.
- * A pull request a session created, with no call on its branch, is listed
- * with none.
- */
 /** The work prs counts: the sessions in scope, each pull request's line
  * with the calls on it, by the session holding each, the forge's answer and
  * what it kept, and the calls in removed folders no command placed. */
@@ -1232,6 +1257,8 @@ interface PrWork {
     active: number;
     line: PrLine;
     work: { host: HostName; holder: string; t: number; end: number | null }[];
+    /** The sessions whose calls on it rest on one weak clue. */
+    weak: Set<string>;
   }[];
   forge: ReturnType<typeof forgePrs>;
   kept: Kept;
@@ -1261,6 +1288,39 @@ export function prSessions(
   };
 }
 
+/** Each pull request prs would list, with every session whose calls ran on
+ * it or that created it, and whether that session's calls on it rest on one
+ * weak clue: what a check of the placement against known work reads. */
+export function prPlacements(o: PrsOptions): { pr: string; sessions: { ref: string; weak: boolean }[] }[] | Missing {
+  let work: PrWork;
+  try {
+    work = prWork(o);
+  } catch (e) {
+    if (e instanceof NotFound) return e.missing;
+    throw e;
+  }
+  writeKept(work.kept);
+  return work.lines.map((l) => ({
+    pr: l.line.pr,
+    sessions: [...new Map(l.work.map((w) => [w.holder, w.host])).entries()].map(([holder, host]) => ({
+      ref: refOf(host, holder),
+      weak: l.weak.has(holder),
+    })),
+  }));
+}
+
+/**
+ * The pull requests the sessions in a scope worked on, the last active
+ * first: a call ran on a pull request's branch, in a checkout of its
+ * repository or of the fork it came from, or in a removed worktree added
+ * from such a checkout, until an hour after it was merged or closed. Where
+ * no repository is known, or the known one has no pull request of the
+ * branch and some pull request's fork is unknown, the branch's name alone
+ * places the call, when one repository has pull requests of that name. A
+ * branch reused goes to the first pull request whose span holds the call. A
+ * pull request a session created, with no call on its branch, is listed
+ * with none.
+ */
 export function prs(o: PrsOptions): PrsAnswer | Missing {
   const limit = o.limit ?? 10;
   let work: PrWork;
@@ -1331,20 +1391,39 @@ function prWork(o: PrsOptions): PrWork {
     /** The repository of the checkout it acted in, where known. */
     repo: string | null;
     counted: boolean;
+    /** What says its branch, once placed: see Evidence. */
+    how: Evidence | null;
+    /** Whether its repository is known by its branch's name alone. */
+    named: boolean;
     end: number | null;
     error: boolean;
   }
   const work: Work[] = [];
   const byId = new Map<string, Work>();
   const seen = new Set<string>();
-  // The pull requests the sessions created, by owner/name#number, from the
-  // address gh pr create answers; the calls that ran it.
-  const created = new Map<string, { t: number; end: number; ref: string; host: HostName; holder: string }>();
+  // The pull requests the sessions created, by owner/name#number in lower
+  // case, from the address gh pr create answers, as it spells it; the calls
+  // that ran it.
+  const created = new Map<
+    string,
+    { t: number; end: number; ref: string; host: HostName; holder: string; key: string }
+  >();
   // The calls that ran gh pr create, and when each started.
   const creating = new Map<string, number>();
+  // The sessions that named each pull request alone in a tool's output, by
+  // owner/name#number in lower case.
+  const named = new Map<string, Set<string>>();
+  // Each repository as first spelled, in whatever case: by a checkout's
+  // remote, else by an address.
+  const spelled = new Map<string, string>();
+  const spell = (repo: string) => {
+    const k = repo.toLowerCase();
+    if (!spelled.has(k)) spelled.set(k, repo);
+    return spelled.get(k)!;
+  };
   // The branches the calls put folders on: the branch of a folder since
   // removed.
-  const added: { dir: string; branch: string; t: number }[] = [];
+  const added: { dir: string; branch: string | null; from?: string; t: number }[] = [];
   // The folders git ran in: a folder removed since was a checkout.
   const gitRan = new Set<string>();
   const asking = currentTurn(o);
@@ -1382,6 +1461,8 @@ function prWork(o: PrsOptions): PrWork {
         branch: null,
         repo: null,
         counted: counted(r.name, r.input),
+        how: null,
+        named: false,
         end: null,
         error: false,
       };
@@ -1393,17 +1474,28 @@ function prWork(o: PrsOptions): PrWork {
         w.end = r.t;
         w.error = r.outcome === "error";
       }
-      if (!inTime(r.t) || r.outcome === "error" || !creating.has(`${r.session}\0${r.agent}\0${r.call}`)) return;
-      const text = typeof r.content === "string" ? r.content : (JSON.stringify(r.content) ?? "");
-      for (const m of text.matchAll(PR_LINK)) {
-        const key = `${m[1]}#${m[2]}`;
-        if (!created.has(key))
+      if (!inTime(r.t) || r.outcome === "error") return;
+      const text = textOf(r.content);
+      if (!text.includes("/pull/")) return;
+      const making = creating.has(`${r.session}\0${r.agent}\0${r.call}`);
+      const keys = [
+        ...new Map([...text.matchAll(PR_LINK)].map((m) => [`${m[1]}#${m[2]}`.toLowerCase(), `${m[1]}#${m[2]}`])),
+      ];
+      // An answer naming one pull request alone, as gh pr create's or gh
+      // pr view's does; a list names none of its pull requests in particular.
+      if (keys.length === 1) {
+        if (!named.has(keys[0][0])) named.set(keys[0][0], new Set());
+        named.get(keys[0][0])!.add(holder);
+      }
+      for (const [key, spelt] of keys) {
+        if (making && !created.has(key))
           created.set(key, {
             t: creating.get(`${r.session}\0${r.agent}\0${r.call}`) ?? r.t,
             end: r.t,
             ref: refOf(hostOf.get(holder) ?? "claude", r.session, r.agent, partOf(r.call)),
             host: hostOf.get(holder) ?? "claude",
             holder,
+            key: spelt,
           });
       }
     }
@@ -1419,50 +1511,108 @@ function prWork(o: PrsOptions): PrWork {
   const checkouts = new Map<string, Checkout | null | "gone">();
   const repos = new Set<string>();
   const mine: Work[] = [];
-  added.sort((a, b) => b.dir.length - a.dir.length || a.t - b.t);
   const within = (place: string, dir: string) => place === dir || place.startsWith(dir + path.sep);
-  // The branch the last command before `t` put the folder of `place` on: a
-  // command after it says nothing of it.
-  const addedAt = (place: string, t: number) => {
-    const dir = added.find((a) => within(place, a.dir))?.dir;
-    return added.findLast((a) => a.dir === dir && a.t <= t)?.branch ?? null;
-  };
   const missing = new Map<string, boolean>();
   const isMissing = (d: string) => {
     if (!missing.has(d)) missing.set(d, !isDir(d));
     return missing.get(d)!;
   };
-  let unplaced = 0;
+  // The folders the calls put on a branch, the deepest first, each with
+  // the branches it was put on, in time order, and the checkouts it was
+  // added from. Calls act in few places, many times: what each place is in
+  // is asked once.
+  const moves = new Map<string, { t: number; branch: string | null; from?: string }[]>();
+  for (const a of [...added].sort((a, b) => a.t - b.t)) {
+    if (!moves.has(a.dir)) moves.set(a.dir, []);
+    moves.get(a.dir)!.push({ t: a.t, branch: a.branch, from: a.from });
+  }
+  const movedDirs = [...moves.keys()].sort((a, b) => b.length - a.length);
+  const placed = new Map<string, { dir: string | undefined; gone: boolean }>();
+  const placeOfCall = (place: string) => {
+    let p = placed.get(place);
+    if (!p) {
+      const dirs = movedDirs.filter((d) => within(place, d));
+      p = { dir: dirs[0], gone: dirs.some(isMissing) };
+      placed.set(place, p);
+    }
+    return p;
+  };
   const ranGit = [...gitRan];
+  const gitIn = new Map<string, boolean>();
+  const inGit = (place: string) => {
+    if (!gitIn.has(place))
+      gitIn.set(
+        place,
+        ranGit.some((g) => within(place, g)),
+      );
+    return gitIn.get(place)!;
+  };
+  // The commands that moved the folder of `place`, and how many of them ran
+  // before `t`: a command after it says nothing of it.
+  const movesTo = (place: string, t: number) => {
+    const dir = placeOfCall(place).dir;
+    const list = dir === undefined ? [] : moves.get(dir)!;
+    let lo = 0,
+      hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].t <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    return { list, before: lo };
+  };
+  // The branch the last of them put it on.
+  const addedAt = (place: string, t: number) => {
+    const { list, before } = movesTo(place, t);
+    return before ? list[before - 1].branch : null;
+  };
+  // The repository of the checkout the last of them added it from, where
+  // that checkout is still there.
+  const addedFrom = (place: string, t: number) => {
+    const { list, before } = movesTo(place, t);
+    let from: string | undefined;
+    for (let k = before - 1; k >= 0 && from === undefined; k--) from = list[k].from;
+    const c = from === undefined ? null : checkoutOf(from, checkouts);
+    return c === null || c === "gone" || c.repo === null ? null : spell(c.repo);
+  };
+  let unplaced = 0;
   for (const w of work) {
     if (!ids.has(w.holder) || asking.asks(w.holder, w.t)) continue;
     let c = checkoutOf(w.place, checkouts);
     // A folder removed inside another checkout, as a worktree in its
     // repository's own folder, is gone: the checkout above is another's.
     const inGoneCwd = within(w.place, w.cwd) && isMissing(w.cwd);
-    const inGoneAdded = added.some((a) => within(w.place, a.dir) && isMissing(a.dir));
+    const inGoneAdded = placeOfCall(w.place).gone;
     if (c !== null && c !== "gone" && (inGoneCwd || inGoneAdded)) c = "gone";
     if (c === null) continue;
     if (c !== "gone") {
       // Before its reflog starts, a worktree's folder was not there, or was
       // another's, on the branch a command put it on; a checkout's own
       // reflog may have lost its oldest lines.
-      w.branch =
-        c.since !== null && w.t < c.since
-          ? (addedAt(w.place, w.t) ?? (c.linked ? null : c.branchAt(w.t)))
-          : c.branchAt(w.t);
-      w.repo = c.repo;
-    } else
-      w.branch =
-        addedAt(w.place, w.t) ??
-        // The host's record is of the folder the call ran in: one gone too.
-        (w.recorded !== "HEAD" && inGoneCwd ? w.recorded : null);
-    if (c === "gone" && w.branch === null && w.counted && ranGit.some((g) => within(w.place, g))) unplaced++;
+      const before = c.since !== null && w.t < c.since;
+      const moved = before ? addedAt(w.place, w.t) : null;
+      w.branch = before ? (moved ?? (c.linked ? null : c.branchAt(w.t))) : c.branchAt(w.t);
+      w.how = c.since === null ? "head" : !before ? "reflog" : moved !== null ? "command" : "head";
+      w.repo = c.repo === null ? null : spell(c.repo);
+    } else {
+      // The host's record, of the folder the call ran in, gone too, is what
+      // the branch was; else what the commands that moved the folder say.
+      const hosted = inGoneCwd && w.recorded !== null && w.recorded !== "HEAD" ? w.recorded : null;
+      w.branch = hosted ?? addedAt(w.place, w.t);
+      w.how = hosted !== null ? "host" : "command";
+      w.repo = addedFrom(w.place, w.t);
+    }
+    if (c === "gone" && w.branch === null && w.counted && inGit(w.place)) unplaced++;
     if (w.branch === null || TRUNKS.has(w.branch)) continue;
     mine.push(w);
     if (w.repo) repos.add(w.repo);
   }
-  for (const [key, made] of created) if (ids.has(made.holder)) repos.add(key.split("#")[0]);
+  // A created pull request's key, its repository spelled as the checkouts spell it.
+  const keyOf = (made: { key: string }) => {
+    const [repo, n] = made.key.split("#");
+    return `${spell(repo)}#${n}`;
+  };
+  for (const made of created.values()) if (ids.has(made.holder)) repos.add(keyOf(made).split("#")[0]);
   const kept = readKept();
   // The forge's pull requests back to the first a call could be on: one
   // merged or closed an hour or more before the first call is on none.
@@ -1485,21 +1635,32 @@ function prWork(o: PrsOptions): PrWork {
     }
   for (const list of byBranch.values())
     list.sort((a, b) => (timeOrNull(a.pr.createdAt) ?? 0) - (timeOrNull(b.pr.createdAt) ?? 0));
+  // One weak clue: the branch a checkout had before its reflog, or has now,
+  // which it may not have had then; a repository by a branch's name, which
+  // another may share.
+  const isWeak = (w: Work) => w.how === "head" || w.named;
   const endOf = (pr: ForgePr) => (timeOrNull(pr.mergedAt) ?? timeOrNull(pr.closedAt) ?? Infinity) + 3600;
   const onIt = new Map<string, Work[]>();
   for (const w of mine) {
-    const repo = w.repo;
-    const candidates = (byBranch.get(w.branch!) ?? []).filter((c) => (repo === null ? true : c.repo === repo));
-    // Where the checkout is gone, the branch's name alone, when it names one.
-    if (repo === null && new Set(candidates.map((c) => c.repo)).size !== 1) continue;
+    const all = byBranch.get(w.branch!) ?? [];
+    // The pull requests in its repository or from it, as a fork's; where no
+    // repository is known, or none is and some pull request's head is not,
+    // the branch's name alone, when it names one.
+    let candidates = w.repo === null ? [] : all.filter((c) => c.repo === w.repo || sameRepo(c.pr.head ?? "", w.repo!));
+    const named = !candidates.length;
+    if (named) {
+      candidates = w.repo === null ? all : all.filter((c) => !c.pr.head);
+      if (new Set(candidates.map((c) => c.repo)).size !== 1) continue;
+    }
     const hit = candidates.find((c) => endOf(c.pr) >= w.t);
     if (!hit) continue;
+    w.named = named;
     const key = `${hit.repo}#${hit.pr.number}`;
     onIt.set(key, [...(onIt.get(key) ?? []), w]);
   }
   const forgeOf = new Map<string, ForgePr>();
   for (const [repo, list] of forge.prs) for (const pr of list) forgeOf.set(`${repo}#${pr.number}`, pr);
-  const keys = new Set([...onIt.keys(), ...[...created].filter(([, m]) => ids.has(m.holder)).map(([k]) => k)]);
+  const keys = new Set([...onIt.keys(), ...[...created.values()].filter((m) => ids.has(m.holder)).map(keyOf)]);
   const lines: PrWork["lines"] = [];
   for (const key of keys) {
     const [repo, n] = key.split("#");
@@ -1508,14 +1669,25 @@ function prWork(o: PrsOptions): PrWork {
     if (state && pr?.state !== state) continue;
     const ws = onIt.get(key) ?? [];
     const calls = ws.filter((w) => w.counted);
+    // A clue apart from a call's own placement: its session named the pull
+    // request alone in a tool's output, as its creation does, or has a call
+    // on it placed on surer ground.
+    const backed = new Set(ws.filter((w) => !isWeak(w)).map((w) => w.holder));
+    for (const holder of named.get(key.toLowerCase()) ?? []) backed.add(holder);
+    const made = created.get(key.toLowerCase());
+    const weak = calls.filter((w) => isWeak(w) && !backed.has(w.holder)).length;
+    const weakHolders = new Set(ws.filter((w) => isWeak(w) && !backed.has(w.holder)).map((w) => w.holder));
+    const evidence: Partial<Record<Evidence, number>> = {};
+    for (const w of calls) evidence[w.how!] = (evidence[w.how!] ?? 0) + 1;
+    const byName = calls.filter((w) => w.named).length;
     const sessions = [...new Set(ws.map((w) => refOf(w.host, w.holder)))];
     const turns = new Set(ws.map((w) => `${w.session}\0${w.turn}`)).size;
     const times = ws.map((w) => w.t);
-    const made = created.get(key);
     const active = Math.max(...times, timeOrNull(pr?.createdAt ?? null) ?? 0, made?.t ?? 0);
     lines.push({
       active,
       work: made && ids.has(made.holder) ? [...ws, made] : ws,
+      weak: weakHolders,
       line: {
         pr: key,
         url: pr?.url ?? `https://github.com/${repo}/pull/${n}`,
@@ -1531,6 +1703,9 @@ function prWork(o: PrsOptions): PrWork {
         ...(sessions.length > 5 && { others: sessions.length - 5 }),
         turns,
         calls: calls.length,
+        ...(calls.length && { evidence }),
+        ...(byName && { named: byName }),
+        ...(weak && { weak }),
         failed: calls.filter((w) => w.error).length,
         secs: secs(calls.reduce((s, w) => s + (w.end === null ? 0 : w.end - w.t), 0)),
         ...(times.length && { first: stamp(Math.min(...times)), last: stamp(Math.max(...times)) }),
