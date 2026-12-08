@@ -287,7 +287,8 @@ it.
 - Give it to an agent: `coding-agent-timeline show REF` gives the agent what
   it names.
 
-A session's, a turn's and a call's reference take Claude Code's ids:
+A session's, a turn's and a call's reference take its host's ids, from
+`claude:` for a Claude Code session and `codex:` for a Codex thread:
 
 | Element                | Reference                                 |
 | ---------------------- | ----------------------------------------- |
@@ -300,12 +301,17 @@ A session's, a turn's and a call's reference take Claude Code's ids:
 | subagent's call        | the call's, with `/AGENT` after `SESSION` |
 | commit, PR and release | its page on GitHub or GitLab              |
 
-- `SESSION` is the session's id, the UUID its transcript is named after.
-- `PROMPT` is the `uuid` of the prompt's record in the transcript.
+- `SESSION` is the session's id, the UUID its transcript is named after; a
+  Codex thread's, its rollout's. The short id the page shows names it too.
+- `PROMPT` is the `uuid` of the prompt's record in the transcript; in a
+  Codex thread, the message's id, else its place in the thread, such as
+  `o25`.
 - `AGENT` is the subagent's id, the name of its transcript, such as
-  `agent-a1b2c3`.
-- `CALL` is the call's `tool_use` id, such as `toolu_01AbC`. A report holds
-  each call's id; other pages do not, and name a call by its time and tool.
+  `agent-a1b2c3`; a Codex subagent's, its thread's id.
+- `CALL` is the call's `tool_use` id, such as `toolu_01AbC`, or a Codex
+  call's `call_id`; the item's id of a call Codex's exec tool made itself;
+  the place in the thread of a web search. A report holds each call's id;
+  other pages do not, and name a call by its time and tool.
 - `TIME` is when the call started, the timestamp of the record that holds
   its `tool_use`, in UTC to the second, its fraction dropped:
   `2026-11-02T09:00:20Z`.

@@ -27,14 +27,12 @@ export interface PageOptions extends Scope {
 }
 
 /** What page answers: the page's path, the address that opens it, the
- * window it holds, what it holds, and how many Codex threads in scope it
- * cannot show yet. */
+ * window it holds and what it holds. */
 export interface PageAnswer extends PageHolds {
   page: string;
   open: string;
   from: string;
   to: string;
-  codex?: number;
 }
 
 /** The GitHub user gh is logged in as; null where gh answers none. */
@@ -106,14 +104,9 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
     }
     sessions = found.map((s) => ({ host: s.host, id: s.id }));
   }
-  const claude = sessions.filter((s) => s.host === "claude");
-  if (!claude.length)
+  if (!sessions.length)
     throw new BuildError(
-      sessions.length
-        ? "the sessions in scope are Codex threads, which the page does not show yet"
-        : o.repo !== undefined
-          ? `no session in scope worked on a pull request of ${o.repo}`
-          : "no session in scope",
+      o.repo !== undefined ? `no session in scope worked on a pull request of ${o.repo}` : "no session in scope",
     );
   const dir = o.cwd ?? process.cwd();
   const { id, file } = nameOf(o, dir);
@@ -125,7 +118,7 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
     out,
     ...(o.plugins?.length && { plugins: [...o.plugins] }),
     page: {
-      sessions: new Set(claude.map((s) => s.id)),
+      sessions: new Set(sessions.map((s) => s.id)),
       window,
       repo: o.repo ?? null,
       id,
@@ -146,6 +139,5 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
     from: stamp(held[0]),
     to: stamp(held[1]),
     ...holds,
-    ...(sessions.length > claude.length && { codex: sessions.length - claude.length }),
   };
 }

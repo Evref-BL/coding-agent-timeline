@@ -34,15 +34,14 @@ import { PR_URL, readGithub, readGitlab } from "./forges.ts";
 import type { GithubPr, MergeRequest, Release } from "./forges.ts";
 import { GIT_COMMIT, GIT_OPTS, authorPattern, commitUrl, readGit, sameRepo } from "./git.ts";
 import type { Commit, Repo } from "./git.ts";
-import { claude } from "./hosts/claude.ts";
 import { log, quietly } from "./log.ts";
 import { READERS } from "./hosts/index.ts";
 import { identity, redactor } from "./redact.ts";
 import type { Redactor, Who } from "./redact.ts";
-import type { SessionSource } from "./sources.ts";
+import { shortId, type SessionSource } from "./sources.ts";
 import { writeSpans } from "./spans.ts";
 import { linkTo } from "./terminal.ts";
-import { Pattern, compare, cut, firstText, isDict, roundEven, roundTo, sorted } from "./text.ts";
+import { Pattern, compare, firstText, isDict, roundEven, roundTo, sorted } from "./text.ts";
 import type { Dict } from "./text.ts";
 import { dayNumber, localDay, when } from "./time.ts";
 import { coverageLine, projectLabel, readTranscripts, sameFolder } from "./transcripts.ts";
@@ -262,6 +261,16 @@ export interface BuildOptions {
   page?: PageScope | null;
 }
 
+/** The ids of the sessions not of Claude Code among `found` that a page of
+ * `ids` reads: each named, and those it was forked from, up its forks. */
+function threadsOf(found: SessionSource[], ids: ReadonlySet<string>): Set<string> {
+  const byId = new Map(found.filter((s) => s.host !== "claude").map((s) => [s.id, s]));
+  const out = new Set<string>();
+  for (const id of ids)
+    for (let s = byId.get(id); s && !out.has(s.id); s = s.parent ? byId.get(s.parent) : undefined) out.add(s.id);
+  return out;
+}
+
 /**
  * Builds the page in `dir`, from its config.json. With `session`, a session
  * that findSession answered, the page is that session's report: it holds that
@@ -334,16 +343,22 @@ async function written({
   const me = session ? null : authorPattern(config, dir, !!page);
   const reader = callReader(plugins);
   const { failClass, failPattern } = failures(plugins);
-  const projects = claude.home();
   // A report blanks what identifies the machine and its user.
   const redact = session ? redactor(who ?? identity()) : null;
 
-  // A session is read with the others of its folder, which its forks share:
-  // a record copied from another session is that session's.
-  const found = claude.discover(projects);
-  const pageFolders = page && new Set(found.filter((s) => page.sessions.has(s.id)).map((s) => path.dirname(s.locator)));
+  // Every host's sessions. A Claude Code session is read with the others of
+  // its folder, which its forks share: a record copied from another session
+  // is that session's. A Codex thread, kept in its day's folder, is read with
+  // the threads it was forked from, whose records it copied.
+  const found = Object.values(READERS).flatMap((r) => r.discover());
+  const pageFolders =
+    page &&
+    new Set(found.filter((s) => s.host === "claude" && page.sessions.has(s.id)).map((s) => path.dirname(s.locator)));
+  const pageThreads = page && threadsOf(found, page.sessions);
   const sources = found.filter(
-    (s) => (!session || sameFolder(s, session)) && (!pageFolders || pageFolders.has(path.dirname(s.locator))),
+    (s) =>
+      (!session || sameFolder(s, session)) &&
+      (!page || (s.host === "claude" ? pageFolders!.has(path.dirname(s.locator)) : pageThreads!.has(s.id))),
   );
   const {
     coverage,
@@ -424,8 +439,10 @@ async function written({
       session
         ? `session ${session.id} holds no prompt or call yet`
         : page
-          ? "none of the sessions in scope is a Claude Code session with a prompt or a call"
-          : `no Claude Code sessions in ${projects}`,
+          ? "none of the sessions in scope holds a prompt or a call"
+          : `no sessions in ${Object.values(READERS)
+              .map((r) => r.home())
+              .join(" or ")}`,
     );
   const t0 = Math.floor(Math.trunc(sids.reduce((m, s) => Math.min(m, info(s).start), Infinity)) / 3600) * 3600;
   since = page ? localDay(pageWin[0]) : since || localDay(t0);
@@ -446,8 +463,11 @@ async function written({
       projectNames.push(pname);
     }
     const out: OutSession = {
-      id: cut(s, 8),
+      // A Codex id starts with its time, which threads started together
+      // share: its end tells them apart.
+      id: shortId(v.host, s),
       ...(SESSION_ID.test(s) && { uid: s }),
+      ...(v.host !== "claude" && { host: v.host }),
       title: firstText(v.title, v.name, v.copiedTitle, v.copiedName),
       p: pidx.get(pname)!,
       entry: v.client ?? "",
@@ -460,14 +480,10 @@ async function written({
     outSessions.push(out);
   }
 
-  // A prompt's and a subagent's prompt's record id, which the maps are keyed
-  // by: none for a record the transcript gave no id, keyed by its time.
-  const recordIds = new Map<object, string>();
-  for (const m of [prompts, subPrompts]) for (const [k, p] of m) if (RECORD_ID.test(k)) recordIds.set(p, k);
-  const withId = <T extends object>(p: object, out: T): T => {
-    const id = recordIds.get(p);
-    return id ? { id, ...out } : out;
-  };
+  // A prompt's and a subagent's prompt's record id: none for a record the
+  // transcript gave no id.
+  const withId = <T extends object>(p: { id: string | null }, out: T): T =>
+    p.id !== null && RECORD_ID.test(p.id) ? { id: p.id, ...out } : out;
 
   // Prompts, by session and time; every call and token count belongs to the
   // last prompt of its session before it.
@@ -763,7 +779,7 @@ async function written({
       agentSeqs[aidx.get(key)!].push([c.t, c.seq]);
       callAgents.push(aidx.get(key)! + 1);
     } else callAgents.push(0);
-    callIds?.push(RECORD_ID.test(cid) ? cid : "");
+    callIds?.push(RECORD_ID.test(c.id) ? c.id : "");
     if (inDepth) {
       inDepth.args.push(c.inp);
       inDepth.answers.push(answers.has(cid) ? clipEnds(answers.get(cid)!) : null);
@@ -785,10 +801,10 @@ async function written({
   if (session) {
     if (!flat.length && !outPrompts.length)
       throw new BuildError(
-        `session ${cut(session.id, 8)} holds no prompt or call between ${from ?? "its start"} and ${to ?? "its end"}`,
+        `session ${shortId(session.host, session.id)} holds no prompt or call between ${from ?? "its start"} and ${to ?? "its end"}`,
       );
     log(
-      `session ${cut(session.id, 8)}: ${many(outPrompts.length, "prompt")}, ${many(flat.length / 8, "tool call")}` +
+      `session ${shortId(session.host, session.id)}: ${many(outPrompts.length, "prompt")}, ${many(flat.length / 8, "tool call")}` +
         (win ? `, from ${from ?? "its start"} to ${to ?? "its end"}` : ""),
     );
   }
@@ -879,7 +895,7 @@ async function written({
   // commit prints nothing), preferring a command that names the repository's
   // folder.
   const committing = [...calls]
-    .filter(([, c]) => c.name === "Bash" && (GIT_COMMIT.search(c.cmd) || MERGING.search(c.cmd)) && sidx.has(c.sid))
+    .filter(([, c]) => c.cmd && (GIT_COMMIT.search(c.cmd) || MERGING.search(c.cmd)) && sidx.has(c.sid))
     .map(([cid, c]): [start: number, end: number, cid: string] => [
       c.t,
       results.has(cid) ? c.t + Math.max(0, results.get(cid)![0] - c.t) : c.t,
@@ -1135,7 +1151,7 @@ async function written({
     return writePage(
       dir,
       blob,
-      path.resolve(dir, out ?? path.join(folder ?? ".", `report-${cut(session.id, 8)}.html`)),
+      path.resolve(dir, out ?? path.join(folder ?? ".", `report-${shortId(session.host, session.id)}.html`)),
     );
   }
   if (page) return writePage(dir, blob, path.resolve(dir, out ?? "timeline.html"));

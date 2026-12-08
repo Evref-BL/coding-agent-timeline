@@ -10,10 +10,17 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { dumps, roundEven, show } from "./text.ts";
+import type { HostName } from "./sources.ts";
 import type { Transcripts } from "./transcripts.ts";
 import type { Prompt } from "./types.ts";
 
 const SCOPE = "coding-agent-timeline";
+/** Each host, as its own export names it: the service, and the provider of
+ * its models. */
+const HOSTS: Record<HostName, { service: string; provider: string }> = {
+  claude: { service: "claude-code", provider: "anthropic" },
+  codex: { service: "codex", provider: "openai" },
+};
 const FAIL_TYPES: Record<string, string> = {
   "input schema": "input_schema",
   "refused by the host": "refused_by_host",
@@ -99,7 +106,7 @@ export function writeSpans(
       "gen_ai.operation.name": "execute_tool",
       "gen_ai.tool.name": tool,
       "gen_ai.tool.type": kind,
-      "gen_ai.tool.call.id": cid,
+      "gen_ai.tool.call.id": c.id,
     };
     if (c.inp != null) a["gen_ai.tool.call.arguments"] = dumps(c.inp, { ascii: false });
     let status: Span[4] = {};
@@ -116,7 +123,7 @@ export function writeSpans(
     const turn = !agent ? promptAt(sid, t) : -1;
     const a = {
       "gen_ai.operation.name": "chat",
-      "gen_ai.provider.name": "anthropic",
+      "gen_ai.provider.name": HOSTS[sessions.get(sid)!.host].provider,
       "gen_ai.request.model": model,
       "gen_ai.response.id": mid,
       "gen_ai.usage.input_tokens": i + cr + cw,
@@ -170,7 +177,8 @@ export function writeSpans(
             status,
           });
         });
-      const resource = { "service.name": "claude-code", "service.version": sessions.get(sid)!.version ?? null };
+      const v = sessions.get(sid)!;
+      const resource = { "service.name": HOSTS[v.host].service, "service.version": v.version ?? null };
       fs.writeSync(
         fd,
         dumps(

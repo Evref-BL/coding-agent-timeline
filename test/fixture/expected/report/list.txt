@@ -1,7 +1,9 @@
 The recent sessions, the last active first:
+  0000f0f0  2026-11-05 11:00  lab                       Try the jam in the lab
   abcd7777  2026-11-04 13:00  lab                       Is the parser still there?
   eeee5555  2026-11-04 10:00  Probe · work              Run the tools
   dddd4444  2026-11-04 09:05  Chat scratch 2026-11-04   What does the shop sell?
+  0000c0de  2026-11-04 09:00  shop                      Price the jams and damsons
   cccc3333  2026-11-03 15:32  lab                       Parser loader
   ffff6666  2026-11-02 13:00  shop                      Another way to list the prices
   bbbb2222  2026-11-02 12:40  shop                      Fix the totals �

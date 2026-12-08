@@ -10,7 +10,18 @@ export const KINDS: Kind[] = [
   { n: "Web", c: "k4" },
   { n: "Other", c: "k5" },
 ];
-const SHELL = new Set(["Bash", "BashOutput", "KillShell", "KillBash", "Monitor"]);
+// Claude Code's tools, and Codex's after them.
+const SHELL = new Set([
+  "Bash",
+  "BashOutput",
+  "KillShell",
+  "KillBash",
+  "Monitor",
+  "exec_command",
+  "write_stdin",
+  "shell",
+  "local_shell",
+]);
 export const FILES = new Set([
   "Read",
   "Edit",
@@ -21,12 +32,27 @@ export const FILES = new Set([
   "NotebookEdit",
   "NotebookRead",
   "LS",
+  "apply_patch",
+  "view_image",
 ]);
-const AGENTS = new Set(["Agent", "Task", "Workflow", "SendMessage", "TaskStop", "TaskOutput", "ListAgents"]);
-const WEB = new Set(["WebFetch", "WebSearch"]);
-// The calls that wait for the user's answer: a question, a plan's approval,
-// a branch the desktop app proposes.
-const ASKS = new Set(["AskUserQuestion", "ExitPlanMode", "mcp__ccd_directory__propose_branch"]);
+const AGENTS = new Set([
+  "Agent",
+  "Task",
+  "Workflow",
+  "SendMessage",
+  "TaskStop",
+  "TaskOutput",
+  "ListAgents",
+  "spawn_agent",
+  "send_input",
+  "resume_agent",
+  "wait_agent",
+  "close_agent",
+]);
+const WEB = new Set(["WebFetch", "WebSearch", "web_search"]);
+// The calls that wait for the user's answer: a question, Codex's included, a
+// plan's approval, a branch the desktop app proposes.
+const ASKS = new Set(["AskUserQuestion", "request_user_input", "ExitPlanMode", "mcp__ccd_directory__propose_branch"]);
 
 /** Whether a call waits for the user's answer: one of ASKS, or a session the
  * desktop app offers to start, which waits for the user to choose. */
@@ -46,6 +72,18 @@ export function kindOf(name: string): number {
 
 const UUIDISH = new Pattern(String.raw`^[0-9a-f]{8}-[0-9a-f]{4}-`);
 const DETAIL_KEYS = ["name", "className", "class", "classes", "path", "url", "query", "code", "source", "expression"];
+
+/** The first file a Codex patch changes, by its last name: from the patch's
+ * text, or the changes it names. */
+function patchedFile(inp: unknown): string {
+  const text = typeof inp === "string" ? inp : isDict(inp) && typeof inp.input === "string" ? inp.input : null;
+  if (text !== null) {
+    const m = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/m.exec(text);
+    return m ? baseName(m[1].trim()) : "";
+  }
+  const first = isDict(inp) && isDict(inp.changes) ? Object.keys(inp.changes)[0] : undefined;
+  return first ? baseName(first) : "";
+}
 
 /** A path's last name. */
 export function baseName(p: string): string {
@@ -103,6 +141,7 @@ export function callReader(plugins: Plugin[]): CallReader {
   }
 
   function detailOf(name: string, inp: unknown): string {
+    if (name === "apply_patch") return patchedFile(inp);
     if (!isDict(inp)) return "";
     for (const p of plugins) {
       const d = p.callDetail?.(name, inp);
@@ -114,9 +153,24 @@ export function callReader(plugins: Plugin[]): CallReader {
       return p.includes("/") ? baseName(p) : cut(p, 60) + (cut(p, 60).length < p.length ? "…" : "");
     }
     if (name === "Agent" || name === "Task") return firstLine(inp.description, 60);
+    if (name === "exec_command") return firstLine(inp.cmd);
+    if (name === "shell" || name === "local_shell")
+      return firstLine(Array.isArray(inp.command) ? inp.command.at(-1) : inp.command);
+    // What a Codex subagent is told: its message, or the text of its items.
+    if (name === "spawn_agent")
+      return firstLine(
+        or(inp.message, Array.isArray(inp.items) ? inp.items.find((x) => isDict(x) && x.text)?.text : "", ""),
+        60,
+      );
+    if (name === "request_user_input")
+      return firstLine(Array.isArray(inp.questions) && isDict(inp.questions[0]) ? inp.questions[0].question : "", 60);
     if (name === "Skill") return typeof inp.skill === "string" ? inp.skill : "";
     if (name === "WebFetch") return firstLine(inp.url, 70);
     if (name === "WebSearch") return firstLine(inp.query, 70);
+    // Codex's web search: what it searched for, else the page it opened or
+    // what it looked for in one.
+    if (name === "web_search")
+      return firstLine(or(inp.query, Array.isArray(inp.queries) ? inp.queries[0] : "", inp.pattern, inp.url, ""), 70);
     // Any other tool, an MCP server's among them: the first of the arguments
     // that commonly say what a call acts on.
     for (const key of DETAIL_KEYS) {
@@ -137,4 +191,18 @@ export function callReader(plugins: Plugin[]): CallReader {
   }
 
   return { toolLabel, detailOf, pluginFields };
+}
+
+/** The shell command a call ran: a Bash call's, Codex's exec_command's, or
+ * the argument vector of a command Codex's exec tool ran, its script where
+ * a shell was given one; null for any other call. */
+export function shellOf(name: string | null, input: unknown): string | null {
+  if (name !== "Bash" && name !== "exec_command") return null;
+  const inp = (input !== null && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  if (typeof inp.command === "string") return inp.command;
+  if (typeof inp.cmd === "string") return inp.cmd;
+  const argv = Array.isArray(inp.cmd) ? inp.cmd : Array.isArray(inp.command) ? inp.command : null;
+  if (!argv?.every((a) => typeof a === "string")) return null;
+  const i = argv.findIndex((a) => a === "-c" || a === "-lc");
+  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : argv.join(" ");
 }

@@ -101,6 +101,17 @@ function bytes(locator: string, head?: number): Buffer {
 }
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+/** The thread a call that starts a subagent started, which its output names:
+ * null for another call, or an output that names none. */
+function spawned(tool: string | null, output: unknown): string | null {
+  if (!tool || !/(?:^|\W)spawn_agent$/.test(tool) || typeof output !== "string") return null;
+  try {
+    const o: unknown = JSON.parse(output);
+    return isDict(o) ? str(o.agent_id) : null;
+  } catch {
+    return null;
+  }
+}
 /** A folder as Codex wrote it: a path, or a file: URL in older versions;
  * null for none, or one that is no absolute path. */
 function folder(v: unknown): string | null {
@@ -343,10 +354,26 @@ const CONTEXT_LEADS = [
 ];
 const REQUEST = "## My request for Codex:";
 
+/** What a notice of a subagent's end says: its state, and what it answered,
+ * from the JSON Codex writes in it; else its text. */
+function notice(s: string): string {
+  const inner = s.replace(/^<subagent_notification>|<\/subagent_notification>\s*$/g, "").trim();
+  try {
+    const o: unknown = JSON.parse(inner);
+    const status = isDict(o) ? o.status : null;
+    if (typeof status === "string") return `Subagent ${status}`;
+    if (isDict(status)) {
+      const [state, said] = Object.entries(status)[0] ?? [];
+      if (state) return `Subagent ${state}${typeof said === "string" && said.trim() ? `: ${said.trim()}` : ""}`;
+    }
+  } catch {}
+  return inner;
+}
+
 /** A user message's kind, and its text as that kind reads it. */
 function classify(text: string): [MessageKind, string] {
   const s = lstrip(text);
-  if (s.startsWith("<subagent_notification")) return ["notification", s];
+  if (s.startsWith("<subagent_notification")) return ["notification", notice(s)];
   if (s.startsWith("<turn_aborted")) return ["interruption", s];
   // An IDE's context before the person's words, which a heading opens.
   const at = s.indexOf(REQUEST);
@@ -543,12 +570,14 @@ function lineCalls(line: Buffer, holds: LineHolds): LineCalls {
   if (type === "response_item" && ptype.endsWith("_call")) {
     const head = line.toString("utf8", 0, 4096);
     // Codex writes a call's id after its arguments, whatever their length; a
-    // call it gives no call_id, such as a web search, by its item's id.
+    // call it gives no call_id, such as a web search, by its item's id, else
+    // by its place in the thread, as the reader names it.
     const at = line.indexOf(CALL_KEY);
+    const ordinal = ordinalOf(line);
     const id =
       at >= 0
         ? line.toString("utf8", at + CALL_KEY.length, line.indexOf(34, at + CALL_KEY.length))
-        : (/"id":"([^"]+)"/.exec(head)?.[1] ?? null);
+        : (/"id":"([^"]+)"/.exec(head)?.[1] ?? (ordinal !== null ? `o${ordinal}` : null));
     const name =
       ptype === "web_search_call"
         ? "web_search"
@@ -754,6 +783,11 @@ class Copies {
     this.marks = marksKept.get(from.pages[0]) ?? marksOf(from);
   }
 
+  /** When the line of `ordinal` was written in the thread copied. */
+  writtenAt(ordinal: number): number | null {
+    return this.marks.t[ordinal] ?? null;
+  }
+
   /** Reads a rollout of the fork, the next in order, while it copies. */
   scan(buf: Buffer): void {
     if (this.done) return;
@@ -813,6 +847,13 @@ function copiesOf(thread: Thread, depth = 0): Copies | null {
 function writerOf(copies: Copies, ordinal: number, depth = 0): Owner {
   const up = depth < 16 ? copiesOf(copies.from, depth + 1) : null;
   return up && ordinal <= up.until ? writerOf(up, ordinal, depth + 1) : copies.from.owner;
+}
+
+/** When a line a fork copied was first written, by its ordinal: Codex
+ * writes the copy at the time of the fork. */
+function firstWritten(copies: Copies, ordinal: number, depth = 0): number | null {
+  const up = depth < 16 ? copiesOf(copies.from, depth + 1) : null;
+  return up && ordinal <= up.until ? firstWritten(up, ordinal, depth + 1) : copies.writtenAt(ordinal);
 }
 
 /** Why a file could not be read: its error's code, else its message. */
@@ -966,7 +1007,8 @@ function read(
             if (cov.malformed.lines.length < 5) cov.malformed.lines.push(n);
             return;
           }
-          const t = timeOf(o.timestamp);
+          // A copy is when its original was written.
+          const t = (forkCopy ? firstWritten(copies, ordinal) : null) ?? timeOf(o.timestamp);
           if (t === null) {
             cov.untimed++;
             return;
@@ -990,7 +1032,8 @@ function read(
             case "turn_context":
               if (folder(p.cwd)) {
                 cwd = folder(p.cwd);
-                if (!agent) s.cwds.add(cwd!);
+                // A fork's copies say where its parent worked.
+                if (!agent && !forkCopy) s.cwds.add(cwd!);
               }
               model = str(p.model) ?? model;
               return;
@@ -1139,7 +1182,9 @@ function read(
             case "custom_tool_call":
             case "tool_search_call":
             case "web_search_call": {
-              const id = str(p.call_id) ?? str(p.id);
+              // A web search has no call_id, and none of Codex's records an
+              // id of its own: its place in the thread names it.
+              const id = str(p.call_id) ?? ownId(p.id) ?? `l${n}`;
               const name =
                 ptype === "web_search_call"
                   ? "web_search"
@@ -1159,6 +1204,19 @@ function read(
                   ? path.resolve(cwd ?? "", input.workdir)
                   : cwd;
               onRecord({ ...base, type: "call", id, name, input, message: null, turn: inTurn, cwd: at, branch: null });
+              // A web search is answered in its own record, by its status.
+              if (ptype === "web_search_call" && str(p.status) && p.status !== "in_progress")
+                onRecord({
+                  ...base,
+                  type: "result",
+                  call: id,
+                  tool: name,
+                  outcome: p.status === "completed" ? "ok" : "error",
+                  content: null,
+                  turn: inTurn,
+                  subagent: null,
+                  run: null,
+                });
               return;
             }
             case "function_call_output":
@@ -1175,7 +1233,7 @@ function read(
                 outcome: (id && failed.has(id)) || failedOutput(tool, content) ? "error" : "ok",
                 content,
                 turn: inTurn,
-                subagent: null,
+                subagent: spawned(tool, content),
                 run: null,
               });
               return;

@@ -13,6 +13,11 @@
   last call in the turn. Its other messages show only as marks, and its
   reasoning is not kept: Claude Code stores most thinking blocks without their
   text.
+- **Codex threads:** the rollouts in `~/.codex`, or under `CODEX_HOME`, read
+  as Claude Code's transcripts are: see [Hosts](agent-access.md#hosts). A
+  subagent is the thread a `spawn_agent` call started, its message naming its
+  row. Codex's compactions say no size, and the page holds no price for its
+  models: their requests show, their cost does not.
 - **A report's evidence:** read when the report is built, so it says how the
   machine is then: the system and processor, and the agent's version from the
   transcript. The rest is what the tools that ran give it, which the timeline
@@ -79,7 +84,8 @@
 
 `--spans` also writes the calls and model requests as an agent host's
 OpenTelemetry spans, by the GenAI conventions, in `spans/host.jsonl`, for any
-tool that reads OTLP JSON. The spans hold each call's arguments, long strings
+tool that reads OTLP JSON. Each session's spans name its host as their
+service, `claude-code` or `codex`, and its models' provider. The spans hold each call's arguments, long strings
 cut: keep the file on your machine like the page.
 
-Not read yet: Codex and OpenCode sessions.
+Not read yet: OpenCode sessions.

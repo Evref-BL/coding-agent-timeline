@@ -469,7 +469,14 @@ const under = (cwd: string | null, dir: string) =>
 function findSource(found: SessionSource[], ref: ParsedRef, given: string, copies = true): SessionSource {
   const id = ref.session.toLowerCase();
   const exact = found.filter((s) => s.host === ref.host && s.id.toLowerCase() === id);
-  const matches = exact.length ? exact : found.filter((s) => s.host === ref.host && s.id.toLowerCase().startsWith(id));
+  // A Codex thread's id starts with its time: its short id is its end.
+  const matches = exact.length
+    ? exact
+    : found.filter(
+        (s) =>
+          s.host === ref.host &&
+          (s.id.toLowerCase().startsWith(id) || (s.host === "codex" && s.id.toLowerCase().endsWith(id))),
+      );
   if (matches.length === 1) return matches[0];
   if (matches.length > 1) {
     throw new NotFound({
@@ -1934,11 +1941,11 @@ export function resolve(given: string): ResolveAnswer | Missing {
         : call
           ? (at.turn.records.find((r) => r.type === "result" && r.call === call.id) as ResultRecord | undefined)
           : undefined;
-    // The page, which shows Claude Code's sessions, names a call by its time
-    // and tool where its tool has a name a reference can end with, and its
-    // agent an id: an inline sidechain's calls it names by none.
+    // The page names a call by its time and tool where its tool has a name a
+    // reference can end with, and its agent an id: an inline sidechain's
+    // calls it names by none.
     let page: string | undefined;
-    if (host === "claude" && call?.t != null && call.agent !== "sidechain" && toolOfCall(call)) {
+    if (call?.t != null && call.agent !== "sidechain" && toolOfCall(call)) {
       const t = Math.floor(call.t),
         tool = toolOfCall(call);
       const same = sameSecond(callsOf(at.src, at.part), call.session, call.agent, t, tool);

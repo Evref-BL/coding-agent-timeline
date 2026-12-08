@@ -48,7 +48,7 @@ const A = "aaaa1111-0000-4000-8000-000000000001",
 const sid = (n: number) => `${(0xc0de0000 + n).toString(16)}-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ref = (id: string, ...rest: string[]) => [`claude:${id}`, ...rest].join("/");
 
-let tmp: string, home: string, proj: string, projects: string;
+let tmp: string, home: string, proj: string, projects: string, codexHome: string;
 const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 const transcript = (cwd: string, id: string) => path.join(projects, folderOf(cwd), `${id}.jsonl`);
 const at = (...parts: string[]) => path.join(home, ...parts);
@@ -75,7 +75,10 @@ before(() => {
   const env = makeFixture(path.join(tmp, "machine"));
   projects = path.join(env.CLAUDE_CONFIG_DIR, "projects");
   process.env.CLAUDE_CONFIG_DIR = env.CLAUDE_CONFIG_DIR;
-  process.env.CODEX_HOME = env.CODEX_HOME;
+  // The fixture's Codex threads are codex.test.ts's: these read Claude
+  // Code's alone.
+  process.env.CODEX_HOME = path.join(tmp, "no-codex");
+  codexHome = env.CODEX_HOME;
   home = env.HOME;
   proj = at("proj");
   for (const d of ["proj/sub", "proj/deeper/nowhere", "proj-old", "empty/inner"])
@@ -1122,44 +1125,57 @@ describe("turns and scopes", () => {
 
 /** The page's data, as the build wrote it. */
 interface Numbered {
-  sessions: { uid?: string; np?: number }[];
+  sessions: { uid?: string; host?: string; np?: number }[];
   prompts: { s: number; id?: string; n?: number }[];
   agents: [number, number, string][];
   agentPrompts: { g: number; id?: string; n?: number; x: string }[];
 }
 
 /** Checks that show numbers the prompts of `data` as the page does, and
- * names each by its number; how many it checked. */
-function numbersAgree(data: Numbered): number {
+ * names each by its number, with the transcripts of `homes`; how many it
+ * checked. */
+function numbersAgree(data: Numbered, homes: { CLAUDE_CONFIG_DIR: string; CODEX_HOME: string }): number {
+  const kept = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
+  Object.assign(process.env, homes);
+  try {
+    return agreeing(data);
+  } finally {
+    Object.assign(process.env, kept);
+  }
+}
+function agreeing(data: Numbered): number {
   let checked = 0;
+  // A session's references start with its host's name.
+  const ref = (s: { uid?: string; host?: string }, ...rest: string[]) =>
+    [`${s.host ?? "claude"}:${s.uid}`, ...rest].join("/");
   data.sessions.forEach((s, i) => {
     if (!s.uid) return;
-    const outline = found<OutlineAnswer>(show(ref(s.uid), { size: 100_000 }));
+    const outline = found<OutlineAnswer>(show(ref(s), { size: 100_000 }));
     const numbers = new Map(data.prompts.filter((p) => p.s === i && p.id).map((p) => [p.id!, p.n]));
     // A turn's number is its prompt's, the message that opens it; a prompt
     // queued in a turn opens none.
     for (const item of outline.items) {
-      const turn = found<TurnAnswer>(show(ref(s.uid, item.ref), { size: 100_000 }));
+      const turn = found<TurnAnswer>(show(ref(s, item.ref), { size: 100_000 }));
       const opener: Item | undefined = turn.items.find((x) => x.who === "user" && x.kind === item.kind);
       const id: string = opener?.ref.split("/").at(-1) ?? "";
       assert.equal(item.n, numbers.get(id), `${s.uid} ${item.ref}`);
     }
     for (const [id, n] of numbers) {
       if (!n) continue;
-      assert.equal(found<TurnAnswer>(show(ref(s.uid, `#${n}`))).ref, found<TurnAnswer>(show(ref(s.uid, id))).ref);
+      assert.equal(found<TurnAnswer>(show(ref(s, `#${n}`))).ref, found<TurnAnswer>(show(ref(s, id))).ref);
       checked++;
     }
-    const missing = show(ref(s.uid, `#${(s.np ?? 0) + 1}`)) as Missing;
+    const missing = show(ref(s, `#${(s.np ?? 0) + 1}`)) as Missing;
     assert.equal(missing.error, "no-record");
     assert.match(missing.message, new RegExp(`it has ${s.np ?? 0}$`));
   });
   data.agentPrompts.forEach((p) => {
-    const [s, , agent] = data.agents[p.g];
-    const uid = data.sessions[s].uid;
-    if (!uid || !p.n || !agent) return;
-    const turn = found<TurnAnswer>(show(ref(uid, agent, `#${p.n}`), { size: 100_000 }));
+    const [i, , agent] = data.agents[p.g];
+    const s = data.sessions[i];
+    if (!s.uid || !p.n || !agent) return;
+    const turn = found<TurnAnswer>(show(ref(s, agent, `#${p.n}`), { size: 100_000 }));
     // A forked subagent's first task has no id of its own: its text names it.
-    if (p.id) assert.equal(turn.ref, ref(uid, agent, p.id));
+    if (p.id) assert.equal(turn.ref, ref(s, agent, p.id));
     else assert.equal(turn.items.find((x) => x.kind === "task")?.text, p.x);
     checked++;
   });
@@ -1171,7 +1187,7 @@ describe("prompt numbers", () => {
     const data = JSON.parse(
       fs.readFileSync(path.join(import.meta.dirname, "fixture", "expected", "local", "data.json"), "utf8"),
     ) as Numbered;
-    const checked = numbersAgree(data);
+    const checked = numbersAgree(data, { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR!, CODEX_HOME: codexHome });
     assert(checked > 5, `only ${checked} prompts checked`);
   });
 
@@ -1279,7 +1295,7 @@ describe("prompt numbers", () => {
         [1, "Work"],
         [2, "And the docs"],
       ]);
-      assert(numbersAgree(data) >= 8);
+      assert(agreeing(data) >= 8);
     } finally {
       Object.assign(process.env, kept);
     }

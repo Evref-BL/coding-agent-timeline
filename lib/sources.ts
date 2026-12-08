@@ -13,6 +13,11 @@
 /** A host whose sessions are read, by the one word that names it. */
 export type HostName = "claude" | "codex";
 
+/** A session's short id, as the page and the report name it: the first 8
+ * characters of its UUID; of a Codex thread's, which start with its time,
+ * the last 8. */
+export const shortId = (host: HostName, id: string) => (host === "codex" ? id.slice(-8) : id.slice(0, 8));
+
 /** A recording format, and its version where the source says it. */
 export interface SourceFormat {
   name: string;

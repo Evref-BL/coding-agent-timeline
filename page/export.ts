@@ -188,6 +188,7 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
     const o: Session = {
       id: s.id,
       ...(s.uid && { uid: s.uid }),
+      ...(s.host && { host: s.host }),
       title: keep.titles ? s.title : "Session " + s.id,
       p: proj(s.p),
       entry: s.entry,

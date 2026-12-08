@@ -396,7 +396,7 @@ test("two viewers isolate their state, host styles, navigation and persistence",
     window.embeddedTwo = window.embeddedMount("two", true);
   });
   assert.equal(await page.locator("iframe").count(), 0);
-  await expect(page.locator("#one").locator("#sub")).toContainText("7 sessions");
+  await expect(page.locator("#one").locator("#sub")).toContainText("9 sessions");
   await expect(page.locator("#two").locator("#sub")).toContainText("100 sessions");
   assert.equal(await page.evaluate((ref) => window.embeddedOne.select(ref), REF), true);
   const selected = await page.evaluate(() => ({
@@ -629,7 +629,7 @@ test("surfaces placed apart are one timeline", async ({ page }) => {
   const header = page.locator("#s-header"),
     timeline = page.locator("#s-timeline"),
     panel = page.locator("#s-panel");
-  await expect(header.locator("#sub")).toContainText("7 sessions");
+  await expect(header.locator("#sub")).toContainText("9 sessions");
   await expect(page.locator("#s-counts #stats")).not.toBeEmpty();
   // A region not placed is nowhere in the page.
   assert.equal(await page.locator("#legend").count(), 0);
@@ -907,7 +907,7 @@ test("a replacement that fails to start leaves the timeline working as it was", 
   });
   assert.match(failed ?? "", /Deliberate core start failure/);
   const root = page.locator("#one");
-  await expect(root.locator("#sub")).toContainText("7 sessions");
+  await expect(root.locator("#sub")).toContainText("9 sessions");
   assert.deepEqual(await page.evaluate(() => window.embeddedOne.getView()), before);
   await expect.poll(() => root.locator("#tl").evaluate(drawn)).toBeGreaterThan(0);
   const box = (await root.locator("#tl").boundingBox())!;

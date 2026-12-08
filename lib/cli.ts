@@ -12,6 +12,7 @@ import type { Evidence, EvidenceGiven } from "./build.ts";
 import type { LeftOut } from "./data.ts";
 import { BuildError } from "./errors.ts";
 import { openFile, opener } from "./terminal.ts";
+import { shortId } from "./sources.ts";
 import { cut } from "./text.ts";
 import { findSession, recentSessions } from "./transcripts.ts";
 
@@ -97,7 +98,7 @@ The home folder reads ~ in it, and strings shaped like secrets, emails, your nam
 blanked, as a best effort. Its export, in the page, saves what you tick of it as a report to send to the maintainers who ask for it, never to post in public; without \
 --keep, the page holds the session's prompts and answers too: keep it on this machine.`)}
 
-  --session ID     the session: its id, or the start of it, or \`latest\`, the
+  --session ID     the session: its id as the list shows it, or \`latest\`, the
                    last one active. Without it, the recent ones are listed.
   --from TIME      keep only what ran from then on: 14:05 on the session's
   --to TIME        first day, or a day and time, such as 2026-11-03T14:05; and
@@ -126,9 +127,9 @@ blanked, as a best effort. Its export, in the page, saves what you tick of it as
 
 const timelineHelp = () => `${timelineSynopsis()}
 
-Builds timeline.html in the current folder: every Claude Code session on this
-machine, the commits, pull requests and releases they led to, and what the
-plugins named in the folder's config.json add. The page and .data.json hold
+Builds timeline.html in the current folder: every Claude Code session and
+Codex thread on this machine, the commits, pull requests and releases they led
+to, and what the plugins named in the folder's config.json add. The page and .data.json hold
 your prompts: keep them on this machine.
 
 options:
@@ -513,10 +514,10 @@ export async function report(
         hourCycle: "h23",
       });
       const recent = recentSessions();
-      if (!recent.length) throw new BuildError("no Claude Code sessions on this machine");
+      if (!recent.length) throw new BuildError("no sessions on this machine");
       const lines = recent.map(
         (s) =>
-          `  ${cut(s.id, 8)}  ${day.format(new Date(s.end * 1000)).replace(",", "")}  ` +
+          `  ${shortId(s.source.host, s.id)}  ${day.format(new Date(s.end * 1000)).replace(",", "")}  ` +
           `${cut(s.project, 24).padEnd(24)}  ` +
           (s.error ? `could not be read: ${s.error}` : cut(s.title.replace(/\s+/g, " ").trim(), 60)),
       );

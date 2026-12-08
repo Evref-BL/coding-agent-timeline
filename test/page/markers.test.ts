@@ -423,6 +423,25 @@ test("an anchored marker takes its element's time; Copy markers indents a commen
   assert.deepEqual(errors, []);
 });
 
+test("a marker anchored to a Codex thread keeps its host, and its element, as the page opens again", async () => {
+  const thread = "019a0000-0000-7000-8000-00000000c0de";
+  const marker = { t: 1793700000, n: "Jams", at: { s: thread, host: "codex", p: "msg_u1" } };
+  await keep([marker]);
+  assert.deepEqual(await stored(), [marker]);
+  const flag = (await tooltips()).find((h) => h.t.startsWith("Jams · marker 1\n"));
+  assert.ok(flag, "no flag for the marker");
+  assert.doesNotMatch(flag.t, /is not on this page/);
+  await press("All");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.locator("#locBtn").click();
+  await page.locator("#mcopy").click();
+  assert.match(
+    await clipboard(),
+    new RegExp(`^1\\. Jams · 2026-11-03 10:00:\\d\\d \\+01:00\\n   codex:${thread}/msg_u1$`),
+  );
+  assert.deepEqual(errors, []);
+});
+
 test("in older data, two sessions sharing an id are named by neither, a session matches by the start of its id, and a turn without its id has no Mark", async () => {
   const d = fixture();
   delete d.sessions[0].uid;

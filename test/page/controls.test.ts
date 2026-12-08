@@ -134,15 +134,15 @@ test("the search finds sessions and repositories, and shows only or hides the la
   await page.fill("#q", "shop");
   const sessions = page.locator('#panel [data-sec="q-sessions"]');
   await sessions.waitFor();
-  assert.match(await sessions.innerText(), /^SESSIONS · 3\n/);
-  assert.match(await page.locator('#panel [data-sec="q-repos"]').innerText(), /example\/shop · 5 commits/);
+  assert.match(await sessions.innerText(), /^SESSIONS · 4\n/);
+  assert.match(await page.locator('#panel [data-sec="q-repos"]').innerText(), /example\/shop · 6 commits/);
   const prompts = (n: number) =>
     page.waitForFunction(
       (n) => new RegExp(`^${n}\\s*PROMPTS`).test(document.querySelector<HTMLElement>("#stats")!.innerText),
       n,
     );
   await sessions.locator("[data-act=only]").click();
-  await prompts(9);
+  await prompts(13);
   // A found session's panel offers its lane too; Hide hides it.
   await sessions.locator("[data-go=s]").last().click();
   await page.locator("#panel [data-act=hide]").click();
@@ -153,22 +153,22 @@ test("the search finds sessions and repositories, and shows only or hides the la
   const groupSolo = (await tooltips()).find((h) => h.t.startsWith("Show all the sessions again"))!;
   await page.mouse.click(groupSolo.x, groupSolo.y);
   await page.locator("[data-span=all]").click();
-  await prompts(13);
+  await prompts(18);
   // All found, each group's lanes: the sessions found or holding a prompt or
   // call found, the repository found or holding a pull request or release.
   await page.fill("#q", "shop");
   const all = page.locator("#panel .lanes").first();
   assert.equal(await all.innerText(), "Show only all found\nHide all found");
-  assert.match((await all.locator("[data-act=only]").getAttribute("title"))!, /: 4 sessions, 1 repository;/);
+  assert.match((await all.locator("[data-act=only]").getAttribute("title"))!, /: 5 sessions, 1 repository;/);
   await all.locator("[data-act=only]").click();
-  await prompts(10);
+  await prompts(14);
   // Each group header's S shows its lanes again, the layout moving after each.
   for (const many of ["repositories", "sessions"]) {
     const t = (await tooltips()).find((h) => h.t.startsWith(`Show all the ${many} again`))!;
     await page.mouse.click(t.x, t.y);
   }
   await page.fill("#q", "");
-  await prompts(13);
+  await prompts(18);
   assert.deepEqual(errors, []);
 });
 
@@ -964,8 +964,8 @@ test("Align lays the sessions, turns, repositories or resources in view from the
   assert.equal(await page.locator("#panel h2").innerText(), "Price list");
   // Turns, repositories and resources align too.
   assert.deepEqual(await page.locator("#alignBy option").allInnerTexts(), [
-    "Sessions · 7",
-    "Turns · 14",
+    "Sessions · 9",
+    "Turns · 19",
     "Repositories · 4",
     "Images · 1",
   ]);
@@ -991,17 +991,17 @@ test("Align follows a project or a range changed while it is open", async () => 
       await page.mouse.move(box.x + 60, box.y + 45);
       return (await page.locator("#tip").innerText()).split("\n")[0];
     };
-  assert.equal((await units())[0], "Sessions · 7");
+  assert.equal((await units())[0], "Sessions · 9");
   assert.equal(await first(), "Price list");
   await page.selectOption("#project", { label: "lab" });
-  await page.waitForFunction(() => document.querySelector("#alignBy option")!.textContent !== "Sessions · 7");
-  assert.equal((await units())[0], "Sessions · 2");
+  await page.waitForFunction(() => document.querySelector("#alignBy option")!.textContent !== "Sessions · 9");
+  assert.equal((await units())[0], "Sessions · 3");
   assert.equal(await first(), "Parser loader");
   await page.selectOption("#project", { index: 0 });
   await page.fill("#from", "2026-11-02T11:00");
   await page.fill("#to", "2026-11-02T13:00");
   await page.locator("#to").press("Enter");
-  await page.waitForFunction(() => document.querySelector("#alignBy option")!.textContent !== "Sessions · 7");
+  await page.waitForFunction(() => document.querySelector("#alignBy option")!.textContent !== "Sessions · 9");
   assert.equal(await first(), "Untitled session");
   await page.locator("#alignBtn").click();
   assert.deepEqual(errors, []);

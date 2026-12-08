@@ -66,6 +66,7 @@ export interface SavedView {
 // holds of another shape is left out.
 const ANCHOR_FIELDS = {
   s: "string",
+  host: "string",
   g: "string",
   p: "string",
   c: "string",
@@ -80,6 +81,7 @@ function cleanAnchor(a: unknown): Anchor | null {
   const out = Object.fromEntries(
     Object.entries(ANCHOR_FIELDS)
       .filter(([k, type]) => typeof a[k] === type && (type !== "string" || a[k]))
+      .filter(([k]) => k !== "host" || a[k] === "claude" || a[k] === "codex")
       .map(([k]) => [k, a[k]]),
   );
   return Object.keys(out).length ? out : null;

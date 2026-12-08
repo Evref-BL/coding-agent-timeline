@@ -131,7 +131,7 @@ function marks(): [group: string, marks: Mark[]][] {
           "compaction",
           compactMark,
           "Compaction",
-          "Where the agent's context was compacted: Claude Code summarised the conversation so far, and the agent went on from the summary",
+          "Where the agent's context was compacted: its host summarised the conversation so far, and the agent went on from the summary",
         ],
         ["branch", forkMark, "Branch", "Where a session branched from the one above it: a fork or a resume"],
         ["apiError", apiMark, "API error", "A request to the model's API that failed, then was retried"],
