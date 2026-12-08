@@ -7,7 +7,7 @@ import type { CallReader } from "./calls.ts";
 import { failMessage, textOf } from "./failures.ts";
 import { COMMIT_OUT, GIT_COMMIT } from "./git.ts";
 import { BuildError } from "./errors.ts";
-import { MR_URL, OPENING, PR_URL, shortRepo } from "./forges.ts";
+import { ALREADY_OPEN, MR_URL, OPENING, PR_URL, shortRepo } from "./forges.ts";
 import { opener } from "./shell.ts";
 import { discoverAll, matching, refOf } from "./discovery.ts";
 import { READERS } from "./hosts/index.ts";
@@ -334,7 +334,7 @@ export function readTranscripts(
           // forge says it opened tells.
           const o = opening.get(cid);
           const gh = o !== undefined && opener(c.cmd, "/")!.words[0] === "gh";
-          const made = !/already exists/.test(out);
+          const made = !ALREADY_OPEN.test(out);
           let named = false;
           for (const mm of o === undefined ? [] : gh ? PR_URL.all(out) : MR_URL.all(out)) {
             const key = gh ? `${mm[1]}#${mm[2]}` : `${shortRepo(mm[1])}!${mm[2]}`;

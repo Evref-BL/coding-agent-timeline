@@ -25,14 +25,21 @@ const repoNamed = (r: string) =>
     .replace(/\.git$/, "");
 
 /** Whether the forge says a pull request opened, at `opened`, while a
- * call ran, from `t` to `end`, two seconds either side, all in seconds; or
- * a whole number of hours, up to 14, from then: the machine's clock may
- * have been set that far off, as transcripts and commits show where it
- * was. */
-export function openedWhileRan(opened: number, t: number, end: number): boolean {
-  for (let h = -14; h <= 14; h++) if (t - 2 <= opened - h * 3600 && opened - h * 3600 <= end + 2) return true;
+ * call ran, from `t` to `end`, two seconds either side, all in seconds; or,
+ * `offHours`, a whole number of hours from then, up to 14, for a call of a
+ * minute at most: the machine's clock may have been set that far off, as
+ * transcripts and commits show where it was. */
+export function openedWhileRan(opened: number, t: number, end: number, offHours = false): boolean {
+  if (!offHours) return t - 2 <= opened && opened <= end + 2;
+  if (end - t > 60) return false;
+  for (let h = -14; h <= 14; h++)
+    if (h !== 0 && t - 2 <= opened - h * 3600 && opened - h * 3600 <= end + 2) return true;
   return false;
 }
+
+/** gh's and glab's answer where the pull request (merge request) is open
+ * already: the address it names is not one the call opened. */
+export const ALREADY_OPEN = /a pull request for branch .* already exists|another open merge request already exists/i;
 
 /** Whether a command could have opened the pull request (or merge request)
  * of `repo` from the branch `head` while on the branch `on`, either null
@@ -47,12 +54,15 @@ export function couldOpen(command: string, repo: string, head: string | null, on
   const op = opener(command, "/");
   if (op === null) return false;
   const { words } = op;
+  // A dry run, or one asking for help, opens nothing.
+  if (words.some((w) => w === "--dry-run" || w === "--help" || w === "-h")) return false;
   const gh = words[0] === "gh";
   // Each flag's value: undefined where it is not given, null where a
   // variable or a command gives it.
   let r: string | null | undefined, h: string | null | undefined;
   for (let i = 3; i < words.length; i++) {
-    const m = /^(--?[\w-]+)(?:=(.*))?$/.exec(words[i]);
+    // A short flag's value may follow it in the same word: -Rowner/repo.
+    const m = /^(-[RHs])(?!-)(.+)$/s.exec(words[i]) ?? /^(--?[\w-]+)(?:=(.*))?$/.exec(words[i]);
     if (!m) continue;
     const value = () => {
       const v = m[2] ?? (i + 1 < words.length ? words[++i] : "");

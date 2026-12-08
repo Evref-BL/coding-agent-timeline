@@ -112,11 +112,21 @@ export function scan(command: string): { code: string; docs: Heredoc[] } {
             const stop = command.indexOf("\n", i);
             const text = command.slice(i, stop < 0 ? n : stop);
             i = stop < 0 ? n : stop + 1;
-            if ((tabs ? text.replace(/^\t+/, "") : text).trim() === end) break;
+            if ((tabs ? text.replace(/^\t+/, "") : text).replace(/\r$/, "") === end) break;
             body.push(text);
           }
           doc.text = body.join("\n");
-          if (doc.shell) out += doc.text + "\n";
+          // The text a shell reads is read as code too: its comments and
+          // here-documents taken out, these numbered after the command's.
+          if (doc.shell) {
+            const inner = scan(doc.text);
+            const [first, ...marked] = inner.code.split(HEREDOC);
+            out += [first, ...marked.map((m) => m.replace(/^\d+/, (k) => String(docs.length + Number(k))))].join(
+              HEREDOC,
+            );
+            out += "\n";
+            docs.push(...inner.docs);
+          }
         }
         line = out.length;
         continue;
@@ -146,7 +156,8 @@ export function shellWords(command: string): string[] {
 
 /** The words of code scan answered. */
 function codeWords(code: string): string[] {
-  const s = code.replace(/\\\n/g, " ");
+  // A backslash at a line's end, not one escaped, continues it.
+  const s = code.replace(/(?<!\\)((?:\\\\)*)\\\n/g, "$1 ");
   const out: string[] = [];
   const nests: { nest: Nest; depth: number }[] = [];
   let word = "";
@@ -244,16 +255,25 @@ export const shellPath = (w: string, shell: string) =>
  * it names none itself, is the next word. */
 const REDIRECT = /^(?:\d+|&)?(?:>>?|<|>&|<&|&>>?)(.*)$/s;
 
-/** The parts of scanned code, between &&, ||, ;, |, &, ( and ) and line
- * ends: each its words, quotes kept; the files its > and >> write; and the
- * here-documents it reads, by number. */
-function partsOf(code: string): { words: string[]; out: string[]; docs: number[] }[] {
-  const parts = [{ words: [] as string[], out: [] as string[], docs: [] as number[] }];
+/** A part of a command, between &&, ||, ;, |, &, ( and ) and line ends:
+ * its words, quotes kept; the files its > and >> write; the here-documents
+ * it reads, by number; and the folder it runs in. */
+interface Part {
+  words: string[];
+  out: string[];
+  docs: number[];
+  at: string;
+}
+
+/** The parts of scanned code (see Part), from the folder `cwd`: cd and
+ * pushd followed, and a subshell's own left where its ) ends it. */
+function partsOf(code: string, cwd: string): Part[] {
+  const parts: (Part & { after: string })[] = [{ words: [], out: [], docs: [], at: cwd, after: "" }];
   const raw = codeWords(code);
   for (let k = 0; k < raw.length; k++) {
     const w = raw[k];
     const part = parts[parts.length - 1];
-    if (isOperator(w)) parts.push({ words: [], out: [], docs: [] });
+    if (isOperator(w)) parts.push({ words: [], out: [], docs: [], at: cwd, after: w });
     else if (w.startsWith(HEREDOC)) part.docs.push(Number(w.slice(HEREDOC.length)));
     else {
       const r = REDIRECT.exec(w);
@@ -265,6 +285,15 @@ function partsOf(code: string): { words: string[]; out: string[]; docs: number[]
       }
     }
   }
+  const outer: string[] = [];
+  let at = cwd;
+  for (const p of parts) {
+    if (p.after === "(") outer.push(at);
+    else if (p.after === ")") at = outer.pop() ?? at;
+    p.at = at;
+    const to = goesTo(clean(p.words), at);
+    if (to !== null) at = to;
+  }
   return parts;
 }
 
@@ -272,23 +301,32 @@ function partsOf(code: string): { words: string[]; out: string[]; docs: number[]
 const KEYWORD = new Set(["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}"]);
 
 /** Where a part's command starts among its words, quotes kept: after the
- * words that open a block, as then and { do, and the variables it sets for
- * itself. */
+ * words that open a block, as then and { do, a function's name, and the
+ * variables it sets for itself. */
 function lead(raw: string[]): number {
   let i = 0;
-  while (i < raw.length && (KEYWORD.has(raw[i]) || /^[A-Za-z_]\w*=/.test(raw[i]))) i++;
+  while (i < raw.length)
+    if (KEYWORD.has(raw[i]) || /^[A-Za-z_]\w*=/.test(raw[i])) i++;
+    else if (raw[i] === "function") i += 2;
+    else break;
   return i;
 }
 
-/** A part's words, quotes taken off, from its command on (see lead). */
-const clean = (raw: string[]): string[] => raw.slice(lead(raw)).map((w) => unquoted(w));
+/** A part's words, quotes taken off, from its command on (see lead and
+ * unwrapped). */
+function clean(raw: string[]): string[] {
+  const words = raw.slice(lead(raw)).map((w) => unquoted(w));
+  return words.slice(unwrapped(words));
+}
 
 /** A shell command's parts, between &&, ||, ;, |, &, ( and ) and line
  * ends, each its words, quotes and redirections taken off, from its
- * command on: without the words that open a block, as then, and the
- * variables it sets for itself. */
-export function commandParts(command: string): string[][] {
-  return partsOf(scan(command).code).map((p) => clean(p.words));
+ * command on: without the words that open a block, as then, the variables
+ * it sets for itself, and the wrappers that run it, as env or timeout; and
+ * the folder it runs in, from `cwd`, cd and pushd followed, a subshell's
+ * own left where it ends. */
+export function commandParts(command: string, cwd: string): { words: string[]; at: string }[] {
+  return partsOf(scan(command).code, cwd).map((p) => ({ words: clean(p.words), at: p.at }));
 }
 
 /** The commands that run another, each with its options that take a
@@ -335,36 +373,45 @@ function unwrapped(words: string[]): number {
   return i;
 }
 
+/** Whether git's words, from git on, switch the branch: git switch, or
+ * git checkout of a branch, new or not, and not of files. */
+function switches(words: string[]): boolean {
+  const { i } = gitAt(words, "/");
+  if (words[i] === "switch") return true;
+  if (words[i] !== "checkout") return false;
+  const rest = words.slice(i + 1);
+  return (
+    !rest.includes("--") &&
+    (rest.some((w) => /^-[bBc]$/.test(w) || w === "--orphan") || rest.filter((w) => !w.startsWith("-")).length === 1)
+  );
+}
+
 /** Where gh pr create or glab mr create runs in scanned code, first of
  * them, from the folder `cwd`: see opener. */
 function openerIn(code: string, cwd: string, moved: boolean): { words: string[]; at: string; moved: boolean } | null {
-  let at = cwd;
-  for (const p of partsOf(code)) {
+  for (const p of partsOf(code, cwd)) {
     const raw = p.words.slice(lead(p.words));
-    const words = raw.map((w) => unquoted(w));
-    const i = unwrapped(words);
+    const all = raw.map((w) => unquoted(w));
+    const i = unwrapped(all);
+    const words = all.slice(i);
     if (
-      (words[i] === "gh" && words[i + 1] === "pr" && words[i + 2] === "create") ||
-      (words[i] === "glab" && words[i + 1] === "mr" && words[i + 2] === "create")
+      (words[0] === "gh" && words[1] === "pr" && words[2] === "create") ||
+      (words[0] === "glab" && words[1] === "mr" && words[2] === "create")
     )
-      return { words: raw.slice(i), at, moved };
+      return { words: raw.slice(i), at: p.at, moved };
     // A shell that runs a script it is given, as bash -c '…' does.
-    const c = /^(?:ba|z)?sh$/.test(words[i] ?? "") ? words.findIndex((w, j) => j > i && /^-\w*c\w*$/.test(w)) : -1;
-    if (c > 0 && c + 1 < words.length) {
-      const inner = openerIn(scan(words[c + 1]).code, at, moved);
+    const c = /^(?:ba|z)?sh$/.test(words[0] ?? "") ? words.findIndex((w, j) => j > 0 && /^-\w*c\w*$/.test(w)) : -1;
+    const script = c > 0 ? words.slice(c + 1).find((w) => w !== "--") : undefined;
+    if (script !== undefined) {
+      const inner = openerIn(scan(script).code, p.at, moved);
       if (inner) return inner;
     }
     for (const w of p.words)
       for (const sub of substitutions(w)) {
-        const inner = openerIn(sub, at, moved);
+        const inner = openerIn(sub, p.at, moved);
         if (inner) return inner;
       }
-    const to = goesTo(words, at);
-    if (to !== null) at = to;
-    else if (words[0] === "git") {
-      const { i: v } = gitAt(words, at);
-      if (words[v] === "checkout" || words[v] === "switch") moved = true;
-    }
+    if (words[0] === "git" && switches(words)) moved = true;
   }
   return null;
 }
@@ -402,13 +449,13 @@ export function scriptEvents(
   const { code, docs } = scan(command);
   const out: ({ write: string; text: string } | { run: string; at: string })[] = [];
   const vars = new Map<string, string>();
-  let base = cwd;
-  const file = (w: string | undefined) => {
-    if (w === undefined) return null;
-    const f = shellPath(w, base).replace(/\$\{?([A-Za-z_]\w*)\}?/g, (v, name: string) => vars.get(name) ?? v);
-    return f.includes("$") ? null : path.resolve(base, f);
-  };
-  for (const p of partsOf(code)) {
+  for (const p of partsOf(code, cwd)) {
+    const base = p.at;
+    const file = (w: string | undefined) => {
+      if (w === undefined) return null;
+      const f = shellPath(w, base).replace(/\$\{?([A-Za-z_]\w*)\}?/g, (v, name: string) => vars.get(name) ?? v);
+      return f.includes("$") ? null : path.resolve(base, f);
+    };
     const words = clean(p.words);
     if (!words.length || words[0] === "export") {
       for (const w of p.words.map((x) => unquoted(x)).slice(words[0] === "export" ? 1 : 0)) {
@@ -417,11 +464,7 @@ export function scriptEvents(
       }
       continue;
     }
-    const to = goesTo(words, base);
-    if (to !== null) {
-      base = to;
-      continue;
-    }
+    if (goesTo(words, base) !== null) continue;
     if (p.docs.length && (words[0] === "cat" || words[0] === "tee")) {
       const target =
         words[0] === "cat" ? unquoted(p.out[0] ?? "") || undefined : words.slice(1).find((w) => !w.startsWith("-"));
@@ -465,14 +508,14 @@ export function placeOf(name: string, input: unknown, cwd: string): string {
   const command = shellOf(name, input);
   if (command === null) return cwd;
   let base = cwd;
-  for (const words of commandParts(command)) {
+  for (const { words, at } of commandParts(command, cwd)) {
     if (!words.length) continue;
-    const to = goesTo(words, base);
+    const to = goesTo(words, at);
     if (to !== null) {
       base = to;
       continue;
     }
-    return words[0] === "git" ? gitAt(words, base).at : base;
+    return words[0] === "git" ? gitAt(words, at).at : at;
   }
   return base;
 }

@@ -198,13 +198,14 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
   // answer may name it again. The first such call, of those that named it.
   const madeBy = (p: PullRequest) => {
     const t = when(p.createdAt);
-    return (prFromCalls.get(keyOfPr(p)) ?? [])
+    const named = (prFromCalls.get(keyOfPr(p)) ?? [])
       .filter((cid) => calls.has(cid))
-      .sort((x, y) => calls.get(x)!.t - calls.get(y)!.t)
-      .find((cid) => {
-        const { a, b } = ran(cid);
-        return openedWhileRan(t, a, b);
-      });
+      .sort((x, y) => calls.get(x)!.t - calls.get(y)!.t);
+    const fits = (offHours: boolean) => (cid: string) => {
+      const { a, b } = ran(cid);
+      return openedWhileRan(t, a, b, offHours);
+    };
+    return named.find(fits(false)) ?? named.find(fits(true));
   };
   // A pull request no answer names: the gh pr create or glab mr create
   // running when the forge says it opened, two seconds either side, that

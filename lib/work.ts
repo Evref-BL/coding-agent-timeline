@@ -27,12 +27,12 @@ import type { Missing } from "./discovery.ts";
 import { shellOf, waitsForUser } from "./calls.ts";
 import { ArgumentError } from "./errors.ts";
 import { textOf } from "./failures.ts";
-import { couldOpen, openedWhileRan } from "./forges.ts";
+import { ALREADY_OPEN, couldOpen, openedWhileRan } from "./forges.ts";
 import { git, repoName, run, sameRepo } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
 import { readPage } from "./page-source.ts";
 import { secretsRedactor } from "./redact.ts";
-import { commandParts, gitAt, goesTo, opener, placeOf, scriptEvents, shellPath } from "./shell.ts";
+import { commandParts, gitAt, opener, placeOf, scriptEvents, shellPath } from "./shell.ts";
 import type {
   HostName,
   LineCalls,
@@ -1157,7 +1157,6 @@ function readCheckout(top: string): Checkout {
  * new or not. */
 export function branchMoves(command: string, cwd: string): { dir: string; branch: string | null; from?: string }[] {
   const out: { dir: string; branch: string | null; from?: string }[] = [];
-  let base = cwd;
   // A branch's name, not a remote's, a commit's or a file's.
   const named = (w: string | undefined, at: string) =>
     w &&
@@ -1167,12 +1166,7 @@ export function branchMoves(command: string, cwd: string): { dir: string; branch
     !isFile(path.resolve(at, w))
       ? w
       : null;
-  for (const words of commandParts(command)) {
-    const to = goesTo(words, base);
-    if (to !== null) {
-      base = to;
-      continue;
-    }
+  for (const { words, at: base } of commandParts(command, cwd)) {
     if (words[0] !== "git") continue;
     const { at, i } = gitAt(words, base);
     // git add, which stages files, is not git worktree add.
@@ -1227,12 +1221,7 @@ const isDir = (d: string) => {
 /** The folders a shell command runs git in, cd and -C followed. */
 export function gitPlaces(command: string, cwd: string): string[] {
   const out: string[] = [];
-  let base = cwd;
-  for (const words of commandParts(command)) {
-    const to = goesTo(words, base);
-    if (to !== null) base = to;
-    else if (words[0] === "git") out.push(gitAt(words, base).at);
-  }
+  for (const { words, at } of commandParts(command, cwd)) if (words[0] === "git") out.push(gitAt(words, at).at);
   return out;
 }
 
@@ -1631,7 +1620,7 @@ function prWork(o: PrsOptions): PrWork {
       }
       if (making && keys.length) answered.add(`${r.session}\0${r.agent}\0${r.call}`);
       // gh's answer when the pull request is open already names it too.
-      const opened = making && !/already exists/.test(text);
+      const opened = making && !ALREADY_OPEN.test(text);
       if (opened)
         for (const [key, spelt] of keys) {
           if (!naming.has(key)) naming.set(key, []);
@@ -1810,12 +1799,17 @@ function prWork(o: PrsOptions): PrWork {
   for (const [repo, list] of forge.prs) for (const pr of list) forgeOf.set(`${repo}#${pr.number}`, pr);
   // An address names the pull request a call opened only where the forge
   // says it opened while the call ran (openedWhileRan): a later call's
-  // answer may name it again. Where the forge does not say, the first call
-  // that named it.
+  // answer may name it again, or a clock hours off. Where the forge does
+  // not say, the first call that named it, unchecked.
   const forgeByKey = new Map([...forgeOf].map(([k, pr]) => [k.toLowerCase(), pr]));
   for (const [key, list] of naming) {
     const opened = timeOrNull(forgeByKey.get(key)?.createdAt ?? null);
-    const made = list.sort((a, b) => a.t - b.t).find((m) => opened === null || openedWhileRan(opened, m.t, m.end));
+    list.sort((a, b) => a.t - b.t);
+    const made =
+      opened === null
+        ? list[0]
+        : (list.find((m) => openedWhileRan(opened, m.t, m.end)) ??
+          list.find((m) => openedWhileRan(opened, m.t, m.end, true)));
     if (made) created.set(key, made);
   }
   // The repository and branch of the checkout a folder is in at `t`.

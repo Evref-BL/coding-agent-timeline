@@ -482,9 +482,11 @@ ran when GitHub says the pull request opened, under the conditions
 lists.
 
 A shell command's folders are read from its words, quotes taken off: `cd`,
-`pushd` and `git -C` followed, and `~`, `$HOME`, `$PWD` and `$(pwd)` at a
-folder's start expanded, outside single quotes. A folder in another
-variable is none known. Comments are left out, and so is a here-document's
+`pushd` and `git -C` followed, a subshell's `cd` ending with it; `~` at a
+folder's start expanded, and `$HOME`, `$PWD` and `$(pwd)` there too,
+outside single quotes. A folder in another variable is none known. A
+command run through a wrapper, as `env`, `timeout` or `rtk`, is read as
+itself. Comments are left out, and so is a here-document's
 text, unless a shell reads it; a script a call writes with one is read when
 a call runs it, from the folder it runs in.
 [How sure each link is](where-the-data-comes-from.md#how-sure-each-link-is)

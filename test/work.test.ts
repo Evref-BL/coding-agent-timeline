@@ -14,7 +14,7 @@ import { BuildError } from "../lib/errors.ts";
 import { opener, placeOf, scriptEvents } from "../lib/shell.ts";
 import { branchMoves, calls, changeKind, events, prs, toolMatcher } from "../lib/work.ts";
 import type { CallsAnswer, CallsOptions, EventsAnswer, PrsAnswer } from "../lib/work.ts";
-import { couldOpen, openedWhileRan } from "../lib/forges.ts";
+import { ALREADY_OPEN, couldOpen, openedWhileRan } from "../lib/forges.ts";
 import { session, text } from "./fixture/make.ts";
 
 const A = "aaaa0001-0000-4000-8000-000000000001",
@@ -571,16 +571,40 @@ describe("prs", () => {
     const script = "cat > /tmp/open.sh <<'EOF'\ncd \"$1\" && gh pr create --fill\nEOF\nbash /tmp/open.sh big";
     assert.deepEqual(head(script), ["gh", "pr", "create", "--fill"]);
     assert.equal(opener("cat > /tmp/open.sh <<'EOF'\ngh pr create --fill\nEOF", cwd), null);
+    // The text a shell reads is read as code: its comments left out, its
+    // own here-documents input.
+    const fed = opener("bash <<'EOF'\ncd sub # don't run twice\ngh pr create --fill\nEOF", cwd);
+    assert.deepEqual([fed?.words.slice(0, 3), fed?.at], [["gh", "pr", "create"], path.join(cwd, "sub")]);
+    assert.equal(opener("bash <<'O'\ncat > /tmp/l.sh <<'E'\ngh pr create\nE\nO", cwd), null);
+    assert.deepEqual(
+      branchMoves("bash <<'EOF'\n# don't touch main\ngit checkout -b feat\nEOF", cwd).map((m) => m.branch),
+      ["feat"],
+    );
+    // A here-document ends at its word alone on a line; an escaped
+    // backslash continues no line.
+    assert.equal(opener("cat <<EOF\n  EOF\ngh pr create\nEOF", cwd), null);
+    assert.deepEqual(head("echo a\\\\\ngh pr create --fill"), ["gh", "pr", "create", "--fill"]);
+    // A subshell's cd is its own; a wrapped git checkout moves the branch,
+    // a checkout of files does not.
+    assert.equal(opener("(cd /elsewhere && make) && gh pr create --fill", cwd)?.at, cwd);
+    assert.equal(opener("rtk git checkout -b feat && gh pr create --fill", cwd)?.moved, true);
+    assert.equal(opener("git checkout -- a.ts && gh pr create --fill", cwd)?.moved, false);
+    assert.deepEqual(head("bash -c -- 'gh pr create --fill'"), ["gh", "pr", "create", "--fill"]);
+    assert.deepEqual(head("function f { gh pr create --fill; }; f"), ["gh", "pr", "create", "--fill"]);
   });
 
   test("takes a pull request as opened while a call ran, a clock hours off or not", () => {
     assert.ok(openedWhileRan(100, 99, 99));
     assert.ok(openedWhileRan(102, 90, 100));
     assert.ok(!openedWhileRan(103, 90, 100));
-    // A machine whose clock was an hour behind the forge's.
-    assert.ok(openedWhileRan(3600 + 95, 90, 100));
-    assert.ok(!openedWhileRan(1800 + 95, 90, 100));
-    assert.ok(!openedWhileRan(15 * 3600 + 95, 90, 100));
+    // A machine whose clock was an hour behind the forge's, asked for.
+    assert.ok(!openedWhileRan(3600 + 95, 90, 100));
+    assert.ok(openedWhileRan(3600 + 95, 90, 100, true));
+    assert.ok(!openedWhileRan(95, 90, 100, true));
+    assert.ok(!openedWhileRan(1800 + 95, 90, 100, true));
+    assert.ok(!openedWhileRan(15 * 3600 + 95, 90, 100, true));
+    // A call of an hour spans every hour: none is told apart.
+    assert.ok(!openedWhileRan(3 * 3600, 90, 3600, true));
   });
 
   test("reads which pull request a command could have opened", () => {
@@ -590,6 +614,15 @@ describe("prs", () => {
     assert.ok(!couldOpen("gh pr create --repo example/other --fill", "example/big", "x"));
     assert.ok(!couldOpen("gh pr create --head=y --fill", "example/big", "x"));
     assert.ok(!couldOpen("glab mr create --source-branch y", "group/big", "x"));
+    // A value can follow a short flag in its word; a dry run opens nothing.
+    assert.ok(!couldOpen("gh pr create -Rexample/other --fill", "example/big", "x"));
+    assert.ok(!couldOpen("gh pr create -Hy --fill", "example/big", "x"));
+    assert.ok(!couldOpen("gh pr create --dry-run --head x", "example/big", "x"));
+    // gh's and glab's own answers say a pull request is open already;
+    // another tool's "already exists" does not.
+    assert.ok(ALREADY_OPEN.test('a pull request for branch "x" into branch "main" already exists:'));
+    assert.ok(ALREADY_OPEN.test("Another open merge request already exists for this source branch: !4"));
+    assert.ok(!ALREADY_OPEN.test('label with name "ready" already exists; use `--force` to update it'));
     // Only the opening command's own flags count.
     assert.ok(couldOpen("cp -R tpl out && curl -H a: x && gh pr create --fill", "example/big", "x"));
     assert.ok(couldOpen("gh pr create --fill && gh pr view -R example/other", "example/big", "x"));
@@ -1030,7 +1063,12 @@ describe("prs, in harder cases", () => {
       .call(T(12, 20), "toolu_c5", "Read", { file_path: path.join(big, "b.ts") })
       .result(T(12, 20, 1), "toolu_c5", "d")
       .call(T(12, 25), "toolu_c6", "Bash", { command: "gh pr create --fill" })
-      .result(T(12, 25, 1), "toolu_c6", "a pull request already exists: https://github.com/example/big/pull/999", true);
+      .result(
+        T(12, 25, 1),
+        "toolu_c6",
+        'a pull request for branch "again" into branch "main" already exists:\nhttps://github.com/example/big/pull/999',
+        true,
+      );
     // The read written again, in a record of its own, as a host that sends
     // a message again does.
     const read = structuredClone(p.lines.find((l) => JSON.stringify(l).includes('"toolu_c5","name"'))!) as {
