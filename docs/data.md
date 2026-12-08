@@ -33,6 +33,10 @@ Its shape, in short:
   record id, `id`; a subagent's id, the third item of its `agents` entry; and,
   in a report and a page that `page` writes, each call's `tool_use` id, in
   `callIds`.
+- A session's prompts its person sent are numbered from 1 in its whole
+  transcript, whatever window the data shows of it: a prompt's `n`, and the
+  session's `np`, how many it holds. A subagent's prompts are numbered from 1
+  in their subagent.
 - A report adds `report`, `evidence`, `depth`, `span`, `callIds`, `id` and
   `left`; an export adds `span`, `id`, `left` and `init`, the view it opens
   on, its markers with their anchors and comments. A page that `page` writes

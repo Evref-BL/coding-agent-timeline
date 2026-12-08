@@ -6,7 +6,7 @@ import { signal, type ReadonlySignal } from "@preact/signals";
 import { P, dataStart, nowRel } from "./data.ts";
 import { MARKS_KEY, SCOPES, SCOPE_KEY, setMark, state, view } from "./state.ts";
 import { $ } from "./dom.ts";
-import { buildPrSteps, relayout, vzoom } from "./layout.ts";
+import { buildPrSteps, fitLanes, fitted, relayout, restoreLayout, setCompact, vzoom } from "./layout.ts";
 import { buildRunning } from "./lanes.ts";
 import { drawAll } from "./draw.ts";
 import { buildOverview } from "./overview.ts";
@@ -122,6 +122,9 @@ env.queryAll<HTMLElement>("#presets button").forEach(
 $("zin").onclick = () => zoomAt((view.a + view.b) / 2, 0.5);
 $("vin").onclick = () => vzoom(1.35, 0);
 $("vout").onclick = () => vzoom(1 / 1.35, 0);
+$("fitBtn").onclick = () => (fitted() ? restoreLayout() : fitLanes());
+$("compact").checked = !!state.compact;
+$("compact").onchange = (e) => setCompact(e.target.checked);
 $("zout").onclick = () => zoomAt((view.a + view.b) / 2, 2);
 
 // ---- Legend ---------------------------------------------------------------

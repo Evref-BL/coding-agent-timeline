@@ -52,6 +52,7 @@ function sections(): [title: string, rows: Row[]][] {
         ["Double-click", "Zoom in there"],
         [<>{k("Z", "⇧Z")}, ↶ ↷</>, "Back and forth through the ranges looked at"],
         [<>{k(alt)}-scroll, ↕ − ↕ +</>, "Shorter or taller rows"],
+        ["Fit, Restore", "Fit the lanes shown to the timeline's height; give back the layout before"],
         ["Drag across the range strip", "Pick a range"],
       ],
     ],
@@ -88,6 +89,8 @@ function sections(): [title: string, rows: Row[]][] {
           <>Drag a session's lane header by its lower edge, {k(alt)}-scroll over it</>,
           "Its rows taller or shorter; double-click the edge to reset",
         ],
+        ["Compact", "Each session and subagent in one band of calls, its header on one line"],
+        ["☰ on a lane header, while compact", "Its calls by kind, in that lane only"],
         ["Right-click a lane header", "Give the lane a colour"],
         [
           MAC ? (

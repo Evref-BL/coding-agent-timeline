@@ -24,7 +24,7 @@ export function setHiddenMany(keys, hide) {
   try {
     env.storage.setItem(HIDDEN_KEY, JSON.stringify([...state.hiddenLanes]));
   } catch {}
-  state.gut = -1;
+  state.gut = state.head = -1;
   state.hover = null;
   hideTip();
   refilter();

@@ -43,6 +43,10 @@ the buttons the sections below detail, such as **Locations**, **Align**,
 counts, the legend and the range strip under it, into its title line. The
 page remembers it.
 
+The page is light or dark as the system is. The button beside **?** makes it
+light, then dark, then the system's again; its tooltip names the theme in
+use. The page remembers the choice.
+
 ## The lanes
 
 Each session is a lane: ▼ marks a prompt, a tick under it each message the
@@ -95,6 +99,22 @@ that session's rows taller or shorter; double-click the edge to give it the
 others' size again. Right-click a lane header to give its lane a colour: a
 strip on the lane header and a faint band across the lane. The page remembers heights and colours, and
 an export starts from them.
+
+**Compact**, beside the row heights, gives each session and subagent one band
+of calls of every kind under its prompts, so that a session with dozens of
+subagents fits on a screen. Each lane keeps its colours
+and failures; pointing at the band names the other calls under the one shown.
+☰ on a lane header, while the page is compact, gives that lane its rows by
+kind again, the others keeping their band.
+
+**Fit** sizes the rows so that the lanes shown fill the timeline's height,
+in Compact where rows by kind cannot fit; **Fit session**, in a session's
+panel, does the same for that session in a lane of its own, its subagents'
+rows opened, and scrolls to it, bringing it into the time shown where it is
+out of it. Where even Compact's shortest rows cannot fit, the page says how
+much room they lack, and the rest scrolls. **Restore**, in Fit's place,
+gives back the row height and the detail from before, and shuts what Fit
+opened.
 
 Point at a call to outline it in every lane that shows it: its session's or
 subagent's row, and the lane of each resource it was tied to, which lights
@@ -176,6 +196,9 @@ it was told. A turn lasts until the subagents it
 started have answered. **← Previous** and **Next →** go through every turn of
 the session, whatever started it: your prompt, a notification, another
 session's message; **← Prompt** and **Prompt →** through your prompts only.
+Your prompts are numbered in their session from 1, those sent while the
+agent worked too: the panel and the tooltip say **Prompt 5 of 12**, and a
+subagent's prompts are numbered the same way in their subagent.
 The arrow keys do the same, with ⇧ for your prompts. A compaction or an API
 error opens the turn it came in. Click anything else, a call, a commit, a pull request, a
 release, a session's name or a resource's, to open it in the panel: what the
@@ -271,6 +294,7 @@ A session's, a turn's and a call's reference take Claude Code's ids:
 | session                | `claude:SESSION`                          |
 | turn                   | `claude:SESSION/PROMPT`                   |
 | subagent's prompt      | `claude:SESSION/AGENT/PROMPT`             |
+| prompt, by its number  | `claude:SESSION/#N`, `…/AGENT/#N`         |
 | call, in a report      | `claude:SESSION/CALL`                     |
 | call, in other pages   | `claude:SESSION/@TIME/TOOL`               |
 | subagent's call        | the call's, with `/AGENT` after `SESSION` |

@@ -194,6 +194,7 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
       a: T(s.a),
       b: T(s.b),
       cost: whole ? s.cost : Math.round(turnCost[i] * 100) / 100,
+      ...(s.np != null && { np: s.np }),
     };
     if (s.f != null && sMap[s.f] >= 0) {
       o.f = sMap[s.f];
@@ -226,6 +227,7 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
       t: T(p.t),
       e: T(p.e ?? p.t),
       k: p.k,
+      ...(p.n != null && { n: p.n }),
       x: keep.prompts ? p.x : "",
       a: keep.answers ? p.a : undefined,
       am: at(p.am),
@@ -308,6 +310,7 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
       ...(p.id && { id: p.id }),
       g: gMap[p.g],
       t: T(p.t),
+      ...(p.n != null && { n: p.n }),
       x: keep.prompts ? p.x : "",
       a: keep.answers ? p.a : undefined,
       am: at(p.am),

@@ -665,6 +665,19 @@ test("surfaces placed apart are one timeline", async ({ page }) => {
   assert.notEqual(next.ref, REF);
   assert.deepEqual(next.events, [{ ref: next.ref }]);
 
+  // The header's theme button sets every surface's theme.
+  await header.locator("#themeBtn").click();
+  await header.locator("#themeBtn").click();
+  assert.deepEqual(
+    await page.evaluate(() =>
+      [...document.querySelectorAll("cat-viewer")].map(
+        (owner) => owner.shadowRoot!.querySelector<HTMLElement>(".cat-root")!.dataset.theme,
+      ),
+    ),
+    ["dark", "dark", "dark", "dark", "dark"],
+  );
+  await header.locator("#themeBtn").click();
+
   // Keys work from the timeline's surface and open the sheet there.
   const box = (await timeline.locator("#tl").boundingBox())!;
   await page.mouse.click(box.x + 300, box.y + 20);

@@ -19,7 +19,8 @@ import {
   FMSG,
   KINDS,
   P,
-  PROMPT_KINDS,
+  turnName,
+  agentPromptName,
   RT,
   S,
   T0,
@@ -189,6 +190,18 @@ function call(i: number) {
   );
 }
 
+// The calls a band shows under one: their tools, by how many each, and how
+// many failed.
+function others(list: number[]) {
+  const by = new Map<string, number>();
+  for (const i of list) by.set(D.tools[cT[i]], (by.get(D.tools[cT[i]]) ?? 0) + 1);
+  const failed = list.filter((i) => cF[i] & 2).length;
+  return (
+    [...by].map(([tool, n]) => (n > 1 ? `${tool} ×${n}` : tool)).join(", ") +
+    (failed ? ` · ${counted(failed, "failed", "failed")}` : "")
+  );
+}
+
 function solo(h) {
   const [one, many] = groupNames(h.g);
   if (h.key == null)
@@ -298,7 +311,24 @@ export function timelineTip(h): ComponentChildren {
       );
     }
     case "call":
-      return call(h.i);
+      return (
+        <>
+          {call(h.i)}
+          {h.more ? <div class="k">{`${counted(h.more.length, "other call")} here: ${others(h.more)}`}</div> : null}
+        </>
+      );
+    case "kinds":
+      return h.one ? (
+        <>
+          <b>Its calls by kind</b>
+          <div class="k">A row for each kind, in this lane only; the others keep their band.</div>
+        </>
+      ) : (
+        <>
+          <b>Its calls in one band</b>
+          <div class="k">As the other lanes show theirs while the page is compact.</div>
+        </>
+      );
     case "compaction": {
       const [t, s, asked, before] = COMPACTIONS[h.i];
       return (
@@ -324,7 +354,7 @@ export function timelineTip(h): ComponentChildren {
       const p = P[h.i];
       return (
         <>
-          <b>{PROMPT_KINDS[p.k]}</b> <span class="k">{`· ${fmt(p.t)}`}</span>
+          <b>{turnName(p)}</b> <span class="k">{`· ${fmt(p.t)}`}</span>
           <div>{told(p.x)}</div>
           {answer(p.a)}
           <div class="k">
@@ -359,7 +389,7 @@ export function timelineTip(h): ComponentChildren {
       const p = AP[h.i];
       return (
         <>
-          <b>Subagent prompt</b> <span class="k">{`· ${agentName(p.g)} · ${fmt(p.t)}`}</span>
+          <b>{agentPromptName(p)}</b> <span class="k">{`· ${agentName(p.g)} · ${fmt(p.t)}`}</span>
           <div>{told(p.x)}</div>
           {answer(p.a)}
           <div class="k">{`${counted(apCalls[h.i].length, "tool call")} · ${fmtDur(apEnd[h.i] - p.t)} · click for its turn`}</div>

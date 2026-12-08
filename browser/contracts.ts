@@ -5,6 +5,8 @@ export interface TimelineView {
   ref: string | null;
 }
 export type TimelineTheme = "system" | "light" | "dark";
+/** @internal Where a page keeps the theme a person chose. */
+export const THEME_KEY = "usage-timeline.theme";
 /** A region of the timeline a host can place on its own: `page` is all of
  * them, in CAT's layout; the others are its header, counts, legend, range
  * strip, timeline and panel. */
@@ -37,6 +39,7 @@ export interface Core {
   getView(): TimelineView;
   setView(view: TimelineView): void;
   refreshTheme(): void;
+  setTheme(theme: TimelineTheme): void;
   carry(): Carried;
   resume(carried: Carried): void;
 }

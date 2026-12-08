@@ -5,7 +5,14 @@ import { environment, memory, type Environment, type StoragePort } from "./envir
 import { pack, unpack } from "./packing.ts";
 import { readData, type PageData } from "./data.ts";
 import { Regions, SURFACES, shadow, type Mount } from "./surfaces.ts";
-import type { Timeline, TimelineOptions, TimelineSurface, TimelineTheme, Core } from "./contracts.ts";
+import {
+  THEME_KEY,
+  type Timeline,
+  type TimelineOptions,
+  type TimelineSurface,
+  type TimelineTheme,
+  type Core,
+} from "./contracts.ts";
 export type { Timeline, TimelineOptions, TimelineSurface, TimelineTheme, TimelineView } from "./contracts.ts";
 
 /** The surfaces a host can mount, `page` first. */
@@ -60,8 +67,7 @@ export function mountTimeline(host: HTMLElement, options: Omit<TimelineOptions, 
 /** A timeline over `options.data`, whose surfaces a host places where it
  * wants them: in `options.surfaces` at once, or later with `mount`. */
 export function createTimeline(options: TimelineOptions): Timeline {
-  let theme = options.theme ?? "system";
-  validTheme(theme);
+  if (options.theme != null) validTheme(options.theme);
   const first = validData(options.data);
   const initial = Object.entries(options.surfaces ?? {}).filter(
     (entry): entry is [TimelineSurface, HTMLElement] => entry[1] != null,
@@ -85,6 +91,8 @@ export function createTimeline(options: TimelineOptions): Timeline {
   // What outlives a core it replaces: the preferences, the surfaces, the
   // host's callback and theme.
   let prefs: Prefs = { storage: memory(), session: memory() };
+  // The host's theme is the one the person starts with.
+  if (options.theme && options.theme !== "system") prefs.storage.setItem(THEME_KEY, options.theme);
   const mounted = new Map<TimelineSurface, Mount & { release: () => void }>();
   let notify = options.onSelect,
     alive = true,
@@ -104,16 +112,11 @@ export function createTimeline(options: TimelineOptions): Timeline {
       programmatic--;
     }
   };
-  const paint = (mount: Mount) => {
-    if (theme === "system") mount.body.removeAttribute("data-theme");
-    else mount.body.dataset.theme = theme;
-  };
 
   /** A surface's element in `container`, with what the instance listens
    * for on it: whatever core holds its region. */
   const open = (name: TimelineSurface, container: HTMLElement) => {
     const mount = shadow(doc, sheet, name);
-    paint(mount);
     // Activate the surface when a press on its canvas finds the focus
     // outside it, without taking it from a field already in it.
     const press = (event: Event) => {
@@ -142,14 +145,15 @@ export function createTimeline(options: TimelineOptions): Timeline {
    * `kept`; on failure, nothing of it stays. */
   const start = (data: PageData, onto: readonly Mount[], kept: Prefs): Generation => {
     const regions = new Regions(doc, sheet, shellNodes(doc));
-    paint(regions.home);
     const env = environment({
       data,
       roots: regions,
       storage: kept.storage,
       session: kept.session,
       preview(container, given) {
-        const nested = mountTimeline(container, { data: given });
+        // In the theme the person chose.
+        const theme = (kept.storage.getItem(THEME_KEY) ?? "system") as TimelineTheme;
+        const nested = mountTimeline(container, { data: given, theme });
         return () => nested.destroy();
       },
       async exportPage(given) {
@@ -267,11 +271,9 @@ export function createTimeline(options: TimelineOptions): Timeline {
     getView: () => live().core.getView(),
     setView: (view) => apply(() => live().core.setView(view)),
     setTheme(next) {
-      const { regions, core } = live();
+      const { core } = live();
       validTheme(next);
-      theme = next;
-      for (const mount of [...mounted.values(), regions.home]) paint(mount);
-      core.refreshTheme();
+      core.setTheme(next);
     },
     replaceData(data) {
       const old = live();

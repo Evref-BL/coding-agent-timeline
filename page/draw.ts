@@ -45,13 +45,12 @@ import {
 } from "./data.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
 import { dateOf, dfDay, dfTime, fmtDur, lowerBound, prNum } from "./format.ts";
-import { colors, failMatch, init, markOn, readColors, state, toggled, view } from "./state.ts";
+import { colors, failMatch, init, markOn, state, toggled, view } from "./state.ts";
 import { search, sessionName } from "./search.ts";
 import { $, ctx, wrap } from "./dom.ts";
 import { CTX_MAX, clearSearch } from "./controls.ts";
 import {
   AXIS,
-  CALLH,
   CROW,
   CTXH,
   FOLD_W,
@@ -66,6 +65,8 @@ import {
   callTop,
   dpr,
   kRow,
+  rowOf,
+  rowsOf,
   lanes,
   markedPrs,
   prSteps,
@@ -84,11 +85,6 @@ import { renderPanel } from "./panel.ts";
 import { REPORTS, picked, reportCommand } from "./picks.ts";
 import { updateStats } from "./stats.ts";
 import { folds } from "./history.ts";
-
-env.listen(env.window.matchMedia("(prefers-color-scheme: dark)"), "change", () => {
-  readColors();
-  drawAll();
-});
 
 // The range the draw draws, read from the view once as it starts: the draw
 // places each call, and a read through the view's signal costs more than a
@@ -256,6 +252,7 @@ export function draw() {
   drawSoloButtons(top);
   drawReportButton(top);
   drawHideButton(top);
+  drawKindsButton(top);
   drawLaneDrag(top);
   ctx.restore();
 
@@ -330,11 +327,13 @@ export function draw() {
 export const flagW = (i) => ctx.measureText(String(i + 1)).width + 8;
 // While the pointer is on a lane header, a × at its edge hides it.
 export const HIDE = 16;
+// A lane header's buttons: at its top, centred on a header of one line.
+const btnY = (L, y) => (L.type === "group" || L.h < HIDE + 6 ? y + (L.h - HIDE) / 2 : y + 3);
 export const hideBox = (L, y) => [
   L.type === "group"
     ? Math.max(GUTTER - HIDE - 6, stepBox(L, y, 1)[0] + STEP + 6 + (L.solo ? HIDE + 4 : 0))
     : GUTTER - HIDE - 6,
-  y + (L.type === "group" ? (L.h - HIDE) / 2 : 3),
+  btnY(L, y),
 ];
 // Solo: on a repository's, a resource's or a session's lane header, left of
 // the ×; on a soloed group header, between its + and its ×, to show them all
@@ -342,7 +341,7 @@ export const hideBox = (L, y) => [
 export const laneGroup = (L) =>
   L.type === "repo" ? "repos" : L.type === "item" ? RT[L.rt].key : L.type === "session" ? "sessions" : null;
 export const soloBox = (L, y) =>
-  L.type === "group" ? [stepBox(L, y, 1)[0] + STEP + 4, y + (L.h - HIDE) / 2] : [GUTTER - 2 * HIDE - 10, y + 3];
+  L.type === "group" ? [stepBox(L, y, 1)[0] + STEP + 4, btnY(L, y)] : [GUTTER - 2 * HIDE - 10, btnY(L, y)];
 function drawSoloButtons(top) {
   const h = state.hover;
   lanes.forEach((L, li) => {
@@ -521,7 +520,28 @@ export const groupNames = (g) =>
     : g === "sessions"
       ? ["session", "sessions"]
       : ((t) => [t.one, t.many])(RT.find((t) => t.key === g));
-export const reportBtnBox = (L, y) => [GUTTER - 3 * HIDE - 14, y + 3];
+export const reportBtnBox = (L, y) => [GUTTER - 3 * HIDE - 14, btnY(L, y)];
+// While the page is compact, a session's or a subagent's lane header gives
+// it a row per kind, or its band again: left of a session's other buttons.
+export const kindsBox = (L, y) => [L.type === "agent" ? GUTTER - HIDE - 6 : GUTTER - 4 * HIDE - 18, btnY(L, y)];
+function drawKindsButton(top) {
+  const L = lanes[state.head ?? -1];
+  if (!state.compact || !L || (L.type !== "session" && L.type !== "agent")) return;
+  const [x, y] = kindsBox(L, L.y - top + AXIS),
+    on = state.hover && state.hover.kind === "kinds";
+  ctx.fillStyle = colors.surface;
+  ctx.fillRect(x - 6, y - 1, 6, HIDE + 2);
+  ctx.fillStyle = on ? colors.hover : L.one ? colors.surface : colors["surface-2"];
+  ctx.strokeStyle = L.one ? colors.border : colors.accent;
+  ctx.beginPath();
+  ctx.roundRect(x + 0.5, y + 0.5, HIDE, HIDE, 4);
+  ctx.fill();
+  ctx.stroke();
+  // Three rows, or one band.
+  ctx.fillStyle = on ? colors.ink : colors["ink-2"];
+  if (L.one) for (let r = 0; r < 3; r++) ctx.fillRect(x + 4, y + 4.5 + r * 3, HIDE - 7, 1.5);
+  else ctx.fillRect(x + 4, y + 6, HIDE - 7, 5);
+}
 function drawReportButton(top) {
   const L = lanes[state.gut];
   if (!REPORTS || !L || L.type !== "session" || !reportCommand(L.s)) return;
@@ -994,13 +1014,21 @@ const kindNames = (top, rh = RH) => {
   ctx.textAlign = "left";
 };
 // A session with subagents in view: the button on its lane header that opens
-// their rows, under its name where the lane has room, else beside its project.
+// their rows, under its name where the lane has room, else beside its
+// project; on a header of one line, left of the header's buttons.
 export function subsBox(L, y) {
   ctx.font = "10.5px system-ui, -apple-system, sans-serif";
   const text = `${L.open ? "▾" : "▸"} ${counted(L.agents.length, "subagent")}`,
     w = Math.ceil(ctx.measureText(text).width) + 12,
     below = L.h >= 46;
-  return { text, w, h: 14, x: below ? 10 + indOf(L.s) : GUTTER - 8 - w, y: below ? y + 31 : y + 17, below };
+  return {
+    text,
+    w,
+    h: 14,
+    x: below ? 10 + indOf(L.s) : L.h >= 30 ? GUTTER - 8 - w : kindsBox(L, y)[0] - 4 - w,
+    y: below ? y + 31 : L.h >= 30 ? y + 17 : y + (L.h - 14) / 2,
+    below,
+  };
 }
 function drawSubsButton(L, y) {
   const b = subsBox(L, y),
@@ -1026,13 +1054,21 @@ function drawCalls(top) {
     const y = L.y - top + AXIS;
     if (y + L.h < AXIS || y > H) continue;
     if (L.type === "sessionAll") {
-      label("All sessions", y, L.h, colors.ink, counted(L.ss.length, "session"), named ? GUTTER - 70 : GUTTER - 18);
-      if (named) kindNames(y + PROW + 3);
+      label(
+        "All sessions",
+        y,
+        L.h,
+        colors.ink,
+        L.one ? null : counted(L.ss.length, "session"),
+        named && !L.one ? GUTTER - 70 : GUTTER - 18,
+      );
+      if (named && !L.one) kindNames(y + PROW + 3);
       ctx.fillStyle = colors["surface-2"];
+      const callh = rhOf(L) * rowsOf(L);
       for (const i of L.ss) {
         const a = Math.max(GUTTER, xOf(S[i].a)),
           b = Math.min(W, xOf(S[i].b));
-        if (b > a && CALLH) ctx.fillRect(a, y + PROW + 2, b - a, CALLH + 2);
+        if (b > a && callh) ctx.fillRect(a, y + PROW + 2, b - a, callh + 2);
       }
       hline(y + L.h);
       if (state.sel >= 0 && L.ss.includes(P[state.sel].s)) {
@@ -1048,7 +1084,7 @@ function drawCalls(top) {
       const g = L.a,
         cs = agentCalls[g],
         ind = indOf(L.s) + (GUTTER > 150 ? 12 : 6),
-        room = (named ? GUTTER - 70 : GUTTER - 18) - ind;
+        room = (named && !L.one ? GUTTER - 70 : GUTTER - 18) - ind;
       const known = AG[g][1] >= 0;
       ctx.save();
       ctx.translate(ind, 0);
@@ -1063,11 +1099,12 @@ function drawCalls(top) {
         room,
       );
       ctx.restore();
-      if (named) kindNames(y + callTop(L));
+      if (named && !L.one) kindNames(y + callTop(L));
       const a = Math.max(GUTTER, xOf(cS[cs[0]])),
-        b = Math.min(W, xOf(agentEnd[g]));
+        b = Math.min(W, xOf(agentEnd[g])),
+        callh = rhOf(L) * rowsOf(L);
       ctx.fillStyle = colors["surface-2"];
-      if (CALLH) ctx.fillRect(a, y + callTop(L) - 1, Math.max(1, b - a), CALLH + 2);
+      if (callh) ctx.fillRect(a, y + callTop(L) - 1, Math.max(1, b - a), callh + 2);
       hline(y + L.h);
       // The selected turn, where it holds the subagent's calls.
       if (state.sel >= 0 && P[state.sel].s === L.s && cs.some((i) => cP[i] === state.sel)) {
@@ -1090,7 +1127,7 @@ function drawCalls(top) {
     const s = S[L.s];
     const ind = indOf(L.s),
       subs = L.agents.length ? subsBox(L, y) : null;
-    const room = (named ? GUTTER - 70 : GUTTER - 18) - ind - (subs && !subs.below ? subs.w + 6 : 0);
+    const room = (named && !L.one ? GUTTER - 70 : GUTTER - 18) - ind - (subs && !subs.below ? GUTTER - 2 - subs.x : 0);
     ctx.save();
     ctx.translate(ind, 0);
     label(
@@ -1098,14 +1135,14 @@ function drawCalls(top) {
       y,
       L.h,
       search()?.session[L.s] ? colors.accent : colors.ink,
-      `${D.projects[s.p]} · ${s.id}`,
+      L.h >= 30 ? `${D.projects[s.p]} · ${s.id}` : null,
       room,
     );
     ctx.restore();
     if (subs) drawSubsButton(L, y);
     const rh = rhOf(L),
-      callh = rh * VK.length;
-    if (GUTTER > 150) kindNames(y + PROW + 3, rh);
+      callh = rh * rowsOf(L);
+    if (GUTTER > 150 && !L.one) kindNames(y + PROW + 3, rh);
     const a = Math.max(GUTTER, xOf(s.a)),
       b = Math.min(W, xOf(s.b));
     ctx.fillStyle = colors["surface-2"];
@@ -1172,8 +1209,10 @@ function drawCalls(top) {
     const k = cK[i],
       x1 = Math.max(GUTTER, xOf(cS[i])),
       w = Math.max(1, xOf(e) - x1),
-      RH = rhOf(L);
-    const ry = y + callTop(L) + kRow[k] * RH;
+      RH = rhOf(L),
+      r = rowOf(L, k);
+    if (r < 0) continue;
+    const ry = y + callTop(L) + r * RH;
     const key = (ln * KINDS.length + k) * 2 + side,
       px = Math.floor(x1);
     if (RH < 1) continue;
@@ -1219,7 +1258,7 @@ function callPlaces(i, top) {
   const x1 = Math.max(GUTTER, xOf(cS[i])),
     w = Math.max(2, xOf(cS[i] + cD[i]) - x1);
   if (L && kRow[cK[i]] >= 0 && (gl >= 0 || !(cF[i] & 1) || state.side))
-    out.push([x1, L.y - top + AXIS + callTop(L) + kRow[cK[i]] * rhOf(L), w, rhOf(L) - 1]);
+    out.push([x1, L.y - top + AXIS + callTop(L) + rowOf(L, cK[i]) * rhOf(L), w, rhOf(L) - 1]);
   if (!(cF[i] & 1) || state.side)
     for (const t of RT) {
       const m = t.callItem[i];

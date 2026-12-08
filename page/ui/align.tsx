@@ -7,7 +7,7 @@
 import { type ComponentChildren } from "preact";
 import { render } from "./render.ts";
 import { useLayoutEffect } from "preact/hooks";
-import { D, P, PROMPT_KINDS, cD, cDe, cF, cS, cT } from "../data.ts";
+import { D, P, cD, cDe, cF, cS, cT, turnName } from "../data.ts";
 import { fmt, fmtDur } from "../format.ts";
 import { $ } from "../dom.ts";
 import { settled } from "../state.ts";
@@ -63,7 +63,7 @@ export function alignTip(h): ComponentChildren {
     case "prompt":
       return (
         <>
-          <b>{PROMPT_KINDS[P[h.k].k]}</b>
+          <b>{turnName(P[h.k])}</b>
           <div>{P[h.k].x.slice(0, 160)}</div>
           {from(P[h.k].t)}
         </>

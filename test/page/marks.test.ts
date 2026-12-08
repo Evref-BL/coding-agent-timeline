@@ -12,7 +12,10 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
   await page.locator("#to").press("Enter");
   const { stats } = await view();
   const has = async (re: RegExp) => (await tooltips()).some((h) => re.test(h.t));
-  assert.ok((await has(/^Bash · Shell/)) && (await has(/^Prompt ·/)), "the view has no Shell call or prompt to hide");
+  assert.ok(
+    (await has(/^Bash · Shell/)) && (await has(/^Prompt \d+ ·/)),
+    "the view has no Shell call or prompt to hide",
+  );
   const mark = (name: string) => page.locator(`#legend [data-mark]`, { hasText: new RegExp(`^${name}$`) });
   // A Files call's row, in points that answer for it: taller once Shell's
   // row is given to the others.
@@ -33,7 +36,7 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
   await calls.click();
   assert.ok(!(await has(/ · (Shell|Files|Agents)/)), "a call still answers the pointer");
   assert.ok((await bottom()) < tall, "the lanes kept the calls' room");
-  assert.ok(await has(/^Prompt ·/), "the prompts went with the calls");
+  assert.ok(await has(/^Prompt \d+ ·/), "the prompts went with the calls");
   await calls.click();
   assert.ok((await has(/^Bash · Shell/)) && (await has(/^Read · Files/)), "the calls did not come back");
   // The joined repositories' lane counts only the pull requests shown.
@@ -62,7 +65,7 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
   await mark("Prompt").click();
-  assert.ok(!(await has(/^Prompt ·/)), "a prompt still answers the pointer");
+  assert.ok(!(await has(/^Prompt \d+ ·/)), "a prompt still answers the pointer");
   await mark("Prompt").click();
   // Context alone is off until clicked.
   assert.deepEqual(await page.locator("#legend .off").evaluateAll((ms) => ms.map((m) => m.dataset.mark)), ["+context"]);
@@ -169,12 +172,12 @@ test("the panel's messages, answer and subagents select what they name", async (
   await page.fill("#from", "2026-11-02T10:04");
   await page.fill("#to", "2026-11-02T10:07");
   await page.locator("#to").press("Enter");
-  const command = (await tooltips()).find((h) => h.t.startsWith("Command"))!;
+  const command = (await tooltips()).find((h) => h.t.startsWith("Prompt 2 · Command"))!;
   await page.mouse.click(command.x, command.y);
   const subs = page.locator('#panel [data-pk^="aprompt:"]');
   assert.match(await subs.first().innerText(), /↳ Look around/);
   await subs.first().click();
-  assert.match(await page.locator("#panel").innerText(), /Subagent prompt · [^]*Find the totals/);
+  assert.match(await page.locator("#panel").innerText(), /Subagent prompt 1 · [^]*Find the totals/);
   await page.locator('#panel [data-ans="1"]').click();
   assert.ok(
     await page.locator('#panel [data-ans="1"]').evaluate((el) => el.classList.contains("on")),

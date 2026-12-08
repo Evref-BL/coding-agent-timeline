@@ -119,6 +119,8 @@ export class Regions implements RootSet {
   place(mount: Mount): void {
     for (const node of this.regions.get(mount.name)!) this.move(node, mount.body);
     for (const name of this.home.body.classList) if (!BASE.test(name)) mount.body.classList.add(name);
+    if (this.home.body.dataset.theme) mount.body.dataset.theme = this.home.body.dataset.theme;
+    else delete mount.body.dataset.theme;
     this.placed.push(mount);
     const each = new Map<Watcher, () => void>();
     this.attached.set(mount, each);

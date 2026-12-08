@@ -69,7 +69,7 @@ env.listen(
       e.preventDefault();
       // Over a session's lane header, its rows only.
       const got = e.offsetX < GUTTER ? laneAt(e.offsetY) : null;
-      if (got && got.L.type === "session" && VK.length) {
+      if (got && got.L.type === "session" && VK.length && !got.L.one) {
         const key = laneKey(got.L),
           rh = Math.max(2, Math.min(60, rhOf(got.L) * Math.exp(-(e.deltaY || e.deltaX) * 0.004)));
         setLaneScale(key, rh / Math.max(1, RH));
@@ -160,7 +160,7 @@ env.listen(tl, "pointerdown", (e) => {
   }
   const got = laneAt(e.offsetY),
     h = hit(e);
-  if (!got || (h && ["hide", "solo", "report"].includes(h.kind))) return;
+  if (!got || (h && ["hide", "solo", "report", "kinds"].includes(h.kind))) return;
   const k = lanes.indexOf(got.L),
     sibs = siblingsOf(k);
   if (sibs) {
@@ -185,7 +185,7 @@ env.listen(tl, "pointermove", (e) => {
     laneDrag.moved = true;
     tl.classList.add("drag");
     state.hover = null;
-    state.gut = -1;
+    state.gut = state.head = -1;
     hideTip();
     draw();
     return;
@@ -261,7 +261,7 @@ env.listen(tl, "pointerleave", () => {
   placeCursor();
   if (!drag && !laneDrag) {
     state.hover = null;
-    state.gut = -1;
+    state.gut = state.head = -1;
     hideTip();
     draw();
   }

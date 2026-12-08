@@ -26,7 +26,7 @@ import {
 import { lowerBound } from "./format.ts";
 import { markOn, state, view } from "./state.ts";
 import { wrap } from "./dom.ts";
-import { AXIS, CROW, CTXH, GUTTER, PRH, PROW, RH, VK, W, agentLane, callTop, lanes, rhOf } from "./layout.ts";
+import { AXIS, CROW, CTXH, GUTTER, PRH, PROW, VK, W, agentLane, callTop, kRow, lanes, rhOf, rowsOf } from "./layout.ts";
 import { markerAt } from "./markers.ts";
 import { laneKey } from "./lanes.ts";
 import {
@@ -34,6 +34,7 @@ import {
   STEP,
   contextAt,
   hideBox,
+  kindsBox,
   laneGroup,
   repoCommits,
   repoRels,
@@ -56,6 +57,30 @@ export function laneAt(y) {
 // Where a lane header or a group header ends: the gutter, or a group's
 // buttons past it.
 export const headerEnd = (L) => (L.type === "group" ? Math.max(GUTTER, hideBox(L, 0)[0] + HIDE + 4) : GUTTER);
+// The call nearest a point, within tol, of those `add` is given. In a band of
+// every kind, one that failed wins among those as near, then the kind drawn
+// over the others; and the others there are named, as the band shows one.
+function nearestCall(one: boolean, tol: number) {
+  let best = -1,
+    bd = Infinity;
+  const near: number[] = [];
+  const rank = (i: number) => (cF[i] & 2 ? 100 : 0) + cK[i];
+  return {
+    add(i: number, d: number) {
+      if (d > tol) return;
+      near.push(i);
+      if (d < bd || (one && d === bd && rank(i) > rank(best))) {
+        bd = d;
+        best = i;
+      }
+    },
+    get() {
+      if (best < 0) return null;
+      const more = one ? near.filter((i) => i !== best) : [];
+      return { kind: "call", i: best, ...(more.length && { more }) };
+    },
+  };
+}
 // The agent's message or answer nearest t, within tol, among the turns
 // cands of a lane, prompt(k) giving each: {k, off, ans, d}.
 function nearMsg(cands, prompt, t, tol) {
@@ -88,6 +113,12 @@ export function hit(e) {
   const { L, dy } = got,
     t = tOf(x),
     tol = (5 / (W - GUTTER - 10)) * (view.b - view.a);
+  if (state.compact && (L.type === "session" || L.type === "agent") && x < GUTTER) {
+    const [kx, ky] = kindsBox(L, L.y + AXIS),
+      yy = dy + L.y + AXIS;
+    if (x >= kx - 2 && x <= kx + HIDE + 2 && yy >= ky - 2 && yy <= ky + HIDE + 2)
+      return { kind: "kinds", li: lanes.indexOf(L), one: !!L.one };
+  }
   if (laneKey(L) && x < headerEnd(L)) {
     const [bx, by] = hideBox(L, L.y + AXIS),
       yy = dy + L.y + AXIS;
@@ -113,7 +144,7 @@ export function hit(e) {
     return { kind: "group", key: L.key };
   }
   if (x < GUTTER) {
-    if (L.type === "session" && dy >= L.h - 4 && VK.length) return { kind: "edge", key: laneKey(L), L };
+    if (L.type === "session" && dy >= L.h - 4 && VK.length && !L.one) return { kind: "edge", key: laneKey(L), L };
     if (L.type === "session" && L.agents.length) {
       const b = subsBox(L, L.y + AXIS);
       if (inBox(b.x, b.y, b.w, b.h)) return { kind: "subs", s: L.s };
@@ -149,22 +180,17 @@ export function hit(e) {
       if (msg && (dy >= PROW * 0.5 || best < 0)) return { kind: "amsg", ...msg };
       return best >= 0 ? { kind: "aprompt", i: best } : null;
     }
-    const r = Math.floor((dy - callTop(L)) / RH);
-    if (!(r >= 0 && r < VK.length)) return null;
-    const k = VK[r];
-    const cs = agentCalls[L.a];
-    let best = null,
-      bd = Infinity;
+    const r = Math.floor((dy - callTop(L)) / rhOf(L));
+    if (!(r >= 0 && r < rowsOf(L))) return null;
+    const k = L.one ? -1 : VK[r];
+    const cs = agentCalls[L.a],
+      got = nearestCall(L.one, tol);
     for (let j = lowerBound(cs, t - maxDur - tol, (j) => cS[j]); j < cs.length && cS[cs[j]] <= t + tol; j++) {
       const i = cs[j];
-      if (cK[i] !== k) continue;
-      const d = t < cS[i] ? cS[i] - t : t > cS[i] + cD[i] ? t - cS[i] - cD[i] : 0;
-      if (d <= tol && d < bd) {
-        bd = d;
-        best = i;
-      }
+      if (k >= 0 ? cK[i] !== k : kRow[cK[i]] < 0) continue;
+      got.add(i, t < cS[i] ? cS[i] - t : t > cS[i] + cD[i] ? t - cS[i] - cD[i] : 0);
     }
-    return best != null ? { kind: "call", i: best } : null;
+    return got.get();
   }
   if (L.type === "itemAll") return { kind: "running", rt: L.rt, t };
   if (L.type === "session" || L.type === "sessionAll") {
@@ -215,32 +241,31 @@ export function hit(e) {
       return ev ?? (best != null ? { kind: "prompt", i: best } : null);
     }
     const rh = rhOf(L),
-      ctxTop = PROW + 3 + rh * VK.length + 2;
+      ctxTop = PROW + 3 + rh * rowsOf(L) + 2;
     if (CTXH && L.type === "session" && dy >= ctxTop && dy < ctxTop + CTXH) {
       const k = contextAt(L.s, t);
       return k >= 0 ? { kind: "ctx", k } : null;
     }
     const r = Math.floor((dy - PROW - 3) / rh);
-    if (!(r >= 0 && r < VK.length)) return null;
-    const k = VK[r];
-    let best = null,
-      bd = Infinity;
+    if (!(r >= 0 && r < rowsOf(L))) return null;
+    const k = L.one ? -1 : VK[r],
+      got = nearestCall(L.one, tol);
     for (const s of sl) {
       const cs = sessCalls[s];
       for (let j = lowerBound(cs, t - maxDur - tol, (j) => cS[j]); j < cs.length && cS[cs[j]] <= t + tol; j++) {
         const i = cs[j];
-        if (cK[i] !== k || (cF[i] & 1 && (!state.side || !markOn("subagent"))) || (cA[i] >= 0 && agentLane[cA[i]] >= 0))
+        if (
+          (k >= 0 ? cK[i] !== k : kRow[cK[i]] < 0) ||
+          (cF[i] & 1 && (!state.side || !markOn("subagent"))) ||
+          (cA[i] >= 0 && agentLane[cA[i]] >= 0)
+        )
           continue;
         const s0 = cS[i],
           s1 = s0 + cD[i];
-        const d = t < s0 ? s0 - t : t > s1 ? t - s1 : 0;
-        if (d <= tol && d < bd) {
-          bd = d;
-          best = i;
-        }
+        got.add(i, t < s0 ? s0 - t : t > s1 ? t - s1 : 0);
       }
     }
-    return best != null ? { kind: "call", i: best } : null;
+    return got.get();
   }
   if (L.type === "repo" || L.type === "repoAll") {
     let best = null,

@@ -433,6 +433,13 @@ label.tog {
   color: var(--ink-2);
   cursor: pointer;
 }
+.fit-note:empty {
+  display: none;
+}
+.fit-note {
+  color: var(--ink-2);
+  font-size: 12px;
+}
 .stats {
   display: flex;
   flex-wrap: wrap;
@@ -1026,6 +1033,19 @@ a.btn {
   font-size: 15px;
   line-height: 1;
   padding-inline: 10px;
+}
+.theme {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 8px;
+}
+.theme svg {
+  display: none;
+}
+.theme[data-theme="system"] .system,
+.theme[data-theme="light"] .light,
+.theme[data-theme="dark"] .dark {
+  display: block;
 }
 .fold-top {
   display: inline-flex;

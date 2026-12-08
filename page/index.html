@@ -16,6 +16,7 @@
     </div>
     <div class="nav">
       <button class="btn" id="keysBtn" aria-haspopup="dialog" title="Keys and gestures (?)">?</button>
+      <button class="btn theme" id="themeBtn" aria-label="Theme"><svg class="system" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 1.5a4.5 4.5 0 0 0 0 9z" fill="currentColor"/></svg><svg class="light" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="2.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 .6v1.3M6 10.1v1.3M.6 6h1.3M10.1 6h1.3M2.2 2.2l.9.9M8.9 8.9l.9.9M2.2 9.8l.9-.9M8.9 3.1l.9-.9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><svg class="dark" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M9.8 7.7A4.6 4.6 0 0 1 4.3 2.2 4.6 4.6 0 1 0 9.8 7.7z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
       <div class="seg" role="group" aria-label="Selection history"><button id="back" disabled aria-label="Back">‹</button><button id="fwd" disabled aria-label="Forward">›</button></div>
       <button class="btn fold-top" id="foldTop" aria-expanded="true" aria-label="Fold the header"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
@@ -31,7 +32,9 @@
     </div>
     <div class="seg" role="group" aria-label="Zoom"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button></div>
     <div class="seg" role="group" aria-label="Zoom history"><button id="zback" disabled aria-label="Zoom back">↶</button><button id="zfwd" disabled aria-label="Zoom forward">↷</button></div>
-    <div class="seg" role="group" aria-label="Row height"><button id="vout" title="Shorter rows (Alt-scroll)">↕ −</button><button id="vin" title="Taller rows (Alt-scroll)">↕ +</button></div>
+    <div class="seg" role="group" aria-label="Row height"><button id="vout" title="Shorter rows (Alt-scroll)">↕ −</button><button id="vin" title="Taller rows (Alt-scroll)">↕ +</button><button id="fitBtn" title="Fit the lanes shown to the timeline's height, in Compact where rows by kind cannot fit">Fit</button></div>
+    <label class="tog" title="Each session and subagent in one band of calls, its header on one line"><input type="checkbox" id="compact"> Compact</label>
+    <span class="fit-note" id="fitNote" role="status"></span>
     <span id="proj"></span>
     <label class="tog"><input type="checkbox" id="side" checked> Subagents</label>
     <label class="tog"><input type="checkbox" id="notes"> Notifications</label>

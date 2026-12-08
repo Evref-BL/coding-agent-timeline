@@ -187,7 +187,9 @@ coding-agent-timeline show claude:aaaa1111-0000-4000-8000-000000000001/toolu_a05
 ```
 
 For a session, it is its turns, by their prompts, the first and the last
-first, and its subagents' ids. For a subagent, it is its first task: what it
+first, and its subagents' ids. A turn the person's prompt opens has its
+number, `n`; a prompt sent while the agent worked opens no turn, and
+`claude:SESSION/#N` opens the turn it came in. For a subagent, it is its first task: what it
 was told, what it did and what it answered; each other time it was told
 something counts in `turns`. A call that started a subagent names it in
 `subagent`.
@@ -476,6 +478,8 @@ them for a subagent's record.
 | `claude:SESSION/RECORD`       | a message, by its id; a call or its result, by the call's id; a turn, by the host's id for it, Claude Code's prompt id, else its prompt's |
 | `claude:SESSION/AGENT`        | a subagent, such as `agent-a1b2c3`                                                                                                        |
 | `claude:SESSION/AGENT/RECORD` | a subagent's record                                                                                                                       |
+| `claude:SESSION/#N`           | the N-th prompt the person sent in the session, those sent while the agent worked too, as the page numbers it                             |
+| `claude:SESSION/AGENT/#N`     | the subagent's N-th prompt                                                                                                                |
 | `claude:SESSION/@TIME/TOOL`   | a call, by the second it started in, in UTC, and its tool, as the page names it                                                           |
 
 None of these parts is a position, so a reference stays the same as the

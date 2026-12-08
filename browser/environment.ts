@@ -57,6 +57,9 @@ export interface Environment {
   modal(): boolean;
   /** Sets a class on the page's body, in each of its roots. */
   rootClass(name: string, on: boolean): void;
+  /** Sets the theme of each of the page's roots: light, dark, or null for
+   * the system's. */
+  rootTheme(theme: string | null): void;
   /** The element whose computed style holds the theme. */
   styleRoot(): HTMLElement;
   /** A connected element to put a passing element in, near `anchor`. */
@@ -213,6 +216,11 @@ export function environment(options: EnvironmentOptions): Environment {
     modal: () => find("dialog:modal") !== null,
     rootClass(name, on) {
       for (const { body } of roots.all()) body.classList.toggle(name, on);
+    },
+    rootTheme(theme) {
+      for (const { theme: element } of roots.all())
+        if (theme) element.dataset.theme = theme;
+        else delete element.dataset.theme;
     },
     styleRoot: () => roots.near().theme,
     layer: (anchor) => roots.near(anchor).body,

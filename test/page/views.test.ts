@@ -151,7 +151,7 @@ test("the tooltip says what the pointer is on, reads its size once for each, and
     };
   const targets = [
     on(/^Price list\nshop · cli · aaaa1111\n/),
-    on(/^Prompt · Mon 2 Nov, 10:00\nAdd the price list 💶\nAnswer\n/),
+    on(/^Prompt 1 · Mon 2 Nov, 10:00\nAdd the price list 💶\nAnswer\n/),
     on(/^Bash · Shell\ngit commit -am 'Add the price list'\n/),
     on(/^Add the price list\nexample\/shop 0882f275\n/),
     on(/^example\/shop v1\.0\n/),

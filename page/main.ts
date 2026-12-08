@@ -14,6 +14,9 @@ import { firstOpen, markRef } from "./markers.ts";
 import { init } from "./state.ts";
 import { setView } from "./pointer.ts";
 import { readAddress } from "./address.ts";
+import { chooseTheme, chosenTheme, nextTheme, onSystemTheme, shownTheme } from "./theme.ts";
+import { readColors } from "./state.ts";
+import { drawAll } from "./draw.ts";
 import "./align.ts";
 import { keepRange } from "./zoom.ts";
 import { buildRunning } from "./lanes.ts";
@@ -42,6 +45,30 @@ import { mountAlign } from "./ui/align.tsx";
 import { mountLegend } from "./ui/legend.tsx";
 import { mountColors } from "./ui/colors.tsx";
 import { mountTip } from "./ui/tip.tsx";
+
+// The header's theme button: what it shows and names follows the theme.
+const NAMES = { system: "the system's", light: "light", dark: "dark" };
+/** Names the theme in use, and the next, on the header's button. */
+export function labelTheme() {
+  const button = $("themeBtn"),
+    chosen = chosenTheme(),
+    next = nextTheme();
+  button.dataset.theme = chosen;
+  const now = chosen === "system" ? `the system's, ${shownTheme()}` : chosen;
+  button.title = `Theme: ${now}. Click for ${NAMES[next]}`;
+  button.setAttribute("aria-label", `Theme: ${now}`);
+}
+const repaintTheme = () => {
+  readColors();
+  drawAll();
+  labelTheme();
+};
+onSystemTheme(repaintTheme);
+$("themeBtn").onclick = () => {
+  chooseTheme(nextTheme());
+  repaintTheme();
+};
+labelTheme();
 
 // The surfaces first: a draw that throws leaves them working. The page an
 // export clones was taken before any of this ran.
