@@ -1419,28 +1419,58 @@ function prWork(o: PrsOptions): PrWork {
   const checkouts = new Map<string, Checkout | null | "gone">();
   const repos = new Set<string>();
   const mine: Work[] = [];
-  added.sort((a, b) => b.dir.length - a.dir.length || a.t - b.t);
   const within = (place: string, dir: string) => place === dir || place.startsWith(dir + path.sep);
-  // The branch the last command before `t` put the folder of `place` on: a
-  // command after it says nothing of it.
-  const addedAt = (place: string, t: number) => {
-    const dir = added.find((a) => within(place, a.dir))?.dir;
-    return added.findLast((a) => a.dir === dir && a.t <= t)?.branch ?? null;
-  };
   const missing = new Map<string, boolean>();
   const isMissing = (d: string) => {
     if (!missing.has(d)) missing.set(d, !isDir(d));
     return missing.get(d)!;
   };
-  let unplaced = 0;
+  // The folders the calls put on a branch, the deepest first, each with
+  // the branches it was put on, in time order. Calls act in few places, many
+  // times: what each place is in is asked once.
+  const moves = new Map<string, { t: number; branch: string }[]>();
+  for (const a of [...added].sort((a, b) => a.t - b.t)) {
+    if (!moves.has(a.dir)) moves.set(a.dir, []);
+    moves.get(a.dir)!.push({ t: a.t, branch: a.branch });
+  }
+  const movedDirs = [...moves.keys()].sort((a, b) => b.length - a.length);
+  const placed = new Map<string, { dir: string | undefined; gone: boolean; git: boolean }>();
   const ranGit = [...gitRan];
+  const placeOfCall = (place: string) => {
+    let p = placed.get(place);
+    if (!p) {
+      const dirs = movedDirs.filter((d) => within(place, d));
+      p = {
+        dir: dirs[0],
+        gone: dirs.some(isMissing),
+        git: ranGit.some((g) => within(place, g)),
+      };
+      placed.set(place, p);
+    }
+    return p;
+  };
+  // The branch the last command before `t` put the folder of `place` on: a
+  // command after it says nothing of it.
+  const addedAt = (place: string, t: number) => {
+    const dir = placeOfCall(place).dir;
+    const list = dir === undefined ? [] : moves.get(dir)!;
+    let lo = 0,
+      hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].t <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo > 0 ? list[lo - 1].branch : null;
+  };
+  let unplaced = 0;
   for (const w of work) {
     if (!ids.has(w.holder) || asking.asks(w.holder, w.t)) continue;
     let c = checkoutOf(w.place, checkouts);
     // A folder removed inside another checkout, as a worktree in its
     // repository's own folder, is gone: the checkout above is another's.
     const inGoneCwd = within(w.place, w.cwd) && isMissing(w.cwd);
-    const inGoneAdded = added.some((a) => within(w.place, a.dir) && isMissing(a.dir));
+    const inGoneAdded = placeOfCall(w.place).gone;
     if (c !== null && c !== "gone" && (inGoneCwd || inGoneAdded)) c = "gone";
     if (c === null) continue;
     if (c !== "gone") {
@@ -1457,7 +1487,7 @@ function prWork(o: PrsOptions): PrWork {
         addedAt(w.place, w.t) ??
         // The host's record is of the folder the call ran in: one gone too.
         (w.recorded !== "HEAD" && inGoneCwd ? w.recorded : null);
-    if (c === "gone" && w.branch === null && w.counted && ranGit.some((g) => within(w.place, g))) unplaced++;
+    if (c === "gone" && w.branch === null && w.counted && placeOfCall(w.place).git) unplaced++;
     if (w.branch === null || TRUNKS.has(w.branch)) continue;
     mine.push(w);
     if (w.repo) repos.add(w.repo);
