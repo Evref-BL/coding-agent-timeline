@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import zlib from "node:zlib";
 import { after, before, describe, test } from "node:test";
 import { calls } from "../lib/work.ts";
+import { readTranscripts } from "../lib/transcripts.ts";
 import { placeOf } from "../lib/work.ts";
 import { resolve, search, sessions, show } from "../lib/access.ts";
 import type { Missing, ResolveAnswer, SearchAnswer, SessionsAnswer, TurnAnswer } from "../lib/access.ts";
@@ -507,4 +508,40 @@ describe("the agent commands, on Codex's threads", () => {
     );
     assert.equal(placeOf("exec", { cmd: "cd lib" }, "/w"), "/w");
   });
+});
+
+test("a subagent is the call's that spawned it, whatever copy of that call is read too", () => {
+  // A copy of the main thread under another id, a day later, that nothing
+  // marks as a fork: its spawn names the same subagent.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "timeline-codex-copy-")),
+    home = path.join(root, "codex"),
+    was = process.env.CODEX_HOME;
+  const COPY = "019a0000-0000-7000-8000-00000000c0b1";
+  try {
+    makeCodex(home, path.join(root, "work"));
+    const day = (d: string) => path.join(home, "sessions", "2026", "11", d);
+    fs.mkdirSync(day("04"), { recursive: true });
+    for (const name of fs.readdirSync(day("03")).filter((n) => n.includes(M))) {
+      const raw = fs.readFileSync(path.join(day("03"), name));
+      const text = (name.endsWith(".zst") ? zlib.zstdDecompressSync(raw) : raw).toString();
+      fs.writeFileSync(
+        path.join(day("04"), name.replace(M, COPY).replace(".zst", "").replaceAll("2026-11-03", "2026-11-04")),
+        text.replaceAll(M, COPY).replaceAll("2026-11-03", "2026-11-04"),
+      );
+    }
+    process.env.CODEX_HOME = home;
+    const all = codex.discover();
+    const of = (ids: string[]) =>
+      readTranscripts(
+        all.filter((s) => ids.includes(s.id)),
+        { detailOf: () => "", pluginFields: () => null },
+      ).spawns.get(SUB);
+    const own = of([M]);
+    assert.ok(own);
+    assert.equal(of([M, COPY]), own);
+  } finally {
+    if (was === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = was;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

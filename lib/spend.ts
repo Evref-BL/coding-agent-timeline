@@ -2,8 +2,10 @@
 // by the kind of token they were billed for, and by who made them, where,
 // when and on what model, so that an agent can say why some work cost what
 // it did, and check it.
-import { NotFound, currentOf, discover, inWindow, readAll, refOf, scopeAnswer, scoped, stamp } from "./access.ts";
-import type { Missing, Scope, ScopeAnswer } from "./access.ts";
+import { currentOf, inWindow, scopeAnswer, scoped, stamp } from "./access.ts";
+import type { Scope, ScopeAnswer } from "./access.ts";
+import { NotFound, discover, readAll, refOf } from "./discovery.ts";
+import type { Missing } from "./discovery.ts";
 import { costParts } from "./cost.ts";
 import { ArgumentError } from "./errors.ts";
 import { promptTurn, readPage } from "./page-source.ts";

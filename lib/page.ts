@@ -6,8 +6,10 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { NotFound, inWindow, readAll, scoped, stamp } from "./access.ts";
-import type { Missing, Scope } from "./access.ts";
+import { inWindow, scoped, stamp } from "./access.ts";
+import type { Scope } from "./access.ts";
+import { NotFound, readAll } from "./discovery.ts";
+import type { Missing } from "./discovery.ts";
 import { build, loadPlugins } from "./build.ts";
 import type { PageHolds } from "./build.ts";
 import { ArgumentError, BuildError } from "./errors.ts";

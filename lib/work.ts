@@ -9,25 +9,21 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  NotFound,
   argsOf,
   currentOf,
-  discover,
-  discoverAll,
   inWindow,
   lineFilter,
   matchesAll,
   parseQuery,
   parseRef,
   partOf,
-  readAll,
-  readerOf,
-  refOf,
   scopeAnswer,
   scoped,
   stamp,
 } from "./access.ts";
-import type { Found, InScope, Missing, Scope, ScopeAnswer } from "./access.ts";
+import type { Found, InScope, Scope, ScopeAnswer } from "./access.ts";
+import { NotFound, discover, discoverAll, readAll, readerOf, refOf } from "./discovery.ts";
+import type { Missing } from "./discovery.ts";
 import { shellOf, waitsForUser } from "./calls.ts";
 import { ArgumentError } from "./errors.ts";
 import { textOf } from "./failures.ts";
