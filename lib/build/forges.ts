@@ -1,10 +1,11 @@
 // The build's git and forges: the commits of the repositories the sessions
 // worked in, each tied to the session whose git command made it; GitHub's
 // pull requests and releases, and GitLab's merge requests and releases, each
-// pull request tied to the session that opened it or named it.
+// pull request tied to the session that opened it or named it. Each tie says
+// what made it: see docs/where-the-data-comes-from.md.
 import path from "node:path";
 import type { Commit as OutCommit, PageData, PullRequest as OutPr } from "../data.ts";
-import { PR_URL, readGithub, readGitlab } from "../forges.ts";
+import { OPENING, PR_URL, couldOpen, readGithub, readGitlab } from "../forges.ts";
 import type { GithubPr, MergeRequest, Release } from "../forges.ts";
 import { GIT_COMMIT, GIT_OPTS, commitUrl, readGit, sameRepo } from "../git.ts";
 import type { Commit, Repo } from "../git.ts";
@@ -20,7 +21,12 @@ import type { Turns } from "./turns.ts";
 const MERGING = new Pattern(String.raw`gh pr merge|` + GIT_OPTS + String.raw`(?:merge|rebase|cherry-pick)\b`);
 
 /** A pull request as the build reads them, GitHub's or GitLab's. */
-type PullRequest = Omit<MergeRequest, "gitlab"> & { additions?: number; deletions?: number; gitlab?: true };
+type PullRequest = Omit<MergeRequest, "gitlab"> & {
+  additions?: number;
+  deletions?: number;
+  gitlab?: true;
+  headRefName?: string;
+};
 
 /** What git and the forges are read for: a report reads neither; a page,
  * its sessions' folders, its one repository where it names one, in its
@@ -124,14 +130,16 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
     const linked = commitLinks.get(sha.slice(0, 7));
     const cid = ct === t ? linked || committedAt(ct, dirs) : committedAt(t, dirs) || linked || committedAt(ct, dirs);
     const c = cid ? calls.get(cid) : null;
+    const s = c ? (sidx.get(c.sid) ?? -1) : -1;
+    const rewritten = Math.abs(ct - t) > 60 ? Math.trunc(ct - t0) : null;
     commitOut.push([
       Math.trunc(t - t0),
       r,
       sha.slice(0, 10),
       subj,
-      c ? (sidx.get(c.sid) ?? -1) : -1,
+      s,
       c ? shownAt(c.sid, c.t) : -1,
-      ...(Math.abs(ct - t) > 60 ? [Math.trunc(ct - t0)] : []),
+      ...(s >= 0 ? [rewritten, cid === linked ? "hash" : "time"] : rewritten !== null ? [rewritten] : []),
     ] as OutCommit);
   }
   if (!o.session)
@@ -165,6 +173,7 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
     isDraft: p.isDraft,
     additions: p.additions ?? 0,
     deletions: p.deletions ?? 0,
+    headRefName: p.headRefName,
   }));
   const releases = ghReleases.map((x) => ({ ...x, t: typeof x.t === "string" ? when(x.t) : x.t }));
   const [mrs, glReleases]: [MergeRequest[], Release[]] =
@@ -177,16 +186,57 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
     const key = m && `${m[1]}#${m[2]}`;
     if (m && sidx.has(sid) && !linkByUrl.has(key!)) linkByUrl.set(key!, [sid, t]);
   }
+  // A pull request no answer names: the gh pr create or glab mr create
+  // running when the forge says it opened, two seconds either side, that
+  // did not fail and whose answer named none it opened, of a session that
+  // worked in the repository, naming no other with --repo or --head; one
+  // alone.
+  const namedOne = new Set(prFromCalls.values());
+  const opening = [...calls]
+    .filter(([cid, c]) => OPENING.test(c.cmd) && sidx.has(c.sid) && !results.get(cid)?.[1] && !namedOne.has(cid))
+    .map(([cid, c]) => ({ cid, a: c.t, b: results.has(cid) ? Math.max(c.t, results.get(cid)![0]) : c.t }));
+  const openedBy = (p: PullRequest): string | null => {
+    const t = when(p.createdAt);
+    const repo = repos.find((r) => sameRepo(r.name, p.repo));
+    const running = opening.filter((o) => {
+      const c = calls.get(o.cid)!;
+      return (
+        o.a - 2 <= t &&
+        t <= o.b + 2 &&
+        couldOpen(c.cmd, p.repo, p.headRefName ?? null) &&
+        repo !== undefined &&
+        [...info(c.sid).cwds].some((d) => [...repo.tops].some((top) => holds(d, top)))
+      );
+    });
+    return running.length === 1 ? running[0].cid : null;
+  };
+  // A call that could have opened several opened none known.
+  const openers = new Map<string, number>();
+  const openedByOne = new Map<string, string | null>();
+  for (const p of prs) {
+    const key = `${p.repo}${p.gitlab ? "!" : "#"}${p.number}`;
+    if (prFromCalls.has(key) || linkByUrl.has(key)) continue;
+    const cid = openedBy(p);
+    openedByOne.set(key, cid);
+    if (cid) openers.set(cid, (openers.get(cid) ?? 0) + 1);
+  }
   const outPrs = prs.map((p) => {
     const key = `${p.repo}${p.gitlab ? "!" : "#"}${p.number}`;
-    const cid = prFromCalls.get(key);
+    const named = prFromCalls.get(key);
     let s = -1,
-      k = -1;
-    if (cid && calls.has(cid)) {
+      k = -1,
+      by: OutPr["by"];
+    const timed = openedByOne.get(key) ?? null;
+    const cid = named && calls.has(named) ? named : timed && openers.get(timed) === 1 ? timed : null;
+    if (cid) {
       const c = calls.get(cid)!;
       s = sidx.get(c.sid) ?? -1;
       k = shownAt(c.sid, c.t);
-    } else if (linkByUrl.has(key)) s = sidx.get(linkByUrl.get(key)![0])!;
+      by = cid === named ? "address" : "time";
+    } else if (linkByUrl.has(key)) {
+      s = sidx.get(linkByUrl.get(key)![0])!;
+      by = "host";
+    }
     const out: OutPr = {
       r: p.repo,
       n: p.number,
@@ -202,6 +252,7 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
       ad: p.additions ?? 0,
       de: p.deletions ?? 0,
     };
+    if (s >= 0 && by) out.by = by;
     if (p.gitlab) out.gl = 1;
     return out;
   });

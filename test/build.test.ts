@@ -170,6 +170,28 @@ test("the forges add their pull requests, merge requests and releases", { skip: 
   expect(r.log, "forges", "build.log");
 });
 
+test("a pull request no answer names is its session's by time, and says so", { skip: scripts }, () => {
+  // The same machine, the address #7's gh pr create answered cut from it,
+  // as a command's own pipe can; each transcript last changed when it was.
+  const config = path.join(tmp, "cut");
+  fs.cpSync(machine.CLAUDE_CONFIG_DIR, config, { recursive: true, preserveTimestamps: true });
+  const address = JSON.stringify("https://github.com/example/shop/pull/7\n");
+  for (const f of fs.readdirSync(config, { recursive: true, encoding: "utf8" }))
+    if (f.endsWith(".jsonl")) {
+      const file = path.join(config, f),
+        { atime, mtime } = fs.statSync(file);
+      fs.writeFileSync(file, fs.readFileSync(file, "utf8").replaceAll(address, JSON.stringify("Warning: 1 change\n")));
+      fs.utimesSync(file, atime, mtime);
+    }
+  const pr = (d: Data, n: number) => d.prs.find((p) => p.n === n && p.r === "example/shop")!;
+  const named = parse(run([], { config: FORGES }).data),
+    cut = parse(run([], { config: FORGES, env: { CLAUDE_CONFIG_DIR: config } }).data);
+  assert.deepEqual([pr(named, 7).by, pr(cut, 7).by], ["address", "time"]);
+  assert.deepEqual([pr(cut, 7).s, pr(cut, 7).k], [pr(named, 7).s, pr(named, 7).k]);
+  // The host's own record names #8, and no turn.
+  assert.deepEqual([pr(named, 8).by, pr(named, 8).k], ["host", -1]);
+});
+
 test("--no-github leaves the forges out", () => {
   const r = run(["--no-github"], { config: FORGES });
   assert.equal(r.status, 0, r.log);

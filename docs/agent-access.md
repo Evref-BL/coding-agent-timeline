@@ -475,7 +475,17 @@ start, as the work on a branch comes before its pull request opens; where
 several pull requests had the branch, the call is on the first whose span
 holds it. Calls on `main`, `master`, `develop` or `trunk` are on none. A pull
 request created by a session, through `gh pr create`, is listed even with no
-call on its branch.
+call on its branch: `created` names the call, and `createdBy` what says it,
+`address` where the call's answer names the pull request, or `time` where it
+ran when GitHub says the pull request opened, two seconds either side, in a
+checkout of its repository or on its branch, did not fail and named no other
+it opened.
+
+A shell command's folders are read as the shell reads them: `cd`, `pushd`
+and `git -C` followed, and `~`, `$HOME`, `$PWD` and `$(pwd)` at a folder's
+start expanded. A folder in another variable is none known.
+[How sure each link is](where-the-data-comes-from.md#how-sure-each-link-is)
+says what each of these clues is worth.
 
 `weak` counts the calls resting on one weak clue, `head` evidence or the
 branch's name, that nothing else of their session backs: none of its calls

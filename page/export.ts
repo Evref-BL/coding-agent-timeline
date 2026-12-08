@@ -326,14 +326,17 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
   D.commits.forEach((c, i) => {
     if (c[0] < A || c[0] > B || !shownRepo(c[1])) return;
     kMap.set(i, commits.length);
+    const s = c[4] >= 0 ? sMap[c[4]] : -1,
+      rewritten = c[6] != null && c[6] >= A && c[6] <= B ? T(c[6]) : null;
     commits.push([
       T(c[0]),
       index(rIdx, repos, c[1], repoNames[c[1]]),
       c[2],
       keep.subjects ? c[3] : "",
-      c[4] >= 0 ? sMap[c[4]] : -1,
+      s,
       c[5] >= 0 ? pMap[c[5]] : -1,
-      ...(c[6] != null && c[6] >= A && c[6] <= B ? [T(c[6])] : []),
+      // How its session was found, while the export holds it.
+      ...(s >= 0 && c[7] ? [rewritten, c[7]] : rewritten !== null ? [rewritten] : []),
     ]);
   });
   const prs = [],
@@ -341,11 +344,14 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
   D.prs.forEach((p, i) => {
     if (p.a > B || (p.m ?? p.c ?? nowRel) < A || !shownRepo(prRepo[i])) return;
     qMap.set(i, prs.length);
-    // As it stood at the range's end.
+    // As it stood at the range's end; how its session was found, while the
+    // export holds it.
     const m = p.m != null && p.m <= B ? T(p.m) : null,
       c = p.c != null && p.c <= B ? T(p.c) : null;
+    const { by, ...rest } = p;
     prs.push({
-      ...p,
+      ...rest,
+      ...(by && p.s >= 0 && sMap[p.s] >= 0 && { by }),
       x: keep.subjects ? p.x : "",
       a: T(p.a),
       m,

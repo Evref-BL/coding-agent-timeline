@@ -13,6 +13,7 @@ import { isMissing, stamp } from "../lib/access.ts";
 import { BuildError } from "../lib/errors.ts";
 import { branchMoves, calls, changeKind, events, placeOf, prs, toolMatcher } from "../lib/work.ts";
 import type { CallsAnswer, CallsOptions, EventsAnswer, PrsAnswer } from "../lib/work.ts";
+import { couldOpen } from "../lib/forges.ts";
 import { session, text } from "./fixture/make.ts";
 
 const A = "aaaa0001-0000-4000-8000-000000000001",
@@ -537,6 +538,15 @@ describe("prs", () => {
     assert.equal(placeOf("Bash", { command: "git log -C src" }, cwd), cwd);
   });
 
+  test("reads which pull request a command could have opened", () => {
+    assert.ok(couldOpen("gh pr create --fill", "example/big", "x"));
+    assert.ok(couldOpen("gh pr create --repo Example/Big --head x", "example/big", "x"));
+    assert.ok(couldOpen("gh pr create -R https://github.com/example/big -H x", "example/big", "x"));
+    assert.ok(!couldOpen("gh pr create --repo example/other --fill", "example/big", "x"));
+    assert.ok(!couldOpen("gh pr create --head=y --fill", "example/big", "x"));
+    assert.ok(!couldOpen("glab mr create --source-branch y", "group/big", "x"));
+  });
+
   test("reads the branches a command puts folders on", () => {
     const cwd = path.resolve("/w");
     const moves = (c: string) =>
@@ -562,6 +572,21 @@ describe("prs", () => {
     // ~ is the home folder, in -C as in the folder added.
     assert.deepEqual(branchMoves("git -C ~/big worktree add -b x ~/wt", cwd), [
       { dir: path.join(os.homedir(), "wt"), branch: "x", from: path.join(os.homedir(), "big") },
+    ]);
+    // $PWD and $(pwd) are the shell's folder, cd followed, not git's -C.
+    assert.deepEqual(moves("cd sources && git -C a worktree add -b fix-p $PWD/wt/p origin/main"), [
+      [path.join("sources", "wt", "p"), "fix-p", path.join("sources", "a")],
+    ]);
+    assert.deepEqual(moves('git worktree add -b fix-q "$(pwd)/wt/q" && git -C ${PWD}/wt/q switch -c fix-r'), [
+      [path.join("wt", "q"), "fix-q", ""],
+      [path.join("wt", "q"), "fix-r"],
+    ]);
+    assert.deepEqual(branchMoves("git -C $HOME/big worktree add -b y ${HOME}/wt", cwd), [
+      { dir: path.join(os.homedir(), "wt"), branch: "y", from: path.join(os.homedir(), "big") },
+    ]);
+    // Another variable is a folder nobody knows: no checkout it came from.
+    assert.deepEqual(branchMoves("git -C $SRC worktree add -b z wt", cwd), [
+      { dir: path.resolve(cwd, "$SRC", "wt"), branch: "z" },
     ]);
     // Staging files moves nothing.
     assert.deepEqual(moves("git add lib/x.ts lib/y.ts lib/z"), []);
@@ -795,7 +820,8 @@ describe("prs, in harder cases", () => {
   const P = "cccc0001-0000-4000-8000-000000000001",
     N = "cccc0002-0000-4000-8000-000000000002",
     R = "cccc0003-0000-4000-8000-000000000003",
-    F = "cccc0004-0000-4000-8000-000000000004";
+    F = "cccc0004-0000-4000-8000-000000000004",
+    D = "cccc0005-0000-4000-8000-000000000005";
   const was = { config: "", path: "", cache: undefined as string | undefined };
   let root: string, big: string, bin: string, log: string;
   const queries = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
@@ -910,6 +936,19 @@ describe("prs, in harder cases", () => {
       .result(T(14, 5, 1), "toolu_r4", "ok");
     put(path.join(projects2, folderOf(big), `${R}.jsonl`), r.lines);
 
+    // D: a worktree beside big named through $PWD, removed since, and a
+    // pull request whose address the command's own pipe cut from its answer.
+    const dollar = path.join(root, "dollar-wt");
+    const d = session(D, big)
+      .prompt(T(13), "Dollar")
+      .call(T(13, 0, 1), "toolu_d1", "Bash", { command: `cd ${big} && git worktree add -b dollar $PWD/../dollar-wt` })
+      .result(T(13, 0, 2), "toolu_d1", "")
+      .call(T(13, 0, 10), "toolu_d2", "Write", { file_path: path.join(dollar, "d.ts"), content: "d" })
+      .result(T(13, 0, 11), "toolu_d2", "ok")
+      .call(T(13, 0, 20), "toolu_d3", "Bash", { command: `cd ${dollar} && gh pr create --fill 2>&1 | tail -1` })
+      .result(T(13, 0, 40), "toolu_d3", "  - See gh event listen --help for other event types.");
+    put(path.join(projects2, folderOf(big), `${D}.jsonl`), d.lines);
+
     // F: a failed read, then many calls; and a memory written on Windows.
     let f = session(F, path.join(root, "else"))
       .prompt(T(14, 40), "Many")
@@ -948,6 +987,9 @@ describe("prs, in harder cases", () => {
           pr(163, "fa", T(11, 40), T(12, 50)),
           pr(164, "fc", T(14, 10), null, T(14, 10)),
           pr(165, "later", T(8), null, T(8)),
+          pr(166, "dollar", T(13, 0, 30), null, T(13, 0, 30)),
+          // A bot's, opened in the same seconds from another branch.
+          pr(167, "bot", T(13, 0, 30), null, T(13, 0, 30)),
         ],
       }),
     );
@@ -986,6 +1028,10 @@ describe("prs, in harder cases", () => {
         // The folder before it was made again, then after.
         ["example/big#163", 1, [ref(R)]],
         ["example/big#164", 1, [ref(R)]],
+        // D's first command ran in big, on later then.
+        ["example/big#165", 1, [ref(D)]],
+        // In a worktree named through $PWD, since removed.
+        ["example/big#166", 2, [ref(D)]],
       ].sort((x, y) => (x[0] as string).localeCompare(y[0] as string)),
     );
     // What places each: the reflog, before it a command, in a folder removed
@@ -1000,7 +1046,17 @@ describe("prs, in harder cases", () => {
         ["example/big#162", { host: 2 }, 2, 2],
         ["example/big#163", { command: 1 }, 0, 0],
         ["example/big#164", { reflog: 1 }, 0, 0],
+        ["example/big#165", { reflog: 1 }, 0, 0],
+        ["example/big#166", { command: 2 }, 0, 0],
       ],
+    );
+    // No answer names #166: its gh pr create ran when GitHub says it opened.
+    const made = a.prs.find((p) => p.pr === "example/big#166")!;
+    assert.deepEqual([made.created?.endsWith("toolu_d3"), made.createdBy], [true, "time"]);
+    // One call opens one: the bot's is not D's.
+    assert.equal(
+      a.prs.find((p) => p.pr === "example/big#167"),
+      undefined,
     );
     // Three pages of pull requests, back to #1, and one of details.
     assert.equal(queries().filter((q) => q.includes("pullRequests(")).length, 3);
@@ -1008,10 +1064,10 @@ describe("prs, in harder cases", () => {
 
     // The summary is of every pull request kept, the two listed or not.
     const s = answer({ limit: 2 }).summary!;
-    assert.equal(s.prs, 6);
-    assert.equal((s.open ?? 0) + (s.merged ?? 0) + (s.closed ?? 0), 6);
-    assert.deepEqual([s.merge!.n, s.merge!.merged, s.merge!.open], [6, s.merged ?? 0, s.open ?? 0]);
-    assert.equal(s.work!.n, 6);
+    assert.equal(s.prs, 8);
+    assert.equal((s.open ?? 0) + (s.merged ?? 0) + (s.closed ?? 0), 8);
+    assert.deepEqual([s.merge!.n, s.merge!.merged, s.merge!.open], [8, s.merged ?? 0, s.open ?? 0]);
+    assert.equal(s.work!.n, 8);
     assert.equal(s.work!.calls.median, 1.5);
     assert.ok(s.work!.calls.interval);
     // Checks only of those listed, the only ones asked for.
@@ -1044,7 +1100,7 @@ describe("prs, in harder cases", () => {
     // The open ones, not those merged.
     assert.deepEqual(
       [...details.matchAll(/pullRequest\(number:(\d+)\)/g)].map((m) => Number(m[1])).sort((x, y) => x - y),
-      [161, 162, 164],
+      [161, 162, 164, 165, 166],
     );
   });
 

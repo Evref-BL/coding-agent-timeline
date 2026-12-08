@@ -2,7 +2,7 @@
 // through glab.
 import fs from "node:fs";
 import path from "node:path";
-import { run } from "./git.ts";
+import { run, sameRepo } from "./git.ts";
 import type { Repo } from "./git.ts";
 import { log } from "./log.ts";
 import { Pattern, escapePattern, sorted, strip } from "./text.ts";
@@ -10,6 +10,21 @@ import { dayNumber, dayText, localDay, when } from "./time.ts";
 
 export const PR_URL = new Pattern(String.raw`https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)`);
 export const MR_URL = new Pattern(String.raw`https://[\w.-]+/([\w./-]+?)/-/merge_requests/(\d+)`);
+
+/** A command that opens a pull request or a merge request. */
+export const OPENING = /\bgh\s+pr\s+create\b|\bglab\s+mr\s+create\b/;
+
+/** Whether a command that opens a pull request could have opened the one
+ * of `repo` from the branch `head`: the repository and the branch it names
+ * with --repo or -R, and --head, -H or --source-branch, where it names them,
+ * are those. */
+export function couldOpen(command: string, repo: string, head: string | null): boolean {
+  const named = (flags: string) =>
+    new RegExp(String.raw`(?:^|\s)(?:${flags})(?:=|\s+)["']?([^\s"']+)`).exec(command)?.[1];
+  const r = named("--repo|-R"),
+    h = named("--head|-H|--source-branch");
+  return (r === undefined || sameRepo(r.replace(/^https?:\/\/[^/]+\//, ""), repo)) && (h === undefined || h === head);
+}
 
 /** A pull request as gh's search answers it. */
 export interface GithubPr {

@@ -1435,7 +1435,9 @@
    "0882f2758d",
    "Add the price list",
    0,
-   0
+   0,
+   null,
+   "hash"
   ],
   [
    5405,
@@ -1443,7 +1445,9 @@
    "0b158d7c24",
    "Fix the totals",
    1,
-   7
+   7,
+   null,
+   "time"
   ],
   [
    7200,
@@ -1452,7 +1456,8 @@
    "Rename the list",
    1,
    8,
-   9600
+   9600,
+   "time"
   ],
   [
    7500,
@@ -1476,7 +1481,9 @@
    "b3124412ef",
    "Note the quince season",
    3,
-   11
+   11,
+   null,
+   "hash"
   ],
   [
    105600,
@@ -1484,7 +1491,9 @@
    "7896510fc6",
    "Load the parser",
    5,
-   16
+   16,
+   null,
+   "hash"
   ],
   [
    172801,
@@ -1492,7 +1501,9 @@
    "ae2cee7b32",
    "Add the runner",
    7,
-   19
+   19,
+   null,
+   "time"
   ]
  ],
  "prs": [],

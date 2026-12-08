@@ -189,7 +189,13 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       text("its subject"),
       ref("sessions", "the session that made it"),
       ref("prompts", "the turn that made it"),
-      time("when it was committed, when that is more than a minute from when it was written").optional(),
+      time("when it was committed, when that is more than a minute from when it was written").nullable().optional(),
+      z
+        .enum(["hash", "time"])
+        .describe(
+          "what ties it to its session: hash, its hash in the answer of the git command that made it; time, a git command of the session ran when it was committed",
+        )
+        .optional(),
     ])
     .describe("a commit");
 
@@ -209,6 +215,12 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       ad: count("lines it adds"),
       de: count("lines it deletes"),
       gl: z.literal(1).describe("1 for a GitLab merge request").optional(),
+      by: z
+        .enum(["address", "host", "time"])
+        .describe(
+          "what ties it to its session: address, its address in the answer of the call that opened it; host, the host's own record of its address, which names no turn; time, a call that opens one ran when it was opened",
+        )
+        .optional(),
     })
     .describe("a pull request, or a GitLab merge request");
 

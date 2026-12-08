@@ -403,7 +403,7 @@ export function timelineTip(h): ComponentChildren {
           <b>{c[3]}</b>
           <div class="k mono">{`${repoNames[c[1]]} ${String(c[2]).slice(0, 8)}`}</div>
           <div class="k">
-            {`${fmt(c[0])}${c[6] != null ? " · rewritten " + fmt(c[6]) : ""}${c[4] >= 0 ? " · " + sessionName(c[4]) : " · no session found"}`}
+            {`${fmt(c[0])}${c[6] != null ? " · rewritten " + fmt(c[6]) : ""}${c[4] >= 0 ? " · " + sessionName(c[4]) + (c[7] === "time" ? " (by time)" : "") : " · no session found"}`}
           </div>
         </>
       );
@@ -417,7 +417,7 @@ export function timelineTip(h): ComponentChildren {
           <div class="k">
             {`opened ${fmt(p.a)}${p.m != null ? " · merged " + fmt(p.m) : p.c != null ? " · closed " + fmt(p.c) : " · open"}${p.gl ? "" : ` · +${p.ad} −${p.de}`}`}
           </div>
-          {p.s >= 0 ? <div class="k">{sessionName(p.s)}</div> : null}
+          {p.s >= 0 ? <div class="k">{sessionName(p.s) + (p.by === "time" ? " (by time)" : "")}</div> : null}
         </>
       );
     }
