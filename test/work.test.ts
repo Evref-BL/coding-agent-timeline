@@ -466,6 +466,15 @@ describe("prs", () => {
       [seven.branch, seven.sessions, seven.checks, seven.reviews],
       ["feature-x", [ref(S)], { runs: 2, failed: 1 }, 1],
     );
+    // What places them: the commands in the worktree, of the repository it
+    // was added from; the checkout's reflog.
+    assert.deepEqual(
+      a.prs.map((p) => [p.pr, p.evidence, p.named ?? 0, p.weak ?? 0]),
+      [
+        ["example/shop#8", { command: 2 }, 0, 0],
+        ["example/shop#7", { reflog: 3 }, 0, 0],
+      ],
+    );
     // The calls in a folder gone that git ran in, which no command put on a
     // branch; not the write in a folder gone that was no checkout.
     assert.equal(a.unplaced, 2);
@@ -530,12 +539,33 @@ describe("prs", () => {
 
   test("reads the branches a command puts folders on", () => {
     const cwd = path.resolve("/w");
-    const moves = (c: string) => branchMoves(c, cwd).map((m) => [path.relative(cwd, m.dir), m.branch]);
+    const moves = (c: string) =>
+      branchMoves(c, cwd).map((m) => [
+        path.relative(cwd, m.dir),
+        m.branch,
+        ...(m.from === undefined ? [] : [path.relative(cwd, m.from)]),
+      ]);
+    // A worktree, from the checkout it is added from.
     assert.deepEqual(moves("git -C sources/a worktree add -b fix-x ../../wt/x origin/main"), [
-      [path.join("wt", "x"), "fix-x"],
+      [path.join("wt", "x"), "fix-x", path.join("sources", "a")],
     ]);
-    assert.deepEqual(moves("git worktree add wt/y existing-branch"), [[path.join("wt", "y"), "existing-branch"]]);
-    assert.deepEqual(moves("git worktree add --detach wt/z origin/main"), []);
+    assert.deepEqual(moves("git worktree add wt/y existing-branch"), [[path.join("wt", "y"), "existing-branch", ""]]);
+    assert.deepEqual(moves("git worktree add --detach wt/z origin/main"), [[path.join("wt", "z"), null, ""]]);
+    // A review at a branch's tip is on its branch.
+    assert.deepEqual(moves("git worktree add --detach wt/r topic"), [[path.join("wt", "r"), "topic", ""]]);
+    assert.deepEqual(moves("git worktree add -d wt/v"), [[path.join("wt", "v"), null, ""]]);
+    // git's own default: the branch named as the folder.
+    assert.deepEqual(moves("git worktree add ../hotfix"), [[path.join("..", "hotfix"), "hotfix", ""]]);
+    // worktree add's --orphan is a flag; checkout's names the new branch.
+    assert.deepEqual(moves("git worktree add --orphan -b feat ../feat"), [[path.join("..", "feat"), "feat", ""]]);
+    assert.deepEqual(moves("git checkout --orphan gh-pages"), [["", "gh-pages"]]);
+    // ~ is the home folder, in -C as in the folder added.
+    assert.deepEqual(branchMoves("git -C ~/big worktree add -b x ~/wt", cwd), [
+      { dir: path.join(os.homedir(), "wt"), branch: "x", from: path.join(os.homedir(), "big") },
+    ]);
+    // Staging files moves nothing.
+    assert.deepEqual(moves("git add lib/x.ts lib/y.ts lib/z"), []);
+    assert.deepEqual(moves("git worktree list"), []);
     assert.deepEqual(moves("cd wt/z && git checkout -b fix-z"), [[path.join("wt", "z"), "fix-z"]]);
     assert.deepEqual(moves("git switch -c fix-w && git push"), [["", "fix-w"]]);
     assert.deepEqual(moves("git switch topic"), [["", "topic"]]);
@@ -550,6 +580,214 @@ describe("prs", () => {
     fs.writeFileSync(path.join(here, "Makefile"), "");
     assert.deepEqual(branchMoves("git checkout Makefile", here), []);
     assert.deepEqual(branchMoves("git checkout topic", here), [{ dir: here, branch: "topic" }]);
+  });
+});
+
+describe("prs, by what places each call", () => {
+  const A = "dddd0001-0000-4000-8000-000000000001",
+    B = "dddd0002-0000-4000-8000-000000000002",
+    C = "dddd0003-0000-4000-8000-000000000003",
+    D = "dddd0004-0000-4000-8000-000000000004",
+    E = "dddd0005-0000-4000-8000-000000000005",
+    G = "dddd0006-0000-4000-8000-000000000006",
+    H = "dddd0007-0000-4000-8000-000000000007",
+    K = "dddd0008-0000-4000-8000-000000000008",
+    U = "dddd0009-0000-4000-8000-000000000009";
+  const was = { config: "", path: "", cache: undefined as string | undefined };
+  let root: string, bin: string;
+  const pr = (repo: string, number: number, headRefName: string, head: string | null = repo) => ({
+    number,
+    title: `PR ${number}`,
+    url: `https://github.com/${repo}/pull/${number}`,
+    state: "MERGED",
+    createdAt: T(9, 50),
+    mergedAt: T(13),
+    closedAt: T(13),
+    headRefName,
+    headRepository: head === null ? null : { nameWithOwner: head },
+  });
+
+  before(() => {
+    was.config = process.env.CLAUDE_CONFIG_DIR!;
+    was.path = process.env.PATH!;
+    was.cache = process.env.XDG_CACHE_HOME;
+    root = path.join(tmp, "prs3");
+    const projects = path.join(root, ".claude", "projects");
+    process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
+    process.env.XDG_CACHE_HOME = path.join(root, "cache");
+    const repo = (name: string, branch: string, origin: string) => {
+      const dir = path.join(root, name);
+      fs.mkdirSync(dir, { recursive: true });
+      execFileSync("git", ["init", "-q", "-b", branch], { cwd: dir });
+      execFileSync("git", ["remote", "add", "origin", `https://github.com/${origin}.git`], { cwd: dir });
+      return dir;
+    };
+    // big, on main; nolog, on headless with no reflog; fork, a fork's
+    // checkout, on forked from 9:00, on elsewhere from 12:30.
+    const big = repo("big", "main", "example/big");
+    const nolog = repo("nolog", "headless", "example/big");
+    const fork = repo("fork", "main", "example/fork");
+    // late, whose reflog starts at 9:00, leaving early; fork2, another fork,
+    // on unknown from 9:00.
+    const late = repo("late", "main", "example/big");
+    const fork2 = repo("fork2", "main", "example/fork2");
+    const z = "0".repeat(40);
+    const reflog = (dir: string, ...moves: [number, string, string][]) => {
+      fs.mkdirSync(path.join(dir, ".git", "logs"), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, ".git", "logs", "HEAD"),
+        moves
+          .map(([t, from, to]) => `${z} ${z} T <t@example.com> ${t} +0000\tcheckout: moving from ${from} to ${to}\n`)
+          .join(""),
+      );
+    };
+    reflog(late, [at(9), "early", "main"], [at(9, 30), "main", "early"], [at(10), "early", "main"]);
+    reflog(fork2, [at(9), "main", "unknown"]);
+    fs.writeFileSync(path.join(fork2, ".git", "HEAD"), "ref: refs/heads/unknown\n");
+    fs.mkdirSync(path.join(fork, ".git", "logs"), { recursive: true });
+    fs.writeFileSync(
+      path.join(fork, ".git", "logs", "HEAD"),
+      `${z} ${z} T <t@example.com> ${at(9)} +0000\tcheckout: moving from main to forked\n` +
+        `${z} ${z} T <t@example.com> ${at(12, 30)} +0000\tcheckout: moving from forked to elsewhere\n`,
+    );
+    fs.writeFileSync(path.join(fork, ".git", "HEAD"), "ref: refs/heads/elsewhere\n");
+    const gone = path.join(root, "gone-shared");
+
+    // A: a worktree added from big on a branch two repositories have, since
+    // removed.
+    const a = session(A, big)
+      .prompt(T(10), "Shared")
+      .call(T(10, 1), "toolu_a1", "Bash", { command: `git worktree add -b shared ${gone}` })
+      .result(T(10, 1, 1), "toolu_a1", "")
+      .call(T(10, 5), "toolu_a2", "Write", { file_path: path.join(gone, "s.ts"), content: "s" })
+      .result(T(10, 5, 1), "toolu_a2", "ok");
+    put(path.join(projects, folderOf(big), `${A}.jsonl`), a.lines);
+    // B and C: in the checkout with no reflog; C names the pull request.
+    const b = session(B, nolog)
+      .prompt(T(11), "Headless")
+      .call(T(11, 1), "toolu_b1", "Edit", { file_path: path.join(nolog, "a.ts"), old_string: "a", new_string: "b" })
+      .result(T(11, 1, 1), "toolu_b1", "ok")
+      // A list names none of its pull requests in particular.
+      .call(T(11, 2), "toolu_b2", "Bash", { command: "gh pr list --json url" })
+      .result(
+        T(11, 2, 1),
+        "toolu_b2",
+        '[{"url":"https://github.com/example/big/pull/21"},{"url":"https://github.com/example/big/pull/22"}]',
+      );
+    put(path.join(projects, folderOf(nolog), `${B}.jsonl`), b.lines);
+    const c = session(C, nolog)
+      .prompt(T(11, 10), "Headless again")
+      .call(T(11, 11), "toolu_c1", "Edit", { file_path: path.join(nolog, "b.ts"), old_string: "a", new_string: "b" })
+      .result(T(11, 11, 1), "toolu_c1", "ok")
+      .call(T(11, 20), "toolu_c2", "Bash", { command: "gh pr view 21 --json url" })
+      .result(T(11, 20, 1), "toolu_c2", '{"url":"https://github.com/Example/Big/pull/21"}');
+    put(path.join(projects, folderOf(nolog), `${C}.jsonl`), c.lines);
+    // D: in the fork's checkout, whose pull request is upstream; then on a
+    // branch another fork's pull request has too.
+    const d = session(D, fork)
+      .prompt(T(12), "Forked")
+      .call(T(12, 1), "toolu_d1", "Edit", { file_path: path.join(fork, "f.ts"), old_string: "a", new_string: "b" })
+      .result(T(12, 1, 1), "toolu_d1", "ok")
+      .call(T(12, 35), "toolu_d2", "Edit", { file_path: path.join(fork, "g.ts"), old_string: "a", new_string: "b" })
+      .result(T(12, 35, 1), "toolu_d2", "ok");
+    put(path.join(projects, folderOf(fork), `${D}.jsonl`), d.lines);
+    // G: in late before its reflog, on the branch its first move left, and
+    // on it again after; H: only before.
+    const g = session(G, late)
+      .prompt(T(8, 20), "Early")
+      .call(T(8, 30), "toolu_g1", "Edit", { file_path: path.join(late, "e.ts"), old_string: "a", new_string: "b" })
+      .result(T(8, 30, 1), "toolu_g1", "ok")
+      .call(T(9, 40), "toolu_g2", "Edit", { file_path: path.join(late, "e.ts"), old_string: "b", new_string: "c" })
+      .result(T(9, 40, 1), "toolu_g2", "ok");
+    put(path.join(projects, folderOf(late), `${G}.jsonl`), g.lines);
+    const h = session(H, late)
+      .prompt(T(8, 35), "Early too")
+      .call(T(8, 40), "toolu_h1", "Edit", { file_path: path.join(late, "f.ts"), old_string: "a", new_string: "b" })
+      .result(T(8, 40, 1), "toolu_h1", "ok");
+    put(path.join(projects, folderOf(late), `${H}.jsonl`), h.lines);
+    // K: a worktree added from big with git's own branch, the folder's name,
+    // then checked out on a pull request's branch, which the host records;
+    // removed since.
+    const review = path.join(root, "review-12");
+    const k = session(K, review, { branch: "feature-12" })
+      .prompt(T(12, 40), "Review")
+      .call(T(12, 41), "toolu_k1", "Bash", { command: `git -C ${big} worktree add ${review} && gh pr checkout 25` })
+      .result(T(12, 41, 1), "toolu_k1", "")
+      .call(T(12, 45), "toolu_k2", "Edit", { file_path: path.join(review, "r.ts"), old_string: "a", new_string: "b" })
+      .result(T(12, 45, 1), "toolu_k2", "ok");
+    put(path.join(projects, folderOf(review), `${K}.jsonl`), k.lines);
+    // U: in another fork, whose pull request's head GitHub no longer names.
+    const u = session(U, fork2)
+      .prompt(T(12, 50), "Unknown")
+      .call(T(12, 51), "toolu_u1", "Edit", { file_path: path.join(fork2, "u.ts"), old_string: "a", new_string: "b" })
+      .result(T(12, 51, 1), "toolu_u1", "ok");
+    put(path.join(projects, folderOf(fork2), `${U}.jsonl`), u.lines);
+    // E: creates the other repository's pull request of the shared branch.
+    const elsewhere = path.join(root, "else");
+    const e = session(E, elsewhere)
+      .prompt(T(9, 54), "Other")
+      .call(T(9, 55), "toolu_e1", "Bash", { command: "gh pr create --repo example/other --fill" })
+      .result(T(9, 55, 1), "toolu_e1", "https://github.com/example/other/pull/5\n");
+    put(path.join(projects, folderOf(elsewhere), `${E}.jsonl`), e.lines);
+
+    const forge = path.join(root, "forge.json");
+    fs.writeFileSync(
+      forge,
+      JSON.stringify({
+        "example/big": [
+          pr("example/big", 20, "shared"),
+          pr("example/big", 21, "headless"),
+          pr("example/big", 22, "forked", "example/fork"),
+          pr("example/big", 23, "elsewhere", "someone/big"),
+          pr("example/big", 24, "early"),
+          pr("example/big", 25, "feature-12"),
+          pr("example/big", 26, "unknown", null),
+          pr("example/big", 27, "review-12"),
+        ],
+        "example/fork2": [],
+        "example/other": [pr("example/other", 5, "shared")],
+        "example/fork": [],
+      }),
+    );
+    bin = path.join(root, "bin");
+    fakeGh(bin, forge, path.join(root, "gh.log"));
+  });
+
+  after(() => {
+    process.env.CLAUDE_CONFIG_DIR = was.config;
+    process.env.PATH = was.path;
+    if (was.cache === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = was.cache;
+  });
+
+  test("names what places the calls, and those resting on one weak clue", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    const a = prs({ all: true }) as PrsAnswer;
+    assert.ok(!isMissing(a), JSON.stringify(a));
+    assert.deepEqual(
+      a.prs
+        .map((p) => [p.pr, p.calls, p.evidence ?? null, p.named ?? 0, p.weak ?? 0] as const)
+        .sort((x, y) => x[0].localeCompare(y[0])),
+      [
+        // The worktree's, of the repository it was added from, not the
+        // other's of the same branch.
+        ["example/big#20", 1, { command: 1 }, 0, 0],
+        // The checkout's branch now: B's calls rest on it alone; C named the
+        // pull request, in another case.
+        ["example/big#21", 4, { head: 4 }, 0, 2],
+        // The fork's, upstream; not another fork's of the same branch.
+        ["example/big#22", 1, { reflog: 1 }, 0, 0],
+        // Before late's reflog: H's call rests on it alone; G's call on the
+        // reflog backs G's.
+        ["example/big#24", 3, { head: 2, reflog: 1 }, 0, 1],
+        // The host's record of the folder, not the branch git first gave it.
+        ["example/big#25", 1, { host: 1 }, 0, 0],
+        // Of a fork, by the branch's name, as GitHub names no head.
+        ["example/big#26", 1, { reflog: 1 }, 1, 1],
+        ["example/other#5", 0, null, 0, 0],
+      ],
+    );
   });
 });
 
@@ -649,8 +887,9 @@ describe("prs, in harder cases", () => {
     read.message.id = "msg_again";
     put(path.join(projects2, folderOf(big), `${P}.jsonl`), [...p.lines, read]);
 
-    // N: in a worktree in big's own folder, removed since.
-    const n = session(N, nested)
+    // N: in a worktree in big's own folder, removed since; the host records
+    // the branch it made.
+    const n = session(N, nested, { branch: "nested" })
       .prompt(T(11), "Nested")
       .call(T(11, 0, 5), "toolu_n1", "Bash", { command: "git checkout -b nested" })
       .result(T(11, 0, 6), "toolu_n1", "")
@@ -748,6 +987,20 @@ describe("prs, in harder cases", () => {
         ["example/big#163", 1, [ref(R)]],
         ["example/big#164", 1, [ref(R)]],
       ].sort((x, y) => (x[0] as string).localeCompare(y[0] as string)),
+    );
+    // What places each: the reflog, before it a command, in a folder removed
+    // the host's record. The removed worktree's repository is known by its
+    // branch's name alone, and nothing else of N backs it.
+    assert.deepEqual(
+      a.prs.map((p) => [p.pr, p.evidence, p.named ?? 0, p.weak ?? 0] as const).sort((x, y) => x[0].localeCompare(y[0])),
+      [
+        ["example/big#1", { reflog: 1 }, 0, 0],
+        ["example/big#160", { reflog: 2 }, 0, 0],
+        ["example/big#161", { reflog: 5 }, 0, 0],
+        ["example/big#162", { host: 2 }, 2, 2],
+        ["example/big#163", { command: 1 }, 0, 0],
+        ["example/big#164", { reflog: 1 }, 0, 0],
+      ],
     );
     // Three pages of pull requests, back to #1, and one of details.
     assert.equal(queries().filter((q) => q.includes("pullRequests(")).length, 3);

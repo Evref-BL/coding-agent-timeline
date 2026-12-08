@@ -360,34 +360,65 @@ turns and other changes in each side say how far the counts can tell.
  "prs":[{"pr":"example/shop#7","url":"https://github.com/example/shop/pull/7","title":"Feature X",
          "state":"merged","opened":"2026-12-01T11:40:00+01:00","merged":"2026-12-01T13:00:00+01:00",
          "branch":"feature-x","sessions":["claude:aaaa1111-0000-4000-8000-000000000001"],"turns":2,
-         "calls":3,"failed":1,"secs":7,"first":"2026-12-01T11:31:00+01:00","last":"2026-12-01T12:00:05+01:00",
+         "calls":3,"evidence":{"reflog":3},"failed":1,"secs":7,
+         "first":"2026-12-01T11:31:00+01:00","last":"2026-12-01T12:00:05+01:00",
          "created":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_p3",
          "checks":{"runs":2,"failed":1},"reviews":1}, …],
  "more":4,"unplaced":12}
 ```
 
 The pull requests the sessions in scope worked on, the last active first:
-for each, the sessions, turns and calls on its branch, the calls that
-failed, their seconds until their results, the first and last of them, the
-call that created it, and from GitHub its title, state, dates, checks on its
-last commit and reviews.
+for each, the sessions, turns and calls on its branch, what places those
+calls, the calls that failed, their seconds until their results, the first
+and last of them, the call that created it, and from GitHub its title, state,
+dates, checks on its last commit and reviews.
 
-A call is on a branch when the checkout it acted in was on that branch at
-the time: the checkout of the file it read or wrote, of the folder it
-searched, or of the folder its shell command went to with `cd`, `pushd` or
-`git -C` before anything else, else of the folder it ran in. The branch at a
-time is read from the checkout's reflog. For a worktree since removed, even
-one in its repository's own folder, it is the branch the calls last put
-that folder on: `git worktree add` with a branch, or `git checkout` or
-`git switch` to one there. So it is too before a worktree's reflog starts,
-where a folder of the same place was removed before. `unplaced` counts the
-calls in removed folders that git ran in that no call put on a branch. A call is on a pull request when its branch is
-the pull request's, in that checkout's repository, until an hour after the
-pull request was merged or closed; where several pull requests had that
-branch, the first not merged or closed an hour before the call. Calls on
-`main`, `master`, `develop` or `trunk` are on none. A pull request created
-by a session, through `gh pr create`, is listed even with no call on its
-branch.
+A call acts in a checkout: that of the file it read or wrote, of the folder
+it searched, or of the folder its shell command went to with `cd`, `pushd`
+or `git -C` before anything else, else of the folder it ran in. Its branch is
+the one the checkout had when the call ran, and `evidence` counts each pull
+request's calls by what says it:
+
+- `reflog`: the call ran after the checkout's reflog starts, which names the
+  branch at each time after.
+- `host`: the call acted in the folder it ran in, since removed, and the host
+  recorded that folder's branch. This comes before any command.
+- `command`: the call ran before the reflog starts, or in a folder since
+  removed, even one inside its repository's own folder: the branch the last
+  call before it put that folder on. `git worktree add` puts it on the branch
+  it names, or on a new branch named after the folder when it names none,
+  and detached at a branch's tip on that branch; `git checkout` and
+  `git switch` there put it on theirs.
+- `head`: the call ran before the reflog starts, where no call moved the
+  folder: the branch the reflog's first move left, or, where the reflog has
+  no move or the checkout no reflog, the branch it has now. A worktree's
+  folder before its reflog starts was not there yet: its calls then are on
+  none.
+
+`unplaced` counts the calls in removed folders that git ran in that nothing
+placed.
+
+A checkout's repository is that of its GitHub remote; a worktree since
+removed is of the checkout it was added from. A call is on a pull request of
+its branch in that repository, or from it, as a fork's. Where no repository
+is known, as in a checkout with no GitHub remote, or the known one has no
+pull request of the branch and some pull request's fork is unknown, the
+branch's name alone places the call, when the pull requests of that name are
+all in one repository: `named` counts those calls.
+
+A pull request's span ends an hour after it was merged or closed, and has no
+start, as the work on a branch comes before its pull request opens; where
+several pull requests had the branch, the call is on the first whose span
+holds it. Calls on `main`, `master`, `develop` or `trunk` are on none. A pull
+request created by a session, through `gh pr create`, is listed even with no
+call on its branch.
+
+`weak` counts the calls resting on one weak clue, `head` evidence or the
+branch's name, that nothing else of their session backs: none of its calls
+on the pull request placed on surer ground, and no tool's output naming that
+pull request's address alone, as `gh pr create`'s does; a list naming
+several backs none of them. Read those calls' sessions before counting them
+as work on it.
 
 GitHub is asked through `gh` for the pull requests of every repository
 worked on off its trunk, the last updated first, a hundred at a time, back

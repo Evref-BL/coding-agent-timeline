@@ -211,7 +211,8 @@ each answers. page writes the timeline page of what they found, for the person t
                    may be given again
   prs              the pull requests the sessions worked on, the last active
                    first: the sessions whose calls ran on each one's branch,
-                   their turns, calls, failures and seconds, and from GitHub
+                   their turns, calls, failures and seconds, what places the
+                   calls and how many rest on one weak clue, and from GitHub
                    its title, state, dates, checks and reviews
   --repo NAME      prs and page: of this repository, owner/name or name
   --state STATE    prs only: open, merged or closed

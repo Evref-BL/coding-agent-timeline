@@ -497,6 +497,15 @@ app tags and releases it, and Publish puts it on npm by trusted publishing.
 `.github/workflows/release.yml`, `version.yml` and `.github/release/check.sh`
 are pharo-release-tools' copies: change them there.
 
+The tests prove the rules that place work on pull requests, not how often
+they are right. A release whose changes touch `lib/work.ts` is checked first
+against pull requests whose sessions are known:
+`npm run check:placement -- LABELS.json` answers the precision and recall of
+`prs` on them, and names each session it placed wrong or missed. The labels
+name the maintainer's sessions, so they stay on that machine, with the
+timeline's data; `scripts/check-placement.ts` says their form. The version's
+pull request gives the figures.
+
 ## Issues and pull requests
 
 Read `CONTRIBUTING.md` before opening either. `gh issue create --body` and
