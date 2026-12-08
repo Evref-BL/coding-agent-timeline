@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { run, sameRepo } from "./git.ts";
 import type { Repo } from "./git.ts";
+import { FRESH, readPart, writePart } from "./forge-cache.ts";
 import { log } from "./log.ts";
 import { opener, unquoted } from "./shell.ts";
 import { Pattern, escapePattern, sorted, strip } from "./text.ts";
@@ -152,7 +153,37 @@ function which(cmd: string): string | null {
   return null;
 }
 
-const sleep = (s: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, s * 1000);
+/** A repository, owner/name, as GraphQL's `repository` takes it. */
+export const ownerName = (repo: string) => {
+  const [owner, name] = repo.split("/");
+  return `owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}`;
+};
+/** How many repositories one query asks a page of: GitHub gives a query ten
+ * seconds, about what sixty take. */
+export const LISTS = 20;
+
+/** Waits `s` seconds, blocking: the forges are asked one query at a time. */
+export const sleep = (s: number) => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, s * 1000);
+/** GitHub's answer to a GraphQL query of a field per alias, through gh, as
+ * `env` says who asks: the aliases it answered, or null where it could not
+ * be asked, twice, two seconds apart. A repository it cannot see answers
+ * null and leaves the others. */
+export function askGithub(query: string, env?: NodeJS.ProcessEnv): Record<string, unknown> | null {
+  const once = () => {
+    const r = run("gh", ["api", "graphql", "-f", `query=${query}`], { env, timeout: 120 });
+    if (r.error) return null;
+    try {
+      const data = (JSON.parse(r.stdout) as { data?: Record<string, unknown> | null }).data;
+      return data && typeof data === "object" ? data : null;
+    } catch {
+      return null;
+    }
+  };
+  const got = once();
+  if (got) return got;
+  sleep(2);
+  return once();
+}
 
 function ghEnv(user: string): NodeJS.ProcessEnv {
   const env = { ...process.env };
@@ -167,7 +198,9 @@ const GQL = `query($q:String!,$after:String){search(query:$q,type:ISSUE,first:10
       nodes{... on PullRequest{number title url createdAt mergedAt closedAt state isDraft additions deletions
         headRefName repository{nameWithOwner}}}}}`;
 
-function searchPrs(env: NodeJS.ProcessEnv, query: string): GithubPr[] {
+/** The pull requests a search answers, a page at a time, each page asked
+ * again up to three times; null where a page could not be asked. */
+function searchPrs(env: NodeJS.ProcessEnv, query: string): GithubPr[] | null {
   const prs: GithubPr[] = [];
   let after: string | null = null;
   for (;;) {
@@ -179,8 +212,8 @@ function searchPrs(env: NodeJS.ProcessEnv, query: string): GithubPr[] {
       r = run("gh", args, { env, timeout: 120 });
     }
     if (r.error || r.status !== 0) {
-      log(`GitHub pull requests skipped (${query}): ${strip(r.stderr).slice(0, 200)}`);
-      break;
+      log(`GitHub did not answer ${query}: ${strip(r.stderr).slice(0, 200)}`);
+      return null;
     }
     const data: {
       issueCount: number;
@@ -195,49 +228,169 @@ function searchPrs(env: NodeJS.ProcessEnv, query: string): GithubPr[] {
   return prs;
 }
 
+/** What the build keeps of GitHub's answers: each search's, by its query,
+ * when asked, and whether it can change no more but where a pull request is
+ * reopened or its repository renamed; each repository's releases, when
+ * asked. */
+interface GithubKept {
+  searches: Record<string, { at: number; prs: GithubPr[]; final: boolean }>;
+  releases: Record<string, { at: number; list: Release[] }>;
+}
+
+// How long an answer that can change no more is kept: a pull request may
+// still be reopened, its repository renamed. And how long one no run asked
+// is kept before it goes.
+const SETTLED = 7 * 86400;
+const UNUSED = 7 * 86400;
+
+/** The answers of `query`: kept, where they can change no more and were
+ * asked less than SETTLED ago, or less than FRESH ago, unless `refresh`;
+ * else asked, and kept where whole. A search not answered takes its last
+ * kept answer, however old, and says so; with none, it lacks them, and says
+ * so. `final` says whether the answer, once whole, can change no more. */
+function searched(
+  env: NodeJS.ProcessEnv,
+  query: string,
+  kept: GithubKept,
+  refresh: boolean,
+  final: (prs: GithubPr[]) => boolean,
+): GithubPr[] {
+  const now = Date.now() / 1000;
+  const had = Object.hasOwn(kept.searches, query) ? kept.searches[query] : undefined;
+  if (had && !refresh && now - had.at < (had.final ? SETTLED : FRESH)) return had.prs;
+  const prs = searchPrs(env, query);
+  if (prs) {
+    kept.searches[query] = { at: now, prs, final: final(prs) };
+    return prs;
+  }
+  if (had) {
+    log(`  its answer of ${localDay(had.at)} again`);
+    return had.prs;
+  }
+  log("  the page lacks them");
+  return [];
+}
+
+/** The releases of `repos`, LISTS at a time, the last hundred of each:
+ * kept for FRESH, unless `refresh`. A query not answered takes each
+ * repository's last kept answer, however old, and says which have none. A
+ * repository GitHub does not show has none. */
+function releasesOf(env: NodeJS.ProcessEnv, repos: string[], kept: GithubKept, refresh: boolean): Release[] {
+  const now = Date.now() / 1000;
+  const of = new Map<string, Release[]>();
+  const ask: string[] = [];
+  for (const repo of repos) {
+    const had = Object.hasOwn(kept.releases, repo) ? kept.releases[repo] : undefined;
+    if (had && !refresh && now - had.at < FRESH) of.set(repo, had.list);
+    else ask.push(repo);
+  }
+  const lacking: string[] = [];
+  for (let at = 0; at < ask.length; at += LISTS) {
+    const batch = ask.slice(at, at + LISTS);
+    const got = askGithub(
+      `{${batch
+        .map(
+          (repo, i) =>
+            `r${i}:repository(${ownerName(repo)}){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{tagName publishedAt url author{login}}}}`,
+        )
+        .join(" ")}}`,
+      env,
+    );
+    batch.forEach((repo, i) => {
+      if (!got) {
+        const had = Object.hasOwn(kept.releases, repo) ? kept.releases[repo] : undefined;
+        if (had) of.set(repo, had.list);
+        else lacking.push(repo);
+        return;
+      }
+      const nodes = (got[`r${i}`] as { releases?: { nodes?: unknown } } | null)?.releases?.nodes;
+      // A repository GitHub does not show, or did not answer beside the
+      // others: as kept, else none.
+      const had = Object.hasOwn(kept.releases, repo) ? kept.releases[repo] : undefined;
+      if (!Array.isArray(nodes) && had) {
+        of.set(repo, had.list);
+        return;
+      }
+      const list: Release[] = [];
+      for (const n of Array.isArray(nodes) ? (nodes as Record<string, any>[]) : []) {
+        if (!n || typeof n.publishedAt !== "string" || typeof n.tagName !== "string") continue;
+        list.push({
+          repo,
+          tag: n.tagName,
+          t: when(n.publishedAt),
+          url: typeof n.url === "string" ? n.url : "",
+          by: typeof n.author?.login === "string" ? n.author.login : "",
+        });
+      }
+      kept.releases[repo] = { at: now, list };
+      of.set(repo, list);
+    });
+  }
+  if (lacking.length) log(`GitHub did not answer the releases of ${lacking.join(", ")}: the page lacks them`);
+  return repos.flatMap((repo) => of.get(repo) ?? []);
+}
+
 /** The user's pull requests created since `since`, and with `opened` those
  * created before and still open or closed since; and the releases since
- * then of their repositories and of the local ones on GitHub. */
-export function readGithub(since: string, localRepos: Repo[], user: string, opened = false): [GithubPr[], Release[]] {
+ * then of their repositories and of the local ones on GitHub. What GitHub
+ * answered is kept: a week's search that ended before yesterday and holds
+ * no open pull request for SETTLED, the others for FRESH; `refresh` asks
+ * all again. */
+export function readGithub(
+  since: string,
+  localRepos: Repo[],
+  user: string,
+  opened = false,
+  refresh = false,
+): [GithubPr[], Release[]] {
   if (!which("gh")) {
     log("gh is not installed: GitHub's pull requests and releases skipped");
     return [[], []];
   }
   const env = ghEnv(user);
+  const had = readPart<Partial<GithubKept>>("github");
+  const kept: GithubKept = { searches: had?.searches ?? {}, releases: had?.releases ?? {} };
+  const now = Date.now() / 1000;
+  const asked = new Set<string>();
+  const search = (q: string, final: (prs: GithubPr[]) => boolean) => {
+    asked.add(q);
+    return searched(env, q, kept, refresh, final);
+  };
   let prs: GithubPr[] = [];
-  // Search answers 1000 results at most: ask a week at a time.
-  const today = dayNumber(localDay(Date.now() / 1000))!;
-  for (let day = dayNumber(since)!; day <= today;) {
-    const end = Math.min(day + 6, today);
-    prs.push(...searchPrs(env, `author:${user} is:pr created:${dayText(day)}..${dayText(end)}`));
-    day = end + 1;
+  // Search answers 1000 results at most: ask a week at a time. The weeks
+  // are the calendar's, whatever `since`, so that a week's query stays the
+  // same; GitHub reads their days in UTC. A week ended a day before today's
+  // UTC day, all its pull requests open no more, can change no more.
+  const first = dayNumber(since)!;
+  const utcToday = Math.floor(now / 86400);
+  const today = Math.max(dayNumber(localDay(now))!, utcToday);
+  for (let day = first - (((first % 7) + 7) % 7); day <= today; day += 7) {
+    const end = day + 6;
+    const q = `author:${user} is:pr created:${dayText(day)}..${dayText(end)}`;
+    prs.push(
+      ...search(q, (got) => end < utcToday - 1 && got.every((p) => p.state !== "OPEN")).filter(
+        (p) => p.createdAt.slice(0, 10) >= since,
+      ),
+    );
   }
   if (opened)
     // Those opened before and still open, or closed since.
     for (const q of [`is:open created:<${since}`, `created:<${since} updated:>=${since}`])
-      prs.push(...searchPrs(env, `author:${user} is:pr ${q}`));
+      prs.push(...search(`author:${user} is:pr ${q}`, () => false));
   const seen = new Set<string>();
   prs = prs.filter((p) => !seen.has(p.url) && seen.add(p.url));
   const repos = new Set(prs.map((p) => p.repository.nameWithOwner));
   for (const r of localRepos) if (r.url.includes("github.com")) repos.add(r.name);
-  const releases: Release[] = [];
-  for (const repo of sorted(repos)) {
-    const r = run("gh", ["api", `repos/${repo}/releases?per_page=100`], { env, timeout: 60 });
-    if (r.error || r.status !== 0) continue;
-    const rels: { published_at?: string; tag_name: string; html_url: string; author?: { login?: string } }[] =
-      JSON.parse(r.stdout);
-    for (const rel of rels) {
-      if (rel.published_at && rel.published_at >= since) {
-        releases.push({
-          repo,
-          tag: rel.tag_name,
-          t: when(rel.published_at),
-          url: rel.html_url,
-          by: rel.author?.login ?? "",
-        });
-      }
-    }
-  }
+  // Published since the day `since`, in UTC as GitHub's days.
+  const releases = releasesOf(env, sorted(repos), kept, refresh).filter(
+    (x) => (x.t as number) >= Date.parse(`${since}T00:00:00Z`) / 1000,
+  );
+  // What no run asked for a while goes.
+  for (const q of Object.keys(kept.searches))
+    if (!asked.has(q) && now - kept.searches[q].at > UNUSED) delete kept.searches[q];
+  for (const r of Object.keys(kept.releases))
+    if (!repos.has(r) && now - kept.releases[r].at > UNUSED) delete kept.releases[r];
+  writePart("github", kept);
   return [prs, releases];
 }
 
@@ -259,9 +412,6 @@ const after = (s: string, sep: string) => {
   return i < 0 ? s : s.slice(i + sep.length);
 };
 
-/** The user's merge requests and the GitLab projects' releases. When GitLab
- * does not answer, as off a company network, the last answer it gave, kept
- * in `.gitlab.json` in `dir`. */
 /** A merge request as GitLab's API answers it. */
 interface GitlabMr {
   iid: number;
@@ -275,8 +425,17 @@ interface GitlabMr {
   source_branch?: string;
 }
 
+/** GitLab's last answer, by the build's folder and the host: when, and what
+ * it was. */
+type GitlabKept = Record<string, { when: string; mrs: MergeRequest[]; releases: Release[] }>;
+
+/** The user's merge requests and the GitLab projects' releases. When GitLab
+ * does not answer, as off a company network, the last answer it gave, kept
+ * with the other forges' answers; else the one a version before kept in
+ * `.gitlab.json` in `dir`. */
 export function readGitlab(since: string, localRepos: Repo[], host: string, dir: string): [MergeRequest[], Release[]] {
-  const cache = path.join(dir, ".gitlab.json");
+  const old = path.join(dir, ".gitlab.json");
+  const key = `${path.resolve(dir)} ${host}`;
   let mrs: GitlabMr[] = [];
   try {
     glabApi(host, "version", 20);
@@ -289,10 +448,14 @@ export function readGitlab(since: string, localRepos: Repo[], host: string, dir:
       if (got.length < 100) break;
     }
   } catch (e) {
-    if (fs.existsSync(cache)) {
-      const got: { when: string; mrs: MergeRequest[]; releases: Release[] } = JSON.parse(
-        fs.readFileSync(cache, "utf8"),
-      );
+    const kept = readPart<GitlabKept>("gitlab");
+    const got =
+      kept && Object.hasOwn(kept, key)
+        ? kept[key]
+        : fs.existsSync(old)
+          ? (JSON.parse(fs.readFileSync(old, "utf8")) as GitlabKept[string])
+          : undefined;
+    if (got) {
       log(`GitLab unreachable: the merge requests of ${got.when} again`);
       return [got.mrs, got.releases];
     }
@@ -347,6 +510,8 @@ export function readGitlab(since: string, localRepos: Repo[], host: string, dir:
       }
     }
   }
-  fs.writeFileSync(cache, JSON.stringify({ when: localDay(Date.now() / 1000), mrs: out, releases }));
+  const now = localDay(Date.now() / 1000);
+  if (writePart("gitlab", { ...readPart<GitlabKept>("gitlab"), [key]: { when: now, mrs: out, releases } }))
+    fs.rmSync(old, { force: true });
   return [out, releases];
 }

@@ -27,8 +27,9 @@ import type { Missing } from "./discovery.ts";
 import { shellOf, waitsForUser } from "./calls.ts";
 import { ArgumentError } from "./errors.ts";
 import { textOf } from "./failures.ts";
-import { ALREADY_OPEN, couldOpen, openedWhileRan } from "./forges.ts";
-import { git, repoName, run, sameRepo } from "./git.ts";
+import { FRESH, readPart, writePart } from "./forge-cache.ts";
+import { ALREADY_OPEN, LISTS, askGithub, couldOpen, openedWhileRan, ownerName } from "./forges.ts";
+import { git, repoName, sameRepo } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
 import { readPage } from "./page-source.ts";
 import { secretsRedactor } from "./redact.ts";
@@ -815,6 +816,7 @@ export interface PrsAnswer {
   more?: number;
   cached?: string[];
   unasked?: string[];
+  partial?: PartAnswer[];
   unchecked?: number;
   unreadable?: number;
   unplaced?: number;
@@ -840,10 +842,19 @@ interface Details {
   reviews: number;
 }
 /** What is kept of the forge's answers, with when each was asked. */
+/** A repository's pull requests as kept, when they were asked, and the time
+ * the last of them was updated, the answer reaching back to then: null where
+ * it holds all; whether the page cap stopped it there; and when the latest
+ * was updated, by GitHub's clock. */
+interface KeptList {
+  at: number;
+  prs: ForgePr[];
+  reach?: number | null;
+  capped?: boolean;
+  newest?: number;
+}
 interface Kept {
-  /** Each repository's pull requests, and the time the last of them was
-   * updated, the answer reaching back to then; null where it holds all. */
-  repos: Record<string, { at: number; prs: ForgePr[]; reach?: number | null }>;
+  repos: Record<string, KeptList>;
   details: Record<string, { at: number; final: boolean } & Details>;
 }
 
@@ -851,114 +862,146 @@ const PR_LINK = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
 const PULL = Buffer.from("/pull/");
 // The branches a pull request is not made from in its own repository.
 const TRUNKS = new Set(["main", "master", "develop", "trunk"]);
-// How long the forge's answers are kept before it is asked again; those of
-// a pull request merged or closed, for good.
-const FRESH = 15 * 60;
 const FAILED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
 
-/** The folder this package keeps what it can make again in: the forge's
- * answers, the pages written for a question. */
-export function cacheDir(): string {
-  const base =
-    process.env.XDG_CACHE_HOME ||
-    (process.platform === "win32" && process.env.LOCALAPPDATA) ||
-    path.join(os.homedir(), ".cache");
-  return path.join(base, "coding-agent-timeline");
-}
-
-/** Where the forge's answers are kept between questions. */
-const cacheFile = () => path.join(cacheDir(), "github-prs.json");
+/** What is kept of the forge's answers: `prs`'s part of the cache. The
+ * answers of a pull request merged or closed are kept for good; the others
+ * for FRESH. */
 function readKept(): Kept {
-  try {
-    const v = JSON.parse(fs.readFileSync(cacheFile(), "utf8")) as Partial<Kept>;
-    return { repos: v.repos ?? {}, details: v.details ?? {} };
-  } catch {
-    return { repos: {}, details: {} };
-  }
+  const v = readPart<Partial<Kept>>("prs");
+  return { repos: v?.repos ?? {}, details: v?.details ?? {} };
 }
-function writeKept(kept: Kept) {
-  try {
-    fs.mkdirSync(path.dirname(cacheFile()), { recursive: true });
-    fs.writeFileSync(cacheFile(), JSON.stringify(kept));
-  } catch {
-    // Kept or not, the answer stands.
-  }
-}
-
-/** GitHub's answer to a GraphQL query of a field per alias, through gh: the
- * aliases it answered, or null where it could not be asked. A repository it
- * cannot see answers null and leaves the others. */
-function askGithub(query: string): Record<string, unknown> | null {
-  const r = run("gh", ["api", "graphql", "-f", `query=${query}`], { timeout: 120 });
-  if (r.error) return null;
-  try {
-    const data = (JSON.parse(r.stdout) as { data?: Record<string, unknown> }).data;
-    return data && typeof data === "object" ? data : null;
-  } catch {
-    return null;
-  }
-}
-const ownerName = (repo: string) => {
-  const [owner, name] = repo.split("/");
-  return `owner:${JSON.stringify(owner)},name:${JSON.stringify(name)}`;
-};
+const writeKept = (kept: Kept) => writePart("prs", kept);
 
 // How many pull requests a page of the forge's answer holds, and how many
-// pages are asked at most; and how many repositories one query asks a page
-// of: GitHub gives a query ten seconds, about what sixty take.
+// pages are asked at most; and the first page, of what changed since a
+// kept answer, which is mostly short: GitHub takes longer the more it lists.
 const PAGE = 100;
 const PAGES = 20;
-const LISTS = 20;
+const SINCE_PAGE = 20;
+
+// How far before the last update a kept answer holds the forge is asked
+// again from, by GitHub's own clock: what it showed a moment late. Where a
+// version before kept no such time, from when it was kept, by the
+// machine's clock, which may be whole hours off.
+const SETTLE = 10 * 60;
+const OVERLAP = 2 * 3600;
+
+/** A repository whose answer reaches back only to `since`, after the first
+ * call: GitHub failed a page of it, or it holds more pull requests than
+ * PAGES pages. */
+export interface PartAnswer {
+  repo: string;
+  since: string;
+}
 
 /** The forge's pull requests of each repository, the last updated first,
  * back to the first updated since `from`, a time: asked a page at a time,
- * LISTS repositories together, where the kept answer is older than FRESH,
- * reaches less far, or `refresh`; else kept. A pull request on which a call
- * ran was updated since it opened, as it merged or closed after the call
- * ran, or less than an hour before. And the repositories answered from what
- * was kept, or not at all. */
+ * LISTS repositories together. A kept answer serves as it is for FRESH, if
+ * it reaches back so far or the page cap stopped it; after, the forge is
+ * asked only what was updated since its last update, SETTLE before, and
+ * the rest is taken from it; with `refresh`, all again. An answer that
+ * reaches less far than the one kept leaves it as it was. A pull request on which
+ * a call ran was updated since it opened, as it merged or closed after the
+ * call ran, or less than an hour before. And the repositories answered from
+ * what was kept, not at all, or in part. */
 function forgePrs(
   repos: string[],
   from: number,
   kept: Kept,
   refresh: boolean,
-): { prs: Map<string, ForgePr[]>; cached: string[]; unasked: string[] } {
+): { prs: Map<string, ForgePr[]>; cached: string[]; unasked: string[]; partial: PartAnswer[] } {
   const now = Date.now() / 1000;
   const out = new Map<string, ForgePr[]>();
   const cached: string[] = [],
-    unasked: string[] = [];
-  const pending = new Map<string, { prs: ForgePr[]; after: string | null; reach: number | null }>();
+    unasked: string[] = [],
+    partial: PartAnswer[] = [];
+  const reaches = (reach: number | null | undefined) => reach === null || (reach !== undefined && reach <= from);
+  const short = (repo: string, reach: number | null | undefined) => {
+    if (!reaches(reach)) partial.push({ repo, since: reach === undefined || reach === null ? "" : stamp(reach) });
+  };
+  interface Asking {
+    got: Map<number, ForgePr>;
+    after: string | null;
+    /** When the last pull request answered was updated, and the first. */
+    last: number | null;
+    newest: number | null;
+    /** The kept answer the forge is asked what changed since. */
+    had?: KeptList;
+  }
+  const pending = new Map<string, Asking>();
+  // From when what a kept answer holds was not updated since it was asked.
+  const settled = (had: KeptList) => (typeof had.newest === "number" ? had.newest - SETTLE : had.at - OVERLAP);
   for (const repo of repos) {
     const had = Object.hasOwn(kept.repos, repo) ? kept.repos[repo] : undefined;
-    if (
-      had &&
-      !refresh &&
-      now - had.at < FRESH &&
-      (had.reach === null || (had.reach !== undefined && had.reach <= from))
-    )
+    if (had && !refresh && now - had.at < FRESH && (reaches(had.reach) || had.capped)) {
       out.set(repo, had.prs);
-    else pending.set(repo, { prs: [], after: null, reach: null });
+      short(repo, had.reach);
+    } else pending.set(repo, { got: new Map(), after: null, last: null, newest: null, had: refresh ? undefined : had });
   }
-  const done = (repo: string, prs: ForgePr[], reach: number | null) => {
+  // Keeps what was answered, with what the kept answer holds that was not
+  // updated since: the two reach as far as the further. Where what changed
+  // since the kept answer was not all asked, and it reaches further, it
+  // stays as it was, and adds to the answer what it holds older.
+  const done = (repo: string, p: Asking, reach: number | null, capped = false) => {
     pending.delete(repo);
-    kept.repos[repo] = { at: now, prs, reach };
+    const prs = [...p.got.values()];
+    const had = p.had;
+    const newest = p.newest ?? (typeof had?.newest === "number" ? had.newest : undefined);
+    if (reach !== null && had) {
+      const further = had.reach === null || (had.reach !== undefined && had.reach < reach);
+      if (p.last !== null && p.last < settled(had)) {
+        for (const pr of had.prs) if (!p.got.has(pr.number)) prs.push(pr);
+        if (had.reach !== undefined) reach = had.reach === null ? null : Math.min(reach, had.reach);
+      } else if (further) {
+        for (const pr of had.prs) if (!p.got.has(pr.number)) prs.push(pr);
+        out.set(repo, prs);
+        short(repo, reach);
+        return;
+      }
+    }
+    kept.repos[repo] = {
+      at: now,
+      prs,
+      reach,
+      ...(newest !== undefined && { newest }),
+      ...(capped && { capped }),
+    };
     out.set(repo, prs);
+    short(repo, reach);
+  };
+  // What a page not answered leaves: what came before it, and what was
+  // kept, which may be older; kept as it was.
+  const failed = (repo: string, p: Asking) => {
+    pending.delete(repo);
+    const had = Object.hasOwn(kept.repos, repo) ? kept.repos[repo] : undefined;
+    if (!p.got.size) {
+      if (had) {
+        out.set(repo, had.prs);
+        cached.push(repo);
+      } else unasked.push(repo);
+      return;
+    }
+    const prs = [...p.got.values()];
+    if (had) for (const pr of had.prs) if (!p.got.has(pr.number)) prs.push(pr);
+    out.set(repo, prs);
+    partial.push({ repo, since: p.last === null ? "" : stamp(p.last) });
   };
   const text = (v: unknown) => (typeof v === "string" ? v : "");
   for (let page = 0; pending.size && page < PAGES; page++) {
     const asking = [...pending];
     for (let at = 0; at < asking.length; at += LISTS) answered(asking.slice(at, at + LISTS));
   }
-  for (const [repo, p] of pending) done(repo, p.prs, p.reach);
-  return { prs: out, cached, unasked };
+  for (const [repo, p] of pending) done(repo, p, p.last, true);
+  return { prs: out, cached, unasked, partial };
 
   /** Asks the next page of each repository of `ask`, and takes the answer. */
-  function answered(ask: [string, { prs: ForgePr[]; after: string | null; reach: number | null }][]) {
+  function answered(ask: [string, Asking][]) {
     const got = askGithub(
       `{${ask
         .map(
           ([repo, p], i) =>
-            `r${i}:repository(${ownerName(repo)}){pullRequests(first:${PAGE}${p.after ? `,after:${JSON.stringify(p.after)}` : ""},orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title url state createdAt updatedAt mergedAt closedAt headRefName headRepository{nameWithOwner}}}}`,
+            `r${i}:repository(${ownerName(repo)}){pullRequests(first:${p.had && !p.after ? SINCE_PAGE : PAGE}${p.after ? `,after:${JSON.stringify(p.after)}` : ""},orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number title url state createdAt updatedAt mergedAt closedAt headRefName headRepository{nameWithOwner}}}}`,
         )
         .join(" ")}}`,
     );
@@ -972,20 +1015,25 @@ function forgePrs(
         } | null
       )?.pullRequests;
       if (!prs || !Array.isArray(prs.nodes)) {
-        // A page not answered: what came before it stands, as far as it reaches.
-        if (p.prs.length) done(repo, p.prs, p.reach);
-        else {
+        // A repository GitHub does not show answers null beside the others;
+        // a query not answered, nothing.
+        if (got && Object.hasOwn(got, `r${i}`) && got[`r${i}`] === null && !p.got.size) {
           pending.delete(repo);
-          if (Object.hasOwn(kept.repos, repo)) {
-            out.set(repo, kept.repos[repo].prs);
+          const had = Object.hasOwn(kept.repos, repo) ? kept.repos[repo] : undefined;
+          if (had) {
+            out.set(repo, had.prs);
             cached.push(repo);
           } else unasked.push(repo);
-        }
+        } else failed(repo, p);
         return;
       }
-      for (const n of prs.nodes)
-        p.prs.push({
-          number: Number(n.number),
+      for (const n of prs.nodes) {
+        const number = Number(n.number);
+        // Updated while the pages were asked, a pull request comes again:
+        // the first answer is the latest.
+        if (p.got.has(number)) continue;
+        p.got.set(number, {
+          number,
           title: text(n.title),
           url: text(n.url),
           state: text(n.state).toLowerCase() as ForgePr["state"],
@@ -995,10 +1043,16 @@ function forgePrs(
           headRefName: text(n.headRefName),
           head: text((n.headRepository as { nameWithOwner?: unknown } | null)?.nameWithOwner) || null,
         });
+      }
       const last = timeOrNull(text(prs.nodes.at(-1)?.updatedAt));
-      if (last !== null) p.reach = last;
-      if (!prs.pageInfo?.hasNextPage || !prs.pageInfo.endCursor) done(repo, p.prs, null);
-      else if (last !== null && last < from) done(repo, p.prs, last);
+      if (last !== null) p.last = last;
+      if (!p.after) p.newest = timeOrNull(text(prs.nodes[0]?.updatedAt));
+      if (!prs.pageInfo?.hasNextPage || !prs.pageInfo.endCursor) done(repo, p, null);
+      // Down to what was kept, which reaches far enough itself, or as far
+      // as the page cap let it.
+      else if (p.had && p.last !== null && p.last < settled(p.had) && (reaches(p.had.reach) || p.had.capped))
+        done(repo, p, p.last, p.had.capped);
+      else if (p.last !== null && p.last < from) done(repo, p, p.last);
       else p.after = prs.pageInfo.endCursor;
     });
   }
@@ -1453,6 +1507,7 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
     ...(lines.length > shown.length && { more: lines.length - shown.length }),
     ...(forge.cached.length && { cached: forge.cached }),
     ...(forge.unasked.length && { unasked: forge.unasked }),
+    ...(forge.partial.length && { partial: forge.partial }),
     ...(unchecked.length && { unchecked: unchecked.length }),
     ...(unreadable && { unreadable }),
     ...(unplaced && { unplaced }),

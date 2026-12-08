@@ -132,7 +132,7 @@ export const COMMANDS = {
       state: { type: "string", help: "open, merged or closed" },
       tool: TOOL,
       args: ARGS,
-      refresh: { type: "boolean", help: "ask GitHub again, not what it answered in the last 15 minutes" },
+      refresh: { type: "boolean", help: "ask GitHub everything again, not only what changed since it answered" },
       ...WHERE,
       session: SESSION,
       limit: { type: "count", help: "at most this many pull requests (default 10)" },

@@ -45,7 +45,8 @@ function put(file: string, lines: readonly unknown[]): void {
 /** A gh, in `dir`, that answers GraphQL from the forge in `forge`, by
  * repository: the pull requests, the last updated first, a page at a time,
  * and each one's checks and reviews, none where FAKE_GH_DETAILS is "none";
- * it logs each query, one a line. */
+ * it logs each query, one a line, and fails those FAKE_GH_FAIL_ONCE and
+ * FAKE_GH_FAIL_PAGES say. */
 function fakeGh(dir: string, forge: string, log: string): void {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
@@ -54,6 +55,11 @@ function fakeGh(dir: string, forge: string, log: string): void {
 const fs = require("fs");
 const q = (process.argv.find((a) => a.startsWith("query=")) || "").slice(6);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(q) + "\\n");
+// A query not answered: the first of all where FAKE_GH_FAIL_ONCE names a
+// file not made yet, which it makes; every later page where FAKE_GH_FAIL_PAGES.
+const once = process.env.FAKE_GH_FAIL_ONCE;
+if (once && !fs.existsSync(once)) { fs.writeFileSync(once, ""); process.exit(1); }
+if (process.env.FAKE_GH_FAIL_PAGES && q.includes(",after:")) process.exit(1);
 const list = JSON.parse(fs.readFileSync(${JSON.stringify(forge)}, "utf8"));
 const updated = (p) => p.updatedAt || p.closedAt || p.createdAt;
 const data = {};
@@ -1255,24 +1261,29 @@ describe("prs, in harder cases", () => {
     assert.deepEqual([asking.calls, asking.sessions], [2, [ref(R)]]);
   });
 
-  test("asks the forge again once what it kept is old, but the details of a pull request merged", (t) => {
+  test("asks the forge again once what it kept is old, only what changed since, but the details of a pull request merged", (t) => {
     if (process.platform === "win32") return t.skip("the fake gh is a script");
     process.env.PATH = bin + path.delimiter + was.path;
-    answer({ limit: 20 });
+    const lists = (qs: string[]) => qs.filter((q) => q.includes("pullRequests(")).length;
+    const start = queries().length;
+    const first = withEnv("cache-again", {}, () => answer({ limit: 20 }));
+    const cold = lists(queries().slice(start));
     const before = queries().length;
-    answer({ limit: 20 });
+    withEnv("cache-again", {}, () => answer({ limit: 20 }));
     assert.equal(queries().length, before);
-    const file = path.join(root, "cache", "coding-agent-timeline", "github-prs.json");
-    const kept = JSON.parse(fs.readFileSync(file, "utf8")) as {
-      repos: Record<string, { at: number }>;
-      details: Record<string, { at: number }>;
+    const file = path.join(root, "cache-again", "coding-agent-timeline", "forges.json");
+    const all = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      prs: { repos: Record<string, { at: number }>; details: Record<string, { at: number }> };
     };
-    for (const r of Object.values(kept.repos)) r.at -= 3600;
-    for (const d of Object.values(kept.details)) d.at -= 3600;
-    fs.writeFileSync(file, JSON.stringify(kept));
-    answer({ limit: 20 });
+    for (const r of Object.values(all.prs.repos)) r.at -= 3600;
+    for (const d of Object.values(all.prs.details)) d.at -= 3600;
+    fs.writeFileSync(file, JSON.stringify(all));
+    // What changed since, ten minutes before the latest it kept, by
+    // GitHub's clock; the rest as kept.
+    assert.deepEqual(withEnv("cache-again", {}, () => answer({ limit: 20 })).prs, first.prs);
     const asked = queries().slice(before);
-    assert.equal(asked.filter((q) => q.includes("pullRequests(")).length, 3);
+    assert.ok(lists(asked) < cold, `${lists(asked)} of ${cold}`);
+    assert.match(asked.find((q) => q.includes("pullRequests(")) ?? "", /pullRequests\(first:20,/);
     const details = asked.find((q) => q.includes("pullRequest(number:")) ?? "";
     // The open ones, not those merged.
     assert.deepEqual(
@@ -1305,6 +1316,98 @@ describe("prs, in harder cases", () => {
     } finally {
       process.env.XDG_CACHE_HOME = path.join(root, "cache");
     }
+  });
+
+  test("a question not as far back as what it kept leaves the kept answer whole", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    const whole = withEnv("cache-narrow", {}, () => answer({ limit: 20 }));
+    const file = path.join(root, "cache-narrow", "coding-agent-timeline", "forges.json");
+    type Kept = { prs: { repos: Record<string, { at: number; reach: number | null; newest?: number }> } };
+    const all = JSON.parse(fs.readFileSync(file, "utf8")) as Kept;
+    // Kept a day ago: what changed since is more than a question from noon
+    // asks.
+    const big = all.prs.repos["example/big"];
+    big.at -= 86_400;
+    big.newest = (big.newest ?? 0) - 86_400;
+    fs.writeFileSync(file, JSON.stringify(all));
+    withEnv("cache-narrow", {}, () => answer({ limit: 20, since: at(12) }));
+    const after = (JSON.parse(fs.readFileSync(file, "utf8")) as Kept).prs.repos["example/big"];
+    assert.deepEqual([after.at, after.reach, after.newest], [big.at, big.reach, big.newest]);
+    // The whole question then asks what changed since, and answers the same.
+    assert.deepEqual(withEnv("cache-narrow", {}, () => answer({ limit: 20 })).prs, whole.prs);
+  });
+
+  /** What `f` answers with the cache in `dir` of root, and `env` set. */
+  const withEnv = <T>(dir: string, env: Record<string, string>, f: () => T): T => {
+    process.env.XDG_CACHE_HOME = path.join(root, dir);
+    Object.assign(process.env, env);
+    try {
+      return f();
+    } finally {
+      for (const k of Object.keys(env)) delete process.env[k];
+      process.env.XDG_CACHE_HOME = path.join(root, "cache");
+    }
+  };
+  const bigPrs = (a: PrsAnswer) => a.prs.map((p) => p.pr).filter((p) => p.startsWith("example/big#"));
+
+  test("asks once more a query GitHub did not answer", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    const whole = withEnv("cache-whole", {}, () => answer({ limit: 200 }));
+    const before = queries().length;
+    const again = withEnv("cache-retry", { FAKE_GH_FAIL_ONCE: path.join(root, "failed-once") }, () =>
+      answer({ limit: 200 }),
+    );
+    assert.deepEqual(bigPrs(again), bigPrs(whole));
+    assert.equal(again.partial, undefined);
+    const asked = queries().slice(before);
+    assert.equal(asked[0], asked[1]);
+  });
+
+  test("names a repository GitHub answered in part, and adds what it kept", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    const whole = withEnv("cache-part", {}, () => answer({ limit: 200 }));
+    // Nothing kept: the first page alone, named.
+    const cold = withEnv("cache-part-cold", { FAKE_GH_FAIL_PAGES: "1" }, () => answer({ limit: 200 }));
+    assert.deepEqual(
+      cold.partial?.map((p) => p.repo),
+      ["example/big"],
+    );
+    assert.ok(cold.partial![0].since > "2026");
+    assert.ok(bigPrs(cold).length < bigPrs(whole).length);
+    // Asked again, failing: what was kept fills it, named all the same.
+    const kept = withEnv("cache-part", { FAKE_GH_FAIL_PAGES: "1" }, () => answer({ limit: 200, refresh: true }));
+    assert.deepEqual(bigPrs(kept), bigPrs(whole));
+    assert.deepEqual(
+      kept.partial?.map((p) => p.repo),
+      ["example/big"],
+    );
+  });
+
+  test("takes an answer the page cap stopped while it is fresh, and names it", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    const file = path.join(root, "cache-capped", "coding-agent-timeline", "forges.json");
+    const whole = withEnv("cache-capped", {}, () => answer({ limit: 200 }));
+    const all = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      prs: { repos: Record<string, { reach?: number | null; capped?: boolean }> };
+    };
+    // As if twenty pages had reached back to the last of them only.
+    const reach = Date.parse("2026-12-30T00:00:00Z") / 1000;
+    Object.assign(all.prs.repos["example/big"], { reach, capped: true });
+    fs.writeFileSync(file, JSON.stringify(all));
+    const before = queries().length;
+    const capped = withEnv("cache-capped", {}, () => answer({ limit: 200 }));
+    assert.equal(
+      queries()
+        .slice(before)
+        .filter((q) => q.includes("pullRequests(")).length,
+      0,
+    );
+    assert.deepEqual(bigPrs(capped), bigPrs(whole));
+    assert.deepEqual(capped.partial, [{ repo: "example/big", since: stamp(reach) }]);
   });
 
   test("lists a failed call with its arguments, however many calls came after it", () => {

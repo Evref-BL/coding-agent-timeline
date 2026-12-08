@@ -21,6 +21,7 @@ const TIMELINE = "coding-agent-timeline";
 const TIMELINE_OPTIONS = {
   since: { type: "string" },
   "no-github": { type: "boolean" },
+  refresh: { type: "boolean" },
   reuse: { type: "boolean" },
   spans: { type: "boolean" },
   open: { type: "boolean" },
@@ -56,7 +57,7 @@ const reportSynopsis = (
   indent: number,
 ) => `${command} [--session ID] [--from TIME] [--to TIME] [--keep PARTS]
 ${" ".repeat(indent + command.length + 1)}[--evidence FILE]... [--plugin NAME]... [--out FILE] [--open]`;
-const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [--reuse] [--spans] [--open]
+const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [--refresh] [--reuse] [--spans] [--open]
        ${reportSynopsis(`${TIMELINE} report`, 7)}
        ${TIMELINE} open FILE [--out FILE] [--open]
        ${TIMELINE} sessions [--all | --project NAME] [--since TIME] [--until TIME] [--limit N] [--page FILE]
@@ -136,6 +137,7 @@ options:
   --since DAY   read git and the forges from this day on, such as 2026-10-01
                 (default: config.json's \`since\`, else the first session's day)
   --no-github   skip GitHub and GitLab, even when config.json names them
+  --refresh     ask GitHub everything again, not only what may have changed
   --reuse       rebuild the page from the last run's data
   --spans       also write the calls as an agent host's OpenTelemetry spans,
                 in spans/host.jsonl
@@ -221,8 +223,8 @@ each answers. page writes the timeline page of what they found, for the person t
                    those listed, failed checks
   --repo NAME      prs and page: of this repository, owner/name or name
   --state STATE    prs only: open, merged or closed
-  --refresh        prs only: ask GitHub again, not what it answered in the
-                   last 15 minutes
+  --refresh        prs only: ask GitHub everything again, not only what
+                   changed since it answered
   page             the timeline page of the sessions in scope, or with --repo
                    of the work on its pull requests, cut to the window and
                    opening on it, outside the project: its path, the address
@@ -321,7 +323,13 @@ export async function main(argv: string[]): Promise<number> {
   if (positionals.length)
     return usageError(timelineSynopsis(), TIMELINE, `no command ${JSON.stringify(positionals[0])}`);
   return running(async () => {
-    const page = await build({ since: args.since, github: !args["no-github"], reuse: args.reuse, spans: args.spans });
+    const page = await build({
+      since: args.since,
+      github: !args["no-github"],
+      refresh: args.refresh,
+      reuse: args.reuse,
+      spans: args.spans,
+    });
     if (args.open) await show(page);
   });
 }
