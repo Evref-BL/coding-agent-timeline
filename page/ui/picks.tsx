@@ -90,11 +90,12 @@ const GoSession = ({ s }: { s: number }) => <Go what={`session:${s}`}>{sessionNa
 /** A subagent, by the first prompt it was told. */
 const GoAgent = ({ g }: { g: number }) =>
   agentPromptsOf[g].length ? <Go what={`aprompt:${agentPromptsOf[g][0]}`}>{agentName(g)}</Go> : <>{agentName(g)}</>;
-/** The release a commit or a merge went out in. */
+/** The repository's first release after a commit was written or a pull
+ * request merged: by time alone, which says nothing of whether it holds it. */
 function Released({ q }: { q: Picked }) {
   const k = releaseOf(q);
   return (
-    <Fact label="Released in">
+    <Fact label="Next release">
       {k >= 0 ? (
         <>
           <Go what={`release:${k}`}>{D.releases[k].g}</Go> <span class="meta">{`· ${fmtIn(D.releases[k].t)}`}</span>
@@ -191,6 +192,24 @@ interface Shown {
   body: ComponentChildren;
 }
 
+/** How a commit's or a pull request's session was found, as the data says:
+ * nothing for data made before it said. */
+const FOUND_BY: Record<string, string> = {
+  hash: "its hash, in the answer of the git command that made it",
+  address: "its address, in the answer of the call that opened it",
+  host: "the agent host's own record of its address, which names no turn",
+};
+function FoundBy({ by, what }: { by: string | null | undefined; what: string }) {
+  if (!by) return null;
+  return (
+    <Fact label="Found by">
+      {by === "time"
+        ? `time only: a call of this session that ${what} was running then; it may be another's`
+        : FOUND_BY[by]}
+    </Fact>
+  );
+}
+
 function commitShown(q: Picked, turn: number): Shown {
   const c = D.commits[q.i],
     repo = repoNames[c[1]],
@@ -209,6 +228,7 @@ function commitShown(q: Picked, turn: number): Shown {
         <Fact label="Written">{fmtIn(c[0])}</Fact>
         {c[6] != null && <Fact label="Rewritten">{fmtIn(c[6])}</Fact>}
         <Fact label="Session">{c[4] >= 0 ? <GoSession s={c[4]} /> : "none found"}</Fact>
+        {c[4] >= 0 && <FoundBy by={c[7]} what="wrote or rewrote commits" />}
         <Released q={q} />
       </>
     ),
@@ -232,6 +252,7 @@ function prShown(q: Picked, turn: number): Shown {
         <Fact label={end != null ? "Open for" : "Open so far"}>{fmtDur((end ?? nowRel) - p.a)}</Fact>
         {!p.gl && <Fact label="Lines">{`+${p.ad.toLocaleString()} −${p.de.toLocaleString()}`}</Fact>}
         <Fact label="Session">{p.s >= 0 ? <GoSession s={p.s} /> : "none found"}</Fact>
+        {p.s >= 0 && <FoundBy by={p.by} what="opens one" />}
         {p.m != null && <Released q={q} />}
       </>
     ),
@@ -259,6 +280,10 @@ function releaseShown(q: Picked): Shown {
     ),
     body: (
       <>
+        <p class="meta">
+          By time alone: what was written or merged in this repository between its release before and this one. A commit
+          of another branch, or one merged later, can be listed and not be in it.
+        </p>
         <ListSection<number>
           id="v-rcommits"
           title={"Commits " + since}

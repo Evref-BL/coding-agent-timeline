@@ -646,15 +646,30 @@
             "description": "the turn that made it: an index into prompts, or -1 for none"
           },
           {
-            "type": "integer",
-            "minimum": -100000000000,
-            "maximum": 100000000000,
-            "description": "when it was committed, when that is more than a minute from when it was written"
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -100000000000,
+                "maximum": 100000000000,
+                "description": "when it was committed, when that is more than a minute from when it was written"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "hash",
+              "time"
+            ],
+            "description": "what ties it to its session: hash, its hash in the answer of the git command that made it; time, a git command of the session ran when it was committed"
           }
         ],
         "items": false,
         "minItems": 6,
-        "maxItems": 7,
+        "maxItems": 8,
         "description": "a commit"
       },
       "description": "the commits"
@@ -751,6 +766,15 @@
             "type": "number",
             "const": 1,
             "description": "1 for a GitLab merge request"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "address",
+              "host",
+              "time"
+            ],
+            "description": "what ties it to its session: address, its address in the answer of the call that opened it; host, the host's own record of its address, which names no turn; time, a call that opens one ran when it was opened"
           }
         },
         "required": [

@@ -203,9 +203,17 @@ The arrow keys do the same, with ⇧ for your prompts. A compaction or an API
 error opens the turn it came in. Click anything else, a call, a commit, a pull request, a
 release, a session's name or a resource's, to open it in the panel: what the
 timeline knows of it, a session's work among it, a link to it on GitHub or GitLab, its turn, and ← → to
-the one before and after it. A release lights the commits written and the
-pull requests merged since the one before it; a commit or a merged pull
-request lights the release it went out in, and names it. A session lists its
+the one before and after it. A commit's or a pull request's panel names
+its session, and **Found by** says how: its hash or its address in the
+answer of the call that made it, a strong clue; the agent
+host's own record of a pull request's address, which names no turn; or
+only the time a call of that session ran, which may be another's: the
+tooltip marks such a session **(by time)**. A release lights the commits written and the pull
+requests merged since the one before it; a commit or a merged pull request
+lights the **Next release**, the repository's first after it. Both go by
+time alone, not by the release's tag, so a commit of another branch can be
+lit with a release that does not hold it. See
+[How sure each link is](where-the-data-comes-from.md#how-sure-each-link-is). A session lists its
 subagents, and the call that started a subagent names it. In a session's report, a call's panel also shows
 its arguments and its answer.
 

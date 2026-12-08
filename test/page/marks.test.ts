@@ -139,13 +139,17 @@ test("a release lights the commits and merges it holds, and they name their rele
   assert.ok((await accentNear([pr], 8))[0] > 0, "the release's PR is not lit");
   // A commit names its release, lit on the timeline, and opens it.
   await page.mouse.click(commits[1].x, commits[1].y);
-  assert.match(await page.locator("#panel").innerText(), /Released in\nv1\.0 · /);
+  assert.match(await page.locator("#panel").innerText(), /Next release\nv1\.0 · /);
   assert.ok((await accentNear([release], 8))[0] > 0, "the commit's release is not lit");
+  // It says how its session was found.
+  assert.match(await page.locator("#panel").innerText(), /Found by\n(its hash|time only)/);
   await page.locator('#panel [data-pk^="release:"]').click();
   assert.match(await page.locator("#panel").innerText(), /Release · example\/shop/);
+  assert.match(await page.locator("#panel").innerText(), /By time alone/);
   // A merge does too.
   await page.mouse.click(pr.x, pr.y);
-  assert.match(await page.locator("#panel").innerText(), /Released in\nv1\.0 · /);
+  assert.match(await page.locator("#panel").innerText(), /Next release\nv1\.0 · /);
+  assert.match(await page.locator("#panel").innerText(), /Found by\nits address, in the answer of the call/);
   await page.keyboard.press("Escape");
   assert.deepEqual(errors, []);
 });

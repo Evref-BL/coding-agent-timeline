@@ -10,7 +10,7 @@ import zlib from "node:zlib";
 import { after, before, describe, test } from "node:test";
 import { calls } from "../lib/work.ts";
 import { readTranscripts } from "../lib/transcripts.ts";
-import { placeOf } from "../lib/work.ts";
+import { placeOf } from "../lib/shell.ts";
 import { resolve, search, sessions, show } from "../lib/access.ts";
 import type { Missing, ResolveAnswer, SearchAnswer, SessionsAnswer, TurnAnswer } from "../lib/access.ts";
 import type { CallsAnswer } from "../lib/work.ts";

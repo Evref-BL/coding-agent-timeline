@@ -1,14 +1,16 @@
 // The build's git and forges: the commits of the repositories the sessions
 // worked in, each tied to the session whose git command made it; GitHub's
 // pull requests and releases, and GitLab's merge requests and releases, each
-// pull request tied to the session that opened it or named it.
+// pull request tied to the session that opened it or named it. Each tie says
+// what made it: see docs/where-the-data-comes-from.md.
 import path from "node:path";
 import type { Commit as OutCommit, PageData, PullRequest as OutPr } from "../data.ts";
-import { PR_URL, readGithub, readGitlab } from "../forges.ts";
+import { PR_URL, couldOpen, openedWhileRan, readGithub, readGitlab } from "../forges.ts";
 import type { GithubPr, MergeRequest, Release } from "../forges.ts";
 import { GIT_COMMIT, GIT_OPTS, commitUrl, readGit, sameRepo } from "../git.ts";
 import type { Commit, Repo } from "../git.ts";
 import { log } from "../log.ts";
+import { opener } from "../shell.ts";
 import { Pattern, bisect, compare, sorted } from "../text.ts";
 import { when } from "../time.ts";
 import type { Transcripts } from "../transcripts.ts";
@@ -20,7 +22,12 @@ import type { Turns } from "./turns.ts";
 const MERGING = new Pattern(String.raw`gh pr merge|` + GIT_OPTS + String.raw`(?:merge|rebase|cherry-pick)\b`);
 
 /** A pull request as the build reads them, GitHub's or GitLab's. */
-type PullRequest = Omit<MergeRequest, "gitlab"> & { additions?: number; deletions?: number; gitlab?: true };
+type PullRequest = Omit<MergeRequest, "gitlab"> & {
+  additions?: number;
+  deletions?: number;
+  gitlab?: true;
+  headRefName?: string;
+};
 
 /** What git and the forges are read for: a report reads neither; a page,
  * its sessions' folders, its one repository where it names one, in its
@@ -124,14 +131,16 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
     const linked = commitLinks.get(sha.slice(0, 7));
     const cid = ct === t ? linked || committedAt(ct, dirs) : committedAt(t, dirs) || linked || committedAt(ct, dirs);
     const c = cid ? calls.get(cid) : null;
+    const s = c ? (sidx.get(c.sid) ?? -1) : -1;
+    const rewritten = Math.abs(ct - t) > 60 ? Math.trunc(ct - t0) : null;
     commitOut.push([
       Math.trunc(t - t0),
       r,
       sha.slice(0, 10),
       subj,
-      c ? (sidx.get(c.sid) ?? -1) : -1,
+      s,
       c ? shownAt(c.sid, c.t) : -1,
-      ...(Math.abs(ct - t) > 60 ? [Math.trunc(ct - t0)] : []),
+      ...(s >= 0 ? [rewritten, cid === linked ? "hash" : "time"] : rewritten !== null ? [rewritten] : []),
     ] as OutCommit);
   }
   if (!o.session)
@@ -165,6 +174,7 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
     isDraft: p.isDraft,
     additions: p.additions ?? 0,
     deletions: p.deletions ?? 0,
+    headRefName: p.headRefName,
   }));
   const releases = ghReleases.map((x) => ({ ...x, t: typeof x.t === "string" ? when(x.t) : x.t }));
   const [mrs, glReleases]: [MergeRequest[], Release[]] =
@@ -177,16 +187,97 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
     const key = m && `${m[1]}#${m[2]}`;
     if (m && sidx.has(sid) && !linkByUrl.has(key!)) linkByUrl.set(key!, [sid, t]);
   }
+  const keyOfPr = (p: PullRequest) => `${p.repo}${p.gitlab ? "!" : "#"}${p.number}`;
+  // When a call ran, from its start to its answer.
+  const ran = (cid: string) => {
+    const t = calls.get(cid)!.t;
+    return { a: t, b: results.has(cid) ? Math.max(t, results.get(cid)![0]) : t };
+  };
+  // An address names the pull request its call opened only where the forge
+  // says it opened while the call ran (openedWhileRan): a later call's
+  // answer may name it again. The first such call, of those that named it.
+  const madeBy = (p: PullRequest) => {
+    const t = when(p.createdAt);
+    const named = (prFromCalls.get(keyOfPr(p)) ?? [])
+      .filter((cid) => calls.has(cid))
+      .sort((x, y) => calls.get(x)!.t - calls.get(y)!.t);
+    const fits = (offHours: boolean) => (cid: string) => {
+      const { a, b } = ran(cid);
+      return openedWhileRan(t, a, b, offHours);
+    };
+    return named.find(fits(false)) ?? named.find(fits(true));
+  };
+  // A pull request no answer names: the gh pr create or glab mr create
+  // running when the forge says it opened, two seconds either side, that
+  // did not fail and whose answer named none, run in a checkout of the
+  // pull request's repository, and that could have opened it (couldOpen);
+  // one alone. A call that could have opened several opened the one of its
+  // branch, else none known; those an address or the host ties count among
+  // them. Its folder is the one gh runs in, cd followed.
+  const within = (place: string, top: string) => place === top || place.startsWith(top + sep);
+  const opening = [...read.opening].flatMap(([cid, o]) => {
+    const c = calls.get(cid);
+    if (!c || o.named || o.cwd === null || !path.isAbsolute(o.cwd) || !sidx.has(c.sid) || results.get(cid)?.[1])
+      return [];
+    const place = opener(c.cmd, o.cwd)?.at ?? o.cwd;
+    return [
+      {
+        cid,
+        cmd: c.cmd,
+        place,
+        on: place === o.cwd ? o.branch : null,
+        ...ran(cid),
+      },
+    ];
+  });
+  const could = new Map<string, typeof opening>();
+  for (const p of prs) {
+    const key = keyOfPr(p);
+    const t = when(p.createdAt);
+    const repo = repos.find((r) => sameRepo(r.name, p.repo));
+    if (repo === undefined) continue;
+    could.set(
+      key,
+      opening.filter(
+        (o) =>
+          o.a - 2 <= t &&
+          t <= o.b + 2 &&
+          [...repo.tops].some((top) => within(o.place, top)) &&
+          couldOpen(o.cmd, p.repo, p.headRefName ?? null, o.on),
+      ),
+    );
+  }
+  const headOf = new Map(prs.map((p) => [keyOfPr(p), p.headRefName ?? null]));
+  const opens = new Map<string, string[]>();
+  for (const [key, os] of could) for (const o of os) opens.set(o.cid, [...(opens.get(o.cid) ?? []), key]);
+  const openedOne = (o: (typeof opening)[number], key: string) => {
+    const keys = opens.get(o.cid)!;
+    if (keys.length === 1) return true;
+    const own = keys.filter((k) => o.on !== null && headOf.get(k) === o.on);
+    return own.length === 1 && own[0] === key;
+  };
+  const tied = new Set(prs.filter((p) => madeBy(p) !== undefined || linkByUrl.has(keyOfPr(p))).map(keyOfPr));
+  const openedBy = new Map<string, string>();
+  for (const [key, os] of could) {
+    const running = os.filter((o) => openedOne(o, key));
+    if (running.length === 1 && !tied.has(key)) openedBy.set(key, running[0].cid);
+  }
   const outPrs = prs.map((p) => {
-    const key = `${p.repo}${p.gitlab ? "!" : "#"}${p.number}`;
-    const cid = prFromCalls.get(key);
+    const key = keyOfPr(p);
+    const named = madeBy(p);
     let s = -1,
-      k = -1;
-    if (cid && calls.has(cid)) {
+      k = -1,
+      by: OutPr["by"];
+    const cid = named && calls.has(named) ? named : (openedBy.get(key) ?? null);
+    if (cid) {
       const c = calls.get(cid)!;
       s = sidx.get(c.sid) ?? -1;
       k = shownAt(c.sid, c.t);
-    } else if (linkByUrl.has(key)) s = sidx.get(linkByUrl.get(key)![0])!;
+      by = cid === named ? "address" : "time";
+    } else if (linkByUrl.has(key)) {
+      s = sidx.get(linkByUrl.get(key)![0])!;
+      by = "host";
+    }
     const out: OutPr = {
       r: p.repo,
       n: p.number,
@@ -202,6 +293,7 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
       ad: p.additions ?? 0,
       de: p.deletions ?? 0,
     };
+    if (s >= 0 && by) out.by = by;
     if (p.gitlab) out.gl = 1;
     return out;
   });
