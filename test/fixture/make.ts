@@ -28,6 +28,7 @@ export function makeFixture(root: string): Record<string, string> {
     USERPROFILE: home,
     CLAUDE_CONFIG_DIR: config,
     CODEX_HOME: path.join(root, "codex"),
+    XDG_CACHE_HOME: path.join(root, "cache"),
     TZ: "Europe/Paris",
     GIT_CONFIG_GLOBAL: gitconfig,
     GIT_CONFIG_NOSYSTEM: "1",

@@ -43,6 +43,8 @@ export interface ForgesTaken {
   ghUser: string | null | undefined;
   gitlabHost: string | undefined;
   github: boolean;
+  /** Whether to ask the forges again, not what they answered before. */
+  refresh: boolean;
   dir: string;
 }
 
@@ -152,7 +154,7 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
   // is given: the pull requests open in its window and the releases in it,
   // of its repositories.
   let [ghPrs, ghReleases]: [GithubPr[], Release[]] =
-    o.ghUser && o.github && !o.session ? readGithub(since, repos, o.ghUser, !!page) : [[], []];
+    o.ghUser && o.github && !o.session ? readGithub(since, repos, o.ghUser, !!page, o.refresh) : [[], []];
   if (page) {
     const held = new Set(repos.map((r) => r.name.toLowerCase()));
     const ours = (name: string) => (page.repo ? sameRepo(name, page.repo) : held.has(name.toLowerCase()));

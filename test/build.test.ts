@@ -44,6 +44,9 @@ before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-")));
   fs.mkdirSync(path.join(tmp, "machine"));
   machine = makeFixture(path.join(tmp, "machine"));
+  // What runs in this process keeps the forges' answers here, not in the
+  // user's cache.
+  process.env.XDG_CACHE_HOME = path.join(tmp, "cache");
 });
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -67,7 +70,16 @@ function run(
   const r = spawnSync(process.execPath, [bin, ...args], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...process.env, ...machine, PATH: STUBS + path.delimiter + process.env.PATH, FORCE_HYPERLINK: "", ...env },
+    // What the forges answered is kept in a cache of the run's folder, so
+    // that one run's answers are not another's.
+    env: {
+      ...process.env,
+      ...machine,
+      XDG_CACHE_HOME: path.join(dir, ".cache"),
+      PATH: STUBS + path.delimiter + process.env.PATH,
+      FORCE_HYPERLINK: "",
+      ...env,
+    },
   });
   const read = (f: string) => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), "utf8") : null);
   // Where the file system keeps no creation time, the build says so. A
@@ -341,6 +353,73 @@ test("when GitLab does not answer, its last answer is taken again", { skip: scri
   assert.equal(again.status, 0, again.log);
   assert.match(again.log, /^GitLab unreachable: the merge requests of \d{4}-\d\d-\d\d again$/m);
   assert.equal(stable(again.data), stable(first.data));
+});
+
+test("when GitLab does not answer, the answer a version before kept in the folder is taken", { skip: scripts }, () => {
+  const first = run([], { config: FORGES });
+  const kept = JSON.parse(
+    fs.readFileSync(path.join(first.dir, ".cache", "coding-agent-timeline", "forges.json"), "utf8"),
+  );
+  const dir = fs.mkdtempSync(path.join(tmp, "folder-"));
+  fs.writeFileSync(path.join(dir, ".gitlab.json"), JSON.stringify(Object.values(kept.gitlab)[0]));
+  const again = run([], { config: FORGES, dir, env: { FIXTURE_GITLAB: "down" } });
+  assert.equal(again.status, 0, again.log);
+  assert.match(again.log, /^GitLab unreachable: the merge requests of \d{4}-\d\d-\d\d again$/m);
+  assert.equal(stable(again.data), stable(first.data));
+});
+
+test("a second build asks GitHub only what can still change, and --refresh all again", { skip: scripts }, () => {
+  const log = path.join(tmp, "forges-again.log");
+  const asked = () =>
+    fs
+      .readFileSync(log, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as string[])
+      .filter((a) => a[0] === "gh" && a[1] === "api" && a[2] === "graphql");
+  const searches = (a: string[][]) => a.flatMap((x) => x.filter((f) => f.startsWith("q=")));
+  const first = run([], { config: FORGES, env: { FIXTURE_LOG: log } });
+  const once = asked().length;
+  assert.ok(searches(asked()).length > 1);
+  // Within fifteen minutes, nothing.
+  const again = run([], { config: FORGES, dir: first.dir, env: { FIXTURE_LOG: log } });
+  assert.equal(asked().length, once);
+  assert.equal(stable(again.data), stable(first.data));
+  // Later, the searches that can still change, and the releases.
+  const file = path.join(first.dir, ".cache", "coding-agent-timeline", "forges.json");
+  const all = JSON.parse(fs.readFileSync(file, "utf8")) as {
+    github: {
+      searches: Record<string, { at: number; final: boolean }>;
+      releases: Record<string, { at: number }>;
+    };
+  };
+  for (const x of [...Object.values(all.github.searches), ...Object.values(all.github.releases)]) x.at -= 3600;
+  fs.writeFileSync(file, JSON.stringify(all));
+  const open = Object.entries(all.github.searches)
+    .filter(([, x]) => !x.final)
+    .map(([q]) => `q=${q}`);
+  assert.ok(open.length && open.length < Object.keys(all.github.searches).length, open.join(" "));
+  const later = run([], { config: FORGES, dir: first.dir, env: { FIXTURE_LOG: log } });
+  const asked2 = asked().slice(once);
+  assert.deepEqual([...new Set(searches(asked2))].sort(), open.sort());
+  assert.ok(asked2.some((a) => a.some((f) => f.includes("releases("))));
+  assert.equal(stable(later.data), stable(first.data));
+  // A repository GitHub does not show for a while keeps the releases kept.
+  const hidden = path.join(tmp, "forges-no-releases.json");
+  const forges = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "forges.json"), "utf8")) as {
+    github: { releases: Record<string, unknown> };
+  };
+  fs.writeFileSync(hidden, JSON.stringify({ ...forges, github: { ...forges.github, releases: {} } }));
+  const kept = JSON.parse(fs.readFileSync(file, "utf8")) as typeof all;
+  for (const x of Object.values(kept.github.releases)) x.at -= 3600;
+  fs.writeFileSync(file, JSON.stringify(kept));
+  const shown = run([], { config: FORGES, dir: first.dir, env: { FIXTURE_LOG: log, FIXTURE_FORGES: hidden } });
+  assert.equal(stable(shown.data), stable(first.data));
+  // --refresh: every search again.
+  const before = asked().length;
+  const fresh = run(["--refresh"], { config: FORGES, dir: first.dir, env: { FIXTURE_LOG: log } });
+  assert.equal(new Set(searches(asked().slice(before))).size, new Set(searches(asked().slice(0, once))).size);
+  assert.equal(stable(fresh.data), stable(first.data));
 });
 
 test("when GitLab never answered, its merge requests are left out", { skip: scripts }, () => {

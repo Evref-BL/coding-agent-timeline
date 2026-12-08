@@ -29,10 +29,15 @@
   [How sure each link is](#how-sure-each-link-is).
 - **Pull requests and releases:** GitHub, through `gh` as `github.user`. Each
   pull request is tied to the session that opened it where one is found: see
-  [How sure each link is](#how-sure-each-link-is).
+  [How sure each link is](#how-sure-each-link-is). GitHub's answers are kept
+  in `forges.json` in the cache folder (`~/.cache/coding-agent-timeline`,
+  `XDG_CACHE_HOME` or `LOCALAPPDATA` where set): a week's pull requests,
+  once the week has ended and none is open, for a week; the others and the
+  releases for fifteen minutes. `--refresh` asks everything again. A search
+  GitHub does not answer takes its last answer kept, and the build says so.
 - **Merge requests and releases on GitLab:** through `glab`, from
   `gitlab.host`. When it does not answer, as off the network it sits on, the
-  build reuses its last answer, kept in `.gitlab.json`.
+  build reuses its last answer, kept in the same file.
 - **Cost:** each model request's tokens at API list prices (`PRICES` in
   `lib/cost.ts`), added to its session and to the turn it belongs to, which
   keeps it by kind (input, written to the cache, read from it, output) and

@@ -20,7 +20,7 @@ if (args[0] === "auth" && args[1] === "token") {
   process.stdout.write(args.includes("--jq") ? "tester\n" : JSON.stringify({ login: "tester" }));
 } else if (args[0] === "api" && args[1] === "graphql" && /\brepository\(/.test(field("query"))) {
   // A repository's pull requests, all on one page, and each one's checks and
-  // reviews: what prs asks.
+  // reviews: what prs asks; and its releases: what the build asks.
   const q = field("query");
   const data = {};
   const of = (owner, name) => github.prs.filter((p) => p.repository.nameWithOwner === `${owner}/${name}`);
@@ -31,6 +31,23 @@ if (args[0] === "auth" && args[1] === "token") {
         nodes: of(m[2], m[3]).map((p) => ({ ...p, updatedAt: p.closedAt || p.createdAt })),
       },
     };
+  // A repository's releases, as GitHub's REST API answers them in
+  // ../forges.json; null for a repository it does not show.
+  for (const m of q.matchAll(/(r\d+):repository\(owner:"([^"]+)",name:"([^"]+)"\)\{releases\(/g)) {
+    const list = github.releases[`${m[2]}/${m[3]}`];
+    data[m[1]] = list
+      ? {
+          releases: {
+            nodes: list.map((r) => ({
+              tagName: r.tag_name,
+              publishedAt: r.published_at ?? null,
+              url: r.html_url,
+              author: r.author ?? null,
+            })),
+          },
+        }
+      : null;
+  }
   for (const m of q.matchAll(/(p\d+):repository\(owner:"([^"]+)",name:"([^"]+)"\)\{pullRequest\(number:(\d+)\)/g)) {
     const pr = of(m[2], m[3]).find((p) => p.number === Number(m[4]));
     data[m[1]] = pr && {

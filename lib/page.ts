@@ -15,7 +15,8 @@ import type { PageHolds } from "./build.ts";
 import { ArgumentError, BuildError } from "./errors.ts";
 import { run } from "./git.ts";
 import type { HostName } from "./sources.ts";
-import { cacheDir, prSessions } from "./work.ts";
+import { cacheDir } from "./forge-cache.ts";
+import { prSessions } from "./work.ts";
 
 /** What page takes: the scope, and the repository whose pull requests' work
  * it shows; the references to mark; where to write it; whether to read

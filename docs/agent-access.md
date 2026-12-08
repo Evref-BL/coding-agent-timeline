@@ -501,15 +501,26 @@ as work on it.
 
 GitHub is asked through `gh` for the pull requests of every repository
 worked on off its trunk, the last updated first, a hundred at a time, back
-to an hour before the first call; and once more for the checks and reviews
-of those listed, fifty at a time. `unchecked` counts those listed whose
-checks and reviews GitHub did not answer: they have no `checks` or
-`reviews`. Its answers are kept for fifteen minutes, and those
-of a pull request merged or closed for good, in
-`~/.cache/coding-agent-timeline/github-prs.json` (`XDG_CACHE_HOME` or
-`LOCALAPPDATA` where set); `--refresh` asks again. `cached` names the
-repositories answered from what was kept because GitHub could not be asked,
-and `unasked` those it could not be asked about at all.
+to an hour before the first call, twenty pages at most; and once more for
+the checks and reviews of those listed, fifty at a time. A query GitHub does
+not answer is asked once more. `unchecked` counts those listed whose checks
+and reviews GitHub did not answer: they have no `checks` or `reviews`.
+
+Its answers are kept in `~/.cache/coding-agent-timeline/forges.json`
+(`XDG_CACHE_HOME` or `LOCALAPPDATA` where set), with the build's. For
+fifteen minutes they are taken as they are; after, GitHub is asked only for
+the pull requests updated since, ten minutes to spare, and the rest is taken
+from what was kept.
+The checks and reviews of a pull request merged or closed are kept for
+good. `--refresh` asks everything again.
+
+- `cached` names the repositories answered from what was kept because
+  GitHub could not be asked;
+- `unasked`, those it could not be asked about at all;
+- `partial`, those whose answer reaches back only to `since`, after the
+  first call: GitHub failed a page of them, or they hold more pull requests
+  than twenty pages. A pull request older than that is missing, or as it was
+  when kept.
 
 `summary` is of every pull request kept, listed or not, but for `checks`;
 with `--repo`, a repository's:
@@ -573,8 +584,8 @@ person the address: the page holds their prompts, and is theirs to open.
 - **Markers**: `--mark REF`, given again for more, marks what each
   reference names, named as the panel names it: as the page first opens,
   and as `open` opens it, unless a marker is on it already.
-- **Where**: `--out FILE`, else `pages/` in the cache folder `prs` keeps
-  GitHub's answers in, named for the scope. Written again for the same
+- **Where**: `--out FILE`, else `pages/` in the cache folder that keeps
+  GitHub's answers, named for the scope. Written again for the same
   scope, it is the same page, and keeps the markers and views its reader
   added.
 - `--plugin NAME`, given again for more, builds a plugin in, such as `pharo`.

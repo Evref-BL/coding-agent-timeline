@@ -165,6 +165,8 @@ export interface BuildOptions {
   dir?: string;
   since?: string;
   github?: boolean;
+  /** Ask the forges again, not what they answered before. */
+  refresh?: boolean;
   reuse?: boolean;
   spans?: boolean;
   session?: SessionSource | null;
@@ -208,6 +210,7 @@ async function written({
   dir = process.cwd(),
   since,
   github = true,
+  refresh = false,
   reuse = false,
   spans = false,
   session = null,
@@ -336,6 +339,7 @@ async function written({
     ghUser: page ? page.github : config.github?.user,
     gitlabHost: config.gitlab?.host,
     github,
+    refresh,
     dir,
   });
 
