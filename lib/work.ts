@@ -27,12 +27,12 @@ import type { Missing } from "./discovery.ts";
 import { shellOf, waitsForUser } from "./calls.ts";
 import { ArgumentError } from "./errors.ts";
 import { textOf } from "./failures.ts";
-import { couldOpen } from "./forges.ts";
+import { couldOpen, openedWhileRan } from "./forges.ts";
 import { git, repoName, run, sameRepo } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
 import { readPage } from "./page-source.ts";
 import { secretsRedactor } from "./redact.ts";
-import { commandParts, gitAt, goesTo, placeOf, scriptsRun, scriptsWritten, shellPath } from "./shell.ts";
+import { commandParts, gitAt, goesTo, opener, placeOf, scriptEvents, shellPath } from "./shell.ts";
 import type {
   HostName,
   LineCalls,
@@ -1520,11 +1520,19 @@ function prWork(o: PrsOptions): PrWork {
   const seen = new Set<string>();
   // The pull requests the sessions created, by owner/name#number in lower
   // case, from the address gh pr create answers, as it spells it; the calls
-  // that ran it.
-  const created = new Map<
-    string,
-    { t: number; end: number; ref: string; host: HostName; holder: string; key: string; by: "address" | "time" }
-  >();
+  // that ran it. Every call whose answer names one is kept until the forge
+  // says which ran when it opened.
+  type Made = {
+    t: number;
+    end: number;
+    ref: string;
+    host: HostName;
+    holder: string;
+    key: string;
+    by: "address" | "time";
+  };
+  const naming = new Map<string, Made[]>();
+  const created = new Map<string, Made>();
   // The calls that ran gh pr create, and when each started; those whose
   // answer named a pull request.
   const creating = new Map<string, { t: number; command: string }>();
@@ -1556,17 +1564,18 @@ function prWork(o: PrsOptions): PrWork {
       const command = shellOf(r.name, r.input) ?? "";
       if (r.cwd !== null && r.t !== null && /\b(worktree|checkout|switch)\b/.test(command))
         for (const a of branchMoves(command, r.cwd)) added.push({ ...a, t: r.t });
-      // A script an earlier call wrote moves folders when a call runs it.
-      if (r.cwd !== null && r.t !== null && scripts.size && /[/.]/.test(command))
-        for (const f of scriptsRun(command, r.cwd)) {
-          const script = scripts.get(f);
-          if (script !== undefined) for (const a of branchMoves(script, r.cwd)) added.push({ ...a, t: r.t });
-        }
-      if (r.cwd !== null && command.includes("<<") && /\b(worktree|checkout|switch)\b/.test(command))
-        for (const [f, script] of scriptsWritten(command, r.cwd)) scripts.set(f, script);
+      // A script a call writes moves folders when a call, this one or a
+      // later one, runs it, from the folder it runs in.
+      if (r.cwd !== null && r.t !== null && (command.includes("<<") || (scripts.size && /[/.]/.test(command))))
+        for (const e of scriptEvents(command, r.cwd))
+          if ("write" in e) {
+            if (/\b(worktree|checkout|switch)\b/.test(e.text)) scripts.set(e.write, e.text);
+            else scripts.delete(e.write);
+          } else if (scripts.has(e.run))
+            for (const a of branchMoves(scripts.get(e.run)!, e.at)) added.push({ ...a, t: r.t });
       if (r.cwd !== null && /\bgit\b/.test(command)) for (const g of gitPlaces(command, r.cwd)) gitRan.add(g);
       if (r.name === null || !inTime(r.t)) return;
-      if (r.id !== null && /\bgh\s+pr\s+create\b/.test(command))
+      if (r.id !== null && /\bgh\s+pr\s+create\b/.test(command) && opener(command, r.cwd ?? "/")?.words[0] === "gh")
         creating.set(`${r.session}\0${r.agent}\0${r.id}`, { t: r.t!, command });
       if (r.id !== null) {
         const key = `${r.session}\0${r.agent}\0${r.id}`;
@@ -1603,10 +1612,14 @@ function prWork(o: PrsOptions): PrWork {
         w.end = r.t;
         w.error = r.outcome === "error";
       }
-      if (!inTime(r.t) || r.outcome === "error") return;
+      if (!inTime(r.t)) return;
+      const making = creating.has(`${r.session}\0${r.agent}\0${r.call}`);
+      // A call that failed may still have opened the pull request its answer
+      // names, where a later step of its command failed: when the forge says
+      // it opened tells.
+      if (r.outcome === "error" && !making) return;
       const text = textOf(r.content);
       if (!text.includes("/pull/")) return;
-      const making = creating.has(`${r.session}\0${r.agent}\0${r.call}`);
       const keys = [
         ...new Map([...text.matchAll(PR_LINK)].map((m) => [`${m[1]}#${m[2]}`.toLowerCase(), `${m[1]}#${m[2]}`])),
       ];
@@ -1617,9 +1630,12 @@ function prWork(o: PrsOptions): PrWork {
         named.get(keys[0][0])!.add(holder);
       }
       if (making && keys.length) answered.add(`${r.session}\0${r.agent}\0${r.call}`);
-      for (const [key, spelt] of keys) {
-        if (making && !created.has(key))
-          created.set(key, {
+      // gh's answer when the pull request is open already names it too.
+      const opened = making && !/already exists/.test(text);
+      if (opened)
+        for (const [key, spelt] of keys) {
+          if (!naming.has(key)) naming.set(key, []);
+          naming.get(key)!.push({
             t: creating.get(`${r.session}\0${r.agent}\0${r.call}`)?.t ?? r.t,
             end: r.t,
             ref: refOf(hostOf.get(holder) ?? "claude", r.session, r.agent, partOf(r.call)),
@@ -1628,7 +1644,7 @@ function prWork(o: PrsOptions): PrWork {
             key: spelt,
             by: "address",
           });
-      }
+        }
     }
   };
   const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? wanted : () => false), found);
@@ -1743,13 +1759,14 @@ function prWork(o: PrsOptions): PrWork {
     const [repo, n] = made.key.split("#");
     return `${spell(repo)}#${n}`;
   };
-  for (const made of created.values()) if (ids.has(made.holder)) repos.add(keyOf(made).split("#")[0]);
+  for (const list of naming.values())
+    for (const made of list) if (ids.has(made.holder)) repos.add(keyOf(made).split("#")[0]);
   const kept = readKept();
   // The forge's pull requests back to the first a call could be on: one
   // merged or closed an hour or more before the first call is on none.
   let from = Infinity;
   for (const w of mine) from = Math.min(from, w.t - 3600);
-  for (const m of created.values()) if (ids.has(m.holder)) from = Math.min(from, m.t - 3600);
+  for (const list of naming.values()) for (const m of list) if (ids.has(m.holder)) from = Math.min(from, m.t - 3600);
   const forge = forgePrs(
     [...repos].filter((r) => !repoWanted || sameRepo(r, repoWanted)),
     from,
@@ -1791,30 +1808,54 @@ function prWork(o: PrsOptions): PrWork {
   }
   const forgeOf = new Map<string, ForgePr>();
   for (const [repo, list] of forge.prs) for (const pr of list) forgeOf.set(`${repo}#${pr.number}`, pr);
+  // An address names the pull request a call opened only where the forge
+  // says it opened while the call ran (openedWhileRan): a later call's
+  // answer may name it again. Where the forge does not say, the first call
+  // that named it.
+  const forgeByKey = new Map([...forgeOf].map(([k, pr]) => [k.toLowerCase(), pr]));
+  for (const [key, list] of naming) {
+    const opened = timeOrNull(forgeByKey.get(key)?.createdAt ?? null);
+    const made = list.sort((a, b) => a.t - b.t).find((m) => opened === null || openedWhileRan(opened, m.t, m.end));
+    if (made) created.set(key, made);
+  }
+  // The repository and branch of the checkout a folder is in at `t`.
+  const checkoutAt = (place: string, t: number) => {
+    const c = checkoutOf(place, checkouts);
+    return c === null || c === "gone"
+      ? { repo: null, branch: null }
+      : {
+          repo: c.repo === null ? null : spell(c.repo),
+          branch: c.since !== null && t < c.since ? null : c.branchAt(t),
+        };
+  };
   // A pull request no answer names as created: the gh pr create running
   // when the forge says it opened, two seconds either side, that did not
-  // fail and whose answer named none, in its repository or on its branch,
-  // and that could have opened it (couldOpen); one alone.
+  // fail and whose answer named none, run in a checkout of its repository,
+  // or on its branch where the repository is unknown, and that could have
+  // opened it (couldOpen); one alone. Its checkout is the one of the folder
+  // gh runs in, cd followed.
   const makers = [...creating].flatMap(([k, { command }]) => {
     const w = byId.get(k);
-    return w && !w.error && !answered.has(k) ? [{ w, command }] : [];
+    if (!w || w.error || answered.has(k)) return [];
+    const at = opener(command, w.cwd)!.at;
+    return [{ w, command, ...(at === w.place ? { repo: w.repo, branch: w.branch } : checkoutAt(at, w.t)) }];
   });
-  // Each pull request with the makers that could have opened it; a maker
-  // that could have opened several opened the one of its branch, or none
-  // known.
+  // Each pull request with the makers that could have opened it, those
+  // the answers credit already among them; a maker that could have opened
+  // several opened the one of its branch, or none known.
   const could = new Map<string, typeof makers>();
   for (const [key, pr] of forgeOf) {
     const opened = timeOrNull(pr.createdAt);
-    if (opened === null || created.has(key.toLowerCase())) continue;
+    if (opened === null) continue;
     const repo = key.slice(0, key.lastIndexOf("#"));
     could.set(
       key,
       makers.filter(
-        ({ w, command }) =>
-          w.t - 2 <= opened &&
-          opened <= (w.end ?? w.t) + 2 &&
-          ((w.repo !== null && sameRepo(w.repo, repo)) || w.branch === pr.headRefName) &&
-          couldOpen(command, repo, pr.headRefName ?? null, w.branch),
+        (m) =>
+          m.w.t - 2 <= opened &&
+          opened <= (m.w.end ?? m.w.t) + 2 &&
+          (m.repo !== null ? sameRepo(m.repo, repo) : m.branch !== null && m.branch === pr.headRefName) &&
+          couldOpen(m.command, repo, pr.headRefName ?? null, m.branch),
       ),
     );
   }
@@ -1823,12 +1864,12 @@ function prWork(o: PrsOptions): PrWork {
   const openedOne = (m: (typeof makers)[number], key: string) => {
     const keys = opens.get(m)!;
     if (keys.length === 1) return true;
-    const own = keys.filter((k) => forgeOf.get(k)!.headRefName === m.w.branch);
+    const own = keys.filter((k) => forgeOf.get(k)!.headRefName === m.branch);
     return own.length === 1 && own[0] === key;
   };
   for (const [key, ms] of could) {
     const running = ms.filter((m) => openedOne(m, key));
-    if (running.length !== 1) continue;
+    if (running.length !== 1 || created.has(key.toLowerCase())) continue;
     const { w } = running[0];
     created.set(key.toLowerCase(), {
       t: w.t,

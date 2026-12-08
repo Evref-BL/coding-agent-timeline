@@ -207,6 +207,12 @@ test("a pull request no answer names is its session's by time, and says so", { s
   assert.deepEqual([pr(headed, 7).s, pr(headed, 7).k], [pr(named, 7).s, pr(named, 7).k]);
   assert.deepEqual([pr(onMain, 7).by, pr(onMain, 7).s], [undefined, -1]);
   assert.deepEqual([pr(elsewhere, 7).by, pr(elsewhere, 7).s], [undefined, -1]);
+  // gh after a here-document, or in a substitution, opens it all the same;
+  // words in quotes open nothing.
+  const afterText = cut("after-text", "cat > b.md <<'EOF'\nit's ready\nEOF\ngh pr create -F b.md --head prices"),
+    substituted = cut("substituted", 'url="$(gh pr create --fill --head prices 2>&1 | tail -1)"'),
+    quoted = cut("quoted", 'echo "gh pr create --fill --head prices"');
+  assert.deepEqual([pr(afterText, 7).by, pr(substituted, 7).by, pr(quoted, 7).by], ["time", "time", undefined]);
   // The host's own record names #8, and no turn.
   assert.deepEqual([pr(named, 8).by, pr(named, 8).k], ["host", -1]);
 });

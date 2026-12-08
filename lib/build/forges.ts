@@ -5,12 +5,12 @@
 // what made it: see docs/where-the-data-comes-from.md.
 import path from "node:path";
 import type { Commit as OutCommit, PageData, PullRequest as OutPr } from "../data.ts";
-import { PR_URL, couldOpen, readGithub, readGitlab } from "../forges.ts";
+import { PR_URL, couldOpen, openedWhileRan, readGithub, readGitlab } from "../forges.ts";
 import type { GithubPr, MergeRequest, Release } from "../forges.ts";
 import { GIT_COMMIT, GIT_OPTS, commitUrl, readGit, sameRepo } from "../git.ts";
 import type { Commit, Repo } from "../git.ts";
 import { log } from "../log.ts";
-import { placeOf } from "../shell.ts";
+import { opener } from "../shell.ts";
 import { Pattern, bisect, compare, sorted } from "../text.ts";
 import { when } from "../time.ts";
 import type { Transcripts } from "../transcripts.ts";
@@ -187,34 +187,51 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
     const key = m && `${m[1]}#${m[2]}`;
     if (m && sidx.has(sid) && !linkByUrl.has(key!)) linkByUrl.set(key!, [sid, t]);
   }
+  const keyOfPr = (p: PullRequest) => `${p.repo}${p.gitlab ? "!" : "#"}${p.number}`;
+  // When a call ran, from its start to its answer.
+  const ran = (cid: string) => {
+    const t = calls.get(cid)!.t;
+    return { a: t, b: results.has(cid) ? Math.max(t, results.get(cid)![0]) : t };
+  };
+  // An address names the pull request its call opened only where the forge
+  // says it opened while the call ran (openedWhileRan): a later call's
+  // answer may name it again. The first such call, of those that named it.
+  const madeBy = (p: PullRequest) => {
+    const t = when(p.createdAt);
+    return (prFromCalls.get(keyOfPr(p)) ?? [])
+      .filter((cid) => calls.has(cid))
+      .sort((x, y) => calls.get(x)!.t - calls.get(y)!.t)
+      .find((cid) => {
+        const { a, b } = ran(cid);
+        return openedWhileRan(t, a, b);
+      });
+  };
   // A pull request no answer names: the gh pr create or glab mr create
   // running when the forge says it opened, two seconds either side, that
   // did not fail and whose answer named none, run in a checkout of the
   // pull request's repository, and that could have opened it (couldOpen);
   // one alone. A call that could have opened several opened the one of its
-  // branch, else none known.
+  // branch, else none known; those an address or the host ties count among
+  // them. Its folder is the one gh runs in, cd followed.
   const within = (place: string, top: string) => place === top || place.startsWith(top + sep);
   const opening = [...read.opening].flatMap(([cid, o]) => {
     const c = calls.get(cid);
     if (!c || o.named || o.cwd === null || !path.isAbsolute(o.cwd) || !sidx.has(c.sid) || results.get(cid)?.[1])
       return [];
-    const place = placeOf("Bash", { command: c.cmd }, o.cwd);
+    const place = opener(c.cmd, o.cwd)?.at ?? o.cwd;
     return [
       {
         cid,
         cmd: c.cmd,
         place,
         on: place === o.cwd ? o.branch : null,
-        a: c.t,
-        b: results.has(cid) ? Math.max(c.t, results.get(cid)![0]) : c.t,
+        ...ran(cid),
       },
     ];
   });
-  const keyOfPr = (p: PullRequest) => `${p.repo}${p.gitlab ? "!" : "#"}${p.number}`;
   const could = new Map<string, typeof opening>();
   for (const p of prs) {
     const key = keyOfPr(p);
-    if (prFromCalls.has(key) || linkByUrl.has(key)) continue;
     const t = when(p.createdAt);
     const repo = repos.find((r) => sameRepo(r.name, p.repo));
     if (repo === undefined) continue;
@@ -238,14 +255,15 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
     const own = keys.filter((k) => o.on !== null && headOf.get(k) === o.on);
     return own.length === 1 && own[0] === key;
   };
+  const tied = new Set(prs.filter((p) => madeBy(p) !== undefined || linkByUrl.has(keyOfPr(p))).map(keyOfPr));
   const openedBy = new Map<string, string>();
   for (const [key, os] of could) {
     const running = os.filter((o) => openedOne(o, key));
-    if (running.length === 1) openedBy.set(key, running[0].cid);
+    if (running.length === 1 && !tied.has(key)) openedBy.set(key, running[0].cid);
   }
   const outPrs = prs.map((p) => {
     const key = keyOfPr(p);
-    const named = prFromCalls.get(key);
+    const named = madeBy(p);
     let s = -1,
       k = -1,
       by: OutPr["by"];

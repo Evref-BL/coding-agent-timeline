@@ -5,7 +5,7 @@ import path from "node:path";
 import { run, sameRepo } from "./git.ts";
 import type { Repo } from "./git.ts";
 import { log } from "./log.ts";
-import { isOperator, shellWords, unquoted } from "./shell.ts";
+import { opener, unquoted } from "./shell.ts";
 import { Pattern, escapePattern, sorted, strip } from "./text.ts";
 import { dayNumber, dayText, localDay, when } from "./time.ts";
 
@@ -24,39 +24,52 @@ const repoNamed = (r: string) =>
     .replace(/\/+$/, "")
     .replace(/\.git$/, "");
 
+/** Whether the forge says a pull request opened, at `opened`, while a
+ * call ran, from `t` to `end`, two seconds either side, all in seconds; or
+ * a whole number of hours, up to 14, from then: the machine's clock may
+ * have been set that far off, as transcripts and commits show where it
+ * was. */
+export function openedWhileRan(opened: number, t: number, end: number): boolean {
+  for (let h = -14; h <= 14; h++) if (t - 2 <= opened - h * 3600 && opened - h * 3600 <= end + 2) return true;
+  return false;
+}
+
 /** Whether a command could have opened the pull request (or merge request)
  * of `repo` from the branch `head` while on the branch `on`, either null
- * where unknown. The gh pr create or glab mr create it runs names that
- * repository, where it names one with --repo or -R, and that branch, where
- * it names one with gh's --head or -H (an owner: before it taken off) or
- * glab's --source-branch or -s. Naming none, it opens the branch it is on,
- * unless the command goes to another before it. */
+ * where unknown. The gh pr create or glab mr create it runs (opener) names
+ * that repository, where it names one with --repo or -R, and that branch,
+ * where it names one with gh's --head or -H (an owner: before it taken off)
+ * or glab's --source-branch or -s; a value a variable or a command gives
+ * is none known. Naming no branch, it opens the branch it is on, `on` the
+ * branch of the folder it runs in, unless the command switches branch
+ * before it. */
 export function couldOpen(command: string, repo: string, head: string | null, on: string | null = null): boolean {
-  // A command in $(…), `…` or (…), as url=$(gh pr create …) runs it, is
-  // read from its first word.
-  const words = shellWords(command).map((w) => w.replace(/^(?:[A-Za-z_]\w*=)?(?:\$\(|`|\()+/, ""));
-  const at = words.findIndex(
-    (w, i) =>
-      ((w === "gh" && words[i + 1] === "pr") || (w === "glab" && words[i + 1] === "mr")) && words[i + 2] === "create",
-  );
-  if (at < 0) return false;
-  const gh = words[at] === "gh";
-  let r: string | undefined, h: string | undefined;
-  for (let i = at + 3; i < words.length && !isOperator(words[i]); i++) {
+  const op = opener(command, "/");
+  if (op === null) return false;
+  const { words } = op;
+  const gh = words[0] === "gh";
+  // Each flag's value: undefined where it is not given, null where a
+  // variable or a command gives it.
+  let r: string | null | undefined, h: string | null | undefined;
+  for (let i = 3; i < words.length; i++) {
     const m = /^(--?[\w-]+)(?:=(.*))?$/.exec(words[i]);
     if (!m) continue;
-    // The ) or ` that closes the command's $(…) or `…` is not the value's.
-    const value = () =>
-      unquoted(m[2] ?? (i + 1 < words.length && !isOperator(words[i + 1]) ? words[++i] : "")).replace(/[)`]+$/, "");
-    if (m[1] === "--repo" || m[1] === "-R") r = repoNamed(value());
-    else if (gh ? m[1] === "--head" || m[1] === "-H" : m[1] === "--source-branch" || m[1] === "-s")
-      h = value().replace(/^[^:]*:/, "");
+    const value = () => {
+      const v = m[2] ?? (i + 1 < words.length ? words[++i] : "");
+      return /[$`]/.test(v.replace(/'[^']*'/g, "")) ? null : unquoted(v);
+    };
+    if (m[1] === "--repo" || m[1] === "-R") {
+      const v = value();
+      r = v === null ? null : repoNamed(v);
+    } else if (gh ? m[1] === "--head" || m[1] === "-H" : m[1] === "--source-branch" || m[1] === "-s") {
+      const v = value();
+      h = v === null ? null : v.replace(/^[^:]*:/, "");
+    }
   }
-  if (r !== undefined && !sameRepo(r, repo)) return false;
-  if (head === null) return true;
+  if (typeof r === "string" && !sameRepo(r, repo)) return false;
+  if (head === null || h === null) return true;
   if (h !== undefined) return h === head;
-  const moves = words.slice(1, at).some((w) => ["cd", "pushd", "checkout", "switch"].includes(w));
-  return on === null || on === "HEAD" || moves || on === head;
+  return on === null || on === "HEAD" || op.moved || on === head;
 }
 
 /** A pull request as gh's search answers it. */
@@ -86,6 +99,8 @@ export interface MergeRequest {
   closedAt: string | null;
   state: "OPEN" | "CLOSED" | "MERGED";
   isDraft: boolean;
+  /** The branch it merges, where GitLab's answer gives it. */
+  headRefName?: string;
   gitlab: true;
 }
 
@@ -247,6 +262,7 @@ interface GitlabMr {
   closed_at?: string | null;
   state: string;
   draft?: boolean;
+  source_branch?: string;
 }
 
 export function readGitlab(since: string, localRepos: Repo[], host: string, dir: string): [MergeRequest[], Release[]] {
@@ -291,6 +307,7 @@ export function readGitlab(since: string, localRepos: Repo[], host: string, dir:
     closedAt: m.closed_at || m.merged_at || null,
     state: state[m.state] ?? "CLOSED",
     isDraft: Boolean(m.draft),
+    ...(m.source_branch && { headRefName: m.source_branch }),
     gitlab: true,
   }));
   const inUrl = new Pattern(escapePattern(host) + String.raw`[:/](.+?)(?:\.git)?/?$`);

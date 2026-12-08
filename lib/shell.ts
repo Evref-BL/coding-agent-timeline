@@ -4,103 +4,212 @@ import os from "node:os";
 import path from "node:path";
 import { shellOf } from "./calls.ts";
 
-/** A command's here-documents, by its lines: the lines after a <<WORD up
- * to the line that is WORD, the file a cat > or tee writes them to, as
- * spelt, and whether a shell reads them. */
-function heredocs(lines: string[]): { from: number; to: number; file?: string; shell: boolean }[] {
-  const docs: { from: number; to: number; file?: string; shell: boolean }[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const ends = [...lines[i].matchAll(/(?<!<)<<-?\s*(?:"([^"\n]+)"|'([^'\n]+)'|\\?([A-Za-z_][\w.-]*))/g)].map((m) => ({
-      end: m[1] ?? m[2] ?? m[3],
-      before: lines[i].slice(0, m.index),
-    }));
-    for (const { end, before } of ends) {
-      let j = i + 1;
-      while (j < lines.length && lines[j].trim() !== end) j++;
-      const file = /(?:\bcat\s*>|\btee)\s*("[^"]*"|'[^']*'|[^\s;&|<>]+)\s*$/.exec(before)?.[1];
-      docs.push({ from: i + 1, to: j, file, shell: /(?:^|[;&|(]\s*|\s)(?:ba|z)?sh(?:\s+-\w+)*\s*$/.test(before) });
-      i = j;
-    }
+/** A command's here-document: its text, and whether a shell reads it as
+ * a script, as bash <<EOF does. */
+export interface Heredoc {
+  text: string;
+  shell: boolean;
+}
+
+/** A here-document's mark, in a scanned command's code: <<, a mark no
+ * command writes, and its number. */
+const HEREDOC = "<<\u0001";
+
+/** Where a shell reads text other than plain words: in $(…) or `…`, which
+ * run commands, in quotes, in $((…)) and in ${…}. */
+type Nest = "sub" | "tick" | "dq" | "sq" | "ansi" | "arith" | "brace";
+
+/** What the text at `i` does in `nest` (none: the command itself), `depth`
+ * the ( it has open: how many characters it takes, and the nest it opens or
+ * closes, or the depth it leaves. */
+function step(
+  s: string,
+  i: number,
+  nest: Nest | undefined,
+  depth: number,
+): { len: number; open?: Nest; close?: true; depth?: number } {
+  const c = s[i];
+  switch (nest) {
+    case "sq":
+      return c === "'" ? { len: 1, close: true } : { len: 1 };
+    case "ansi":
+      return c === "\\" ? { len: 2 } : c === "'" ? { len: 1, close: true } : { len: 1 };
+    case "arith":
+      if (c === "(") return { len: 1, depth: depth + 1 };
+      if (c === ")") return depth === 0 && s[i + 1] === ")" ? { len: 2, close: true } : { len: 1, depth: depth - 1 };
+      return { len: 1 };
+    case "dq":
+    case "brace":
+      if (c === "\\") return { len: 2 };
+      if (c === (nest === "dq" ? '"' : "}")) return { len: 1, close: true };
+      if (nest === "brace" && (c === "'" || c === '"')) return { len: 1, open: c === "'" ? "sq" : "dq" };
+      break;
+    default:
+      if (c === "\\") return { len: 2 };
+      if (c === "'") return { len: 1, open: "sq" };
+      if (c === '"') return { len: 1, open: "dq" };
+      if (c === "$" && s[i + 1] === "'") return { len: 2, open: "ansi" };
+      if ((c === "<" || c === ">") && s[i + 1] === "(") return { len: 2, open: "sub" };
+      if (nest === "sub" && c === "(") return { len: 1, depth: depth + 1 };
+      if (nest === "sub" && c === ")") return depth === 0 ? { len: 1, close: true } : { len: 1, depth: depth - 1 };
   }
-  return docs;
+  if (c === "`") return nest === "tick" ? { len: 1, close: true } : { len: 1, open: "tick" };
+  if (c === "$" && s.startsWith("((", i + 1)) return { len: 3, open: "arith" };
+  if (c === "$" && s[i + 1] === "(") return { len: 2, open: "sub" };
+  if (c === "$" && s[i + 1] === "{") return { len: 2, open: "brace" };
+  return { len: 1 };
 }
 
-/** A shell command with its here-documents as the shell reads them: those
- * a shell reads, or the command writes to a file it then runs, are a
- * script, and stay; any other is input, a message or a file's text, and is
- * left out. */
-export function heredocsAsRun(command: string): string {
-  const lines = command.split("\n");
-  const dropped = new Set(
-    heredocs(lines)
-      .filter((d) => !d.shell && !(d.file !== undefined && runs(lines.slice(d.to + 1).join("\n"), d.file)))
-      .flatMap((d) => range(d.from, d.to + 1)),
-  );
-  return lines.filter((_, i) => !dropped.has(i)).join("\n");
-}
+/** Whether a nest's text is commands, where words, comments and
+ * here-documents are read as in the command itself. */
+const runs = (nest: Nest | undefined) => nest === undefined || nest === "sub" || nest === "tick";
 
-/** The scripts a command writes to files with a here-document, by the
- * file's path from the folder `cwd`, where a variable other than $HOME or
- * $PWD hides none of it. */
-export function scriptsWritten(command: string, cwd: string): Map<string, string> {
-  const lines = command.split("\n");
-  const out = new Map<string, string>();
-  for (const d of heredocs(lines)) {
-    const file = d.file === undefined ? undefined : shellPath(unquoted(d.file), cwd);
-    if (file !== undefined && !file.includes("$"))
-      out.set(path.resolve(cwd, file), lines.slice(d.from, d.to).join("\n"));
-  }
-  return out;
-}
+let lastScan: [string, { code: string; docs: Heredoc[] }] | undefined;
 
-/** The files a command runs, as a command or by a shell, source or ., by
- * their paths from the folder it is in when it runs them. */
-export function scriptsRun(command: string, cwd: string): string[] {
-  const out: string[] = [];
-  let base = cwd;
-  for (const words of commandParts(command)) {
-    const to = goesTo(words, base);
-    if (to !== null) {
-      base = to;
-      continue;
+/** A shell command as the shell reads it before its words: its comments
+ * left out, and its here-documents taken apart, each <<WORD replaced by a
+ * mark and the lines up to WORD by nothing, or kept as code where a shell
+ * reads them. Quotes, $(…), `…`, $((…)) and ${…} are followed, so that a #
+ * or a << in quotes is no comment or here-document, and one in a $(…), even
+ * in quotes, is. */
+export function scan(command: string): { code: string; docs: Heredoc[] } {
+  if (lastScan?.[0] === command) return lastScan[1];
+  const docs: Heredoc[] = [];
+  const nests: { nest: Nest; depth: number }[] = [];
+  let out = "",
+    i = 0,
+    line = 0;
+  const pending: { end: string; tabs: boolean; doc: Heredoc }[] = [];
+  const n = command.length;
+  while (i < n) {
+    const c = command[i];
+    const top = nests[nests.length - 1];
+    if (runs(top?.nest)) {
+      if (c === "#" && (i === 0 || /[\s;&|()`]/.test(command[i - 1]))) {
+        while (i < n && command[i] !== "\n") i++;
+        continue;
+      }
+      if (c === "<" && command[i + 1] === "<" && command[i + 2] !== "<" && command[i - 1] !== "<") {
+        const m = /^<<(-?)[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|\\?([A-Za-z_][\w.-]*))/.exec(command.slice(i, i + 200));
+        if (m) {
+          const doc: Heredoc = {
+            text: "",
+            shell: /(?:^|[;&|(]\s*|\s)(?:ba|z)?sh(?:\s+-\w+)*\s*$/.test(out.slice(line)),
+          };
+          pending.push({ end: m[2] ?? m[3] ?? m[4], tabs: m[1] === "-", doc });
+          out += HEREDOC + docs.length + " ";
+          docs.push(doc);
+          i += m[0].length;
+          continue;
+        }
+      }
+      if (c === "\n" && pending.length) {
+        out += "\n";
+        i++;
+        for (const { end, tabs, doc } of pending.splice(0)) {
+          const body: string[] = [];
+          while (i < n) {
+            const stop = command.indexOf("\n", i);
+            const text = command.slice(i, stop < 0 ? n : stop);
+            i = stop < 0 ? n : stop + 1;
+            if ((tabs ? text.replace(/^\t+/, "") : text).trim() === end) break;
+            body.push(text);
+          }
+          doc.text = body.join("\n");
+          if (doc.shell) out += doc.text + "\n";
+        }
+        line = out.length;
+        continue;
+      }
+      if (c === "\n") line = out.length + 1;
     }
-    const by = ["bash", "sh", "zsh", "source", "."].includes(words[0]);
-    const file = by ? words.slice(1).find((w) => !w.startsWith("-")) : words[0];
-    if (file !== undefined && (by || file.includes("/"))) {
-      const at = shellPath(file, base);
-      if (!at.includes("$")) out.push(path.resolve(base, at));
-    }
+    const r = step(command, i, top?.nest, top?.depth ?? 0);
+    if (r.open) nests.push({ nest: r.open, depth: 0 });
+    else if (r.close) nests.pop();
+    else if (r.depth !== undefined) top.depth = r.depth;
+    out += command.slice(i, i + r.len);
+    i += r.len;
   }
-  return out;
-}
-
-const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a) }, (_, k) => a + k);
-
-/** Whether `rest` runs the file `file` is spelt as: as a command, or by a
- * shell, source or . */
-function runs(rest: string, file: string): boolean {
-  const spelt = [...new Set([file, unquoted(file)])].map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(
-    String.raw`(?:^|[;&|(]\s*|\n\s*|(?:^|\s)(?:(?:ba|z)?sh|source|\.)\s+)(?:${spelt.join("|")})(?=\s|$|[;&|)])`,
-  ).test(rest);
+  const scanned = { code: out, docs };
+  lastScan = [command, scanned];
+  return scanned;
 }
 
 /** A shell command's words and operators, in order, quotes kept: a word
- * runs on across its quoted pieces, as `"$PWD"/x` does; a line continued
- * with a backslash is one line; a redirection such as 2>&1 is a word; the
- * text of a here-document nothing runs is left out. */
+ * runs on across its quoted pieces and substitutions, as `"$PWD"/x` and
+ * a=$(b c) do; a line continued with a backslash is one line; a redirection
+ * such as 2>&1 is a word; ( and ) are operators; its comments, and the text
+ * of its here-documents no shell reads, are left out (see scan). */
 export function shellWords(command: string): string[] {
-  return [
-    ...heredocsAsRun(command)
-      .replace(/\\\n/g, " ")
-      .matchAll(
-        /\n|&&|\|\||[|;]|&(?!>)|(?:"(?:[^"\\]|\\.)*"|\$'(?:[^'\\]|\\.)*'|'[^']*'|\\.|(?<=[<>])&|&>|[^\s"'|;&\\])+/g,
-      ),
-  ].map((m) => m[0]);
+  return codeWords(scan(command).code);
+}
+
+/** The words of code scan answered. */
+function codeWords(code: string): string[] {
+  const s = code.replace(/\\\n/g, " ");
+  const out: string[] = [];
+  const nests: { nest: Nest; depth: number }[] = [];
+  let word = "";
+  const end = () => {
+    if (word !== "") out.push(word);
+    word = "";
+  };
+  for (let i = 0; i < s.length;) {
+    const c = s[i];
+    if (!nests.length) {
+      if (c === " " || c === "\t" || c === "\r") {
+        end();
+        i++;
+        continue;
+      }
+      if (s.startsWith(HEREDOC, i)) {
+        end();
+        const m = /^\d+/.exec(s.slice(i + HEREDOC.length))!;
+        out.push(HEREDOC + m[0]);
+        i += HEREDOC.length + m[0].length;
+        continue;
+      }
+      const op = /^(?:\n|&&|\|\||[|;()]|&(?!>))/.exec(s.slice(i, i + 2));
+      if (op && !(op[0] === "&" && /[<>]$/.test(word))) {
+        end();
+        out.push(op[0]);
+        i += op[0].length;
+        continue;
+      }
+    }
+    const top = nests[nests.length - 1];
+    const r = step(s, i, top?.nest, top?.depth ?? 0);
+    if (r.open) nests.push({ nest: r.open, depth: 0 });
+    else if (r.close) nests.pop();
+    else if (r.depth !== undefined) top.depth = r.depth;
+    word += s.slice(i, i + r.len);
+    i += r.len;
+  }
+  end();
+  return out;
 }
 
 /** Whether a word of shellWords is an operator that ends a command. */
-export const isOperator = (w: string) => /^(?:\n|&&|\|\||[|;&])$/.test(w);
+export const isOperator = (w: string) => /^(?:\n|&&|\|\||[|;&()])$/.test(w);
+
+/** The commands of a word: the text of each $(…) and `…` in it, quoted or
+ * not, outermost first. */
+function substitutions(w: string): string[] {
+  const out: string[] = [];
+  const nests: { nest: Nest; depth: number; from: number }[] = [];
+  for (let i = 0; i < w.length;) {
+    const top = nests[nests.length - 1];
+    const r = step(w, i, top?.nest, top?.depth ?? 0);
+    i += r.len;
+    if (r.open) nests.push({ nest: r.open, depth: 0, from: i });
+    else if (r.close) {
+      const done = nests.pop()!;
+      if (runs(done.nest) && !nests.some((x) => x.nest === "sub" || x.nest === "tick"))
+        out.push(w.slice(done.from, i - 1));
+    } else if (r.depth !== undefined) top.depth = r.depth;
+  }
+  return out;
+}
 
 /** A word with its quotes taken off. A $ the shell keeps as written, in
  * single quotes or escaped, stays as \$, so that no variable is read from
@@ -131,20 +240,200 @@ export const shellPath = (w: string, shell: string) =>
     .replace(/^(?:\$HOME|\$\{HOME\})(?=\/|$)/, os.homedir())
     .replace(/^(?:\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`)(?=\/|$)/, () => shell);
 
-/** A shell command's parts, between &&, ||, ; and line ends, each its
- * words, quotes taken off, without the variables it sets for itself before
- * its first word. */
+/** A redirection, as spelt: 2>&1, >file, < in; the file it names, where
+ * it names none itself, is the next word. */
+const REDIRECT = /^(?:\d+|&)?(?:>>?|<|>&|<&|&>>?)(.*)$/s;
+
+/** The parts of scanned code, between &&, ||, ;, |, &, ( and ) and line
+ * ends: each its words, quotes kept; the files its > and >> write; and the
+ * here-documents it reads, by number. */
+function partsOf(code: string): { words: string[]; out: string[]; docs: number[] }[] {
+  const parts = [{ words: [] as string[], out: [] as string[], docs: [] as number[] }];
+  const raw = codeWords(code);
+  for (let k = 0; k < raw.length; k++) {
+    const w = raw[k];
+    const part = parts[parts.length - 1];
+    if (isOperator(w)) parts.push({ words: [], out: [], docs: [] });
+    else if (w.startsWith(HEREDOC)) part.docs.push(Number(w.slice(HEREDOC.length)));
+    else {
+      const r = REDIRECT.exec(w);
+      if (!r) part.words.push(w);
+      else {
+        const target = r[1] !== "" ? r[1] : k + 1 < raw.length && !isOperator(raw[k + 1]) ? raw[++k] : "";
+        if (/^(?:\d+|&)?>>?$/.test(w.slice(0, w.length - r[1].length)) && target && !target.startsWith("&"))
+          part.out.push(target);
+      }
+    }
+  }
+  return parts;
+}
+
+/** The words that open a command or a block, not a command themselves. */
+const KEYWORD = new Set(["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!", "{", "}"]);
+
+/** Where a part's command starts among its words, quotes kept: after the
+ * words that open a block, as then and { do, and the variables it sets for
+ * itself. */
+function lead(raw: string[]): number {
+  let i = 0;
+  while (i < raw.length && (KEYWORD.has(raw[i]) || /^[A-Za-z_]\w*=/.test(raw[i]))) i++;
+  return i;
+}
+
+/** A part's words, quotes taken off, from its command on (see lead). */
+const clean = (raw: string[]): string[] => raw.slice(lead(raw)).map((w) => unquoted(w));
+
+/** A shell command's parts, between &&, ||, ;, |, &, ( and ) and line
+ * ends, each its words, quotes and redirections taken off, from its
+ * command on: without the words that open a block, as then, and the
+ * variables it sets for itself. */
 export function commandParts(command: string): string[][] {
-  const parts: string[][] = [[]];
-  for (const w of shellWords(command))
-    if (w === "&&" || w === "||" || w === ";" || w === "\n") parts.push([]);
-    else parts[parts.length - 1].push(w);
-  return parts.map((raw) => {
-    const words = raw.map((w, i) => unquoted(i === 0 ? w.replace(/^\(/, "") : w)).filter((w, i) => i > 0 || w !== "");
-    let i = 0;
-    while (i < words.length && /^[A-Za-z_]\w*=/.test(words[i])) i++;
-    return words.slice(i);
-  });
+  return partsOf(scan(command).code).map((p) => clean(p.words));
+}
+
+/** The commands that run another, each with its options that take a
+ * value, as env's -u NAME. */
+const WRAPPER = new Map([
+  ["builtin", ""],
+  ["caffeinate", "tw"],
+  ["command", ""],
+  ["doas", "uC"],
+  ["env", "uCSP"],
+  ["exec", "a"],
+  ["gtimeout", "sk"],
+  ["nice", "n"],
+  ["nohup", ""],
+  ["rtk", ""],
+  ["stdbuf", "ioe"],
+  ["sudo", "ughpCDRTU"],
+  ["time", ""],
+  ["timeout", "sk"],
+  ["unbuffer", ""],
+  ["xargs", "IJLnPsdERSa"],
+]);
+
+/** Where a command run through wrappers, as env, sudo, timeout, xargs or
+ * rtk, starts among a part's words, quotes taken off: after each wrapper's
+ * options and their values, the variables env sets, the duration timeout
+ * waits and rtk's proxy. */
+function unwrapped(words: string[]): number {
+  let i = 0;
+  while (i < words.length && WRAPPER.has(words[i])) {
+    const w = words[i++];
+    for (; i < words.length; i++) {
+      const o = /^-([A-Za-z])$/.exec(words[i]);
+      if (o && WRAPPER.get(w)!.includes(o[1])) i++;
+      else if (
+        !words[i].startsWith("-") &&
+        !(w === "env" && /^[A-Za-z_]\w*=/.test(words[i])) &&
+        !(w.endsWith("timeout") && /^\d+(?:\.\d+)?[smhd]?$/.test(words[i])) &&
+        !(w === "rtk" && words[i] === "proxy")
+      )
+        break;
+    }
+  }
+  return i;
+}
+
+/** Where gh pr create or glab mr create runs in scanned code, first of
+ * them, from the folder `cwd`: see opener. */
+function openerIn(code: string, cwd: string, moved: boolean): { words: string[]; at: string; moved: boolean } | null {
+  let at = cwd;
+  for (const p of partsOf(code)) {
+    const raw = p.words.slice(lead(p.words));
+    const words = raw.map((w) => unquoted(w));
+    const i = unwrapped(words);
+    if (
+      (words[i] === "gh" && words[i + 1] === "pr" && words[i + 2] === "create") ||
+      (words[i] === "glab" && words[i + 1] === "mr" && words[i + 2] === "create")
+    )
+      return { words: raw.slice(i), at, moved };
+    // A shell that runs a script it is given, as bash -c '…' does.
+    const c = /^(?:ba|z)?sh$/.test(words[i] ?? "") ? words.findIndex((w, j) => j > i && /^-\w*c\w*$/.test(w)) : -1;
+    if (c > 0 && c + 1 < words.length) {
+      const inner = openerIn(scan(words[c + 1]).code, at, moved);
+      if (inner) return inner;
+    }
+    for (const w of p.words)
+      for (const sub of substitutions(w)) {
+        const inner = openerIn(sub, at, moved);
+        if (inner) return inner;
+      }
+    const to = goesTo(words, at);
+    if (to !== null) at = to;
+    else if (words[0] === "git") {
+      const { i: v } = gitAt(words, at);
+      if (words[v] === "checkout" || words[v] === "switch") moved = true;
+    }
+  }
+  return null;
+}
+
+/** The gh pr create or glab mr create a shell command runs, first of them,
+ * as a command, through a wrapper such as env, sudo, timeout, xargs or rtk,
+ * in a $(…), `…` or a function's body, in a script given to bash -c, or
+ * else in a script the command writes and then runs: its words, quotes
+ * kept, from gh or glab to its end; the folder it runs in, from `cwd`, cd
+ * and pushd followed; and whether a git checkout or switch before it
+ * changes its branch. Null where it runs none: words in quotes, a comment
+ * or a here-document's text open nothing. */
+export function opener(command: string, cwd: string): { words: string[]; at: string; moved: boolean } | null {
+  const found = openerIn(scan(command).code, cwd, false);
+  if (found !== null || !command.includes("<<")) return found;
+  const written = new Map<string, string>();
+  for (const e of scriptEvents(command, cwd))
+    if ("write" in e) written.set(e.write, e.text);
+    else if (written.has(e.run)) {
+      const inner = openerIn(scan(written.get(e.run)!).code, e.at, false);
+      if (inner) return inner;
+    }
+  return null;
+}
+
+/** What a shell command does with scripts, in order: the files it writes
+ * a here-document to with cat > or tee, and the files it runs, as a
+ * command or by a shell, source or ., each with the folder it runs in.
+ * Paths are from `cwd`, cd and pushd followed, with the variables the
+ * command set before; one a variable still hides is left out. */
+export function scriptEvents(
+  command: string,
+  cwd: string,
+): ({ write: string; text: string } | { run: string; at: string })[] {
+  const { code, docs } = scan(command);
+  const out: ({ write: string; text: string } | { run: string; at: string })[] = [];
+  const vars = new Map<string, string>();
+  let base = cwd;
+  const file = (w: string | undefined) => {
+    if (w === undefined) return null;
+    const f = shellPath(w, base).replace(/\$\{?([A-Za-z_]\w*)\}?/g, (v, name: string) => vars.get(name) ?? v);
+    return f.includes("$") ? null : path.resolve(base, f);
+  };
+  for (const p of partsOf(code)) {
+    const words = clean(p.words);
+    if (!words.length || words[0] === "export") {
+      for (const w of p.words.map((x) => unquoted(x)).slice(words[0] === "export" ? 1 : 0)) {
+        const m = /^([A-Za-z_]\w*)=(.*)$/s.exec(w);
+        if (m) vars.set(m[1], shellPath(m[2], base));
+      }
+      continue;
+    }
+    const to = goesTo(words, base);
+    if (to !== null) {
+      base = to;
+      continue;
+    }
+    if (p.docs.length && (words[0] === "cat" || words[0] === "tee")) {
+      const target =
+        words[0] === "cat" ? unquoted(p.out[0] ?? "") || undefined : words.slice(1).find((w) => !w.startsWith("-"));
+      const f = file(target);
+      if (f !== null) out.push({ write: f, text: docs[p.docs[0]].text });
+    }
+    const by = ["bash", "sh", "zsh", "source", "."].includes(words[0]);
+    if (by && p.docs.length) continue;
+    const f = file(by ? words.slice(1).find((w) => !w.startsWith("-")) : words[0].includes("/") ? words[0] : undefined);
+    if (f !== null) out.push({ run: f, at: base });
+  }
+  return out;
 }
 
 /** The folder a part that goes to one, with cd or pushd, goes to; else null. */

@@ -205,7 +205,7 @@ release, a session's name or a resource's, to open it in the panel: what the
 timeline knows of it, a session's work among it, a link to it on GitHub or GitLab, its turn, and ← → to
 the one before and after it. A commit's or a pull request's panel names
 its session, and **Found by** says how: its hash or its address in the
-answer of the call that made it, which is all but certain; the agent
+answer of the call that made it, a strong clue; the agent
 host's own record of a pull request's address, which names no turn; or
 only the time a call of that session ran, which may be another's: the
 tooltip marks such a session **(by time)**. A release lights the commits written and the pull

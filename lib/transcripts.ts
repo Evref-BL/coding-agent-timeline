@@ -8,6 +8,7 @@ import { failMessage, textOf } from "./failures.ts";
 import { COMMIT_OUT, GIT_COMMIT } from "./git.ts";
 import { BuildError } from "./errors.ts";
 import { MR_URL, OPENING, PR_URL, shortRepo } from "./forges.ts";
+import { opener } from "./shell.ts";
 import { discoverAll, matching, refOf } from "./discovery.ts";
 import { READERS } from "./hosts/index.ts";
 import type { Redactor } from "./redact.ts";
@@ -170,7 +171,7 @@ export function readTranscripts(
   const answers = new Map<string, string>();
   const usageAgent = new Map<string, string>(),
     commitLinks = new Map<string, string>(),
-    prFromCalls = new Map<string, string>();
+    prFromCalls = new Map<string, string[]>();
   // The calls that open a pull request or a merge request: the folder each
   // ran in, the branch the host recorded there, and whether its answer
   // named one.
@@ -301,7 +302,8 @@ export function readTranscripts(
           agent: r.agent,
           inp: keepArgs || deep(sid) ? clip(inp) : null,
         });
-        if (OPENING.test(calls.get(cid)!.cmd)) opening.set(cid, { cwd: r.cwd, branch: r.branch, named: false });
+        if (OPENING.test(calls.get(cid)!.cmd) && opener(calls.get(cid)!.cmd, "/") !== null)
+          opening.set(cid, { cwd: r.cwd, branch: r.branch, named: false });
         return;
       }
       case "result": {
@@ -327,23 +329,18 @@ export function readTranscripts(
               if (!commitLinks.has(mm[2].slice(0, 7))) commitLinks.set(mm[2].slice(0, 7), cid);
           }
           // A pull request's address in the answer of the call that opened
-          // it; a call that failed, as one that finds it open already does,
-          // opened none.
-          let named = false;
-          if (c.cmd.includes("gh pr create") && !err) {
-            for (const mm of PR_URL.all(out)) {
-              if (!prFromCalls.has(`${mm[1]}#${mm[2]}`)) prFromCalls.set(`${mm[1]}#${mm[2]}`, cid);
-              named = true;
-            }
-          }
-          if (c.cmd.includes("glab mr create") && !err) {
-            for (const mm of MR_URL.all(out)) {
-              const key = `${shortRepo(mm[1])}!${mm[2]}`;
-              if (!prFromCalls.has(key)) prFromCalls.set(key, cid);
-              named = true;
-            }
-          }
+          // it; a call that found it open already opened none. One that
+          // failed may have, a later step of its command failing: when the
+          // forge says it opened tells.
           const o = opening.get(cid);
+          const gh = o !== undefined && opener(c.cmd, "/")!.words[0] === "gh";
+          const made = !/already exists/.test(out);
+          let named = false;
+          for (const mm of o === undefined ? [] : gh ? PR_URL.all(out) : MR_URL.all(out)) {
+            const key = gh ? `${mm[1]}#${mm[2]}` : `${shortRepo(mm[1])}!${mm[2]}`;
+            if (made) prFromCalls.set(key, [...(prFromCalls.get(key) ?? []), cid]);
+            named = true;
+          }
           if (o && named) o.named = true;
         }
         return;
