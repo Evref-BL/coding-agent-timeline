@@ -216,7 +216,9 @@ each answers. page writes the timeline page of what they found, for the person t
                    first: the sessions whose calls ran on each one's branch,
                    their turns, calls, failures and seconds, what places the
                    calls and how many rest on one weak clue, and from GitHub
-                   its title, state, dates, checks and reviews
+                   its title, state, dates, checks and reviews; and a summary
+                   of all those kept, time to merge and median work, and of
+                   those listed, failed checks
   --repo NAME      prs and page: of this repository, owner/name or name
   --state STATE    prs only: open, merged or closed
   --refresh        prs only: ask GitHub again, not what it answered in the

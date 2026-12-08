@@ -40,7 +40,10 @@ import type {
   SourceReader,
   SourceRecord,
 } from "./sources.ts";
-import { localDay } from "./time.ts";
+import { MIN_UNITS, interval, median, timeTo } from "./stats.ts";
+import type { Observed } from "./stats.ts";
+import { roundTo } from "./text.ts";
+import { localDay, when } from "./time.ts";
 
 // --- Lines read --------------------------------------------------------------
 
@@ -801,6 +804,7 @@ export interface PrLine {
  * nothing tells. */
 export interface PrsAnswer {
   scope: ScopeAnswer;
+  summary?: PrsSummary;
   prs: PrLine[];
   more?: number;
   cached?: string[];
@@ -1295,6 +1299,8 @@ interface PrWork {
     work: { host: HostName; holder: string; t: number; end: number | null }[];
     /** The sessions whose calls on it rest on one weak clue. */
     weak: Set<string>;
+    /** When the forge answered its state, null where it was not asked. */
+    answered: number | null;
   }[];
   forge: ReturnType<typeof forgePrs>;
   kept: Kept;
@@ -1345,6 +1351,121 @@ export function prPlacements(o: PrsOptions): { pr: string; sessions: { ref: stri
   }));
 }
 
+/** A figure over some pull requests: its median, and where they are at
+ * least MIN_UNITS, a 95% bootstrap interval of it, its high end null where
+ * the resamples do not reach it. */
+export interface Figure {
+  median: number;
+  interval?: [low: number, high: number | null];
+}
+
+/**
+ * What prs says of the pull requests it kept, listed or not: how many, by
+ * the state the forge gave; how long they took to merge, in hours, by
+ * Kaplan–Meier, as of the scope's end or of the forge's answer if earlier,
+ * those open then censored and those closed unmerged by then left out,
+ * with the quartiles the curve reaches; the work on those with calls, the
+ * median calls, turns, failed calls and seconds; and of those listed whose
+ * checks ran, how many failed one.
+ */
+export interface PrsSummary {
+  prs: number;
+  open?: number;
+  merged?: number;
+  closed?: number;
+  merge?: {
+    n: number;
+    merged: number;
+    open: number;
+    hours?: { q1?: number; median?: number; q3?: number; interval?: Figure["interval"] };
+  };
+  work?: { n: number; calls: Figure; turns: Figure; failed: Figure; secs: Figure };
+  checks?: { n: number; failed: number };
+}
+
+/** Hours to two significant digits below one, else to a tenth: a merge in
+ * minutes stays more than none. */
+const hoursOf = (x: number) => (x < 1 ? Number(x.toPrecision(2)) : roundTo(x, 1));
+
+/** A bootstrap interval as an answer gives it, rounded by `round`; none where
+ * even its low end is not reached. */
+function intervalOf(
+  [low, high]: [number | null, number | null],
+  round: (x: number) => number,
+): Figure["interval"] | undefined {
+  return low === null ? undefined : [round(low), high === null ? null : round(high)];
+}
+
+/** The summary of the pull requests' lines, each as of `endOf` it, in
+ * seconds since the epoch: what was not merged then is still open. */
+export function summaryOf(lines: readonly PrLine[], endOf: (l: PrLine) => number): PrsSummary {
+  const out: PrsSummary = { prs: lines.length };
+  for (const state of ["open", "merged", "closed"] as const) {
+    const n = lines.filter((l) => l.state === state).length;
+    if (n) out[state] = n;
+  }
+  // How long each took to merge, or had waited by the end, in hours: one
+  // opened after the end, or closed unmerged before it, is left out.
+  const observed = lines.flatMap((l): Observed[] => {
+    if (!l.opened || (l.state === "merged" && !l.merged)) return [];
+    const opened = when(l.opened),
+      end = endOf(l);
+    if (opened > end) return [];
+    if (l.merged && when(l.merged) <= end) return [[Math.max(0, when(l.merged) - opened) / 3600, true]];
+    if (l.closed && when(l.closed) <= end) return [];
+    return [[(end - opened) / 3600, false]];
+  });
+  if (observed.length) {
+    const hours: NonNullable<NonNullable<PrsSummary["merge"]>["hours"]> = {};
+    for (const [key, q] of [
+      ["q1", 0.25],
+      ["median", 0.5],
+      ["q3", 0.75],
+    ] as const) {
+      const t = timeTo(observed, q);
+      if (t !== null) hours[key] = hoursOf(t);
+    }
+    if (observed.length >= MIN_UNITS) {
+      const iv = intervalOf(
+        interval(observed, (o) => timeTo(o, 0.5)),
+        hoursOf,
+      );
+      if (iv) hours.interval = iv;
+    }
+    const merged = observed.filter(([, e]) => e).length;
+    out.merge = {
+      n: observed.length,
+      merged,
+      open: observed.length - merged,
+      ...(Object.keys(hours).length && { hours }),
+    };
+  }
+  const worked = lines.filter((l) => l.calls > 0);
+  if (worked.length) {
+    const round = (x: number) => roundTo(x, 1);
+    const figure = (of: (l: PrLine) => number): Figure => {
+      const iv =
+        worked.length >= MIN_UNITS
+          ? intervalOf(
+              interval(worked, (w) => median(w.map(of))),
+              round,
+            )
+          : undefined;
+      return { median: round(median(worked.map(of))), ...(iv && { interval: iv }) };
+    };
+    out.work = {
+      n: worked.length,
+      calls: figure((l) => l.calls),
+      turns: figure((l) => l.turns),
+      failed: figure((l) => l.failed),
+      secs: figure((l) => l.secs),
+    };
+  }
+  const checked = lines.filter((l) => l.checks && l.checks.runs > 0);
+  if (checked.length) out.checks = { n: checked.length, failed: checked.filter((l) => l.checks!.failed > 0).length };
+  return out;
+}
+
 /**
  * The pull requests the sessions in a scope worked on, the last active
  * first: a call ran on a pull request's branch, in a checkout of its
@@ -1376,9 +1497,19 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
   );
   for (const l of shown) Object.assign(l, details.get(l.pr));
   writeKept(kept);
+  // The summary is as of the scope's end, or of the forge's answer where
+  // it came earlier, as one kept from before.
+  const end = Math.min(o.until ?? Infinity, Date.now() / 1000);
+  const answeredAt = new Map(lines.flatMap((l) => (l.answered === null ? [] : [[l.line.pr, l.answered] as const])));
   const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
   return {
     scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, currentOf(o, got.sessions)),
+    ...(lines.length && {
+      summary: summaryOf(
+        lines.map((l) => l.line),
+        (l) => Math.min(end, answeredAt.get(l.pr) ?? end),
+      ),
+    }),
     prs: shown,
     ...(lines.length > shown.length && { more: lines.length - shown.length }),
     ...(forge.cached.length && { cached: forge.cached }),
@@ -1724,6 +1855,7 @@ function prWork(o: PrsOptions): PrWork {
       active,
       work: made && ids.has(made.holder) ? [...ws, made] : ws,
       weak: weakHolders,
+      answered: pr && Object.hasOwn(kept.repos, repo) ? kept.repos[repo].at : null,
       line: {
         pr: key,
         url: pr?.url ?? `https://github.com/${repo}/pull/${n}`,

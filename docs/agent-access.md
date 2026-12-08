@@ -416,6 +416,11 @@ turns and other changes in each side say how far the counts can tell.
 
 ```json
 {"scope":{"dir":"/home/me/work"},
+ "summary":{"prs":14,"open":3,"merged":10,"closed":1,
+            "merge":{"n":13,"merged":10,"open":3,"hours":{"q1":0.8,"median":2.5,"q3":20.1,"interval":[1.2,null]}},
+            "work":{"n":12,"calls":{"median":41,"interval":[18,96]},"turns":{"median":4,"interval":[2,7]},
+                    "failed":{"median":2,"interval":[0,5]},"secs":{"median":63.4,"interval":[30.2,180]}},
+            "checks":{"n":9,"failed":2}},
  "prs":[{"pr":"example/shop#7","url":"https://github.com/example/shop/pull/7","title":"Feature X",
          "state":"merged","opened":"2026-12-01T11:40:00+01:00","merged":"2026-12-01T13:00:00+01:00",
          "branch":"feature-x","sessions":["claude:aaaa1111-0000-4000-8000-000000000001"],"turns":2,
@@ -490,6 +495,35 @@ of a pull request merged or closed for good, in
 `LOCALAPPDATA` where set); `--refresh` asks again. `cached` names the
 repositories answered from what was kept because GitHub could not be asked,
 and `unasked` those it could not be asked about at all.
+
+`summary` is of every pull request kept, listed or not, but for `checks`;
+with `--repo`, a repository's:
+
+- `prs`, and `open`, `merged` and `closed`: how many, by the state GitHub
+  gave.
+- `merge`: how long they took to merge, in hours from opening, as of the
+  scope's end (`--until`, else now), or of GitHub's answer where it came
+  before, as one kept from before. Those not merged by then count as
+  waiting so far, `open`, so the slow ones are not left out; those closed
+  unmerged by then never merge, and those opened after, are left out.
+  `q1`, `median` and `q3` are the times by which a quarter, half and three
+  quarters had merged, by Kaplan–Meier; one is absent where too few merged
+  to reach it, and `hours` where none is reached. A time under an hour
+  keeps two digits: 0.05 is three minutes.
+- `work`: the median calls, turns, failed calls and seconds on a pull
+  request, over the `n` with calls.
+- `checks`: of the `n` listed whose checks ran on their last commit, how
+  many failed one.
+
+Medians, not means: a few heavy pull requests would carry a mean. From five
+pull requests on, each median has a 95% `interval`, by resampling them two
+thousand times, the same resamples each time. Its high end is `null` where
+the resamples do not reach that median, and the interval absent where even
+its low end is not reached. Fewer give the median and `n` only.
+`--state` narrows the summary too: the time to merge of `--state merged`
+leaves out those still open, which is the bias the curve corrects. These
+figures say what the work was, not why: tool use beside an outcome is no
+cause of it.
 
 `--repo NAME`, owner/name or name, and `--state open|merged|closed` narrow the
 pull requests; `--tool` and `--args`, as `calls` takes them, the calls
