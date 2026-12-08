@@ -4,25 +4,30 @@
 // answers a plain object, which the command line prints as JSON and a server
 // can send as it is: the essentials first, texts cut, and counts of what was
 // left out. The sessions are read in place through the hosts' readers
-// (lib/sources.ts), and what is printed goes through the secrets' redactor,
-// each text whole before it is cut.
+// (lib/sources.ts), or from a page of the timeline (lib/page-source.ts), and
+// what is printed goes through the secrets' redactor, each text whole before
+// it is cut.
 //
-// A reference is spelled from the source's own ids, never a position:
-// host:session, host:session/record, host:session/agent and
-// host:session/agent/record, the agent being a subagent's id in its session.
-// A page whose data holds no call ids names a call by its time and tool,
-// host:session[/agent]/@TIME/TOOL[#N], which show and resolve take too.
+// A reference is spelled from the source's own ids: host:session,
+// host:session/record, host:session/agent and host:session/agent/record, the
+// agent being a subagent's id in its session. A page that holds no ids for
+// some names them by their place in it, call-N, prompt-N and agent-K, which
+// hold in that page alone; a call's time and tool,
+// host:session[/agent]/@TIME/TOOL[#N], holds wherever it ran, and show and
+// resolve take it too.
 // A record a fork copied keeps its parent's ids and is its parent's: its
 // reference names the session that wrote it first.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { callReader } from "./calls.ts";
+import { callReader, clipEnds } from "./calls.ts";
 import { BuildError } from "./errors.ts";
 import { textOf } from "./failures.ts";
 import { secretsRedactor } from "./redact.ts";
 import type { Redactor } from "./redact.ts";
 import { READERS } from "./hosts/index.ts";
+import { isPageLocator, isPageSource, pageHolding, pageReader, readPage } from "./page-source.ts";
+import type { Lacks } from "./page-source.ts";
 import type {
   CallRecord,
   HostName,
@@ -78,8 +83,9 @@ function callAt(time: string, tool: string): CallAt | null {
 }
 
 /** The name a reference gives a call's tool: an MCP tool's own name, after
- * the last `__`, as the page labels it. */
-export const toolPart = (name: string) => (name.startsWith("mcp__") ? name.split("__").at(-1)! : name);
+ * the last `__`, or after its server where a page labels it `server · tool`. */
+export const toolPart = (name: string) =>
+  name.startsWith("mcp__") ? name.split("__").at(-1)! : name.split(" · ").at(-1)!;
 
 /** A part of a reference, its characters but letters, digits, _, . and -
  * written as %XX of their UTF-8 bytes, as the page writes it. */
@@ -394,6 +400,9 @@ function clock(t: number, day: string): string {
  * `current` names the session asking, whose current turn is the question
  * itself. */
 export interface Scope {
+  /** A page of the timeline, whose sessions are read instead of this
+   * machine's. */
+  page?: string;
   all?: boolean;
   project?: string;
   session?: string;
@@ -406,11 +415,21 @@ export interface Scope {
 /** The scope an answer names: where it looked, how many sessions it read
  * there in the time asked for, the session asking where it is one of them,
  * and what to do where there is none. */
-export type ScopeAnswer = ({ dir: string } | { all: true } | { project: string } | { session: string }) & {
+export type ScopeAnswer = ScopeName & {
   sessions: number;
   current?: string;
   note?: string;
+  /** What the page read does not hold. */
+  lacks?: Lacks[];
+  /** The page's text that is not text, read as empty. */
+  warnings?: string[];
 };
+
+/** Where a scope looked: a folder, every session, a project's, a session,
+ * or a page's, which a project or a session may narrow. */
+export type ScopeName = (
+  { dir: string } | { all: true } | { project: string } | { session: string } | { page: string }
+) & { project?: string; session?: string };
 
 /** An answer for what cannot be found, and why: `absent`, no transcript of
  * that session on this machine; `no-record`, its session holds no record of
@@ -439,6 +458,12 @@ export const discoverAll = (): SessionSource[] =>
     .flatMap((r) => r.discover())
     .sort((a, b) => b.updated - a.updated);
 
+/** The sessions a scope reads: its page's, else this machine's. */
+export const discover = (o: { page?: string }): SessionSource[] => (o.page ? readPage(o.page).sources : discoverAll());
+
+/** The reader of a source: its page's, else its host's. */
+export const readerOf = (s: SessionSource): SourceReader => (isPageSource(s) ? pageReader : READERS[s.host]);
+
 /** What reading sources says: their sessions, and the transcripts that could
  * not be read, by locator, with why. */
 export interface Read {
@@ -450,10 +475,10 @@ export interface Read {
 export function readAll(sources: SessionSource[], onRecord: (r: SourceRecord) => void, select?: LineSelection): Read {
   const sessions = new Map<string, Session>();
   const failed = new Map<string, string>();
-  const byHost = new Map<HostName, SessionSource[]>();
-  for (const s of sources) byHost.set(s.host, [...(byHost.get(s.host) ?? []), s]);
-  for (const [host, list] of byHost) {
-    const got = READERS[host].read(list, onRecord, select);
+  const byReader = new Map<SourceReader, SessionSource[]>();
+  for (const s of sources) byReader.set(readerOf(s), [...(byReader.get(readerOf(s)) ?? []), s]);
+  for (const [reader, list] of byReader) {
+    const got = reader.read(list, onRecord, select);
     for (const [id, s] of got.sessions) sessions.set(id, s);
     for (const c of got.coverage) if (c.error !== null) failed.set(c.locator, c.error);
   }
@@ -489,11 +514,19 @@ function findSource(found: SessionSource[], ref: ParsedRef, given: string, copie
   throw new NotFound(absent(found, ref, given, copies ? forksHolding(found, ref) : []));
 }
 
+/** What a record not found says of a page that holds no call ids. */
+const idsNote = (src: SessionSource) =>
+  isPageSource(src) && readPage(src.folder).lacks.includes("ids")
+    ? ": its page holds no call ids, and names each call call-N, or by its time and tool"
+    : "";
+
 // How many forks an answer names, at most.
 const COPIES = 5;
 
 /** Why a session is not here, and the forks that hold copies of its records. */
 function absent(found: SessionSource[], ref: ParsedRef, given: string, copies: SessionSource[]): Missing {
+  if (found.length && isPageSource(found[0]))
+    return { ref: given, error: "absent", message: `${found[0].folder} holds no session ${ref.session}` };
   const oldest = found.reduce((t, s) => Math.min(t, s.updated), Infinity);
   return {
     ref: given,
@@ -545,7 +578,10 @@ function headHolds(file: string, needle: Buffer, host: HostName): boolean {
 function forksHolding(found: SessionSource[], ref: ParsedRef): SessionSource[] {
   const id = ref.session.toLowerCase();
   const needle = Buffer.from(ref.session);
-  const candidates = found.filter((s) => s.host === ref.host && headHolds(s.locator, needle, s.host));
+  // A page holds no copies: its sessions are each whole.
+  const candidates = found.filter(
+    (s) => s.host === ref.host && !isPageSource(s) && headHolds(s.locator, needle, s.host),
+  );
   if (!candidates.length) return [];
   const byLocator = new Map(candidates.map((s) => [s.locator, s]));
   const holders = new Set<SessionSource>();
@@ -571,7 +607,9 @@ export type Found = Session & { source: SessionSource; start: number };
  * id, those in it whatever their time, and those of its transcripts that
  * could not be read, with why. */
 export interface InScope {
-  scope: { dir: string } | { all: true } | { project: string } | { session: string };
+  scope: ScopeName;
+  lacks?: Lacks[];
+  warnings?: string[];
   known: Map<string, Session>;
   sessions: Found[];
   failed: { source: SessionSource; error: string }[];
@@ -586,7 +624,7 @@ export interface InScope {
  * A transcript last changed before `since` holds nothing from then on, and
  * is read only where it says whether a folder has sessions.
  */
-export function scoped(scope: Scope, read: ReadInto, found = discoverAll()): InScope {
+export function scoped(scope: Scope, read: ReadInto, found = discover(scope)): InScope {
   const known = new Map<string, Session>();
   const failed = new Map<string, string>();
   const done = new Set<string>();
@@ -616,6 +654,27 @@ export function scoped(scope: Scope, read: ReadInto, found = discoverAll()): InS
       failed: list.filter((s) => failed.has(s.locator)).map((s) => ({ source: s, error: failed.get(s.locator)! })),
     };
   };
+  if (scope.page !== undefined) {
+    // A page's sessions are the scope: a project or a session narrows it,
+    // and the folder plays no part, as a page holds none.
+    const page = readPage(scope.page);
+    const name = scope.project === undefined ? null : strip(scope.project).toLowerCase();
+    const list =
+      scope.session !== undefined
+        ? [findSource(found, parseRef(scope.session), scope.session, false)]
+        : found.filter((s) => name === null || pageReader.mayBelongTo(s, name));
+    readNew(list, false);
+    const named: ScopeName = {
+      page: page.file,
+      ...(scope.session !== undefined && { session: refOf(list[0].host, list[0].id) }),
+      ...(scope.project !== undefined && { project: scope.project }),
+    };
+    return {
+      ...inScope(list, (s) => name === null || s.project.toLowerCase() === name, named),
+      ...(page.lacks.length && { lacks: page.lacks }),
+      ...(page.warnings && { warnings: page.warnings }),
+    };
+  }
   if (scope.session !== undefined) {
     const src = findSource(found, parseRef(scope.session), scope.session);
     readNew([src], false);
@@ -627,7 +686,7 @@ export function scoped(scope: Scope, read: ReadInto, found = discoverAll()): InS
   }
   if (scope.project !== undefined) {
     const name = strip(scope.project).toLowerCase();
-    const maybe = found.filter((s) => READERS[s.host].mayBelongTo(s, name));
+    const maybe = found.filter((s) => readerOf(s).mayBelongTo(s, name));
     readNew(maybe, false);
     // A session the host moved to another folder is its project's too: the
     // others' first records say whose they are, and where they do not, a
@@ -635,7 +694,7 @@ export function scoped(scope: Scope, read: ReadInto, found = discoverAll()): InS
     const others = found.filter(
       (s) => !done.has(s.locator) && (scope.since === undefined || s.updated >= scope.since - 1),
     );
-    const told = new Map(others.map((s) => [s, READERS[s.host].projectOf(s)]));
+    const told = new Map(others.map((s) => [s, readerOf(s).projectOf(s)]));
     const untold = others.filter((s) => told.get(s) === null);
     const peek = untold.length ? read(untold, false) : null;
     const moved = others.filter((s) => (told.get(s) ?? peek?.sessions.get(s.id)?.project ?? "").toLowerCase() === name);
@@ -649,7 +708,7 @@ export function scoped(scope: Scope, read: ReadInto, found = discoverAll()): InS
   for (let dir = start; ;) {
     const top = high(dir);
     const keep = top ? (s: Session) => s.cwd === dir : (s: Session) => under(s.cwd, dir);
-    const here = found.filter((s) => READERS[s.host].mayHaveStartedIn(s, dir));
+    const here = found.filter((s) => readerOf(s).mayHaveStartedIn(s, dir));
     readNew(here, false);
     let got = inScope(here, keep, { dir });
     if (!got.sessions.length && here.some((s) => !done.has(s.locator))) {
@@ -695,6 +754,8 @@ export function scopeAnswer(got: InScope, sessions: number, current: Found | und
     sessions,
     ...(current && { current: refOf(current.host, current.id) }),
     ...(got.note && { note: got.note }),
+    ...(got.lacks && { lacks: got.lacks }),
+    ...(got.warnings && { warnings: got.warnings }),
   };
 }
 
@@ -800,7 +861,7 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
     words(line);
   const inTime = (t: number | null): t is number =>
     t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
-  const found = discoverAll();
+  const found = discover(o);
   const present = new Set(found.map((s) => s.id));
   const hostOf = new Map(found.map((s) => [s.id, s.host]));
   const holderOf = new Map<string, string>();
@@ -865,14 +926,17 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
     }
   };
   try {
-    const byHost = new Map(Object.entries(READERS).map(([host, reader]) => [host, wanted(reader)]));
-    const hostOfPart = new Map<string, HostName>();
-    for (const s of found)
-      for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) hostOfPart.set(loc, s.host);
+    const byReader = new Map<SourceReader, ReturnType<typeof wanted>>();
+    const partOfReader = new Map<string, ReturnType<typeof wanted>>();
+    for (const s of found) {
+      const reader = readerOf(s);
+      if (!byReader.has(reader)) byReader.set(reader, wanted(reader));
+      for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) partOfReader.set(loc, byReader.get(reader)!);
+    }
     const got = scoped(
       o,
       (sources, want) =>
-        readAll(sources, onRecord, want ? (loc) => byHost.get(hostOfPart.get(loc) ?? "claude")! : () => false),
+        readAll(sources, onRecord, want ? (loc) => partOfReader.get(loc) ?? wanted(READERS.claude) : () => false),
       found,
     );
     const current = currentOf(o, got.sessions);
@@ -947,12 +1011,17 @@ export interface UnreadableLine {
 }
 
 /** What sessions answers: where it looked, the sessions the last active
- * first, and how many more past the limit. */
+ * first, and how many more past the limit; of a report, its evidence: its
+ * own facts and what tools said of the machine, a log cut to its ends. */
 export interface SessionsAnswer {
   scope: ScopeAnswer;
   sessions: (SessionLine | UnreadableLine)[];
   more: number;
+  evidence?: { source?: string; title: string; facts?: [string, string][]; text?: string }[];
 }
+
+// How much of a report's log sessions answers: its first and last characters.
+const LOG_CHARS = 2000;
 
 /** The scope's sessions, the last active first: what reading only their
  * prompts and titles tells. */
@@ -995,10 +1064,19 @@ export function sessions(o: Scope & { limit?: number }): SessionsAnswer | Missin
     }
     lines.sort((a, b) => b.at - a.at);
     const list = lines.slice(0, limit).map((x) => x.line);
+    const evidence = o.page ? readPage(o.page).data.evidence : undefined;
     return {
       scope: scopeAnswer(got, inWin.length, currentOf(o, got.sessions)),
       sessions: list,
       more: lines.length - list.length,
+      ...(evidence?.length && {
+        evidence: evidence.map((x) => ({
+          ...(x.source && { source: x.source }),
+          title: x.title,
+          ...(x.facts && { facts: redact.deep(x.facts) }),
+          ...(x.text !== undefined && { text: redact(clipEnds(x.text, LOG_CHARS)) }),
+        })),
+      }),
     };
   } catch (e) {
     if (e instanceof NotFound) return e.missing;
@@ -1162,6 +1240,8 @@ class Outline {
   turns: { id: string; t: number; kind: string; text: string; said?: string }[] = [];
   /** A session's prompts a person sent, the queued ones too, each once. */
   sent = new Map<string, number>();
+  /** The prompts' numbers the source holds, by id. */
+  held = new Map<string, number>();
   private opensAt = new Map<string, number>();
   private byId = new Map<string, number>();
 
@@ -1182,6 +1262,7 @@ class Outline {
       return;
     }
     if (r.type !== "message") return;
+    if (r.n !== undefined && r.id) this.held.set(r.id, r.n);
     if (!this.agent && r.role === "user" && USER_KINDS.has(r.kind) && r.id && r.t !== null && !this.sent.has(r.id))
       this.sent.set(r.id, r.t);
     if (this.agent) {
@@ -1199,18 +1280,21 @@ class Outline {
   };
 }
 
-/** The prompts an outline numbers, by id, in the order the page numbers
- * them from 1: a session's prompts a person sent, the queued ones too; a
- * subagent's prompts, each. */
-function promptNumbers(o: Outline): string[] {
+/** The prompts an outline numbers, by id, as the page numbers them: a
+ * session's prompts a person sent, the queued ones too, or a subagent's
+ * prompts, each, from 1 in time order; by the numbers the source holds where
+ * it holds them, as a page cut to a window does. */
+function promptNumbers(o: Outline): Map<string, number> {
   const sent: [string, number][] = o.agent ? o.turns.map((x) => [x.id, x.t]) : [...o.sent];
-  return sent.sort((a, b) => a[1] - b[1]).map(([id]) => id);
+  return new Map(sent.sort((a, b) => a[1] - b[1]).map(([id], i) => [id, o.held.get(id) ?? i + 1]));
 }
 
 /** The transcripts of `host` among `files` whose bytes hold one of
  * `needles`, read without parsing them: a transcript that holds a record
  * holds its id as written. */
 export function holding(files: string[], needles: string[], host: HostName = "claude"): string[] {
+  // A page's are its records, which hold the ids as read.
+  if (files.some(isPageLocator)) return pageHolding(files, needles);
   const bufs = needles.map((n) => Buffer.from(n));
   const reader = READERS[host];
   if (reader.bytes)
@@ -1297,11 +1381,15 @@ interface Located {
   copy: SessionSource | null;
 }
 
-/** Finds what a reference names, and reads the turn it is in where it names
- * a record, or with `firstTurn` a subagent; a NotFound says why it cannot. */
-function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
+/** Finds what a reference names, among this machine's sessions or a
+ * `page`'s, and reads the turn it is in where it names a record, or with
+ * `firstTurn` a subagent; a NotFound says why it cannot. */
+function locate(
+  given: string,
+  { firstTurn = false, depth = 0, page }: { firstTurn?: boolean; depth?: number; page?: string } = {},
+): Located {
   const ref = parseRef(given);
-  const found = discoverAll();
+  const found = discover({ page });
   let src: SessionSource;
   try {
     src = findSource(found, ref, given, false);
@@ -1309,7 +1397,7 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
     if (e instanceof NotFound && e.missing.error === "absent") return fromCopies(found, ref, given);
     throw e;
   }
-  if (ref.at) return locate(callNamed(src, ref, given), { depth: depth + 1 });
+  if (ref.at) return locate(callNamed(src, ref, given), { depth: depth + 1, page });
   const [a, b] = ref.rest;
   const agentId = b !== undefined ? a : a !== undefined && isAgent(src, a) ? a : "";
   const id = b ?? (agentId ? "" : (a ?? ""));
@@ -1322,15 +1410,20 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
     // A prompt by its number: the turn it opens, by its id.
     const o = new Outline(src.id, agentId);
     readSession(src, part, o, false, firsts);
-    const numbers = promptNumbers(o),
-      at = +numbered[1] - 1;
-    if (at >= numbers.length)
+    const numbers = [...promptNumbers(o)],
+      n = +numbered[1],
+      hit = numbers.find(([, k]) => k === n);
+    if (!hit) {
+      const all = numbers.map(([, k]) => k);
       throw new NotFound({
         ref: given,
         error: "no-record",
-        message: `session ${src.id}${agentId ? `'s subagent ${agentId}` : ""} has no prompt ${numbered[1]}: it has ${numbers.length}`,
+        message: `session ${src.id}${agentId ? `'s subagent ${agentId}` : ""} has no prompt ${n}: it has ${
+          !all.length ? 0 : all[0] === 1 ? all.length : `prompts ${all[0]} to ${all.at(-1)}`
+        }`,
       });
-    return locate(refOf(src.host, src.id, agentId, numbers[at]), { firstTurn, depth: depth + 1 });
+    }
+    return locate(refOf(src.host, src.id, agentId, hit[0]), { firstTurn, depth: depth + 1, page });
   }
   if (!id && !(agentId && firstTurn))
     return { src, session: undefined, part, agent: agentId, turn: null, firsts, copy: null };
@@ -1350,7 +1443,7 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
     throw new NotFound({
       ref: given,
       error: "no-record",
-      message: `session ${src.id}${agentId ? `'s subagent ${agentId}` : ""} holds no ${ref.rest.length === 1 ? `record or subagent ${id}` : `record ${id}`}`,
+      message: `session ${src.id}${agentId ? `'s subagent ${agentId}` : ""} holds no ${ref.rest.length === 1 ? `record or subagent ${id}` : `record ${id}`}${idsNote(src)}`,
     });
   const turn = new TurnOf(id || null, agentId);
   let { sessions } = readSession(src, part, turn, true, firsts);
@@ -1375,11 +1468,11 @@ function locate(given: string, { firstTurn = false, depth = 0 } = {}): Located {
       error: "no-record",
       message: `session ${src.id}${agentId ? `'s subagent ${agentId}` : ""} holds no ${
         !id ? "turn" : ref.rest.length === 1 ? `record or subagent ${id}` : `record ${id}`
-      }`,
+      }${idsNote(src)}`,
     });
   if (t.copied && depth < 4 && found.some((s) => s.host === src.host && s.id === t.session)) {
     // A copy: the record is the session's that wrote it first.
-    return locate(refOf(src.host, t.session, t.agent, recordId(t)), { depth: depth + 1 });
+    return locate(refOf(src.host, t.session, t.agent, recordId(t)), { depth: depth + 1, page });
   }
   return {
     src,
@@ -1583,11 +1676,14 @@ const LEFT = 64;
 
 /** The turn around what a reference names, in about `size` characters of
  * JSON; for a session or a subagent, its turns. */
-export function show(given: string, { size = 4000 }: { size?: number } = {}): TurnAnswer | OutlineAnswer | Missing {
+export function show(
+  given: string,
+  { size = 4000, page }: { size?: number; page?: string } = {},
+): TurnAnswer | OutlineAnswer | Missing {
   // Less than a turn's prompt, record and final answer take, cut short.
   size = Math.max(size, MIN_SIZE);
   try {
-    const at = locate(given, { firstTurn: true });
+    const at = locate(given, { firstTurn: true, page });
     if (!at.turn) return outline(at, size);
     return turnAnswer(at, at.turn, size);
   } catch (e) {
@@ -1619,7 +1715,7 @@ function outline(at: Located, size: number): OutlineAnswer {
     items: [],
     ...(shownSubs.length && { subagents: shownSubs }),
   };
-  const numbers = new Map(promptNumbers(o).map((id, i) => [id, i + 1]));
+  const numbers = promptNumbers(o);
   const turnItem = (x: Outline["turns"][number]): Item => ({
     ref: partOf(x.id),
     ...(numbers.has(x.said ?? x.id) && { n: numbers.get(x.said ?? x.id) }),
@@ -1669,6 +1765,8 @@ const ARGS_READ = 4000;
  * its JSON. */
 export function argsOf(redact: Redactor, name: string, input: unknown): string {
   const inp = redact.args(input);
+  // A page without its calls' arguments holds what each acted on, as text.
+  if (typeof inp === "string") return clip(oneLine(cut(inp, ARGS_READ)), ARGS_CHARS, false);
   const detail = calls.detailOf(name, inp);
   return clip(oneLine(cut(detail || dumps(inp, { ascii: false }), ARGS_READ)), ARGS_CHARS, false);
 }
@@ -1690,7 +1788,7 @@ const BLANKING = 24;
 /** About how long JSON writes a call's arguments in short, blanked, from
  * what they say unblanked, which is not printed. */
 function argsLength(name: string, input: unknown): number {
-  const detail = calls.detailOf(name, input) || (JSON.stringify(input) ?? "");
+  const detail = typeof input === "string" ? input : calls.detailOf(name, input) || (JSON.stringify(input) ?? "");
   return Math.min(ARGS_CHARS, jsonLength(oneLine(cut(detail, 4 * ARGS_CHARS))) + BLANKING);
 }
 
@@ -1742,7 +1840,9 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
           ...(res?.subagent && { subagent: res.subagent }),
         },
         fields: res ? [field("result", answerOf(res.content))] : [],
-        input: { name: r.name ?? "", value: r.input, estimate: argsLength(r.name ?? "", r.input) },
+        ...(r.input != null && {
+          input: { name: r.name ?? "", value: r.input, estimate: argsLength(r.name ?? "", r.input) },
+        }),
         at: isAt(r),
         opener: false,
         final: false,
@@ -1913,9 +2013,9 @@ export interface ResolveAnswer {
 }
 
 /** What a reference names, or why it cannot be found. */
-export function resolve(given: string): ResolveAnswer | Missing {
+export function resolve(given: string, o: { page?: string } = {}): ResolveAnswer | Missing {
   try {
-    const at = locate(given);
+    const at = locate(given, o);
     const host = at.src.host;
     const redact = secretsRedactor();
     if (!at.turn) {

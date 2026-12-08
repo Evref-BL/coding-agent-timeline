@@ -142,7 +142,8 @@ tool makes its own report command of the package's `report` function.
 A maintainer opens a report someone sent them with `open`. It reads only the
 report's data, checks that it holds what the page reads, and writes it into
 their own copy of the page, as `opened-<name>`: nothing the sender wrote runs
-on their machine.
+on their machine. An agent asks it what it asks of this machine's sessions, with `--page`:
+[Agent access](docs/agent-access.md#a-page) says how.
 
 ```sh
 npx @evref-bl/coding-agent-timeline open report-1a2b3c4d.html

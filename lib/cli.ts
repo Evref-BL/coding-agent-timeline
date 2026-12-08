@@ -59,16 +59,16 @@ ${" ".repeat(indent + command.length + 1)}[--evidence FILE]... [--plugin NAME]..
 const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [--reuse] [--spans] [--open]
        ${reportSynopsis(`${TIMELINE} report`, 7)}
        ${TIMELINE} open FILE [--out FILE] [--open]
-       ${TIMELINE} sessions [--all | --project NAME] [--since TIME] [--until TIME] [--limit N]
-       ${TIMELINE} search WORDS... [--who WHO]... [--kind KIND]...
+       ${TIMELINE} sessions [--all | --project NAME] [--since TIME] [--until TIME] [--limit N] [--page FILE]
+       ${TIMELINE} search WORDS... [--who WHO]... [--kind KIND]... [--page FILE]
        ${" ".repeat(TIMELINE.length)}        [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
-       ${TIMELINE} show REF [--size CHARS]
-       ${TIMELINE} resolve REF
+       ${TIMELINE} show REF [--size CHARS] [--page FILE]
+       ${TIMELINE} resolve REF [--page FILE]
        ${TIMELINE} calls [--tool NAME]... [--args WORDS]... [--who WHO] [--failed] [--by DIM]... [--split TIME]
-       ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
-       ${TIMELINE} cost [--who WHO] [--by DIM]... [--split TIME]
+       ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N] [--page FILE]
+       ${TIMELINE} cost [--who WHO] [--by DIM]... [--split TIME] [--page FILE]
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
-       ${TIMELINE} events [--kind KIND]... [--since TIME] [--until TIME] [--limit N]
+       ${TIMELINE} events [--kind KIND]... [--since TIME] [--until TIME] [--limit N] [--page FILE]
        ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh]
        ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
        ${TIMELINE} page [--repo NAME] [--mark REF]... [--plugin NAME]... [--out FILE]
@@ -154,7 +154,7 @@ its own script and nothing else: nothing the sender wrote runs on your machine."
   --open           open it once written, in the app that opens .html files
 
 ${wrap(
-  "sessions, search, show, resolve, calls, cost, events and prs answer an agent's questions about this machine's past sessions, \
+  "sessions, search, show, resolve, calls, cost, events and prs answer an agent's questions about this machine's past sessions, or a page's, \
 in one line of JSON. They tell the person's own words from what the host adds to them, name each session, message and call by \
 a reference that show and resolve take back, and blank strings shaped like secrets. docs/agent-access.md says what \
 each answers. page writes the timeline page of what they found, for the person to open.",
@@ -177,6 +177,9 @@ each answers. page writes the timeline page of what they found, for the person t
   --since TIME     from a day, such as 2026-11-01, or a time, such as
   --until TIME     2026-11-01T14:05; and before then, the day given included
   --limit N        at most N hits (default 10) or sessions (default 20)
+  --page FILE      the sessions of a page of the timeline, such as a session's
+                   report someone sent, instead of this machine's; not for prs
+                   or page
   show REF         the turn around a reference: its prompt, the agent's text,
                    the calls with their arguments in short and their results;
                    for a session, its turns

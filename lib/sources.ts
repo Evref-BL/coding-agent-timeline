@@ -177,6 +177,9 @@ export interface MessageRecord extends RecordBase {
   /** The folder and the git branch it was written in, where recorded. */
   cwd: string | null;
   branch: string | null;
+  /** A prompt's number in its session's whole transcript, where the source
+   * holds it but not the whole transcript, as a page cut to a window. */
+  n?: number;
 }
 
 /** A tool call. */

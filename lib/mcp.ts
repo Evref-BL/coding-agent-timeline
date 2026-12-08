@@ -26,7 +26,7 @@ const TITLES: Record<CommandName, string> = {
 };
 
 const INSTRUCTIONS =
-  "Answers about the coding agent sessions this machine keeps: what was asked, said and done, where, " +
+  "Answers about the coding agent sessions this machine keeps, or a page of the timeline holds (page): what was asked, said and done, where, " +
   "and the pull requests the work went to; page writes their timeline page for the person to open. Each answer names sessions, messages and calls by references that " +
   "show and resolve take back. Without all, project or session, a tool looks in the sessions started in the " +
   "working folder or under it.";
