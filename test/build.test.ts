@@ -128,9 +128,13 @@ test("the page, its data and the spans stay what they were", () => {
   const r = run(["--spans"]);
   assert.equal(r.status, 0, r.log);
   expect(stable(r.data), "local", "data.json");
-  // A Codex call's arguments name the folder it ran in, on the test's machine.
+  // A Codex call's arguments name the folder it ran in, on the test's
+  // machine, with its separators, escaped twice.
   const at = (p: string) => JSON.stringify(JSON.stringify(p).slice(1, -1)).slice(1, -1);
-  expect(r.spans!.replaceAll(at(tmp), "/tmp").replaceAll(tmp, "/tmp"), "local", "host.jsonl");
+  const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const under = new RegExp(`${literal(at(tmp))}((?:${literal(at(path.sep))}[\\w.-]+)*)`, "g");
+  const spans = r.spans!.replace(under, (_, rest: string) => "/tmp" + rest.split(at(path.sep)).join("/"));
+  expect(spans.replaceAll(tmp, "/tmp"), "local", "host.jsonl");
   // Each host's spans name it, and its models' provider.
   const named = new Set(
     r
