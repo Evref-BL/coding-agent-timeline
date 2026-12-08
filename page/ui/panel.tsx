@@ -1,7 +1,9 @@
+import { env } from "../environment.ts";
 // The panel beside the timeline: what is in view, what a search found, the
 // turn selected, or what a click picked, a commit, a call or a session.
 
-import { Fragment, render, type ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
+import { render } from "./render.ts";
 import {
   D,
   EVIDENCE,
@@ -839,5 +841,5 @@ export function mountPanel() {
   render(<Panel />, panel);
   // A click in the panel takes away the ring a key gave it, which the
   // browser keeps on what has the focus already.
-  panel.addEventListener("pointerdown", () => document.activeElement === panel && panel.blur());
+  env.listen(panel, "pointerdown", () => env.active() === panel && panel.blur());
 }

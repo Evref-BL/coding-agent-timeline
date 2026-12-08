@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // When the counts over the timeline follow the view, and what hides lanes and
 // shows them again.
 
@@ -12,8 +13,8 @@ import { hideTip } from "./ui/tip.tsx";
 // it rests, not at each move.
 let statTimer;
 export function updateStats() {
-  clearTimeout(statTimer);
-  statTimer = setTimeout(settleView, 60);
+  env.clearTimeout(statTimer);
+  statTimer = env.setTimeout(settleView, 60);
 }
 
 // ---- Hidden lanes ---------------------------------------------------------
@@ -21,7 +22,7 @@ export const setHidden = (key, hide) => setHiddenMany([key], hide);
 export function setHiddenMany(keys, hide) {
   state.hiddenLanes = toggled(state.hiddenLanes, keys, hide);
   try {
-    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...state.hiddenLanes]));
+    env.storage.setItem(HIDDEN_KEY, JSON.stringify([...state.hiddenLanes]));
   } catch {}
   state.gut = -1;
   state.hover = null;

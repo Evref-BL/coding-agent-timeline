@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // Markers and saved views.
 
 import { signal, type ReadonlySignal } from "@preact/signals";
@@ -33,7 +34,7 @@ const MARKERS_KEY = D.span ? "usage-timeline.export.markers." + EXPORT_ID : "usa
 const VIEWS_KEY = D.span ? "usage-timeline.export.views." + EXPORT_ID : "usage-timeline.views";
 const loadList = (key, none) => {
   try {
-    const v = JSON.parse(localStorage.getItem(key) || "null");
+    const v = JSON.parse(env.storage.getItem(key) || "null");
     return Array.isArray(v) ? v : none;
   } catch {
     return none;
@@ -131,15 +132,18 @@ const inPlaceOf = <T extends Marker | SavedView>(item: T, next: T): T => {
 // once the typing pauses, and as the page is left.
 let saveLater: ReturnType<typeof setTimeout> | null = null;
 function saveMarkers() {
-  if (saveLater !== null) clearTimeout(saveLater);
+  if (saveLater !== null) env.clearTimeout(saveLater);
   saveLater = null;
   try {
-    localStorage.setItem(MARKERS_KEY, JSON.stringify(markerList.value));
+    env.storage.setItem(MARKERS_KEY, JSON.stringify(markerList.value));
   } catch {}
 }
-addEventListener("pagehide", () => {
+const savePending = () => {
   if (saveLater !== null) saveMarkers();
-});
+};
+env.listenGlobal("pagehide", savePending);
+// An embedding's surface taken out, or its data replaced, is a page left.
+env.onLeave(savePending);
 /** Keeps the markers `next`; `redraw` false for a change the timeline does
  * not show, a comment's, which is saved once the typing pauses. */
 function keepMarkers(next: Marker[], redraw = true) {
@@ -148,14 +152,14 @@ function keepMarkers(next: Marker[], redraw = true) {
     saveMarkers();
     draw();
   } else {
-    if (saveLater !== null) clearTimeout(saveLater);
-    saveLater = setTimeout(saveMarkers, 400);
+    if (saveLater !== null) env.clearTimeout(saveLater);
+    saveLater = env.setTimeout(saveMarkers, 400);
   }
 }
 function keepViews(next: SavedView[]) {
   viewList.value = next;
   try {
-    localStorage.setItem(VIEWS_KEY, JSON.stringify(next));
+    env.storage.setItem(VIEWS_KEY, JSON.stringify(next));
   } catch {}
 }
 export const markerX = (m) => xOf(m.t - T0);
@@ -237,7 +241,7 @@ export const markersText = (a: number, b: number) => markersIn(a, b).map(markerT
  * it first opens. */
 export const firstOpen = (() => {
   try {
-    return localStorage.getItem(MARKERS_KEY) === null;
+    return env.storage.getItem(MARKERS_KEY) === null;
   } catch {
     return true;
   }
@@ -277,7 +281,7 @@ export function stepMarker(d) {
   const m = d < 0 ? markers.value.findLast((m) => m.t < c - eps) : markers.value.find((m) => m.t > c + eps);
   if (m) centreOn(m.t - T0);
 }
-const captureView = (n: string): SavedView => ({
+export const captureView = (n: string): SavedView => ({
   n,
   a: view.a + T0,
   b: view.b + T0,
@@ -321,14 +325,14 @@ export function recallSavedView(key: number) {
 export function recallView(v) {
   state.hiddenLanes = new Set(v.hidden || []);
   try {
-    localStorage.setItem(HIDDEN_KEY, JSON.stringify([...state.hiddenLanes]));
+    env.storage.setItem(HIDDEN_KEY, JSON.stringify([...state.hiddenLanes]));
   } catch {}
   state.solo = Object.fromEntries(Object.entries<string[]>(v.solo || {}).map(([g, ks]) => [g, new Set(ks)]));
   state.open = { ...state.open, ...v.open };
   state.shut = new Set(v.shut || []);
   state.hiddenMarks = new Set(v.marks || []);
   try {
-    localStorage.setItem(MARKS_KEY, JSON.stringify([...state.hiddenMarks]));
+    env.storage.setItem(MARKS_KEY, JSON.stringify([...state.hiddenMarks]));
   } catch {}
   const p = v.project == null ? -1 : D.projects.indexOf(v.project);
   state.project = p;

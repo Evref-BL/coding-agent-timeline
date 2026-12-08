@@ -1,0 +1,45 @@
+import "./main.ts";
+import type { TimelineView } from "../browser/contracts.ts";
+import { T0 } from "./data.ts";
+import { state, view, readColors } from "./state.ts";
+import { refOf } from "./refs.ts";
+import { openRef } from "./controls.ts";
+import { setView as placeView } from "./pointer.ts";
+import { drawAll, clearHighlights } from "./draw.ts";
+import { captureView, recallView, type SavedView } from "./markers.ts";
+import { typed, typeSearch, searchNow } from "./controls.ts";
+
+export function getView(): TimelineView {
+  const target = state.pick ?? (state.sel >= 0 ? { k: "turn" as const, i: state.sel } : null);
+  return { from: T0 + view.a, to: T0 + view.b, ref: target ? (refOf(target)?.ref ?? null) : null };
+}
+export const select = openRef;
+export function setView(next: TimelineView) {
+  if (
+    !Number.isFinite(next.from) ||
+    !Number.isFinite(next.to) ||
+    !Number.isFinite(new Date(next.from * 1000).getTime()) ||
+    !Number.isFinite(new Date(next.to * 1000).getTime()) ||
+    next.to - next.from < 60
+  )
+    throw new Error("A timeline view needs a finite range of at least one minute");
+  if (!next.ref || !openRef(next.ref)) clearHighlights();
+  placeView(next.from - T0, next.to - T0);
+}
+/** What a person set up in this core that its preferences do not keep:
+ * the filters, groups and folds a saved view holds, and the search. */
+export function carry(): { view: SavedView; q: string } {
+  return { view: captureView(""), q: typed.value };
+}
+/** Sets up what `carry` took from the core this one replaces. */
+export function resume(carried: { view: SavedView; q: string }) {
+  recallView(carried.view);
+  if (carried.q) {
+    typeSearch(carried.q);
+    searchNow();
+  }
+}
+export function refreshTheme() {
+  readColors();
+  drawAll();
+}

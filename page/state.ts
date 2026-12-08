@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // What the page shows and keeps: the view, the filters, the marks and the
 // colours, some of it kept in storage.
 
@@ -185,7 +186,7 @@ export const MARKS_KEY = D.span
   ? "usage-timeline.export.marks." + (D.id || `${D.span[0]}-${D.span[1]}`)
   : "usage-timeline.marks";
 try {
-  const v = JSON.parse(localStorage.getItem(MARKS_KEY) || "null");
+  const v = JSON.parse(env.storage.getItem(MARKS_KEY) || "null");
   if (Array.isArray(v)) state.hiddenMarks = new Set(v);
 } catch {}
 // A mark is on unless the legend hides it; one whose key starts with "+" is
@@ -205,12 +206,12 @@ export const SCOPE_KEY = D.span
   : "usage-timeline.scopeOff";
 try {
   if (Array.isArray(init.scope)) state.scope = new Set(init.scope.filter((k) => k in SCOPES));
-  const off = JSON.parse(localStorage.getItem(SCOPE_KEY) || "null");
+  const off = JSON.parse(env.storage.getItem(SCOPE_KEY) || "null");
   if (Array.isArray(off)) state.scope = new Set(Object.keys(SCOPES).filter((k) => !off.includes(k)));
 } catch {}
 export let colors: Record<string, any> = {};
 export function readColors() {
-  const cs = getComputedStyle(document.documentElement);
+  const cs = getComputedStyle(env.styleRoot());
   for (const k of [
     "pr",
     "surface",

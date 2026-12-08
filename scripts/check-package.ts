@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import esbuild from "esbuild";
 import { makeFixture } from "../test/fixture/make.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -74,10 +75,68 @@ try {
   fs.writeFileSync(path.join(project, "package.json"), JSON.stringify({ private: true, type: "module" }));
   npm(["install", "--no-audit", "--no-fund", tarball], project);
   const installed = path.join(project, "node_modules", ...NAME.split("/"));
-  for (const file of ["dist/lib/index.d.ts", "dist/template.html", "config.example.json", "docs/data.schema.json"])
+  for (const file of [
+    "dist/lib/index.d.ts",
+    "dist/template.html",
+    "dist/viewer.js",
+    "dist/browser/index.d.ts",
+    "dist/browser/contracts.d.ts",
+    "dist/browser/data.d.ts",
+    "config.example.json",
+    "docs/data.schema.json",
+  ])
     if (!fs.existsSync(path.join(installed, file))) throw new Error(`the package has no ${file}`);
-  const check = `import { report } from "${NAME}"; if (typeof report !== "function") process.exit(1);`;
+  assert(
+    fs.statSync(path.join(installed, "dist/viewer.js")).size <= 650 * 1024,
+    "the viewer exceeds its browser payload budget",
+  );
+  for (const file of fs
+    .readdirSync(path.join(installed, "dist"), { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".js"))) {
+    const text = fs.readFileSync(path.join(installed, "dist", file), "utf8");
+    assert(!/(?:from\s*|import\s*\()\s*["']cat:/.test(text), `${file} ships an unresolved build-only import`);
+  }
+  // The browser entry must import without reading document or window.
+  const check = `import { report } from "${NAME}"; import { createTimeline, mountTimeline, timelineSurfaces } from "${NAME}/viewer"; import { readData, dataVersion } from "${NAME}/data"; if (typeof report !== "function" || typeof mountTimeline !== "function" || typeof createTimeline !== "function" || !timelineSurfaces.includes("panel") || typeof readData !== "function" || typeof dataVersion !== "number") process.exit(1);`;
   run(process.execPath, ["--input-type=module", "-e", check], project, plainEnv);
+  fs.writeFileSync(
+    path.join(project, "consumer.ts"),
+    `import type { Timeline, TimelineOptions, TimelineSurface, TimelineView } from "${NAME}/viewer"; import type { PageData } from "${NAME}/data"; export function view(host: HTMLElement, side: HTMLElement, data: PageData, create: (options: TimelineOptions) => Timeline): TimelineView { const surface: TimelineSurface = "panel"; const timeline = create({ data, surfaces: { timeline: host } }); timeline.mount(surface, side); timeline.replaceData(data); return timeline.getView(); }`,
+  );
+  for (const [module, moduleResolution] of [
+    ["nodenext", "nodenext"],
+    ["esnext", "bundler"],
+  ]) {
+    fs.writeFileSync(
+      path.join(project, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          noEmit: true,
+          strict: true,
+          module,
+          moduleResolution,
+          target: "es2023",
+          lib: ["es2023", "dom"],
+          types: [],
+          skipLibCheck: false,
+        },
+      }),
+    );
+    run(process.execPath, [path.join(ROOT, "node_modules/typescript/bin/tsc"), "-p", project], project, plainEnv);
+  }
+  fs.writeFileSync(
+    path.join(project, "browser-entry.ts"),
+    `export { createTimeline, mountTimeline } from "${NAME}/viewer"; export { readData } from "${NAME}/data";`,
+  );
+  await esbuild.build({
+    absWorkingDir: project,
+    entryPoints: [path.join(project, "browser-entry.ts")],
+    bundle: true,
+    write: false,
+    platform: "browser",
+    format: "esm",
+    target: "es2023",
+  });
   // The build, by the installed command and by the sources, on the tests'
   // made-up machine: the same data, read with the plugin the package ships,
   // and a page written from its template.

@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // Zoom history: each range the view settles on, to step back and forth.
 
 import { dateOf, dfFull } from "./format.ts";
@@ -12,8 +13,8 @@ const zoomHist = [];
 let zoomAt_ = -1,
   zoomTimer = 0;
 export function noteRange() {
-  clearTimeout(zoomTimer);
-  zoomTimer = setTimeout(keepRange, 500);
+  env.clearTimeout(zoomTimer);
+  zoomTimer = env.setTimeout(keepRange, 500);
 }
 export function keepRange() {
   zoomTimer = 0;
@@ -28,14 +29,14 @@ export function keepRange() {
 }
 export function stepZoom(d) {
   if (zoomTimer) {
-    clearTimeout(zoomTimer);
+    env.clearTimeout(zoomTimer);
     keepRange();
   }
   const j = zoomAt_ + d;
   if (j < 0 || j >= zoomHist.length) return;
   zoomAt_ = j;
   setView(zoomHist[j][0], zoomHist[j][1]);
-  clearTimeout(zoomTimer);
+  env.clearTimeout(zoomTimer);
   zoomTimer = 0;
   updateZoom();
 }

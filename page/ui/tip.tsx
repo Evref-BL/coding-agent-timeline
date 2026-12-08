@@ -1,10 +1,12 @@
 // The tooltip: what the pointer is on, over the timeline or Align's view,
-// beside the pointer and inside the window. It renders, at once, what the
+// beside the pointer and inside the view. It renders, at once, what the
 // code that shows it says of what the pointer is on, and reads its size as
 // it renders, once for each content: following the pointer only moves it.
 // What it says on the timeline is here; on Align's view, in `ui/align.tsx`.
 
-import { Fragment, render, type ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
+import { env } from "../environment.ts";
+import { render } from "./render.ts";
 import { useLayoutEffect } from "preact/hooks";
 import { signal, untracked } from "@preact/signals";
 import {
@@ -76,12 +78,13 @@ let px = 0,
   ht = 0;
 
 function place() {
-  let x = px + 14,
-    y = py + 14;
-  if (x + w > innerWidth - 8) x = px - w - 14;
-  if (y + ht > innerHeight - 8) y = py - ht - 14;
-  tip.style.left = Math.max(8, x) + "px";
-  tip.style.top = Math.max(8, y) + "px";
+  const at = env.point(px, py, tip);
+  let x = at.x + 14,
+    y = at.y + 14;
+  if (x + w > at.right - 8) x = at.x - w - 14;
+  if (y + ht > at.bottom - 8) y = at.y - ht - 14;
+  tip.style.left = Math.max(at.left + 8, x) + "px";
+  tip.style.top = Math.max(at.top + 8, y) + "px";
 }
 
 // What it says follows what the pointer is on, given anew at each change,
@@ -96,8 +99,8 @@ function Tip() {
     if (!now) return;
     tip.hidden = false;
     const r = tip.getBoundingClientRect();
-    w = r.width;
-    ht = r.height;
+    w = env.standalone ? r.width : tip.offsetWidth;
+    ht = env.standalone ? r.height : tip.offsetHeight;
     place();
   });
   return now ? <Fragment key={now.n}>{untracked(() => now.say(now.h))}</Fragment> : null;
@@ -129,6 +132,7 @@ export function hideTip() {
   tip.hidden = true;
   on.value = null;
 }
+env.onLeave(hideTip);
 
 // ---- On the timeline ------------------------------------------------------------
 const clip = (s: string, n: number) => s.slice(0, n) + (s.length > n ? "…" : "");

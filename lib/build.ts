@@ -1298,7 +1298,7 @@ function report(data: PageData, inDepth: InDepth, redact: Redactor, keep: Iterab
 /** What a page may run and load: its own script, named by its hash, and
  * nothing from elsewhere. Markup the data brings, from a commit message to a
  * page someone sent, runs nothing and sends nothing. */
-function policy(template: string): string {
+export function pagePolicy(template: string): string {
   const script = /<script type="module">([^]*?)<\/script>/.exec(template)?.[1];
   if (script == null) throw new Error('the template is to hold its script in <script type="module">');
   const hash = crypto.createHash("sha256").update(script, "utf8").digest("base64");
@@ -1313,7 +1313,7 @@ const TEMPLATE = new URL(
 );
 
 /** From the sources, builds the template when it is missing or older than
- * what it is built from, before any data is read: page/ with its
+ * what it is built from, before any data is read: page/ and browser/ with their
  * tsconfig.json, the build script, the root tsconfig.json, package-lock.json,
  * which pins the packages bundled into it, and the lock npm rewrites in
  * node_modules on each install. A clone runs as it is after `npm ci`, and
@@ -1321,12 +1321,16 @@ const TEMPLATE = new URL(
 export async function ensureTemplate(): Promise<void> {
   if (!import.meta.url.endsWith(".ts")) return;
   const root = new URL("../", import.meta.url);
-  const page = fileURLToPath(new URL("page/", root));
+  const folders = ["page/", "browser/"].map((folder) => fileURLToPath(new URL(folder, root)));
   const script = new URL("scripts/build-page.ts", root);
-  const built = fs.existsSync(TEMPLATE) ? fs.statSync(TEMPLATE).mtimeMs : 0;
+  const outputs = [TEMPLATE, new URL("dist/viewer.js", root), new URL("dist/browser/data.js", root)];
+  const built = Math.min(...outputs.map((file) => (fs.existsSync(file) ? fs.statSync(file).mtimeMs : 0)));
   const sources = [
-    ...fs.readdirSync(page, { recursive: true, encoding: "utf8" }).map((f) => path.join(page, f)),
+    ...folders.flatMap((folder) =>
+      fs.readdirSync(folder, { recursive: true, encoding: "utf8" }).map((f) => path.join(folder, f)),
+    ),
     fileURLToPath(script),
+    ...["lib/data.ts", "lib/data-rules.ts"].map((file) => fileURLToPath(new URL(file, root))),
     ...["tsconfig.json", "package-lock.json", "node_modules/.package-lock.json"]
       .map((f) => fileURLToPath(new URL(f, root)))
       .filter((f) => fs.existsSync(f)),
@@ -1355,7 +1359,7 @@ export function writePage(dir: string, blob: string, out = path.join(dir, "timel
   }
   const held = template.split("/*POLICY*/");
   if (held.length !== 2) throw new Error("the template is to hold /*POLICY*/ once");
-  const parts = held.join(policy(template)).split("/*DATA*/");
+  const parts = held.join(pagePolicy(template)).split("/*DATA*/");
   if (parts.length !== 2) throw new Error("the template is to hold /*DATA*/ once");
   // The data packed: gzip, in base64, which the page unpacks as it opens. It
   // is about a third of its JSON, and no text in it can close its element.

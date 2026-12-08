@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // The page: its modules, each run once as it opens, depth first in the order
 // their imports reach them, not the order listed here; then its first draw. A module's `let` is set only in that module, by a setter of its
 // own when another module needs to.
@@ -72,9 +73,7 @@ const reloaded = HIST && ours(history.state);
 setRestoring(reloaded);
 renderPanel();
 setRestoring(false);
-document
-  .querySelector(`#presets button[data-span="${D.span ? "all" : "604800"}"]`)
-  .setAttribute("aria-pressed", "true");
+env.query(`#presets button[data-span="${D.span ? "all" : "604800"}"]`).setAttribute("aria-pressed", "true");
 if (reloaded) restoreSel(history.state);
 keepRange();
 
@@ -93,10 +92,10 @@ function openAddressRef() {
   if (asked.view) setView(asked.view[0] - T0, asked.view[1] - T0);
   keepRange();
 }
-if (!reloaded) openAddressRef();
+if (env.standalone && !reloaded) openAddressRef();
 // Back and Forward between the page's own entries change the address too:
 // those restore what they were on, and only a new address opens its
 // reference.
-addEventListener("hashchange", () => {
+env.listenGlobal("hashchange", () => {
   if (!(HIST && ours(history.state))) openAddressRef();
 });

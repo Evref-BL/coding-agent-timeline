@@ -1,6 +1,7 @@
+import { env } from "./environment.ts";
 // The page's own elements, found once.
 
-export const $ = (id: string): any => document.getElementById(id);
+export const $ = (id: string): any => env.byId(id);
 // Mac keys or the others', in tooltips and the keys sheet.
 export const MAC = /Mac|iP/.test(navigator.platform);
 export const wrap = $("wrap"),

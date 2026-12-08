@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // Where each lane goes and how tall it is: the rows, the vertical zoom and
 // the canvas's size.
 
@@ -71,7 +72,7 @@ export let VK = [],
   RH = 5,
   CALLH = 0;
 try {
-  state.vz = Math.min(4, Math.max(0.6, +localStorage.getItem("usage-timeline.vz") || 1));
+  state.vz = Math.min(4, Math.max(0.6, +env.storage.getItem("usage-timeline.vz") || 1));
 } catch {
   state.vz = 1;
 }
@@ -107,7 +108,7 @@ const scales = signal<Scales>(
   Object.freeze(
     (() => {
       try {
-        const v = JSON.parse(localStorage.getItem(HEIGHTS_KEY) || "null");
+        const v = JSON.parse(env.storage.getItem(HEIGHTS_KEY) || "null");
         return v && typeof v === "object" ? v : init.heights || {};
       } catch {
         return init.heights || {};
@@ -129,7 +130,7 @@ export function setLaneScale(key: string, f: number | null) {
 /** Keeps the heights in storage. */
 export const keepHeights = () => {
   try {
-    localStorage.setItem(HEIGHTS_KEY, JSON.stringify(scales.peek()));
+    env.storage.setItem(HEIGHTS_KEY, JSON.stringify(scales.peek()));
   } catch {}
 };
 const laneRH = (key) => {
@@ -142,7 +143,7 @@ export function vzoom(f, anchorY) {
   const before = (wrap.scrollTop + anchorY) / Math.max(1, totalH);
   state.vz = Math.min(4, Math.max(0.6, state.vz * f));
   try {
-    localStorage.setItem("usage-timeline.vz", String(state.vz));
+    env.storage.setItem("usage-timeline.vz", String(state.vz));
   } catch {}
   relayout();
   wrap.scrollTop = Math.max(0, before * totalH - anchorY);
@@ -406,7 +407,7 @@ export function relayout() {
   syncRange();
 }
 function resize() {
-  dpr = window.devicePixelRatio || 1;
+  dpr = env.window.devicePixelRatio || 1;
   W = wrap.clientWidth;
   H = wrap.clientHeight;
   GUTTER = W < 600 ? 128 : 210;
@@ -417,8 +418,8 @@ function resize() {
   placeFold();
   drawAll();
 }
-new ResizeObserver(() => {
+new env.ResizeObserver(() => {
   resize();
   drawOverview();
 }).observe(wrap);
-wrap.addEventListener("scroll", () => draw(), { passive: true });
+env.listen(wrap, "scroll", () => draw(), { passive: true });

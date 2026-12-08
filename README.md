@@ -26,6 +26,9 @@ The page shows Claude Code's sessions. The [agent commands](docs/agent-access.md
 
 The picture is a made-up day, which `npm run screenshot` draws again.
 
+Other applications can [embed the same viewer](docs/embedding.md), whole or
+its parts in their own layout, through the package's browser entry.
+
 ## Build
 
 It needs Node.js 22.15 or later and git; `gh` to read GitHub, `glab` to read

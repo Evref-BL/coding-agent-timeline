@@ -1,6 +1,6 @@
 // The project the page shows, among the controls: all of them, or one.
 
-import { render } from "preact";
+import { render } from "./render.ts";
 import { D } from "../data.ts";
 import { $ } from "../dom.ts";
 import { state } from "../state.ts";

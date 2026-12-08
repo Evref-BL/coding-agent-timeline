@@ -4,7 +4,8 @@
 // do Align's rows, which it lays out again as it renders. And what the
 // tooltip says over the view.
 
-import { render, type ComponentChildren } from "preact";
+import { type ComponentChildren } from "preact";
+import { render } from "./render.ts";
 import { useLayoutEffect } from "preact/hooks";
 import { D, P, PROMPT_KINDS, cD, cDe, cF, cS, cT } from "../data.ts";
 import { fmt, fmtDur } from "../format.ts";

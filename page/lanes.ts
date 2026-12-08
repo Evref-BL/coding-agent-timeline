@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // Which lanes there are and in what order: hidden lanes, solo, sorting,
 // and how much runs at once.
 
@@ -50,7 +51,7 @@ export function buildRunning() {
 // naming one of its lanes.
 export const HIDDEN_KEY = D.span ? "usage-timeline.export.hidden." + EXPORT_ID : "usage-timeline.hidden";
 try {
-  state.hiddenLanes = new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]"));
+  state.hiddenLanes = new Set(JSON.parse(env.storage.getItem(HIDDEN_KEY) || "[]"));
 } catch {}
 export const itemKey = (t, i) => "x:" + t.key + "/" + D.projects[t.items[i].p] + "/" + t.items[i].n;
 export const repoKey = (r) => "r:" + repoNames[r].toLowerCase();
@@ -68,7 +69,7 @@ const SAFE_KEY = D.span
 state.soloSafe = new Set(
   (() => {
     try {
-      const v = JSON.parse(localStorage.getItem(SAFE_KEY) || "null");
+      const v = JSON.parse(env.storage.getItem(SAFE_KEY) || "null");
       return Array.isArray(v) ? v : init.soloSafe || [];
     } catch {
       return init.soloSafe || [];
@@ -77,7 +78,7 @@ state.soloSafe = new Set(
 );
 const keepSafe = () => {
   try {
-    localStorage.setItem(SAFE_KEY, JSON.stringify([...state.soloSafe]));
+    env.storage.setItem(SAFE_KEY, JSON.stringify([...state.soloSafe]));
   } catch {}
 };
 export const soloOn = (g, key) => !soloed(g) || state.solo[g].has(key) || state.soloSafe.has(key);
@@ -143,7 +144,7 @@ const orderSignal = signal<Order>(
   (() => {
     let o: unknown;
     try {
-      o = JSON.parse(localStorage.getItem(ORDER_KEY) || "null");
+      o = JSON.parse(env.storage.getItem(ORDER_KEY) || "null");
     } catch {}
     return readOrder(o || init.order);
   })(),
@@ -275,7 +276,7 @@ function setOrder(next: Order) {
 }
 function storeOrder() {
   try {
-    localStorage.setItem(ORDER_KEY, JSON.stringify(order.value));
+    env.storage.setItem(ORDER_KEY, JSON.stringify(order.value));
   } catch {}
 }
 /** Whether the lanes are in an order of their own: some moved by hand, or a
@@ -345,14 +346,14 @@ function setSoloPick(on) {
   soloPick = on;
   relayout();
 }
-addEventListener("keydown", (e) => {
+env.listenGlobal("keydown", (e) => {
   if (
     !(e.target as Element).closest?.("input, textarea, select") &&
     (e.key === "Shift" || e.key === (MAC ? "Meta" : "Control"))
   )
     setSoloPick(true);
 });
-addEventListener("keyup", (e) => {
+env.listenGlobal("keyup", (e) => {
   if (!multiKey(e) && !e.shiftKey) setSoloPick(false);
 });
-addEventListener("blur", () => setSoloPick(false));
+env.listenGlobal("blur", () => setSoloPick(false));

@@ -2,7 +2,7 @@
 // lanes shown. They follow the view once it settles, as the panel's In view
 // does, not at each move of a drag.
 
-import { render } from "preact";
+import { render } from "./render.ts";
 import { D, KINDS, N, P, PK, S, cF, cK, cS, cSe, noun, prRepo, repoNames, repoOf, work } from "../data.ts";
 import { COST_TIP, WORK_TIP, fmtN, fmtUsd, fmtWork, lowerBound, priceTip } from "../format.ts";
 import { $ } from "../dom.ts";

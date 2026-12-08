@@ -1,7 +1,7 @@
 // The header's line of totals: all the data holds, its agents' work in the
 // same terms as the counts of the view, and when and how the page was made.
 
-import { render } from "preact";
+import { render } from "./render.ts";
 import { D, EXPORT_KEEP, N, P, REPORT, S, counted, noun, work } from "../data.ts";
 import { COST_TIP, WORK_TIP, fmtN, fmtUsd, fmtWork, priceTip } from "../format.ts";
 import { $ } from "../dom.ts";

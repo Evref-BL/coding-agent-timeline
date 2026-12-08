@@ -1,7 +1,7 @@
 // Hidden, a popover of the toolbar while lanes are hidden: the lanes hidden,
 // to show again.
 
-import { render } from "preact";
+import { render } from "./render.ts";
 import { RT, S, cap, repoIdx, repoNames } from "../data.ts";
 import { $ } from "../dom.ts";
 import { sessionName } from "../search.ts";

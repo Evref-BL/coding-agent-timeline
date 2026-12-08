@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // The exact range, the selection history and the folds.
 
 import { D, P, T0 } from "./data.ts";
@@ -27,7 +28,7 @@ export function syncRange() {
     ["to", view.b],
   ] as const) {
     const el = $(id);
-    if (document.activeElement !== el) {
+    if (env.active() !== el) {
       el.value = toInput(t);
       el.removeAttribute("aria-invalid");
     }
@@ -42,14 +43,14 @@ function applyRange() {
   if (!bad && (Math.abs(a - view.a) > 30 || Math.abs(b - view.b) > 30)) setView(a, b);
 }
 for (const id of ["from", "to"]) {
-  $(id).addEventListener("change", applyRange);
-  $(id).addEventListener("keydown", (e) => {
+  env.listen($(id), "change", applyRange);
+  env.listen($(id), "keydown", (e) => {
     if (e.key === "Enter") {
       applyRange();
-      e.target.blur();
+      (e.target as HTMLElement).blur();
     }
   });
-  $(id).addEventListener("blur", syncRange);
+  env.listen($(id), "blur", syncRange);
 }
 
 // ---- Selection history ------------------------------------------------------
@@ -59,13 +60,13 @@ for (const id of ["from", "to"]) {
 // build it was made in: after a reload, one of another build is left alone,
 // its numbers pointing at other things. An export's preview, in a frame of
 // the page, keeps none, its entries would mix with the page's.
-export const HIST = window.parent === window,
+export const HIST = env.standalone && env.window.parent === window,
   BUILD = `${D.built || ""}|${D.id || ""}`;
 // What each entry selected, by number, and the last one: the tab keeps them
 // through a reload, for the buttons' tooltips and for forward.
 let { trail, histTop } = (() => {
   try {
-    const v = JSON.parse(sessionStorage.getItem("usage-timeline.trail") || "{}");
+    const v = JSON.parse(env.session.getItem("usage-timeline.trail") || "{}");
     if (v.b === BUILD && Array.isArray(v.trail)) return { trail: v.trail, histTop: +v.top || 0 };
   } catch {}
   return { trail: [], histTop: 0 };
@@ -80,7 +81,7 @@ export function setRestoring(on) {
 }
 const keepTrail = () => {
   try {
-    sessionStorage.setItem("usage-timeline.trail", JSON.stringify({ b: BUILD, top: histTop, trail }));
+    env.session.setItem("usage-timeline.trail", JSON.stringify({ b: BUILD, top: histTop, trail }));
   } catch {}
 };
 const selNow = () => ({
@@ -163,7 +164,7 @@ export function restoreSel(s) {
   keepTrail();
   updateHistory();
 }
-addEventListener("popstate", (e) => {
+env.listenGlobal("popstate", (e) => {
   if (HIST && ours(e.state)) restoreSel(e.state);
   else updateHistory();
 });
@@ -175,7 +176,7 @@ $("fwd").onclick = () => history.forward();
 // what is open in it; the header folds into its title. The page keeps both.
 export const folds = (() => {
   try {
-    const v = JSON.parse(localStorage.getItem("usage-timeline.folds") || "{}");
+    const v = JSON.parse(env.storage.getItem("usage-timeline.folds") || "{}");
     return { panel: v.panel === true, top: v.top === true };
   } catch {
     return { panel: false, top: false };
@@ -192,7 +193,7 @@ export function foldTip() {
 // timeline's axis while it is folded, clear of a scrollbar that takes room.
 export function placeFold() {
   const b = $("foldPanel"),
-    home = folds.panel ? document.querySelector(".tl-box") : $("panelBox");
+    home = folds.panel ? env.query(".tl-box") : $("panelBox");
   if (b.parentNode !== home) home.appendChild(b);
   const box = folds.panel ? wrap : panel;
   b.style.right = box.offsetWidth - box.clientWidth - box.clientLeft + (folds.panel ? 4 : 8) + "px";
@@ -200,16 +201,16 @@ export function placeFold() {
 }
 // The panel's scrollbar comes and goes with what it shows, which In view
 // renders on its own once the view settles: the fold follows the scrollbar.
-new ResizeObserver(() => placeFold()).observe(panel);
+new env.ResizeObserver(() => placeFold()).observe(panel);
 export function applyFolds() {
-  document.querySelector("main").classList.toggle("panel-folded", folds.panel);
+  env.query("main").classList.toggle("panel-folded", folds.panel);
   const b = $("foldPanel");
   placeFold();
   b.textContent = folds.panel ? "«" : "»";
   b.setAttribute("aria-expanded", String(!folds.panel));
   b.setAttribute("aria-label", folds.panel ? "Unfold the panel" : "Fold the panel");
   foldTip();
-  document.body.classList.toggle("top-folded", folds.top);
+  env.rootClass("top-folded", folds.top);
   const t = $("foldTop"),
     tip = folds.top
       ? "Unfold the header: the controls, the counts, the legend and the range strip"
@@ -222,6 +223,6 @@ export function setFold(k, v) {
   folds[k] = v;
   applyFolds();
   try {
-    localStorage.setItem("usage-timeline.folds", JSON.stringify(folds));
+    env.storage.setItem("usage-timeline.folds", JSON.stringify(folds));
   } catch {}
 }

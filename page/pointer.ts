@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // The pointer on the timeline: its cursor line, moving and zooming the
 // view, and dragging lanes.
 
@@ -25,11 +26,11 @@ export let cursorX = null;
 // have scrolled or zoomed under it since.
 let pointerAt: { cx: number; cy: number } | null = null;
 let ovDown = null;
-ov.addEventListener("pointerdown", (e) => {
+env.listen(ov, "pointerdown", (e) => {
   ov.setPointerCapture(e.pointerId);
   ovDown = e.offsetX;
 });
-ov.addEventListener("pointerup", (e) => {
+env.listen(ov, "pointerup", (e) => {
   if (ovDown == null) return;
   const w = ov.clientWidth,
     t = (x) => ovA + (x / w) * (ovB - ovA);
@@ -48,13 +49,14 @@ export function setView(a, b) {
   let span = Math.min(maxSpan, Math.max(minSpan, b - a));
   const c = (a + b) / 2;
   placeView(c - span / 2, c + span / 2);
-  document.querySelectorAll("#presets button").forEach((btn) => btn.setAttribute("aria-pressed", "false"));
+  env.queryAll("#presets button").forEach((btn) => btn.setAttribute("aria-pressed", "false"));
   relayout();
 }
 export function zoomAt(t, f) {
   setView(t - (t - view.a) * f, t + (view.b - t) * f);
 }
-tl.addEventListener(
+env.listen(
+  tl,
   "wheel",
   (e) => {
     // Over the lane headers, the keys that pick lanes to solo scroll through them.
@@ -143,7 +145,7 @@ export function drawLaneDrag(top) {
   ctx.fillRect(0, y - 1, W, 3);
 }
 let sizing = null;
-tl.addEventListener("pointerdown", (e) => {
+env.listen(tl, "pointerdown", (e) => {
   if (e.button !== 0) return;
   const eh = e.offsetX < GUTTER ? hit(e) : null;
   if (eh && eh.kind === "edge") {
@@ -166,7 +168,7 @@ tl.addEventListener("pointerdown", (e) => {
     tl.setPointerCapture(e.pointerId);
   }
 });
-tl.addEventListener("pointermove", (e) => {
+env.listen(tl, "pointermove", (e) => {
   if (sizing) {
     const rh = Math.max(2, Math.min(60, sizing.rh0 + (e.clientY - sizing.y0) / Math.max(1, VK.length)));
     setLaneScale(sizing.key, rh / Math.max(1, RH));
@@ -205,7 +207,7 @@ tl.addEventListener("pointermove", (e) => {
   }
   hover(e);
 });
-tl.addEventListener("pointerup", (e) => {
+env.listen(tl, "pointerup", (e) => {
   if (sizing) {
     sizing = null;
     keepHeights();
@@ -235,14 +237,14 @@ tl.addEventListener("pointerup", (e) => {
   // pointer is: the event's own offsets may be stale by then.
   const cx = e.clientX,
     cy = e.clientY;
-  requestAnimationFrame(() => {
+  env.requestAnimationFrame(() => {
     if (drag || laneDrag) return;
     const r = tl.getBoundingClientRect();
     hover({ clientX: cx, clientY: cy, offsetX: cx - r.left, offsetY: cy - r.top });
   });
 });
 // A pointer the browser takes back ends a drag where it is.
-tl.addEventListener("pointercancel", () => {
+env.listen(tl, "pointercancel", () => {
   if (laneDrag) {
     laneDrag = null;
     tl.classList.remove("drag");
@@ -254,7 +256,7 @@ tl.addEventListener("pointercancel", () => {
     relayout();
   }
 });
-tl.addEventListener("pointerleave", () => {
+env.listen(tl, "pointerleave", () => {
   cursorX = null;
   placeCursor();
   if (!drag && !laneDrag) {
@@ -266,7 +268,7 @@ tl.addEventListener("pointerleave", () => {
 });
 // A double click zooms on the time it points at; on a lane header or a
 // group header, it is two clicks on what is there.
-tl.addEventListener("dblclick", (e) => {
+env.listen(tl, "dblclick", (e) => {
   const eh = hit(e);
   if (eh && eh.kind === "edge") {
     setLaneScale(eh.key, null);
@@ -306,27 +308,38 @@ function dropMarker() {
 }
 // The page's keys wait while a field or a modal dialog has them. The DOM says
 // a dialog closed by Esc is closed at once, before its close event.
-document.addEventListener("keydown", (e) => {
+env.listenRoot("keydown", (e) => {
   if (
     (e.target as HTMLElement).tagName === "INPUT" ||
     (e.target as HTMLElement).tagName === "SELECT" ||
     (e.target as HTMLElement).tagName === "TEXTAREA" ||
-    document.querySelector("dialog:modal")
+    env.modal()
   )
     return;
+  const act = (action: () => void) => {
+    if (!env.standalone) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    return action();
+  };
   const plain = !e.altKey && !e.metaKey && !e.ctrlKey;
   if (plain && e.key === "?") {
     e.preventDefault();
-    return openKeys();
+    return act(openKeys);
   }
-  if (plain && (e.key === "z" || e.key === "Z")) return stepZoom(e.shiftKey ? 1 : -1);
-  if (plain && (e.key === "m" || e.key === "M")) return dropMarker();
-  if (plain && (e.key === "," || e.key === ".")) return stepMarker(e.key === "," ? -1 : 1);
-  if (plain && /^[1-9]$/.test(e.key) && views.value[+e.key - 1]) return recallView(views.value[+e.key - 1]);
-  if (e.key === "Escape" && align) return closeAlign();
+  if (plain && (e.key === "z" || e.key === "Z")) return act(() => stepZoom(e.shiftKey ? 1 : -1));
+  if (plain && (e.key === "m" || e.key === "M")) return act(dropMarker);
+  if (plain && (e.key === "," || e.key === ".")) return act(() => stepMarker(e.key === "," ? -1 : 1));
+  if (plain && /^[1-9]$/.test(e.key) && views.value[+e.key - 1]) return act(() => recallView(views.value[+e.key - 1]));
+  if (e.key === "Escape" && align) return act(closeAlign);
   // A key that changes what the panel shows leaves the focus in it. Esc
   // goes back from a search, a pick or a turn to what is in view.
-  if (e.key === "Escape") keyKeepsFocus(state.q || state.pick || state.sel >= 0 ? "other" : "same", clearHighlights);
+  if (e.key === "Escape") {
+    if (env.standalone || state.q || state.pick || state.sel >= 0 || state.fsel || state.msgSel)
+      act(() => keyKeepsFocus(state.q || state.pick || state.sel >= 0 ? "other" : "same", clearHighlights));
+    return;
+  }
   if (
     (state.pick || state.sel >= 0) &&
     (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
@@ -335,7 +348,7 @@ document.addEventListener("keydown", (e) => {
     !e.ctrlKey
   ) {
     const d = e.key === "ArrowLeft" ? -1 : 1;
-    keyKeepsFocus("same", () => (state.pick ? stepPick(d) : stepPrompt(d, e.shiftKey)));
+    act(() => keyKeepsFocus("same", () => (state.pick ? stepPick(d) : stepPrompt(d, e.shiftKey))));
     e.preventDefault();
   }
 });

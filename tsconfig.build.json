@@ -4,6 +4,7 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": false,
+    "lib": ["es2023", "dom", "dom.iterable"],
     "rootDir": ".",
     "outDir": "dist",
     "declaration": true,

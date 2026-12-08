@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // Drawing the timeline: its lanes, calls, marks, and lane and group headers.
 
 import {
@@ -84,7 +85,7 @@ import { REPORTS, picked, reportCommand } from "./picks.ts";
 import { updateStats } from "./stats.ts";
 import { folds } from "./history.ts";
 
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+env.listen(env.window.matchMedia("(prefers-color-scheme: dark)"), "change", () => {
   readColors();
   drawAll();
 });
@@ -453,7 +454,7 @@ const ofPalette = (v: unknown): Colours =>
 const colours = signal<Colours>(
   (() => {
     try {
-      const v: unknown = JSON.parse(localStorage.getItem(COLORS_KEY) || "null");
+      const v: unknown = JSON.parse(env.storage.getItem(COLORS_KEY) || "null");
       return ofPalette(v && typeof v === "object" ? v : init.colors);
     } catch {
       return ofPalette(init.colors);
@@ -472,7 +473,7 @@ export function setColour(key: string, c: string) {
   else delete next[key];
   colours.value = Object.freeze(next);
   try {
-    localStorage.setItem(COLORS_KEY, JSON.stringify(next));
+    env.storage.setItem(COLORS_KEY, JSON.stringify(next));
   } catch {}
 }
 function drawColors(top, first) {

@@ -1,7 +1,7 @@
 // Order, a popover of the toolbar: the sort each group's lanes follow, and
 // the lanes moved by hand, to put back.
 
-import { render } from "preact";
+import { render } from "./render.ts";
 import { $ } from "../dom.ts";
 import { SORTS, order, orderChanged, ordered, pickSort, putBack, resetOrder, sortOf } from "../lanes.ts";
 import { Popover, removeSelf } from "./popover.tsx";

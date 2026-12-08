@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // The header's controls: the project, the search and its scope, and the
 // legend.
 
@@ -59,13 +60,13 @@ function runSearch() {
  * method, which leaves it unfinished until the composition ends. */
 export function typeSearch(text: string, composing = false) {
   typedSignal.value = text;
-  clearTimeout(qTimer);
-  qTimer = composing ? undefined : setTimeout(runSearch, 150);
+  env.clearTimeout(qTimer);
+  qTimer = composing ? undefined : env.setTimeout(runSearch, 150);
 }
 /** Runs now the search a key typed a moment ago, if it is still waiting. */
 export function searchNow() {
   if (qTimer === undefined) return;
-  clearTimeout(qTimer);
+  env.clearTimeout(qTimer);
   runSearch();
 }
 /** Empties the search field and the search. */
@@ -80,7 +81,7 @@ export function clearSearch() {
 export function openRef(text: string): boolean {
   const t = looksLikeRef(text) ? parseRef(text) : null;
   if (!t) return false;
-  clearTimeout(qTimer);
+  env.clearTimeout(qTimer);
   qTimer = undefined;
   clearSearch();
   openTarget(t, true);
@@ -99,14 +100,14 @@ export function goToRef(text: string) {
 export function setScope(scope: ReadonlySet<string>) {
   state.scope = scope;
   try {
-    localStorage.setItem(SCOPE_KEY, JSON.stringify(Object.keys(SCOPES).filter((k) => !state.scope.has(k))));
+    env.storage.setItem(SCOPE_KEY, JSON.stringify(Object.keys(SCOPES).filter((k) => !state.scope.has(k))));
   } catch {}
   if (state.q) {
     drawAll();
     renderPanel();
   }
 }
-document.querySelectorAll<HTMLElement>("#presets button").forEach(
+env.queryAll<HTMLElement>("#presets button").forEach(
   (b) =>
     (b.onclick = () => {
       if (b.dataset.span === "all") setView(dataStart - 3600, nowRel + 3600);
@@ -133,7 +134,7 @@ export const CTX_MAX = P.reduce((m, p) => Math.max(m, p.cx || 0), 0);
 export function setMarks(keys: string[], on: boolean) {
   for (const k of keys) setMark(k, on);
   try {
-    localStorage.setItem(MARKS_KEY, JSON.stringify([...state.hiddenMarks]));
+    env.storage.setItem(MARKS_KEY, JSON.stringify([...state.hiddenMarks]));
   } catch {}
   state.hover = null;
   hideTip();

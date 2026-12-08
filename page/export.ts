@@ -1,3 +1,4 @@
+import { env } from "./environment.ts";
 // Export: the view as a page of its own.
 
 import { signal, type ReadonlySignal } from "@preact/signals";
@@ -19,7 +20,6 @@ import {
   REPORT,
   RT,
   S,
-  SKELETON,
   T0,
   apEnd,
   cA,
@@ -39,7 +39,6 @@ import {
   maxDur,
   nowRel,
   pEnd,
-  pack,
   prRepo,
   repoNames,
   repoOf,
@@ -544,10 +543,7 @@ function exportOrder(keep: ReadonlySet<string>, dropped): View["order"] {
 }
 /** The page of an export: this page as it was served, holding `data`. */
 export async function exportHtml(data: PageData) {
-  const doc = SKELETON.cloneNode(true) as HTMLElement;
-  doc.querySelector("#data").textContent = await pack(JSON.stringify(data));
-  // oxlint-disable-next-line eslint/no-restricted-properties -- it reads the page's markup, writing none
-  return "<!doctype html>\n" + doc.outerHTML;
+  return env.exportPage(data);
 }
 export const fmtSize = (n: number) =>
   n < 1e6 ? `${Math.max(1, Math.round(n / 1e3)).toLocaleString()} KB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
@@ -561,7 +557,7 @@ export const exportName = () => {
 export const BLANKED = /\[redacted (?:secret|email|user|host)\]/g;
 /** Saves an export's page under `name`, where the browser asks where. */
 export async function saveExport(html: string, name: string) {
-  if (window.showSaveFilePicker) {
+  if (env.window.showSaveFilePicker) {
     try {
       const h = await showSaveFilePicker({
         suggestedName: name,
@@ -576,9 +572,9 @@ export async function saveExport(html: string, name: string) {
       if (e.name === "AbortError") return;
     }
   }
-  const a = document.createElement("a");
+  const a = env.document.createElement("a");
   a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
   a.download = name;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  env.setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
