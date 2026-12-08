@@ -32,7 +32,9 @@ const repoNamed = (r: string) =>
  * glab's --source-branch or -s. Naming none, it opens the branch it is on,
  * unless the command goes to another before it. */
 export function couldOpen(command: string, repo: string, head: string | null, on: string | null = null): boolean {
-  const words = shellWords(command);
+  // A command in $(…), `…` or (…), as url=$(gh pr create …) runs it, is
+  // read from its first word.
+  const words = shellWords(command).map((w) => w.replace(/^(?:[A-Za-z_]\w*=)?(?:\$\(|`|\()+/, ""));
   const at = words.findIndex(
     (w, i) =>
       ((w === "gh" && words[i + 1] === "pr") || (w === "glab" && words[i + 1] === "mr")) && words[i + 2] === "create",
@@ -43,7 +45,9 @@ export function couldOpen(command: string, repo: string, head: string | null, on
   for (let i = at + 3; i < words.length && !isOperator(words[i]); i++) {
     const m = /^(--?[\w-]+)(?:=(.*))?$/.exec(words[i]);
     if (!m) continue;
-    const value = () => unquoted(m[2] ?? (i + 1 < words.length && !isOperator(words[i + 1]) ? words[++i] : ""));
+    // The ) or ` that closes the command's $(…) or `…` is not the value's.
+    const value = () =>
+      unquoted(m[2] ?? (i + 1 < words.length && !isOperator(words[i + 1]) ? words[++i] : "")).replace(/[)`]+$/, "");
     if (m[1] === "--repo" || m[1] === "-R") r = repoNamed(value());
     else if (gh ? m[1] === "--head" || m[1] === "-H" : m[1] === "--source-branch" || m[1] === "-s")
       h = value().replace(/^[^:]*:/, "");

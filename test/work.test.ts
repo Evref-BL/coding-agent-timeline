@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { isMissing, stamp } from "../lib/access.ts";
 import { BuildError } from "../lib/errors.ts";
-import { placeOf } from "../lib/shell.ts";
+import { placeOf, scriptsRun, scriptsWritten } from "../lib/shell.ts";
 import { branchMoves, calls, changeKind, events, prs, toolMatcher } from "../lib/work.ts";
 import type { CallsAnswer, CallsOptions, EventsAnswer, PrsAnswer } from "../lib/work.ts";
 import { couldOpen } from "../lib/forges.ts";
@@ -562,6 +562,16 @@ describe("prs", () => {
     assert.ok(couldOpen("git switch -c x && git push -u origin x && gh pr create --fill", "example/big", "x", "main"));
     assert.ok(couldOpen("gh pr create --head x", "example/big", "x", "main"));
     assert.ok(!couldOpen("echo gh pr list", "example/big", "x"));
+    // In a command substitution, its words are read all the same.
+    assert.ok(couldOpen("url=$(gh pr create --repo example/big --head x 2>&1 | tail -1)", "example/big", "x", "main"));
+    assert.ok(couldOpen("n=`gh pr create --head x`", "example/big", "x", "main"));
+    assert.ok(!couldOpen("url=$(gh pr create --head y)", "example/big", "x", "main"));
+    // A here-document's text is input: its quotes and words are none of the
+    // command's.
+    const heredoc = (text: string, open: string) => `git commit -F - <<'EOF'\n${text}\nEOF\n${open}`;
+    assert.ok(couldOpen(heredoc("A session's report", "gh pr create --fill 2>&1 | tail -1"), "example/big", "x"));
+    assert.ok(!couldOpen(heredoc("gh pr create --head y", "echo done"), "example/big", "x"));
+    assert.ok(couldOpen("cat > b.md <<EOF\nit's done\nEOF\ngh pr create -F b.md --head x", "example/big", "x"));
   });
 
   test("reads the branches a command puts folders on", () => {
@@ -607,6 +617,27 @@ describe("prs", () => {
     ]);
     assert.deepEqual(branchMoves("git worktree add -b fix-t '$PWD/wt-t'", cwd), [
       { dir: path.resolve(cwd, "\\$PWD", "wt-t"), branch: "fix-t", from: cwd },
+    ]);
+    // A here-document's lines are text, not commands that move a folder,
+    // unless a shell reads them, or the command writes and then runs them.
+    assert.deepEqual(moves("git commit -F - <<'EOF'\nWhy git checkout main failed\nEOF\ngit checkout fix-u"), [
+      ["", "fix-u"],
+    ]);
+    assert.deepEqual(moves("cat > s.sh <<'X'\ngit checkout fix-v\nX"), []);
+    assert.deepEqual(moves('cat > "$S/s.sh" <<\'X\'\ngit checkout fix-v\nX\nchmod +x "$S/s.sh" && "$S/s.sh" 2>&1'), [
+      ["", "fix-v"],
+    ]);
+    assert.deepEqual(moves("bash -s <<'X'\ngit checkout fix-w\nX"), [["", "fix-w"]]);
+    // A script written by one call is read when a later one runs it.
+    assert.deepEqual(
+      [...scriptsWritten("cat > ~/s.sh <<'X'\ngit checkout fix-x\nX\nchmod +x ~/s.sh && echo written", cwd)],
+      [[path.join(os.homedir(), "s.sh"), "git checkout fix-x"]],
+    );
+    assert.deepEqual(scriptsWritten('cat > "$S/s.sh" <<X\nls\nX', cwd).size, 0);
+    assert.deepEqual(scriptsRun("cd t && bash -e s.sh; ./u.sh 2>&1 | tail; source ~/v.sh; make", cwd), [
+      path.join(cwd, "t", "s.sh"),
+      path.join(cwd, "t", "u.sh"),
+      path.join(os.homedir(), "v.sh"),
     ]);
     // Another variable is a folder nobody knows: no checkout it came from.
     assert.deepEqual(branchMoves("git -C $SRC worktree add -b z wt", cwd), [

@@ -4,12 +4,94 @@ import os from "node:os";
 import path from "node:path";
 import { shellOf } from "./calls.ts";
 
+/** A command's here-documents, by its lines: the lines after a <<WORD up
+ * to the line that is WORD, the file a cat > or tee writes them to, as
+ * spelt, and whether a shell reads them. */
+function heredocs(lines: string[]): { from: number; to: number; file?: string; shell: boolean }[] {
+  const docs: { from: number; to: number; file?: string; shell: boolean }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const ends = [...lines[i].matchAll(/(?<!<)<<-?\s*(?:"([^"\n]+)"|'([^'\n]+)'|\\?([A-Za-z_][\w.-]*))/g)].map((m) => ({
+      end: m[1] ?? m[2] ?? m[3],
+      before: lines[i].slice(0, m.index),
+    }));
+    for (const { end, before } of ends) {
+      let j = i + 1;
+      while (j < lines.length && lines[j].trim() !== end) j++;
+      const file = /(?:\bcat\s*>|\btee)\s*("[^"]*"|'[^']*'|[^\s;&|<>]+)\s*$/.exec(before)?.[1];
+      docs.push({ from: i + 1, to: j, file, shell: /(?:^|[;&|(]\s*|\s)(?:ba|z)?sh(?:\s+-\w+)*\s*$/.test(before) });
+      i = j;
+    }
+  }
+  return docs;
+}
+
+/** A shell command with its here-documents as the shell reads them: those
+ * a shell reads, or the command writes to a file it then runs, are a
+ * script, and stay; any other is input, a message or a file's text, and is
+ * left out. */
+export function heredocsAsRun(command: string): string {
+  const lines = command.split("\n");
+  const dropped = new Set(
+    heredocs(lines)
+      .filter((d) => !d.shell && !(d.file !== undefined && runs(lines.slice(d.to + 1).join("\n"), d.file)))
+      .flatMap((d) => range(d.from, d.to + 1)),
+  );
+  return lines.filter((_, i) => !dropped.has(i)).join("\n");
+}
+
+/** The scripts a command writes to files with a here-document, by the
+ * file's path from the folder `cwd`, where a variable other than $HOME or
+ * $PWD hides none of it. */
+export function scriptsWritten(command: string, cwd: string): Map<string, string> {
+  const lines = command.split("\n");
+  const out = new Map<string, string>();
+  for (const d of heredocs(lines)) {
+    const file = d.file === undefined ? undefined : shellPath(unquoted(d.file), cwd);
+    if (file !== undefined && !file.includes("$"))
+      out.set(path.resolve(cwd, file), lines.slice(d.from, d.to).join("\n"));
+  }
+  return out;
+}
+
+/** The files a command runs, as a command or by a shell, source or ., by
+ * their paths from the folder it is in when it runs them. */
+export function scriptsRun(command: string, cwd: string): string[] {
+  const out: string[] = [];
+  let base = cwd;
+  for (const words of commandParts(command)) {
+    const to = goesTo(words, base);
+    if (to !== null) {
+      base = to;
+      continue;
+    }
+    const by = ["bash", "sh", "zsh", "source", "."].includes(words[0]);
+    const file = by ? words.slice(1).find((w) => !w.startsWith("-")) : words[0];
+    if (file !== undefined && (by || file.includes("/"))) {
+      const at = shellPath(file, base);
+      if (!at.includes("$")) out.push(path.resolve(base, at));
+    }
+  }
+  return out;
+}
+
+const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a) }, (_, k) => a + k);
+
+/** Whether `rest` runs the file `file` is spelt as: as a command, or by a
+ * shell, source or . */
+function runs(rest: string, file: string): boolean {
+  const spelt = [...new Set([file, unquoted(file)])].map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(
+    String.raw`(?:^|[;&|(]\s*|\n\s*|(?:^|\s)(?:(?:ba|z)?sh|source|\.)\s+)(?:${spelt.join("|")})(?=\s|$|[;&|)])`,
+  ).test(rest);
+}
+
 /** A shell command's words and operators, in order, quotes kept: a word
  * runs on across its quoted pieces, as `"$PWD"/x` does; a line continued
- * with a backslash is one line; a redirection such as 2>&1 is a word. */
+ * with a backslash is one line; a redirection such as 2>&1 is a word; the
+ * text of a here-document nothing runs is left out. */
 export function shellWords(command: string): string[] {
   return [
-    ...command
+    ...heredocsAsRun(command)
       .replace(/\\\n/g, " ")
       .matchAll(
         /\n|&&|\|\||[|;]|&(?!>)|(?:"(?:[^"\\]|\\.)*"|\$'(?:[^'\\]|\\.)*'|'[^']*'|\\.|(?<=[<>])&|&>|[^\s"'|;&\\])+/g,

@@ -32,7 +32,7 @@ import { git, repoName, run, sameRepo } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
 import { readPage } from "./page-source.ts";
 import { secretsRedactor } from "./redact.ts";
-import { commandParts, gitAt, goesTo, placeOf, shellPath } from "./shell.ts";
+import { commandParts, gitAt, goesTo, placeOf, scriptsRun, scriptsWritten, shellPath } from "./shell.ts";
 import type {
   HostName,
   LineCalls,
@@ -1545,6 +1545,8 @@ function prWork(o: PrsOptions): PrWork {
   const added: { dir: string; branch: string | null; from?: string; t: number }[] = [];
   // The folders git ran in: a folder removed since was a checkout.
   const gitRan = new Set<string>();
+  // The scripts the calls wrote with a here-document, by their files.
+  const scripts = new Map<string, string>();
   const asking = currentTurn(o);
   const onRecord = (r: SourceRecord) => {
     const holder = original(r);
@@ -1554,6 +1556,14 @@ function prWork(o: PrsOptions): PrWork {
       const command = shellOf(r.name, r.input) ?? "";
       if (r.cwd !== null && r.t !== null && /\b(worktree|checkout|switch)\b/.test(command))
         for (const a of branchMoves(command, r.cwd)) added.push({ ...a, t: r.t });
+      // A script an earlier call wrote moves folders when a call runs it.
+      if (r.cwd !== null && r.t !== null && scripts.size && /[/.]/.test(command))
+        for (const f of scriptsRun(command, r.cwd)) {
+          const script = scripts.get(f);
+          if (script !== undefined) for (const a of branchMoves(script, r.cwd)) added.push({ ...a, t: r.t });
+        }
+      if (r.cwd !== null && command.includes("<<") && /\b(worktree|checkout|switch)\b/.test(command))
+        for (const [f, script] of scriptsWritten(command, r.cwd)) scripts.set(f, script);
       if (r.cwd !== null && /\bgit\b/.test(command)) for (const g of gitPlaces(command, r.cwd)) gitRan.add(g);
       if (r.name === null || !inTime(r.t)) return;
       if (r.id !== null && /\bgh\s+pr\s+create\b/.test(command))
