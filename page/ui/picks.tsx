@@ -228,7 +228,7 @@ function commitShown(q: Picked, turn: number): Shown {
         <Fact label="Written">{fmtIn(c[0])}</Fact>
         {c[6] != null && <Fact label="Rewritten">{fmtIn(c[6])}</Fact>}
         <Fact label="Session">{c[4] >= 0 ? <GoSession s={c[4]} /> : "none found"}</Fact>
-        {c[4] >= 0 && <FoundBy by={c[7]} what="commits" />}
+        {c[4] >= 0 && <FoundBy by={c[7]} what="wrote or rewrote commits" />}
         <Released q={q} />
       </>
     ),

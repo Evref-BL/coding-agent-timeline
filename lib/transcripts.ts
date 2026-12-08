@@ -7,7 +7,7 @@ import type { CallReader } from "./calls.ts";
 import { failMessage, textOf } from "./failures.ts";
 import { COMMIT_OUT, GIT_COMMIT } from "./git.ts";
 import { BuildError } from "./errors.ts";
-import { MR_URL, PR_URL, shortRepo } from "./forges.ts";
+import { MR_URL, OPENING, PR_URL, shortRepo } from "./forges.ts";
 import { discoverAll, matching, refOf } from "./discovery.ts";
 import { READERS } from "./hosts/index.ts";
 import type { Redactor } from "./redact.ts";
@@ -171,6 +171,10 @@ export function readTranscripts(
   const usageAgent = new Map<string, string>(),
     commitLinks = new Map<string, string>(),
     prFromCalls = new Map<string, string>();
+  // The calls that open a pull request or a merge request: the folder each
+  // ran in, the branch the host recorded there, and whether its answer
+  // named one.
+  const opening = new Map<string, { cwd: string | null; branch: string | null; named: boolean }>();
   // When each session's own agent wrote: the times of its messages.
   const said = new Map<string, number[]>();
   // the main agent's messages: uuid -> [session, time, order read, text]
@@ -297,6 +301,7 @@ export function readTranscripts(
           agent: r.agent,
           inp: keepArgs || deep(sid) ? clip(inp) : null,
         });
+        if (OPENING.test(calls.get(cid)!.cmd)) opening.set(cid, { cwd: r.cwd, branch: r.branch, named: false });
         return;
       }
       case "result": {
@@ -321,16 +326,25 @@ export function readTranscripts(
             for (const mm of COMMIT_OUT.all(out))
               if (!commitLinks.has(mm[2].slice(0, 7))) commitLinks.set(mm[2].slice(0, 7), cid);
           }
-          if (c.cmd.includes("gh pr create")) {
-            for (const mm of PR_URL.all(out))
+          // A pull request's address in the answer of the call that opened
+          // it; a call that failed, as one that finds it open already does,
+          // opened none.
+          let named = false;
+          if (c.cmd.includes("gh pr create") && !err) {
+            for (const mm of PR_URL.all(out)) {
               if (!prFromCalls.has(`${mm[1]}#${mm[2]}`)) prFromCalls.set(`${mm[1]}#${mm[2]}`, cid);
+              named = true;
+            }
           }
-          if (c.cmd.includes("glab mr create")) {
+          if (c.cmd.includes("glab mr create") && !err) {
             for (const mm of MR_URL.all(out)) {
               const key = `${shortRepo(mm[1])}!${mm[2]}`;
               if (!prFromCalls.has(key)) prFromCalls.set(key, cid);
+              named = true;
             }
           }
+          const o = opening.get(cid);
+          if (o && named) o.named = true;
         }
         return;
       }
@@ -359,6 +373,7 @@ export function readTranscripts(
     prlinks,
     commitLinks,
     prFromCalls,
+    opening,
     texts,
     answers,
     compactions,

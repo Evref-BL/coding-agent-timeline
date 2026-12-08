@@ -172,22 +172,41 @@ test("the forges add their pull requests, merge requests and releases", { skip: 
 
 test("a pull request no answer names is its session's by time, and says so", { skip: scripts }, () => {
   // The same machine, the address #7's gh pr create answered cut from it,
-  // as a command's own pipe can; each transcript last changed when it was.
-  const config = path.join(tmp, "cut");
-  fs.cpSync(machine.CLAUDE_CONFIG_DIR, config, { recursive: true, preserveTimestamps: true });
-  const address = JSON.stringify("https://github.com/example/shop/pull/7\n");
-  for (const f of fs.readdirSync(config, { recursive: true, encoding: "utf8" }))
-    if (f.endsWith(".jsonl")) {
-      const file = path.join(config, f),
-        { atime, mtime } = fs.statSync(file);
-      fs.writeFileSync(file, fs.readFileSync(file, "utf8").replaceAll(address, JSON.stringify("Warning: 1 change\n")));
-      fs.utimesSync(file, atime, mtime);
-    }
+  // as a command's own pipe can, and its command as given; each transcript
+  // last changed when it was.
+  const cut = (name: string, command: string) => {
+    const config = path.join(tmp, name);
+    fs.cpSync(machine.CLAUDE_CONFIG_DIR, config, { recursive: true, preserveTimestamps: true });
+    for (const f of fs.readdirSync(config, { recursive: true, encoding: "utf8" }))
+      if (f.endsWith(".jsonl")) {
+        const file = path.join(config, f),
+          { atime, mtime } = fs.statSync(file);
+        fs.writeFileSync(
+          file,
+          fs
+            .readFileSync(file, "utf8")
+            .replaceAll(
+              JSON.stringify("https://github.com/example/shop/pull/7\n"),
+              JSON.stringify("Warning: 1 change\n"),
+            )
+            .replaceAll(JSON.stringify("gh pr create --fill"), JSON.stringify(command)),
+        );
+        fs.utimesSync(file, atime, mtime);
+      }
+    return parse(run([], { config: FORGES, env: { CLAUDE_CONFIG_DIR: config } }).data);
+  };
   const pr = (d: Data, n: number) => d.prs.find((p) => p.n === n && p.r === "example/shop")!;
-  const named = parse(run([], { config: FORGES }).data),
-    cut = parse(run([], { config: FORGES, env: { CLAUDE_CONFIG_DIR: config } }).data);
-  assert.deepEqual([pr(named, 7).by, pr(cut, 7).by], ["address", "time"]);
-  assert.deepEqual([pr(cut, 7).s, pr(cut, 7).k], [pr(named, 7).s, pr(named, 7).k]);
+  const named = parse(run([], { config: FORGES }).data);
+  // The session is on main and #7 opened from prices: a gh pr create naming
+  // no branch opens the one it is on, so not #7; naming prices, #7; naming
+  // another repository, none of shop's.
+  const onMain = cut("on-main", "gh pr create --fill"),
+    headed = cut("headed", "gh pr create --fill --head prices"),
+    elsewhere = cut("elsewhere", "gh pr create --fill --head prices -R example/tea");
+  assert.deepEqual([pr(named, 7).by, pr(headed, 7).by], ["address", "time"]);
+  assert.deepEqual([pr(headed, 7).s, pr(headed, 7).k], [pr(named, 7).s, pr(named, 7).k]);
+  assert.deepEqual([pr(onMain, 7).by, pr(onMain, 7).s], [undefined, -1]);
+  assert.deepEqual([pr(elsewhere, 7).by, pr(elsewhere, 7).s], [undefined, -1]);
   // The host's own record names #8, and no turn.
   assert.deepEqual([pr(named, 8).by, pr(named, 8).k], ["host", -1]);
 });

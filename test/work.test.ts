@@ -11,7 +11,8 @@ import os from "node:os";
 import path from "node:path";
 import { isMissing, stamp } from "../lib/access.ts";
 import { BuildError } from "../lib/errors.ts";
-import { branchMoves, calls, changeKind, events, placeOf, prs, toolMatcher } from "../lib/work.ts";
+import { placeOf } from "../lib/shell.ts";
+import { branchMoves, calls, changeKind, events, prs, toolMatcher } from "../lib/work.ts";
 import type { CallsAnswer, CallsOptions, EventsAnswer, PrsAnswer } from "../lib/work.ts";
 import { couldOpen } from "../lib/forges.ts";
 import { session, text } from "./fixture/make.ts";
@@ -545,6 +546,22 @@ describe("prs", () => {
     assert.ok(!couldOpen("gh pr create --repo example/other --fill", "example/big", "x"));
     assert.ok(!couldOpen("gh pr create --head=y --fill", "example/big", "x"));
     assert.ok(!couldOpen("glab mr create --source-branch y", "group/big", "x"));
+    // Only the opening command's own flags count.
+    assert.ok(couldOpen("cp -R tpl out && curl -H a: x && gh pr create --fill", "example/big", "x"));
+    assert.ok(couldOpen("gh pr create --fill && gh pr view -R example/other", "example/big", "x"));
+    assert.ok(couldOpen("gh pr create --head me:x --repo https://github.com/example/big.git/", "example/big", "x"));
+    assert.ok(couldOpen("gh pr create -R github.com/example/big --fill", "example/big", "x"));
+    assert.ok(couldOpen('GH_TOKEN="$(gh auth token)" gh pr create \\\n  --head x', "example/big", "x"));
+    // glab's -H names a repository, -s the branch.
+    assert.ok(couldOpen("glab mr create -H fork/big -s x", "group/big", "x"));
+    assert.ok(couldOpen("glab mr create --fill", "group/big", null));
+    // Naming no branch, it opens the one it is on, unless it goes to another first.
+    assert.ok(couldOpen("gh pr create --fill", "example/big", "x", "x"));
+    assert.ok(!couldOpen("gh pr create --fill", "example/big", "x", "main"));
+    assert.ok(couldOpen("gh pr create --fill", "example/big", "x", "HEAD"));
+    assert.ok(couldOpen("git switch -c x && git push -u origin x && gh pr create --fill", "example/big", "x", "main"));
+    assert.ok(couldOpen("gh pr create --head x", "example/big", "x", "main"));
+    assert.ok(!couldOpen("echo gh pr list", "example/big", "x"));
   });
 
   test("reads the branches a command puts folders on", () => {
@@ -583,6 +600,13 @@ describe("prs", () => {
     ]);
     assert.deepEqual(branchMoves("git -C $HOME/big worktree add -b y ${HOME}/wt", cwd), [
       { dir: path.join(os.homedir(), "wt"), branch: "y", from: path.join(os.homedir(), "big") },
+    ]);
+    // A word runs on across its quotes; in single quotes, $PWD is as written.
+    assert.deepEqual(moves('git worktree add -b fix-s "$PWD"/../wt-s 2>&1 | tail -1'), [
+      [path.join("..", "wt-s"), "fix-s", ""],
+    ]);
+    assert.deepEqual(branchMoves("git worktree add -b fix-t '$PWD/wt-t'", cwd), [
+      { dir: path.resolve(cwd, "\\$PWD", "wt-t"), branch: "fix-t", from: cwd },
     ]);
     // Another variable is a folder nobody knows: no checkout it came from.
     assert.deepEqual(branchMoves("git -C $SRC worktree add -b z wt", cwd), [
@@ -946,7 +970,11 @@ describe("prs, in harder cases", () => {
       .call(T(13, 0, 10), "toolu_d2", "Write", { file_path: path.join(dollar, "d.ts"), content: "d" })
       .result(T(13, 0, 11), "toolu_d2", "ok")
       .call(T(13, 0, 20), "toolu_d3", "Bash", { command: `cd ${dollar} && gh pr create --fill 2>&1 | tail -1` })
-      .result(T(13, 0, 40), "toolu_d3", "  - See gh event listen --help for other event types.");
+      .result(T(13, 0, 40), "toolu_d3", "  - See gh event listen --help for other event types.")
+      // Its gh pr create failing behind the pipe while a bot opens another
+      // branch's: on dollar, it could not have opened it.
+      .call(T(13, 5), "toolu_d4", "Bash", { command: `cd ${dollar} && gh pr create --fill 2>&1 | tail -1` })
+      .result(T(13, 5, 2), "toolu_d4", 'a pull request for branch "dollar" already exists');
     put(path.join(projects2, folderOf(big), `${D}.jsonl`), d.lines);
 
     // F: a failed read, then many calls; and a memory written on Windows.
@@ -990,6 +1018,7 @@ describe("prs, in harder cases", () => {
           pr(166, "dollar", T(13, 0, 30), null, T(13, 0, 30)),
           // A bot's, opened in the same seconds from another branch.
           pr(167, "bot", T(13, 0, 30), null, T(13, 0, 30)),
+          pr(168, "bot-2", T(13, 5, 1), null, T(13, 5, 1)),
         ],
       }),
     );
@@ -1031,7 +1060,7 @@ describe("prs, in harder cases", () => {
         // D's first command ran in big, on later then.
         ["example/big#165", 1, [ref(D)]],
         // In a worktree named through $PWD, since removed.
-        ["example/big#166", 2, [ref(D)]],
+        ["example/big#166", 3, [ref(D)]],
       ].sort((x, y) => (x[0] as string).localeCompare(y[0] as string)),
     );
     // What places each: the reflog, before it a command, in a folder removed
@@ -1047,16 +1076,16 @@ describe("prs, in harder cases", () => {
         ["example/big#163", { command: 1 }, 0, 0],
         ["example/big#164", { reflog: 1 }, 0, 0],
         ["example/big#165", { reflog: 1 }, 0, 0],
-        ["example/big#166", { command: 2 }, 0, 0],
+        ["example/big#166", { command: 3 }, 0, 0],
       ],
     );
     // No answer names #166: its gh pr create ran when GitHub says it opened.
     const made = a.prs.find((p) => p.pr === "example/big#166")!;
     assert.deepEqual([made.created?.endsWith("toolu_d3"), made.createdBy], [true, "time"]);
-    // One call opens one: the bot's is not D's.
-    assert.equal(
-      a.prs.find((p) => p.pr === "example/big#167"),
-      undefined,
+    // One call opens one: the bots' are not D's.
+    assert.deepEqual(
+      a.prs.filter((p) => p.pr === "example/big#167" || p.pr === "example/big#168"),
+      [],
     );
     // Three pages of pull requests, back to #1, and one of details.
     assert.equal(queries().filter((q) => q.includes("pullRequests(")).length, 3);

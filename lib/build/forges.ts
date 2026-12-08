@@ -5,11 +5,12 @@
 // what made it: see docs/where-the-data-comes-from.md.
 import path from "node:path";
 import type { Commit as OutCommit, PageData, PullRequest as OutPr } from "../data.ts";
-import { OPENING, PR_URL, couldOpen, readGithub, readGitlab } from "../forges.ts";
+import { PR_URL, couldOpen, readGithub, readGitlab } from "../forges.ts";
 import type { GithubPr, MergeRequest, Release } from "../forges.ts";
 import { GIT_COMMIT, GIT_OPTS, commitUrl, readGit, sameRepo } from "../git.ts";
 import type { Commit, Repo } from "../git.ts";
 import { log } from "../log.ts";
+import { placeOf } from "../shell.ts";
 import { Pattern, bisect, compare, sorted } from "../text.ts";
 import { when } from "../time.ts";
 import type { Transcripts } from "../transcripts.ts";
@@ -188,46 +189,67 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
   }
   // A pull request no answer names: the gh pr create or glab mr create
   // running when the forge says it opened, two seconds either side, that
-  // did not fail and whose answer named none it opened, of a session that
-  // worked in the repository, naming no other with --repo or --head; one
-  // alone.
-  const namedOne = new Set(prFromCalls.values());
-  const opening = [...calls]
-    .filter(([cid, c]) => OPENING.test(c.cmd) && sidx.has(c.sid) && !results.get(cid)?.[1] && !namedOne.has(cid))
-    .map(([cid, c]) => ({ cid, a: c.t, b: results.has(cid) ? Math.max(c.t, results.get(cid)![0]) : c.t }));
-  const openedBy = (p: PullRequest): string | null => {
+  // did not fail and whose answer named none, run in a checkout of the
+  // pull request's repository, and that could have opened it (couldOpen);
+  // one alone. A call that could have opened several opened the one of its
+  // branch, else none known.
+  const within = (place: string, top: string) => place === top || place.startsWith(top + sep);
+  const opening = [...read.opening].flatMap(([cid, o]) => {
+    const c = calls.get(cid);
+    if (!c || o.named || o.cwd === null || !path.isAbsolute(o.cwd) || !sidx.has(c.sid) || results.get(cid)?.[1])
+      return [];
+    const place = placeOf("Bash", { command: c.cmd }, o.cwd);
+    return [
+      {
+        cid,
+        cmd: c.cmd,
+        place,
+        on: place === o.cwd ? o.branch : null,
+        a: c.t,
+        b: results.has(cid) ? Math.max(c.t, results.get(cid)![0]) : c.t,
+      },
+    ];
+  });
+  const keyOfPr = (p: PullRequest) => `${p.repo}${p.gitlab ? "!" : "#"}${p.number}`;
+  const could = new Map<string, typeof opening>();
+  for (const p of prs) {
+    const key = keyOfPr(p);
+    if (prFromCalls.has(key) || linkByUrl.has(key)) continue;
     const t = when(p.createdAt);
     const repo = repos.find((r) => sameRepo(r.name, p.repo));
-    const running = opening.filter((o) => {
-      const c = calls.get(o.cid)!;
-      return (
-        o.a - 2 <= t &&
-        t <= o.b + 2 &&
-        couldOpen(c.cmd, p.repo, p.headRefName ?? null) &&
-        repo !== undefined &&
-        [...info(c.sid).cwds].some((d) => [...repo.tops].some((top) => holds(d, top)))
-      );
-    });
-    return running.length === 1 ? running[0].cid : null;
+    if (repo === undefined) continue;
+    could.set(
+      key,
+      opening.filter(
+        (o) =>
+          o.a - 2 <= t &&
+          t <= o.b + 2 &&
+          [...repo.tops].some((top) => within(o.place, top)) &&
+          couldOpen(o.cmd, p.repo, p.headRefName ?? null, o.on),
+      ),
+    );
+  }
+  const headOf = new Map(prs.map((p) => [keyOfPr(p), p.headRefName ?? null]));
+  const opens = new Map<string, string[]>();
+  for (const [key, os] of could) for (const o of os) opens.set(o.cid, [...(opens.get(o.cid) ?? []), key]);
+  const openedOne = (o: (typeof opening)[number], key: string) => {
+    const keys = opens.get(o.cid)!;
+    if (keys.length === 1) return true;
+    const own = keys.filter((k) => o.on !== null && headOf.get(k) === o.on);
+    return own.length === 1 && own[0] === key;
   };
-  // A call that could have opened several opened none known.
-  const openers = new Map<string, number>();
-  const openedByOne = new Map<string, string | null>();
-  for (const p of prs) {
-    const key = `${p.repo}${p.gitlab ? "!" : "#"}${p.number}`;
-    if (prFromCalls.has(key) || linkByUrl.has(key)) continue;
-    const cid = openedBy(p);
-    openedByOne.set(key, cid);
-    if (cid) openers.set(cid, (openers.get(cid) ?? 0) + 1);
+  const openedBy = new Map<string, string>();
+  for (const [key, os] of could) {
+    const running = os.filter((o) => openedOne(o, key));
+    if (running.length === 1) openedBy.set(key, running[0].cid);
   }
   const outPrs = prs.map((p) => {
-    const key = `${p.repo}${p.gitlab ? "!" : "#"}${p.number}`;
+    const key = keyOfPr(p);
     const named = prFromCalls.get(key);
     let s = -1,
       k = -1,
       by: OutPr["by"];
-    const timed = openedByOne.get(key) ?? null;
-    const cid = named && calls.has(named) ? named : timed && openers.get(timed) === 1 ? timed : null;
+    const cid = named && calls.has(named) ? named : (openedBy.get(key) ?? null);
     if (cid) {
       const c = calls.get(cid)!;
       s = sidx.get(c.sid) ?? -1;

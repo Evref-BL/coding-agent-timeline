@@ -32,6 +32,7 @@ import { git, repoName, run, sameRepo } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
 import { readPage } from "./page-source.ts";
 import { secretsRedactor } from "./redact.ts";
+import { commandParts, gitAt, goesTo, placeOf, shellPath } from "./shell.ts";
 import type {
   HostName,
   LineCalls,
@@ -1108,71 +1109,6 @@ function checkoutOf(place: string, known: Map<string, Checkout | null | "gone">)
   return c;
 }
 
-const homed = (p: string) => p.replace(/^~(?=\/|$)/, os.homedir());
-
-/** A folder a shell command names, as the shell reads it in the folder
- * `shell`: ~, $HOME and ${HOME} at its start the home folder, $PWD, ${PWD},
- * $(pwd) and `pwd` the shell's own folder. Another variable stays as
- * written, a folder nobody knows. */
-const shellPath = (w: string, shell: string) =>
-  homed(w)
-    .replace(/^(?:\$HOME|\$\{HOME\})(?=\/|$)/, os.homedir())
-    .replace(/^(?:\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`)(?=\/|$)/, () => shell);
-
-/** A shell command's parts, each its words, quotes taken off, without the
- * variables it sets for itself before its first word. */
-function commandParts(command: string): string[][] {
-  return command.split(/&&|\|\||;|\n/).map((part) => {
-    const words = [...part.replace(/^\s*\(/, "").matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(
-      (m) => m[1] ?? m[2] ?? m[3],
-    );
-    let i = 0;
-    while (i < words.length && /^[A-Za-z_]\w*=/.test(words[i])) i++;
-    return words.slice(i);
-  });
-}
-
-/** The folder a part that goes to one, with cd or pushd, goes to; else null. */
-const goesTo = (words: string[], base: string) =>
-  (words[0] === "cd" || words[0] === "pushd") && words.length === 2 && words[1] !== "-"
-    ? path.resolve(base, shellPath(words[1], base))
-    : null;
-
-/** Where git's options before its verb send it, -C followed, and where its
- * verb is. */
-function gitAt(words: string[], base: string): { at: string; i: number } {
-  let i = 1,
-    at = base;
-  for (; i < words.length && words[i].startsWith("-"); i++)
-    if (words[i] === "-C" && i + 1 < words.length) at = path.resolve(at, shellPath(words[++i], base));
-    else if (words[i] === "-c" && i + 1 < words.length) i++;
-  return { at, i };
-}
-
-/** Where a call acts: the file it reads or writes, the folder it searches,
- * the folder a shell command goes to with cd, pushd or git's -C before it
- * does anything, else the folder it ran in. */
-export function placeOf(name: string, input: unknown, cwd: string): string {
-  const inp = (input !== null && typeof input === "object" ? input : {}) as Record<string, unknown>;
-  const at = [inp.file_path, inp.notebook_path, inp.filePath, inp.path].find(
-    (v): v is string => typeof v === "string" && v !== "",
-  );
-  if (at) return path.resolve(cwd, homed(at));
-  const command = shellOf(name, input);
-  if (command === null) return cwd;
-  let base = cwd;
-  for (const words of commandParts(command)) {
-    if (!words.length) continue;
-    const to = goesTo(words, base);
-    if (to !== null) {
-      base = to;
-      continue;
-    }
-    return words[0] === "git" ? gitAt(words, base).at : base;
-  }
-  return base;
-}
-
 /** The checkout whose top is `top`: its repository from its remote, and
  * its HEAD and reflog read from its git folder. */
 function readCheckout(top: string): Checkout {
@@ -1589,8 +1525,10 @@ function prWork(o: PrsOptions): PrWork {
     string,
     { t: number; end: number; ref: string; host: HostName; holder: string; key: string; by: "address" | "time" }
   >();
-  // The calls that ran gh pr create, and when each started.
+  // The calls that ran gh pr create, and when each started; those whose
+  // answer named a pull request.
   const creating = new Map<string, { t: number; command: string }>();
+  const answered = new Set<string>();
   // The sessions that named each pull request alone in a tool's output, by
   // owner/name#number in lower case.
   const named = new Map<string, Set<string>>();
@@ -1668,6 +1606,7 @@ function prWork(o: PrsOptions): PrWork {
         if (!named.has(keys[0][0])) named.set(keys[0][0], new Set());
         named.get(keys[0][0])!.add(holder);
       }
+      if (making && keys.length) answered.add(`${r.session}\0${r.agent}\0${r.call}`);
       for (const [key, spelt] of keys) {
         if (making && !created.has(key))
           created.set(key, {
@@ -1844,12 +1783,11 @@ function prWork(o: PrsOptions): PrWork {
   for (const [repo, list] of forge.prs) for (const pr of list) forgeOf.set(`${repo}#${pr.number}`, pr);
   // A pull request no answer names as created: the gh pr create running
   // when the forge says it opened, two seconds either side, that did not
-  // fail and whose answer named none it created, in its repository or on
-  // its branch, and naming no other with --repo or --head; one alone.
-  const namedOne = new Set([...created.values()].map((m) => m.ref));
+  // fail and whose answer named none, in its repository or on its branch,
+  // and that could have opened it (couldOpen); one alone.
   const makers = [...creating].flatMap(([k, { command }]) => {
     const w = byId.get(k);
-    return w && !w.error && !namedOne.has(refOf(w.host, w.session, w.agent, partOf(w.id!))) ? [{ w, command }] : [];
+    return w && !w.error && !answered.has(k) ? [{ w, command }] : [];
   });
   // Each pull request with the makers that could have opened it; a maker
   // that could have opened several opened the one of its branch, or none
@@ -1866,7 +1804,7 @@ function prWork(o: PrsOptions): PrWork {
           w.t - 2 <= opened &&
           opened <= (w.end ?? w.t) + 2 &&
           ((w.repo !== null && sameRepo(w.repo, repo)) || w.branch === pr.headRefName) &&
-          couldOpen(command, repo, pr.headRefName ?? null),
+          couldOpen(command, repo, pr.headRefName ?? null, w.branch),
       ),
     );
   }

@@ -5,6 +5,7 @@ import path from "node:path";
 import { run, sameRepo } from "./git.ts";
 import type { Repo } from "./git.ts";
 import { log } from "./log.ts";
+import { isOperator, shellWords, unquoted } from "./shell.ts";
 import { Pattern, escapePattern, sorted, strip } from "./text.ts";
 import { dayNumber, dayText, localDay, when } from "./time.ts";
 
@@ -14,16 +15,44 @@ export const MR_URL = new Pattern(String.raw`https://[\w.-]+/([\w./-]+?)/-/merge
 /** A command that opens a pull request or a merge request. */
 export const OPENING = /\bgh\s+pr\s+create\b|\bglab\s+mr\s+create\b/;
 
-/** Whether a command that opens a pull request could have opened the one
- * of `repo` from the branch `head`: the repository and the branch it names
- * with --repo or -R, and --head, -H or --source-branch, where it names them,
- * are those. */
-export function couldOpen(command: string, repo: string, head: string | null): boolean {
-  const named = (flags: string) =>
-    new RegExp(String.raw`(?:^|\s)(?:${flags})(?:=|\s+)["']?([^\s"']+)`).exec(command)?.[1];
-  const r = named("--repo|-R"),
-    h = named("--head|-H|--source-branch");
-  return (r === undefined || sameRepo(r.replace(/^https?:\/\/[^/]+\//, ""), repo)) && (h === undefined || h === head);
+/** The repository a --repo names, as owner/name: an address's host, a
+ * trailing / and .git taken off. */
+const repoNamed = (r: string) =>
+  r
+    .replace(/^(?:[a-z]+:\/\/|git@)[^/:]+[/:]/, "")
+    .replace(/^[^/]+\/(?=[^/]+\/[^/]+$)/, "")
+    .replace(/\/+$/, "")
+    .replace(/\.git$/, "");
+
+/** Whether a command could have opened the pull request (or merge request)
+ * of `repo` from the branch `head` while on the branch `on`, either null
+ * where unknown. The gh pr create or glab mr create it runs names that
+ * repository, where it names one with --repo or -R, and that branch, where
+ * it names one with gh's --head or -H (an owner: before it taken off) or
+ * glab's --source-branch or -s. Naming none, it opens the branch it is on,
+ * unless the command goes to another before it. */
+export function couldOpen(command: string, repo: string, head: string | null, on: string | null = null): boolean {
+  const words = shellWords(command);
+  const at = words.findIndex(
+    (w, i) =>
+      ((w === "gh" && words[i + 1] === "pr") || (w === "glab" && words[i + 1] === "mr")) && words[i + 2] === "create",
+  );
+  if (at < 0) return false;
+  const gh = words[at] === "gh";
+  let r: string | undefined, h: string | undefined;
+  for (let i = at + 3; i < words.length && !isOperator(words[i]); i++) {
+    const m = /^(--?[\w-]+)(?:=(.*))?$/.exec(words[i]);
+    if (!m) continue;
+    const value = () => unquoted(m[2] ?? (i + 1 < words.length && !isOperator(words[i + 1]) ? words[++i] : ""));
+    if (m[1] === "--repo" || m[1] === "-R") r = repoNamed(value());
+    else if (gh ? m[1] === "--head" || m[1] === "-H" : m[1] === "--source-branch" || m[1] === "-s")
+      h = value().replace(/^[^:]*:/, "");
+  }
+  if (r !== undefined && !sameRepo(r, repo)) return false;
+  if (head === null) return true;
+  if (h !== undefined) return h === head;
+  const moves = words.slice(1, at).some((w) => ["cd", "pushd", "checkout", "switch"].includes(w));
+  return on === null || on === "HEAD" || moves || on === head;
 }
 
 /** A pull request as gh's search answers it. */

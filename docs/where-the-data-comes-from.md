@@ -84,6 +84,14 @@
   call in the same turn; "same call again" means the same tool and the same
   detail, since the arguments are not kept.
 
+`--spans` also writes the calls and model requests as an agent host's
+OpenTelemetry spans, by the GenAI conventions, in `spans/host.jsonl`, for any
+tool that reads OTLP JSON. Each session's spans name its host as their
+service, `claude-code` or `codex`, and its models' provider. The spans hold each call's arguments, long strings
+cut: keep the file on your machine like the page.
+
+Not read yet: OpenCode sessions.
+
 ## How sure each link is
 
 The transcripts hold the sessions, their turns and their calls: what a
@@ -93,23 +101,36 @@ so each link is read from a clue. A hash or an address in a call's answer is
 all but certain; time and branches are a guess. The page and `prs` say which
 clue each link rests on.
 
-| Link                                                | Made from                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | How it can be wrong                                                                                                                                                 |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A commit to its session and turn, `hash`            | The commit's hash in the answer of the git command that made it (`git commit` prints it unless told to be quiet)                                                                                                                                                                                                                                                                                                                                                                                    | Only where a commit of another repository starts with the same seven characters: git prints a short hash, about one chance in 270 million for each pair.            |
-| A commit to its session and turn, `time`            | A git command of the session that commits, merges, rebases or cherry-picks ran when the commit was committed, two seconds either side; one naming the repository's folder first                                                                                                                                                                                                                                                                                                                     | Another session's git command, or one the person ran by hand, ran in the same seconds. A rebase gives every commit it rewrites to the command that rewrote it.      |
-| A pull request to its session and turn, `address`   | Its address in the answer of the `gh pr create` or `glab mr create` that opened it                                                                                                                                                                                                                                                                                                                                                                                                                  | A call that only names `gh pr create` without running it, such as a search for those words, and prints the address of a pull request.                               |
-| A pull request to its session, `host`               | The host's own record of the pull request's address (Claude Code's `pr-link`)                                                                                                                                                                                                                                                                                                                                                                                                                       | The host records an address the session saw, which is not always one it opened; it names no turn.                                                                   |
-| A pull request to its session and turn, `time`      | A `gh pr create` or `glab mr create` of the session ran when the forge says the pull request opened, two seconds either side. It did not fail, its answer named no pull request it opened, and it names no other repository or branch with `--repo` or `--head`. The session worked in a checkout of the pull request's repository; in `prs`, the call itself ran in one, or on the pull request's branch. One call opens one: where it could have opened several, the one of its branch, else none | Another tool, such as a bot, opened a pull request in the same repository in the same seconds, while the call that opened it is not in the data.                    |
-| A call to a pull request (`prs`)                    | The branch of the checkout the call acted in, at that time, and the pull request of that branch: see [prs](agent-access.md#prs)                                                                                                                                                                                                                                                                                                                                                                     | Its `evidence` says what told the branch; `weak` counts the calls that rest on one weak clue alone.                                                                 |
-| A release to the commits and pull requests it holds | Time alone: those written, or merged, in its repository between the release before and it                                                                                                                                                                                                                                                                                                                                                                                                           | A commit of another branch, or one written before the release and merged after it, is listed with a release that does not hold it. The release's tags are not read. |
+| Link                                                | Made from                                                                                                                                                                       | How it can be wrong                                                                                                                                                 |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A commit to its session and turn, `hash`            | The commit's hash in the answer of the git command that made it (`git commit` prints it unless told to be quiet)                                                                | Two commits whose hashes start with the same seven characters, the short hash git prints.                                                                           |
+| A commit to its session and turn, `time`            | A git command of the session that commits, merges, rebases or cherry-picks ran when the commit was committed, two seconds either side; one naming the repository's folder first | Another session's git command, or one the person ran by hand, ran in the same seconds. A rebase gives every commit it rewrites to the command that rewrote it.      |
+| A pull request to its session and turn, `address`   | Its address in the answer of the `gh pr create` or `glab mr create` that opened it, if that call did not fail                                                                   | A call that only names `gh pr create` without running it, such as a search for those words, and prints the address of a pull request.                               |
+| A pull request to its session, `host`               | The host's own record of the pull request's address (Claude Code's `pr-link`); on the page, it comes before time                                                                | The host records an address the session saw, which is not always one it opened; it names no turn.                                                                   |
+| A pull request to its session and turn, `time`      | A `gh pr create` or `glab mr create` that ran when the forge says the pull request opened: [see below](#a-pull-request-by-time)                                                 | A bot or another tool opened a pull request in the same repository in the same seconds, while the call that ran then opened none, its failure hidden by a pipe.     |
+| A call to a pull request (`prs`)                    | The branch of the checkout the call acted in, at that time, and the pull request of that branch: see [prs](agent-access.md#prs)                                                 | Its `evidence` says what told the branch; `weak` counts the calls that rest on one weak clue alone.                                                                 |
+| A release to the commits and pull requests it holds | Time alone: those written, or merged, in its repository between the release before and it                                                                                       | A commit of another branch, or one written before the release and merged after it, is listed with a release that does not hold it. The release's tags are not read. |
 
 A commit or a pull request no clue ties is tied to no session: one made by
 hand, by another tool, or on another machine.
 
-`--spans` also writes the calls and model requests as an agent host's
-OpenTelemetry spans, by the GenAI conventions, in `spans/host.jsonl`, for any
-tool that reads OTLP JSON. Each session's spans name its host as their
-service, `claude-code` or `codex`, and its models' provider. The spans hold each call's arguments, long strings
-cut: keep the file on your machine like the page.
+### A pull request by time
 
-Not read yet: OpenCode sessions.
+A pull request no answer names is tied to a call when:
+
+- the call is a `gh pr create` or `glab mr create` that ran when the forge
+  says the pull request opened, two seconds either side;
+- it did not fail, and its answer named no pull request;
+- its `--repo` or `-R`, if it gives one, names the pull request's
+  repository; its `--head` or `-H` (glab's `--source-branch` or `-s`), if
+  it gives one, the pull request's branch;
+- giving no branch, it was on the pull request's branch, where its branch
+  is known, unless the command switched branch or folder before it;
+- it ran in a checkout of the pull request's repository: on the page, the
+  folder it ran in or went to with `cd`; in `prs`, the checkout it acted
+  in, or one on the pull request's branch;
+- it is the only call that could have opened that pull request, and could
+  have opened no other, or that one alone of those of its branch.
+
+A call's branch is known in `prs` from the checkout it acted in; on the
+page, only for a call in its own folder, from the host's record.

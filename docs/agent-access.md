@@ -426,7 +426,7 @@ turns and other changes in each side say how far the counts can tell.
          "branch":"feature-x","sessions":["claude:aaaa1111-0000-4000-8000-000000000001"],"turns":2,
          "calls":3,"evidence":{"reflog":3},"failed":1,"secs":7,
          "first":"2026-12-01T11:31:00+01:00","last":"2026-12-01T12:00:05+01:00",
-         "created":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_p3",
+         "created":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_p3","createdBy":"address",
          "checks":{"runs":2,"failed":1},"reviews":1}, …],
  "more":4,"unplaced":12}
 ```
@@ -477,13 +477,14 @@ holds it. Calls on `main`, `master`, `develop` or `trunk` are on none. A pull
 request created by a session, through `gh pr create`, is listed even with no
 call on its branch: `created` names the call, and `createdBy` what says it,
 `address` where the call's answer names the pull request, or `time` where it
-ran when GitHub says the pull request opened, two seconds either side, in a
-checkout of its repository or on its branch, did not fail and named no other
-it opened.
+ran when GitHub says the pull request opened, under the conditions
+[A pull request by time](where-the-data-comes-from.md#a-pull-request-by-time)
+lists.
 
-A shell command's folders are read as the shell reads them: `cd`, `pushd`
-and `git -C` followed, and `~`, `$HOME`, `$PWD` and `$(pwd)` at a folder's
-start expanded. A folder in another variable is none known.
+A shell command's folders are read from its words, quotes taken off: `cd`,
+`pushd` and `git -C` followed, and `~`, `$HOME`, `$PWD` and `$(pwd)` at a
+folder's start expanded, outside single quotes. A folder in another
+variable is none known.
 [How sure each link is](where-the-data-comes-from.md#how-sure-each-link-is)
 says what each of these clues is worth.
 
