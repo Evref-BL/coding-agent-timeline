@@ -91,6 +91,18 @@ decoded.
 report command need, and the plugins read the calls from there. The boundary
 is the package's own: `lib/index.ts` does not export it.
 
+`lib/discovery.ts` is where the agent commands, the build and the report
+command find sessions: every host's, a page's, the one a reference names,
+and the sources a set of sessions needs read, a fork with what it copied.
+No other module of `lib/` calls a reader's `discover`; a reader's own tests do.
+
+The build, `lib/build.ts`, runs as steps, in `lib/build/` but for the read:
+the sources it reads (`scope.ts`), the read (`readTranscripts`, in
+`lib/transcripts.ts`), the sessions it holds and their window
+(`sessions.ts`), their turns and calls (`turns.ts`), a report's evidence
+(`evidence.ts`), git and the forges (`forges.ts`); it then packs the data
+and writes the page.
+
 `lib/access.ts` answers an agent's questions from the same records:
 `sessions`, `search`, `show` and `resolve`, and `lib/work.ts` those about
 the work, `calls`, `events` and `prs`, and `lib/spend.ts` what it cost, `cost`,

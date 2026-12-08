@@ -1,0 +1,480 @@
+// The build's turns and calls: each prompt with what its turn's requests
+// used and cost and what the agent said in it; each call, flattened, with
+// its subagent, failure and plugins' kinds; the compactions and API errors;
+// and each subagent's own turns.
+import { clipEnds, kindOf } from "../calls.ts";
+import type { CallReader } from "../calls.ts";
+import { costOf, costParts, priced } from "../cost.ts";
+import { RECORD_ID } from "../data-rules.ts";
+import type {
+  AgentPrompt as OutAgentPrompt,
+  Depth as InDepth,
+  PageData,
+  PluginData as OutPlugin,
+  Prompt as OutPrompt,
+} from "../data.ts";
+import { BuildError } from "../errors.ts";
+import { FAIL_CLASSES } from "../failures.ts";
+import { bisect, roundEven, roundTo, sorted } from "../text.ts";
+import type { SubPrompt, Transcripts } from "../transcripts.ts";
+import type { Plugin, PluginCall, Prompt, PromptKind } from "../types.ts";
+import type { Placed } from "./sessions.ts";
+
+/** The model a turn used most, the first of them on a tie. */
+function mostUsed(models: Map<string, number>): string {
+  let best = "",
+    n = 0;
+  for (const [m, k] of models) if (k > n) [best, n] = [m, k];
+  return best;
+}
+
+/** A prompt's or a subagent's prompt's record as the page holds it, with
+ * its record id: none for a record the transcript gave no id. */
+const withId = <T extends object>(p: { id: string | null }, out: T): T =>
+  p.id !== null && RECORD_ID.test(p.id) ? { id: p.id, ...out } : out;
+
+/** Messages as [seconds after t, text], those in the window. */
+const textsAt = (win: Placed["win"], list: [number, string][], t: number) =>
+  list
+    .filter(([x]) => !win || (x >= win[0] && x <= win[1]))
+    .map(([x, text]): [number, string] => [Math.trunc(x - t) || 0, text]);
+
+const KIND: Record<PromptKind, number> = { human: 0, command: 1, shell: 2, peer: 3, notification: 4 };
+const PERSON: ReadonlySet<PromptKind> = new Set(["human", "command", "shell"]);
+
+/** The turns placed: every prompt of the sessions placed, by session and
+ * time, and the turn a session was in at a time, as an index into them;
+ * the page's prompts, those whose turn is in the window, and the page's
+ * prompt a session was in at a time, -1 for none or one the window leaves
+ * out; what each turn cost, and the models no price is known of, with how
+ * many requests each made. */
+export interface Turns {
+  plist: Prompt[];
+  promptAt: (sid: string, t: number) => number;
+  prompts: OutPrompt[];
+  shownAt: (sid: string, t: number) => number;
+  costs: number[];
+  unpriced: Map<string, number>;
+}
+
+/** The turns of the sessions placed, with what their requests used and
+ * cost, and what the agent said. It sets each placed session's prompts'
+ * count and cost, in `placed.out`: call it once. */
+export function placeTurns(read: Transcripts, placed: Placed): Turns {
+  const { sidx, t0, win, clamp, inWin, out: sessions } = placed;
+  // Prompts, by session and time; every call and token count belongs to the
+  // last prompt of its session before it.
+  const plist = [...read.prompts.values()]
+    .filter((p) => sidx.has(p.sid))
+    .sort((a, b) => sidx.get(a.sid)! - sidx.get(b.sid)! || a.t - b.t);
+  const bySession = new Map<string, { ts: number[]; idx: number[] }>(),
+    position: number[] = [];
+  plist.forEach((p, i) => {
+    if (!bySession.has(p.sid)) bySession.set(p.sid, { ts: [], idx: [] });
+    const g = bySession.get(p.sid)!;
+    position.push(g.ts.length);
+    g.ts.push(p.t);
+    g.idx.push(i);
+  });
+  // Each prompt a person sent, numbered in its session's whole transcript,
+  // whatever window the page shows of it; and how many each session holds.
+  const numbers = new Map<number, number>(),
+    sent = new Map<string, number>();
+  plist.forEach((p, i) => {
+    if (!PERSON.has(p.kind)) return;
+    const n = (sent.get(p.sid) ?? 0) + 1;
+    sent.set(p.sid, n);
+    numbers.set(i, n);
+  });
+  for (const [sid, n] of sent) sessions[sidx.get(sid)!].np = n;
+  const promptAt = (sid: string, t: number) => {
+    const g = bySession.get(sid);
+    if (!g) return -1;
+    const k = bisect(g.ts, t, true) - 1;
+    return k >= 0 ? g.idx[k] : -1;
+  };
+
+  const tokens = plist.map((): OutPrompt["tk"] => [0, 0, 0, 0, 0]),
+    costs = plist.map(() => 0),
+    // What each kind of token cost, input, cache writes, reads and output;
+    // and what the subagents' requests cost of it.
+    kindCosts = plist.map((): [number, number, number, number] => [0, 0, 0, 0]),
+    subCosts = plist.map(() => 0),
+    models = plist.map(() => new Map<string, number>());
+  // The largest context the main agent sent in each turn: its input, read
+  // from the cache or written to it.
+  const context = plist.map(() => 0);
+  const unpriced = new Map<string, number>();
+  for (const [mid, [sid, t, i, o, cr, cw, cw1h, web, model, fast]] of read.usage) {
+    if (model && !model.startsWith("<") && !priced(model)) unpriced.set(model, (unpriced.get(model) ?? 0) + 1);
+    if (sidx.has(sid)) sessions[sidx.get(sid)!].cost += costOf(model, i, o, cr, cw, cw1h, web, fast);
+    const k = promptAt(sid, t);
+    if (k >= 0) {
+      const tk = tokens[k];
+      tk[0] += i;
+      tk[1] += o;
+      tk[2] += cr;
+      tk[3] += cw;
+      tk[4] += 1;
+      const c = costOf(model, i, o, cr, cw, cw1h, web, fast),
+        parts = costParts(model, i, o, cr, cw, cw1h, web, fast);
+      costs[k] += c;
+      if (parts) {
+        const ck = kindCosts[k];
+        ck[0] += parts.input;
+        ck[1] += parts.cacheWrite + parts.cacheWrite1h;
+        ck[2] += parts.cacheRead;
+        ck[3] += parts.output;
+      }
+      if (read.usageAgent.get(mid)) subCosts[k] += c;
+      if (model && !model.startsWith("<")) models[k].set(model, (models[k].get(model) ?? 0) + 1);
+      if (!read.usageAgent.get(mid)) context[k] = Math.max(context[k], i + cr + cw);
+    }
+  }
+
+  // A turn ends with the main agent's last message before the next prompt,
+  // which comes after its last call when it closes with some text.
+  const said = new Map(
+    [...bySession.keys()].map((sid) => [sid, [...(read.said.get(sid) ?? [])].sort((a, b) => a - b)]),
+  );
+  const pEnd = plist.map((p, i) => {
+    const g = bySession.get(p.sid)!,
+      k = position[i];
+    const next = k + 1 < g.ts.length ? g.ts[k + 1] : Infinity;
+    const ts = said.get(p.sid)!;
+    const j = bisect(ts, next, false) - 1;
+    return j >= 0 && ts[j] > p.t ? ts[j] : p.t;
+  });
+
+  // The main agent's messages in each turn, and its answer: what it wrote
+  // after its last call, none when the turn ended on a call.
+  const lastCall = plist.map(() => 0);
+  for (const c of read.calls.values()) {
+    const k = !c.side && sidx.has(c.sid) ? promptAt(c.sid, c.t) : -1;
+    if (k >= 0) lastCall[k] = Math.max(lastCall[k], c.seq);
+  }
+  const messages = plist.map((): [order: number, t: number, text: string][] => []);
+  for (const [sid, t, order, text] of read.texts.values()) {
+    const k = promptAt(sid, t);
+    if (k >= 0) messages[k].push([order, t, text]);
+  }
+  // A turn's answer, the times of its messages and of its answer's, and its
+  // messages before the answer with their text.
+  const answer = (k: number): [reply: string, before: number[], after: number[], said: [number, string][]] => {
+    const msgs = sorted(messages[k]);
+    const ans = msgs.filter((m) => m[0] > lastCall[k]),
+      before = msgs.filter((m) => m[0] <= lastCall[k]);
+    const at = (ms: typeof msgs) =>
+      [...new Set(ms.map((m) => Math.trunc(m[1] - plist[k].t) || 0))].sort((a, b) => a - b);
+    return [ans.map((m) => m[2]).join("\n\n"), at(before), at(ans), before.map((m): [number, string] => [m[1], m[2]])];
+  };
+
+  // The prompts whose turn is in the window, by their index in plist.
+  const pmap = plist.map(() => -1),
+    prompts: OutPrompt[] = [];
+  const shownAt = (sid: string, t: number) => {
+    const at = promptAt(sid, t);
+    return at >= 0 ? pmap[at] : -1;
+  };
+  plist.forEach((p, i) => {
+    if (!inWin(p.t, pEnd[i])) return;
+    pmap[i] = prompts.length;
+    const t = win ? clamp(p.t) : p.t;
+    const out: OutPrompt = withId(p, {
+      s: sidx.get(p.sid)!,
+      t: Math.trunc(t - t0),
+      e: Math.trunc((win ? clamp(pEnd[i]) : pEnd[i]) - t0),
+      k: KIND[p.kind],
+      x: p.text,
+      ...(numbers.has(i) && { n: numbers.get(i) }),
+      br: p.branch,
+      tk: tokens[i],
+      m: mostUsed(models[i]),
+      c: roundTo(costs[i], 3),
+      ...(costs[i] && { ck: kindCosts[i].map((x) => roundTo(x, 3)) as OutPrompt["ck"] }),
+      ...(subCosts[i] && { sc: roundTo(subCosts[i], 3) }),
+    });
+    if (models[i].size) out.mr = Object.fromEntries(models[i]);
+    if (context[i]) out.cx = context[i];
+    let [reply, am, aa, msgs] = answer(i);
+    // The agent's messages in the window, in seconds after the prompt as it is cut.
+    if (win)
+      [am, aa] = [am, aa].map((list) =>
+        list
+          .map((d) => p.t + d)
+          .filter((x) => x >= win[0] && x <= win[1])
+          .map((x) => Math.trunc(x - t)),
+      );
+    if (reply) out.a = reply;
+    if (am.length) out.am = am;
+    if (aa.length) out.aa = aa;
+    const mx = textsAt(win, msgs, t);
+    if (mx.length) out.mx = mx;
+    prompts.push(out);
+  });
+  // Cut to a window, a session costs what its turns in it cost.
+  if (win) {
+    for (const o of sessions) o.cost = 0;
+    plist.forEach((p, i) => {
+      if (pmap[i] >= 0) sessions[sidx.get(p.sid)!].cost += costs[i];
+    });
+  }
+  for (const o of sessions) o.cost = roundTo(o.cost, 2);
+  return { plist, promptAt, prompts, shownAt, costs, unpriced };
+}
+
+/** What placing the calls takes beside the turns: the plugins, how calls
+ * read and fail, and whether the page holds each call's id, and each one's
+ * arguments and answer. */
+export interface CallsTaken {
+  plugins: Plugin[];
+  reader: CallReader;
+  failClass: (message: string) => string;
+  failPattern: (message: string) => string;
+  ids: boolean;
+  depth: boolean;
+}
+
+/** The calls placed, as the page holds them: see PageData. `agents` and
+ * their calls' times and order, by `aidx` of session and agent, are what
+ * subagentTurns takes; `pkinds` and `pcalls`, by plugin, its kinds' calls
+ * and the calls it kept fields of. */
+export interface Calls {
+  tools: string[];
+  details: string[];
+  flat: number[];
+  callAgents: number[];
+  agents: [s: number, agent: string][];
+  aidx: Map<string, number>;
+  cidx: Map<string, number>;
+  agentSeqs: [t: number, seq: number][][];
+  callIds: string[] | null;
+  inDepth: InDepth | null;
+  fails: number[];
+  failPats: string[];
+  failMsgs: string[];
+  pkinds: Map<string, number[][]>;
+  pcalls: Map<string, PluginCall[]>;
+}
+
+/** The calls of the sessions placed in the window, flattened: start,
+ * duration in tenths of a second, the base's kind, session, flags (1
+ * subagent, 2 error, 4 no result, 8 waits for the user's answer), tool,
+ * detail, prompt. */
+export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: CallsTaken): Calls {
+  const { info, sidx, t0, win, clamp, inWin, out: sessions } = placed;
+  const { plugins, reader, failClass, failPattern } = o;
+  const tools: string[] = [],
+    tidx = new Map<string, number>(),
+    details = [""],
+    didx = new Map([["", 0]]);
+  const flat: number[] = [];
+  // Which subagent made each call, 0 for the main agent, k + 1 for the k-th
+  // of agents: [session, the call that started it, or -1].
+  const callAgents: number[] = [],
+    agents: [s: number, agent: string][] = [],
+    aidx = new Map<string, number>();
+  const cidx = new Map<string, number>(),
+    agentSeqs: [t: number, seq: number][][] = [];
+  // Each call's id, which its reference spells.
+  const callIds: string[] | null = o.ids ? [] : null;
+  // Each call's arguments and answer, by call.
+  const inDepth: InDepth | null = o.depth ? { args: [], answers: [] } : null;
+  // Failed calls: call, class, pattern and message, the last two by index.
+  const fails: number[] = [],
+    failPats: string[] = [],
+    fpidx = new Map<string, number>(),
+    failMsgs: string[] = [];
+  const fmidx = new Map<string, number>();
+  const ordered = [...read.calls].filter(([, c]) => sidx.has(c.sid)).sort((a, b) => a[1].t - b[1].t);
+  // By plugin: the calls each of its kinds takes, and the calls it kept
+  // fields of, which its resources are made from.
+  const pkinds = new Map<string, number[][]>(plugins.map((p) => [p.NAME, (p.KINDS ?? []).map(() => [])]));
+  const pcalls = new Map<string, PluginCall[]>(plugins.map((p) => [p.NAME, []]));
+  for (const [cid, c] of ordered) {
+    const res = read.results.get(cid);
+    const dur = res ? Math.max(0, res[0] - c.t) : 0;
+    if (!inWin(c.t, c.t + dur)) continue;
+    const [start, end] = win ? [clamp(c.t), clamp(c.t + dur)] : [c.t, c.t + dur];
+    const flags = (c.side ? 1 : 0) | (res && res[1] ? 2 : 0) | (res ? 0 : 4) | (c.asks ? 8 : 0);
+    const label = reader.toolLabel(c.name);
+    if (!tidx.has(label)) {
+      tidx.set(label, tools.length);
+      tools.push(label);
+    }
+    const d = c.detail;
+    if (!didx.has(d)) {
+      didx.set(d, details.length);
+      details.push(d);
+    }
+    const i = flat.length / 8;
+    for (const p of plugins) {
+      const k = p.kindOf?.(c.name);
+      if (k != null) {
+        const ks = pkinds.get(p.NAME)!;
+        if (!(Number.isInteger(k) && k >= 0 && k < ks.length))
+          throw new BuildError(`plugin ${p.NAME}: kindOf gave ${JSON.stringify(k)}, and it has ${ks.length} kinds`);
+        ks[k].push(i);
+      }
+      const f = (c.plugins ?? {})[p.NAME];
+      if (f != null) {
+        pcalls.get(p.NAME)!.push({
+          i,
+          t: start,
+          end,
+          name: c.name,
+          ok: Boolean(res && !res[1]),
+          project: sessions[sidx.get(c.sid)!].p,
+          cwd: info(c.sid).cwd ?? "",
+          fields: f,
+        });
+      }
+    }
+    const k = turns.shownAt(c.sid, c.t);
+    if (res && res[1]) {
+      const msg = res[2]!,
+        pat = failPattern(msg);
+      if (!fpidx.has(pat)) {
+        fpidx.set(pat, failPats.length);
+        failPats.push(pat);
+      }
+      if (!fmidx.has(msg)) {
+        fmidx.set(msg, failMsgs.length);
+        failMsgs.push(msg);
+      }
+      fails.push(i, FAIL_CLASSES.indexOf(failClass(msg)), fpidx.get(pat)!, fmidx.get(msg)!);
+    }
+    flat.push(
+      Math.trunc(start - t0),
+      roundEven((win ? end - start : dur) * 10),
+      kindOf(c.name),
+      sidx.get(c.sid)!,
+      flags,
+      tidx.get(label)!,
+      didx.get(d)!,
+      k,
+    );
+    cidx.set(cid, i);
+    if (c.side && c.agent) {
+      const key = `${c.sid}\0${c.agent}`;
+      if (!aidx.has(key)) {
+        aidx.set(key, agents.length);
+        agents.push([sidx.get(c.sid)!, c.agent]);
+        agentSeqs.push([]);
+      }
+      agentSeqs[aidx.get(key)!].push([c.t, c.seq]);
+      callAgents.push(aidx.get(key)! + 1);
+    } else callAgents.push(0);
+    callIds?.push(RECORD_ID.test(c.id) ? c.id : "");
+    if (inDepth) {
+      inDepth.args.push(c.inp);
+      inDepth.answers.push(read.answers.has(cid) ? clipEnds(read.answers.get(cid)!) : null);
+    }
+  }
+  return {
+    tools,
+    details,
+    flat,
+    callAgents,
+    agents,
+    aidx,
+    cidx,
+    agentSeqs,
+    callIds,
+    inDepth,
+    fails,
+    failPats,
+    failMsgs,
+    pkinds,
+    pcalls,
+  };
+}
+
+/** The subagents as the page holds them: each one's session, the call
+ * that started it, or -1, and its own id where it has one. */
+export const agentsOf = (read: Transcripts, calls: Calls): PageData["agents"] =>
+  calls.agents.map(([s, agent]) => [
+    s,
+    calls.cidx.get(read.spawns.get(agent)!) ?? -1,
+    // Subagents inline in the session's transcript, as older versions
+    // wrote them, share one name, which names none of them.
+    ...(agent !== "sidechain" && RECORD_ID.test(agent) ? [agent] : []),
+  ]) as PageData["agents"];
+
+/** Records of the sessions placed in the window, in time order, their time
+ * from t0 and their session by index: the main agent's compactions, [time,
+ * session, asked for, tokens before], or the API's errors, [time, session,
+ * attempt, retries allowed, reason]. */
+export const eventsOf = <R extends unknown[]>(placed: Placed, m: Map<string, [sid: string, t: number, ...rest: R]>) =>
+  [...m.values()]
+    .filter(([sid, t]) => placed.sidx.has(sid) && placed.inWin(t, t))
+    .sort((a, b) => a[1] - b[1])
+    .map(([sid, t, ...rest]): [number, number, ...R] => [Math.trunc(t - placed.t0), placed.sidx.get(sid)!, ...rest]);
+
+/** What the plugins add: their kinds, with the calls each takes, and their
+ * resources. */
+export function pluginsOf(plugins: Plugin[], calls: Calls, t0: number): Record<string, OutPlugin> {
+  const out: Record<string, OutPlugin> = {};
+  for (const p of plugins) {
+    out[p.NAME] = {
+      label: p.LABEL,
+      kinds: (p.KINDS ?? []).map((kd, j) => ({ ...kd, calls: calls.pkinds.get(p.NAME)![j] })),
+      resources: p.resources ? p.resources(calls.pcalls.get(p.NAME)!, t0) : [],
+    };
+  }
+  return out;
+}
+
+/** Each subagent's prompts, the one that started it and those sent to it
+ * after, with the messages it wrote in each turn and its answer: what it
+ * wrote after its last call in the turn. */
+export function subagentTurns(read: Transcripts, placed: Placed, calls: Calls): OutAgentPrompt[] {
+  const { t0, win, clamp, inWin } = placed;
+  const { agents, aidx, agentSeqs } = calls;
+  const subBy = agents.map((): { ps: SubPrompt[]; ms: [order: number, t: number, text: string][] } => ({
+    ps: [],
+    ms: [],
+  }));
+  for (const p of read.subPrompts.values()) subBy[aidx.get(`${p.sid}\0${p.agent}`) ?? -1]?.ps.push(p);
+  for (const [sid, agent, t, order, text] of read.subTexts.values())
+    subBy[aidx.get(`${sid}\0${agent}`) ?? -1]?.ms.push([order, t, text]);
+  const agentPrompts: OutAgentPrompt[] = [];
+  subBy.forEach(({ ps, ms }, g) => {
+    ps.sort((x, y) => x.t - y.t);
+    ps.forEach((p, j) => {
+      const next = j + 1 < ps.length ? ps[j + 1].t : Infinity,
+        within = (t: number) => t >= p.t && t < next;
+      const msgs = sorted(ms.filter((m) => within(m[1]))),
+        seqs = agentSeqs[g].filter(([t]) => within(t));
+      const end = Math.max(p.t, ...msgs.map((m) => m[1]), ...seqs.map(([t]) => t));
+      if (!inWin(p.t, end)) return;
+      const last = Math.max(0, ...seqs.map(([, seq]) => seq)),
+        t = win ? clamp(p.t) : p.t;
+      const offsets = (list: typeof msgs) =>
+        [
+          ...new Set(
+            list
+              .map((m) => m[1])
+              .filter((x) => !win || (x >= win[0] && x <= win[1]))
+              .map((x) => Math.trunc(x - t) || 0),
+          ),
+        ].sort((a, b) => a - b);
+      const ans = msgs.filter((m) => m[0] > last),
+        out: OutAgentPrompt = withId(p, { g, t: Math.trunc(t - t0), x: p.text, n: j + 1 });
+      const reply = ans.map((m) => m[2]).join("\n\n"),
+        am = offsets(msgs.filter((m) => m[0] <= last)),
+        aa = offsets(ans);
+      const mx = textsAt(
+        win,
+        msgs.filter((m) => m[0] <= last).map((m): [number, string] => [m[1], m[2]]),
+        t,
+      );
+      if (reply) out.a = reply;
+      if (am.length) out.am = am;
+      if (aa.length) out.aa = aa;
+      if (mx.length) out.mx = mx;
+      agentPrompts.push(out);
+    });
+  });
+  return agentPrompts.sort((x, y) => x.t - y.t);
+}

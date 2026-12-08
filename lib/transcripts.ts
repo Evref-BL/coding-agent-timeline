@@ -2,13 +2,13 @@
 // records, which the hosts' readers read (lib/sources.ts): the prompts as
 // the page shows them, the agent's messages, tool calls and their results,
 // and the model requests' usage, keyed by the records' own ids.
-import path from "node:path";
 import { baseName, clip, shellOf, waitsForUser } from "./calls.ts";
 import type { CallReader } from "./calls.ts";
 import { failMessage, textOf } from "./failures.ts";
 import { COMMIT_OUT, GIT_COMMIT } from "./git.ts";
 import { BuildError } from "./errors.ts";
 import { MR_URL, PR_URL, shortRepo } from "./forges.ts";
+import { discoverAll, matching, refOf } from "./discovery.ts";
 import { READERS } from "./hosts/index.ts";
 import type { Redactor } from "./redact.ts";
 import type { Coverage, HostName, MessageRecord, Session, SessionSource, SourceRecord } from "./sources.ts";
@@ -42,25 +42,18 @@ export function projectLabel({ folder, cwd, project }: Pick<Session, "folder" | 
   return project;
 }
 
-/** The session `spec` names among every host's, or `homes`' where given:
- * `latest`, the last active, or its id, the start of it, or a Codex
- * thread's short id, the end of it, after its host's name and a colon where
- * given, such as codex:THREAD. */
-export function findSession(spec: string, homes?: Partial<Record<HostName, string>>): SessionSource {
+/** The session `spec` names among every host's:
+ * `latest`, the last active, or what a reference's session part names: its
+ * id, the start of it, or a Codex thread's short id, the end of it, after
+ * its host's name and a colon where given, such as codex:THREAD. */
+export function findSession(spec: string): SessionSource {
   if (spec === "latest") {
-    const [last] = recentSessions(1, homes);
-    if (!last) throw new BuildError(`no sessions in ${placesOf(homes)}`);
+    const [last] = recentSessions(1);
+    if (!last) throw new BuildError(`no sessions in ${placesOf()}`);
     return last.source;
   }
-  const given = strip(spec).toLowerCase();
-  const [, host, id] = /^(?:(claude|codex):)?(.*)$/.exec(given)!;
-  const found = id
-    ? discovered(homes).filter(
-        (s) =>
-          (!host || s.host === host) &&
-          (s.id.toLowerCase().startsWith(id) || (s.host === "codex" && s.id.toLowerCase().endsWith(id))),
-      )
-    : [];
+  const [, host, id] = new RegExp(`^(?:(${Object.keys(READERS).join("|")}):)?(.*)$`, "i").exec(strip(spec))!;
+  const found = matching(discoverAll(), { ...(host && { host: host.toLowerCase() as HostName }), session: id });
   if (found.length === 1) return found[0];
   if (!found.length)
     throw new BuildError(
@@ -69,20 +62,15 @@ export function findSession(spec: string, homes?: Partial<Record<HostName, strin
   throw new BuildError(
     `several sessions' ids start with ${JSON.stringify(spec)}: ${found
       .slice(0, 5)
-      .map((s) => `${s.host}:${s.id}`)
+      .map((s) => refOf(s.host, s.id))
       .join(", ")}${found.length > 5 ? ", …" : ""}`,
   );
 }
 
-/** Every host's sessions, in `homes` where given, the last changed first. */
-const discovered = (homes?: Partial<Record<HostName, string>>) =>
-  Object.values(READERS)
-    .flatMap((r) => r.discover(homes?.[r.host] ?? r.home()))
-    .sort((a, b) => b.updated - a.updated);
 /** Where the hosts keep their sessions, said in a few words. */
-const placesOf = (homes?: Partial<Record<HostName, string>>) =>
+const placesOf = () =>
   Object.values(READERS)
-    .map((r) => homes?.[r.host] ?? r.home())
+    .map((r) => r.home())
     .join(" or ");
 
 /** The last `n` sessions active of every host, the last first: their id,
@@ -91,8 +79,8 @@ const placesOf = (homes?: Partial<Record<HostName, string>>) =>
  * last changed are read until none left changed after the nth session's last
  * activity. A transcript that could not be read is listed by its last
  * change, with why. */
-export function recentSessions(n = 10, homes?: Partial<Record<HostName, string>>): RecentSession[] {
-  const sources = discovered(homes);
+export function recentSessions(n = 10): RecentSession[] {
+  const sources = discoverAll();
   const calls = { detailOf: () => "", pluginFields: () => ({}) };
   const found: RecentSession[] = [];
   for (let i = 0; i < sources.length; i += n) {
@@ -320,7 +308,9 @@ export function readTranscripts(
           b = c && blank(c.sid),
           content = b ? blankContent(b, r.content) : r.content;
         results.set(cid, [r.t!, err, err ? failMessage(content) : null]);
-        if (c && r.subagent) spawns.set(r.subagent, cid);
+        // The first call to name it, as the first record of a key wins: the
+        // thread that spawned it is read before any copy of it.
+        if (c && r.subagent && !spawns.has(r.subagent)) spawns.set(r.subagent, cid);
         if (c && deep(c.sid)) {
           const images = Array.isArray(content) && content.some((x) => isDict(x) && x.type === "image");
           answers.set(cid, textOf(content) || (images ? "[image]" : ""));
@@ -347,15 +337,12 @@ export function readTranscripts(
     }
   };
 
-  // Each host's sessions, read by its reader.
-  const byHost = new Map<HostName, SessionSource[]>();
-  for (const s of sources) {
-    const list = byHost.get(s.host);
-    if (list) list.push(s);
-    else byHost.set(s.host, [s]);
-  }
+  // Each host's sessions, read by its reader, the hosts in one order
+  // whatever the sources', so that what is built does not depend on it.
   const coverage: Coverage[] = [];
-  for (const [host, list] of byHost) {
+  for (const host of Object.keys(READERS) as HostName[]) {
+    const list = sources.filter((s) => s.host === host);
+    if (!list.length) continue;
     const read = READERS[host].read(list, onRecord, undefined, { exact });
     for (const [sid, s] of read.sessions) sessions.set(sid, s);
     coverage.push(...read.coverage);
@@ -384,11 +371,6 @@ export function readTranscripts(
 
 /** What readTranscripts answers. */
 export type Transcripts = ReturnType<typeof readTranscripts>;
-
-/** Whether two sources' transcripts share a folder, which a session's forks
- * share with it. */
-export const sameFolder = (a: SessionSource, b: SessionSource) =>
-  a.host === b.host && path.dirname(a.locator) === path.dirname(b.locator);
 
 /** What reading left that its reader did not expect, in a line: the lines
  * that are no JSON record, the records of a type it does not know and those

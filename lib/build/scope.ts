@@ -1,0 +1,42 @@
+// The build's scope: what it reads, from the one discovery path the agent
+// commands take, for the whole timeline, a session's report or a page of
+// some sessions.
+import { discoverAll, neededFor } from "../discovery.ts";
+import type { SessionSource } from "../sources.ts";
+
+/** A page of some sessions, which `page` writes: the sessions, by their
+ * whole ids; the window it holds, in seconds, cut at its edges, which it
+ * opens on, an end not given its sessions' with a minute's margin; the one
+ * repository whose commits, pull requests and releases it holds,
+ * owner/name, else those of the repositories the sessions worked in; what
+ * its markers and views are kept under; the references it marks; the GitHub
+ * user it reads GitHub as, else none; and what is told what it holds. */
+export interface PageScope {
+  sessions: ReadonlySet<string>;
+  window: readonly [number | null, number | null];
+  repo?: string | null;
+  id: string;
+  marks?: readonly string[];
+  github?: string | null;
+  held?: (holds: PageHolds, window: [number, number]) => void;
+}
+
+/** What a page holds: its sessions, turns, calls, commits, pull requests
+ * and releases. */
+export interface PageHolds {
+  sessions: number;
+  turns: number;
+  calls: number;
+  commits: number;
+  prs: number;
+  releases: number;
+}
+
+/** The sources a build reads: every host's sessions; a report's session or
+ * a page's sessions with what they need read, so that a record a fork
+ * copied is the session's it copied it from. */
+export function sourcesFor(session: SessionSource | null, page: PageScope | null): SessionSource[] {
+  const found = discoverAll();
+  if (session) return neededFor(found, new Set([session.id]));
+  return page ? neededFor(found, page.sessions) : found;
+}

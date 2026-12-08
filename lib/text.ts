@@ -91,6 +91,18 @@ export function cutEnd(s: string, n: number): string {
   return all.length <= n ? s : all.slice(all.length - n).join("");
 }
 
+/** Where in a sorted list a value goes: before its equals (left), or after. */
+export function bisect(xs: number[], x: number, right: boolean): number {
+  let lo = 0,
+    hi = xs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (right ? x < xs[mid] : !(xs[mid] < x)) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
 /** How many characters, an emoji counting as one. */
 export function length(s: string): number {
   let n = s.length;
