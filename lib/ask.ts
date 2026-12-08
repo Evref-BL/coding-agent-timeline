@@ -126,7 +126,7 @@ export const COMMANDS = {
     },
   },
   prs: {
-    help: "The pull requests the sessions worked on, the last active first: the sessions whose calls ran on each one's branch, their turns, calls, failures and seconds, what places the calls and how many rest on one weak clue, and from GitHub its title, state, dates, checks and reviews.",
+    help: "The pull requests the sessions worked on, the last active first: the sessions whose calls ran on each one's branch, their turns, calls, failures and seconds, what places the calls and how many rest on one weak clue, and from GitHub its title, state, dates, checks and reviews; and a summary of all those kept, listed or not: how many by state, the time to merge and the median work on one, and of those listed how many failed a check, each with how many it rests on.",
     args: {
       repo: { type: "string", help: "of this repository, owner/name or name" },
       state: { type: "string", help: "open, merged or closed" },

@@ -1006,6 +1006,17 @@ describe("prs, in harder cases", () => {
     assert.equal(queries().filter((q) => q.includes("pullRequests(")).length, 3);
     assert.equal(a.unplaced, undefined);
 
+    // The summary is of every pull request kept, the two listed or not.
+    const s = answer({ limit: 2 }).summary!;
+    assert.equal(s.prs, 6);
+    assert.equal((s.open ?? 0) + (s.merged ?? 0) + (s.closed ?? 0), 6);
+    assert.deepEqual([s.merge!.n, s.merge!.merged, s.merge!.open], [6, s.merged ?? 0, s.open ?? 0]);
+    assert.equal(s.work!.n, 6);
+    assert.equal(s.work!.calls.median, 1.5);
+    assert.ok(s.work!.calls.interval);
+    // Checks only of those listed, the only ones asked for.
+    assert.ok((s.checks?.n ?? 0) <= 2);
+
     // The session asking leaves out its current turn.
     const asking = answer({ limit: 20, current: P }).prs.find((p) => p.pr === "example/big#161")!;
     assert.deepEqual([asking.calls, asking.sessions], [2, [ref(R)]]);
