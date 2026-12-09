@@ -39,7 +39,8 @@ type Kind = (typeof KINDS)[number];
  * kind; the mean and the largest context they sent, in tokens; how many
  * agents made them, the sessions' own and their subagents; and what the
  * first request of each of those agents cost, its fresh start, where it is
- * among them. Kinds with no tokens are left out. Of a page, which holds
+ * among them; and of the output, the reasoning, where the hosts say how
+ * much. Kinds with no tokens are left out. Of a page, which holds
  * each turn's figures and no single request: no mean context, nor agents,
  * nor fresh starts, but what the subagents' requests cost of it. */
 export interface CostTotals {
@@ -47,6 +48,7 @@ export interface CostTotals {
   cost: number;
   costs: Partial<Record<Kind | "webSearch", number>>;
   tokens: Partial<Record<Kind, number>>;
+  reasoning?: number;
   context: { mean?: number; max: number };
   agents?: number;
   fresh?: number;
@@ -93,6 +95,7 @@ interface Req {
   cw: number;
   cw1h: number;
   web: number;
+  re: number;
   fast: boolean;
 }
 
@@ -149,6 +152,7 @@ export function cost(o: CostOptions): CostAnswer | Missing {
       old.cw = Math.max(old.cw, r.cacheWrite);
       old.cw1h = Math.max(old.cw1h, r.cacheWrite1h);
       old.web = Math.max(old.web, r.webSearches);
+      old.re = Math.max(old.re, r.reasoning);
       old.fast ||= r.fast;
       return;
     }
@@ -166,6 +170,7 @@ export function cost(o: CostOptions): CostAnswer | Missing {
       cw: r.cacheWrite,
       cw1h: r.cacheWrite1h,
       web: r.webSearches,
+      re: r.reasoning,
       fast: r.fast,
     });
   };
@@ -259,7 +264,8 @@ function totalsOf(list: Req[], agentOf: (q: Req) => string, isFirst: (q: Req) =>
     max = 0,
     fresh = 0,
     firsts = 0,
-    webs = 0;
+    webs = 0,
+    reasoning = 0;
   const agents = new Set<string>();
   for (const q of list) {
     tokens.input += q.i;
@@ -268,6 +274,7 @@ function totalsOf(list: Req[], agentOf: (q: Req) => string, isFirst: (q: Req) =>
     tokens.cacheRead += q.cr;
     tokens.output += q.o;
     webs += q.web;
+    reasoning += q.re;
     const sent = q.i + q.cr + q.cw;
     ctx += sent;
     if (sent > max) max = sent;
@@ -290,6 +297,7 @@ function totalsOf(list: Req[], agentOf: (q: Req) => string, isFirst: (q: Req) =>
       (k) => (k === "webSearch" ? webs > 0 : tokens[k] > 0),
     ),
     tokens: kept(tokens, (k) => tokens[k] > 0),
+    ...(reasoning && { reasoning }),
     context: { mean: list.length ? Math.round(ctx / list.length) : 0, max },
     agents: agents.size,
     ...(firsts && { fresh: cents(fresh) }),
@@ -348,7 +356,7 @@ interface PageTurn {
   cost: number;
   sub: number;
   costs: [input: number, cacheWrite: number, cacheRead: number, output: number];
-  tokens: [input: number, output: number, cacheRead: number, cacheWrite: number];
+  tokens: [input: number, output: number, cacheRead: number, cacheWrite: number, reasoning: number];
   context: number;
 }
 
@@ -385,7 +393,7 @@ function pageCost(
         cost: p.c,
         sub: p.sc ?? 0,
         costs: p.ck ?? [0, 0, 0, 0],
-        tokens: [p.tk[0], p.tk[1], p.tk[2], p.tk[3]],
+        tokens: [p.tk[0], p.tk[1], p.tk[2], p.tk[3], p.tk[5] ?? 0],
         context: p.cx ?? 0,
       });
     });
@@ -425,6 +433,7 @@ function pageCost(
       }
       const sub = cents(sum((x) => x.sub));
       const cost = cents(sum((x) => x.cost));
+      const reasoning = sum((x) => x.tokens[4]);
       // A turn's cost beyond its tokens' is its web searches'.
       const web = cents(cost - Object.values(costs).reduce((n, c) => n + c, 0));
       if (web > 0) costs.webSearch = web;
@@ -433,6 +442,7 @@ function pageCost(
         cost,
         costs,
         tokens,
+        ...(reasoning && { reasoning }),
         context: { max: Math.max(0, ...list.map((x) => x.context)) },
         ...(sub && { subagents: sub }),
       };

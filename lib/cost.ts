@@ -1,19 +1,21 @@
 // What a model request cost at API list prices.
+import { priceRefOf, priceRowOf } from "./data-rules.ts";
 
 // $ per million tokens: input, output, cache read; and for a model with a
 // long-prompt rate, past how many tokens of prompt, and how many times the
-// prices it is. Cache writes cost 1.25x input for five minutes, 2x for an
-// hour; fast mode doubles everything. The first prefix that matches the
-// model wins.
+// prices it is, all of them or each. Cache writes cost 1.25x input for five
+// minutes, 2x for an hour; fast mode doubles everything. The first prefix
+// that matches the model wins.
 /** A model's prices: its prefix, $ per million tokens in, out and read from
- * the cache, and past how many tokens of prompt, how many times them. */
+ * the cache, and past how many tokens of prompt, how many times them: one
+ * factor, or one for input, output and cache read. */
 export type PriceRow = [
   prefix: string,
   input: number,
   output: number,
   cacheRead: number,
   long?: number,
-  times?: number,
+  times?: number | [input: number, output: number, cacheRead: number],
 ];
 
 export const PRICES: PriceRow[] = [
@@ -33,21 +35,42 @@ export const PRICES: PriceRow[] = [
   ["claude-sonnet-4", 3, 15, 0.3],
   ["claude-haiku-5-5", 0.1, 0.5, 0.01, 100_000, 5],
   ["claude-haiku-4-5", 1, 5, 0.1],
+  // OpenAI's, standard tier; a prompt over 272K tokens costs twice for its
+  // input and cache reads, 1.5 times for its output.
+  ["gpt-6.1-sol", 2, 10, 0.1, 272_000, [2, 1.5, 2]],
+  ["gpt-6-luna", 0.1, 0.5, 0.01, 272_000, [2, 1.5, 2]],
+  ["gpt-5.6-sol", 5, 30, 0.5, 272_000, [2, 1.5, 2]],
+  ["gpt-5.6-terra", 2, 12, 0.2, 272_000, [2, 1.5, 2]],
+  ["gpt-5.6-luna", 0.2, 1.2, 0.02, 272_000, [2, 1.5, 2]],
+  ["gpt-5.5", 5, 30, 0.5, 272_000, [2, 1.5, 2]],
+  ["gpt-5.4", 2.5, 15, 0.25, 272_000, [2, 1.5, 2]],
+  ["gpt-5.3-codex", 1.75, 14, 0.175],
 ];
 
-// Where the prices come from.
-export const PRICES_REF = "https://platform.claude.com/docs/en/about-claude/pricing";
+// Where the prices come from: Anthropic's page, OpenAI's.
+export const PRICES_REF = priceRefOf("claude-");
+export const OPENAI_PRICES_REF = priceRefOf("gpt-");
 
-export const priced = (model: string) => PRICES.some(([prefix]) => model.startsWith(prefix));
+/** The prices of the models named, and where they come from: one page, or
+ * one for each provider; Anthropic's where none is priced. */
+export function pricesFor(models: Iterable<unknown>): { ref: string | string[]; rows: PriceRow[] } {
+  const rows = pricesOf(models),
+    refs = [...new Set(rows.map(([prefix]) => priceRefOf(prefix)))];
+  return { ref: refs.length > 1 ? refs : (refs[0] ?? PRICES_REF), rows };
+}
+
+/** The row that prices `model`. */
+export const rowOf = (model: unknown) => priceRowOf(PRICES, model);
+
+export const priced = (model: string) => !!rowOf(model);
 
 /** The prices of the models named, a row each, in the order of PRICES. */
 export function pricesOf(models: Iterable<unknown>): PriceRow[] {
   const used = new Set<PriceRow>();
-  for (const m of models)
-    if (typeof m === "string") {
-      const p = PRICES.find(([prefix]) => m.startsWith(prefix));
-      if (p) used.add(p);
-    }
+  for (const m of models) {
+    const p = rowOf(m);
+    if (p) used.add(p);
+  }
   return PRICES.filter((p) => used.has(p));
 }
 
@@ -63,6 +86,19 @@ export interface CostParts {
   webSearch: number;
 }
 
+/** A row's rates of input, output and cache read for a prompt of `prompt`
+ * tokens. */
+function rates([, pin, pout, pread, long, times]: PriceRow, prompt: number): [number, number, number] {
+  if (!long || !times || prompt <= long) return [pin, pout, pread];
+  const [ti, to, tr] = typeof times === "number" ? [times, times, times] : times;
+  return [pin * ti, pout * to, pread * tr];
+}
+
+/** How many times the input's price a row's cache writes cost, for five
+ * minutes and for an hour: Anthropic's 1.25 and 2; OpenAI's caching writes
+ * at the input's price. */
+const writes = ([prefix]: PriceRow): [number, number] => (prefix.startsWith("gpt-") ? [1, 1] : [1.25, 2]);
+
 export function costParts(
   model: unknown,
   i: number,
@@ -73,15 +109,15 @@ export function costParts(
   web: number,
   fast: boolean,
 ): CostParts | null {
-  const p = typeof model === "string" ? PRICES.find(([prefix]) => model.startsWith(prefix)) : undefined;
+  const p = rowOf(model);
   if (!p) return null;
-  let [, pin, pout, pread, long, times] = p;
-  if (long && times && i + cr + cw > long) [pin, pout, pread] = [pin * times, pout * times, pread * times];
+  const [pin, pout, pread] = rates(p, i + cr + cw);
+  const [w5m, w1h] = writes(p);
   const m = fast ? 2 : 1;
   return {
     input: (i * pin * m) / 1e6,
-    cacheWrite: (Math.max(0, cw - cw1h) * 1.25 * pin * m) / 1e6,
-    cacheWrite1h: (cw1h * 2 * pin * m) / 1e6,
+    cacheWrite: (Math.max(0, cw - cw1h) * w5m * pin * m) / 1e6,
+    cacheWrite1h: (cw1h * w1h * pin * m) / 1e6,
     cacheRead: (cr * pread * m) / 1e6,
     output: (o * pout * m) / 1e6,
     webSearch: web * 0.01,
@@ -98,10 +134,10 @@ export function costOf(
   web: number,
   fast: boolean,
 ): number {
-  const p = typeof model === "string" ? PRICES.find(([prefix]) => model.startsWith(prefix)) : undefined;
+  const p = rowOf(model);
   if (!p) return 0;
-  let [, pin, pout, pread, long, times] = p;
-  if (long && times && i + cr + cw > long) [pin, pout, pread] = [pin * times, pout * times, pread * times];
-  const c = (i * pin + o * pout + cr * pread + Math.max(0, cw - cw1h) * 1.25 * pin + cw1h * 2 * pin) / 1e6;
+  const [pin, pout, pread] = rates(p, i + cr + cw);
+  const [w5m, w1h] = writes(p);
+  const c = (i * pin + o * pout + cr * pread + Math.max(0, cw - cw1h) * w5m * pin + cw1h * w1h * pin) / 1e6;
   return c * (fast ? 2 : 1) + web * 0.01;
 }

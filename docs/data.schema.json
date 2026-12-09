@@ -209,11 +209,16 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "requests"
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "description": "of the output, the reasoning, where the host says"
               }
             ],
             "items": false,
             "minItems": 5,
-            "maxItems": 5,
+            "maxItems": 6,
             "description": "its turn's tokens, and its model requests"
           },
           "m": {
@@ -1039,9 +1044,23 @@
       "type": "object",
       "properties": {
         "ref": {
-          "type": "string",
-          "pattern": "^https?:\\/\\/\\S+$",
-          "description": "where the prices come from"
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^https?:\\/\\/\\S+$",
+              "description": "the page they come from"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^https?:\\/\\/\\S+$",
+                "description": "a page they come from"
+              }
+            }
+          ],
+          "description": "where the prices come from: one page, or one for each provider"
         },
         "rows": {
           "type": "array",
@@ -1073,8 +1092,36 @@
                 "description": "past how many tokens of prompt a long prompt's rate applies"
               },
               {
-                "type": "number",
-                "minimum": 0,
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "of every rate"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "of input"
+                      },
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "of output"
+                      },
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "of cache read"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                ],
                 "description": "how many times the rates it is"
               }
             ],

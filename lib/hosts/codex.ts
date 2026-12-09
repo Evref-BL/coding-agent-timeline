@@ -26,6 +26,7 @@ import type {
   SourceRecord,
   SubagentSource,
 } from "../sources.ts";
+import { COUNTED } from "../sources.ts";
 import { compareStrings, isDict, lstrip } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
@@ -530,6 +531,23 @@ const NAME = /"name":"([^"]+)"/,
 const FAILED_ITEM = Buffer.from('"status":"failed"');
 
 const CALL_KEY = Buffer.from('"call_id":"');
+// What Codex writes of a call the user stopped, and after how long.
+const ABORTED_AFTER = /^aborted by \w+ after (\d+(?:\.\d+)?)s\b/;
+
+/** When the model made the call `id`, as a rollout's bytes say: for a read
+ * that leaves the call unparsed. */
+function callTimeIn(buf: Buffer, id: string): number | undefined {
+  const key = Buffer.from(`"call_id":${JSON.stringify(id)}`);
+  for (let at = buf.indexOf(key); at >= 0; at = buf.indexOf(key, at + key.length)) {
+    const start = buf.lastIndexOf(10, at) + 1;
+    let end = buf.indexOf(10, at);
+    if (end < 0) end = buf.length;
+    const line = buf.subarray(start, end);
+    const [type, ptype] = kindsOf(line);
+    if (type === "response_item" && ptype.endsWith("_call")) return timeOf(valueAt(line, TIME_KEY, 0)[0]) ?? undefined;
+  }
+  return undefined;
+}
 
 /** The model's calls in a rollout's bytes, by their ids, with their tools. */
 function callsIn(buf: Buffer): Map<string, string | null> {
@@ -924,7 +942,14 @@ function read(
       // as the items Codex keeps of them say.
       const tools = new Map<string, string | null>();
       const failed = new Set<string>();
+      // When each call started, for one the user stopped.
+      const started = new Map<string, number>();
       let lastOrdinal = -1;
+      // The thread's tokens so far, as its last count said; and whether Codex
+      // recorded a request's usage yet, which it writes before its count:
+      // until then, its counts say its requests.
+      let total = -1,
+        recorded = false;
       for (const page of thread?.pages ?? [part.locator]) {
         const cov: Coverage = {
           locator: page,
@@ -966,6 +991,7 @@ function read(
           cov.lines = n;
           const kinds = kindsOf(line);
           const [type, ptype] = kinds;
+          if (type === "token_usage_record") recorded = true;
           const holds = holdsOf(kinds);
           const ordinal = ordinalOf(line);
           if (marks && ordinal !== null && ordinal > lastOrdinal && type !== "session_meta")
@@ -980,7 +1006,12 @@ function read(
           const forkCopy = copies !== null && ordinal !== null && ordinal <= copies.until && type !== "session_meta";
           const copied = forkCopy || (ordinal !== null && ordinal <= lastOrdinal);
           if (ordinal !== null && ordinal > lastOrdinal) lastOrdinal = ordinal;
-          if (type === "event_msg" && ptype !== "task_started" && ptype !== "item_completed") {
+          if (
+            type === "event_msg" &&
+            ptype !== "task_started" &&
+            ptype !== "item_completed" &&
+            !(ptype === "token_count" && !recorded)
+          ) {
             // A turn's end is the session's latest activity.
             if (!copied && (ptype === "task_complete" || ptype === "turn_aborted")) {
               const t = timeOf(valueAt(line, TIME_KEY, 0)[0]);
@@ -1014,7 +1045,9 @@ function read(
             return;
           }
           const p = isDict(o.payload) ? o.payload : {};
-          if (!copied) {
+          // A count of tokens is no activity: Codex writes one as a thread
+          // is opened again.
+          if (!copied && ptype !== "token_count") {
             if (s.folder === null && !agent) s.folder = path.dirname(page);
             s.start = s.start === null ? t : Math.min(s.start, t);
             s.end = s.end === null ? t : Math.max(s.end, t);
@@ -1077,12 +1110,46 @@ function read(
                 cacheWrite,
                 cacheWrite1h: 0,
                 webSearches: 0,
+                reasoning: n("reasoning_output_tokens"),
                 fast: false,
                 turn: inTurn,
               });
               return;
             }
             case "event_msg": {
+              if (ptype === "token_count") {
+                // A request, where the thread's total changed: the usage
+                // of the last; none where it has no part, an estimate of
+                // the context.
+                const info = isDict(p.info) ? p.info : null;
+                const sum = info && isDict(info.total_token_usage) ? info.total_token_usage.total_tokens : null;
+                const u = info && isDict(info.last_token_usage) ? info.last_token_usage : null;
+                if (typeof sum !== "number" || !u) return;
+                const n = (k: string) => (typeof u[k] === "number" && u[k] >= 0 ? Math.trunc(u[k]) : 0);
+                const was = total;
+                total = sum;
+                if (sum === was || n("input_tokens") + n("output_tokens") === 0) return;
+                const cacheRead = n("cached_input_tokens"),
+                  cacheWrite = n("cache_write_input_tokens");
+                onRecord({
+                  ...base,
+                  type: "usage",
+                  // Its thread's total names it, the same in a copy.
+                  response: `${COUNTED}${by.session}/${by.agent}/${sum}`,
+                  scope: "response",
+                  model,
+                  input: Math.max(0, n("input_tokens") - cacheRead - cacheWrite),
+                  output: n("output_tokens"),
+                  cacheRead,
+                  cacheWrite,
+                  cacheWrite1h: 0,
+                  webSearches: 0,
+                  reasoning: n("reasoning_output_tokens"),
+                  fast: false,
+                  turn: inTurn,
+                });
+                return;
+              }
               if (ptype === "task_started") {
                 const id = str(p.turn_id);
                 if (!id) return;
@@ -1198,7 +1265,10 @@ function read(
                 } catch {
                   // Arguments as recorded.
                 }
-              if (id) tools.set(id, name);
+              if (id) {
+                tools.set(id, name);
+                started.set(id, t);
+              }
               const at =
                 name === "exec_command" && isDict(input) && typeof input.workdir === "string" && input.workdir
                   ? path.resolve(cwd ?? "", input.workdir)
@@ -1225,8 +1295,16 @@ function read(
               const id = str(p.call_id);
               const tool = id ? toolOf(id) : null;
               const content = p.output ?? p.tools ?? null;
+              // A call the user stopped ended when it says, though its
+              // output may be written hours later.
+              const stopped = ABORTED_AFTER.exec(lstrip(textOf(content)));
+              const from = id
+                ? (started.get(id) ?? (stopped && !forkCopy ? callTimeIn(buf, id) : undefined))
+                : undefined;
+              const end = stopped && from !== undefined ? Math.min(t, from + Number(stopped[1])) : t;
               onRecord({
                 ...base,
+                t: end,
                 type: "result",
                 call: id,
                 tool,

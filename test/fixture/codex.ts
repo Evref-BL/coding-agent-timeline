@@ -18,6 +18,8 @@ export const CODEX = {
   sub2: "019a0000-0000-7000-8000-0000000005a2",
   /** A subagent Codex started itself, naming its parent outside its source. */
   guard: "019a0000-0000-7000-8000-00000000a7d0",
+  /** A thread of May, its tokens in its counts only. */
+  counts: "019a0000-0000-7000-8000-00000000c047",
 };
 
 /** A rollout's lines: each item with its time and ordinal. */
@@ -194,7 +196,13 @@ export function makeCodex(root: string, work: string, quince = "1a2b3c4d5e"): vo
       response_id: "resp_1",
       turn_id: "turn-1",
       model: "gpt-5.5",
-      usage: { input_tokens: 1200, cached_input_tokens: 1000, cache_write_input_tokens: 0, output_tokens: 80 },
+      usage: {
+        input_tokens: 1200,
+        cached_input_tokens: 1000,
+        cache_write_input_tokens: 0,
+        output_tokens: 80,
+        reasoning_output_tokens: 30,
+      },
     })
     .event("2026-11-03T09:00:13.200Z", { type: "task_complete", turn_id: "turn-1" })
     .add("2026-11-03T09:01:00.000Z", "turn_context", { turn_id: "turn-2", cwd: shop, model: "gpt-5.5" })
@@ -415,4 +423,97 @@ export function makeCodex(root: string, work: string, quince = "1a2b3c4d5e"): vo
       .map((l) => JSON.stringify(l))
       .join("\n") + "\n",
   );
+}
+
+/** A thread Codex began before it recorded each request's usage, in
+ * `root`: its tokens in its counts, one a repeat, one an estimate of the
+ * context, until a turn whose request Codex records, then counts, unless
+ * not `updated`, where it is opened again the next day instead; a call the
+ * user stopped, its output written half an hour later. */
+export function makeCountsOnly(root: string, cwd: string, updated = true): string {
+  const id = CODEX.counts;
+  const count = (t: string, total: number, last: Rec | null) =>
+    r.event(t, {
+      type: "token_count",
+      info: last && {
+        total_token_usage: { total_tokens: total },
+        last_token_usage: last,
+        model_context_window: 258_400,
+      },
+    });
+  const r = new Rollout(id).add("2026-05-04T08:00:00.000Z", "session_meta", meta(id, "2026-05-04T08:00:00.000Z", cwd));
+  r.add("2026-05-04T08:00:01.000Z", "turn_context", { turn_id: "turn-1", cwd, model: "gpt-5.4" })
+    .event("2026-05-04T08:00:01.000Z", { type: "task_started", turn_id: "turn-1" })
+    .user("2026-05-04T08:00:01.100Z", "Weigh the damsons");
+  count("2026-05-04T08:00:01.200Z", 0, null);
+  r.call("2026-05-04T08:00:05.000Z", "call_wait1", "exec_command", { cmd: "sleep 600" });
+  count("2026-05-04T08:00:05.100Z", 3200, {
+    input_tokens: 3000,
+    cached_input_tokens: 1000,
+    output_tokens: 200,
+    reasoning_output_tokens: 120,
+    total_tokens: 3200,
+  });
+  count("2026-05-04T08:00:05.200Z", 3200, {
+    input_tokens: 3000,
+    cached_input_tokens: 1000,
+    output_tokens: 200,
+    reasoning_output_tokens: 120,
+    total_tokens: 3200,
+  });
+  r.output("2026-05-04T08:30:00.000Z", "call_wait1", "aborted by user after 2.5s")
+    .event("2026-05-04T08:30:00.100Z", { type: "turn_aborted", turn_id: "turn-1" })
+    .add("2026-05-04T08:31:00.000Z", "turn_context", { turn_id: "turn-2", cwd, model: "gpt-5.5" })
+    .event("2026-05-04T08:31:00.000Z", { type: "task_started", turn_id: "turn-2" })
+    .user("2026-05-04T08:31:00.100Z", "And the plums");
+  count("2026-05-04T08:31:09.000Z", 304_200, {
+    input_tokens: 300_000,
+    cached_input_tokens: 290_000,
+    output_tokens: 1000,
+    reasoning_output_tokens: 0,
+    total_tokens: 301_000,
+  });
+  r.agent("2026-05-04T08:31:10.000Z", "Plums weighed.");
+  count("2026-05-04T08:31:10.100Z", 310_000, {
+    input_tokens: 0,
+    cached_input_tokens: 0,
+    output_tokens: 0,
+    reasoning_output_tokens: 0,
+    total_tokens: 0,
+  });
+  r.event("2026-05-04T08:31:10.200Z", { type: "task_complete", turn_id: "turn-2" });
+  if (!updated) {
+    // The thread opened again the next day: a count, no request.
+    count("2026-05-05T09:00:00.000Z", 310_000, null);
+    count("2026-05-05T09:00:00.100Z", 310_000, {
+      input_tokens: 0,
+      cached_input_tokens: 0,
+      output_tokens: 0,
+      reasoning_output_tokens: 0,
+      total_tokens: 0,
+    });
+    write(root, id, "2026-05-04T08:00:00.000Z", r.lines, true);
+    return id;
+  }
+  // Codex updated: it records each request's usage, then counts it.
+  r.add("2026-05-04T08:40:00.000Z", "turn_context", { turn_id: "turn-3", cwd, model: "gpt-5.5" })
+    .event("2026-05-04T08:40:00.000Z", { type: "task_started", turn_id: "turn-3" })
+    .user("2026-05-04T08:40:00.100Z", "And the pears")
+    .add("2026-05-04T08:40:04.000Z", "token_usage_record", {
+      response_id: "resp_pears",
+      turn_id: "turn-3",
+      model: "gpt-5.5",
+      usage: { input_tokens: 400, cached_input_tokens: 0, output_tokens: 50, reasoning_output_tokens: 10 },
+    });
+  const pears = {
+    input_tokens: 400,
+    cached_input_tokens: 0,
+    output_tokens: 50,
+    reasoning_output_tokens: 10,
+    total_tokens: 450,
+  };
+  count("2026-05-04T08:40:04.100Z", 310_450, pears);
+  r.event("2026-05-04T08:40:05.000Z", { type: "task_complete", turn_id: "turn-3" });
+  write(root, id, "2026-05-04T08:00:00.000Z", r.lines, true);
+  return id;
 }

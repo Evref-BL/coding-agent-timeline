@@ -27,3 +27,21 @@ export const PAGE_KEYS: readonly string[] = [
   "kinds",
   "tools",
 ];
+
+/** The first of the price rows that prices `model`: Anthropic's by the
+ * prefix of its name, OpenAI's by its name or a dated snapshot of it, so
+ * that `gpt-5.4` is not `gpt-5.4-mini`'s price. */
+export function priceRowOf<R extends readonly unknown[]>(rows: readonly R[], model: unknown): R | undefined {
+  if (typeof model !== "string") return undefined;
+  return rows.find(([prefix]) => {
+    if (typeof prefix !== "string" || !model.startsWith(prefix)) return false;
+    const rest = model.slice(prefix.length);
+    return !prefix.startsWith("gpt-") || rest === "" || /^-\d{4}-\d{2}-\d{2}$/.test(rest);
+  });
+}
+
+/** Where a price row's prices come from: its provider's page. */
+export const priceRefOf = (prefix: string) =>
+  prefix.startsWith("gpt-")
+    ? "https://developers.openai.com/api/docs/pricing"
+    : "https://platform.claude.com/docs/en/about-claude/pricing";

@@ -105,7 +105,7 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
   // from the cache or written to it.
   const context = plist.map(() => 0);
   const unpriced = new Map<string, number>();
-  for (const [mid, [sid, t, i, o, cr, cw, cw1h, web, model, fast]] of read.usage) {
+  for (const [mid, [sid, t, i, o, cr, cw, cw1h, web, model, fast, reasoning]] of read.usage) {
     if (model && !model.startsWith("<") && !priced(model)) unpriced.set(model, (unpriced.get(model) ?? 0) + 1);
     if (sidx.has(sid)) sessions[sidx.get(sid)!].cost += costOf(model, i, o, cr, cw, cw1h, web, fast);
     const k = promptAt(sid, t);
@@ -116,6 +116,7 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
       tk[2] += cr;
       tk[3] += cw;
       tk[4] += 1;
+      if (reasoning) tk[5] = (tk[5] ?? 0) + reasoning;
       const c = costOf(model, i, o, cr, cw, cw1h, web, fast),
         parts = costParts(model, i, o, cr, cw, cw1h, web, fast);
       costs[k] += c;

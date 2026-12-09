@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { dumps, roundEven, show } from "./text.ts";
+import { COUNTED } from "./sources.ts";
 import type { HostName } from "./sources.ts";
 import type { Transcripts } from "./transcripts.ts";
 import type { Prompt } from "./types.ts";
@@ -125,7 +126,8 @@ export function writeSpans(
       "gen_ai.operation.name": "chat",
       "gen_ai.provider.name": HOSTS[sessions.get(sid)!.host].provider,
       "gen_ai.request.model": model,
-      "gen_ai.response.id": mid,
+      // Not an id the host made up.
+      ...(!mid.startsWith(COUNTED) && { "gen_ai.response.id": mid }),
       "gen_ai.usage.input_tokens": i + cr + cw,
       "gen_ai.usage.output_tokens": o,
       "gen_ai.usage.cache_read.input_tokens": cr,
