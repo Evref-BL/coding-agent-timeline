@@ -89,7 +89,7 @@ async function find(q: string, go: string, text?: string) {
     .click();
 }
 /** The reference the panel shows. */
-const ref = () => page.locator("#panel .ref code").innerText();
+const ref = () => page.locator("#panel [data-ref]").getAttribute("data-ref");
 const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
 
 test("a marker an older page kept, its time and name only, is a time marker; Copy markers copies those in view", async () => {
@@ -214,11 +214,113 @@ test("the panel gives what it opens a reference to copy, in agent access's spell
   assert.equal(await ref(), "https://github.com/example/shop/releases/tag/v1.0");
   // A resource has none.
   await find("lab-dev", "m0");
-  assert.equal(await page.locator("#panel .ref").count(), 0);
+  assert.equal(await page.locator("#panel [data-ref]").count(), 0);
   await find("v1.0", "l");
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.locator("#panel [data-ref]").click();
   assert.equal(await clipboard(), "https://github.com/example/shop/releases/tag/v1.0");
+  assert.deepEqual(errors, []);
+});
+
+test("the reference's icon copies what the panel shows, by the keyboard too, and shows it where copying is refused", async () => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await find("catalogue", "p");
+  const icon = page.locator("#panel [data-ref]");
+  assert.equal(await icon.getAttribute("aria-label"), "Copy reference");
+  // Copied, then Next: the next turn's is not said copied.
+  await icon.click();
+  await page.waitForFunction(
+    () => document.querySelector("#panel [data-ref]")?.getAttribute("aria-label") === "Copied",
+  );
+  await page.locator("#nx").click();
+  assert.equal(await icon.getAttribute("aria-label"), "Copy reference");
+  // The turn shown, copied by the keyboard alone, the focus kept.
+  const next = (await icon.getAttribute("data-ref"))!;
+  assert.notEqual(next, `claude:${UID0}/aaaa1111-u031`);
+  await icon.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    () => document.querySelector("#panel [data-ref]")?.getAttribute("aria-label") === "Copied",
+  );
+  assert.equal(await clipboard(), next);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "ref");
+  // The icon within the panel, beside its other actions.
+  assert.ok(
+    await page.evaluate(() => {
+      const p = document.querySelector("#panel")!.getBoundingClientRect(),
+        b = document.querySelector("#ref")!.getBoundingClientRect();
+      return b.left >= p.left && b.right <= p.right && b.width > 0;
+    }),
+  );
+  // Refused, the reference shows in a field, selected, until the focus
+  // leaves it.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", { value: () => Promise.reject(new Error("refused")) });
+    document.execCommand = () => false;
+  });
+  await icon.click();
+  const field = page.locator("#panel .refshown");
+  await field.waitFor();
+  assert.deepEqual(
+    await field.evaluate((e: HTMLInputElement) => [
+      e.value,
+      e === document.activeElement,
+      e.selectionStart,
+      e.selectionEnd,
+    ]),
+    [next, true, 0, next.length],
+  );
+  await page.keyboard.press("Tab");
+  await field.waitFor({ state: "detached" });
+  // Esc takes it away, the focus back on the icon.
+  await icon.click();
+  await field.waitFor();
+  await page.keyboard.press("Escape");
+  await field.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "ref");
+  // Another turn opened while it has the focus, as by the address: gone, the
+  // focus on its icon.
+  await icon.click();
+  await field.waitFor();
+  await page.evaluate((r) => (location.hash = "#ref=" + encodeURIComponent(r)), `claude:${UID0}/aaaa1111-u031`);
+  await page.waitForFunction((r) => document.querySelector("#ref")?.getAttribute("data-ref") !== r, next);
+  assert.equal(await field.count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "ref");
+  await page.goBack();
+  await page.waitForFunction((r) => document.querySelector("#ref")?.getAttribute("data-ref") === r, next);
+  // A session opened while it has the focus: gone, the focus on the panel,
+  // its other view, and not back with the turn.
+  await icon.click();
+  await field.waitFor();
+  await page.evaluate(
+    () => (location.hash = "#ref=" + encodeURIComponent("claude:aaaa1111-0000-4000-8000-000000000001")),
+  );
+  await page.waitForFunction((r) => document.querySelector("#ref")?.getAttribute("data-ref") !== r, next);
+  assert.equal(await field.count(), 0);
+  await page.waitForFunction(() => document.activeElement?.id === "panel");
+  await page.goBack();
+  await page.waitForFunction((r) => document.querySelector("#ref")?.getAttribute("data-ref") === r, next);
+  assert.equal(await field.count(), 0);
+  // Another window takes the focus: the field stays for its return.
+  await icon.click();
+  await field.waitFor();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hasFocus", { value: () => false, configurable: true });
+    document.querySelector<HTMLInputElement>("#panel .refshown")!.blur();
+  });
+  assert.equal(await field.count(), 1);
+  assert.deepEqual(errors, []);
+});
+
+test("where the page holds no id of its own for it, the icon says it copies its session's reference", async () => {
+  const d = fixture();
+  delete d.prompts.find((p: { id: string }) => p.id === "aaaa1111-u031").id;
+  usePage(await open(writePage(tmp, JSON.stringify(d), path.join(tmp, "no-id.html"))));
+  await find("catalogue", "p");
+  const icon = page.locator("#panel [data-ref]");
+  assert.equal(await icon.getAttribute("aria-label"), "Copy session reference");
+  assert.equal(await icon.getAttribute("data-ref"), `claude:${UID0}`);
+  assert.match((await icon.getAttribute("title"))!, /holds no id of its own/);
   assert.deepEqual(errors, []);
 });
 
@@ -258,7 +360,9 @@ test("a reference pasted or entered in the search box opens what it names, as #r
   await page.locator("#q").focus();
   await page.keyboard.press("ControlOrMeta+V");
   await page.waitForFunction(
-    () => document.querySelector("#panel .ref code")?.textContent === "https://github.com/example/shop/pull/7",
+    () =>
+      document.querySelector("#panel [data-ref]")?.getAttribute("data-ref") ===
+      "https://github.com/example/shop/pull/7",
   );
   assert.equal(await page.inputValue("#q"), "");
   // One that names nothing on this page is searched for, and says so.
@@ -272,13 +376,16 @@ test("a reference pasted or entered in the search box opens what it names, as #r
   usePage(await open(path.join(tmp, "timeline.html") + "#ref=" + encodeURIComponent(call)));
   assert.equal(await ref(), call);
   await page.evaluate((r) => (location.hash = "#ref=" + encodeURIComponent(r)), `claude:${UID0}`);
-  await page.waitForFunction((r) => document.querySelector("#panel .ref code")?.textContent === r, `claude:${UID0}`);
+  await page.waitForFunction(
+    (r) => document.querySelector("#panel [data-ref]")?.getAttribute("data-ref") === r,
+    `claude:${UID0}`,
+  );
   assert.deepEqual(errors, []);
 });
 
 test("Back and Forward after a reference in the address go to what each entry had open", async () => {
   const waitRef = (r: string) =>
-    page.waitForFunction((r) => document.querySelector("#panel .ref code")?.textContent === r, r);
+    page.waitForFunction((r) => document.querySelector("#panel [data-ref]")?.getAttribute("data-ref") === r, r);
   const session = `claude:${UID0}`,
     catalogue = `claude:${UID0}/aaaa1111-u031`,
     first = `claude:${UID0}/aaaa1111-u001`;

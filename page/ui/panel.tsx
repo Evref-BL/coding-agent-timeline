@@ -87,7 +87,8 @@ import {
   MarkersOn,
   Messages,
   OpenRow,
-  RefLine,
+  RefButton,
+  RefShown,
   Section,
   Subagents,
   failMessage,
@@ -690,6 +691,7 @@ function Turn({ k }: { k: number }) {
           Zoom to turn
         </button>
         <MarkButton t={here} />
+        <RefButton t={here} />
         <button
           class="btn"
           id="cl"
@@ -699,7 +701,7 @@ function Turn({ k }: { k: number }) {
           Close
         </button>
       </div>
-      <RefLine t={here} />
+      <RefShown t={here} />
       <MarkersOn id="t-markers" t={here} />
       {/* Its boxes that scroll are the turn's own: another turn's start at their top. */}
       <div class="text" key={k}>

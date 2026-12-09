@@ -49,7 +49,7 @@ test("#view= shows the range it names: days from the first's midnight to the end
 test("#mark= marks what each reference names, once however often the address opens", async () => {
   const address = `#mark=claude:${UID0}&mark=${encodeURIComponent(PR)}&ref=${encodeURIComponent(PR)}`;
   await at(address);
-  await page.waitForFunction((r) => document.querySelector("#panel .ref code")?.textContent === r, PR);
+  await page.waitForFunction((r) => document.querySelector("#panel [data-ref]")?.getAttribute("data-ref") === r, PR);
   const marked = await stored();
   assert.deepEqual(
     marked.map(([n]) => n),
@@ -134,7 +134,7 @@ test("a Codex thread's reference opens it, and its prompts and its subagent's by
   // its short id.
   await go(`codex:0000c0de/@2026-11-03T09:00:05Z/class_get`);
   await page.waitForFunction(
-    (r) => document.querySelector("#panel .ref code")?.textContent === r,
+    (r) => document.querySelector("#panel [data-ref]")?.getAttribute("data-ref") === r,
     `codex:${thread}/@2026-11-03T09:00:05Z/class_get`,
   );
   await go(`codex:${thread}/${helper}/#1`);

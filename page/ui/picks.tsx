@@ -69,7 +69,8 @@ import {
   MarkersOn,
   Messages,
   OpenRow,
-  RefLine,
+  RefButton,
+  RefShown,
   Section,
   Subagents,
   failMessage,
@@ -734,6 +735,7 @@ export function PickView({ q }: { q: Picked }) {
           </button>
         )}
         <MarkButton t={q} />
+        <RefButton t={q} />
         <button
           class="btn"
           id="cl"
@@ -743,7 +745,7 @@ export function PickView({ q }: { q: Picked }) {
           Close
         </button>
       </div>
-      <RefLine t={q} />
+      <RefShown t={q} />
       <MarkersOn id="v-markers" t={q} />
       <PickLanes q={q} />
       <div class="facts">{shown.facts}</div>

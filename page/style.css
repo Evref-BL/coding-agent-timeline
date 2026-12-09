@@ -23,54 +23,63 @@
   --pr: #c9cdd3;
   color-scheme: light;
 }
+/* The dark theme is Catppuccin Mocha's (github.com/catppuccin/catppuccin,
+   MIT License, Copyright (c) 2021 Catppuccin): its crust, base, surfaces,
+   overlays and text, the grid halfway between surface0 and surface1, so
+   that it shows on the weekends' surface0; its red for failures, its peach
+   for markers, orange as in the light theme; its blue for the accent. The kinds take the hues of its blue, peach, teal,
+   yellow, pink and green, made darker and more saturated so that each is
+   told apart from the others and stands out from the base. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]),
   .cat-root:not([data-theme="light"]) {
-    --page: #0b0b0b;
-    --surface: #191919;
-    --surface-2: #222326;
-    --ink: #efefef;
-    --ink-2: #9c9c9c;
-    --ink-3: #727272;
-    --grid: #2a2a2a;
-    --axis: #474747;
-    --border: rgba(255, 255, 255, 0.1);
-    --hover: rgba(255, 255, 255, 0.06);
-    --k0: #338ced;
-    --k1: #e76624;
-    --k2: #00a888;
-    --k3: #d28e05;
-    --k4: #e24d8b;
-    --k5: #0aac23;
-    --accent: #338ced;
-    --marker: #fb923c;
-    --band: rgba(51, 140, 237, 0.18);
-    --pr: #4a4f57;
+    --page: #11111b;
+    --surface: #1e1e2e;
+    --surface-2: #313244;
+    --ink: #cdd6f4;
+    --ink-2: #a6adc8;
+    --ink-3: #7f849c;
+    --grid: #3b3c4f;
+    --axis: #45475a;
+    --border: rgba(205, 214, 244, 0.12);
+    --hover: rgba(205, 214, 244, 0.06);
+    --k0: #477ed8;
+    --k1: #c3610a;
+    --k2: #24a898;
+    --k3: #bb9221;
+    --k4: #c357ac;
+    --k5: #478d43;
+    --critical: #f38ba8;
+    --accent: #89b4fa;
+    --marker: #fab387;
+    --band: rgba(137, 180, 250, 0.16);
+    --pr: #585b70;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"],
 .cat-root[data-theme="dark"] {
-  --page: #0b0b0b;
-  --surface: #191919;
-  --surface-2: #222326;
-  --ink: #efefef;
-  --ink-2: #9c9c9c;
-  --ink-3: #727272;
-  --grid: #2a2a2a;
-  --axis: #474747;
-  --border: rgba(255, 255, 255, 0.1);
-  --hover: rgba(255, 255, 255, 0.06);
-  --k0: #338ced;
-  --k1: #e76624;
-  --k2: #00a888;
-  --k3: #d28e05;
-  --k4: #e24d8b;
-  --k5: #0aac23;
-  --accent: #338ced;
-  --marker: #fb923c;
-  --band: rgba(51, 140, 237, 0.18);
-  --pr: #4a4f57;
+  --page: #11111b;
+  --surface: #1e1e2e;
+  --surface-2: #313244;
+  --ink: #cdd6f4;
+  --ink-2: #a6adc8;
+  --ink-3: #7f849c;
+  --grid: #3b3c4f;
+  --axis: #45475a;
+  --border: rgba(205, 214, 244, 0.12);
+  --hover: rgba(205, 214, 244, 0.06);
+  --k0: #477ed8;
+  --k1: #c3610a;
+  --k2: #24a898;
+  --k3: #bb9221;
+  --k4: #c357ac;
+  --k5: #478d43;
+  --critical: #f38ba8;
+  --accent: #89b4fa;
+  --marker: #fab387;
+  --band: rgba(137, 180, 250, 0.16);
+  --pr: #585b70;
   color-scheme: dark;
 }
 * {
@@ -898,24 +907,24 @@ main {
 .list li.click:hover {
   background: var(--hover);
 }
-/* A reference to copy: on one line where it fits, wrapped anywhere where
-   it does not. */
-.ref {
-  display: flex;
-  gap: 6px;
-  align-items: flex-start;
-  margin-top: 10px;
-}
-.ref code {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  background: var(--surface-2);
-  border-radius: 6px;
+/* An icon for a button: as tall as the buttons of text beside it. */
+.btn.icon {
+  display: inline-flex;
+  align-items: center;
   padding: 4px 8px;
 }
-.ref + .meta {
-  margin: 4px 0 0;
+/* A reference that could not be copied: the panel's width, to copy by
+   hand. */
+.refshown {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink);
+  padding: 4px 8px;
 }
 /* A marker in the panel: its line, then what it is on and its comment. */
 .list.markers li {

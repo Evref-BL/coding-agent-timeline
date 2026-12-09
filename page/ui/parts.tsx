@@ -5,7 +5,7 @@ import { env } from "../environment.ts";
 
 import { Fragment, type ComponentChildren } from "preact";
 import type { AgentPrompt, Prompt } from "../../lib/data.ts";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { signal, type ReadonlySignal } from "@preact/signals";
 import { AP, D, FC, FMSG, KINDS, P, T0, agentName, cDe, cF, cFail, cK, cS, cT, fCls, fMsg, pEnd } from "../data.ts";
 import { apiReason, dateOf, dfFull, dfSec, fmtN, fmtWork } from "../format.ts";
@@ -614,13 +614,14 @@ export function Calls({ id, calls, max = 80 }: { id: string; calls: number[]; ma
 // ---- Copy ---------------------------------------------------------------------
 // The Copy button that copied last, by the token it holds, and whether it
 // could, for a moment.
-const copied = signal<{ by: symbol; ok: boolean } | null>(null);
+const copied = signal<{ by: symbol; ok: boolean; text: string } | null>(null);
 let copiedTimer: ReturnType<typeof setTimeout> | undefined;
-async function copy(text: string, by: symbol) {
+async function copy(text: string, by: symbol): Promise<boolean> {
   const ok = await copyText(text);
-  copied.value = { by, ok };
+  copied.value = { by, ok, text };
   env.clearTimeout(copiedTimer);
   copiedTimer = env.setTimeout(() => (copied.value = null), 1800);
+  return ok;
 }
 /** A button that copies `text`, or what `text()` gives as it is pressed,
  * and says whether it could: the button pressed only, which another view
@@ -662,20 +663,118 @@ export function Copy({
 }
 
 // ---- References ---------------------------------------------------------------
-/** The reference of what the panel shows, to copy: what an agent reads with
- * `coding-agent-timeline show`, and the search box opens. Where the data
- * holds no id of its own for it, its turn's or its session's. */
-export function RefLine({ t }: { t: Target }) {
+// The reference its button could not copy, shown to copy by hand.
+const unCopied = signal<string | null>(null);
+
+/** Two sheets, one over the other: copy. */
+const CopyIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+    <rect x="4.5" y="4.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" />
+    <path
+      d="M9.5 2.5V2A1.5 1.5 0 0 0 8 .5H2A1.5 1.5 0 0 0 .5 2v6A1.5 1.5 0 0 0 2 9.5h.5"
+      fill="none"
+      stroke="currentColor"
+    />
+  </svg>
+);
+/** A tick: copied. */
+const DoneIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+    <path d="M2 7.5 5.5 11 12 3.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+  </svg>
+);
+
+/** Copies the reference of what the panel shows, an icon among its
+ * actions: what an agent reads with `coding-agent-timeline show`, and the
+ * search box opens. Where the data holds no id of its own for it, its
+ * turn's or its session's, and its name says which. Where copying fails,
+ * RefShown shows it. */
+export function RefButton({ t }: { t: Target }) {
+  const [own] = useState(() => Symbol("ref"));
+  const button = useRef<HTMLButtonElement>(null);
   const r = refOf(t);
   if (!r) return null;
+  const c = copied.value,
+    done = c?.by === own && c.ok && c.text === r.ref,
+    name = r.of ? `Copy ${r.of} reference` : "Copy reference";
   return (
-    <>
-      <div class="ref">
-        <code class="mono">{r.ref}</code>
-        <Copy text={r.ref} tag="ref" title="Copy its reference: paste it to an agent, or into the search box" />
-      </div>
-      {r.of && <p class="meta">{`Its ${r.of}'s reference: this page holds no id of its own for it.`}</p>}
-    </>
+    <button
+      class="btn icon"
+      id="ref"
+      ref={button}
+      title={`${name} for the CLI, agents or search${r.of ? `: this page holds no id of its own for it` : ""}`}
+      aria-label={done ? "Copied" : name}
+      data-ref={r.ref}
+      onClick={() =>
+        void copy(r.ref, own).then((ok) => {
+          // Shown where the panel still shows what it copied.
+          if (button.current?.dataset.ref === r.ref) unCopied.value = ok ? null : r.ref;
+        })
+      }
+    >
+      {done ? <DoneIcon /> : <CopyIcon />}
+    </button>
+  );
+}
+
+/** The reference RefButton could not copy, in a field that takes the focus
+ * with it selected, to copy by hand; gone once the focus leaves it for the
+ * page, Esc is pressed, or the panel shows another element, the focus then
+ * back on the button. */
+export function RefShown({ t }: { t: Target }) {
+  const r = refOf(t),
+    on = !!r && unCopied.value === r.ref,
+    field = useRef<HTMLInputElement>(null),
+    // Whether the field showed at the last render.
+    shownRef = useRef(false);
+  useLayoutEffect(() => {
+    if (on) {
+      field.current?.focus();
+      field.current?.select();
+    }
+  }, [on]);
+  // The panel showing another view: the field gone with the focus, to the
+  // panel, as its views do.
+  useLayoutEffect(
+    () => () => {
+      if (unCopied.value === null) return;
+      const had = !!field.current && env.active() === field.current;
+      unCopied.value = null;
+      if (had)
+        queueMicrotask(() => {
+          const now = env.active();
+          if (!now || now === env.document.body || !now.isConnected) panel.focus();
+        });
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    const was = shownRef.current;
+    shownRef.current = on;
+    if (on) return;
+    // A reference the panel shows no more, as after Back.
+    if (unCopied.value !== null) unCopied.value = null;
+    // The field gone with the focus: to the button, never to the page.
+    const now = env.active();
+    if (was && (!now || now === env.document.body || !now.isConnected))
+      ((panel.querySelector("#ref") as HTMLElement | null) ?? panel).focus();
+  });
+  if (!on) return null;
+  return (
+    <input
+      class="mono refshown"
+      ref={field}
+      readOnly
+      value={r.ref}
+      aria-label="The reference, selected: copy it"
+      // Not for another window: the focus comes back to it.
+      onBlur={() => env.document.hasFocus() && (unCopied.value = null)}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        unCopied.value = null;
+      }}
+    />
   );
 }
 

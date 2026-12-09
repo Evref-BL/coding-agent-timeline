@@ -43,9 +43,10 @@ the buttons the sections below detail, such as **Locations**, **Align**,
 counts, the legend and the range strip under it, into its title line. The
 page remembers it.
 
-The page is light or dark as the system is. The button beside **?** makes it
-light, then dark, then the system's again; its tooltip names the theme in
-use. The page remembers the choice.
+The page is light or dark as the system is; the dark theme takes Catppuccin
+Mocha's colours. The button beside **?** makes it light, then dark, then the
+system's again; its tooltip names the theme in use. The page remembers the
+choice.
 
 ## The lanes
 
@@ -111,10 +112,11 @@ kind again, the others keeping their band.
 in Compact where rows by kind cannot fit; **Fit session**, in a session's
 panel, does the same for that session in a lane of its own, its subagents'
 rows opened, and scrolls to it, bringing it into the time shown where it is
-out of it. Where even Compact's shortest rows cannot fit, the page says how
-much room they lack, and the rest scrolls. **Restore**, in Fit's place,
-gives back the row height and the detail from before, and shuts what Fit
-opened.
+out of it. Where Fit turns Compact on, it says so; where even Compact's
+shortest rows cannot fit, it says how much room they lack, and the rest
+scrolls. **Restore**, in Fit's place, gives back the row height and the
+detail from before, and shuts what Fit opened. Rows shorter than the
+shortest take Compact: the shorter-rows button says so once there.
 
 Point at a call to outline it in every lane that shows it: its session's or
 subagent's row, and the lane of each resource it was tied to, which lights
@@ -279,7 +281,10 @@ comments and views, and an export starts from the markers in its range.
 A reference names one element for good: it is made of the ids the
 transcripts and the forges give, never of a place in the page, so it names
 the same element in any page that holds it and outside any page. The panel
-shows the reference of what it opens, with a **Copy** button, and a copied
+copies the reference of what it opens with the copy icon among its buttons,
+named for what it copies: the element's own, or its turn's or its session's
+where the page holds no id for the element. Where the browser refuses to
+copy, the reference shows in a field, selected, to copy by hand. A copied
 marker carries its element's reference. A resource has none: no source names
 it.
 
