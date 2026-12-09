@@ -305,7 +305,9 @@ says so in its tooltip. A flag centres the view on its marker; **,** and
 
 **Locations**, at the top, lists the markers: rename one, write its comment,
 **Open** its element, or **Go** to a marker of a time only, **Copy** it, or
-delete it. **Copy markers** copies every marker
+delete it. **Shift-click** a flag to delete that marker on the timeline;
+**Undo** restores the last deleted marker, including its comment and anchor.
+**Copy markers** copies every marker
 in view as text, to paste into a prompt, an issue or a chat: each marker's
 number, name and time, its element's reference, and its comment. The panel
 lists the markers on what it shows under **Markers**, and In view lists those

@@ -110,6 +110,8 @@ function sections(): [title: string, rows: Row[]][] {
       "Markers and views",
       [
         [k("M"), "Mark what the pointer is on, else drop a marker where it is"],
+        ["Click a marker's flag", "Centre its time and open its element"],
+        [<>{k("⇧")}-click a marker's flag</>, "Delete it; Undo restores it"],
         [k(",", "."), "Go to the marker before, after"],
         [
           <>

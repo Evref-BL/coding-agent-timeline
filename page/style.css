@@ -1133,6 +1133,23 @@ body.top-folded .overview,
   min-width: 0;
   display: flex;
 }
+#markerUndo {
+  position: absolute;
+  bottom: 1rem;
+  left: 1rem;
+  z-index: 5;
+}
+#markerUndo [role="status"]:not(:empty) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  box-shadow: 0 2px 8px #0002;
+}
 .tl-box .tl-wrap {
   flex: 1;
 }

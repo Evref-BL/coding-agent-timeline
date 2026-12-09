@@ -140,6 +140,39 @@ test("Mark anchors a marker to the turn open; a page built again in another orde
   assert.deepEqual(errors, []);
 });
 
+test("Shift-click deletes only the hit marker and Undo restores its full saved record", async () => {
+  const marker = { t: 1793610900, n: "Annotated", at: { s: UID0, p: "aaaa1111-u031" }, c: "Keep this note" },
+    overlap = { t: marker.t, n: "Time mark" };
+  await keep([overlap, marker]);
+  const flag = (await tooltips()).find((h) => h.t.startsWith("Annotated · marker 2\n"));
+  assert.ok(flag, "the overlapping anchored marker has no flag");
+  const before = await page.locator("#from").inputValue();
+  await page.mouse.move(flag.x, flag.y);
+  assert.ok((await page.locator("#tip").innerText()).startsWith("Annotated"), "the pointer did not reach the flag");
+  await page.keyboard.down("Shift");
+  await page.mouse.click(flag.x, flag.y);
+  await page.keyboard.up("Shift");
+  assert.deepEqual(await stored(), [overlap]);
+  assert.equal(await page.locator("#from").inputValue(), before, "deleting moved the view");
+  assert.equal(await page.locator("#panel [data-ref]").count(), 0, "deleting opened the anchored element");
+  await page.locator("#markerUndo button").click();
+  assert.deepEqual(await stored(), [overlap, marker]);
+  await page.reload();
+  assert.deepEqual(await stored(), [overlap, marker], "Undo did not persist the restored markers");
+
+  await press("All");
+  const anchored = (await tooltips()).find((h) => h.t.startsWith("Annotated · marker 2\n"));
+  assert.ok(anchored, "the anchored marker has no flag");
+  await page.mouse.move(anchored.x, anchored.y);
+  await page.keyboard.down("Shift");
+  await page.mouse.down();
+  await page.mouse.move(anchored.x + 10, anchored.y + 10);
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  assert.deepEqual(await stored(), [overlap, marker], "a drag removed a marker");
+  assert.deepEqual(errors, []);
+});
+
 test("M anchors a marker to what the pointer is on, else drops a time marker where it is", async () => {
   await page.fill("#from", "2026-11-02T10:00");
   await page.fill("#to", "2026-11-02T10:02");
