@@ -3,116 +3,128 @@
 [![CI](https://github.com/Evref-BL/coding-agent-timeline/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Evref-BL/coding-agent-timeline/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
 [![npm](https://img.shields.io/npm/v/@evref-bl/coding-agent-timeline.svg)](https://www.npmjs.com/package/@evref-bl/coding-agent-timeline)
 
-Retrospection on AI coding agents' work: what their sessions on a machine
-were asked, answered and did, what it cost, and the commits, pull requests
-and releases it led to. Agents look back through its commands or its MCP
-server; people, on one page.
+A retrospection tool for AI coding agents. It reads the agents' sessions on
+your machine. For each session, it shows what the agent was asked, what it
+answered, what it did and what it cost. It also shows the commits, pull
+requests and releases that came out of the session.
 
-It reads Claude Code's sessions and Codex's threads, with git, GitHub and
-GitLab. It needs Node.js 22.15 or later and git; `gh` to read GitHub, `glab`
-to read GitLab.
+You can use it in two ways:
+
+- **Agents** ask it questions, through commands or an MCP server.
+- **You** open a page that shows everything on one timeline.
+
+It reads Claude Code and Codex sessions, git repositories, GitHub and GitLab.
+It needs Node.js 22.15 or later and git. To read GitHub, it also needs `gh`.
+To read GitLab, it needs `glab`.
 
 ```sh
-npm install -g @evref-bl/coding-agent-timeline   # or run each command through npx @evref-bl/coding-agent-timeline
+npm install -g @evref-bl/coding-agent-timeline
 ```
 
-## Ask it
+You can also run each command with `npx @evref-bl/coding-agent-timeline`
+instead of installing it.
 
-Each command prints one JSON object, about this machine's past sessions and
-the work in them:
+## Ask it questions
+
+Each command prints one JSON object about the past sessions on this machine
+and the work done in them:
 
 ```sh
-coding-agent-timeline sessions                       # this folder's sessions, the last active first
-coding-agent-timeline search release notes           # the messages that hold both words
-coding-agent-timeline show claude:6f0c…/toolu_01X…   # the turn around a reference
+coding-agent-timeline sessions                       # this folder's sessions, most recent first
+coding-agent-timeline search release notes           # the messages that contain both words
+coding-agent-timeline show claude:6f0c…/toolu_01X…   # the prompt, answer and calls around a reference
 coding-agent-timeline cost --since 2026-12-05        # what the work cost
-coding-agent-timeline prs --state merged             # the pull requests worked on, with the work on each
-coding-agent-timeline page --repo shop --all         # the page of the work on a repository's pull requests
+coding-agent-timeline prs --state merged             # the merged pull requests, with the work on each
+coding-agent-timeline page --repo shop --all         # a page of the work on one repository's pull requests
 ```
 
-The same commands are an MCP server's tools. In Claude Code:
+The same commands are also the tools of an MCP server. To add it to Claude
+Code:
 
 ```sh
 claude mcp add timeline -- npx -y @evref-bl/coding-agent-timeline mcp --project-env CLAUDE_PROJECT_DIR
 ```
 
-Other hosts take it in their MCP settings:
+For other agents, add it to their MCP settings:
 
 ```json
 { "mcpServers": { "timeline": { "command": "npx", "args": ["-y", "@evref-bl/coding-agent-timeline", "mcp"] } } }
 ```
 
-[Agent access](docs/agent-access.md) lists every command and what it answers.
+[Agent access](docs/agent-access.md) describes every command and its answer.
 
 ## See it on a page
 
-![A day of six sessions over three repositories: each session's prompts and tool calls by kind, the Pharo image they ran, and the commits, pull requests and release they led to; beside it, the calls in view by kind and tool.](docs/timeline.png)
+![A day of six sessions in three repositories: the prompts of each session and its tool calls by kind, the commits, pull requests and release they led to, and a summary of what is in view.](docs/timeline.png)
 
-One page lines up, on one time axis, every session on the machine and what it
-led to: each prompt, the agent's answer and the tool calls by kind (shell,
-files, agents, web, other), with their durations, failures, tokens and cost,
-and the commits, pull requests, merge requests and releases of the repositories
-the sessions worked in. Plugins add their own context, such as the Pharo images
-the calls made and ran.
+The page shows every session on the machine on one timeline. For each
+session, you see each prompt, the agent's answer and the tool calls it made,
+by kind: shell, files, agents, web and other. Each call shows how long it
+took and whether it failed. The page also counts the tokens and the cost of
+the work. The commits, pull requests, merge requests and releases of the
+repositories that the sessions worked in appear on the same timeline.
 
-Build it in a folder of its own:
+To build the page, run the tool in a new folder. It reads its settings from
+that folder and writes the page there:
 
 ```sh
-coding-agent-timeline           # a few minutes
-coding-agent-timeline --reuse   # the page again from the last run's data
+coding-agent-timeline           # takes a few minutes
+coding-agent-timeline --reuse   # builds the page again from the last run's data
 ```
 
-It writes `timeline.html`, a static page that needs no server, and
-`.data.json`, the data it was made from. Both hold your prompts in full: keep
-them on your machine. To share a view, the page's **Export view** saves only
-what the view shows and what you tick.
+It writes two files: `timeline.html`, the page, and `.data.json`, the data
+behind it. The page opens in a recent browser, with no server. Both files
+contain the full text of your prompts, so keep them on your machine. To
+share part of the page, use its **Export view** button: it saves a page with
+only what you see and the parts you choose.
 
-To read GitHub and GitLab, or to add a plugin, write a `config.json` in that
-folder:
+To read GitHub and GitLab, add a `config.json` file to the same folder:
 
 ```json
 {
   "github": {"user": "<your GitHub login>"},
-  "gitlab": {"host": "<your GitLab's host, such as gitlab.com>"},
-  "plugins": ["pharo"]
+  "gitlab": {"host": "<your GitLab host, such as gitlab.com>"}
 }
 ```
 
-[Building the page](docs/building-the-page.md) says what else it reads and
-writes, and [Reading the page](docs/reading-the-page.md) how to read it.
+[Building the page](docs/building-the-page.md) lists the other settings.
+[Reading the page](docs/reading-the-page.md) explains each part of the page.
 
 ## Report a session
 
-When a tool misbehaves, `report` builds the page of that one session, with
-each call's arguments and answer, for the maintainers you send it to:
+When a tool does not work as expected during a session, `report` builds a
+page of that session alone, with the arguments and the answer of each call. You can send
+it to the tool's maintainers:
 
 ```sh
-coding-agent-timeline report --session latest      # the last session active
-coding-agent-timeline open report-1a2b3c4d.html    # a report someone sent you
+coding-agent-timeline report --session latest      # the most recent session
+coding-agent-timeline open report-1a2b3c4d.html    # opens a report someone sent you
 ```
 
-A report holds the session's prompts: send what its **Export view** saves,
-privately, never in a public issue. [Reports](docs/reports.md) says what a
-report holds and blanks, how an agent writes one, and what other tools add.
+A report contains the session's prompts. Send only what its **Export view**
+saves, and send it privately, never in a public issue. [Reports](docs/reports.md)
+explains what a report contains and hides, how an agent writes one, and what
+other tools can add to it.
 
 ## More
 
 - [Agent access](docs/agent-access.md): every command, its options and its
   answer, and the MCP server.
-- [Building the page](docs/building-the-page.md): what the build needs, reads
-  and writes, `config.json`, and plugins.
-- [Reading the page](docs/reading-the-page.md): the page's parts by name, then
-  the lanes, the panel, the search, the order of the lanes and the export.
-- [Reports](docs/reports.md): a session's report, from writing it to opening
-  one someone sent.
-- [Where the data comes from](docs/where-the-data-comes-from.md): sessions,
-  commits, pull requests, cost and failures, and how each is tied to a session.
+- [Building the page](docs/building-the-page.md): what the build needs, what
+  it reads and writes, its settings, and plugins.
+- [Reading the page](docs/reading-the-page.md): each part of the page, the
+  side panel, search, and export.
+- [Reports](docs/reports.md): how to write a session's report, and how to
+  open one.
+- [Where the data comes from](docs/where-the-data-comes-from.md): how the tool
+  finds sessions, commits, pull requests, costs and failures, and how it
+  links each one to a session.
 - [Evidence from other tools](docs/evidence-from-other-tools.md): what a tool
-  adds to a report, as JSON or through the package's `report` function.
-- [The page's data](docs/data.md): what a page holds, its contract and its
+  can add to a report.
+- [The page's data](docs/data.md): what a page contains, its format and its
   JSON Schema.
-- [Embedding](docs/embedding.md): the same viewer in another application,
-  whole or its parts in its own layout.
+- [Embedding](docs/embedding.md): how to show the same viewer in another
+  application.
 - [Contributing](CONTRIBUTING.md): issues and pull requests.
-- [Building and testing](AGENTS.md): the tests, and the made-up machine they
-  run the build on.
+- [Building and testing](AGENTS.md): the tests, and the fake machine they run
+  on.

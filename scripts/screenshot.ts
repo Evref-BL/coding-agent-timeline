@@ -35,7 +35,6 @@ const clock = (hhmm: string) => {
   return (h - 1) * 3600 + m * 60;
 }; // Paris, UTC+1
 
-const P = (tool: string) => `mcp__plugin_pharo-agent_pharo__${tool}`;
 const FILES = ["src/cart.ts", "src/checkout.ts", "src/prices.ts", "test/cart.test.ts", "README.md", "src/api.ts"];
 const TOOLS: Record<string, [string, number][]> = {
   web: [
@@ -47,17 +46,16 @@ const TOOLS: Record<string, [string, number][]> = {
     ["WebFetch", 1],
     ["Write", 1],
   ],
-  pharo: [
-    [P("evaluate"), 6],
-    [P("method_compile"), 5],
-    [P("class_get"), 3],
-    [P("test_run"), 3],
-    [P("method_search"), 2],
-    ["Read", 1],
-    ["Bash", 1],
+  library: [
+    ["Read", 5],
+    ["Edit", 5],
+    ["Bash", 7],
+    ["Grep", 2],
+    ["Write", 2],
+    ["WebSearch", 1],
   ],
 };
-const inputOf = (name: string, image?: string) => {
+const inputOf = (name: string) => {
   const file = FILES[Math.floor(random() * FILES.length)];
   switch (name) {
     case "Read":
@@ -86,16 +84,8 @@ const inputOf = (name: string, image?: string) => {
       };
     case "WebFetch":
       return { url: "https://example.com/docs" };
-    case P("evaluate"):
-      return { image, code: "PriceRule new parse: '3 for 2'" };
-    case P("method_compile"):
-      return { image, class: "PriceRule", source: "parse: aString\n\t^ self" };
-    case P("class_get"):
-      return { image, name: "PriceRule" };
-    case P("test_run"):
-      return { image, classes: ["PriceRuleTest"] };
-    case P("method_search"):
-      return { image, query: "parse" };
+    case "WebSearch":
+      return { query: "parsing price rules" };
     default:
       return {};
   }
@@ -109,13 +99,12 @@ const usage = () => ({
   },
 });
 
-/** A made-up session: its title and prompts, the tools it calls, the image
- * it works in, and by prompt what it commits and opens. */
+/** A made-up session: its title and prompts, the tools it calls, and by
+ * prompt what it commits and opens. */
 interface Plan {
   title: string;
   turns: string[];
   tools: [string, number][];
-  image?: string;
   commits?: (string | null)[];
   prs?: (string | null)[];
   subagent?: boolean;
@@ -126,16 +115,7 @@ let ids = 0;
  * committed and opened. Answers the session and when it ended. */
 function work(
   s: SessionWriter,
-  {
-    start,
-    turns,
-    tools,
-    image,
-    repo,
-    commits = [],
-    prs = [],
-    subagent = false,
-  }: Plan & { start: number; repo: string },
+  { start, turns, tools, repo, commits = [], prs = [], subagent = false }: Plan & { start: number; repo: string },
 ) {
   let t = start;
   const commitAt: [t: number, message: string, id: string][] = [],
@@ -149,8 +129,8 @@ function work(
       t += between(4, 40);
       const name = pick(tools),
         id = `toolu_${String(++ids).padStart(4, "0")}`;
-      s.call(at(t), id, name, inputOf(name, image), usage());
-      const took = name === "Bash" || name.endsWith("test_run") ? between(4, 40) : between(0.2, 3);
+      s.call(at(t), id, name, inputOf(name), usage());
+      const took = name === "Bash" ? between(4, 40) : between(0.2, 3);
       t += took;
       const failed = random() < 0.08;
       s.result(at(t), id, failed ? "Error: something went wrong" : "ok", failed);
@@ -261,14 +241,13 @@ function machine(root: string): Record<string, string> {
       {
         title: "Bundle rules",
         turns: [
-          "Load the price rules parser in an image",
+          "Add a parser for the price rules",
           "Parse '3 for 2'",
           "Run the rule tests",
           "Fix the failing rule",
           "Parse 'second at half price'",
         ],
-        tools: TOOLS.pharo,
-        image: "price-rules-dev",
+        tools: TOOLS.library,
         commits: [null, "Parse 3 for 2", null, "Fix the bundle rule"],
         prs: [null, null, null, "Parse bundle rules"],
       },
@@ -292,8 +271,7 @@ function machine(root: string): Record<string, string> {
       {
         title: "Parser speed",
         turns: ["Profile the parser on the big rule set", "Cache the compiled rules", "Profile it again"],
-        tools: TOOLS.pharo,
-        image: "price-rules-dev",
+        tools: TOOLS.library,
         commits: [null, "Cache compiled rules"],
         prs: [],
       },
@@ -320,21 +298,7 @@ function machine(root: string): Record<string, string> {
       customTitle: spec.title,
       sessionId: sid(n),
     });
-    if (spec.image)
-      s.call(
-        at(clock(start) - 30),
-        `toolu_img${n}`,
-        P(n === 3 ? "image_create" : "image_start"),
-        { name: spec.image },
-        usage(),
-      ).result(at(clock(start) - 10), `toolu_img${n}`, "started");
     const done = work(s, { start: clock(start), ...spec, repo });
-    if (spec.image)
-      s.call(at(done.end), `toolu_stop${n}`, P("image_stop"), { name: spec.image }, usage()).result(
-        at(done.end + 3),
-        `toolu_stop${n}`,
-        "stopped",
-      );
     for (const [t, message] of done.commitAt) {
       fs.writeFileSync(path.join(repos[repo].dir, `${ids++}.md`), message);
       git(repos[repo].dir, ["add", "."]);
@@ -395,10 +359,7 @@ try {
   const env = machine(tmp);
   const out = path.join(tmp, "out");
   fs.mkdirSync(out);
-  fs.writeFileSync(
-    path.join(out, "config.json"),
-    JSON.stringify({ author: AUTHOR[0], github: { user: "ada" }, plugins: ["pharo"] }),
-  );
+  fs.writeFileSync(path.join(out, "config.json"), JSON.stringify({ author: AUTHOR[0], github: { user: "ada" } }));
   execFileSync(process.execPath, [path.join(ROOT, "bin", "coding-agent-timeline.ts")], {
     cwd: out,
     stdio: ["ignore", "ignore", "inherit"],
