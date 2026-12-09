@@ -36,6 +36,9 @@ export interface PageAnswer extends PageHolds {
   open: string;
   from: string;
   to: string;
+  /** With a repository, the folders that did not answer a look, whose
+   * sessions' calls are on none of its pull requests. */
+  unanswered?: string[];
 }
 
 /** The GitHub user gh is logged in as; null where gh answers none. */
@@ -86,10 +89,12 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
   }
   let sessions: { host: HostName; id: string }[];
   let window: [number | null, number | null] = [o.since ?? null, o.until ?? null];
+  let unanswered: string[] = [];
   if (o.repo !== undefined) {
     const got = prSessions(o);
     if ("error" in got) return got;
     sessions = got.sessions;
+    unanswered = got.unanswered;
     if (got.first !== null && got.last !== null) window = [o.since ?? got.first - 60, o.until ?? got.last + 60];
   } else {
     let found;
@@ -142,5 +147,6 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
     from: stamp(held[0]),
     to: stamp(held[1]),
     ...holds,
+    ...(unanswered.length && { unanswered }),
   };
 }

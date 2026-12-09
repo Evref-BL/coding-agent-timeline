@@ -187,8 +187,19 @@ test("a pull request no answer names is its session's by time, and says so", { s
   // as a command's own pipe can, and its command as given; each transcript
   // last changed when it was.
   const cut = (name: string, command: string) => {
-    const config = path.join(tmp, name);
-    fs.cpSync(machine.CLAUDE_CONFIG_DIR, config, { recursive: true, preserveTimestamps: true });
+    const config = path.join(tmp, name),
+      src = machine.CLAUDE_CONFIG_DIR;
+    // Transcripts are read in the order they were made, which a copy on
+    // Linux takes anew: each is copied in the order its own was made, else a
+    // fork read before its session would own the records it copied.
+    const born = (f: string) => fs.statSync(path.join(src, f)).birthtimeMs;
+    for (const f of fs
+      .readdirSync(src, { recursive: true, encoding: "utf8" })
+      .filter((f) => fs.statSync(path.join(src, f)).isFile())
+      .sort((x, y) => born(x) - born(y))) {
+      fs.mkdirSync(path.dirname(path.join(config, f)), { recursive: true });
+      fs.cpSync(path.join(src, f), path.join(config, f), { preserveTimestamps: true });
+    }
     for (const f of fs.readdirSync(config, { recursive: true, encoding: "utf8" }))
       if (f.endsWith(".jsonl")) {
         const file = path.join(config, f),

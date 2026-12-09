@@ -282,63 +282,265 @@ export function answers(dir: string): boolean {
   return typeof got === "string" || got.get(dir) !== false;
 }
 
+/** What a look into folders asks first: whether each folder, and the
+ * folders its access hangs on (`grantsOf`), answer a look (`answering`),
+ * asked for those not known, in one go a step; and the folders that did
+ * not, left out. On Windows nothing is asked. */
+export interface FolderCheck {
+  /** The folders `p`'s access hangs on. */
+  grants: (p: string) => string[];
+  /** Asks the folders not known yet, in one go. */
+  ask: (folders: string[]) => void;
+  /** The folder `p`'s access hangs on that did not answer, if any. */
+  silent: (p: string) => string | undefined;
+  /** Of `folders`, those that answered with all their access hangs on:
+   * what it hangs on first, so a folder that cannot answer is not asked;
+   * then each itself, which a link in it leads on from. */
+  reach: (folders: string[]) => string[];
+  /** Whether `p` itself answered: undefined where it was not asked. */
+  answered: (p: string) => boolean | undefined;
+  /** Whether `p` and all its access hangs on answered when asked. */
+  reached: (p: string) => boolean;
+  /** Leaves `g` out, with `worked` more folders worked in it. */
+  leave: (g: string, worked: number) => void;
+  /** The folders left out, with how many worked in each holds. */
+  readonly left: Map<string, number>;
+  /** The mounts, as compared. */
+  readonly mountKeys: Set<string>;
+}
+
+// The most a child is given to look into, in characters: far below what
+// any system takes as arguments.
+const ASK_CHARS = 100_000;
+
+/** What tells which folders answer a look: a map of each to whether it
+ * did, or why it could not tell. */
+export type Answer = (dirs: string[]) => Map<string, boolean> | string;
+
+/** A check of folders before a look into them, `answer` asking. */
+export function folderCheck(mounts: Set<string> = mountPoints(), answer: Answer = answering): FolderCheck {
+  const mountKeys = new Set([...mounts].map(folderKey));
+  const home = accountHome();
+  const known = new Map<string, boolean>();
+  const left = new Map<string, number>();
+  const grants = (p: string) => grantsOf(p, home, mounts);
+  const ask = (folders: string[]) => {
+    if (process.platform === "win32") return;
+    // A path holding a NUL names no file: nothing to wait on, nor to ask.
+    for (const f of folders) if (f.includes("\0")) known.set(f, true);
+    const asked = [...new Set(folders)].filter((f) => !known.has(f));
+    // A child each for as many as its arguments hold.
+    for (let i = 0; i < asked.length;) {
+      const part: string[] = [];
+      for (let n = 0; i < asked.length && (!part.length || n + asked[i].length < ASK_CHARS); i++) {
+        part.push(asked[i]);
+        n += asked[i].length + 1;
+      }
+      const got = answer(part);
+      if (typeof got === "string") log(`folders looked into unchecked: the check could not run (${got})`);
+      for (const f of part) known.set(f, typeof got === "string" || got.get(f) !== false);
+    }
+  };
+  const silent = (p: string) => grants(p).find((g) => known.get(g) === false);
+  const reached = (p: string) => process.platform === "win32" || (!silent(p) && known.get(p) === true);
+  return {
+    grants,
+    ask,
+    silent,
+    reach: (folders) => {
+      ask(folders.flatMap(grants));
+      ask(folders.filter((f) => !silent(f)));
+      return folders.filter(reached);
+    },
+    reached,
+    answered: (p) => known.get(p),
+    leave: (g, worked) => left.set(g, (left.get(g) ?? 0) + worked),
+    left,
+    mountKeys,
+  };
+}
+
+/** The folders a check left out, but those in another left out, each as
+ * shown: under the home folder, from `~`. */
+export function leftOut(check: FolderCheck): string[] {
+  const home = accountHome();
+  // One spelling of each folder: without the Data volume's path, else the
+  // first in order.
+  const byKey = new Map<string, string>();
+  const order = sorted([...check.left.keys()]).sort((a, b) => Number(dataless(a) !== a) - Number(dataless(b) !== b));
+  for (const g of order) if (!byKey.has(folderKey(g))) byKey.set(folderKey(g), g);
+  return sorted(
+    [...byKey]
+      .filter(([k]) => ![...byKey.keys()].some((o) => o !== k && within(k, o)))
+      .map(([, g]) => (g.startsWith(home + path.sep) ? "~" + g.slice(home.length) : g)),
+  );
+}
+
+/** Of the places given, as written, the folders that answered, each with
+ * its name as the system gives it, once what that hangs on answered too;
+ * with `nearest`, a place that is no folder too, by the nearest folder
+ * above it that is, its folder asked with it: where that folder does not
+ * answer, it is left out, not the place in it. Those that did not answer
+ * are left out, each counted as a folder worked in. */
+function realsOf(given: string[], check: FolderCheck, nearest: boolean): Map<string, string> {
+  const dirOf = (c: string) => (nearest ? path.dirname(c) : c);
+  const reached = new Set(check.reach([...new Set([...given, ...given.map(dirOf)])]));
+  const named = new Map<string, string>();
+  for (const c of given) {
+    if (!reached.has(c)) {
+      const up = dirOf(c);
+      check.leave(reached.has(up) ? (check.silent(c) ?? c) : (check.silent(up) ?? up), 1);
+      continue;
+    }
+    // The nearest folder that is, past none that did not answer.
+    let d = c,
+      quiet: string | undefined;
+    if (nearest)
+      for (; !isDir(d) && path.dirname(d) !== d;) {
+        d = path.dirname(d);
+        if (check.answered(d) === false) {
+          quiet = d;
+          break;
+        }
+      }
+    else if (!isDir(d)) continue;
+    if (quiet !== undefined) check.leave(quiet, 1);
+    else named.set(c, realOf(d));
+  }
+  check.ask([...named.values()].flatMap(check.grants));
+  for (const [c, real] of named) {
+    const g = check.silent(real);
+    if (g) {
+      named.delete(c);
+      check.leave(g, 1);
+    }
+  }
+  return named;
+}
+
+/** A checkout: its top, and the git folder its `.git` names, where it is a
+ * file, as a worktree's or a submodule's is. */
+export interface Held {
+  top: string;
+  gitDir?: string;
+}
+
+/** The checkout above each folder, named as the system names it: the
+ * nearest folder holding a repository's `.git`, as git looks up for it,
+ * past an empty one; null where none is. A worktree's or a submodule's git
+ * folder may be elsewhere: git reads it, so it must answer too; a folder
+ * whose checkout's git folder did not, or below one that did not answer,
+ * is left out of the map. A folder above one that answered is looked
+ * into, but one asked that did not answer. */
+function checkoutsAbove(reals: Iterable<string>, check: FolderCheck): Map<string, Held | null> {
+  // Each folder's top; false past a folder that did not answer, left out.
+  const topOf = new Map<string, string | null | false>();
+  const above = (real: string) => {
+    const seen: string[] = [];
+    let top: string | null | false = null;
+    for (let up = real, at = ""; up !== at; at = up, up = path.dirname(up)) {
+      const was = topOf.get(up);
+      if (was !== undefined) {
+        top = was;
+        break;
+      }
+      seen.push(up);
+      if (check.answered(up) === false) {
+        check.leave(up, 0);
+        top = false;
+        break;
+      }
+      if (holdsGit(up)) {
+        top = up;
+        break;
+      }
+    }
+    for (const f of seen) topOf.set(f, top);
+    return top;
+  };
+  const tops = new Map<string, string | null | false>();
+  for (const real of reals) tops.set(real, above(real));
+  // The git folders elsewhere: that a `.git` file names, or a `.git` link
+  // leads to.
+  const gitDirs = new Map<string, string>();
+  for (const top of new Set(tops.values()))
+    if (top)
+      try {
+        const dot = join(top, ".git");
+        if (fs.lstatSync(dot).isSymbolicLink()) gitDirs.set(top, path.resolve(top, fs.readlinkSync(dot)));
+        else {
+          const link = /^gitdir: (.+)$/m.exec(fs.readFileSync(dot, "utf8"));
+          if (link) gitDirs.set(top, path.resolve(top, link[1].trim()));
+        }
+      } catch {
+        // A git folder: its own.
+      }
+  const dirs = [...new Set(gitDirs.values())];
+  const reachedGit = new Set(check.reach(dirs));
+  for (const d of dirs) if (!reachedGit.has(d)) check.leave(check.silent(d) ?? d, 0);
+  // A worktree's git folder names the repository's, which git reads too:
+  // asked where it is not above it, as it is where git made it.
+  const commons = new Map<string, string>();
+  for (const d of reachedGit)
+    try {
+      const named = strip(fs.readFileSync(join(d, "commondir"), "utf8"));
+      const c = named && path.resolve(d, named);
+      if (c && !within(folderKey(d), folderKey(c))) commons.set(d, c);
+    } catch {
+      // Its own.
+    }
+  const reachedCommon = new Set(check.reach([...new Set(commons.values())]));
+  for (const [d, c] of commons)
+    if (!reachedCommon.has(c)) {
+      reachedGit.delete(d);
+      check.leave(check.silent(c) ?? c, 0);
+    }
+  const out = new Map<string, Held | null>();
+  for (const [real, top] of tops) {
+    if (top === false) continue;
+    const gitDir = top === null ? undefined : gitDirs.get(top);
+    if (gitDir !== undefined && !reachedGit.has(gitDir)) continue;
+    out.set(real, top === null ? null : { top, ...(gitDir !== undefined && { gitDir }) });
+  }
+  return out;
+}
+
+/** The checkout each place is in, read once it answered, and the folders
+ * its access and its checkout's hang on did: that of the nearest folder of
+ * it that exists, as a file written later or deleted since is in its
+ * checkout; null where it is in none; false where it is not known, as a
+ * folder it hangs on did not answer, which `check` leaves out. */
+export function checkoutsOf(places: Iterable<string>, check: FolderCheck): Map<string, Held | null | false> {
+  const given = new Map([...places].map((p) => [p, path.resolve(p)]));
+  const reals = realsOf([...new Set(given.values())], check, true);
+  const above = checkoutsAbove(new Set(reals.values()), check);
+  const out = new Map<string, Held | null | false>();
+  for (const [p, at] of given) {
+    const real = reals.get(at);
+    const held = real === undefined ? undefined : above.get(real);
+    out.set(p, held === undefined ? false : held);
+  }
+  return out;
+}
+
 /** The repositories in the folders and two levels below them: their git
  * folder, and their top. The walk never waits for good: it looks into a
- * folder only once the folders its access hangs on (`grantsOf`), and a
- * folder worked in itself, have answered `answer`, asked once a level for
- * those not known; and runs git in a repository only once its git folder
- * has too. A folder that did not answer is left out, with a line saying
- * so. On Windows nothing is asked. */
+ * folder only once the folders its access hangs on, and a folder worked in
+ * itself, have answered (`folderCheck`), asked once a level for those not
+ * known; and runs git in a repository only once its git folder has too. A
+ * folder that did not answer is left out, with a line saying so. */
 export function findRepos(
   cwds: Iterable<string>,
   skipDirs: Set<string>,
   mounts: Set<string> = mountPoints(),
-  answer: (dirs: string[]) => Map<string, boolean> | string = answering,
+  answer: Answer = answering,
 ): Map<string, string> {
-  const mountKeys = new Set([...mounts].map(folderKey));
+  const check = folderCheck(mounts, answer);
+  const { mountKeys } = check;
   const holding = new Set([...mountKeys].map((m) => path.dirname(m)));
-  const home = accountHome();
-  const known = new Map<string, boolean>();
-  const grants = (p: string) => grantsOf(p, home, mounts);
-  /** Asks the folders not known yet, in one go. */
-  const ask = (folders: string[]) => {
-    if (process.platform === "win32") return;
-    const asked = [...new Set(folders)].filter((f) => !known.has(f));
-    if (!asked.length) return;
-    const got = answer(asked);
-    if (typeof got === "string") log(`folders looked into unchecked: the check could not run (${got})`);
-    for (const f of asked) known.set(f, typeof got === "string" || got.get(f) !== false);
-  };
-  /** The folder `p`'s access hangs on that did not answer, if any. */
-  const silent = (p: string) => grants(p).find((g) => known.get(g) === false);
-  /** Of `folders`, those that answered with all their access hangs on: what
-   * it hangs on first, so a folder that cannot answer is not asked; then
-   * each itself, which a link in it leads on from. */
-  const reach = (folders: string[]) => {
-    ask(folders.flatMap(grants));
-    ask(folders.filter((f) => !silent(f)));
-    return folders.filter((f) => !silent(f) && known.get(f) !== false);
-  };
-  // The folders that did not answer, with how many worked in each holds.
-  const left = new Map<string, number>();
-  const leave = (g: string, worked: number) => left.set(g, (left.get(g) ?? 0) + worked);
   // The folders sessions worked in, where they are written, then where the
   // system names them.
-  const given = [...new Set([...cwds].map((c) => path.resolve(c)))];
-  const reached = new Set(reach(given));
-  const named = new Map<string, string>();
-  for (const c of given) {
-    if (!reached.has(c)) leave(silent(c) ?? c, 1);
-    else if (isDir(c)) named.set(c, realOf(c));
-  }
-  ask([...named.values()].flatMap(grants));
-  for (const [c, real] of named) {
-    const g = silent(real);
-    if (g) {
-      named.delete(c);
-      leave(g, 1);
-    }
-  }
+  const named = realsOf([...new Set([...cwds].map((c) => path.resolve(c)))], check, false);
   const candidates = new Set<string>(named.keys());
   // Level by level: each folder, and its name as the system gives it; a
   // folder listed is no link, so its own is its parent's and its name.
@@ -377,45 +579,23 @@ export function findRepos(
         if (mountKeys.has(folderKey(own)) || isFolder(name)) next.push([join(dir, name), own]);
       }
     }
-    ask(next.flatMap(([, real]) => grants(real)));
+    check.ask(next.flatMap(([, real]) => check.grants(real)));
     level = next.filter(([, real]) => {
-      const g = silent(real);
-      if (g) leave(g, 0);
+      const g = check.silent(real);
+      if (g) check.leave(g, 0);
       return !g;
     });
   }
   // Each folder as the system names it, as git sees it past a link; one
-  // worked in below a repository's top, that top, as git looks up for it,
-  // past an empty `.git`. The folders above one that answered answer.
-  const reals = new Set([...candidates].map(realOf));
-  candidates.clear();
-  for (const c of reals)
-    for (let up = c, at = ""; up !== at; at = up, up = path.dirname(up))
-      if (holdsGit(up)) {
-        candidates.add(up);
-        break;
-      }
-  // A worktree's or a submodule's git folder may be elsewhere: git reads
-  // it, so it must answer too.
-  const gitDirs = new Map<string, string>();
-  for (const c of candidates) {
-    try {
-      const link = /^gitdir: (.+)$/m.exec(fs.readFileSync(join(c, ".git"), "utf8"));
-      if (link) gitDirs.set(c, path.resolve(c, link[1].trim()));
-    } catch {
-      // A git folder, or none: git looks up from here.
-    }
-  }
-  const reachedGit = new Set(reach([...gitDirs.values()]));
-  for (const [c, d] of gitDirs)
-    if (!reachedGit.has(d)) {
-      candidates.delete(c);
-      leave(silent(d) ?? d, 0);
-    }
+  // worked in below a repository's top, that top.
+  const above = checkoutsAbove(new Set([...candidates].map(realOf)), check);
+  const home = accountHome();
   const shown = (g: string) => (g.startsWith(home + path.sep) ? "~" + g.slice(home.length) : g);
   const listed = (ls: [string, number][]) =>
     ls.map(([g, n]) => (n ? `${shown(g)} (${n} folder${n === 1 ? "" : "s"} worked in)` : shown(g))).join(", ");
-  const [deadMounts, kept] = [true, false].map((m) => [...left].filter(([g]) => mountKeys.has(folderKey(g)) === m));
+  const [deadMounts, kept] = [true, false].map((m) =>
+    [...check.left].filter(([g]) => mountKeys.has(folderKey(g)) === m),
+  );
   if (deadMounts.length)
     log(`not looked into: ${listed(deadMounts)}: no answer within 4 s, as from a network mount whose server is gone`);
   if (kept.length)
@@ -425,20 +605,24 @@ export function findRepos(
           ? ", as when macOS's privacy settings keep them from the app running the build: allow it in System Settings > Privacy & Security > Files and Folders"
           : ""),
     );
+  const held = new Map<string, Held>();
+  for (const h of above.values()) if (h) held.set(h.top, h);
   const repos = new Map<string, string>();
-  for (const c of sorted(candidates)) {
-    const at = repoAt(c, gitDirs.get(c));
+  for (const top of sorted(held.keys())) {
+    const at = repoAt(top, held.get(top)!.gitDir);
     if (at && !repos.has(at[1])) repos.set(at[1], at[0]);
   }
   return repos;
 }
 
 /** Whether `dir`'s `.git` is a repository's: a file, which names its git
- * folder, or a git folder, which holds a HEAD. */
+ * folder; a link to a git folder elsewhere, not followed here, as it may
+ * not answer; or a git folder, which holds a HEAD. */
 function holdsGit(dir: string): boolean {
   const dot = join(dir, ".git");
   try {
-    return fs.statSync(dot).isFile() || fs.statSync(join(dot, "HEAD")).isFile();
+    const st = fs.lstatSync(dot);
+    return st.isFile() || st.isSymbolicLink() || fs.statSync(join(dot, "HEAD")).isFile();
   } catch {
     return false;
   }
