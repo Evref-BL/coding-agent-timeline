@@ -55,7 +55,7 @@ For other agents, add it to their MCP settings:
 
 ## See it on a page
 
-![A day of six sessions in three repositories: the prompts of each session and its tool calls by kind, the commits, pull requests and release they led to, and a summary of what is in view.](docs/timeline.png)
+![A day of seven sessions in three repositories, from Claude Code and Codex: the prompts of each session and its tool calls by kind, two subagents that worked side by side, a compaction, the commits, pull requests and release they led to, and a summary of what is in view.](docs/timeline.png)
 
 The page shows every session on the machine on one timeline. For each
 session, you see each prompt, the agent's answer and the tool calls it made,

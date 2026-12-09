@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { writePage } from "../lib/build.ts";
+import { Rollout, meta, write as writeRollout } from "../test/fixture/codex.ts";
 import { session, text, write } from "../test/fixture/make.ts";
 import type { SessionWriter } from "../test/fixture/make.ts";
 
@@ -54,6 +55,12 @@ const TOOLS: Record<string, [string, number][]> = {
     ["Write", 2],
     ["WebSearch", 1],
   ],
+  explore: [
+    ["Read", 6],
+    ["Grep", 4],
+    ["Glob", 2],
+    ["Bash", 1],
+  ],
 };
 const inputOf = (name: string) => {
   const file = FILES[Math.floor(random() * FILES.length)];
@@ -90,7 +97,8 @@ const inputOf = (name: string) => {
       return {};
   }
 };
-const usage = () => ({
+const usage = (model = "claude-opus-5-5") => ({
+  model,
   usage: {
     input_tokens: Math.round(between(200, 3000)),
     output_tokens: Math.round(between(40, 400)),
@@ -99,27 +107,63 @@ const usage = () => ({
   },
 });
 
-/** A made-up session: its title and prompts, the tools it calls, and by
- * prompt what it commits and opens. */
+/** A made-up session: its title and prompts, the tools it calls, by prompt
+ * what it commits and opens, the subagents one prompt starts together, and
+ * the prompt during which its context is compacted. */
 interface Plan {
   title: string;
   turns: string[];
   tools: [string, number][];
   commits?: (string | null)[];
   prs?: (string | null)[];
-  subagent?: boolean;
+  subagents?: { turn: number; tasks: string[] };
+  compactAt?: number;
 }
 
 let ids = 0;
+const nextId = () => `toolu_${String(++ids).padStart(4, "0")}`;
+
+/** A subagent's transcript: its task, the calls it reads and searches with,
+ * and its answer. Answers its records and when it ended. */
+function subagent(sid: string, cwd: string, tag: string, task: string, start: number) {
+  const s = session(sid, cwd, { tag });
+  let t = start;
+  s.prompt(at(t), task, { isSidechain: true });
+  const n = Math.round(between(14, 24));
+  for (let i = 0; i < n; i++) {
+    t += between(10, 45);
+    const name = pick(TOOLS.explore),
+      id = nextId();
+    s.call(at(t), id, name, inputOf(name), { ...usage("claude-haiku-5-5"), sidechain: true });
+    t += name === "Bash" ? between(2, 10) : between(0.2, 2);
+    s.result(at(t), id, "ok", false, { isSidechain: true });
+  }
+  t += between(3, 8);
+  s.say(at(t), [text("Found it.")], { ...usage("claude-haiku-5-5"), sidechain: true });
+  return { lines: s.lines, end: t };
+}
+
 /** A session: its prompts, each with the calls it led to, and what it
  * committed and opened. Answers the session and when it ended. */
 function work(
   s: SessionWriter,
-  { start, turns, tools, repo, commits = [], prs = [], subagent = false }: Plan & { start: number; repo: string },
+  {
+    start,
+    turns,
+    tools,
+    repo,
+    sid,
+    cwd,
+    commits = [],
+    prs = [],
+    subagents,
+    compactAt,
+  }: Plan & { start: number; repo: string; sid: string; cwd: string },
 ) {
   let t = start;
   const commitAt: [t: number, message: string, id: string][] = [],
-    prAt: [t: number, title: string, id: string][] = [];
+    prAt: [t: number, title: string, id: string][] = [],
+    subs: { agentId: string; lines: SessionWriter["lines"] }[] = [];
   turns.forEach((words, k) => {
     s.prompt(at(t), words);
     t += between(3, 8);
@@ -128,28 +172,58 @@ function work(
     for (let i = 0; i < n; i++) {
       t += between(4, 40);
       const name = pick(tools),
-        id = `toolu_${String(++ids).padStart(4, "0")}`;
+        id = nextId();
       s.call(at(t), id, name, inputOf(name), usage());
       const took = name === "Bash" ? between(4, 40) : between(0.2, 3);
       t += took;
       const failed = random() < 0.08;
       s.result(at(t), id, failed ? "Error: something went wrong" : "ok", failed);
+      // Claude Code compacts the context in the middle of a turn, and goes on
+      // from a summary.
+      if (k === compactAt && i === Math.floor(n / 2)) {
+        s.raw({
+          type: "system",
+          subtype: "compact_boundary",
+          uuid: `${sid.slice(0, 8)}-c${k}`,
+          sessionId: sid,
+          timestamp: at(t + 1),
+          level: "info",
+          content: "Conversation compacted",
+          compactMetadata: { trigger: "auto", preTokens: 162000, postTokens: 9000, runningTurnPrompt: words },
+        });
+        s.prompt(at(t + 2), "This session is being continued from a previous conversation.", {
+          isCompactSummary: true,
+        });
+        t += 20;
+      }
     }
-    if (subagent && k === 0) {
-      const id = `toolu_${String(++ids).padStart(4, "0")}`;
-      s.call(at(t + 5), id, "Agent", { description: "Look around", prompt: "Find where prices are computed" }, usage());
-      t += between(60, 120);
-      s.result(at(t), id, [text("In src/prices.ts.")]);
+    // The subagents start together, and the turn goes on once all answered,
+    // each answer naming its subagent's transcript.
+    if (subagents?.turn === k) {
+      const runs = subagents.tasks.map((task, i) => {
+        const id = nextId(),
+          agentId = `${sid.slice(0, 4)}${k}${i}`;
+        t += 1;
+        s.call(at(t), id, "Agent", { description: task, prompt: task, subagent_type: "Explore" }, usage());
+        const run = subagent(sid, cwd, `s${k}${i}`, task, t + 1);
+        subs.push({ agentId, lines: run.lines });
+        return { id, agentId, task, end: run.end + 1 };
+      });
+      for (const r of runs.sort((a, b) => a.end - b.end))
+        s.result(at(r.end), r.id, [text("Found it.")], false, {
+          toolUseResult: { status: "completed", agentId: r.agentId, description: r.task, prompt: r.task },
+        });
+      t = runs.at(-1)!.end;
     }
     if (commits[k]) {
-      const id = `toolu_${String(++ids).padStart(4, "0")}`;
+      const id = nextId();
       t += 10;
       s.call(at(t), id, "Bash", { command: `git commit -am '${commits[k]}'` }, usage());
       commitAt.push([t, commits[k], id]);
       t += 2;
     }
     if (prs[k]) {
-      const id = `toolu_${String(++ids).padStart(4, "0")}`;
+      const id = nextId();
       t += 15;
       s.call(at(t), id, "Bash", { command: "gh pr create --fill" }, usage());
       prAt.push([t, prs[k], id]);
@@ -159,7 +233,7 @@ function work(
     s.say(at(t), [text("Done.")], usage());
     t += between(240, 900);
   });
-  return { end: t, commitAt, prAt, repo };
+  return { end: t, commitAt, prAt, repo, subs };
 }
 
 function machine(root: string): Record<string, string> {
@@ -214,7 +288,7 @@ function machine(root: string): Record<string, string> {
         tools: TOOLS.web,
         commits: ["Show the cart's total", null, "Test an empty cart"],
         prs: [null, null, "Show the cart's total"],
-        subagent: true,
+        subagents: { turn: 0, tasks: ["Find where prices are computed"] },
       },
     ],
     [
@@ -250,6 +324,8 @@ function machine(root: string): Record<string, string> {
         tools: TOOLS.library,
         commits: [null, "Parse 3 for 2", null, "Fix the bundle rule"],
         prs: [null, null, null, "Parse bundle rules"],
+        subagents: { turn: 0, tasks: ["Find the format of the price rules", "Find how the other parsers are tested"] },
+        compactAt: 3,
       },
     ],
     [
@@ -262,6 +338,7 @@ function machine(root: string): Record<string, string> {
         tools: TOOLS.web,
         commits: [null, "Fix the cart's width on mobile"],
         prs: [null, "Fix the cart on mobile"],
+        subagents: { turn: 2, tasks: ["Check the other pages on mobile"] },
       },
     ],
     [
@@ -298,7 +375,7 @@ function machine(root: string): Record<string, string> {
       customTitle: spec.title,
       sessionId: sid(n),
     });
-    const done = work(s, { start: clock(start), ...spec, repo });
+    const done = work(s, { start: clock(start), ...spec, repo, sid: sid(n), cwd: repos[repo].dir });
     for (const [t, message] of done.commitAt) {
       fs.writeFileSync(path.join(repos[repo].dir, `${ids++}.md`), message);
       git(repos[repo].dir, ["add", "."]);
@@ -342,7 +419,10 @@ function machine(root: string): Record<string, string> {
       });
     }
     write(path.join(projects, dirOf(repos[repo].dir), `${sid(n)}.jsonl`), s.lines);
+    for (const sub of done.subs)
+      write(path.join(projects, dirOf(repos[repo].dir), sid(n), "subagents", `agent-${sub.agentId}.jsonl`), sub.lines);
   }
+  codexThread(path.join(root, "codex"), repos["shop-web"].dir, clock("10:50"), git);
   releases["example/shop-api"].push({
     tag_name: "v1.2.0",
     published_at: at(clock("16:20")),
@@ -351,7 +431,107 @@ function machine(root: string): Record<string, string> {
   });
   const forges = path.join(root, "forges.json");
   fs.writeFileSync(forges, JSON.stringify({ github: { token: "demo", prs, releases } }));
-  return { ...env, FIXTURE_FORGES: forges };
+  return { ...env, CODEX_HOME: path.join(root, "codex"), FIXTURE_FORGES: forges };
+}
+
+/** A Codex thread in `cwd`, kept in `home`: shell commands and patches,
+ * tokens by request, and a commit at its end. */
+function codexThread(
+  home: string,
+  cwd: string,
+  start: number,
+  git: (cwd: string, args: string[], extra?: Record<string, string>) => string,
+) {
+  const id = "019a0000-0000-7000-8000-00000000c0de",
+    title = "Keyboard access to the cart",
+    turns = ["Let the keyboard reach every button of the cart", "Show where the focus is", "Run the tests"],
+    message = "Reach the cart's buttons by keyboard";
+  const r = new Rollout(id).add(at(start), "session_meta", meta(id, at(start), cwd));
+  let t = start,
+    requests = 0;
+  const tokens = (turn: string) =>
+    r.add(at(t), "token_usage_record", {
+      response_id: `resp_${++requests}`,
+      turn_id: turn,
+      model: "gpt-5.5",
+      usage: {
+        input_tokens: Math.round(between(8000, 40000)),
+        cached_input_tokens: Math.round(between(6000, 30000)),
+        output_tokens: Math.round(between(100, 900)),
+        reasoning_output_tokens: Math.round(between(50, 400)),
+      },
+    });
+  let commitCall = "";
+  turns.forEach((words, k) => {
+    const turn = `turn-${k + 1}`;
+    r.add(at(t), "turn_context", { turn_id: turn, cwd, model: "gpt-5.5" })
+      .event(at(t), { type: "task_started", turn_id: turn })
+      .user(at(t + 0.1), words, `msg_u${k}`);
+    const n = Math.round(between(10, 22));
+    for (let i = 0; i < n; i++) {
+      t += between(4, 35);
+      const call = `call_${++ids}`;
+      if (random() < 0.55) {
+        const cmd = pick([
+          ["npm test", 3],
+          ["rg -n tabindex src", 2],
+          ["git diff", 1],
+        ]);
+        r.call(at(t), call, "exec_command", { cmd, workdir: "." });
+        t += cmd === "npm test" ? between(5, 30) : between(0.2, 2);
+        r.output(at(t), call, "Chunk ID: 1\nProcess exited with code 0\nOutput:\nok");
+      } else {
+        r.item(at(t), {
+          type: "custom_tool_call",
+          call_id: call,
+          id: `ctc_${call}`,
+          name: "apply_patch",
+          input: "*** Begin Patch\n*** Update File: src/cart.ts\n*** End Patch",
+        });
+        t += between(0.2, 1);
+        r.item(at(t), { type: "custom_tool_call_output", call_id: call, output: "Success." });
+      }
+      if (i % 4 === 3) tokens(turn);
+    }
+    if (k === turns.length - 1) {
+      t += 8;
+      commitCall = `call_${++ids}`;
+      r.call(at(t), commitCall, "exec_command", { cmd: `git commit -am '${message}'`, workdir: "." });
+    }
+    t += between(5, 15);
+    r.agent(at(t), "Done.", `msg_a${k}`);
+    tokens(turn).event(at(t), { type: "task_complete", turn_id: turn });
+    if (k < turns.length - 1) t += between(120, 600);
+  });
+  // The commit, and the answer that names its hash.
+  fs.writeFileSync(path.join(cwd, "keyboard.md"), message);
+  git(cwd, ["add", "."]);
+  git(cwd, ["commit", "-q", "-m", message], {
+    GIT_AUTHOR_NAME: AUTHOR[0],
+    GIT_AUTHOR_EMAIL: AUTHOR[1],
+    GIT_COMMITTER_NAME: AUTHOR[0],
+    GIT_COMMITTER_EMAIL: AUTHOR[1],
+    GIT_AUTHOR_DATE: at(t - 20),
+    GIT_COMMITTER_DATE: at(t - 20),
+  });
+  const hash = git(cwd, ["log", "-1", "--format=%h"]);
+  const at_ = r.lines.findIndex((l) => (l.payload as { call_id?: string }).call_id === commitCall);
+  r.lines.splice(at_ + 1, 0, {
+    timestamp: r.lines[at_].timestamp,
+    ordinal: 0,
+    type: "response_item",
+    payload: {
+      type: "function_call_output",
+      call_id: commitCall,
+      output: `Chunk ID: 2\nProcess exited with code 0\nOutput:\n[main ${hash}] ${message}`,
+    },
+  });
+  r.lines.forEach((l, i) => (l.ordinal = i));
+  writeRollout(home, id, at(start), r.lines, false);
+  fs.writeFileSync(
+    path.join(home, "session_index.jsonl"),
+    JSON.stringify({ id, thread_name: title, updated_at: at(t) }) + "\n",
+  );
 }
 
 const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-shot-")));
@@ -376,7 +556,7 @@ try {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({
-      viewport: { width: 1400, height: 720 },
+      viewport: { width: 1400, height: 820 },
       deviceScaleFactor: 2,
       locale: "en-GB",
       timezoneId: "Europe/Paris",
@@ -388,6 +568,14 @@ try {
     await page.fill("#from", `${DAY}T08:55`);
     await page.fill("#to", `${DAY}T16:40`);
     await page.locator("#to").press("Enter");
+    // Opens the rows of Bundle rules' two subagents, which ran side by side:
+    // their button is drawn on the canvas, under the session's name.
+    await page.waitForTimeout(200);
+    await page.mouse.click(180, 480);
+    // Away over an empty part of the timeline, which takes the button's
+    // tooltip away, then off the page.
+    await page.mouse.move(900, 790);
+    await page.waitForTimeout(100);
     await page.mouse.move(1, 1);
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(ROOT, "docs", "timeline.png") });
