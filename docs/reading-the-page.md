@@ -51,8 +51,8 @@ choice.
 
 ## The lanes
 
-Each session is a lane: ▼ marks a prompt, a tick under it each message the
-agent wrote, taller for its answer, and the thin rows below are the tool calls
+Each session is a lane: ▼ marks a prompt, a tick on its row each message the
+agent wrote, half its height, and its whole height for its answer, and the thin rows below are the tool calls
 it led to, one row per kind, as wide as the call took. A red line
 under a call marks a failure. A dashed line across the lane marks where the
 agent's context was compacted, and a red ring on the prompt row a request to

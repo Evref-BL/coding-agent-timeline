@@ -28,12 +28,12 @@ const noteMark = (
 );
 const msgMark = (
   <svg width="6" height="10" viewBox="0 0 6 10">
-    <rect x="2.25" y="4" width="1.5" height="4" fill="var(--ink-2)" />
+    <rect x="2.25" y="5" width="1.5" height="4" fill="var(--ink-2)" />
   </svg>
 );
 const answerMark = (
   <svg width="6" height="10" viewBox="0 0 6 10">
-    <rect x="2" y="1" width="2" height="7" fill="var(--ink)" />
+    <rect x="2" y="1" width="2" height="8" fill="var(--ink)" />
   </svg>
 );
 const errMark = (
@@ -131,13 +131,13 @@ function marks(): [group: string, marks: Mark[]][] {
           "msg",
           msgMark,
           "Message",
-          "A message the agent wrote, a short tick under the prompt row: point at it to read it",
+          "A message the agent wrote, a tick half the prompt row's height: point at it to read it",
         ],
         [
           "answer",
           answerMark,
           "Answer",
-          "What the agent wrote after its last call in the turn, a taller tick under the prompt row: point at it to read it",
+          "What the agent wrote after its last call in the turn, a tick the prompt row's whole height: point at it to read it",
         ],
         ["error", errMark, "Error", "A call that failed"],
         [

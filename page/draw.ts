@@ -1377,13 +1377,13 @@ function drawSessionOverlay(L, y, s = L.s) {
     }
   }
 }
-// The agent's messages, under the prompts: a short tick each, a taller one
-// where it answered. The lane's n prompts in time order, at(q) the q-th,
-// from k0 the first in view.
+// The agent's messages, on the prompts' row: a tick each, half the row's
+// height, the row's whole height where it answered. The lane's n prompts in
+// time order, at(q) the q-th, from k0 the first in view.
 function drawMessages(n, at, k0, y) {
   for (const [key, h, color, mark] of [
-    ["am", 4, colors["ink-2"], "msg"],
-    ["aa", 7, colors.ink, "answer"],
+    ["am", Math.round(PROW / 2), colors["ink-2"], "msg"],
+    ["aa", PROW, colors.ink, "answer"],
   ]) {
     if (!markOn(mark)) continue;
     ctx.fillStyle = color;
@@ -1395,7 +1395,7 @@ function drawMessages(n, at, k0, y) {
         const x = Math.round(xOf(p.t + off));
         if (x === lastM || x < GUTTER || x > W) continue;
         lastM = x;
-        ctx.fillRect(x - (h > 4 ? 1 : 0.75), y + PROW + 1 - h, h > 4 ? 2 : 1.5, h);
+        ctx.fillRect(x - (key === "aa" ? 1 : 0.75), y + PROW + 1 - h, key === "aa" ? 2 : 1.5, h);
       }
     }
   }
