@@ -3,6 +3,7 @@
     "token": "fixture-token",
     "prs": [
       {
+        "id": "PR_kwDOshop007",
         "number": 7,
         "title": "Add the price list",
         "url": "https://github.com/example/shop/pull/7",
@@ -17,6 +18,7 @@
         "repository": { "nameWithOwner": "example/shop" }
       },
       {
+        "id": "PR_kwDOshop008",
         "number": 8,
         "title": "Try a layout",
         "url": "https://github.com/example/shop/pull/8",
@@ -31,6 +33,7 @@
         "repository": { "nameWithOwner": "example/shop" }
       },
       {
+        "id": "PR_kwDOtea003",
         "number": 3,
         "title": "Sell coffee",
         "url": "https://github.com/example/tea/pull/3",

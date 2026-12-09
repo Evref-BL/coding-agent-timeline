@@ -2,6 +2,7 @@
 // through glab.
 import fs from "node:fs";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { run, sameRepo } from "./git.ts";
 import type { Repo } from "./git.ts";
 import { FRESH, readPart, writePart } from "./forge-cache.ts";
@@ -85,6 +86,9 @@ export function couldOpen(command: string, repo: string, head: string | null, on
 
 /** A pull request as gh's search answers it. */
 export interface GithubPr {
+  /** GitHub's id for it, which a rename of its repository keeps; missing
+   * from what a version before this one kept. */
+  id?: string;
   number: number;
   title: string;
   url: string;
@@ -195,7 +199,7 @@ function ghEnv(user: string): NodeJS.ProcessEnv {
 
 const GQL = `query($q:String!,$after:String){search(query:$q,type:ISSUE,first:100,after:$after){
       issueCount pageInfo{hasNextPage endCursor}
-      nodes{... on PullRequest{number title url createdAt mergedAt closedAt state isDraft additions deletions
+      nodes{... on PullRequest{id number title url createdAt mergedAt closedAt state isDraft additions deletions
         headRefName repository{nameWithOwner}}}}}`;
 
 /** A search's answer: its pull requests, how many it holds, and when
@@ -227,14 +231,20 @@ function searchPrs(env: NodeJS.ProcessEnv, query: string, cap = Infinity): Searc
       log(`GitHub did not answer ${query}: ${strip(r.stderr).slice(0, 200)}`);
       return null;
     }
-    // The answer's headers, then its JSON.
+    // The answer's headers, colours taken out, then its JSON.
     const cut = r.stdout.indexOf("\n\n");
-    const head = cut < 0 ? "" : r.stdout.slice(0, cut);
-    const data: {
+    const head = cut < 0 ? "" : stripVTControlCharacters(r.stdout.slice(0, cut));
+    let data: {
       issueCount: number;
       pageInfo: { hasNextPage: boolean; endCursor: string };
       nodes: (GithubPr | null)[];
-    } = JSON.parse(cut < 0 ? r.stdout : r.stdout.slice(cut + 2)).data.search;
+    };
+    try {
+      data = JSON.parse(cut < 0 ? r.stdout : r.stdout.slice(cut + 2)).data.search;
+    } catch {
+      log(`GitHub's answer to ${query} is not one gh gives: ${strip(r.stdout).slice(0, 200)}`);
+      return null;
+    }
     if (!after) {
       total = data.issueCount;
       const said = Date.parse(/^date:\s*(.+)$/im.exec(head)?.[1] ?? "");
@@ -268,20 +278,22 @@ interface GithubKept {
   releases: Record<string, { at: number; list: Release[] }>;
 }
 
-// How long an answer that can change no more is kept before it is asked
-// whole again: a pull request may still be reopened, its repository
-// renamed. And how long one no run asked is kept before it goes.
+// How long a week's answer is kept before it is asked whole again, kept
+// current or not: what the search of what was updated cannot see, a
+// repository renamed or gone, a pull request GitHub's index showed too late,
+// lasts that long at most. And how long one no run asked is kept before it
+// goes.
 const SETTLED = 7 * 86400;
 const UNUSED = 7 * 86400;
 // How far before the time the kept weeks are known current the search of
-// what was updated starts: what GitHub's index shows a moment late. And,
-// where GitHub never said that time, how far before this machine's, whose
-// clock may be hours off.
-const SETTLE = 10 * 60;
+// what was updated starts: what GitHub's index shows late, which an hour
+// covers but for an outage. And, where GitHub never said that time, how far
+// before this machine's, whose clock may be hours off.
+const SETTLE = 3600;
 const OVERLAP = 2 * 3600;
 
-/** The answers of `query`: kept, where they can change no more and were
- * asked whole less than SETTLED ago, or are known current since less than
+/** The answers of `query`: kept, where they were asked whole less than
+ * SETTLED ago and can change no more or are known current since less than
  * FRESH ago, unless `refresh`; else asked, and kept where whole. A search
  * not answered takes its last kept answer, however old, and says so; with
  * none, it lacks them, and says so. `final` says whether the answer, once
@@ -295,7 +307,7 @@ function searched(
 ): GithubPr[] {
   const now = Date.now() / 1000;
   const had = Object.hasOwn(kept.searches, query) ? kept.searches[query] : undefined;
-  if (had && !refresh && (had.final ? now - (had.whole ?? had.at) < SETTLED : now - had.at < FRESH)) return had.prs;
+  if (had && !refresh && now - (had.whole ?? had.at) < SETTLED && (had.final || now - had.at < FRESH)) return had.prs;
   const got = searchPrs(env, query);
   if (got) {
     kept.searches[query] = {
@@ -324,11 +336,12 @@ const weekStart = (day: number) => day - (((day % 7) + 7) % 7);
 
 /** One search of the user's pull requests updated since every kept week of
  * `weeks` was known current, in place of asking whole again those still
- * open: each it answers replaces its kept copy, or joins its week where
- * GitHub would list it; each
- * kept week is then known current, and whether it can change no more is
- * told again. False where it cannot serve: kept so long ago that
- * SETTLED passed, GitHub not answering, or more than 1000 pull requests. */
+ * open: each it answers in one of those weeks replaces its kept copy, the
+ * one with its id, or its address where none was kept, or joins its week
+ * where GitHub would list it; each of those weeks is then known current,
+ * and whether it can change no more is told again. False where it cannot
+ * serve: kept so long ago that SETTLED passed, GitHub not answering, or more
+ * than 1000 pull requests. */
 function askUpdated(
   env: NodeJS.ProcessEnv,
   user: string,
@@ -350,11 +363,11 @@ function askUpdated(
     log(`more than 1000 pull requests updated since ${localDay(from)}: their weeks asked whole`);
     return false;
   }
+  const ours = new Map(held);
   for (const p of got.prs) {
-    const q = weekQuery(user, weekStart(dayNumber(p.createdAt.slice(0, 10))!));
-    if (!Object.hasOwn(kept.searches, q)) continue;
-    const list = kept.searches[q].prs;
-    const i = list.findIndex((x) => x.url === p.url);
+    const list = ours.get(weekStart(dayNumber(p.createdAt.slice(0, 10))!))?.prs;
+    if (!list) continue;
+    const i = list.findIndex((x) => (x.id && p.id ? x.id === p.id : x.url === p.url));
     if (i >= 0) list[i] = p;
     else {
       // Where GitHub's search puts it: the newest first.
@@ -466,7 +479,8 @@ export function readGithub(
   for (let day = weekStart(dayNumber(since)!); day <= today; day += 7) weeks.push(day);
   const final = (day: number, got: GithubPr[]) => day + 6 < utcToday - 1 && got.every((p) => p.state !== "OPEN");
   // A week still open, kept and known current more than FRESH ago, is not
-  // asked whole again: one search of what was updated since serves them all.
+  // asked whole again, but once a SETTLED: one search of what was updated
+  // since serves them all.
   const stale = (day: number) => {
     const q = weekQuery(user, day);
     return Object.hasOwn(kept.searches, q) && !kept.searches[q].final && now - kept.searches[q].at >= FRESH;

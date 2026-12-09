@@ -409,10 +409,16 @@ test("a second build asks GitHub only what can still change, and --refresh all a
   assert.ok(open.length && open.length < Object.keys(all.github.searches).length);
   const later = run([], { config: FORGES, dir: first.dir, env: { FIXTURE_LOG: log } });
   const asked2 = asked().slice(once);
-  assert.deepEqual(
-    searches(asked2).map((q) => q.replace(/\d\d:\d\d:\d\dZ$/, "")),
-    [`q=author:tester is:pr updated:>=${new Date(Date.now() - 3600_000 - 600_000).toISOString().slice(0, 11)}`],
-  );
+  // From an hour before the weeks were last known current.
+  const from =
+    Math.min(
+      ...Object.entries(all.github.searches)
+        .filter(([q]) => q.includes(".."))
+        .map(([, x]) => x.seen!),
+    ) - 3600;
+  assert.deepEqual(searches(asked2), [
+    `q=author:tester is:pr updated:>=${new Date(from * 1000).toISOString().slice(0, 19)}Z`,
+  ]);
   assert.ok(asked2.some((a) => a.some((f) => f.includes("releases("))));
   assert.equal(stable(later.data), stable(first.data));
   // What changed on GitHub since, in a week still open and in one that
@@ -441,6 +447,7 @@ test("a second build asks GitHub only what can still change, and --refresh all a
             // A pull request new in a week kept, between the two it holds.
             {
               ...was.github.prs[0],
+              id: "PR_kwDOshop009",
               number: 9,
               url: "https://github.com/example/shop/pull/9",
               createdAt: "2026-11-02T09:10:00Z",
@@ -480,6 +487,133 @@ test("a second build asks GitHub only what can still change, and --refresh all a
   assert.equal(new Set(searches(asked().slice(before))).size, new Set(searches(asked().slice(0, once))).size);
   assert.equal(stable(fresh.data), stable(first.data));
 });
+
+test(
+  "the search of what was updated goes by GitHub's clock, and gives way to asking weeks whole",
+  { skip: scripts },
+  () => {
+    const dir = fs.mkdtempSync(path.join(tmp, "updated-"));
+    const log = path.join(dir, "gh.log"),
+      file = path.join(dir, "coding-agent-timeline", "forges.json"),
+      served = path.join(dir, "forges.json");
+    const names = [
+      "PATH",
+      "XDG_CACHE_HOME",
+      "FIXTURE_LOG",
+      "FIXTURE_FORGES",
+      "FIXTURE_GITHUB_SKEW",
+      "FIXTURE_GITHUB_UPDATED",
+    ];
+    const was = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+    // GitHub's clock three hours behind this machine's.
+    const skew = -3 * 3600;
+    Object.assign(process.env, {
+      PATH: STUBS + path.delimiter + was.PATH,
+      XDG_CACHE_HOME: dir,
+      FIXTURE_LOG: log,
+      FIXTURE_FORGES: served,
+      FIXTURE_GITHUB_SKEW: String(skew),
+    });
+    type Kept = { at: number; seen: number; whole: number; final: boolean; prs: { id: string; url: string }[] };
+    type Pr = { id: string; number: number; url: string; state: string; repository: { nameWithOwner: string } };
+    try {
+      const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "forges.json"), "utf8")) as {
+        github: { prs: Pr[] };
+      };
+      const serve = (change: (p: Pr) => Pr) =>
+        fs.writeFileSync(
+          served,
+          JSON.stringify({ ...fixture, github: { ...fixture.github, prs: fixture.github.prs.map(change) } }),
+        );
+      const build = (refresh = false) => readGithub("2026-11-01", [], "tester", false, refresh)[0];
+      // The searches asked since the last call.
+      const asked = () => {
+        const lines = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
+        fs.rmSync(log, { force: true });
+        return lines.flatMap((l) =>
+          (JSON.parse(l) as string[]).filter((f) => f.startsWith("q=")).map((f) => f.slice(2)),
+        );
+      };
+      const kept = () =>
+        (JSON.parse(fs.readFileSync(file, "utf8")) as { github: { searches: Record<string, Kept> } }).github.searches;
+      const age = (s: number, whole = s) => {
+        const all = JSON.parse(fs.readFileSync(file, "utf8")) as { github: { searches: Record<string, Kept> } };
+        for (const k of Object.values(all.github.searches)) {
+          k.at -= s;
+          k.seen -= s;
+          k.whole -= whole;
+        }
+        fs.writeFileSync(file, JSON.stringify(all));
+      };
+      const github = () => Date.now() / 1000 + skew;
+      const week8 = () =>
+        Object.keys(kept()).find((q) => {
+          const m = /created:(\S+)\.\.(\S+)/.exec(q);
+          return m && m[1] <= "2026-11-02" && "2026-11-02" <= m[2];
+        })!;
+      serve((p) => p);
+      build();
+      asked();
+      // What GitHub's clock said is kept, not this machine's.
+      for (const k of Object.values(kept())) assert.ok(Math.abs(k.seen - github()) < 60, `${k.seen} ${github()}`);
+      // An hour later, #8 merged: one search from an hour before GitHub last
+      // answered, and its week can change no more.
+      age(3600);
+      const from = Math.min(...Object.values(kept()).map((k) => k.seen)) - 3600;
+      const t = new Date(github() * 1000).toISOString();
+      serve((p) => (p.number === 8 ? { ...p, state: "MERGED", mergedAt: t, closedAt: t, updatedAt: t } : p));
+      assert.equal(build().find((p) => p.number === 8)!.state, "MERGED");
+      assert.deepEqual(asked(), [`author:tester is:pr updated:>=${new Date(from * 1000).toISOString().slice(0, 19)}Z`]);
+      assert.equal(kept()[week8()].final, true);
+      assert.ok(Math.abs(kept()[week8()].seen - github()) < 60);
+      // Reopened in its repository, renamed: its copy replaced, not doubled.
+      age(3600);
+      serve((p) =>
+        p.number === 8
+          ? {
+              ...p,
+              url: "https://github.com/example/store/pull/8",
+              repository: { nameWithOwner: "example/store" },
+              updatedAt: new Date(github() * 1000).toISOString(),
+            }
+          : p,
+      );
+      build();
+      assert.deepEqual(
+        kept()
+          [week8()].prs.filter((p) => p.id === "PR_kwDOshop008")
+          .map((p) => p.url),
+        ["https://github.com/example/store/pull/8"],
+      );
+      assert.equal(kept()[week8()].final, false);
+      assert.deepEqual(build(), build(true));
+      asked();
+      // A week asked whole more than a week ago is asked whole again, open or
+      // not, though the search of what was updated serves.
+      age(3600, 8 * 86400);
+      build();
+      const all = Object.keys(kept());
+      assert.deepEqual(new Set(asked().filter((q) => !q.includes("updated:"))), new Set(all));
+      // More than 1000 updated: the open weeks asked whole.
+      age(3600);
+      process.env.FIXTURE_GITHUB_UPDATED = "1001";
+      const open = Object.keys(kept()).filter((q) => !kept()[q].final);
+      build();
+      delete process.env.FIXTURE_GITHUB_UPDATED;
+      const again = asked();
+      assert.match(again[0], /updated:>=/);
+      assert.deepEqual(new Set(again.slice(1)), new Set(open));
+      // Kept more than a week: no search of what was updated, every week whole.
+      age(8 * 86400);
+      build();
+      assert.deepEqual(new Set(asked()), new Set(all));
+    } finally {
+      for (const n of names)
+        if (was[n] === undefined) delete process.env[n];
+        else process.env[n] = was[n];
+    }
+  },
+);
 
 test("when GitLab never answered, its merge requests are left out", { skip: scripts }, () => {
   const r = run([], { config: FORGES, env: { FIXTURE_GITLAB: "down" } });
