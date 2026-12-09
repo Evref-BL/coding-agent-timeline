@@ -57,7 +57,7 @@ test("Fit session puts a session and its 33 subagents on one screen, compact, an
   await page.locator("#fitS").click();
   assert.equal(await page.locator("#compact").isChecked(), true);
   assert.equal(await page.locator("#fitBtn").textContent(), "Restore");
-  assert.equal(await page.locator("#fitNote").textContent(), "");
+  assert.equal(await page.locator("#fitNote").textContent(), "Compact on: its rows by kind do not fit");
   assert.equal(await shown(), AGENTS);
   // Each subagent's band shows the failed call over the other, and names it.
   const band = (await tooltips({ dx: 4, dy: 2 })).find((h) => h.t.startsWith("Read · Files · subagent"));
@@ -67,6 +67,7 @@ test("Fit session puts a session and its 33 subagents on one screen, compact, an
   await page.locator("#fitBtn").click();
   assert.equal(await page.locator("#compact").isChecked(), false);
   assert.equal(await page.locator("#fitBtn").textContent(), "Fit");
+  assert.equal(await page.locator("#fitNote").textContent(), "");
   assert.equal(await shown(), 0);
   assert.deepEqual((await view()).range, range);
   assert.deepEqual(errors, []);
@@ -152,5 +153,27 @@ test("Fit keeps rows by kind where they fit, and the Compact choice across a rel
   assert.equal(await page.locator("#fitNote").textContent(), "");
   assert.equal(await page.locator("#fitBtn").textContent(), "Fit");
   assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.vz")), vz);
+  assert.deepEqual(errors, []);
+});
+
+test("Shorter rows, at its shortest, says Compact puts more in view, until the rows change", async () => {
+  const note = () => page.locator("#fitNote").textContent();
+  const vz = () => page.evaluate(() => localStorage.getItem("usage-timeline.vz"));
+  let last = "";
+  for (let n = 0; n < 20 && (await vz()) !== last; n++) {
+    last = (await vz()) ?? "";
+    await page.locator("#vout").click();
+  }
+  assert.equal(await note(), "Shortest rows: Compact puts more in view");
+  await page.locator("#vin").click();
+  assert.equal(await note(), "");
+  await page.locator("#vout").click();
+  await page.locator("#vout").click();
+  assert.equal(await note(), "Shortest rows: Compact puts more in view");
+  // Compact on, it is said no more.
+  await page.locator("#compact").check();
+  assert.equal(await note(), "");
+  await page.locator("#vout").click();
+  assert.equal(await note(), "");
   assert.deepEqual(errors, []);
 });

@@ -465,7 +465,7 @@ test("view and theme APIs redraw without changing data or the host", async ({ pa
       .getPropertyValue("--page")
       .trim(),
   );
-  assert.equal(dark, "#0b0b0b");
+  assert.equal(dark, "#11111b");
   await page.evaluate(() => window.embeddedOne.setTheme("light"));
   const light = await page.evaluate(() =>
     getComputedStyle(document.getElementById("one")!.firstElementChild!.shadowRoot!.querySelector(".cat-root")!)

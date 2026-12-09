@@ -102,6 +102,7 @@ export function keepByKind(L, on: boolean) {
 export function setCompact(on: boolean) {
   keepCompact(on);
   relayout();
+  note("");
 }
 function keepCompact(on: boolean) {
   state.compact = on;
@@ -190,12 +191,26 @@ const keepVz = () => {
     env.storage.setItem(VZ_KEY, String(state.vz));
   } catch {}
 };
+/** Changes the row height by `f`, keeping the row at `anchorY` in place.
+ * Asked for shorter rows than the shortest, it says that Compact puts more
+ * in view, where it is off. */
 export function vzoom(f, anchorY) {
-  const before = (wrap.scrollTop + anchorY) / Math.max(1, totalH);
-  state.vz = Math.min(VZ_MAX, Math.max(VZ_MIN, state.vz * f));
+  const before = (wrap.scrollTop + anchorY) / Math.max(1, totalH),
+    vz = Math.min(VZ_MAX, Math.max(VZ_MIN, state.vz * f));
+  if (vz === state.vz) {
+    if (f < 1 && !state.compact) note("Shortest rows: Compact puts more in view");
+    return;
+  }
+  state.vz = vz;
   keepVz();
   relayout();
   wrap.scrollTop = Math.max(0, before * totalH - anchorY);
+  note("");
+}
+/** Says `text` beside the row-height controls: what the next change of
+ * the rows takes away. */
+function note(text: string) {
+  $("fitNote").textContent = text;
 }
 // Fit: the row height, and Compact where rows by kind cannot fit, that put
 // the lanes shown, or a session's with its subagents', in the room the
@@ -301,8 +316,13 @@ function paintFit(short: number, s: number) {
   b.title = preFit
     ? "Restore the row height and detail from before Fit"
     : "Fit the lanes shown to the timeline's height, in Compact where rows by kind cannot fit";
-  $("fitNote").textContent =
-    short > 0 ? `${s >= 0 ? "Its lanes" : "The lanes"} need ${short} px more, even compact: scroll` : "";
+  note(
+    short > 0
+      ? `${s >= 0 ? "Its lanes" : "The lanes"} need ${short} px more, even compact: scroll`
+      : preFit && !preFit.compact && state.compact
+        ? `Compact on: ${s >= 0 ? "its" : "the"} rows by kind do not fit`
+        : "",
+  );
 }
 
 // Pull requests in view, each on the first row free when it opens; past

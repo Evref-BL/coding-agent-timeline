@@ -45,9 +45,11 @@ bin/coding-agent-timeline.ts` does the same in the folder it runs in, on
 Node.js 22.18 or later; it builds the page first when `page/` changed.
 `AGENTS.md` gives the flag earlier versions need. `--help` lists every option.
 
-It writes `timeline.html` and `.data.json`. Both hold your prompts in full:
-keep them on your machine, and share views through the export. `--open`
-opens the page once it is written, as it does for `report` and `open` below.
+It writes `timeline.html`, a page of every session the agents' transcripts on
+this machine hold, all projects together, and `.data.json`. Both hold your
+prompts in full: keep them on your machine, and share views through the
+export. `--open` opens the page once it is written, as it does for `report`
+and `open` below.
 In a terminal that shows links, the path it prints opens it too:
 `FORCE_HYPERLINK=1` prints that link anywhere, `FORCE_HYPERLINK=0` never.
 
