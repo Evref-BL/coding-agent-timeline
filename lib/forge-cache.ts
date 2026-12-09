@@ -1,8 +1,9 @@
 /**
- * What the forges answered, kept between commands in one file of the user's
- * cache folder, a part for each command that asks them: `prs`'s pull
- * requests by repository, the build's searches and releases, GitLab's last
- * answer. It holds titles and branch names, never prompts.
+ * What the forges and git answered, kept between commands in one file of
+ * the user's cache folder, a part for each command that asks them: `prs`'s
+ * pull requests by repository, the build's searches and releases, GitLab's
+ * last answer, each repository's commits. It holds titles and branch names,
+ * never prompts.
  */
 import fs from "node:fs";
 import os from "node:os";
