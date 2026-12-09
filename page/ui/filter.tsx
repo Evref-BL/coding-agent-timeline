@@ -1,0 +1,48 @@
+// The filter field, among the controls: the sessions to keep, by their
+// fields, written as host:codex or model:opus-5.5 AND cost:>2.
+
+import { render } from "./render.ts";
+import { $ } from "../dom.ts";
+import { typeFilter, typedFilter } from "../controls.ts";
+import { filterProblem } from "../filter.ts";
+import { FIELDS } from "../../lib/filter.ts";
+
+const HOW =
+  "Keep the sessions whose fields match, such as host:codex, model:opus-5.5 AND cost:>2, or " +
+  "(tool:Agent OR subagents:>0) -project:lab. Join them with AND, OR, NOT or -, and parentheses; " +
+  "compare numbers with >, < or [1 TO 5]; * stands for any end.\n\nFields:\n" +
+  FIELDS.map((f) => `${f.name}: ${f.help}`).join("\n");
+
+function Filter() {
+  const problem = filterProblem.value;
+  return (
+    <>
+      <input
+        type="search"
+        id="filter"
+        placeholder="Filter sessions"
+        aria-label="Filter sessions"
+        aria-invalid={problem ? "true" : undefined}
+        aria-describedby="filterNote"
+        title={problem || HOW}
+        spellcheck={false}
+        value={typedFilter.value}
+        onInput={(e) => {
+          if (!(e as InputEvent).isComposing) typeFilter(e.currentTarget.value);
+        }}
+        onCompositionEnd={(e) => typeFilter(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") typeFilter(e.currentTarget.value, true);
+        }}
+      />
+      <span class="filter-note" id="filterNote" role="status" title={problem}>
+        {problem}
+      </span>
+    </>
+  );
+}
+
+/** Puts the filter field in its place among the controls. */
+export function mountFilter() {
+  render(<Filter />, $("filt"));
+}

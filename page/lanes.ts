@@ -20,7 +20,7 @@ import {
   sessCalls,
 } from "./data.ts";
 import { lowerBound } from "./format.ts";
-import { EXPORT_ID, init, repoInProject, state, toggled, view, visibleProject } from "./state.ts";
+import { EXPORT_ID, init, repoInProject, state, toggled, view, visibleProject, visibleSession } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $, MAC } from "./dom.ts";
 import { refilter } from "./controls.ts";
@@ -95,7 +95,7 @@ export function resetSoloPick() {
   soloPick = false;
 }
 export const shownSession0 = (i) =>
-  visibleProject(S[i].p) && !state.hiddenLanes.has("g:sessions") && !state.hiddenLanes.has("s:" + S[i].id);
+  visibleSession(i) && !state.hiddenLanes.has("g:sessions") && !state.hiddenLanes.has("s:" + S[i].id);
 export const shownRepo0 = (r) =>
   repoInProject(r) && !state.hiddenLanes.has("g:repos") && !state.hiddenLanes.has(repoKey(r));
 export const shownItem0 = (t, i) =>

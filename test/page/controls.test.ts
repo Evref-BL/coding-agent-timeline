@@ -6,7 +6,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
-import { setUp, page, errors, tooltips, ROOT, exported, open, saveExport, markup, tmp, usePage } from "./helpers.ts";
+import {
+  setUp,
+  page,
+  errors,
+  tooltips,
+  ROOT,
+  exported,
+  open,
+  saveExport,
+  markup,
+  tmp,
+  usePage,
+  view,
+} from "./helpers.ts";
 
 setUp();
 
@@ -371,6 +384,24 @@ test("Locations' buttons act on their row as it is when pressed, renamed a momen
     document.querySelector<HTMLElement>("#locPop [data-mk] [data-del]")!.click();
   });
   assert.deepEqual(await stored("usage-timeline.markers"), []);
+  assert.deepEqual(errors, []);
+});
+
+test("a saved view keeps the filter, and brings it back", async () => {
+  await page.fill("#filter", "host:codex");
+  await page.locator("#filter").press("Enter");
+  const filtered = await view();
+  await page.locator("#locBtn").click();
+  await page.locator("#vsave").click();
+  await page.locator("#locBtn").click();
+  const [saved] = await page.evaluate(() => JSON.parse(localStorage.getItem("usage-timeline.views") ?? "[]"));
+  assert.equal(saved.filter, "host:codex");
+  await page.fill("#filter", "");
+  await page.locator("#filter").press("Enter");
+  await page.locator("#filter").blur();
+  await page.keyboard.press("1");
+  assert.equal(await page.locator("#filter").inputValue(), "host:codex");
+  assert.deepEqual(await view(), filtered);
   assert.deepEqual(errors, []);
 });
 

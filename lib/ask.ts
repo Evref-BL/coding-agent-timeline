@@ -3,9 +3,10 @@
 // server advertises, and what each answers. A mistake in the arguments is
 // an ArgumentError, which each side words in its own spelling.
 import path from "node:path";
-import { isMissing, parseRef, resolve, search, sessions, show } from "./access.ts";
+import { filterArg, isMissing, parseRef, resolve, search, sessions, show } from "./access.ts";
 import type { Scope } from "./access.ts";
 import { ArgumentError } from "./errors.ts";
+import { fieldNames } from "./filter.ts";
 import { dayNumber, timeOf } from "./time.ts";
 import { page } from "./page.ts";
 import { cost } from "./spend.ts";
@@ -33,6 +34,10 @@ export interface Command {
 const WHERE = {
   all: { type: "boolean", help: "every project's sessions, not only those started in the working folder or under it" },
   project: { type: "string", help: "the sessions of the project of this name, as sessions names it" },
+  filter: {
+    type: "string",
+    help: `only the sessions that pass this filter, such as host:codex, model:opus-5.5 AND cost:>2, or (tool:Agent OR subagents:>0) -project:lab, a value matching in part and in any case, /^lab$/ a whole value; its fields: ${fieldNames()}`,
+  },
   since: { type: "time", help: "from a day, such as 2026-11-01, or a time, such as 2026-11-01T14:05" },
   until: { type: "time", help: "before a day, that day included, or a time" },
 } as const satisfies Record<string, Arg>;
@@ -248,6 +253,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
     all: flag("all"),
     project: str("project"),
     session: str("session"),
+    filter: filterArg(str("filter")),
     since: time("since"),
     until: time("until", true),
     ...(context.cwd !== undefined && { cwd: context.cwd }),

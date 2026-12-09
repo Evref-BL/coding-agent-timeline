@@ -21,7 +21,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { callReader, clipEnds } from "./calls.ts";
-import { BuildError } from "./errors.ts";
+import { ArgumentError, BuildError } from "./errors.ts";
 import { textOf } from "./failures.ts";
 import { secretsRedactor } from "./redact.ts";
 import type { Redactor } from "./redact.ts";
@@ -53,8 +53,13 @@ import type {
   SourceRecord,
   SubagentSource,
 } from "./sources.ts";
+import { shortId } from "./sources.ts";
 import { cut, dumps, firstText, strip } from "./text.ts";
+import { sessionsData } from "./build/sessions-data.ts";
+import { FilterError, facetsOf, knownData, needsNoTranscript, parseFilter, passes } from "./filter.ts";
+import type { Facets } from "./filter.ts";
 import { localDay } from "./time.ts";
+import type { Plugin } from "./types.ts";
 
 export type { Missing } from "./discovery.ts";
 
@@ -405,10 +410,10 @@ function clock(t: number, day: string): string {
 /** Which sessions an operation reads: those started in `cwd`, the current
  * folder unless given, or a folder under it, else in the nearest folder
  * above it that has some, below the home folder; `all` of them; a
- * `project`'s, by its name; or one `session` by its reference. `since` and
- * `until` keep what was written from then on, and before then, in seconds.
- * `current` names the session asking, whose current turn is the question
- * itself. */
+ * `project`'s, by its name; or one `session` by its reference. `filter`
+ * keeps those that pass it: see lib/filter.ts. `since` and `until` keep what
+ * was written from then on, and before then, in seconds. `current` names
+ * the session asking, whose current turn is the question itself. */
 export interface Scope {
   /** A page of the timeline, whose sessions are read instead of this
    * machine's. */
@@ -416,6 +421,7 @@ export interface Scope {
   all?: boolean;
   project?: string;
   session?: string;
+  filter?: string;
   since?: number;
   until?: number;
   cwd?: string;
@@ -439,7 +445,7 @@ export type ScopeAnswer = ScopeName & {
  * or a page's, which a project or a session may narrow. */
 export type ScopeName = (
   { dir: string } | { all: true } | { project: string } | { session: string } | { page: string }
-) & { project?: string; session?: string };
+) & { project?: string; session?: string; filter?: string };
 
 const under = (cwd: string | null, dir: string) =>
   cwd !== null && (cwd === dir || cwd.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep));
@@ -479,7 +485,57 @@ export interface InScope {
  * A transcript last changed before `since` holds nothing from then on, and
  * is read only where it says whether a folder has sessions.
  */
-export function scoped(scope: Scope, read: ReadInto, found = discover(scope)): InScope {
+export function scoped(scope: Scope, read: ReadInto, found = discover(scope), plugins: Plugin[] = []): InScope {
+  const got = unfiltered(scope, read, found);
+  return scope.filter === undefined ? got : passing(got, scope, scope.filter, plugins);
+}
+
+/** The sessions of a scope that pass a filter, as a page of the scope would
+ * show them: active in the time asked for, their fields read from the
+ * sessions' part of the page's data, the page's own with `--page`, else
+ * what the build makes of them, their tools named by these plugins. A
+ * filter of the fields known from where a session is found reads no
+ * transcript. An ArgumentError for a filter that does not read. */
+function passing(got: InScope, scope: Scope, text: string, plugins: Plugin[]): InScope {
+  const filter = filterArg(text) && parseFilter(text);
+  if (!filter) return got;
+  const active = got.sessions.filter((s) => inWindow(s, scope));
+  const data =
+    scope.page !== undefined
+      ? readPage(scope.page).data
+      : needsNoTranscript(filter)
+        ? knownData(active)
+        : sessionsData(new Set(active.map((s) => s.id)), [scope.since ?? null, scope.until ?? null], plugins);
+  const facets = new Map<string, Facets>();
+  const facetList = facetsOf(data);
+  data.sessions.forEach((s, i) => {
+    const host = s.host ?? "claude";
+    facets.set(`${host}:${s.id}`, facetList[i]);
+    if (s.uid) facets.set(`${host}:${s.uid}`, facetList[i]);
+  });
+  const of = (s: Found) => facets.get(`${s.host}:${s.id}`) ?? facets.get(`${s.host}:${shortId(s.host, s.id)}`);
+  return {
+    ...got,
+    scope: { ...got.scope, filter: text },
+    sessions: active.filter((s) => {
+      const f = of(s);
+      return f !== undefined && passes(filter, f);
+    }),
+  };
+}
+
+/** A filter given, read: an ArgumentError for one that does not read. */
+export function filterArg(text: string | undefined): string | undefined {
+  try {
+    if (text !== undefined) parseFilter(text);
+  } catch (e) {
+    if (e instanceof FilterError) throw new ArgumentError(e.message, "filter");
+    throw e;
+  }
+  return text;
+}
+
+function unfiltered(scope: Scope, read: ReadInto, found: SessionSource[]): InScope {
   const known = new Map<string, Session>();
   const failed = new Map<string, string>();
   const done = new Set<string>();

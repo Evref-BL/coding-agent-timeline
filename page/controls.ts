@@ -1,6 +1,6 @@
 import { env } from "./environment.ts";
-// The header's controls: the project, the search and its scope, and the
-// legend.
+// The header's controls: the project, the filter, the search and its scope,
+// and the legend.
 
 import { signal, type ReadonlySignal } from "@preact/signals";
 import { P, dataStart, nowRel } from "./data.ts";
@@ -16,6 +16,7 @@ import { renderPanel } from "./panel.ts";
 import { looksLikeRef, parseRef } from "./refs.ts";
 import { openTarget } from "./hover.ts";
 import { closePick } from "./picks.ts";
+import { readFilter } from "./filter.ts";
 
 // ---- Controls -------------------------------------------------------------
 $("side").checked = state.side;
@@ -24,6 +25,35 @@ $("notes").checked = state.notes;
 export function pickProject(p: number) {
   state.project = p;
   refilter();
+}
+// What is typed in the filter field, read a moment after the last key, or
+// at once on Enter.
+const typedFilterSignal = signal<string>(state.filter);
+/** What the filter field holds. */
+export const typedFilter: ReadonlySignal<string> = typedFilterSignal;
+let fTimer: ReturnType<typeof setTimeout> | undefined;
+/** Sets the filter to `text`, without laying the lanes out again: see
+ * typeFilter for a filter typed. */
+export function setFilter(text: string) {
+  env.clearTimeout(fTimer);
+  fTimer = undefined;
+  typedFilterSignal.value = text;
+  readFilter(text.trim());
+  state.filter = text.trim();
+}
+/** Takes what is typed in the filter field, and filters by it a moment
+ * after the last key, or `now`. */
+export function typeFilter(text: string, now = false) {
+  typedFilterSignal.value = text;
+  env.clearTimeout(fTimer);
+  const run = () => {
+    fTimer = undefined;
+    if (text.trim() === state.filter) return;
+    setFilter(text);
+    refilter();
+  };
+  if (now) run();
+  else fTimer = env.setTimeout(run, 250);
 }
 export function refilter() {
   buildRunning();

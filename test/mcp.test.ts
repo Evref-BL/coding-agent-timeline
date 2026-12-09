@@ -104,6 +104,7 @@ describe("the MCP server", () => {
       "kind",
       "all",
       "project",
+      "filter",
       "since",
       "until",
       "session",

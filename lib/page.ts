@@ -15,6 +15,7 @@ import type { PageHolds } from "./build.ts";
 import { ArgumentError, BuildError } from "./errors.ts";
 import { run } from "./git.ts";
 import type { HostName } from "./sources.ts";
+import type { Plugin } from "./types.ts";
 import { cacheDir } from "./forge-cache.ts";
 import { prSessions } from "./work.ts";
 
@@ -81,8 +82,9 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
   if (o.repo !== undefined && !o.repo.trim()) throw new ArgumentError("takes a repository, owner/name or name", "repo");
   if (o.since !== undefined && o.until !== undefined && o.until <= o.since)
     throw new ArgumentError("are to make a window, the first before the second", "since", "until");
+  let plugins: Plugin[];
   try {
-    await loadPlugins([...(o.plugins ?? [])], "--plugin");
+    plugins = await loadPlugins([...(o.plugins ?? [])], "--plugin");
   } catch (e) {
     if (e instanceof BuildError) throw new ArgumentError(e.message);
     throw e;
@@ -99,12 +101,16 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
   } else {
     let found;
     try {
-      found = scoped(o, (sources) =>
-        readAll(
-          sources,
-          () => {},
-          () => false,
-        ),
+      found = scoped(
+        o,
+        (sources) =>
+          readAll(
+            sources,
+            () => {},
+            () => false,
+          ),
+        undefined,
+        plugins,
       ).sessions.filter((s) => inWindow(s, o));
     } catch (e) {
       if (e instanceof NotFound) return e.missing;

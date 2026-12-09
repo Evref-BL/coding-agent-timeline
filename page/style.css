@@ -316,8 +316,24 @@ input[type="search"] {
 #proj {
   display: contents;
 }
-.range input[aria-invalid="true"] {
+.range input[aria-invalid="true"],
+#filter[aria-invalid="true"] {
   border-color: var(--critical);
+}
+/* The filter's place lays its field and its note out as controls. */
+#filt {
+  display: contents;
+}
+.filter-note {
+  color: var(--critical);
+  font-size: 12px;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filter-note:empty {
+  display: none;
 }
 .hid {
   position: relative;

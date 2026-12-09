@@ -84,6 +84,19 @@ Where no session started in the folder or under it, `scope` says so in
   `sessions` names it.
 - `--session REF`, for `search`, looks in one session, its subagents
   included.
+- `--filter QUERY` keeps the sessions that pass a query, wherever the
+  command looks, as the page's [filter](reading-the-page.md#filter) does:
+  `host:codex`, `model:opus-5.5 AND cost:>2`, or
+  `(tool:Agent OR subagents:>0) -project:lab`. A value matches in part and
+  in any case; `project:/^lab$/` matches a whole value. `--help` lists the
+  fields, and the MCP tools' `filter` names them. `scope.filter` repeats
+  it.
+  - The fields are read as a page of the sessions in the time asked for
+    would show them: a session with no prompt or call in that time passes
+    no filter.
+  - A filter of `host` alone reads no transcript. Any other field reads
+    the sessions' transcripts as a page does: `--since` makes it read
+    fewer.
 - `--since TIME` and `--until TIME` keep what was written from a day, such as
   `2026-11-01`, or a time, such as `2026-11-01T14:05`, and before then. A day
   given to `--until` is included.
@@ -106,7 +119,8 @@ refused.
 {"scope":{"page":"/Users/x/Downloads/timeline.html","sessions":9,"lacks":["depth","ids"]}, …}
 ```
 
-- The page's sessions are the scope: `--project` and `--session` narrow it;
+- The page's sessions are the scope: `--project`, `--session` and
+  `--filter` narrow it;
   the folder plays no part, and a relative `FILE` is read from it. A page
   names a project as it shows it, such as `Probe · work`: `--project` takes
   that name. No session asks: a page's turns are all answered.
@@ -326,7 +340,7 @@ where a session's report merges them.
   the others.
 
 The scope is that of `search`: this folder's sessions, `--all`,
-`--project`, `--session`, `--since` and `--until`.
+`--project`, `--session`, `--filter`, `--since` and `--until`.
 
 ## cost
 
@@ -380,7 +394,7 @@ is left out, as in `calls`.
 - `--limit N` keeps N rows (default 20); `more` counts the others.
 
 The scope is that of `search`: this folder's sessions, `--all`,
-`--project`, `--session`, `--since` and `--until`.
+`--project`, `--session`, `--filter`, `--since` and `--until`.
 
 ## events
 

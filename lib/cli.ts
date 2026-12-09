@@ -11,6 +11,7 @@ import { REPORT_PARTS, build, checkEvidence, ensureTemplate, openPage } from "./
 import type { Evidence, EvidenceGiven } from "./build.ts";
 import type { LeftOut } from "./data.ts";
 import { BuildError } from "./errors.ts";
+import { fieldNames } from "./filter.ts";
 import { openFile, opener } from "./terminal.ts";
 import { shortId } from "./sources.ts";
 import { cut } from "./text.ts";
@@ -60,20 +61,25 @@ ${" ".repeat(indent + command.length + 1)}[--evidence FILE]... [--plugin NAME]..
 const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [--refresh] [--reuse] [--spans] [--open]
        ${reportSynopsis(`${TIMELINE} report`, 7)}
        ${TIMELINE} open FILE [--out FILE] [--open]
-       ${TIMELINE} sessions [--all | --project NAME] [--since TIME] [--until TIME] [--limit N] [--page FILE]
+       ${TIMELINE} sessions [--all | --project NAME] [--filter QUERY] [--since TIME] [--until TIME] [--limit N]
+       ${" ".repeat(TIMELINE.length)}          [--page FILE]
        ${TIMELINE} search WORDS... [--who WHO]... [--kind KIND]... [--page FILE]
-       ${" ".repeat(TIMELINE.length)}        [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
+       ${" ".repeat(TIMELINE.length)}        [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
+       ${" ".repeat(TIMELINE.length)}        [--limit N]
        ${TIMELINE} show REF [--size CHARS] [--page FILE]
        ${TIMELINE} resolve REF [--page FILE]
        ${TIMELINE} calls [--tool NAME]... [--args WORDS]... [--who WHO] [--failed] [--by DIM]... [--split TIME]
-       ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N] [--page FILE]
+       ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
+       ${" ".repeat(TIMELINE.length)}       [--limit N] [--page FILE]
        ${TIMELINE} cost [--who WHO] [--by DIM]... [--split TIME] [--page FILE]
-       ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
+       ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
+       ${" ".repeat(TIMELINE.length)}      [--limit N]
        ${TIMELINE} events [--kind KIND]... [--since TIME] [--until TIME] [--limit N] [--page FILE]
        ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh]
-       ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--since TIME] [--until TIME] [--limit N]
+       ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
+       ${" ".repeat(TIMELINE.length)}     [--limit N]
        ${TIMELINE} page [--repo NAME] [--mark REF]... [--plugin NAME]... [--out FILE]
-       ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--since TIME] [--until TIME]
+       ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${TIMELINE} mcp [--project-env NAME]`;
 
 /** Text cut into lines of `width` at most, at spaces. */
@@ -86,6 +92,13 @@ const wrap = (text: string, width = 78) =>
       else lines.push(w);
       return lines;
     }, [])
+    .join("\n");
+
+/** An option's lines of the help: its name, and what it does beside it. */
+const option = (name: string, text: string) =>
+  wrap(text, 78 - 19)
+    .split("\n")
+    .map((line, i) => (i ? " ".repeat(19) : `  ${name}`.padEnd(19)) + line)
     .join("\n");
 
 const reportHelp = (
@@ -176,6 +189,10 @@ each answers. page writes the timeline page of what they found, for the person t
   --all            every project's sessions, not only those started in the
                    current folder or under it
   --project NAME   the sessions of the project of this name
+${option(
+  "--filter QUERY",
+  `only the sessions that pass this query, such as host:codex, model:opus-5.5 AND cost:>2, or (tool:Agent OR subagents:>0) -project:lab: field:value joined by AND, OR, NOT or - and parentheses, a value matching in part and in any case, /^lab$/ a whole value, numbers compared with >, < or a range in brackets; its fields: ${fieldNames()}`,
+)}
   --session REF    search only: one session's messages, and its subagents'
   --since TIME     from a day, such as 2026-11-01, or a time, such as
   --until TIME     2026-11-01T14:05; and before then, the day given included
