@@ -1,11 +1,13 @@
 // The repositories under the sessions' folders and the author's commits in
 // them.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { baseName } from "./calls.ts";
 import { BuildError } from "./errors.ts";
+import { readPart, writePart } from "./forge-cache.ts";
 import { log } from "./log.ts";
 import { when } from "./time.ts";
 import { Pattern, cut, escapePattern, sorted, strip, stripChars } from "./text.ts";
@@ -382,6 +384,17 @@ export function findRepos(
       return !g;
     });
   }
+  // Each folder as the system names it, as git sees it past a link; one
+  // worked in below a repository's top, that top, as git looks up for it,
+  // past an empty `.git`. The folders above one that answered answer.
+  const reals = new Set([...candidates].map(realOf));
+  candidates.clear();
+  for (const c of reals)
+    for (let up = c, at = ""; up !== at; at = up, up = path.dirname(up))
+      if (holdsGit(up)) {
+        candidates.add(up);
+        break;
+      }
   // A worktree's or a submodule's git folder may be elsewhere: git reads
   // it, so it must answer too.
   const gitDirs = new Map<string, string>();
@@ -414,14 +427,43 @@ export function findRepos(
     );
   const repos = new Map<string, string>();
   for (const c of sorted(candidates)) {
-    const out = git(["rev-parse", "--show-toplevel", "--git-common-dir"], c).split("\n");
-    if (out.length < 2 || !out[0]) continue;
-    // git writes its paths with `/` on Windows too: in the system's own form,
-    // they compare with the sessions' folders.
-    const common = path.resolve(c, out[1]);
-    if (!repos.has(common)) repos.set(common, path.resolve(out[0]));
+    const at = repoAt(c, gitDirs.get(c));
+    if (at && !repos.has(at[1])) repos.set(at[1], at[0]);
   }
   return repos;
+}
+
+/** Whether `dir`'s `.git` is a repository's: a file, which names its git
+ * folder, or a git folder, which holds a HEAD. */
+function holdsGit(dir: string): boolean {
+  const dot = join(dir, ".git");
+  try {
+    return fs.statSync(dot).isFile() || fs.statSync(join(dot, "HEAD")).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The repository whose top is `dir`, which holds a `.git`: its top and its
+ * git folder, the system's paths as git gives them, read from the files
+ * rather than asked of git. A worktree's `.git` names its own git folder
+ * (`gitDir`), whose `commondir` names the repository's. Null where the git
+ * folder holds no HEAD: none. */
+export function repoAt(dir: string, gitDir?: string): [top: string, common: string] | null {
+  const own = gitDir ?? join(dir, ".git");
+  let common = own;
+  try {
+    const named = strip(fs.readFileSync(join(own, "commondir"), "utf8"));
+    if (named) common = path.resolve(own, named);
+  } catch {
+    // Its own.
+  }
+  try {
+    if (!fs.statSync(join(own, "HEAD")).isFile()) return null;
+    return [fs.realpathSync.native(dir), fs.realpathSync.native(common)];
+  } catch {
+    return null;
+  }
 }
 
 /** config.json's `author`, else git's own user.name and user.email; where
@@ -461,42 +503,158 @@ export function sameRepo(name: string, wanted: string): boolean {
 /** A commit: written, committed, repository, hash, subject. */
 export type Commit = [t: number, ct: number, repo: number, sha: string, subject: string];
 
-export function readGit(cwds: Iterable<string>, since: string, me: Pattern, skipDirs: Set<string>): [Repo[], Commit[]] {
+/** A repository's commits by the author, as `git log` gave them, kept with
+ * what they were asked under, when, and the repository's name and URL. */
+interface Kept {
+  key: string;
+  at: number;
+  name: string;
+  url: string;
+  mine: [t: number, ct: number, sha: string, subject: string][];
+}
+/** How long a repository's answer is kept though its refs stay, in seconds:
+ * for what they do not show, as the origin a local clone follows. */
+export const GIT_SETTLED = 7 * 86400;
+
+/** What `git log --all` reads of the repository whose git folder is
+ * `common`, as one hash: its HEAD, its refs but the stash, its packed refs,
+ * each worktree's HEAD and own refs, where a shallow clone's history stops,
+ * its grafts, and its config, which names its origin. The same where none of them changed, since commits do not; null
+ * where its refs are no files, as in a reftable. */
+export function refsPrint(common: string): string | null {
+  if (fs.existsSync(join(common, "reftable"))) return null;
+  const h = createHash("sha1");
+  const add = (file: string, as: string) => {
+    h.update(as + "\0");
+    try {
+      h.update(fs.readFileSync(file));
+    } catch {
+      h.update("\x01none");
+    }
+    h.update("\0");
+  };
+  const walk = (dir: string, as: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries.sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))) {
+      const at = `${as}/${e.name}`;
+      if (at === "refs/stash") continue;
+      if (e.isDirectory()) walk(join(dir, e.name), at);
+      else add(join(dir, e.name), at);
+    }
+  };
+  for (const f of ["HEAD", "packed-refs", "config", "shallow", "info/grafts"]) add(path.join(common, f), f);
+  walk(join(common, "refs"), "refs");
+  let worktrees: string[] = [];
+  try {
+    worktrees = fs.readdirSync(join(common, "worktrees")).sort();
+  } catch {
+    // None.
+  }
+  for (const w of worktrees) {
+    add(path.join(common, "worktrees", w, "HEAD"), `worktrees/${w}/HEAD`);
+    walk(path.join(common, "worktrees", w, "refs"), `worktrees/${w}/refs`);
+  }
+  return h.digest("hex");
+}
+
+// The form of what is kept, in its key: a copy of the package that keeps
+// another reads none of it.
+const KEPT_FORM = 1;
+const isKept = (v: unknown): v is Kept =>
+  !!v &&
+  typeof v === "object" &&
+  typeof (v as Kept).key === "string" &&
+  typeof (v as Kept).at === "number" &&
+  typeof (v as Kept).name === "string" &&
+  typeof (v as Kept).url === "string" &&
+  Array.isArray((v as Kept).mine) &&
+  (v as Kept).mine.every(
+    (m) =>
+      Array.isArray(m) &&
+      m.length === 4 &&
+      typeof m[0] === "number" &&
+      typeof m[1] === "number" &&
+      typeof m[2] === "string" &&
+      typeof m[3] === "string",
+  );
+
+/** The repositories under the folders worked in, and the author's commits
+ * in them since `since`: asked of git where a repository's refs moved
+ * since it was last asked, or a week ago, or `refresh`; else as kept. What
+ * is kept of the repositories not found here stays, for a week. */
+export function readGit(
+  cwds: Iterable<string>,
+  since: string,
+  me: Pattern,
+  skipDirs: Set<string>,
+  refresh = false,
+): [Repo[], Commit[]] {
   const repos = findRepos(cwds, skipDirs);
   const names: Repo[] = [],
     nidx = new Map<string, number>(),
     commits: Commit[] = [],
     seen = new Set<string>();
-  for (const top of repos.values()) {
-    const out = git(
-      [
-        "log",
-        "--exclude=refs/stash",
-        "--all",
-        `--since=${since}T00:00`,
-        "--format=%H%x1f%aI%x1f%cI%x1f%an%x1f%ae%x1f%s%x1e",
-      ],
-      top,
-    );
-    const mine: [number, number, string, string][] = [];
-    for (const rec of out.split("\x1e")) {
-      const f = stripChars(rec, "\n").split("\x1f");
-      if (f.length < 6 || seen.has(f[0])) continue;
-      if (!(me.search(f[3]) || me.search(f[4]))) continue;
-      seen.add(f[0]);
-      mine.push([when(f[1]), when(f[2]), f[0], cut(f[5], 160)]);
+  const had = readPart<Record<string, unknown>>("git"),
+    kept = had && typeof had === "object" && !Array.isArray(had) ? had : {},
+    keep: Record<string, Kept> = {},
+    now = Math.floor(Date.now() / 1000);
+  for (const [c, v] of Object.entries(kept)) if (isKept(v) && now - v.at < GIT_SETTLED) keep[c] = v;
+  let changed = Object.keys(keep).length !== Object.keys(kept).length;
+  for (const [common, top] of repos) {
+    const print = refsPrint(common),
+      key =
+        print &&
+        createHash("sha1")
+          .update(JSON.stringify([KEPT_FORM, print, since, me.source, me.flags]))
+          .digest("hex"),
+      was = Object.hasOwn(keep, common) ? keep[common] : undefined;
+    let k: Kept;
+    if (!refresh && key && was?.key === key) k = was;
+    else {
+      changed = true;
+      const out = git(
+        [
+          "log",
+          "--exclude=refs/stash",
+          "--all",
+          `--since=${since}T00:00`,
+          "--format=%H%x1f%aI%x1f%cI%x1f%an%x1f%ae%x1f%s%x1e",
+        ],
+        top,
+      );
+      const mine: Kept["mine"] = [];
+      for (const rec of out.split("\x1e")) {
+        const f = stripChars(rec, "\n").split("\x1f");
+        if (f.length < 6 || !(me.search(f[3]) || me.search(f[4]))) continue;
+        mine.push([when(f[1]), when(f[2]), f[0], cut(f[5], 160)]);
+      }
+      const [name, url] = mine.length ? repoName(top) : ["", ""];
+      k = { key: key ?? "", at: now, name, url, mine };
     }
-    if (!mine.length) continue;
-    const [name, url] = repoName(top);
-    const key = name.toLowerCase();
-    if (!nidx.has(key)) {
-      nidx.set(key, names.length);
-      names.push({ name, path: top, url, dirs: new Set(), tops: new Set() });
+    if (key) keep[common] = k;
+    else if (was) {
+      delete keep[common];
+      changed = true;
     }
-    const r = nidx.get(key)!;
+    // A commit in two repositories, as a clone's, is the first's.
+    const ours = k.mine.filter(([, , sha]) => !seen.has(sha));
+    for (const [, , sha] of ours) seen.add(sha);
+    if (!ours.length) continue;
+    const lower = k.name.toLowerCase();
+    if (!nidx.has(lower)) {
+      nidx.set(lower, names.length);
+      names.push({ name: k.name, path: top, url: k.url, dirs: new Set(), tops: new Set() });
+    }
+    const r = nidx.get(lower)!;
     names[r].dirs.add(baseName(top));
     names[r].tops.add(top);
-    for (const [t, ct, sha, subj] of mine) commits.push([t, ct, r, sha, subj]);
+    for (const [t, ct, sha, subj] of ours) commits.push([t, ct, r, sha, subj]);
   }
+  if (changed) writePart("git", keep);
   return [names, commits];
 }

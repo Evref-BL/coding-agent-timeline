@@ -4,8 +4,10 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import test from "node:test";
-import { answering, findRepos, grantsOf, mountPoints, parseMounts } from "../lib/git.ts";
+import { answering, findRepos, grantsOf, mountPoints, parseMounts, readGit } from "../lib/git.ts";
+import { Pattern, sorted } from "../lib/text.ts";
 import { quietly } from "../lib/log.ts";
 
 test("a mount table names the folders of file systems that may not answer", () => {
@@ -237,5 +239,151 @@ test("the walk for repositories looks only where an answer is sure", (t) => {
   if (process.platform === "darwin") {
     assert.deepEqual(tops([path.join("/System/Volumes/Data", real)], mounts, none), ["a"]);
     assert.deepEqual(tops([root], new Set([path.join(real, "MOUNTED")]), none), ["a"]);
+  }
+});
+
+/** Runs git in `cwd` as a tester, and says what it wrote. */
+const gitIn = (cwd: string, ...args: string[]) => {
+  const r = spawnSync("git", ["-c", "user.name=Tester", "-c", "user.email=tester@example.com", ...args], {
+    cwd,
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+};
+
+test("a repository's top and git folder are read from its .git, as git gives them", (t) => {
+  if (spawnSync("git", ["--version"]).error) return t.skip("no git");
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "cat-git-tops-")));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const a = path.join(tmp, "a");
+  fs.mkdirSync(path.join(a, "deep", "er"), { recursive: true });
+  gitIn(a, "init", "-q");
+  gitIn(a, "commit", "-q", "--allow-empty", "-m", "first");
+  gitIn(a, "worktree", "add", "-q", path.join(tmp, "a-wt"));
+  fs.mkdirSync(path.join(a, "inner"));
+  gitIn(path.join(a, "inner"), "init", "-q");
+  // A .git folder that holds no repository, alone and below a repository's
+  // top, which git looks past.
+  fs.mkdirSync(path.join(tmp, "fake", ".git"), { recursive: true });
+  fs.mkdirSync(path.join(a, "deep", ".git"));
+  // Folders reached through links: below a repository's top, and a
+  // worktree, whose .git names its git folder from where it is.
+  fs.symlinkSync(path.join(a, "deep"), path.join(tmp, "deep-link"), "junction");
+  const b = path.join(tmp, "b");
+  fs.mkdirSync(path.join(b, "sub"), { recursive: true });
+  gitIn(b, "init", "-q");
+  fs.symlinkSync(path.join(b, "sub"), path.join(tmp, "b-link"), "junction");
+  fs.symlinkSync(path.join(tmp, "a-wt"), path.join(tmp, "wt-link"), "junction");
+  const cwds = [
+    path.join(a, "deep", "er"),
+    path.join(tmp, "a-wt"),
+    path.join(a, "inner"),
+    path.join(tmp, "fake"),
+    path.join(tmp, "deep-link", "er"),
+    path.join(tmp, "wt-link"),
+    path.join(tmp, "b-link"),
+  ];
+  const found = quietly(() => findRepos(cwds, new Set(), new Set(), (d) => new Map(d.map((x) => [x, true]))));
+  const asGit = new Map<string, string>();
+  for (const c of cwds) {
+    const r = spawnSync("git", ["rev-parse", "--show-toplevel", "--git-common-dir"], { cwd: c, encoding: "utf8" });
+    const out = r.stdout.trim().split("\n");
+    if (r.status !== 0 || out.length < 2) continue;
+    // git names it from the folder as the system names it.
+    const common = fs.realpathSync.native(path.resolve(fs.realpathSync.native(c), out[1]));
+    if (!asGit.has(common)) asGit.set(common, path.resolve(out[0]));
+  }
+  assert.deepEqual(Object.fromEntries(found), Object.fromEntries(asGit));
+  assert.deepEqual(sorted([...found.values()].map((top) => path.relative(tmp, top))), [
+    "a",
+    path.join("a", "inner"),
+    "b",
+  ]);
+});
+
+test("a repository's commits are asked of git only where its refs moved", (t) => {
+  if (spawnSync("git", ["--version"]).error) return t.skip("no git");
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "cat-git-kept-")));
+  const was = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = path.join(tmp, "cache");
+  t.after(() => {
+    if (was === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = was;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+  const work = path.join(tmp, "work");
+  for (const r of ["jam", "tea"]) {
+    fs.mkdirSync(path.join(work, r), { recursive: true });
+    gitIn(path.join(work, r), "init", "-q");
+    gitIn(path.join(work, r), "commit", "-q", "--allow-empty", "-m", `start ${r}`);
+  }
+  const asked: string[] = [];
+  const run = childProcess.spawnSync;
+  childProcess.spawnSync = ((cmd: string, args: string[], o?: { cwd?: string }) => {
+    if (cmd === "git") asked.push(`${args[0]} ${path.basename(o?.cwd ?? "")}`);
+    return run(cmd, args, o as Parameters<typeof run>[2]);
+  }) as typeof run;
+  syncBuiltinESMExports();
+  const me = new Pattern("Tester");
+  const read = (refresh = false) => {
+    asked.length = 0;
+    const [repos, commits] = quietly(() => readGit([work], "2000-01-01", me, new Set(), refresh));
+    return sorted(commits.map(([, , r, , subject]) => `${repos[r].dirs.values().next().value}: ${subject}`));
+  };
+  try {
+    assert.deepEqual(read(), ["jam: start jam", "tea: start tea"]);
+    assert.deepEqual(sorted(asked), ["log jam", "log tea", "remote jam", "remote tea"]);
+    // Nothing moved: nothing asked, the same commits.
+    assert.deepEqual(read(), ["jam: start jam", "tea: start tea"]);
+    assert.deepEqual(asked, []);
+    // A stash moves no ref git log reads.
+    fs.writeFileSync(path.join(work, "jam", "f"), "x");
+    gitIn(path.join(work, "jam"), "add", "f");
+    gitIn(path.join(work, "jam"), "stash", "-q");
+    assert.deepEqual(read(), ["jam: start jam", "tea: start tea"]);
+    assert.deepEqual(asked, []);
+    // A commit in one: that one asked again.
+    gitIn(path.join(work, "tea"), "commit", "-q", "--allow-empty", "-m", "more tea");
+    assert.deepEqual(read(), ["jam: start jam", "tea: more tea", "tea: start tea"]);
+    assert.deepEqual(sorted(asked), ["log tea", "remote tea"]);
+    // Another author asked for: every one asked again.
+    const other = readGit([work], "2000-01-01", new Pattern("Nobody"), new Set());
+    assert.deepEqual(other[1], []);
+    assert.deepEqual(read(), ["jam: start jam", "tea: more tea", "tea: start tea"]);
+    assert.deepEqual(sorted(asked), ["log jam", "log tea", "remote jam", "remote tea"]);
+    // Asked to refresh: every one asked again.
+    read(true);
+    assert.deepEqual(sorted(asked), ["log jam", "log tea", "remote jam", "remote tea"]);
+    // A read of one keeps what is kept of the other.
+    readGit([path.join(work, "jam")], "2000-01-01", me, new Set());
+    read();
+    assert.deepEqual(asked, []);
+    // What is kept, spoilt: asked again, not thrown.
+    const cache = path.join(tmp, "cache", "coding-agent-timeline", "forges.json");
+    const all = JSON.parse(fs.readFileSync(cache, "utf8"));
+    for (const k of Object.values(all.git) as { mine: unknown[] }[]) k.mine = [null];
+    fs.writeFileSync(cache, JSON.stringify(all));
+    assert.deepEqual(read(), ["jam: start jam", "tea: more tea", "tea: start tea"]);
+    assert.deepEqual(sorted(asked), ["log jam", "log tea", "remote jam", "remote tea"]);
+    // A shallow clone given more of its history: asked again, though no
+    // ref moved.
+    const orchard = path.join(tmp, "orchard");
+    fs.mkdirSync(orchard);
+    gitIn(orchard, "init", "-q");
+    for (const n of [1, 2, 3]) gitIn(orchard, "commit", "-q", "--allow-empty", "-m", `pick ${n}`);
+    gitIn(work, "clone", "-q", "--depth", "1", pathToFileURL(orchard).href, "shallow");
+    assert.deepEqual(
+      read().filter((c) => c.startsWith("shallow")),
+      ["shallow: pick 3"],
+    );
+    gitIn(path.join(work, "shallow"), "fetch", "-q", "--unshallow");
+    assert.deepEqual(
+      read().filter((c) => c.startsWith("shallow")),
+      ["shallow: pick 1", "shallow: pick 2", "shallow: pick 3"],
+    );
+  } finally {
+    childProcess.spawnSync = run;
+    syncBuiltinESMExports();
   }
 });

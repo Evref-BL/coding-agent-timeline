@@ -137,7 +137,8 @@ options:
   --since DAY   read git and the forges from this day on, such as 2026-10-01
                 (default: config.json's \`since\`, else the first session's day)
   --no-github   skip GitHub and GitLab, even when config.json names them
-  --refresh     ask GitHub everything again, not only what may have changed
+  --refresh     ask git and GitHub everything again, not only what may have
+                changed
   --reuse       rebuild the page from the last run's data
   --spans       also write the calls as an agent host's OpenTelemetry spans,
                 in spans/host.jsonl

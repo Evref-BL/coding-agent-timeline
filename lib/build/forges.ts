@@ -70,7 +70,7 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
   const skipDirs = new Set(["node_modules", "Library", ...o.plugins.flatMap((p) => [...(p.SKIP_DIRS ?? [])])]);
   const isRepo = (name: string) => !page?.repo || sameRepo(name, page.repo);
   const inWindow = (t: number) => !page || (t >= pageWin[0] && t <= pageWin[1]);
-  let [repos, commits]: [Repo[], Commit[]] = o.session ? [[], []] : readGit(cwds, since, o.me!, skipDirs);
+  let [repos, commits]: [Repo[], Commit[]] = o.session ? [[], []] : readGit(cwds, since, o.me!, skipDirs, o.refresh);
   if (page) {
     const kept = repos.map((r, i) => (isRepo(r.name) ? i : -1)).filter((i) => i >= 0);
     const at = new Map(kept.map((i, j) => [i, j]));

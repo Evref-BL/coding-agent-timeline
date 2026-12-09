@@ -33,7 +33,9 @@
   does not answer within 4 s is left out, and the build says which: on
   macOS, one its privacy settings keep from the app running the build (allow
   it in System Settings > Privacy & Security > Files and Folders); anywhere,
-  a network mount whose server is gone.
+  a network mount whose server is gone. Each repository's commits are kept in
+  `forges.json` (below) and asked of git again only once its refs moved, or
+  a week after; `--refresh` asks them all.
 - **Pull requests and releases:** GitHub, through `gh` as `github.user`. Each
   pull request is tied to the session that opened it where one is found: see
   [How sure each link is](#how-sure-each-link-is). GitHub's answers are kept
