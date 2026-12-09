@@ -225,7 +225,10 @@ test("a turn's pull request shares its line between its forge path and its title
       fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
     ) as PageData;
     data.built = "2026-11-05T12:00:00+00:00";
-    Object.assign(data.prs[0], { r, x });
+    Object.assign(
+      data.prs.find((p) => p.n === 7)!,
+      { r, x },
+    );
     const file = path.join(tmp, "long-pr.html");
     writePage(tmp, JSON.stringify(data), file);
     usePage(await open(file));

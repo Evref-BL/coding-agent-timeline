@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // gh, answering from ../forges.json, or the file FIXTURE_FORGES names, what
-// the build asks of GitHub.
+// the build asks of GitHub. FIXTURE_GITHUB_SKEW sets GitHub's clock that
+// many seconds off this machine's; FIXTURE_GITHUB_UPDATED, how many pull
+// requests the search of those updated since a time says it holds.
 const fs = require("node:fs");
 const path = require("node:path");
 const { github } = JSON.parse(
@@ -64,8 +66,9 @@ if (args[0] === "auth" && args[1] === "token") {
   }
   process.stdout.write(JSON.stringify({ data }));
 } else if (args[0] === "api" && args[1] === "graphql") {
-  // A week's pull requests, or those created before a day and open or
-  // closed since, a page of one each, so that the build pages.
+  // A week's pull requests, those created before a day and open or closed
+  // since, or those updated since a time, a page of one each, so that the
+  // build pages.
   const q = field("q");
   const range = /created:(\S+)\.\.(\S+)/.exec(q),
     before = /created:<(\S+)/.exec(q),
@@ -75,16 +78,21 @@ if (args[0] === "auth" && args[1] === "token") {
     (p) =>
       (!range || (day(p.createdAt) >= range[1] && day(p.createdAt) <= range[2])) &&
       (!before || day(p.createdAt) < before[1]) &&
-      (!updated || day(p.closedAt || p.createdAt) >= updated[1]) &&
+      (!updated || (p.updatedAt || p.closedAt || p.createdAt) >= updated[1]) &&
       (!/\bis:open\b/.test(q) || p.state === "OPEN"),
   );
+  // The newest first, as GitHub lists a search without words.
+  found.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const at = Number(field("after") ?? 0);
   const nodes = found.slice(at, at + 1);
+  // With --include, the answer's headers first, GitHub's clock among them.
+  const clock = new Date(Date.now() + Number(process.env.FIXTURE_GITHUB_SKEW ?? 0) * 1000);
+  if (args.includes("--include")) process.stdout.write(`HTTP/2.0 200 OK\r\nDate: ${clock.toUTCString()}\r\n\r\n`);
   process.stdout.write(
     JSON.stringify({
       data: {
         search: {
-          issueCount: found.length,
+          issueCount: (updated && Number(process.env.FIXTURE_GITHUB_UPDATED)) || found.length,
           pageInfo: { hasNextPage: at + 1 < found.length, endCursor: String(at + 1) },
           nodes,
         },

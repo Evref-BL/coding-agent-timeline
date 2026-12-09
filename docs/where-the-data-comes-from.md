@@ -40,8 +40,10 @@
   in `forges.json` in the cache folder (`~/.cache/coding-agent-timeline`,
   `XDG_CACHE_HOME` or `LOCALAPPDATA` where set): a week's pull requests,
   once the week has ended and none is open, for a week; the others and the
-  releases for fifteen minutes. `--refresh` asks everything again. A search
-  GitHub does not answer takes its last answer kept, and the build says so.
+  releases for fifteen minutes. After that, one search of the pull requests
+  updated since brings the weeks still open up to date. `--refresh` asks
+  everything again. A search GitHub does not answer takes its last answer
+  kept, and the build says so.
 - **Merge requests and releases on GitLab:** through `glab`, from
   `gitlab.host`. When it does not answer, as off the network it sits on, the
   build reuses its last answer, kept in the same file.
