@@ -529,7 +529,6 @@ function firstTimed(file: string): Dict | null {
 }
 
 const UUID_KEY = Buffer.from('"uuid":'),
-  TIME_KEY = Buffer.from('"timestamp":'),
   TIMED = Buffer.from('","timestamp":"'),
   SESSION_KEY = Buffer.from('"sessionId":');
 
@@ -574,25 +573,24 @@ function uuidsIn(file: string, into: Set<string>): void {
   eachLine(file, () => {}, { only });
 }
 
-/** The earliest time a record with a uuid in a transcript has, read from its
- * bytes; null for none. */
-function earliest(file: string): number | null {
-  let min: number | null = null;
-  const time = (line: Buffer) => (from: number, to: number) => {
-    const t = timeOf(line.toString("latin1", from, to));
-    if (t !== null && (min === null || t < min)) min = t;
-  };
-  const only = (line: Buffer) => {
-    const at = uuidAt(line);
-    if (at === "each") eachValue(line, TIME_KEY, time(line));
-    else if (at !== null) {
-      const from = at[1] + TIMED.length;
-      time(line)(from, line.indexOf(34, from));
+/** The uuid-bearing records shared with siblings and any session they name. */
+function copiedFrom(src: SessionSource, candidates: ReadonlyMap<string, SessionSource>): SessionSource[] {
+  try {
+    const uuids = new Set<string>();
+    uuidsIn(src.locator, uuids);
+    const parents = new Set(
+      [...uuids].map((uuid) => candidates.get(uuid)).filter((s): s is SessionSource => s !== undefined),
+    );
+    const head = firstTimed(src.locator);
+    if (head && typeof head.sessionId === "string" && head.sessionId !== src.id) {
+      const named = candidates.get(`session:${head.sessionId}`);
+      if (named) parents.add(named);
     }
-    return false;
-  };
-  eachLine(file, () => {}, { only });
-  return min;
+    parents.delete(src);
+    return [...parents];
+  } catch {
+    return [];
+  }
 }
 
 /** Whether a line, by its bytes, may hold a record of the uuids `held` or of
@@ -617,32 +615,8 @@ function mayCopy(line: Buffer, held: Set<string>, owner: (u: string) => string |
   return named !== null && ids.has(line.toString("latin1", ...named));
 }
 
-/** Since when a transcript holds records copied from another session, as a
- * fork's does, at its start or anywhere after: one of its records was
- * written more than a second before the transcript was created, so was
- * written elsewhere first, or its first record with a time names another
- * session. Its copies may be of any time it holds, its earliest. Null for one
- * that holds none; -Infinity when it may, for want of its creation time. */
-function copiedSince(src: SessionSource): number | null {
-  if (src.created === null) return -Infinity;
-  try {
-    const first = earliest(src.locator);
-    if (first === null) return null;
-    if (first < src.created - 1) return first;
-    const head = firstTimed(src.locator);
-    const named = head !== null && typeof head.sessionId === "string" && head.sessionId && head.sessionId !== src.id;
-    return named ? first : null;
-  } catch {
-    return null; // unreadable: its read says why
-  }
-}
-
-/** The sessions a read of `sources` needs besides them: for a transcript that
- * starts with copies, the others of its folder created before it whose
- * records it may have copied, read as a read of the whole folder reads them.
- * A record is written to a transcript once it was written, so only those
- * changed since the earliest record it holds, give or take a second, may
- * hold its copies. */
+/** The sessions a read of `sources` needs besides them: those in the same
+ * folder whose records it copied, and their parents. */
 function needed(sources: SessionSource[]): SessionSource[] {
   const wanted = new Set(sources.map((s) => s.locator));
   const out = new Map<string, SessionSource>();
@@ -659,19 +633,30 @@ function needed(sources: SessionSource[]): SessionSource[] {
       }
       others.set(dir, siblings);
     }
-    const earlier = siblings.filter((s) => !out.has(s.locator) && byCreation(s, src) < 0);
-    if (!earlier.length) continue;
-    const since = copiedSince(src);
-    if (since !== null) for (const s of earlier) if (s.updated >= since - 1) out.set(s.locator, withSubagents(s));
+    const candidates = new Map<string, SessionSource>();
+    for (const sibling of siblings) {
+      candidates.set(`session:${sibling.id}`, sibling);
+      try {
+        const head = firstTimed(sibling.locator);
+        if (typeof head?.uuid === "string" && !candidates.has(head.uuid)) candidates.set(head.uuid, sibling);
+      } catch {
+        // The transcript read below reports an unreadable sibling in its coverage.
+      }
+    }
+    const queue = copiedFrom(src, candidates);
+    while (queue.length) {
+      const parent = queue.pop()!;
+      if (out.has(parent.locator)) continue;
+      out.set(parent.locator, withSubagents(parent));
+      queue.push(...copiedFrom(parent, candidates));
+    }
   }
   return [...out.values()];
 }
 
 /** Reads the sessions' transcripts, each session's own and then its
- * subagents', the sessions in the order they were created: a fork's
- * transcript starts with copies of its parent's records, which keep the
- * parent's uuids, so the parent is read first, and read too, its records not
- * handed on, when it is not among the sources and the read is exact. */
+ * subagents', with a named parent before its fork, even when their files were
+ * created in another order. */
 function read(
   sources: SessionSource[],
   onRecord: (record: SourceRecord) => void,
@@ -680,7 +665,31 @@ function read(
 ): ReadResult {
   const wanted = new Set(sources.map((s) => s.locator));
   const others = exact ? needed(sources) : [];
-  const ordered = [...sources, ...others].sort(byCreation);
+  const creationOrder = [...sources, ...others].sort(byCreation);
+  const bySourceId = new Map(creationOrder.map((source) => [source.id, source]));
+  const parentOf = new Map<string, SessionSource[]>();
+  for (const source of creationOrder) {
+    try {
+      const head = firstTimed(source.locator);
+      const parent =
+        typeof head?.sessionId === "string" && head.sessionId !== source.id
+          ? bySourceId.get(head.sessionId)
+          : undefined;
+      parentOf.set(source.locator, parent ? [parent] : []);
+    } catch {
+      parentOf.set(source.locator, []);
+      // The transcript read below reports an unreadable file in its coverage.
+    }
+  }
+  const ordered: SessionSource[] = [],
+    visited = new Set<string>();
+  const add = (source: SessionSource) => {
+    if (visited.has(source.locator)) return;
+    visited.add(source.locator);
+    for (const parent of parentOf.get(source.locator)!) add(parent);
+    ordered.push(source);
+  };
+  for (const source of creationOrder) add(source);
   const byId = new Map(ordered.map((s) => [s.id, s]));
   const sessions = new Map<string, Session>();
   const coverage: Coverage[] = [];
