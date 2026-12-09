@@ -23,7 +23,7 @@ export const CODEX = {
 };
 
 /** A rollout's lines: each item with its time and ordinal. */
-class Rollout {
+export class Rollout {
   readonly lines: Rec[] = [];
   ordinal: number;
   readonly thread: string;
@@ -79,7 +79,8 @@ class Rollout {
   }
 }
 
-const meta = (id: string, t: string, cwd: string, more: Rec = {}): Rec => ({
+/** A rollout's first item: the thread, its folder and its host. */
+export const meta = (id: string, t: string, cwd: string, more: Rec = {}): Rec => ({
   id,
   session_id: id,
   timestamp: t,
@@ -92,7 +93,7 @@ const meta = (id: string, t: string, cwd: string, more: Rec = {}): Rec => ({
 });
 
 /** Writes a rollout, compressed where `zst`. */
-function write(root: string, id: string, t: string, lines: Rec[], zst: boolean): string {
+export function write(root: string, id: string, t: string, lines: Rec[], zst: boolean): string {
   const day = t.slice(0, 10).split("-");
   const dir = path.join(root, "sessions", ...day);
   fs.mkdirSync(dir, { recursive: true });
