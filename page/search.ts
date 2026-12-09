@@ -2,7 +2,7 @@
 
 import { D, N, P, RT, S, cDe, cF, cSe, cT, prRepo, repoNames, repoOf } from "./data.ts";
 import { prNum } from "./format.ts";
-import { SCOPES, repoInProject, state, visibleProject } from "./state.ts";
+import { SCOPES, repoInProject, state, visibleProject, visibleSession } from "./state.ts";
 
 // ---- Search ---------------------------------------------------------------
 // One query finds sessions (name, project or id), prompts, repositories
@@ -22,7 +22,7 @@ export const scopeLabel = () =>
 let QM = null;
 export function search() {
   if (!state.q) return null;
-  const key = state.q + "|" + state.project + "|" + state.side + "|" + [...state.scope].sort();
+  const key = [state.q, state.project, state.filter, state.side, [...state.scope].sort()].join("|");
   if (QM && QM.key === key) return QM;
   const q = state.q,
     has = (v) => v != null && String(v).toLowerCase().includes(q),
@@ -52,7 +52,7 @@ export function search() {
     S.forEach((x, i) => {
       // Its id matches whole or by its start, as a reference spells it.
       const byId = [x.id, x.uid].some((v) => typeof v === "string" && v.toLowerCase().startsWith(q));
-      if (visibleProject(x.p) && (has(sessionName(i)) || has(D.projects[x.p]) || byId)) {
+      if (visibleSession(i) && (has(sessionName(i)) || has(D.projects[x.p]) || byId)) {
         m.session[i] = 1;
         m.sessions.push(i);
       }
@@ -68,7 +68,7 @@ export function search() {
     });
   if (in_("prompts")) {
     P.forEach((p, i) => {
-      if (p.k < 4 && visibleProject(S[p.s].p) && has(p.x)) {
+      if (p.k < 4 && visibleSession(p.s) && has(p.x)) {
         m.prompt[i] = 1;
         m.prompts.push(i);
       }
@@ -77,7 +77,7 @@ export function search() {
   }
   if (in_("answers"))
     P.forEach((p, i) => {
-      if (p.a && visibleProject(S[p.s].p) && has(p.a)) {
+      if (p.a && visibleSession(p.s) && has(p.a)) {
         m.prompt[i] = 1;
         m.answers.push(i);
       }
@@ -124,7 +124,7 @@ export function search() {
     const tm = D.tools.map(has),
       dm = D.details.map(has);
     for (let i = 0; i < N; i++)
-      if ((tm[cT[i]] || dm[cDe[i]]) && (state.side || !(cF[i] & 1)) && visibleProject(S[cSe[i]].p)) {
+      if ((tm[cT[i]] || dm[cDe[i]]) && (state.side || !(cF[i] & 1)) && visibleSession(cSe[i])) {
         m.call[i] = 1;
         m.calls.push(i);
       }

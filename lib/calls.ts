@@ -1,5 +1,6 @@
 // A tool call's kind, label and detail, and what the plugins keep of it.
-import { Pattern, cut, cutEnd, isDict, length, or, show, splitLines, strip, truthy } from "./text.ts";
+import { cut, cutEnd, isDict, length, or, show, splitLines, strip, truthy } from "./text.ts";
+import { serverName, toolName } from "./tool-names.ts";
 import type { Kind, Plugin } from "./types.ts";
 
 // The base's kinds; the plugins' come before them in the page.
@@ -70,7 +71,6 @@ export function kindOf(name: string): number {
   return 4;
 }
 
-const UUIDISH = new Pattern(String.raw`^[0-9a-f]{8}-[0-9a-f]{4}-`);
 const DETAIL_KEYS = ["name", "className", "class", "classes", "path", "url", "query", "code", "source", "expression"];
 
 /** The first file a Codex patch changes, by its last name: from the patch's
@@ -128,17 +128,11 @@ export interface CallReader {
 }
 
 export function callReader(plugins: Plugin[]): CallReader {
-  function toolLabel(name: string) {
-    if (!name.startsWith("mcp__")) return name;
-    const parts = name.split("__");
-    let server: string = parts[1];
-    const tool = parts.at(-1);
-    const label = plugins.map((p) => p.serverLabel?.(server)).find((x) => truthy(x));
-    if (label) server = label;
-    else if (UUIDISH.match(server)) server = "connector";
-    else if (server.startsWith("plugin_")) server = server.split("_").at(-1)!;
-    return `${server} · ${tool}`;
-  }
+  const toolLabel = (name: string) =>
+    toolName(
+      name,
+      (server) => plugins.map((p) => p.serverLabel?.(server)).find((x) => truthy(x)) ?? serverName(server),
+    );
 
   function detailOf(name: string, inp: unknown): string {
     if (name === "apply_patch") return patchedFile(inp);

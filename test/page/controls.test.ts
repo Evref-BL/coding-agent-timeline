@@ -6,7 +6,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
-import { setUp, page, errors, tooltips, ROOT, exported, open, saveExport, markup, tmp, usePage } from "./helpers.ts";
+import {
+  setUp,
+  page,
+  errors,
+  tooltips,
+  ROOT,
+  exported,
+  open,
+  saveExport,
+  markup,
+  tmp,
+  usePage,
+  view,
+} from "./helpers.ts";
 
 setUp();
 
@@ -374,6 +387,24 @@ test("Locations' buttons act on their row as it is when pressed, renamed a momen
   assert.deepEqual(errors, []);
 });
 
+test("a saved view keeps the filter, and brings it back", async () => {
+  await page.fill("#filter", "host:codex");
+  await page.locator("#filter").press("Enter");
+  const filtered = await view();
+  await page.locator("#locBtn").click();
+  await page.locator("#vsave").click();
+  await page.locator("#locBtn").click();
+  const [saved] = await page.evaluate(() => JSON.parse(localStorage.getItem("usage-timeline.views") ?? "[]"));
+  assert.equal(saved.filter, "host:codex");
+  await page.fill("#filter", "");
+  await page.locator("#filter").press("Enter");
+  await page.locator("#filter").blur();
+  await page.keyboard.press("1");
+  assert.equal(await page.locator("#filter").inputValue(), "host:codex");
+  assert.deepEqual(await view(), filtered);
+  assert.deepEqual(errors, []);
+});
+
 test("× in Locations gives the focus to the next row's ×, else the row before's, else Locations' button", async () => {
   const focused = () =>
     page.evaluate(() => document.activeElement!.getAttribute("aria-label") || document.activeElement!.id);
@@ -726,13 +757,16 @@ test("Export, Save and Preview take one export; once the view changes, Save and 
   await page.waitForFunction(() => document.querySelector("#expSize")?.textContent !== "…");
   const before = await note.innerText(),
     [, , name] = await saveExport("before.html");
-  // The pointer over the timeline, clear of the box at its right end,
-  // changes nothing the export holds.
+  // The pointer over the timeline, clear of the box, changes nothing the
+  // export holds: left of the box, or below it where it is too far left.
   const box = (await page.locator("#tl").boundingBox())!,
-    pop = (await page.locator("#expPop").boundingBox())!;
-  assert.ok(pop.x + pop.width < box.x + box.width - 60, "the box covers the timeline's right end");
-  await page.mouse.move(box.x + box.width - 60, box.y + 100);
-  await page.mouse.move(box.x + box.width - 40, box.y + 140);
+    pop = (await page.locator("#expPop").boundingBox())!,
+    left = pop.x - 40 > box.x + 300,
+    x = left ? pop.x - 40 : box.x + box.width - 60,
+    y = left ? box.y + 100 : pop.y + pop.height + 20;
+  assert.ok(y + 40 < box.y + box.height, "the box covers the timeline");
+  await page.mouse.move(x, y);
+  await page.mouse.move(x + 20, y + 40);
   assert.ok((await save.isEnabled()) && (await previewBtn.isEnabled()));
   assert.equal(await page.locator("#expUpdate").count(), 0);
   // A zoom, which no press outside closes it for, changes the view.

@@ -37,7 +37,8 @@ in its code:
 ## The header
 
 The header holds the title, the line that counts all the data, and the
-controls: the range, the zoom, the rows' height, the project, the search, and
+controls: the range, the zoom, the rows' height, the project, the filter, the
+search, and
 the buttons the sections below detail, such as **Locations**, **Align**,
 **Order** and **Export view**. The button beside ‹ › folds it, and the
 counts, the legend and the range strip under it, into its title line. The
@@ -225,6 +226,42 @@ a file's name, with … where it is cut. A call's panel and a session's give the
 command that makes the session's report, with a **Copy** button, and so does
 the button beside the **S** on a session's lane header. Run it in the page's
 folder: it writes the report and opens it.
+
+## Filter
+
+**Filter sessions** keeps the sessions whose fields match a query, and what
+is theirs: their lanes, their calls in the resources' lanes, the counts, the
+panel, the search, the overview and an export. Repositories, pull requests
+and releases stay, as the project leaves them. A query is written as Kibana
+and Elasticsearch take one:
+
+- `field:value`, such as `host:codex`. A value matches in part and in any
+  case: `project:lab` keeps the project `collab` too. A list, such as a
+  session's models or tools, matches where one of its values does.
+- A value between slashes is a pattern: `project:/^lab$/` keeps the project
+  `lab` alone.
+- Terms joined by `AND`, `OR`, `NOT` or `-`, and parentheses. Terms side by
+  side are joined by `AND`.
+- A number equal to one, such as `calls:3`, compared with `>`, `>=`, `<` and
+  `<=`, or in a range such as `[1 TO 5]`.
+- A word alone, looked for in every field of text.
+
+For example:
+
+- `host:codex` keeps Codex's threads.
+- `model:opus-5.5 AND cost:>2` keeps the sessions where Opus 5.5 answered
+  that cost more than $2. A model is named as people write it: `Opus 5.5`,
+  `opus-5.5` and `claude-opus-5-5` are the same.
+- `tool:github` keeps the sessions that called the GitHub MCP server. A
+  tool is named as the page names it, such as `github · create_issue`, or
+  as the host does, `mcp__github__create_issue`.
+- `(tool:Agent OR subagents:>0) -project:lab` keeps the sessions that
+  started subagents, outside the lab project.
+
+The field's tooltip lists the fields and what each holds. A query the page
+cannot read is marked, with why beside it, and every session shows until it
+is fixed. A saved view keeps the filter. The commands take the same query
+with `--filter`.
 
 ## Search
 

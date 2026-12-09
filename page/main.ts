@@ -40,6 +40,7 @@ import { mountSearch } from "./ui/search.tsx";
 import { mountPanel } from "./ui/panel.tsx";
 import { mountTotals } from "./ui/totals.tsx";
 import { mountProject } from "./ui/project.tsx";
+import { mountFilter } from "./ui/filter.tsx";
 import { mountStats } from "./ui/stats.tsx";
 import { mountAlign } from "./ui/align.tsx";
 import { mountLegend } from "./ui/legend.tsx";
@@ -74,6 +75,7 @@ labelTheme();
 // export clones was taken before any of this ran.
 mountTotals();
 mountProject();
+mountFilter();
 mountKeys();
 mountLocations();
 mountOrder();

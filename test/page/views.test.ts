@@ -58,6 +58,48 @@ test("a project, the subagents and the notifications filter what it counts", asy
   await page.uncheck("#notes");
 });
 
+test("a filter keeps the sessions that pass it, counted alone, and one it cannot read keeps them all", async () => {
+  const filter = async (text: string) => {
+    await page.fill("#filter", text);
+    await page.locator("#filter").press("Enter");
+  };
+  await press("All");
+  const all = await view();
+  await filter("host:codex");
+  await expectView("filter host:codex");
+  assert.match((await view()).panel, /Sessions · 2 /);
+  await filter("model:opus-5.5 OR failed:>2");
+  await expectView("filter model or failed");
+  assert.equal(await page.locator("#filter").getAttribute("aria-invalid"), null);
+  await filter("hots:codex");
+  assert.equal(await page.locator("#filter").getAttribute("aria-invalid"), "true");
+  assert.match(await page.locator("#filterNote").innerText(), /^The filter has no field "hots": the fields are host, /);
+  assert.deepEqual(await view(), all);
+  await filter("");
+  assert.equal(await page.locator("#filterNote").innerText(), "");
+  assert.deepEqual(await view(), all);
+});
+
+test("a resource keeps the calls of the sessions the filter keeps", async () => {
+  // The search lists the image with its calls.
+  const image = async () => {
+    await page.fill("#q", "lab-dev");
+    await page.locator("#q").press("Enter");
+    return (await view()).panel.match(/lab-dev · (.+ calls?)/)?.[1];
+  };
+  await press("All");
+  const filter = async (text: string) => {
+    await page.fill("#filter", text);
+    await page.locator("#filter").press("Enter");
+    return image();
+  };
+  assert.equal(await image(), "8 calls");
+  assert.equal(await filter("host:codex"), "0 calls");
+  assert.equal(await filter("host:claude"), "8 calls");
+  assert.equal(await filter(""), "8 calls");
+  assert.deepEqual(errors, []);
+});
+
 test("a search keeps what it finds, in what its scope names", async () => {
   await press("All");
   await page.fill("#q", "image_start");

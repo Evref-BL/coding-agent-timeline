@@ -5,7 +5,8 @@ import { env } from "./environment.ts";
 
 import { signal, type ReadonlySignal } from "@preact/signals";
 import type { Picked } from "../lib/data.ts";
-import { D, KINDS, RT, cF, cFail, cT, cap, dataStart, fCls, fPat, nextMove, nowRel, repoProj } from "./data.ts";
+import { D, KINDS, RT, S, cF, cFail, cT, cap, dataStart, fCls, fPat, nextMove, nowRel, repoProj } from "./data.ts";
+import { keptByFilter } from "./filter.ts";
 
 export function failMatch(i) {
   const f = cFail[i],
@@ -97,6 +98,7 @@ interface FailPick {
  * an add or a delete only where the code knows it as one of these fields. */
 interface Shared {
   project: number;
+  filter: string;
   side: boolean;
   notes: boolean;
   q: string;
@@ -155,6 +157,7 @@ function signalled<T extends object>(fields: T): T {
 export const state: State = Object.assign(
   signalled<Shared>({
     project: -1,
+    filter: "",
     side: init.side ?? true,
     notes: init.notes ?? false,
     q: init.q ?? "",
@@ -240,5 +243,7 @@ applyTheme();
 readColors();
 
 export const visibleProject = (p) => state.project < 0 || p === state.project;
+/** Whether session `s` is in the project chosen, and passes the filter. */
+export const visibleSession = (s) => visibleProject(S[s].p) && keptByFilter(s);
 // The id an export was made with, which its storage keys hold.
 export const EXPORT_ID = D.span ? D.id || `${D.span[0]}-${D.span[1]}` : "";

@@ -20,13 +20,16 @@ const DEV = path.join(ROOT, "dist", "dev");
 
 /** Packages admitted to all browser bundles: their notices and audit share
  * this list, and every build layer rejects an unlisted package. */
-export const BUNDLED = ["preact", "@preact/signals", "@preact/signals-core", "zod"];
+export const BUNDLED = ["preact", "@preact/signals", "@preact/signals-core", "zod", "liqe", "nearley"];
 
 /** The scripts' opening notice, grouped by the packages' licence texts. */
 function notice(): string {
   const copyright = /^Copyright .*$/gm;
   const read = BUNDLED.map((name) => {
-    const text = fs.readFileSync(path.join(ROOT, "node_modules", name, "LICENSE"), "utf8").replace(/\r\n/g, "\n");
+    // A package's licence, named LICENSE, or LICENSE.txt as nearley's.
+    const dir = path.join(ROOT, "node_modules", name),
+      file = ["LICENSE", "LICENSE.txt"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f)) ?? "LICENSE";
+    const text = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
     return { name, lines: text.match(copyright) ?? [], terms: text.replace(copyright, "").replace(/\n{3,}/g, "\n\n") };
   });
   if (read.some((l) => !l.lines.length)) throw new Error("each bundled package's LICENSE is to name its copyright");
@@ -76,6 +79,9 @@ const options: esbuild.BuildOptions = {
   write: false,
   metafile: true,
   logLevel: "warning",
+  // liqe's errors extend ts-error's, whose code esbuild warns of: the
+  // bundles take page/ts-error.ts in its place.
+  alias: { "ts-error": "./page/ts-error.ts" },
 };
 
 /** The template: the shell with the style and the script put in. */
