@@ -192,20 +192,19 @@ const keepVz = () => {
   } catch {}
 };
 /** Changes the row height by `f`, keeping the row at `anchorY` in place.
- * Asked for shorter rows than the shortest, it says that Compact puts more
- * in view, where it is off. */
+ * Asked for shorter rows down to the shortest, it says that Compact puts
+ * more in view, where it is off. */
 export function vzoom(f, anchorY) {
   const before = (wrap.scrollTop + anchorY) / Math.max(1, totalH),
     vz = Math.min(VZ_MAX, Math.max(VZ_MIN, state.vz * f));
-  if (vz === state.vz) {
-    if (f < 1 && !state.compact) note("Shortest rows: Compact puts more in view");
-    return;
+  const shortest = f < 1 && vz === VZ_MIN && !state.compact;
+  if (vz !== state.vz) {
+    state.vz = vz;
+    keepVz();
+    relayout();
+    wrap.scrollTop = Math.max(0, before * totalH - anchorY);
   }
-  state.vz = vz;
-  keepVz();
-  relayout();
-  wrap.scrollTop = Math.max(0, before * totalH - anchorY);
-  note("");
+  note(shortest ? "Shortest rows: Compact puts more in view" : "");
 }
 /** Says `text` beside the row-height controls: what the next change of
  * the rows takes away. */
@@ -292,7 +291,7 @@ export function fitLanes(s = -1) {
   keepCompact(state.compact);
   relayout();
   wrap.scrollTop = s >= 0 ? lanes[sessionLane[s]].y : 0;
-  paintFit(short, s);
+  paintFit(short, s, !before.compact && state.compact);
 }
 /** Gives back the row height, the detail and the scroll from before Fit,
  * and shuts what it opened. */
@@ -306,11 +305,13 @@ export function restoreLayout() {
   keepVz();
   setCompact(compact);
   wrap.scrollTop = scroll;
-  paintFit(0, -1);
+  paintFit(0, -1, false);
 }
 /** Whether Fit changed the layout, which Restore gives back. */
 export const fitted = () => preFit !== null;
-function paintFit(short: number, s: number) {
+/** Fit's button, and what it says: the room the lanes lack, else whether
+ * this Fit turned Compact on. */
+function paintFit(short: number, s: number, turned: boolean) {
   const b = $("fitBtn");
   b.textContent = preFit ? "Restore" : "Fit";
   b.title = preFit
@@ -319,7 +320,7 @@ function paintFit(short: number, s: number) {
   note(
     short > 0
       ? `${s >= 0 ? "Its lanes" : "The lanes"} need ${short} px more, even compact: scroll`
-      : preFit && !preFit.compact && state.compact
+      : turned
         ? `Compact on: ${s >= 0 ? "its" : "the"} rows by kind do not fit`
         : "",
   );

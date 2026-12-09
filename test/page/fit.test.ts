@@ -159,14 +159,17 @@ test("Fit keeps rows by kind where they fit, and the Compact choice across a rel
 test("Shorter rows, at its shortest, says Compact puts more in view, until the rows change", async () => {
   const note = () => page.locator("#fitNote").textContent();
   const vz = () => page.evaluate(() => localStorage.getItem("usage-timeline.vz"));
-  let last = "";
-  for (let n = 0; n < 20 && (await vz()) !== last; n++) {
-    last = (await vz()) ?? "";
-    await page.locator("#vout").click();
-  }
+  // Said as the rows reach the shortest, not a press later.
+  for (let n = 0; n < 20 && !(await note()); n++) await page.locator("#vout").click();
   assert.equal(await note(), "Shortest rows: Compact puts more in view");
+  assert.equal(await vz(), "0.6");
   await page.locator("#vin").click();
   assert.equal(await note(), "");
+  // Taller rows, at the tallest, say nothing.
+  for (let n = 0; n < 20; n++) await page.locator("#vin").click();
+  assert.equal(await vz(), "4");
+  assert.equal(await note(), "");
+  for (let n = 0; n < 20 && !(await note()); n++) await page.locator("#vout").click();
   await page.locator("#vout").click();
   await page.locator("#vout").click();
   assert.equal(await note(), "Shortest rows: Compact puts more in view");
@@ -175,5 +178,14 @@ test("Shorter rows, at its shortest, says Compact puts more in view, until the r
   assert.equal(await note(), "");
   await page.locator("#vout").click();
   assert.equal(await note(), "");
+  assert.deepEqual(errors, []);
+});
+
+test("Fit says Compact on only where this Fit turned it on", async () => {
+  await openFanOut(1000);
+  await page.locator("#compact").check();
+  await page.locator("#fitS").click();
+  assert.equal(await page.locator("#fitBtn").textContent(), "Restore");
+  assert.equal(await page.locator("#fitNote").textContent(), "");
   assert.deepEqual(errors, []);
 });

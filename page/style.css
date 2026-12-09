@@ -25,8 +25,9 @@
 }
 /* The dark theme is Catppuccin Mocha's (github.com/catppuccin/catppuccin,
    MIT License, Copyright (c) 2021 Catppuccin): its crust, base, surfaces,
-   overlays and text; its red for failures, its rosewater for markers, its
-   blue for the accent. The kinds take the hues of its blue, peach, teal,
+   overlays and text, the grid halfway between surface0 and surface1, so
+   that it shows on the weekends' surface0; its red for failures, its peach
+   for markers, orange as in the light theme; its blue for the accent. The kinds take the hues of its blue, peach, teal,
    yellow, pink and green, made darker and more saturated so that each is
    told apart from the others and stands out from the base. */
 @media (prefers-color-scheme: dark) {
@@ -38,7 +39,7 @@
     --ink: #cdd6f4;
     --ink-2: #a6adc8;
     --ink-3: #7f849c;
-    --grid: #313244;
+    --grid: #3b3c4f;
     --axis: #45475a;
     --border: rgba(205, 214, 244, 0.12);
     --hover: rgba(205, 214, 244, 0.06);
@@ -50,7 +51,7 @@
     --k5: #478d43;
     --critical: #f38ba8;
     --accent: #89b4fa;
-    --marker: #f5e0dc;
+    --marker: #fab387;
     --band: rgba(137, 180, 250, 0.16);
     --pr: #585b70;
     color-scheme: dark;
@@ -64,7 +65,7 @@
   --ink: #cdd6f4;
   --ink-2: #a6adc8;
   --ink-3: #7f849c;
-  --grid: #313244;
+  --grid: #3b3c4f;
   --axis: #45475a;
   --border: rgba(205, 214, 244, 0.12);
   --hover: rgba(205, 214, 244, 0.06);
@@ -76,7 +77,7 @@
   --k5: #478d43;
   --critical: #f38ba8;
   --accent: #89b4fa;
-  --marker: #f5e0dc;
+  --marker: #fab387;
   --band: rgba(137, 180, 250, 0.16);
   --pr: #585b70;
   color-scheme: dark;

@@ -614,11 +614,11 @@ export function Calls({ id, calls, max = 80 }: { id: string; calls: number[]; ma
 // ---- Copy ---------------------------------------------------------------------
 // The Copy button that copied last, by the token it holds, and whether it
 // could, for a moment.
-const copied = signal<{ by: symbol; ok: boolean } | null>(null);
+const copied = signal<{ by: symbol; ok: boolean; text: string } | null>(null);
 let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 async function copy(text: string, by: symbol): Promise<boolean> {
   const ok = await copyText(text);
-  copied.value = { by, ok };
+  copied.value = { by, ok, text };
   env.clearTimeout(copiedTimer);
   copiedTimer = env.setTimeout(() => (copied.value = null), 1800);
   return ok;
@@ -691,19 +691,26 @@ const DoneIcon = () => (
  * RefShown shows it. */
 export function RefButton({ t }: { t: Target }) {
   const [own] = useState(() => Symbol("ref"));
+  const button = useRef<HTMLButtonElement>(null);
   const r = refOf(t);
   if (!r) return null;
   const c = copied.value,
-    done = c?.by === own && c.ok,
+    done = c?.by === own && c.ok && c.text === r.ref,
     name = r.of ? `Copy ${r.of} reference` : "Copy reference";
   return (
     <button
       class="btn icon"
       id="ref"
+      ref={button}
       title={`${name} for the CLI, agents or search${r.of ? `: this page holds no id of its own for it` : ""}`}
       aria-label={done ? "Copied" : name}
       data-ref={r.ref}
-      onClick={() => void copy(r.ref, own).then((ok) => (unCopied.value = ok ? null : r.ref))}
+      onClick={() =>
+        void copy(r.ref, own).then((ok) => {
+          // Shown where the panel still shows what it copied.
+          if (button.current?.dataset.ref === r.ref) unCopied.value = ok ? null : r.ref;
+        })
+      }
     >
       {done ? <DoneIcon /> : <CopyIcon />}
     </button>
@@ -711,17 +718,47 @@ export function RefButton({ t }: { t: Target }) {
 }
 
 /** The reference RefButton could not copy, in a field that takes the focus
- * with it selected, to copy by hand; gone once the focus leaves it, or
- * the panel shows another. */
+ * with it selected, to copy by hand; gone once the focus leaves it for the
+ * page, Esc is pressed, or the panel shows another element, the focus then
+ * back on the button. */
 export function RefShown({ t }: { t: Target }) {
   const r = refOf(t),
     on = !!r && unCopied.value === r.ref,
-    field = useRef<HTMLInputElement>(null);
+    field = useRef<HTMLInputElement>(null),
+    // Whether the field showed at the last render.
+    shownRef = useRef(false);
   useLayoutEffect(() => {
-    if (!on) return;
-    field.current?.focus();
-    field.current?.select();
+    if (on) {
+      field.current?.focus();
+      field.current?.select();
+    }
   }, [on]);
+  // The panel showing another view: the field gone with the focus, to the
+  // panel, as its views do.
+  useLayoutEffect(
+    () => () => {
+      if (unCopied.value === null) return;
+      const had = !!field.current && env.active() === field.current;
+      unCopied.value = null;
+      if (had)
+        queueMicrotask(() => {
+          const now = env.active();
+          if (!now || now === env.document.body || !now.isConnected) panel.focus();
+        });
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    const was = shownRef.current;
+    shownRef.current = on;
+    if (on) return;
+    // A reference the panel shows no more, as after Back.
+    if (unCopied.value !== null) unCopied.value = null;
+    // The field gone with the focus: to the button, never to the page.
+    const now = env.active();
+    if (was && (!now || now === env.document.body || !now.isConnected))
+      ((panel.querySelector("#ref") as HTMLElement | null) ?? panel).focus();
+  });
   if (!on) return null;
   return (
     <input
@@ -730,7 +767,13 @@ export function RefShown({ t }: { t: Target }) {
       readOnly
       value={r.ref}
       aria-label="The reference, selected: copy it"
-      onBlur={() => (unCopied.value = null)}
+      // Not for another window: the focus comes back to it.
+      onBlur={() => env.document.hasFocus() && (unCopied.value = null)}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        unCopied.value = null;
+      }}
     />
   );
 }

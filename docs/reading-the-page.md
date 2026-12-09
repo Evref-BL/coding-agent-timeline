@@ -43,9 +43,10 @@ the buttons the sections below detail, such as **Locations**, **Align**,
 counts, the legend and the range strip under it, into its title line. The
 page remembers it.
 
-The page is light or dark, in Catppuccin Mocha's colours, as the system is.
-The button beside **?** makes it light, then dark, then the system's again;
-its tooltip names the theme in use. The page remembers the choice.
+The page is light or dark as the system is; the dark theme takes Catppuccin
+Mocha's colours. The button beside **?** makes it light, then dark, then the
+system's again; its tooltip names the theme in use. The page remembers the
+choice.
 
 ## The lanes
 

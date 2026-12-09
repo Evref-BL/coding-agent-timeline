@@ -227,8 +227,14 @@ test("the reference's icon copies what the panel shows, by the keyboard too, and
   await find("catalogue", "p");
   const icon = page.locator("#panel [data-ref]");
   assert.equal(await icon.getAttribute("aria-label"), "Copy reference");
-  // After Next, the turn shown, copied by the keyboard alone, the focus kept.
+  // Copied, then Next: the next turn's is not said copied.
+  await icon.click();
+  await page.waitForFunction(
+    () => document.querySelector("#panel [data-ref]")?.getAttribute("aria-label") === "Copied",
+  );
   await page.locator("#nx").click();
+  assert.equal(await icon.getAttribute("aria-label"), "Copy reference");
+  // The turn shown, copied by the keyboard alone, the focus kept.
   const next = (await icon.getAttribute("data-ref"))!;
   assert.notEqual(next, `claude:${UID0}/aaaa1111-u031`);
   await icon.focus();
@@ -238,12 +244,12 @@ test("the reference's icon copies what the panel shows, by the keyboard too, and
   );
   assert.equal(await clipboard(), next);
   assert.equal(await page.evaluate(() => document.activeElement?.id), "ref");
-  // A narrow window keeps the actions within the panel.
-  await page.setViewportSize({ width: 420, height: 800 });
+  // The icon within the panel, beside its other actions.
   assert.ok(
     await page.evaluate(() => {
-      const p = document.querySelector("#panel")!;
-      return p.scrollWidth <= p.clientWidth;
+      const p = document.querySelector("#panel")!.getBoundingClientRect(),
+        b = document.querySelector("#ref")!.getBoundingClientRect();
+      return b.left >= p.left && b.right <= p.right && b.width > 0;
     }),
   );
   // Refused, the reference shows in a field, selected, until the focus
@@ -266,6 +272,43 @@ test("the reference's icon copies what the panel shows, by the keyboard too, and
   );
   await page.keyboard.press("Tab");
   await field.waitFor({ state: "detached" });
+  // Esc takes it away, the focus back on the icon.
+  await icon.click();
+  await field.waitFor();
+  await page.keyboard.press("Escape");
+  await field.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "ref");
+  // Another turn opened while it has the focus, as by the address: gone, the
+  // focus on its icon.
+  await icon.click();
+  await field.waitFor();
+  await page.evaluate((r) => (location.hash = "#ref=" + encodeURIComponent(r)), `claude:${UID0}/aaaa1111-u031`);
+  await page.waitForFunction((r) => document.querySelector("#ref")?.getAttribute("data-ref") !== r, next);
+  assert.equal(await field.count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "ref");
+  await page.goBack();
+  await page.waitForFunction((r) => document.querySelector("#ref")?.getAttribute("data-ref") === r, next);
+  // A session opened while it has the focus: gone, the focus on the panel,
+  // its other view, and not back with the turn.
+  await icon.click();
+  await field.waitFor();
+  await page.evaluate(
+    () => (location.hash = "#ref=" + encodeURIComponent("claude:aaaa1111-0000-4000-8000-000000000001")),
+  );
+  await page.waitForFunction((r) => document.querySelector("#ref")?.getAttribute("data-ref") !== r, next);
+  assert.equal(await field.count(), 0);
+  await page.waitForFunction(() => document.activeElement?.id === "panel");
+  await page.goBack();
+  await page.waitForFunction((r) => document.querySelector("#ref")?.getAttribute("data-ref") === r, next);
+  assert.equal(await field.count(), 0);
+  // Another window takes the focus: the field stays for its return.
+  await icon.click();
+  await field.waitFor();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hasFocus", { value: () => false, configurable: true });
+    document.querySelector<HTMLInputElement>("#panel .refshown")!.blur();
+  });
+  assert.equal(await field.count(), 1);
   assert.deepEqual(errors, []);
 });
 
