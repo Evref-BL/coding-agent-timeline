@@ -23,10 +23,14 @@
   transcript. The rest is what the tools that ran give it, which the timeline
   takes as it is, blanked like the rest of the report; see
   [Evidence from other tools](evidence-from-other-tools.md).
-- **Commits:** `git log --all` of every repository under the sessions'
-  folders, stashes aside, by the author `config.json` names. Each is tied to
-  the session that made it where one is found: see
-  [How sure each link is](#how-sure-each-link-is).
+- **Commits:** `git log --all` of every repository in the folders the
+  sessions worked in or up to two levels below, stashes aside, by the author
+  `config.json` names. Each is tied to the session that made it where one is
+  found: see [How sure each link is](#how-sure-each-link-is). A folder that
+  does not answer within 4 s is left out, and the build says which: on
+  macOS, one its privacy settings keep from the app running the build (allow
+  it in System Settings > Privacy & Security > Files and Folders); anywhere,
+  a network mount whose server is gone.
 - **Pull requests and releases:** GitHub, through `gh` as `github.user`. Each
   pull request is tied to the session that opened it where one is found: see
   [How sure each link is](#how-sure-each-link-is). GitHub's answers are kept
