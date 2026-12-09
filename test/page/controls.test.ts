@@ -757,13 +757,16 @@ test("Export, Save and Preview take one export; once the view changes, Save and 
   await page.waitForFunction(() => document.querySelector("#expSize")?.textContent !== "…");
   const before = await note.innerText(),
     [, , name] = await saveExport("before.html");
-  // The pointer over the timeline, clear of the box at its right end,
-  // changes nothing the export holds.
+  // The pointer over the timeline, clear of the box, changes nothing the
+  // export holds: left of the box, or below it where it is too far left.
   const box = (await page.locator("#tl").boundingBox())!,
-    pop = (await page.locator("#expPop").boundingBox())!;
-  assert.ok(pop.x + pop.width < box.x + box.width - 60, "the box covers the timeline's right end");
-  await page.mouse.move(box.x + box.width - 60, box.y + 100);
-  await page.mouse.move(box.x + box.width - 40, box.y + 140);
+    pop = (await page.locator("#expPop").boundingBox())!,
+    left = pop.x - 40 > box.x + 300,
+    x = left ? pop.x - 40 : box.x + box.width - 60,
+    y = left ? box.y + 100 : pop.y + pop.height + 20;
+  assert.ok(y + 40 < box.y + box.height, "the box covers the timeline");
+  await page.mouse.move(x, y);
+  await page.mouse.move(x + 20, y + 40);
   assert.ok((await save.isEnabled()) && (await previewBtn.isEnabled()));
   assert.equal(await page.locator("#expUpdate").count(), 0);
   // A zoom, which no press outside closes it for, changes the view.

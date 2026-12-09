@@ -20,7 +20,7 @@ const DEV = path.join(ROOT, "dist", "dev");
 
 /** Packages admitted to all browser bundles: their notices and audit share
  * this list, and every build layer rejects an unlisted package. */
-export const BUNDLED = ["preact", "@preact/signals", "@preact/signals-core", "zod", "liqe", "nearley", "ts-error"];
+export const BUNDLED = ["preact", "@preact/signals", "@preact/signals-core", "zod", "liqe", "nearley"];
 
 /** The scripts' opening notice, grouped by the packages' licence texts. */
 function notice(): string {
@@ -79,9 +79,9 @@ const options: esbuild.BuildOptions = {
   write: false,
   metafile: true,
   logLevel: "warning",
-  // ts-error, which liqe extends its errors from, tests typeof against
-  // "null". The page's own code cannot: TypeScript refuses that test.
-  logOverride: { "impossible-typeof": "silent" },
+  // liqe's errors extend ts-error's, whose code esbuild warns of: the
+  // bundles take page/ts-error.ts in its place.
+  alias: { "ts-error": "./page/ts-error.ts" },
 };
 
 /** The template: the shell with the style and the script put in. */
