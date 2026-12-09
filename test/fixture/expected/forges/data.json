@@ -1509,22 +1509,6 @@
  "prs": [
   {
    "r": "example/shop",
-   "n": 7,
-   "x": "Add the price list",
-   "u": "https://github.com/example/shop/pull/7",
-   "a": 32,
-   "m": 21600,
-   "c": 21600,
-   "st": "MERGED",
-   "dr": false,
-   "s": 0,
-   "k": 0,
-   "ad": 3,
-   "de": 0,
-   "by": "address"
-  },
-  {
-   "r": "example/shop",
    "n": 8,
    "x": "Try a layout",
    "u": "https://github.com/example/shop/pull/8",
@@ -1538,6 +1522,22 @@
    "ad": 10,
    "de": 2,
    "by": "host"
+  },
+  {
+   "r": "example/shop",
+   "n": 7,
+   "x": "Add the price list",
+   "u": "https://github.com/example/shop/pull/7",
+   "a": 32,
+   "m": 21600,
+   "c": 21600,
+   "st": "MERGED",
+   "dr": false,
+   "s": 0,
+   "k": 0,
+   "ad": 3,
+   "de": 0,
+   "by": "address"
   },
   {
    "r": "example/tea",

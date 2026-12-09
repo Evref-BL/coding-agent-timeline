@@ -418,7 +418,10 @@ test("markup in a page's data shows as text, wherever the page puts it", async (
     fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
   ) as PageData;
   data.built = "2026-11-05T12:00:00+00:00";
-  Object.assign(data.prs[0], { n: MARK, ad: MARK, de: MARK, u: "" });
+  Object.assign(
+    data.prs.find((p) => p.n === 7)!,
+    { n: MARK, ad: MARK, de: MARK, u: "" },
+  );
   data.commits[0][2] = MARK;
   const images = Object.values(data.plugins)[0].resources[0];
   images.key = `"${MARK}<i x="`;
