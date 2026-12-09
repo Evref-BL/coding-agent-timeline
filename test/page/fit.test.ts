@@ -189,3 +189,17 @@ test("Fit says Compact on only where this Fit turned it on", async () => {
   assert.equal(await page.locator("#fitNote").textContent(), "");
   assert.deepEqual(errors, []);
 });
+
+test("Restore stays while the lanes are as Fit laid them out; a change to them says Fit again", async () => {
+  const btn = () => page.locator("#fitBtn").textContent();
+  await page.locator("#fitBtn").click();
+  assert.equal(await btn(), "Restore");
+  await page.locator("#vout").click();
+  assert.equal(await btn(), "Fit");
+  await page.locator("#fitBtn").click();
+  assert.equal(await btn(), "Restore");
+  await page.locator("#compact").check();
+  assert.equal(await btn(), "Fit");
+  await page.locator("#compact").uncheck();
+  assert.deepEqual(errors, []);
+});

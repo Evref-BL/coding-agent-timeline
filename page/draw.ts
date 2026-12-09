@@ -969,7 +969,7 @@ function drawItem(L, y) {
   let lastX = -9;
   for (let j = lowerBound(cs, drawn.a, (k) => cS[k]); j < cs.length && cS[cs[j]] <= drawn.b; j++) {
     const i = cs[j];
-    if ((cF[i] & 1 && !state.side) || !markOn(kindMark[cK[i]])) continue;
+    if ((cF[i] & 1 && !markOn("subagent")) || !markOn(kindMark[cK[i]])) continue;
     const x = Math.round(xOf(cS[i])),
       hot = (state.sel >= 0 && cP[i] === state.sel) || (qm && qm.call[i]),
       bad = cF[i] & 2 && markOn("error");
@@ -1188,8 +1188,7 @@ function drawCalls(top) {
     qm = search();
   const lastX = new Map();
   // What the calls are drawn by, read once for them all.
-  const sideOn = state.side,
-    fsel = state.fsel,
+  const fsel = state.fsel,
     kindOn = kindMark.map((m) => markOn(m)),
     subagentOn = markOn("subagent"),
     errorOn = markOn("error");
@@ -1200,9 +1199,8 @@ function drawCalls(top) {
     if (ln < 0) continue;
     const e = cS[i] + cD[i];
     if (e < va) continue;
-    if (cF[i] & 1 && !sideOn) continue;
+    if ((cF[i] & 1 && !subagentOn) || !kindOn[cK[i]]) continue;
     const side = gl >= 0 ? 0 : cF[i] & 1;
-    if (!kindOn[cK[i]] || (side && !subagentOn)) continue;
     const L = lanes[ln],
       y = L.y - top + AXIS;
     if (y + L.h < AXIS || y > H) continue;
@@ -1257,9 +1255,9 @@ function callPlaces(i, top) {
   if (cS[i] > drawn.b || cS[i] + cD[i] < drawn.a) return out;
   const x1 = Math.max(GUTTER, xOf(cS[i])),
     w = Math.max(2, xOf(cS[i] + cD[i]) - x1);
-  if (L && kRow[cK[i]] >= 0 && (gl >= 0 || !(cF[i] & 1) || state.side))
+  if (L && kRow[cK[i]] >= 0 && (gl >= 0 || !(cF[i] & 1) || markOn("subagent")))
     out.push([x1, L.y - top + AXIS + callTop(L) + rowOf(L, cK[i]) * rhOf(L), w, rhOf(L) - 1]);
-  if (!(cF[i] & 1) || state.side)
+  if (!(cF[i] & 1) || markOn("subagent"))
     for (const t of RT) {
       const m = t.callItem[i];
       if (m < 0) continue;
@@ -1334,7 +1332,7 @@ function drawSessionOverlay(L, y, s = L.s) {
     const i = ps[q],
       p = P[i];
     if (p.t > drawn.b) break;
-    if ((p.k === 4 && !state.notes) || (!markOn("prompt") && i !== state.sel)) continue;
+    if (!markOn(p.k === 4 ? "+notification" : "prompt") && i !== state.sel) continue;
     const x = xOf(p.t),
       selected = i === state.sel;
     const match = qm && qm.prompt[i];

@@ -806,11 +806,8 @@ test("the scope names what the search looks in; a press in the search field leav
   await button.click();
   await page.locator('#scopePop [data-only="commits"]').click();
   await page.locator('#scopePop [data-scope="prs"]').check();
-  assert.deepEqual(await shows(), [
-    "Commits + Pull requests",
-    "Search in: commits + pull requests",
-    "Search commits, pull requests",
-  ]);
+  // The button keeps its width: it counts the scopes, its tooltip names them.
+  assert.deepEqual(await shows(), ["2 scopes", "Search in: commits + pull requests", "Search commits, pull requests"]);
   assert.equal(
     await page.evaluate(() =>
       (JSON.parse(localStorage.getItem("usage-timeline.scopeOff")!) as string[]).includes("prs"),
@@ -1117,5 +1114,39 @@ test("the header's theme button steps through the system's, light and dark, and 
     document.querySelector("#themeBtn")!.getAttribute("title")!.includes("system's, dark"),
   );
   assert.deepEqual([await surface(), await canvas()], dark);
+  assert.deepEqual(errors, []);
+});
+
+test("the controls keep their place whatever they say: what happens floats under them", async () => {
+  const places = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>(".controls > *, #filt > input")]
+        .filter((e) => e.getClientRects().length)
+        .map((e) => {
+          const r = e.getBoundingClientRect();
+          return [e.id || e.className, Math.round(r.x), Math.round(r.y), Math.round(r.width)];
+        }),
+    );
+  const before = await places();
+  await page.locator("#fitBtn").click();
+  assert.equal(await page.locator("#fitBtn").textContent(), "Restore");
+  await page.locator("#scopeBtn").click();
+  await page.locator('#scopePop [data-only="commits"]').click();
+  await page.locator('#scopePop [data-scope="prs"]').check();
+  await page.locator("#scopeBtn").click();
+  await page.fill("#filter", "hots:codex");
+  await page.locator("#filter").press("Enter");
+  assert.ok(await page.locator("#filterNote").isVisible());
+  assert.deepEqual(await places(), before);
+  // Out of the field, its red border and its tooltip say it.
+  await page.locator("#q").focus();
+  assert.ok(await page.locator("#filterNote").isHidden());
+  assert.equal(await page.locator("#filter").getAttribute("aria-invalid"), "true");
+  await page.fill("#filter", "");
+  await page.locator("#filter").press("Enter");
+  await page.locator("#scopeBtn").click();
+  await page.locator('#scopePop [data-scope="*"]').check();
+  await page.locator("#scopeBtn").click();
+  await page.locator("#fitBtn").click();
   assert.deepEqual(errors, []);
 });

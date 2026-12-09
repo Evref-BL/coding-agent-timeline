@@ -7,7 +7,8 @@ import { COST_TIP, WORK_TIP, fmtN, fmtUsd, fmtWork, priceTip } from "../format.t
 import { $ } from "../dom.ts";
 
 /** The totals, a run of text each side of the two that say more on a
- * tooltip: each run one string, which the browser lays out as one. */
+ * tooltip: each run one string, which the browser lays out as one. In the
+ * legend's order: the sessions', their calls', the repositories'. */
 function Totals() {
   const w = work(-Infinity, Infinity, () => true),
     out = P.reduce((sum, p) => sum + (p.tk ? p.tk[1] : 0), 0),
@@ -22,8 +23,9 @@ function Totals() {
     <>
       {`${counted(S.length, "session")} · ${counted(P.filter((p) => p.k < 3).length, "prompt")} · `}
       <span title={"The turns, " + WORK_TIP}>{fmtWork(w.turns) + " agent worktime"}</span>
-      {` · ${counted(N, "tool call")} · ${counted(D.commits.length, "commit")} · ${counted(D.prs.length, "PR")} · ${counted(D.releases.length, "release")} · ${fmtN(out)} ${noun(out, "output token")} · `}
+      {` · ${fmtN(out)} ${noun(out, "output token")} · `}
       <span title={"What the turns " + COST_TIP + priceTip(w.models.keys())}>{fmtUsd(cost) + " at API prices"}</span>
+      {` · ${counted(N, "tool call")} · ${counted(D.commits.length, "commit")} · ${counted(D.prs.length, "PR")} · ${counted(D.releases.length, "release")}`}
       {built + made}
     </>
   );

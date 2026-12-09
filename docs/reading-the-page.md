@@ -40,7 +40,7 @@ The header holds the title, the line that counts all the data, and the
 controls: the range, the zoom, the rows' height, the project, the filter, the
 search, and
 the buttons the sections below detail, such as **Locations**, **Align**,
-**Order** and **Export view**. The button beside ‹ › folds it, and the
+**Order** and **Export**. The button beside ‹ › folds it, and the
 counts, the legend and the range strip under it, into its title line. The
 page remembers it.
 
@@ -113,11 +113,13 @@ kind again, the others keeping their band.
 in Compact where rows by kind cannot fit; **Fit session**, in a session's
 panel, does the same for that session in a lane of its own, its subagents'
 rows opened, and scrolls to it, bringing it into the time shown where it is
-out of it. Where Fit turns Compact on, it says so; where even Compact's
-shortest rows cannot fit, it says how much room they lack, and the rest
-scrolls. **Restore**, in Fit's place, gives back the row height and the
-detail from before, and shuts what Fit opened. Rows shorter than the
-shortest take Compact: the shorter-rows button says so once there.
+out of it. Where Fit turns Compact on, it says so in a note under the
+buttons; where even Compact's shortest rows cannot fit, it says how much room
+they lack, and the rest scrolls. **Restore**, in Fit's place, gives back the
+row height and the detail from before, and shuts what Fit opened. It stays
+while the lanes are as Fit laid them out: change the row height, Compact, the
+lanes shown or the window, and the button says **Fit** again. Rows shorter
+than the shortest take Compact: the shorter-rows button says so once there.
 
 Point at a call to outline it in every lane that shows it: its session's or
 subagent's row, and the lane of each resource it was tied to, which lights
@@ -140,7 +142,11 @@ session's lane, its calls, the repositories, each plugin's resources. Click a
 mark to hide it on the timeline, a group's name to hide all of its marks, and
 again to show them; the counts stay as they are. **Context**, off until
 clicked, adds a row under each session's calls: the size of its context turn
-by turn, on one scale for every session, dropping where it was compacted. A kind of call hidden gives
+by turn, on one scale for every session, dropping where it was compacted.
+**Notification**, off until clicked too, shows the notifications the agent
+was given as prompts, such as a background task's end. **Subagent**, under
+Calls, hidden, takes the subagents' calls off the page: their rows, the faded
+copies in their sessions' rows, the search, Align and the resources. A kind of call hidden gives
 its row to the others, and with none left a session's lane keeps only its
 prompts. The page remembers what you
 hid, and an export starts from it.
@@ -413,13 +419,13 @@ back.
 
 ## Export a view
 
-**Export view** saves what the view shows as a page of its own, to send or to
+**Export** saves what the view shows as a page of its own, to send or to
 host anywhere static. It is the same page, with every control, holding only
 the data in range on the lanes shown. Other projects, hidden lanes, and
 anything before or after the range are not in the file, so no one can read
 them from it. Folded groups are kept, and so are subagent calls and
-notifications, which their toggles only draw or hide. The export opens on the
-same range, panel, search, search scope, toggles, lane order and subagents'
+notifications, which the legend only draws or hides. The export opens on the
+same range, panel, search, search scope, legend, lane order and subagents'
 rows.
 
 Times in it count from the range's start, and what crosses its edges is cut

@@ -10,8 +10,9 @@ import { $ } from "../dom.ts";
 import { markOn } from "../state.ts";
 import { CTX_MAX, setMarks } from "../controls.ts";
 
-/** A mark: its key, its icon, its name and what it means. */
-type Mark = [key: string, icon: ComponentChildren, text: string, tip?: string];
+/** A mark: its key, its icon, its name and what it means; and its full
+ * name, where another group's mark has the same short one. */
+type Mark = [key: string, icon: ComponentChildren, text: string, tip?: string, full?: string];
 
 const swatch = (c: string) => <i style={{ background: c }} />;
 const tri = (fill: string) => (
@@ -20,6 +21,11 @@ const tri = (fill: string) => (
   </svg>
 );
 
+const noteMark = (
+  <svg width="10" height="10" viewBox="0 0 10 10">
+    <circle cx="5" cy="5" r="2.6" fill="none" stroke="var(--ink-3)" />
+  </svg>
+);
 const msgMark = (
   <svg width="6" height="10" viewBox="0 0 6 10">
     <rect x="2.25" y="4" width="1.5" height="4" fill="var(--ink-2)" />
@@ -103,21 +109,28 @@ function marks(): [group: string, marks: Mark[]][] {
     [
       "Sessions",
       [
-        ["prompt", tri("var(--ink)"), "Prompt", "A prompt: yours, a command, a peer's message or a notification"],
+        ["prompt", tri("var(--ink)"), "Prompt", "A prompt: yours, a command or a peer's message"],
+        [
+          "+notification",
+          noteMark,
+          "Notification",
+          "A notification the agent was given as a prompt, such as a background task's end. Off until clicked",
+        ],
         ...(AP.length
           ? [
               [
                 "aprompt",
                 tri(apKind >= 0 ? `var(--${KINDS[apKind].c})` : "var(--ink-2)"),
-                "Subagent prompt",
+                "Subagent",
                 "What a subagent was told, in its own row: the prompt that started it, and each sent to it after",
+                "Subagent prompt",
               ] as Mark,
             ]
           : []),
         [
           "msg",
           msgMark,
-          "Agent message",
+          "Message",
           "A message the agent wrote, a short tick under the prompt row: point at it to read it",
         ],
         [
@@ -160,7 +173,7 @@ function marks(): [group: string, marks: Mark[]][] {
           "subagent",
           faded,
           "Subagent",
-          "A call made by a subagent: faded in its session's rows, at full strength in a row of its own, which its session's lane header opens",
+          "A call made by a subagent: faded in its session's rows, at full strength in a row of its own, which its session's lane header opens. Hidden, the subagents' calls leave the page: their rows, the search, Align and the resources",
         ],
       ],
     ],
@@ -211,7 +224,7 @@ function Legend({ groups }: { groups: [group: string, marks: Mark[]][] }) {
             >
               {group}
             </button>
-            {list.map(([key, icon, text, tip]) => {
+            {list.map(([key, icon, text, tip, full]) => {
               const on = markOn(key);
               return (
                 <button
@@ -219,6 +232,7 @@ function Legend({ groups }: { groups: [group: string, marks: Mark[]][] }) {
                   data-mark={key}
                   class={on ? undefined : "off"}
                   aria-pressed={on}
+                  aria-label={full}
                   title={`${tip ? tip + "\n" : ""}${on ? "Click to hide on the timeline" : "Hidden on the timeline: click to show"}`}
                   onClick={() => setMarks([key], !on)}
                 >

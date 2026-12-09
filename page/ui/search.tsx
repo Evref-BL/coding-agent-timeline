@@ -5,7 +5,7 @@
 import { render } from "./render.ts";
 import { $ } from "../dom.ts";
 import { SCOPES, state, toggled } from "../state.ts";
-import { allScopes, scopeLabel } from "../search.ts";
+import { allScopes, scopeLabel, scopeShort } from "../search.ts";
 import { goToRef, openRef, setScope, typeSearch, typed } from "../controls.ts";
 import { looksLikeRef } from "../refs.ts";
 import { Popover } from "./popover.tsx";
@@ -78,7 +78,7 @@ function Search() {
           goToRef(e.currentTarget.value);
         }}
       />
-      <Popover name="scope" label={label} title={"Search in: " + label.toLowerCase()}>
+      <Popover name="scope" label={scopeShort()} title={"Search in: " + label.toLowerCase()}>
         <Scopes />
       </Popover>
     </>

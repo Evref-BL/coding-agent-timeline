@@ -1268,11 +1268,11 @@
       "properties": {
         "side": {
           "type": "boolean",
-          "description": "whether subagents' calls show"
+          "description": "false hides subagents' calls, as marks holding \"subagent\" does: read, no longer written"
         },
         "notes": {
           "type": "boolean",
-          "description": "whether the notes show"
+          "description": "true shows the notifications, as marks holding \"+notification\" does: read, no longer written"
         },
         "q": {
           "type": "string",

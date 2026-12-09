@@ -19,8 +19,6 @@ import { closePick } from "./picks.ts";
 import { readFilter } from "./filter.ts";
 
 // ---- Controls -------------------------------------------------------------
-$("side").checked = state.side;
-$("notes").checked = state.notes;
 /** Shows the project `p` only, or all of them with -1. */
 export function pickProject(p: number) {
   state.project = p;
@@ -62,16 +60,6 @@ export function refilter() {
   relayout();
   renderPanel();
 }
-// Subagents' rows and their buttons come and go with their calls.
-$("side").onchange = (e) => {
-  state.side = e.target.checked;
-  relayout();
-  renderPanel();
-};
-$("notes").onchange = (e) => {
-  state.notes = e.target.checked;
-  drawAll();
-};
 // What is typed in the search field: the search reads it a moment after the
 // last key, trimmed and in lower case, as state.q.
 const typedSignal = signal<string>(state.q);
@@ -173,4 +161,7 @@ export function setMarks(keys: string[], on: boolean) {
   hideTip();
   buildPrSteps();
   relayout();
+  // Subagents' rows and their buttons come and go with their calls, which
+  // the panel counts.
+  if (keys.includes("subagent")) renderPanel();
 }

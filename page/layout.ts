@@ -29,7 +29,7 @@ import {
 import { lowerBound } from "./format.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
 import { init, markOn, prMark, state, toggled, view } from "./state.ts";
-import { $, spacer, tl, wrap } from "./dom.ts";
+import { $, keepInView, spacer, tl, wrap } from "./dom.ts";
 import { noteRange } from "./zoom.ts";
 import {
   callsIn,
@@ -183,9 +183,10 @@ export const rhOf = (L) => L.rh ?? RH;
 /** How many call rows the lane `L` has: one where it is a band. */
 export const rowsOf = (L) => (L.one ? 1 : VK.length);
 // A session's lane: its prompts' row, its call rows and its context's; a
-// band's, its header one line.
-const sessionH = (rh, one = false) =>
-  (one ? Math.max(14, PROW + rh + 4) : Math.max(32, PROW + rh * VK.length + (VK.length ? 9 : 5))) + CTXH;
+// band's, its header one line. The lane all the sessions share has no
+// context row: one session's context drawn over another's says nothing.
+const sessionH = (rh, one = false, ctx = CTXH) =>
+  (one ? Math.max(14, PROW + rh + 4) : Math.max(32, PROW + rh * VK.length + (VK.length ? 9 : 5))) + ctx;
 const keepVz = () => {
   try {
     env.storage.setItem(VZ_KEY, String(state.vz));
@@ -206,10 +207,19 @@ export function vzoom(f, anchorY) {
   }
   note(shortest ? "Shortest rows: Compact puts more in view" : "");
 }
-/** Says `text` beside the row-height controls: what the next change of
- * the rows takes away. */
+// What the row-height controls say, in a note under them, which goes after
+// a few seconds or at the next thing they say.
+const NOTE_MS = 5000;
+let noteTimer: ReturnType<typeof setTimeout> | undefined;
+/** Says `text` under the row-height controls, for a few seconds: what the
+ * change of the rows did, or what the next one would take away. */
 function note(text: string) {
-  $("fitNote").textContent = text;
+  const el = $("fitNote");
+  env.clearTimeout(noteTimer);
+  el.textContent = text;
+  if (!text) return;
+  keepInView(el);
+  noteTimer = env.setTimeout(() => (el.textContent = ""), NOTE_MS);
 }
 // Fit: the row height, and Compact where rows by kind cannot fit, that put
 // the lanes shown, or a session's with its subagents', in the room the
@@ -224,6 +234,28 @@ interface Layout {
   split: boolean;
 }
 let preFit: Layout | null = null;
+// The layout Fit made, which Restore stays for: a change to the row height,
+// to Compact, to the lanes' height or to the room forgets the layout before
+// it, and the button says Fit again. Not while Fit lays the lanes out.
+let fitLayout: { vz: number; compact: boolean; h: number; room: number } | null = null,
+  fitting = false;
+const laidOut = () => ({ vz: state.vz, compact: !!state.compact, h: totalH, room: H });
+/** Forgets the layout before Fit where the lanes are no longer as Fit laid
+ * them out. */
+function keepFit() {
+  if (!preFit || fitting || !fitLayout) return;
+  const now = laidOut();
+  if (
+    now.vz === fitLayout.vz &&
+    now.compact === fitLayout.compact &&
+    now.h === fitLayout.h &&
+    now.room === fitLayout.room
+  )
+    return;
+  preFit = null;
+  fitLayout = null;
+  paintFitBtn();
+}
 /** Fits the lanes shown to the timeline's height, or, given `s`, the
  * session `s`'s lane with its subagents' and its forks', opened, and
  * scrolls to it. Rows by kind where they fit, else Compact, unless the page
@@ -289,7 +321,13 @@ export function fitLanes(s = -1) {
     preFit = before;
   keepVz();
   keepCompact(state.compact);
-  relayout();
+  fitting = true;
+  try {
+    relayout();
+  } finally {
+    fitting = false;
+  }
+  fitLayout = preFit ? laidOut() : null;
   wrap.scrollTop = s >= 0 ? lanes[sessionLane[s]].y : 0;
   paintFit(short, s, !before.compact && state.compact);
 }
@@ -299,6 +337,7 @@ export function restoreLayout() {
   if (!preFit) return;
   const { vz, compact, scroll, opened, split } = preFit;
   preFit = null;
+  fitLayout = null;
   state.vz = vz;
   state.subs = toggled(state.subs, opened, false);
   if (split) state.open = { ...state.open, sessions: false };
@@ -309,14 +348,18 @@ export function restoreLayout() {
 }
 /** Whether Fit changed the layout, which Restore gives back. */
 export const fitted = () => preFit !== null;
-/** Fit's button, and what it says: the room the lanes lack, else whether
- * this Fit turned Compact on. */
-function paintFit(short: number, s: number, turned: boolean) {
+/** Fit's button: Restore while the lanes are as Fit laid them out. */
+function paintFitBtn() {
   const b = $("fitBtn");
   b.textContent = preFit ? "Restore" : "Fit";
   b.title = preFit
     ? "Restore the row height and detail from before Fit"
     : "Fit the lanes shown to the timeline's height, in Compact where rows by kind cannot fit";
+}
+/** Fit's button, and what Fit says: the room the lanes lack, else whether
+ * this Fit turned Compact on. */
+function paintFit(short: number, s: number, turned: boolean) {
+  paintFitBtn();
   note(
     short > 0
       ? `${s >= 0 ? "Its lanes" : "The lanes"} need ${short} px more, even compact: scroll`
@@ -527,7 +570,7 @@ function layOut() {
             sessionLane[i] = lanes.length;
           });
           const one = state.compact && VK.length > 0;
-          add("sessionAll", sessionH(one ? BAND : RH, one), { ss: on, one, ...(one && { rh: BAND }) });
+          add("sessionAll", sessionH(one ? BAND : RH, one, 0), { ss: on, one, ...(one && { rh: BAND }) });
         }
         return;
       }
@@ -547,7 +590,7 @@ function layOut() {
       // Its subagents with calls in view, each in a row of its own under it
       // while it is open.
       const inView = (i) =>
-        !state.side
+        !markOn("subagent")
           ? []
           : sessAgents[i]
               .filter((g) => cS[agentCalls[g][0]] <= b && agentEnd[g] >= a)
@@ -609,6 +652,7 @@ function resize() {
   tl.style.height = H + "px";
   spacer.style.height = Math.max(0, totalH - H) + "px";
   placeFold();
+  keepFit();
   drawAll();
 }
 new env.ResizeObserver(() => {

@@ -2,7 +2,7 @@
 
 import { D, N, P, RT, S, cDe, cF, cSe, cT, prRepo, repoNames, repoOf } from "./data.ts";
 import { prNum } from "./format.ts";
-import { SCOPES, repoInProject, state, visibleProject, visibleSession } from "./state.ts";
+import { SCOPES, markOn, repoInProject, state, visibleProject, visibleSession } from "./state.ts";
 
 // ---- Search ---------------------------------------------------------------
 // One query finds sessions (name, project or id), prompts, repositories
@@ -19,10 +19,14 @@ export const scopeLabel = () =>
           .map((k) => SCOPES[k][0])
           .join(" + ")
       : "Nothing";
+/** What the scope's button says, in its fixed width: Everything, Nothing,
+ * the one scope's name, or how many; its tooltip and the field's
+ * placeholder name them all. */
+export const scopeShort = () => (allScopes() || state.scope.size <= 1 ? scopeLabel() : `${state.scope.size} scopes`);
 let QM = null;
 export function search() {
   if (!state.q) return null;
-  const key = [state.q, state.project, state.filter, state.side, [...state.scope].sort()].join("|");
+  const key = [state.q, state.project, state.filter, markOn("subagent"), [...state.scope].sort()].join("|");
   if (QM && QM.key === key) return QM;
   const q = state.q,
     has = (v) => v != null && String(v).toLowerCase().includes(q),
@@ -124,7 +128,7 @@ export function search() {
     const tm = D.tools.map(has),
       dm = D.details.map(has);
     for (let i = 0; i < N; i++)
-      if ((tm[cT[i]] || dm[cDe[i]]) && (state.side || !(cF[i] & 1)) && visibleSession(cSe[i])) {
+      if ((tm[cT[i]] || dm[cDe[i]]) && (markOn("subagent") || !(cF[i] & 1)) && visibleSession(cSe[i])) {
         m.call[i] = 1;
         m.calls.push(i);
       }

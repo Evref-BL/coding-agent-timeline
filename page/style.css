@@ -221,7 +221,7 @@ input[type="search"] {
   border-radius: 0 7px 7px 0;
   border-left: 0;
   white-space: nowrap;
-  max-width: 150px;
+  width: 7.5em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -312,28 +312,66 @@ input[type="search"] {
   font-variant-numeric: tabular-nums;
   min-width: 0;
 }
-/* The project's place lays its select out as one of the controls. */
+/* The project's place lays its select out as one of the controls. The
+   controls keep their size whatever their state, so that the header keeps
+   its rows: the menu its width whatever the project names, a long one cut
+   short, Fit Restore's width, the scope its own. */
 #proj {
   display: contents;
+}
+#project {
+  width: 11em;
+  text-overflow: ellipsis;
+}
+/* Fit's button as wide as its longer word, whatever the font: Restore,
+   unseen and unread, under the word it says. */
+#fitBtn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+#fitBtn::before {
+  content: "Restore" / "";
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 .range input[aria-invalid="true"],
 #filter[aria-invalid="true"] {
   border-color: var(--critical);
 }
-/* The filter's place lays its field and its note out as controls. */
-#filt {
-  display: contents;
+/* What happens to a control is said under it, in a note over what is
+   below, never in the row, where it would move the controls after it: the
+   filter's while its query does not read and the field has the focus;
+   Fit's, and the row height's, a few seconds. */
+#filt,
+.anchor {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
 }
-.filter-note {
-  color: var(--critical);
-  font-size: 12px;
+.float-note {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  width: max-content;
   max-width: 360px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 4px 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
+  color: var(--ink-2);
+  font-size: 12px;
+  pointer-events: none;
 }
-.filter-note:empty {
+.float-note:empty,
+#filt:not(:focus-within) .float-note {
   display: none;
+}
+#filterNote {
+  color: var(--critical);
 }
 .hid {
   position: relative;
@@ -457,13 +495,6 @@ label.tog {
   align-items: center;
   color: var(--ink-2);
   cursor: pointer;
-}
-.fit-note:empty {
-  display: none;
-}
-.fit-note {
-  color: var(--ink-2);
-  font-size: 12px;
 }
 .stats {
   display: flex;
@@ -1391,10 +1422,12 @@ a {
   :where(body) input[type="search"] {
     width: 100%;
   }
-  :where(body) .find {
+  :where(body) .find,
+  :where(body) #filt {
     width: 100%;
   }
-  :where(body) .find input[type="search"] {
+  :where(body) .find input[type="search"],
+  :where(body) #filt input[type="search"] {
     flex: 1;
     width: auto;
   }
@@ -1477,10 +1510,12 @@ a {
   input[type="search"] {
     width: 100%;
   }
-  .find {
+  .find,
+  #filt {
     width: 100%;
   }
-  .find input[type="search"] {
+  .find input[type="search"],
+  #filt input[type="search"] {
     flex: 1;
     width: auto;
   }

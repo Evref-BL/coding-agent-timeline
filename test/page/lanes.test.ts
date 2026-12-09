@@ -73,6 +73,13 @@ test("the group and lane headers' buttons collapse and expand each group a step,
   await tap("Collapse · one lane for all the sessions");
   assert.equal(await says("Open its subagents' rows"), false);
   assert.ok(await says("All sessions · 1 session in view"));
+  // It has no context row: one session's context over another's says nothing.
+  const tall = async () =>
+    (await tooltips({ width: 200, dx: 40, dy: 1 })).filter((h) => h.t.startsWith("All sessions")).length;
+  const h = await tall();
+  await page.locator('[data-mark="+context"]').click();
+  assert.equal(await tall(), h);
+  await page.locator('[data-mark="+context"]').click();
   assert.ok(
     (await tooltips()).some((h) => h.t.startsWith("Grep · Files · subagent")),
     "the joined lane holds no call",
@@ -129,8 +136,9 @@ test("the legend keeps each mark with what it belongs to", async () => {
   );
   assert.deepEqual(groups[0][1], [
     "Prompt",
-    "Subagent prompt",
-    "Agent message",
+    "Notification",
+    "Subagent",
+    "Message",
     "Answer",
     "Error",
     "Compaction",

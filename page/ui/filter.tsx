@@ -2,7 +2,8 @@
 // fields, written as host:codex or model:opus-5.5 AND cost:>2.
 
 import { render } from "./render.ts";
-import { $ } from "../dom.ts";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import { $, keepInView } from "../dom.ts";
 import { typeFilter, typedFilter } from "../controls.ts";
 import { filterProblem } from "../filter.ts";
 import { FIELDS } from "../../lib/filter.ts";
@@ -14,7 +15,10 @@ const HOW =
   FIELDS.map((f) => `${f.name}: ${f.help}`).join("\n");
 
 function Filter() {
-  const problem = filterProblem.value;
+  const problem = filterProblem.value,
+    note = useRef<HTMLSpanElement>(null),
+    place = () => note.current && keepInView(note.current);
+  useLayoutEffect(place, [problem]);
   return (
     <>
       <input
@@ -31,11 +35,12 @@ function Filter() {
           if (!(e as InputEvent).isComposing) typeFilter(e.currentTarget.value);
         }}
         onCompositionEnd={(e) => typeFilter(e.currentTarget.value)}
+        onFocus={place}
         onKeyDown={(e) => {
           if (e.key === "Enter") typeFilter(e.currentTarget.value, true);
         }}
       />
-      <span class="filter-note" id="filterNote" role="status" title={problem}>
+      <span class="float-note" id="filterNote" role="status" title={problem} ref={note}>
         {problem}
       </span>
     </>
