@@ -215,13 +215,17 @@ test("the walk for repositories looks only where an answer is sure", (t) => {
   const tops = (cwds: string[], m: Set<string>, answer = all) =>
     [...quietly(() => findRepos(cwds, new Set(), m, answer)).values()].map((top) => path.basename(top)).sort();
   assert.deepEqual(tops([root], new Set()), ["a", "b"]);
-  // Into a mount below a folder worked in once it answers, not before.
+  // Into a mount below a folder worked in once it answers, not before; on
+  // Windows, which has no mount table, nothing is asked.
   assert.deepEqual(tops([root], mounts), ["a", "b"]);
-  assert.deepEqual(tops([root], mounts, none), ["a"]);
-  // Reached through a link, compared as the system names it.
   const link = path.join(tmp, "link");
   fs.symlinkSync(root, link, "junction");
-  if (process.platform !== "win32") assert.deepEqual(tops([link], mounts, none), ["a"]);
+  assert.deepEqual(tops([link], new Set()), ["a", "b"]);
+  if (process.platform !== "win32") {
+    assert.deepEqual(tops([root], mounts, none), ["a"]);
+    // Reached through a link, compared as the system names it.
+    assert.deepEqual(tops([link], mounts, none), ["a"]);
+  }
   // A folder worked in, in the mount: its grant is the mount, asked first.
   if (process.platform !== "win32") {
     asked.length = 0;
