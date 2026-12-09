@@ -29,7 +29,8 @@ import { ArgumentError } from "./errors.ts";
 import { textOf } from "./failures.ts";
 import { FRESH, readPart, writePart } from "./forge-cache.ts";
 import { ALREADY_OPEN, LISTS, askGithub, couldOpen, openedWhileRan, ownerName } from "./forges.ts";
-import { git, repoName, sameRepo } from "./git.ts";
+import { answering, checkoutsOf, folderCheck, git, leftOut, repoAt, repoName, sameRepo } from "./git.ts";
+import type { Answer, FolderCheck, Held } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
 import { readPage } from "./page-source.ts";
 import { secretsRedactor } from "./redact.ts";
@@ -491,6 +492,8 @@ export interface EventsAnswer {
   warnings?: string[];
   events: ChangeEvent[];
   more?: number;
+  /** The folders that did not answer a look, whose tags are not listed. */
+  unanswered?: string[];
 }
 
 /** What events takes: which kinds, the time, how many at most, and a page
@@ -545,9 +548,10 @@ function homeShort(file: string): string {
  * What changed on this machine, newest first: from the hosts' own records,
  * the plugins; from every session, the host's versions and the settings and
  * guidance its calls wrote, a file's writes in one turn once; from the
- * repositories the sessions worked in, their tags.
+ * repositories the sessions worked in, their tags, of those that answer
+ * a look as `answer` tells (`answering`).
  */
-export function events(o: EventsOptions = {}): EventsAnswer {
+export function events(o: EventsOptions = {}, answer: Answer = answering): EventsAnswer {
   const kinds = new Set<EventKind>();
   for (const k of (o.kinds ?? [])
     .flatMap((x) => x.split(","))
@@ -562,6 +566,7 @@ export function events(o: EventsOptions = {}): EventsAnswer {
   const inTime = (t: number | null): t is number =>
     t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
   const out: (Omit<ChangeEvent, "t"> & { t: number })[] = [];
+  const unanswered: string[] = [];
 
   // A page holds its sessions' calls and the releases it shows, not what
   // this machine installed or ran.
@@ -696,7 +701,9 @@ export function events(o: EventsOptions = {}): EventsAnswer {
     } else if (wants("release")) {
       const cwds = new Set<string>();
       for (const s of got.sessions) for (const c of s.cwds) cwds.add(c);
-      out.push(...tagsIn(cwds).filter((e) => inTime(e.t)));
+      const check = folderCheck(undefined, answer);
+      out.push(...tagsIn(cwds, check).filter((e) => inTime(e.t)));
+      unanswered.push(...leftOut(check));
     }
   }
   out.sort((a, b) => b.t - a.t || a.what.localeCompare(b.what));
@@ -708,27 +715,21 @@ export function events(o: EventsOptions = {}): EventsAnswer {
     ...(page?.warnings && { warnings: page.warnings }),
     events: shown,
     ...(out.length > shown.length && { more: out.length - shown.length }),
+    ...(unanswered.length && { unanswered }),
   };
 }
 
 /** The tags of the repositories that hold the folders, each repository
- * once, its worktrees with it: when each was made, and its name. */
-function tagsIn(cwds: Iterable<string>): { t: number; kind: "release"; what: string }[] {
-  const tops: string[] = [];
+ * once, its worktrees with it: when each was made, and its name. A folder
+ * is looked into once it answered `check`, which leaves out those that did
+ * not. */
+function tagsIn(cwds: Iterable<string>, check: FolderCheck): { t: number; kind: "release"; what: string }[] {
+  const tops = new Map<string, Held>();
+  for (const [cwd, held] of checkoutsOf(cwds, check)) if (held && isDir(cwd)) tops.set(held.top, held);
   const commons = new Map<string, string>();
-  for (const cwd of [...cwds].sort()) {
-    if (tops.some((t) => cwd === t || cwd.startsWith(t + path.sep))) continue;
-    try {
-      if (!fs.statSync(cwd).isDirectory()) continue;
-    } catch {
-      continue;
-    }
-    const lines = git(["rev-parse", "--show-toplevel", "--git-common-dir"], cwd).split("\n");
-    if (lines.length < 2 || !lines[0]) continue;
-    const top = path.resolve(lines[0]);
-    tops.push(top);
-    const common = path.resolve(cwd, lines[1]);
-    if (!commons.has(common)) commons.set(common, top);
+  for (const top of [...tops.keys()].sort()) {
+    const at = repoAt(top, tops.get(top)!.gitDir);
+    if (at && !commons.has(at[1])) commons.set(at[1], at[0]);
   }
   const out: { t: number; kind: "release"; what: string }[] = [];
   for (const [common, top] of commons) {
@@ -820,6 +821,7 @@ export interface PrsAnswer {
   unchecked?: number;
   unreadable?: number;
   unplaced?: number;
+  unanswered?: string[];
 }
 
 /** A pull request as kept from the forge. */
@@ -1134,31 +1136,27 @@ interface Checkout {
 // A reflog line: the old and new commits, who, when, and its message.
 const MOVE = / (\d+) [+-]\d{4}\tcheckout: moving from (\S+) to (\S+)$/;
 
-/** The checkout a folder or file is in, from the nearest folder of it that
- * exists, as a file written later or deleted since is in its checkout; null
- * where it is in none; "gone" where it is missing and in none, as in a
- * worktree removed once its work merged. `known` keeps them by place and by
- * checkout. */
-function checkoutOf(place: string, known: Map<string, Checkout | null | "gone">): Checkout | null | "gone" {
+/** The checkout a folder or file is in, as `held` has it (`checkoutsOf`):
+ * that of the nearest folder of it that exists, as a file written later or
+ * deleted since is in its checkout; null where it is in none, or in none
+ * known as a folder it hangs on did not answer; "gone" where it is missing
+ * and in none, as in a worktree removed once its work merged. A place
+ * `held` lacks is asked of `check` alone. `known` keeps them by place and
+ * by checkout. */
+function checkoutOf(
+  place: string,
+  known: Map<string, Checkout | null | "gone">,
+  held: Map<string, Held | null | false>,
+  check: FolderCheck,
+): Checkout | null | "gone" {
   if (known.has(place)) return known.get(place)!;
-  let d = place;
-  while (!isDir(d) && path.dirname(d) !== d) d = path.dirname(d);
+  if (!held.has(place)) held.set(place, checkoutsOf([place], check).get(place)!);
+  const h = held.get(place)!;
   let c: Checkout | null | "gone" = null;
-  // The nearest folder holding .git, a folder or a worktree's file.
-  for (; ; d = path.dirname(d)) {
-    const kept = known.get("\0" + d);
-    if (kept !== undefined) {
-      c = kept;
-      break;
-    }
-    if (fs.existsSync(path.join(d, ".git"))) {
-      c = readCheckout(d);
-      known.set("\0" + d, c);
-      break;
-    }
-    if (path.dirname(d) === d) break;
-  }
-  if (c === null && !fs.existsSync(place)) c = "gone";
+  if (h) {
+    c = known.get("\0" + h.top) ?? readCheckout(h.top);
+    known.set("\0" + h.top, c);
+  } else if (h === null && !fs.existsSync(place)) c = "gone";
   known.set(place, c);
   return c;
 }
@@ -1208,8 +1206,12 @@ function readCheckout(top: string): Checkout {
  * and -C followed: `git worktree add` with -b, -B, a branch after the folder,
  * detached at its tip or not, or the folder's name, else none, and the
  * checkout it adds it from; and `git checkout` or `git switch` to a branch,
- * new or not. */
-export function branchMoves(command: string, cwd: string): { dir: string; branch: string | null; from?: string }[] {
+ * new or not. A word naming a file, as `fileAt` tells, names no branch. */
+export function branchMoves(
+  command: string,
+  cwd: string,
+  fileAt: (f: string) => boolean = isFile,
+): { dir: string; branch: string | null; from?: string }[] {
   const out: { dir: string; branch: string | null; from?: string }[] = [];
   // A branch's name, not a remote's, a commit's or a file's.
   const named = (w: string | undefined, at: string) =>
@@ -1217,7 +1219,7 @@ export function branchMoves(command: string, cwd: string): { dir: string; branch
     !/^(origin|upstream)\/|^[0-9a-f]{7,40}$|^HEAD|^[.~/]|\.(ts|tsx|js|mjs|json|md|st|ston|txt|py|go|ya?ml|css|html)$/.test(
       w,
     ) &&
-    !isFile(path.resolve(at, w))
+    !fileAt(path.resolve(at, w))
       ? w
       : null;
   for (const { words, at: base } of commandParts(command, cwd)) {
@@ -1298,17 +1300,29 @@ interface PrWork {
   forge: ReturnType<typeof forgePrs>;
   kept: Kept;
   unplaced: number;
+  /** The folders that did not answer a look, whose calls are placed in no
+   * checkout. */
+  unanswered: string[];
 }
 
 /** The sessions whose calls ran on the pull requests that prs lists, or
  * created them, by host and id, and when the first of those calls started
- * and the last ended, in seconds; null where none ran. */
+ * and the last ended, in seconds; null where none ran; and the folders that
+ * did not answer `answer`, whose calls are placed on none. */
 export function prSessions(
   o: PrsOptions,
-): { sessions: { host: HostName; id: string }[]; first: number | null; last: number | null } | Missing {
+  answer: Answer = answering,
+):
+  | {
+      sessions: { host: HostName; id: string }[];
+      first: number | null;
+      last: number | null;
+      unanswered: string[];
+    }
+  | Missing {
   let work: PrWork;
   try {
-    work = prWork(o);
+    work = prWork(o, answer);
   } catch (e) {
     if (e instanceof NotFound) return e.missing;
     throw e;
@@ -1320,16 +1334,21 @@ export function prSessions(
     sessions: [...sessions.values()],
     first: all.length ? Math.min(...all.map((w) => w.t)) : null,
     last: all.length ? Math.max(...all.map((w) => w.end ?? w.t)) : null,
+    unanswered: work.unanswered,
   };
 }
 
 /** Each pull request prs would list, with every session whose calls ran on
  * it or that created it, and whether that session's calls on it rest on one
- * weak clue: what a check of the placement against known work reads. */
-export function prPlacements(o: PrsOptions): { pr: string; sessions: { ref: string; weak: boolean }[] }[] | Missing {
+ * weak clue: what a check of the placement against known work reads. A
+ * place is looked into once it answers `answer`. */
+export function prPlacements(
+  o: PrsOptions,
+  answer: Answer = answering,
+): { pr: string; sessions: { ref: string; weak: boolean }[] }[] | Missing {
   let work: PrWork;
   try {
-    work = prWork(o);
+    work = prWork(o, answer);
   } catch (e) {
     if (e instanceof NotFound) return e.missing;
     throw e;
@@ -1469,18 +1488,19 @@ export function summaryOf(lines: readonly PrLine[], endOf: (l: PrLine) => number
  * places the call, when one repository has pull requests of that name. A
  * branch reused goes to the first pull request whose span holds the call. A
  * pull request a session created, with no call on its branch, is listed
- * with none.
+ * with none. A place is looked into once it answers, as `answer` tells
+ * (`answering`).
  */
-export function prs(o: PrsOptions): PrsAnswer | Missing {
+export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Missing {
   const limit = o.limit ?? 10;
   let work: PrWork;
   try {
-    work = prWork(o);
+    work = prWork(o, answer);
   } catch (e) {
     if (e instanceof NotFound) return e.missing;
     throw e;
   }
-  const { got, lines, forge, kept, unplaced } = work;
+  const { got, lines, forge, kept, unplaced, unanswered } = work;
   lines.sort((a, b) => b.active - a.active || (a.line.pr < b.line.pr ? -1 : 1));
   const shown = lines.slice(0, limit).map((l) => l.line);
   const { details, unchecked } = forgeDetails(
@@ -1511,10 +1531,11 @@ export function prs(o: PrsOptions): PrsAnswer | Missing {
     ...(unchecked.length && { unchecked: unchecked.length }),
     ...(unreadable && { unreadable }),
     ...(unplaced && { unplaced }),
+    ...(unanswered.length && { unanswered }),
   };
 }
 
-function prWork(o: PrsOptions): PrWork {
+function prWork(o: PrsOptions, answer: Answer = answering): PrWork {
   const match = toolMatcher(o.tools);
   const queries = (o.args ?? []).map(parseQuery).filter((q) => q.length);
   const counted = (name: string, input: unknown) =>
@@ -1593,8 +1614,10 @@ function prWork(o: PrsOptions): PrWork {
     return spelled.get(k)!;
   };
   // The branches the calls put folders on: the branch of a folder since
-  // removed.
+  // removed. The commands that may, read once the folders they name
+  // answered.
   const added: { dir: string; branch: string | null; from?: string; t: number }[] = [];
+  const moving: { command: string; cwd: string; t: number }[] = [];
   // The folders git ran in: a folder removed since was a checkout.
   const gitRan = new Set<string>();
   // The scripts the calls wrote with a here-document, by their files.
@@ -1607,7 +1630,7 @@ function prWork(o: PrsOptions): PrWork {
     if (r.type === "call") {
       const command = shellOf(r.name, r.input) ?? "";
       if (r.cwd !== null && r.t !== null && /\b(worktree|checkout|switch)\b/.test(command))
-        for (const a of branchMoves(command, r.cwd)) added.push({ ...a, t: r.t });
+        moving.push({ command, cwd: r.cwd, t: r.t });
       // A script a call writes moves folders when a call, this one or a
       // later one, runs it, from the folder it runs in.
       if (r.cwd !== null && r.t !== null && (command.includes("<<") || (scripts.size && /[/.]/.test(command))))
@@ -1615,8 +1638,7 @@ function prWork(o: PrsOptions): PrWork {
           if ("write" in e) {
             if (/\b(worktree|checkout|switch)\b/.test(e.text)) scripts.set(e.write, e.text);
             else scripts.delete(e.write);
-          } else if (scripts.has(e.run))
-            for (const a of branchMoves(scripts.get(e.run)!, e.at)) added.push({ ...a, t: r.t });
+          } else if (scripts.has(e.run)) moving.push({ command: scripts.get(e.run)!, cwd: e.at, t: r.t });
       if (r.cwd !== null && /\bgit\b/.test(command)) for (const g of gitPlaces(command, r.cwd)) gitRan.add(g);
       if (r.name === null || !inTime(r.t)) return;
       if (r.id !== null && /\bgh\s+pr\s+create\b/.test(command) && opener(command, r.cwd ?? "/")?.words[0] === "gh")
@@ -1693,6 +1715,38 @@ function prWork(o: PrsOptions): PrWork {
   };
   const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? wanted : () => false), found);
   const ids = new Set(got.sessions.map((s) => s.id));
+  // Every place looked into below, asked first, all at once: where the
+  // calls acted and ran, the folders commands put on a branch and added
+  // them from, and the words of theirs that may name a file, and where gh
+  // pr create ran. A folder that did not answer is not looked into.
+  const check = folderCheck(undefined, answer);
+  const places = new Set<string>();
+  const noted = (f: string) => {
+    places.add(f);
+    return false;
+  };
+  for (const m of moving)
+    for (const a of branchMoves(m.command, m.cwd, noted)) {
+      places.add(a.dir);
+      if (a.from !== undefined) places.add(a.from);
+    }
+  for (const w of work) {
+    places.add(w.place);
+    places.add(w.cwd);
+  }
+  for (const [k, { command }] of creating) {
+    const w = byId.get(k);
+    const at = w && opener(command, w.cwd)?.at;
+    if (at) places.add(at);
+  }
+  const held = checkoutsOf(places, check);
+  // A place is looked at where it answered, and all its folders hang on.
+  const answers = (p: string) => {
+    const h = held.get(p);
+    return h !== undefined && h !== false;
+  };
+  for (const m of moving)
+    for (const a of branchMoves(m.command, m.cwd, (f) => answers(f) && isFile(f))) added.push({ ...a, t: m.t });
   // A call's branch is the branch of the checkout it acted in at the
   // time, which the host's record does not tell where the call acted
   // elsewhere than its folder; where the checkout is gone, the branch the
@@ -1705,7 +1759,7 @@ function prWork(o: PrsOptions): PrWork {
   const within = (place: string, dir: string) => place === dir || place.startsWith(dir + path.sep);
   const missing = new Map<string, boolean>();
   const isMissing = (d: string) => {
-    if (!missing.has(d)) missing.set(d, !isDir(d));
+    if (!missing.has(d)) missing.set(d, answers(d) && !isDir(d));
     return missing.get(d)!;
   };
   // The folders the calls put on a branch, the deepest first, each with
@@ -1763,13 +1817,13 @@ function prWork(o: PrsOptions): PrWork {
     const { list, before } = movesTo(place, t);
     let from: string | undefined;
     for (let k = before - 1; k >= 0 && from === undefined; k--) from = list[k].from;
-    const c = from === undefined ? null : checkoutOf(from, checkouts);
+    const c = from === undefined ? null : checkoutOf(from, checkouts, held, check);
     return c === null || c === "gone" || c.repo === null ? null : spell(c.repo);
   };
   let unplaced = 0;
   for (const w of work) {
     if (!ids.has(w.holder) || asking.asks(w.holder, w.t)) continue;
-    let c = checkoutOf(w.place, checkouts);
+    let c = checkoutOf(w.place, checkouts, held, check);
     // A folder removed inside another checkout, as a worktree in its
     // repository's own folder, is gone: the checkout above is another's.
     const inGoneCwd = within(w.place, w.cwd) && isMissing(w.cwd);
@@ -1869,7 +1923,7 @@ function prWork(o: PrsOptions): PrWork {
   }
   // The repository and branch of the checkout a folder is in at `t`.
   const checkoutAt = (place: string, t: number) => {
-    const c = checkoutOf(place, checkouts);
+    const c = checkoutOf(place, checkouts, held, check);
     return c === null || c === "gone"
       ? { repo: null, branch: null }
       : {
@@ -1984,5 +2038,5 @@ function prWork(o: PrsOptions): PrWork {
       },
     });
   }
-  return { got, lines, forge, kept, unplaced };
+  return { got, lines, forge, kept, unplaced, unanswered: leftOut(check) };
 }

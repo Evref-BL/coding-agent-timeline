@@ -399,7 +399,9 @@ What changed on this machine, newest first, by `kind`:
 - `config`: a settings file, `.mcp.json` or a hook written by a call.
 - `guidance`: a CLAUDE.md, an AGENTS.md, a memory, a skill, an agent or a
   command written by a call.
-- `release`: a tag in a repository the sessions worked in.
+- `release`: a tag in a repository the sessions worked in. A folder is
+  looked into only once it answers, as the build's are: `unanswered` names
+  those that did not within 4 s, whose tags are not listed.
 
 A file written several times in one turn is one change, `n` counting the
 writes; `ref` names the first call, which `show` opens. A write that failed
@@ -460,7 +462,10 @@ request's calls by what says it:
   none.
 
 `unplaced` counts the calls in removed folders that git ran in that nothing
-placed.
+placed. A place is looked into only once it answers, as the build's folders
+are ([Where the data comes from](where-the-data-comes-from.md)):
+`unanswered` names the folders that did not within 4 s, whose calls are on
+no branch known.
 
 A checkout's repository is that of its GitHub remote; a worktree since
 removed is of the checkout it was added from. A call is on a pull request of
@@ -572,7 +577,8 @@ person the address: the page holds their prompts, and is theirs to open.
 - **Sessions**: the sessions in scope, Claude Code's and Codex's, as
   `sessions` finds them; with `--repo NAME`, owner/name or name, those whose
   calls ran on that repository's pull requests, or created one, as `prs`
-  places them.
+  places them; `unanswered` names the folders that did not answer, as
+  `prs` does.
 - **Window**: `--since` and `--until`, else from the start of the first of
   those calls to the end of the last with `--repo`, else from the sessions'
   first record to their last, a minute wider each side. The page holds what

@@ -6,8 +6,19 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
-import { answering, findRepos, grantsOf, mountPoints, parseMounts, readGit } from "../lib/git.ts";
+import {
+  answering,
+  checkoutsOf,
+  findRepos,
+  folderCheck,
+  grantsOf,
+  leftOut,
+  mountPoints,
+  parseMounts,
+  readGit,
+} from "../lib/git.ts";
 import { Pattern, sorted } from "../lib/text.ts";
+import { touching } from "./fixture/touching.ts";
 import { quietly } from "../lib/log.ts";
 
 test("a mount table names the folders of file systems that may not answer", () => {
@@ -240,6 +251,151 @@ test("the walk for repositories looks only where an answer is sure", (t) => {
     assert.deepEqual(tops([path.join("/System/Volumes/Data", real)], mounts, none), ["a"]);
     assert.deepEqual(tops([root], new Set([path.join(real, "MOUNTED")]), none), ["a"]);
   }
+});
+
+test("the checkout of each place is read once it answered, all asked at once", (t) => {
+  if (spawnSync("git", ["--version"]).error) return t.skip("no git");
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "cat-git-held-")));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const at = (...p: string[]) => path.join(tmp, ...p);
+  fs.mkdirSync(at("shop", "lib"), { recursive: true });
+  fs.mkdirSync(at("loose"));
+  gitIn(at("shop"), "init", "-q");
+  gitIn(at("shop"), "commit", "-q", "--allow-empty", "-m", "one");
+  // A worktree whose git folder is in another repository's, which may not
+  // answer.
+  fs.mkdirSync(at("kept"));
+  gitIn(at("kept"), "init", "-q");
+  gitIn(at("kept"), "commit", "-q", "--allow-empty", "-m", "one");
+  gitIn(at("kept"), "worktree", "add", "-q", at("wt"));
+  // A .git that links to a git folder elsewhere; a worktree's git folder
+  // naming the repository's elsewhere than above it.
+  fs.mkdirSync(at("hidden", "g"), { recursive: true });
+  fs.writeFileSync(at("hidden", "g", "HEAD"), "ref: refs/heads/main\n");
+  fs.mkdirSync(at("linked"));
+  fs.symlinkSync(at("hidden", "g"), at("linked", ".git"), "junction");
+  fs.mkdirSync(at("gd", "w2"), { recursive: true });
+  fs.writeFileSync(at("gd", "w2", "HEAD"), "ref: refs/heads/w2\n");
+  fs.writeFileSync(at("gd", "w2", "commondir"), at("far", "c.git") + "\n");
+  fs.mkdirSync(at("far", "c.git"), { recursive: true });
+  fs.mkdirSync(at("w2"));
+  fs.writeFileSync(at("w2", ".git"), `gitdir: ${at("gd", "w2")}\n`);
+  // A folder reached through a link, its real one in a mount.
+  fs.mkdirSync(at("mnt", "x"), { recursive: true });
+  fs.symlinkSync(at("mnt", "x"), at("near"), "junction");
+  const places = {
+    file: at("shop", "lib", "x.ts"),
+    sub: at("shop", "lib"),
+    gone: at("shop", "lib", "new", "y.ts"),
+    nul: at("shop", "a\0b.ts"),
+    loose: at("loose", "z.ts"),
+    wt: at("wt", "w.ts"),
+    linked: at("linked", "l.ts"),
+    w2: at("w2", "v.ts"),
+    near: at("near", "n.ts"),
+  };
+  const asked: string[][] = [];
+  const read = (silent: (d: string) => boolean = () => false) => {
+    asked.length = 0;
+    const check = folderCheck(new Set([at("mnt")]), (dirs) => {
+      // As the child's arguments: a NUL ends the run.
+      if (dirs.some((d) => d.includes("\0"))) throw new TypeError("a path holding a NUL");
+      asked.push(dirs);
+      return new Map(dirs.map((d) => [d, !silent(d)]));
+    });
+    const held = checkoutsOf(Object.values(places), check);
+    return [
+      Object.fromEntries(
+        Object.entries(places).map(([k, p]) => {
+          const h = held.get(p);
+          return [k, h ? path.basename(h.top) + (h.gitDir ? "+" : "") : h];
+        }),
+      ),
+      leftOut(check),
+    ];
+  };
+  const under = (dir: string) => (d: string) => d === dir || d.startsWith(dir + path.sep);
+  // A file, one written since below it, a name no file has, a folder in
+  // none, worktrees, a .git link, a folder through a link.
+  const all = {
+    file: "shop",
+    sub: "shop",
+    gone: "shop",
+    nul: "shop",
+    loose: null,
+    wt: "wt+",
+    linked: "linked+",
+    w2: "w2+",
+    near: null,
+  };
+  if (process.platform === "win32") {
+    // Nothing is asked; a junction may read as a link or as a folder.
+    const [got, left] = read() as [Record<string, unknown>, string[]];
+    delete got.linked;
+    const { linked: _, ...rest } = all;
+    return assert.deepEqual([got, left], [rest, []]);
+  }
+  assert.deepEqual(read(), [all, []]);
+  // Asked at once: what they hang on, the places and their folders, their
+  // real folders' grants, the git folders and what they hang on, the
+  // repositories' git folders.
+  assert.ok(asked.length <= 6, JSON.stringify(asked));
+  // A git folder elsewhere, or the repository's it names, that does not
+  // answer: the checkout is not known, and nothing in it is looked into.
+  const [quiet, touched] = touching(at("hidden"), () => read(under(at("hidden"))));
+  assert.deepEqual([quiet, touched], [[{ ...all, linked: false }, [at("hidden", "g")]], []]);
+  assert.deepEqual(read(under(at("kept", ".git"))), [{ ...all, wt: false }, [at("kept", ".git", "worktrees", "wt")]]);
+  assert.deepEqual(read(under(at("far"))), [{ ...all, w2: false }, [at("far", "c.git")]]);
+  // A folder that does not answer, a file in it that does: the folder is
+  // named, once.
+  const quietLib = { ...all, file: false, sub: false, gone: false };
+  assert.deepEqual(read(under(at("shop", "lib"))), [quietLib, [at("shop", "lib")]]);
+  // Only below it, what answered: the folder itself is not looked into.
+  const [exact, inLib] = touching(at("shop", "lib"), () => read((d) => d === at("shop", "lib")));
+  assert.deepEqual(
+    [exact, sorted(inLib.filter((p) => p === at("shop", "lib") || path.dirname(p) === at("shop", "lib")))],
+    [
+      [quietLib, [at("shop", "lib")]],
+      [at("shop", "lib", "new"), at("shop", "lib", "x.ts")],
+    ],
+  );
+  // A folder that answers below one that does not: not looked up past it.
+  assert.deepEqual(
+    read((d) => d === at("shop")),
+    [{ ...quietLib, nul: false }, [at("shop")]],
+  );
+  // A link whose real folder is in a mount that does not answer.
+  assert.deepEqual(read(under(at("mnt"))), [{ ...all, near: false }, [at("mnt")]]);
+});
+
+test("the folders left out are named once each, the outermost", () => {
+  const at = (...p: string[]) => path.join(path.parse(process.cwd()).root, ...p);
+  const check = folderCheck(new Set(), () => new Map());
+  for (const g of [at("opt", "x", "proj"), at("opt", "x", "proj", "sub"), at("opt", "y")]) check.leave(g, 1);
+  if (process.platform === "darwin") {
+    // The same folder by the Data volume's path, or in another case.
+    check.leave("/System/Volumes/Data/opt/x/proj", 1);
+    check.leave("/opt/Y", 1);
+  }
+  assert.deepEqual(
+    leftOut(check),
+    sorted([at("opt", "x", "proj"), process.platform === "darwin" ? "/opt/Y" : at("opt", "y")]),
+  );
+});
+
+test("a check asks many folders in as many children as their names need", () => {
+  const sizes: number[] = [];
+  const check = folderCheck(new Set(), (dirs) => {
+    sizes.push(dirs.reduce((n, d) => n + d.length + 1, 0));
+    return new Map(dirs.map((d) => [d, true]));
+  });
+  const many = Array.from({ length: 3000 }, (_, i) =>
+    path.join(path.parse(process.cwd()).root, "x".repeat(80), String(i)),
+  );
+  check.ask(many);
+  if (process.platform === "win32") return assert.deepEqual(sizes, []);
+  assert.ok(sizes.length > 1 && sizes.every((n) => n <= 100_000), JSON.stringify(sizes));
+  assert.ok(many.every(check.reached));
 });
 
 /** Runs git in `cwd` as a tester, and says what it wrote. */

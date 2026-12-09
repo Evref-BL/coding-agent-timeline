@@ -16,6 +16,7 @@ import { branchMoves, calls, changeKind, events, prs, toolMatcher } from "../lib
 import type { CallsAnswer, CallsOptions, EventsAnswer, PrsAnswer } from "../lib/work.ts";
 import { ALREADY_OPEN, couldOpen, openedWhileRan } from "../lib/forges.ts";
 import { session, text } from "./fixture/make.ts";
+import { silentAt, touching } from "./fixture/touching.ts";
 
 const A = "aaaa0001-0000-4000-8000-000000000001",
   K = "aaaa0002-0000-4000-8000-000000000002",
@@ -303,6 +304,17 @@ describe("events", () => {
     );
   });
 
+  test("looks into no folder that does not answer, and names it", (t) => {
+    if (process.platform === "win32") return t.skip("nothing is asked on Windows");
+    // As the answer shows it: from ~ in the account's home.
+    const own = process.platform === "darwin" ? os.userInfo().homedir : os.homedir();
+    const shown = repo.startsWith(own + path.sep) ? "~" + repo.slice(own.length) : repo;
+    const [a, touched] = touching(repo, () => events({ kinds: ["release"] }, silentAt(repo)));
+    assert.deepEqual([a.events, a.unanswered, touched], [[], [shown], []]);
+    const b = events({ kinds: ["release"] }, (dirs) => new Map(dirs.map((d) => [d, true])));
+    assert.deepEqual([b.events.map((e) => e.what), b.unanswered], [["tagged repo v1.0.0"], undefined]);
+  });
+
   test("keeps the kinds and the time asked for, and as many as asked", () => {
     assert.deepEqual(
       all({ kinds: ["plugin"], since: at(9) }).events.map((e) => e.what),
@@ -404,7 +416,10 @@ describe("prs", () => {
         old_string: "a",
         new_string: "b",
       })
-      .result(T(13, 31, 1), "toolu_p8", "ok");
+      .result(T(13, 31, 1), "toolu_p8", "ok")
+      // On main: a word that could name a file.
+      .call(T(13, 40), "toolu_p11", "Bash", { command: `git -C ${shop} checkout feature-z` })
+      .result(T(13, 40, 1), "toolu_p11", "error: pathspec 'feature-z' did not match", true);
     put(path.join(root, ".claude", "projects", folderOf(root), `${S}.jsonl`), s.lines);
 
     // A gh that answers from a file, and logs each run.
@@ -496,6 +511,65 @@ describe("prs", () => {
     assert.deepEqual(
       answer({ state: "merged" }).prs.map((p) => p.pr),
       ["example/shop#7"],
+    );
+  });
+
+  test("looks into no place that does not answer, and names it", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    const [a, touched] = touching(shop, () => prs({ all: true }, silentAt(shop)) as PrsAnswer);
+    assert.deepEqual([a.unanswered, touched], [[shop], []]);
+    // The calls in the checkout are on no branch known; the worktree added
+    // from it is of a repository known by its branch's name alone.
+    assert.deepEqual(
+      a.prs.map((p) => [p.pr, p.calls, p.evidence ?? null, p.named ?? 0, p.created ?? null]),
+      [
+        ["example/shop#8", 2, { command: 2 }, 2, null],
+        ["example/shop#7", 0, null, 0, ref(S, "toolu_p3")],
+      ],
+    );
+    // A folder gone that does not answer is not taken for gone: its calls
+    // are on no branch known.
+    const gone = path.join(root, "gone-wt");
+    const [b, inGone] = touching(root, () => prs({ all: true }, silentAt(gone)) as PrsAnswer);
+    assert.deepEqual(
+      [b.unanswered, inGone.filter((p) => p.startsWith(gone)), b.prs.map((p) => [p.pr, p.calls])],
+      [[gone], [], [["example/shop#7", 3]]],
+    );
+  });
+
+  test("asks at once every place it will look into, where git runs in a here-document too", () => {
+    const S2 = "bbbb0002-0000-4000-8000-000000000002";
+    const other = path.join(tmp, "prs-here"),
+      wt = path.join(other, "wt-q"),
+      out = path.join(other, "out");
+    // Git and gh run elsewhere than the call's folder, its place.
+    const s = session(S2, other)
+      .prompt(T(10, 30), "A worktree")
+      .call(T(10, 31), "toolu_h1", "Bash", {
+        command: `bash <<'EOF'\ngit -C ${shop} worktree add -b feat-q ${wt}\nEOF`,
+      })
+      .result(T(10, 31, 1), "toolu_h1", "")
+      .call(T(10, 40), "toolu_h2", "Bash", { command: `bash <<'EOF'\ncd ${out} && gh pr create --fill\nEOF` })
+      .result(T(10, 40, 2), "toolu_h2", "https://github.com/example/shop/pull/9");
+    put(path.join(other, ".claude", "projects", folderOf(other), `${S2}.jsonl`), s.lines);
+    process.env.CLAUDE_CONFIG_DIR = path.join(other, ".claude");
+    process.env.PATH = path.join(root, "nowhere");
+    const batches: string[][] = [];
+    try {
+      prs({ all: true }, (dirs) => {
+        batches.push(dirs);
+        return new Map(dirs.map((d) => [d, true]));
+      });
+    } finally {
+      process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
+    }
+    // The places are asked in one go: the checkout the worktree is added
+    // from and where gh ran with the call's own.
+    const places = batches.find((b) => b.includes(other)) ?? [];
+    assert.ok(
+      [shop, out].every((p) => places.includes(p)),
+      JSON.stringify(batches),
     );
   });
 
