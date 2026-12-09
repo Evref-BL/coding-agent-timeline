@@ -16,7 +16,7 @@ import type { Missing, ResolveAnswer, SearchAnswer, SessionsAnswer, TurnAnswer }
 import type { CallsAnswer } from "../lib/work.ts";
 import { codex } from "../lib/hosts/codex.ts";
 import type { CallRecord, MessageRecord, ResultRecord, SourceRecord, UsageRecord } from "../lib/sources.ts";
-import { CODEX, makeCodex } from "./fixture/codex.ts";
+import { CODEX, makeCodex, makeCountsOnly } from "./fixture/codex.ts";
 
 process.env.TZ = "Europe/Paris";
 const M = CODEX.main,
@@ -229,8 +229,8 @@ describe("Codex's threads", () => {
     assert.equal(at(NESTED(2)).t, Date.parse("2026-11-03T09:00:10.500Z") / 1000);
     const usage = own.filter((r): r is UsageRecord => r.type === "usage");
     assert.deepEqual(
-      usage.map((u) => [u.response, u.model, u.input, u.cacheRead, u.output, u.turn]),
-      [["resp_1", "gpt-5.5", 200, 1000, 80, "turn-1"]],
+      usage.map((u) => [u.response, u.model, u.input, u.cacheRead, u.output, u.reasoning, u.turn]),
+      [["resp_1", "gpt-5.5", 200, 1000, 80, 30, "turn-1"]],
     );
     assert.equal(own.filter((r) => r.type === "compaction").length, 1);
     const s = got.sessions.get(M)!;
@@ -508,6 +508,57 @@ describe("the agent commands, on Codex's threads", () => {
     );
     assert.equal(placeOf("exec", { cmd: "cd lib" }, "/w"), "/w");
   });
+});
+
+test("a thread begun before Codex recorded each request's usage takes its requests from its counts until it does", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "timeline-codex-counts-"));
+  try {
+    const id = makeCountsOnly(home, path.join(tmp, "work", "shop"));
+    const out: SourceRecord[] = [];
+    const got = codex.read(
+      codex.discover(home).filter((s) => s.id === id),
+      (r) => out.push(r),
+    );
+    const usage = out.filter((r): r is UsageRecord => r.type === "usage");
+    // A request where the total grew: not the repeat, nor the estimate;
+    // then the record, not its count.
+    assert.deepEqual(
+      usage.map((u) => [u.model, u.input, u.cacheRead, u.output, u.reasoning, u.turn]),
+      [
+        ["gpt-5.4", 2000, 1000, 200, 120, "turn-1"],
+        ["gpt-5.5", 10_000, 290_000, 1000, 0, "turn-2"],
+        ["gpt-5.5", 400, 0, 50, 10, "turn-3"],
+      ],
+    );
+    // They add up to the totals the requests gave.
+    assert.equal(
+      usage.reduce((a, u) => a + u.input + u.cacheRead + u.output, 0),
+      304_200 + 450,
+    );
+    // The call stopped ends when its output says, not when it was written,
+    // in a read that leaves the call unparsed too.
+    const stoppedAt = Date.parse("2026-05-04T08:00:07.500Z") / 1000;
+    const result = out.find((r): r is ResultRecord => r.type === "result" && r.call === "call_wait1")!;
+    assert.equal(result.t, stoppedAt);
+    const results: SourceRecord[] = [];
+    codex.read(
+      codex.discover(home).filter((s) => s.id === id),
+      (r) => results.push(r),
+      () => (_line, holds) => holds === "result",
+    );
+    assert.equal(results.find((r): r is ResultRecord => r.type === "result" && r.call === "call_wait1")!.t, stoppedAt);
+    assert.equal(got.sessions.get(id)!.end, Date.parse("2026-05-04T08:40:05.000Z") / 1000);
+    // A count as the thread is opened again is no activity.
+    fs.rmSync(home, { recursive: true, force: true });
+    makeCountsOnly(home, path.join(tmp, "work", "shop"), false);
+    const reopened = codex.read(
+      codex.discover(home).filter((s) => s.id === id),
+      () => {},
+    );
+    assert.equal(reopened.sessions.get(id)!.end, Date.parse("2026-05-04T08:31:10.200Z") / 1000);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("a subagent is the call's that spawned it, whatever copy of that call is read too", () => {

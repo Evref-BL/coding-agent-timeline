@@ -12,6 +12,7 @@ import { ArgumentError } from "../lib/errors.ts";
 import { cost } from "../lib/spend.ts";
 import type { CostAnswer, CostOptions } from "../lib/spend.ts";
 import { session, text } from "./fixture/make.ts";
+import { makeCountsOnly } from "./fixture/codex.ts";
 
 const A = "cccc0001-0000-4000-8000-000000000001",
   K = "cccc0002-0000-4000-8000-000000000002",
@@ -181,6 +182,25 @@ test("lists the models with no price, their requests counted, at no cost", () =>
   const a = got({ all: false, project: "other" });
   assert.deepEqual(a.unpriced, { "gpt-5.5-codex": 1 });
   assert.deepEqual([a.total!.requests, a.total!.cost, a.total!.tokens], [1, 0, { input: 100, output: 100 }]);
+});
+
+test("says how much of the output was reasoning, where the host says", () => {
+  const was = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = path.join(tmp, "codex-counts");
+  try {
+    const orchard = path.join(tmp, "home", "orchard");
+    fs.mkdirSync(orchard, { recursive: true });
+    makeCountsOnly(process.env.CODEX_HOME, orchard);
+    const a = got({ all: false, project: "orchard" });
+    assert.deepEqual(
+      [a.total!.requests, a.total!.tokens, a.total!.reasoning, a.total!.cost],
+      [3, { input: 12_400, cacheRead: 291_000, output: 1250 }, 130, 0.45],
+    );
+    // A host that does not say has none.
+    assert.equal(got({ all: false, project: "repo" }).total!.reasoning, undefined);
+  } finally {
+    process.env.CODEX_HOME = was;
+  }
 });
 
 test("says what a dimension or a whose it does not take is", () => {

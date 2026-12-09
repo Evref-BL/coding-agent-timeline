@@ -353,6 +353,8 @@ tell why some work cost what it did. Each row and the total give:
   minutes, `cacheWrite1h` for an hour, `cacheRead` read from it, `output`,
   and `webSearch` where the requests searched the web. A kind with no tokens
   is left out;
+- `reasoning`: of the output, the tokens the model reasoned with, where the
+  host says how many, as Codex does;
 - `context`: the mean and the largest input a request sent, in tokens: what
   it read from the cache, wrote to it, and the rest;
 - `agents`: how many made them, the sessions' own agents and their

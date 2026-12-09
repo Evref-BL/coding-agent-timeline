@@ -72,7 +72,8 @@ export interface Call {
 export type Result = [t: number, failed: boolean, message: string | null];
 
 /** A model request's usage: session, time, tokens in, out, read from the
- * cache, written to it, written for an hour, web searches, model, fast mode. */
+ * cache, written to it, written for an hour, web searches, model, fast mode,
+ * and of the output, the reasoning. */
 export type Usage = [
   sid: string,
   t: number,
@@ -84,4 +85,5 @@ export type Usage = [
   web: number,
   model: string,
   fast: boolean,
+  reasoning: number,
 ];

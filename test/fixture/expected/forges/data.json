@@ -446,10 +446,17 @@
     80,
     1000,
     0,
-    1
+    1,
+    30
    ],
    "m": "gpt-5.5",
-   "c": 0,
+   "c": 0.004,
+   "ck": [
+    0.001,
+    0,
+    0.001,
+    0.002
+   ],
    "mr": {
     "gpt-5.5": 1
    },
@@ -1695,7 +1702,10 @@
   }
  },
  "prices": {
-  "ref": "https://platform.claude.com/docs/en/about-claude/pricing",
+  "ref": [
+   "https://platform.claude.com/docs/en/about-claude/pricing",
+   "https://developers.openai.com/api/docs/pricing"
+  ],
   "rows": [
    [
     "claude-opus-5-5",
@@ -1720,6 +1730,18 @@
     1,
     5,
     0.1
+   ],
+   [
+    "gpt-5.5",
+    5,
+    30,
+    0.5,
+    272000,
+    [
+     2,
+     1.5,
+     2
+    ]
    ]
   ]
  }

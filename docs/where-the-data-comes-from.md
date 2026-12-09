@@ -16,8 +16,11 @@
 - **Codex threads:** the rollouts in `~/.codex`, or under `CODEX_HOME`, read
   as Claude Code's transcripts are: see [Hosts](agent-access.md#hosts). A
   subagent is the thread a `spawn_agent` call started, its message naming its
-  row. Codex's compactions say no size, and the page holds no price for its
-  models: their requests show, their cost does not.
+  row. Codex's compactions say no size. A model request's tokens are those
+  Codex recorded of it; a thread written before Codex recorded them has
+  only its running counts, and a request is each count where the thread's
+  total grew. A call the user stopped ends when Codex says it did, not when
+  its output was written.
 - **A report's evidence:** read when the report is built, so it says how the
   machine is then: the system and processor, and the agent's version from the
   transcript. The rest is what the tools that ran give it, which the timeline
@@ -45,12 +48,18 @@
 - **Cost:** each model request's tokens at API list prices (`PRICES` in
   `lib/cost.ts`), added to its session and to the turn it belongs to, which
   keeps it by kind (input, written to the cache, read from it, output) and
-  its subagents' part apart. A response written in several parts is counted
-  once, at the largest of each count. Claude
+  its subagents' part apart. The output holds the reasoning, as it is billed;
+  where the host says how much, as Codex does, the turn keeps that too. A
+  response written in several parts is counted once, at the largest of each
+  count. Claude
   Code's own counter (`cost-state`) carries a parent's cost into its forks and
   resumes, so it is not read; on unforked sessions the two agree within a few
-  percent. The page holds the prices of the models the data names, and their
-  source, [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing).
+  percent. OpenAI's models are priced at its standard tier, a prompt past
+  its long-prompt threshold at its long-prompt rates; a model its page does
+  not list has no price: its requests show, its cost does not. The page
+  holds the prices of the models the data names, and their sources,
+  [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing)
+  and [OpenAI's](https://developers.openai.com/api/docs/pricing).
 - **Work:** a turn's work runs from its prompt to the main agent's last
   message or the end of its last call, whichever is later, and never past the
   next prompt. A subagent's calls do not stretch it: one working in the

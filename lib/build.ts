@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { KINDS, callReader } from "./calls.ts";
-import { PRICES_REF, pricesOf } from "./cost.ts";
+import { pricesFor } from "./cost.ts";
 import { PAGE_KEYS, RESOURCE_KEY, VERSION } from "./data-rules.ts";
 import { readData } from "./data.ts";
 import type { Depth as InDepth, LeftOut, PageData, PluginData as OutPlugin } from "./data.ts";
@@ -372,10 +372,7 @@ async function written({
     plugins: outPlugins,
     // The models of the sessions it holds: a report's or a page's folder
     // holds others.
-    prices: {
-      ref: PRICES_REF,
-      rows: pricesOf(new Set([...read.usage.values()].filter((u) => sidx.has(u[0])).map((u) => u[8]))),
-    },
+    prices: pricesFor([...read.usage.values()].filter((u) => sidx.has(u[0])).map((u) => u[8])),
   };
   page?.held?.(
     {

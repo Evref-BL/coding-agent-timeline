@@ -1,6 +1,7 @@
 // How the page writes dates, durations, counts, costs and links.
 
 import { D, T0 } from "./data.ts";
+import { priceRefOf, priceRowOf } from "../lib/data-rules.ts";
 
 // ---- Formatting -----------------------------------------------------------
 export const dfFull = new Intl.DateTimeFormat(undefined, {
@@ -46,19 +47,29 @@ export const WORK_TIP = "less the time the agent waited for your answers, summed
 export const COST_TIP = "would cost at API list prices (subagents included), estimated from their token counts";
 export function priceTip(models) {
   const ms = [...models],
-    rows = (D.prices?.rows || []).filter(([prefix]) => ms.some((m) => m.startsWith(prefix)));
+    all = D.prices?.rows || [],
+    used = new Set(ms.map((m) => priceRowOf(all, m))),
+    rows = all.filter((r) => used.has(r));
   if (!rows.length) return "";
-  const usd = (v) => "$" + (Number.isInteger(v) ? v : v.toFixed(2));
+  // Cents, and tenths of a cent where a price has them.
+  const usd = (v) =>
+    "$" + (Number.isInteger(v) ? v : v.toFixed(Math.abs(v * 100 - Math.round(v * 100)) < 1e-9 ? 2 : 3));
+  const three = (i, o, r) => `${usd(i)} / ${usd(o)} / ${usd(r)}`;
+  // The page of each row's provider.
+  const refs = [...new Set(rows.map(([m]) => priceRefOf(m)))];
   return (
     `\n\nList prices, $ per million tokens of input / output / cache read:\n` +
     rows
-      .map(
-        ([m, i, o, r, long, times]) =>
-          `${m}: ${usd(i)} / ${usd(o)} / ${usd(r)}${long ? `, ${times}× for a prompt over ${fmtN(long)} tokens` : ""}`,
-      )
+      .map(([m, i, o, r, long, times]) => {
+        if (!long || !times) return `${m}: ${three(i, o, r)}`;
+        const [ti, to, tr] = typeof times === "number" ? [times, times, times] : times;
+        return `${m}: ${three(i, o, r)}; past ${fmtN(long)} tokens of prompt, ${three(i * ti, o * to, r * tr)}`;
+      })
       .join("\n") +
-    `\nWriting to the cache costs 1.25× input for five minutes, 2× for an hour; fast mode doubles it all; a web search costs $0.01.` +
-    (D.prices.ref ? `\nFrom ${D.prices.ref}` : "")
+    (rows.some(([m]) => m.startsWith("claude-"))
+      ? `\nClaude's: writing to the cache costs 1.25× input for five minutes, 2× for an hour; fast mode doubles it all; a web search costs $0.01.`
+      : "") +
+    (refs.length ? `\nFrom ${refs.join(" and ")}` : "")
   );
 }
 export const fmtN = (n) =>

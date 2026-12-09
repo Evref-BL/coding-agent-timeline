@@ -273,9 +273,10 @@ export function readTranscripts(
             ...(old.slice(2, 8) as number[]).map((x, i) => (got[i] > x ? got[i] : x)),
             old[8],
             old[9] || r.fast,
+            Math.max(old[10], r.reasoning),
           ] as Usage);
         } else {
-          usage.set(mid, [r.session, r.t!, ...got, r.model ?? "", r.fast] as Usage);
+          usage.set(mid, [r.session, r.t!, ...got, r.model ?? "", r.fast, r.reasoning] as Usage);
           usageAgent.set(mid, r.agent);
         }
         return;

@@ -97,6 +97,25 @@ test("a turn's cost says what its subagents' requests cost of it", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("a Codex turn says the reasoning of its output, and its prices say where they come from", async () => {
+  const thread = "019a0000-0000-7000-8000-00000000c0de";
+  await at("#ref=" + encodeURIComponent(`codex:${thread}/#1`));
+  await page.locator("#panel .meta", { hasText: " · Prompt 1 of 4 · " }).first().waitFor();
+  assert.match(await page.locator("#panel").innerText(), /Output tokens\n80\nof which 30 reasoning\n/);
+  // The prices of what is in view: OpenAI's long-prompt rates each, and
+  // OpenAI's page, Anthropic's not.
+  const tip = (await page.locator(".stat", { hasText: "at API prices" }).getAttribute("title"))!;
+  assert.match(tip, /\ngpt-5\.5: \$5 \/ \$30 \/ \$0\.50; past 272k tokens of prompt, \$10 \/ \$45 \/ \$1\n/);
+  assert.match(tip, /\nFrom https:\/\/developers\.openai\.com\/api\/docs\/pricing$/);
+  // What is in view says it of its output too.
+  await page.keyboard.press("Escape");
+  assert.match(
+    await page.locator("[data-sec=cost]").innerText(),
+    /\nOutput\n\$0\.00 · 80 tokens\nOf the output, reasoning\n30 tokens$/,
+  );
+  assert.deepEqual(errors, []);
+});
+
 test("a Codex thread's reference opens it, and its prompts and its subagent's by their numbers", async () => {
   const thread = "019a0000-0000-7000-8000-00000000c0de",
     helper = "019a0000-0000-7000-8000-0000000005ab";

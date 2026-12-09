@@ -229,6 +229,10 @@ export type UsageScope = "response" | "response-so-far" | "session-so-far";
 /** A model request's usage, in tokens: `input` neither read from the cache nor
  * written to it, so that the input sent is input + cacheRead + cacheWrite;
  * cacheWrite1h is the part of cacheWrite kept for an hour. */
+/** What a response id a host made up starts with: for a request its
+ * transcript names only by its count of tokens. */
+export const COUNTED = "counted:";
+
 export interface UsageRecord extends RecordBase {
   type: "usage";
   /** The response it counts, by its id; else the request's, else the record's. */
@@ -241,6 +245,8 @@ export interface UsageRecord extends RecordBase {
   cacheWrite: number;
   cacheWrite1h: number;
   webSearches: number;
+  /** Of the output, the tokens the model reasoned in, where the host says. */
+  reasoning: number;
   /** Whether it ran in fast mode. */
   fast: boolean;
   turn: string | null;

@@ -200,7 +200,7 @@ test("a cost at API prices says the list prices it rests on, and where they come
   const tip = await page.locator("#sub span", { hasText: "at API prices" }).getAttribute("title");
   assert.match(
     tip!,
-    /claude-haiku-4-5: \$1 \/ \$5 \/ \$0\.10\n[^]*From https:\/\/platform\.claude\.com\/docs\/en\/about-claude\/pricing$/,
+    /claude-haiku-4-5: \$1 \/ \$5 \/ \$0\.10\n[^]*\nClaude's: writing to the cache [^]*\nFrom https:\/\/platform\.claude\.com\/docs\/en\/about-claude\/pricing and https:\/\/developers\.openai\.com\/api\/docs\/pricing$/,
   );
   assert.match(
     (await page.locator(".stat", { hasText: "at API prices" }).getAttribute("title"))!,

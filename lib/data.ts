@@ -147,6 +147,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
           count("read from the cache"),
           count("written to it"),
           count("requests"),
+          count("of the output, the reasoning, where the host says").optional(),
         ])
         .describe("its turn's tokens, and its model requests"),
       m: text("the model its turn used most"),
@@ -442,7 +443,9 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       plugins: z.record(z.string(), plugin).describe("what each plugin adds, by its name"),
       prices: z
         .object({
-          ref: url("where the prices come from"),
+          ref: z
+            .union([url("the page they come from"), z.array(url("a page they come from")).min(1)])
+            .describe("where the prices come from: one page, or one for each provider"),
           rows: z
             .array(
               z.tuple([
@@ -451,7 +454,17 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
                 z.number().min(0).describe("output"),
                 z.number().min(0).describe("cache read"),
                 count("past how many tokens of prompt a long prompt's rate applies").optional(),
-                z.number().min(0).describe("how many times the rates it is").optional(),
+                z
+                  .union([
+                    z.number().min(0).describe("of every rate"),
+                    z.tuple([
+                      z.number().min(0).describe("of input"),
+                      z.number().min(0).describe("of output"),
+                      z.number().min(0).describe("of cache read"),
+                    ]),
+                  ])
+                  .describe("how many times the rates it is")
+                  .optional(),
               ]),
             )
             .describe("list prices of the models used, in US dollars per million tokens"),

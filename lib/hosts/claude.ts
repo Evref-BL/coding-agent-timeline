@@ -1116,6 +1116,7 @@ function read(
               cacheWrite: count(tok.cache_creation_input_tokens),
               cacheWrite1h: of(tok.cache_creation, "ephemeral_1h_input_tokens"),
               webSearches: of(tok.server_tool_use, "web_search_requests"),
+              reasoning: 0,
               fast: tok.speed === "fast",
               turn,
             });

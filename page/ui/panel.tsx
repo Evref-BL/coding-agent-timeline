@@ -331,10 +331,13 @@ function Cost({ a, b, shown, models }: { a: number; b: number; shown: boolean[];
     sub = 0;
   const costs = [0, 0, 0, 0],
     tokens = [0, 0, 0, 0];
+  // Of the output, the reasoning, where the hosts say.
+  let reasoning = 0;
   for (const p of P)
     if (p.t >= a && p.t <= b && shown[p.s]) {
       cost += p.c || 0;
       sub += p.sc || 0;
+      reasoning += p.tk?.[5] ?? 0;
       COST_KINDS.forEach(([, j], k) => {
         costs[k] += p.ck ? (p.ck as readonly number[])[k] : 0;
         tokens[k] += p.tk ? (p.tk as readonly number[])[j] : 0;
@@ -356,6 +359,7 @@ function Cost({ a, b, shown, models }: { a: number; b: number; shown: boolean[];
           {COST_KINDS.map(([label], k) =>
             tokens[k] ? row(label, `${fmtUsd(costs[k])} · ${fmtN(tokens[k])} tokens`) : null,
           )}
+          {reasoning ? row("Of the output, reasoning", `${fmtN(reasoning)} tokens`) : null}
           {sub ? row("By subagents", `${fmtUsd(sub)} · ${Math.round((100 * sub) / cost)}%`) : null}
         </ul>
       ) : (
@@ -725,7 +729,11 @@ function Turn({ k }: { k: number }) {
         </div>
         <Fact label="Failed calls">{pErr[k]}</Fact>
         {oneModel && <Fact label="Model requests">{tk[4].toLocaleString()}</Fact>}
-        <Fact label="Output tokens">{fmtN(tk[1])}</Fact>
+        <div>
+          <span>Output tokens</span>
+          <b>{fmtN(tk[1])}</b>
+          {tk[5] ? <span class="meta">{`of which ${fmtN(tk[5])} reasoning`}</span> : null}
+        </div>
         <div>
           <span>Input tokens</span>
           <b>{fmtN(tk[0] + tk[3])}</b> <span class="meta">{`+ ${fmtN(tk[2])} from cache`}</span>
