@@ -293,8 +293,18 @@ const within = (dir: string, d: string) => {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 };
 
-/** A thread's project: the name of the folder it started in. */
-const projectName = (cwd: string) => (cwd ? baseName(cwd.replace(/[/\\]+$/, "")) : "");
+// A chat Codex's app started outside any project gets a folder of its own,
+// named after its first words, in a folder of the day under the app's chats
+// folder: ~/Documents/Codex/2026-12-09/what-screen-do-i-have. The app takes
+// the chats folder as the chat's workspace.
+const CHAT = /^(.*[/\\]Codex)[/\\]\d{4}-\d{2}-\d{2}[/\\][^/\\]+$/;
+
+/** A thread's project: the name of the folder it started in, or for a chat
+ * of Codex's app, of its chats folder. */
+const projectName = (cwd: string) => {
+  const dir = cwd.replace(/[/\\]+$/, "");
+  return dir ? baseName(CHAT.exec(dir)?.[1] ?? dir) : "";
+};
 
 /** Whether a thread started in `dir` or under it, as its first line says. */
 function mayHaveStartedIn(source: SessionSource, dir: string): boolean {

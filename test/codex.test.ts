@@ -16,7 +16,7 @@ import type { Missing, ResolveAnswer, SearchAnswer, SessionsAnswer, TurnAnswer }
 import type { CallsAnswer } from "../lib/work.ts";
 import { codex } from "../lib/hosts/codex.ts";
 import type { CallRecord, MessageRecord, ResultRecord, SourceRecord, UsageRecord } from "../lib/sources.ts";
-import { CODEX, makeCodex, makeCountsOnly } from "./fixture/codex.ts";
+import { CODEX, makeCodex, makeCountsOnly, meta, write } from "./fixture/codex.ts";
 
 process.env.TZ = "Europe/Paris";
 const M = CODEX.main,
@@ -88,6 +88,31 @@ describe("Codex's threads", () => {
       [codex.projectOf(main), codex.mayBelongTo(fork, "LAB"), codex.mayBelongTo(fork, "shop")],
       ["shop", true, false],
     );
+  });
+
+  test("of the app's chats, each in a folder named after its first words, are of the chats folder's project", () => {
+    const root = path.join(tmp, "chats-codex"),
+      chats = path.join(tmp, "Documents", "Codex"),
+      at = "2026-12-09T09:00:00.000Z",
+      ids = ["01a00000-0000-7000-8000-000000000001", "01a00000-0000-7000-8000-000000000002"];
+    const folders = [path.join(chats, "2026-12-09", "hi"), path.join(chats, "2026-12-09", "what-screen-do-i-have")];
+    ids.forEach((id, i) =>
+      write(root, id, at, [{ timestamp: at, type: "session_meta", payload: meta(id, at, folders[i]) }], i > 0),
+    );
+    const home = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = root;
+    try {
+      const all = codex.discover();
+      assert.deepEqual(
+        all.map((s) => [codex.projectOf(s), codex.mayBelongTo(s, "codex")]),
+        [
+          ["Codex", true],
+          ["Codex", true],
+        ],
+      );
+    } finally {
+      process.env.CODEX_HOME = home;
+    }
   });
 
   // Read before its parent is: what it copied is found from the parent's rollouts.
