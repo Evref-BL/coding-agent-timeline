@@ -538,7 +538,8 @@ describe("prs", () => {
     );
   });
 
-  test("asks at once every place it will look into, where git runs in a here-document too", () => {
+  test("asks at once every place it will look into, where git runs in a here-document too", (t) => {
+    if (process.platform === "win32") return t.skip("nothing is asked on Windows");
     const S2 = "bbbb0002-0000-4000-8000-000000000002";
     const other = path.join(tmp, "prs-here"),
       wt = path.join(other, "wt-q"),
