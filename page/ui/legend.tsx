@@ -10,8 +10,9 @@ import { $ } from "../dom.ts";
 import { markOn } from "../state.ts";
 import { CTX_MAX, setMarks } from "../controls.ts";
 
-/** A mark: its key, its icon, its name and what it means. */
-type Mark = [key: string, icon: ComponentChildren, text: string, tip?: string];
+/** A mark: its key, its icon, its name and what it means; and its full
+ * name, where another group's mark has the same short one. */
+type Mark = [key: string, icon: ComponentChildren, text: string, tip?: string, full?: string];
 
 const swatch = (c: string) => <i style={{ background: c }} />;
 const tri = (fill: string) => (
@@ -20,14 +21,19 @@ const tri = (fill: string) => (
   </svg>
 );
 
+const noteMark = (
+  <svg width="10" height="10" viewBox="0 0 10 10">
+    <circle cx="5" cy="5" r="2.6" fill="none" stroke="var(--ink-3)" />
+  </svg>
+);
 const msgMark = (
   <svg width="6" height="10" viewBox="0 0 6 10">
-    <rect x="2.25" y="4" width="1.5" height="4" fill="var(--ink-2)" />
+    <rect x="2.25" y="5" width="1.5" height="4" fill="var(--ink-2)" />
   </svg>
 );
 const answerMark = (
   <svg width="6" height="10" viewBox="0 0 6 10">
-    <rect x="2" y="1" width="2" height="7" fill="var(--ink)" />
+    <rect x="2" y="1" width="2" height="8" fill="var(--ink)" />
   </svg>
 );
 const errMark = (
@@ -103,28 +109,30 @@ function marks(): [group: string, marks: Mark[]][] {
     [
       "Sessions",
       [
-        ["prompt", tri("var(--ink)"), "Prompt", "A prompt: yours, a command, a peer's message or a notification"],
+        ["prompt", tri("var(--ink)"), "Prompt", "A prompt: yours, a command or a peer's message"],
+        [
+          "+notification",
+          noteMark,
+          "Notification",
+          "A notification the agent got as a prompt, such as a background task's end",
+        ],
         ...(AP.length
           ? [
               [
                 "aprompt",
                 tri(apKind >= 0 ? `var(--${KINDS[apKind].c})` : "var(--ink-2)"),
-                "Subagent prompt",
+                "Subagent",
                 "What a subagent was told, in its own row: the prompt that started it, and each sent to it after",
+                "Subagent prompt",
               ] as Mark,
             ]
           : []),
-        [
-          "msg",
-          msgMark,
-          "Agent message",
-          "A message the agent wrote, a short tick under the prompt row: point at it to read it",
-        ],
+        ["msg", msgMark, "Message", "A message the agent wrote: point at it to read it"],
         [
           "answer",
           answerMark,
           "Answer",
-          "What the agent wrote after its last call in the turn, a taller tick under the prompt row: point at it to read it",
+          "What the agent wrote after its last call in the turn: point at it to read it",
         ],
         ["error", errMark, "Error", "A call that failed"],
         [
@@ -135,16 +143,7 @@ function marks(): [group: string, marks: Mark[]][] {
         ],
         ["branch", forkMark, "Branch", "Where a session branched from the one above it: a fork or a resume"],
         ["apiError", apiMark, "API error", "A request to the model's API that failed, then was retried"],
-        ...(CTX_MAX
-          ? [
-              [
-                "+context",
-                ctxMark,
-                "Context",
-                "A row under each session's calls: the size of its context turn by turn, each turn's largest request, on one scale for every session. It drops where the context was compacted. Off until clicked, as it makes every session's lane taller",
-              ] as Mark,
-            ]
-          : []),
+        ...(CTX_MAX ? [["+context", ctxMark, "Context", "Context size by turn, on a shared scale"] as Mark] : []),
       ],
     ],
     [
@@ -160,7 +159,7 @@ function marks(): [group: string, marks: Mark[]][] {
           "subagent",
           faded,
           "Subagent",
-          "A call made by a subagent: faded in its session's rows, at full strength in a row of its own, which its session's lane header opens",
+          "A call made by a subagent: faded in its session's rows, at full strength in its own row",
         ],
       ],
     ],
@@ -211,7 +210,7 @@ function Legend({ groups }: { groups: [group: string, marks: Mark[]][] }) {
             >
               {group}
             </button>
-            {list.map(([key, icon, text, tip]) => {
+            {list.map(([key, icon, text, tip, full]) => {
               const on = markOn(key);
               return (
                 <button
@@ -219,6 +218,7 @@ function Legend({ groups }: { groups: [group: string, marks: Mark[]][] }) {
                   data-mark={key}
                   class={on ? undefined : "off"}
                   aria-pressed={on}
+                  aria-label={full}
                   title={`${tip ? tip + "\n" : ""}${on ? "Click to hide on the timeline" : "Hidden on the timeline: click to show"}`}
                   onClick={() => setMarks([key], !on)}
                 >

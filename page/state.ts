@@ -22,16 +22,18 @@ export function failMatch(i) {
 }
 export const repoInProject = (r) => state.project < 0 || repoProj[r].has(state.project);
 // The scope says which kinds it looks in: all of them, or any few.
+// In the legend's order: the sessions and what they hold, their calls, the
+// repositories, the resources.
 export const SCOPES: Record<string, [string, string]> = {
   sessions: ["Sessions", "name, project or id"],
   prompts: ["Prompts", "text"],
-  answers: ["Agent answers", "text"],
+  answers: ["Answers", "text"],
+  calls: ["Tool calls", "tool or detail"],
   repos: ["Repositories", "name"],
   commits: ["Commits", "message or hash"],
   prs: ["Pull requests", "title or number"],
   rels: ["Releases", "repository or tag"],
   ...Object.fromEntries(RT.map((t) => [t.key, [cap(t.many), "name"]])),
-  calls: ["Tool calls", "tool or detail"],
 };
 
 // ---- State ----------------------------------------------------------------
@@ -99,8 +101,6 @@ interface FailPick {
 interface Shared {
   project: number;
   filter: string;
-  side: boolean;
-  notes: boolean;
   q: string;
   sel: number;
   pick: Readonly<Picked> | null;
@@ -154,12 +154,20 @@ function signalled<T extends object>(fields: T): T {
   }
   return out;
 }
+/** The marks hidden at the start: an export's; and where its data still
+ * says it with the toggles the legend's Subagent and Notification replaced,
+ * `side` and `notes`, the subagents' calls hidden or the notifications
+ * shown. */
+function initMarks(): string[] {
+  const marks: string[] = Array.isArray(init.marks) ? [...init.marks] : [];
+  if (init.side === false) marks.push("subagent");
+  if (init.notes === true) marks.push("+notification");
+  return marks;
+}
 export const state: State = Object.assign(
   signalled<Shared>({
     project: -1,
     filter: "",
-    side: init.side ?? true,
-    notes: init.notes ?? false,
     q: init.q ?? "",
     sel: init.sel ?? -1,
     pick: init.pick ?? null,
@@ -172,7 +180,7 @@ export const state: State = Object.assign(
     hiddenLanes: new Set(),
     solo: {},
     soloSafe: new Set(),
-    hiddenMarks: new Set(Array.isArray(init.marks) ? init.marks : []),
+    hiddenMarks: new Set(initMarks()),
   }),
   { hover: null, gut: -1, copied: -1 },
 );

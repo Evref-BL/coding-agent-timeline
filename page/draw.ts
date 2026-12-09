@@ -969,7 +969,7 @@ function drawItem(L, y) {
   let lastX = -9;
   for (let j = lowerBound(cs, drawn.a, (k) => cS[k]); j < cs.length && cS[cs[j]] <= drawn.b; j++) {
     const i = cs[j];
-    if ((cF[i] & 1 && !state.side) || !markOn(kindMark[cK[i]])) continue;
+    if ((cF[i] & 1 && !markOn("subagent")) || !markOn(kindMark[cK[i]])) continue;
     const x = Math.round(xOf(cS[i])),
       hot = (state.sel >= 0 && cP[i] === state.sel) || (qm && qm.call[i]),
       bad = cF[i] & 2 && markOn("error");
@@ -1188,8 +1188,7 @@ function drawCalls(top) {
     qm = search();
   const lastX = new Map();
   // What the calls are drawn by, read once for them all.
-  const sideOn = state.side,
-    fsel = state.fsel,
+  const fsel = state.fsel,
     kindOn = kindMark.map((m) => markOn(m)),
     subagentOn = markOn("subagent"),
     errorOn = markOn("error");
@@ -1200,9 +1199,8 @@ function drawCalls(top) {
     if (ln < 0) continue;
     const e = cS[i] + cD[i];
     if (e < va) continue;
-    if (cF[i] & 1 && !sideOn) continue;
+    if ((cF[i] & 1 && !subagentOn) || !kindOn[cK[i]]) continue;
     const side = gl >= 0 ? 0 : cF[i] & 1;
-    if (!kindOn[cK[i]] || (side && !subagentOn)) continue;
     const L = lanes[ln],
       y = L.y - top + AXIS;
     if (y + L.h < AXIS || y > H) continue;
@@ -1257,9 +1255,9 @@ function callPlaces(i, top) {
   if (cS[i] > drawn.b || cS[i] + cD[i] < drawn.a) return out;
   const x1 = Math.max(GUTTER, xOf(cS[i])),
     w = Math.max(2, xOf(cS[i] + cD[i]) - x1);
-  if (L && kRow[cK[i]] >= 0 && (gl >= 0 || !(cF[i] & 1) || state.side))
+  if (L && kRow[cK[i]] >= 0 && (gl >= 0 || !(cF[i] & 1) || markOn("subagent")))
     out.push([x1, L.y - top + AXIS + callTop(L) + rowOf(L, cK[i]) * rhOf(L), w, rhOf(L) - 1]);
-  if (!(cF[i] & 1) || state.side)
+  if (!(cF[i] & 1) || markOn("subagent"))
     for (const t of RT) {
       const m = t.callItem[i];
       if (m < 0) continue;
@@ -1334,7 +1332,7 @@ function drawSessionOverlay(L, y, s = L.s) {
     const i = ps[q],
       p = P[i];
     if (p.t > drawn.b) break;
-    if ((p.k === 4 && !state.notes) || (!markOn("prompt") && i !== state.sel)) continue;
+    if (!markOn(p.k === 4 ? "+notification" : "prompt") && i !== state.sel) continue;
     const x = xOf(p.t),
       selected = i === state.sel;
     const match = qm && qm.prompt[i];
@@ -1379,13 +1377,13 @@ function drawSessionOverlay(L, y, s = L.s) {
     }
   }
 }
-// The agent's messages, under the prompts: a short tick each, a taller one
-// where it answered. The lane's n prompts in time order, at(q) the q-th,
-// from k0 the first in view.
+// The agent's messages, on the prompts' row: a tick each, half the row's
+// height, the row's whole height where it answered. The lane's n prompts in
+// time order, at(q) the q-th, from k0 the first in view.
 function drawMessages(n, at, k0, y) {
   for (const [key, h, color, mark] of [
-    ["am", 4, colors["ink-2"], "msg"],
-    ["aa", 7, colors.ink, "answer"],
+    ["am", Math.round(PROW / 2), colors["ink-2"], "msg"],
+    ["aa", PROW, colors.ink, "answer"],
   ]) {
     if (!markOn(mark)) continue;
     ctx.fillStyle = color;
@@ -1397,7 +1395,7 @@ function drawMessages(n, at, k0, y) {
         const x = Math.round(xOf(p.t + off));
         if (x === lastM || x < GUTTER || x > W) continue;
         lastM = x;
-        ctx.fillRect(x - (h > 4 ? 1 : 0.75), y + PROW + 1 - h, h > 4 ? 2 : 1.5, h);
+        ctx.fillRect(x - (key === "aa" ? 1 : 0.75), y + PROW + 1 - h, key === "aa" ? 2 : 1.5, h);
       }
     }
   }

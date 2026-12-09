@@ -11,6 +11,7 @@ function Project() {
     <select
       id="project"
       aria-label="Project"
+      title={state.project < 0 ? "All projects" : D.projects[state.project]}
       value={String(state.project)}
       onChange={(e) => pickProject(+e.currentTarget.value)}
     >

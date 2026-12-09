@@ -328,8 +328,14 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
 
   const view = z
     .object({
-      side: z.boolean().describe("whether subagents' calls show").optional(),
-      notes: z.boolean().describe("whether the notes show").optional(),
+      side: z
+        .boolean()
+        .describe('false hides subagents\' calls, as marks holding "subagent" does: read, no longer written')
+        .optional(),
+      notes: z
+        .boolean()
+        .describe('true shows the notifications, as marks holding "+notification" does: read, no longer written')
+        .optional(),
       q: text("the search").optional(),
       scope: keys("what the search looks in").optional(),
       order: z

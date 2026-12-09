@@ -58,8 +58,8 @@ import { toInput } from "./history.ts";
 // hidden lanes and anything before or after the range are not in the file, so
 // they cannot be read from it: what crosses the range's edges is cut at them,
 // and times count from its start. Folded groups are kept: they are in view,
-// folded; so are subagent calls and notifications, which their toggles only
-// draw or not, and the export opens with the same toggles. A plugin left out
+// folded; so are subagent calls and notifications, which the legend only
+// draws or not, and the export opens with the same marks. A plugin left out
 // takes its kinds and resources out of the file: its kinds' calls go back to
 // the base's kinds, and its resources go with the lane keys, sorts and search
 // scopes naming them. The calls' details and failure messages, the base's
@@ -501,8 +501,6 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
     id: Math.random().toString(36).slice(2, 10),
     left: (Object.keys(EXPORT_KEEP) as LeftOut[]).filter((k) => leftOut(k) || (keepable(k) && !keep[k])),
     init: {
-      side: state.side,
-      notes: state.notes,
       q: keep.search ? state.q : "",
       scope: exportScope(dropped),
       order: exportOrder(laneKeys, dropped),

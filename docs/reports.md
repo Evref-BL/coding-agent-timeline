@@ -20,7 +20,7 @@ A report is for the maintainers you send it to, never for a public issue, a
 gist or a paste service. The home folder reads `~` in it, and strings shaped
 like keys and tokens, emails, your name and the machine's are blanked, as a
 best effort. The page still holds the session's prompts and answers: keep it
-on your machine, and send what its **Export view** saves. The export starts
+on your machine, and send what its **Export** saves. The export starts
 with only the calls, their tools, times, details and failures; tick what else
 to send, and preview it first.
 

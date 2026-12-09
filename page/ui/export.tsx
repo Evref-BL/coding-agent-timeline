@@ -238,7 +238,7 @@ function Contents() {
 const Export = () => (
   <Popover
     name="exp"
-    label="Export view"
+    label="Export"
     title="Save this view as a page of its own, holding only what it shows"
     onOpen={searchNow}
   >

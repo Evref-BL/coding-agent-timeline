@@ -50,12 +50,12 @@ test("a project, the subagents and the notifications filter what it counts", asy
   await page.selectOption("#project", { label: "lab" });
   await expectView("project lab");
   await page.selectOption("#project", { index: 0 });
-  await page.uncheck("#side");
+  await page.locator('[data-mark="subagent"]').click();
   await expectView("no subagents");
-  await page.check("#side");
-  await page.check("#notes");
+  await page.locator('[data-mark="subagent"]').click();
+  await page.locator('[data-mark="+notification"]').click();
   await expectView("notifications");
-  await page.uncheck("#notes");
+  await page.locator('[data-mark="+notification"]').click();
 });
 
 test("a filter keeps the sessions that pass it, counted alone, and one it cannot read keeps them all", async () => {

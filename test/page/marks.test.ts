@@ -67,8 +67,11 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
   await mark("Prompt").click();
   assert.ok(!(await has(/^Prompt \d+ ·/)), "a prompt still answers the pointer");
   await mark("Prompt").click();
-  // Context alone is off until clicked.
-  assert.deepEqual(await page.locator("#legend .off").evaluateAll((ms) => ms.map((m) => m.dataset.mark)), ["+context"]);
+  // Notification and Context alone are off until clicked.
+  assert.deepEqual(await page.locator("#legend .off").evaluateAll((ms) => ms.map((m) => m.dataset.mark)), [
+    "+notification",
+    "+context",
+  ]);
   assert.deepEqual(errors, []);
 });
 

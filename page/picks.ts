@@ -29,7 +29,7 @@ import {
   turnAt,
 } from "./data.ts";
 import { SESSION_ID } from "../lib/data-rules.ts";
-import { state, toggled, view } from "./state.ts";
+import { markOn, state, toggled, view } from "./state.ts";
 import { wrap } from "./dom.ts";
 import { agentLane, lanes, relayout, sessionLane } from "./layout.ts";
 import { shownSession } from "./lanes.ts";
@@ -132,7 +132,7 @@ export function pickSiblings(q: Readonly<Picked>) {
     return (relBy[repoOf(D.releases[q.i].r)] || []).slice().sort((x, y) => D.releases[x].t - D.releases[y].t);
   if (q.k === "call")
     return (cP[q.i] >= 0 ? pCalls[cP[q.i]] : sessCalls[cSe[q.i]]).filter(
-      (i) => state.side || !(cF[i] & 1) || i === q.i,
+      (i) => markOn("subagent") || !(cF[i] & 1) || i === q.i,
     );
   if (q.k === "session")
     return S.map((_, i) => i)

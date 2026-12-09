@@ -43,17 +43,19 @@ function Stats() {
   });
   for (const r of D.releases) if (r.t >= a && r.t <= b && repoShown[repoOf(r.r)]) rel++;
   const w = work(a, b, isShown);
+  // In the legend's order: the sessions', their calls', the repositories'.
+  // Failed goes with the calls it counts.
   const stats: [value: number | string, label: string, tip?: string][] = [
     [prompts, noun(prompts, "prompt")],
     [fmtWork(w.turns), "agent worktime", "The turns in view, " + WORK_TIP],
+    [fmtN(out), noun(out, "output token")],
+    [fmtUsd(cost), "at API prices", "What the turns started in view " + COST_TIP + priceTip(w.models.keys())],
     [calls, noun(calls, "tool call")],
     ...KINDS.slice(0, PK).map((k, j): [number, string] => [byKind[j], k.n + " " + noun(byKind[j], "call")]),
     [errs, "failed"],
     [commits, noun(commits, "commit")],
     [merged, noun(merged, "PR merged", "PRs merged")],
     [rel, noun(rel, "release")],
-    [fmtN(out), noun(out, "output token")],
-    [fmtUsd(cost), "at API prices", "What the turns started in view " + COST_TIP + priceTip(w.models.keys())],
   ];
   return (
     <>

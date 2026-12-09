@@ -28,7 +28,7 @@ import {
 } from "./data.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
 import { dateOf, dfDay, fmt, fmtDur, fmtWork } from "./format.ts";
-import { colors, settleView, state, view, type Range } from "./state.ts";
+import { colors, markOn, settleView, view, type Range } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $, actx, alignC, tip } from "./dom.ts";
 import { AXIS, GUTTER, VK, dpr, kRow, sessionLane } from "./layout.ts";
@@ -82,7 +82,7 @@ const prEnd = (p) => p.m ?? p.c ?? nowRel;
 // Calls as a thin row per kind, from t0, between rows y0 and y0 + 4 * kinds.
 function alignCalls(c, list, t0, y0, w) {
   for (const i of list) {
-    if (cF[i] & 1 && !state.side) continue;
+    if (cF[i] & 1 && !markOn("subagent")) continue;
     const r = kRow[cK[i]];
     if (r < 0) continue;
     const x1 = Math.max(GUTTER, axOf(cS[i] - t0)),
@@ -100,7 +100,7 @@ function alignCalls(c, list, t0, y0, w) {
 }
 function callAt(list, t0, el, tol, kr) {
   for (const i of list) {
-    if (kRow[cK[i]] !== kr || (cF[i] & 1 && !state.side)) continue;
+    if (kRow[cK[i]] !== kr || (cF[i] & 1 && !markOn("subagent"))) continue;
     if (cS[i] - t0 - tol <= el && cS[i] + cD[i] - t0 + tol >= el) return i;
   }
   return -1;
@@ -146,7 +146,7 @@ const ALIGN_UNITS = {
       alignCalls(c, sessCalls[R.s], R.a, y + 16, w);
       c.fillStyle = colors.ink;
       for (const k of sessPrompts[R.s]) {
-        if (P[k].k === 4 && !state.notes) continue;
+        if (P[k].k === 4 && !markOn("+notification")) continue;
         const xx = axOf(P[k].t - R.a);
         if (xx > GUTTER - 4 && xx < w + 4) triangle(c, xx, y + 3);
       }
@@ -179,7 +179,7 @@ const ALIGN_UNITS = {
     rows({ a, b }) {
       const out = [];
       P.forEach((p, k) => {
-        if (p.t >= a && p.t <= b && shownSession(p.s) && !(p.k === 4 && !state.notes)) out.push(k);
+        if (p.t >= a && p.t <= b && shownSession(p.s) && !(p.k === 4 && !markOn("+notification"))) out.push(k);
       });
       return out.map((k) => ({
         k,

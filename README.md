@@ -76,7 +76,7 @@ coding-agent-timeline --reuse   # builds the page again from the last run's data
 It writes two files: `timeline.html`, the page, and `.data.json`, the data
 behind it. The page opens in a recent browser, with no server. Both files
 contain the full text of your prompts, so keep them on your machine. To
-share part of the page, use its **Export view** button: it saves a page with
+share part of the page, use its **Export** button: it saves a page with
 only what you see and the parts you choose.
 
 To read GitHub and GitLab, add a `config.json` file to the same folder:
@@ -102,7 +102,7 @@ coding-agent-timeline report --session latest      # the most recent session
 coding-agent-timeline open report-1a2b3c4d.html    # opens a report someone sent you
 ```
 
-A report contains the session's prompts. Send only what its **Export view**
+A report contains the session's prompts. Send only what its **Export**
 saves, and send it privately, never in a public issue. [Reports](docs/reports.md)
 explains what a report contains and hides, how an agent writes one, and what
 other tools can add to it.

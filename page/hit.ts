@@ -202,7 +202,7 @@ export function hit(e) {
         const ps = sessPrompts[s];
         for (let j = lowerBound(ps, t - bd, (j) => P[j].t); j < ps.length && P[ps[j]].t <= t + bd; j++) {
           const p = P[ps[j]];
-          if ((p.k === 4 && !state.notes) || !markOn("prompt")) continue;
+          if (!markOn(p.k === 4 ? "+notification" : "prompt")) continue;
           const d = Math.abs(p.t - t);
           if (d < bd) {
             bd = d;
@@ -256,7 +256,7 @@ export function hit(e) {
         const i = cs[j];
         if (
           (k >= 0 ? cK[i] !== k : kRow[cK[i]] < 0) ||
-          (cF[i] & 1 && (!state.side || !markOn("subagent"))) ||
+          (cF[i] & 1 && !markOn("subagent")) ||
           (cA[i] >= 0 && agentLane[cA[i]] >= 0)
         )
           continue;
@@ -316,7 +316,7 @@ export function hit(e) {
       bd = tol;
     for (let j = lowerBound(cs, t - tol, (k) => cS[k]); j < cs.length && cS[cs[j]] <= t + tol; j++) {
       const i = cs[j];
-      if ((cF[i] & 1 && !state.side) || !markOn(kindMark[cK[i]])) continue;
+      if ((cF[i] & 1 && !markOn("subagent")) || !markOn(kindMark[cK[i]])) continue;
       const d = Math.abs(cS[i] - t);
       if (d <= bd) {
         bd = d;
