@@ -140,13 +140,11 @@ gesture.
 The legend above the timeline puts each mark with what it belongs to: a
 session's lane, its calls, the repositories, each plugin's resources. Click a
 mark to hide it on the timeline, a group's name to hide all of its marks, and
-again to show them; the counts stay as they are. **Context**, off until
-clicked, adds a row under each session's calls: the size of its context turn
-by turn, on one scale for every session, dropping where it was compacted.
-**Notification**, off until clicked too, shows the notifications the agent
-was given as prompts, such as a background task's end. **Subagent**, under
-Calls, hidden, takes the subagents' calls off the page: their rows, the faded
-copies in their sessions' rows, the search, Align and the resources. A kind of call hidden gives
+again to show them; the counts stay as they are. **Context** adds a row under
+each session's calls: the size of its context turn by turn, on one scale for
+every session. **Notification** shows the notifications the agent got as
+prompts. **Subagent**, under Calls, hidden, takes the subagents' calls off
+the page: their rows, the search and Align. A kind of call hidden gives
 its row to the others, and with none left a session's lane keeps only its
 prompts. The page remembers what you
 hid, and an export starts from it.

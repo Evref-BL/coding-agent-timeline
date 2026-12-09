@@ -114,7 +114,7 @@ function marks(): [group: string, marks: Mark[]][] {
           "+notification",
           noteMark,
           "Notification",
-          "A notification the agent was given as a prompt, such as a background task's end. Off until clicked",
+          "A notification the agent got as a prompt, such as a background task's end",
         ],
         ...(AP.length
           ? [
@@ -127,17 +127,12 @@ function marks(): [group: string, marks: Mark[]][] {
               ] as Mark,
             ]
           : []),
-        [
-          "msg",
-          msgMark,
-          "Message",
-          "A message the agent wrote, a tick half the prompt row's height: point at it to read it",
-        ],
+        ["msg", msgMark, "Message", "A message the agent wrote: point at it to read it"],
         [
           "answer",
           answerMark,
           "Answer",
-          "What the agent wrote after its last call in the turn, a tick the prompt row's whole height: point at it to read it",
+          "What the agent wrote after its last call in the turn: point at it to read it",
         ],
         ["error", errMark, "Error", "A call that failed"],
         [
@@ -148,16 +143,7 @@ function marks(): [group: string, marks: Mark[]][] {
         ],
         ["branch", forkMark, "Branch", "Where a session branched from the one above it: a fork or a resume"],
         ["apiError", apiMark, "API error", "A request to the model's API that failed, then was retried"],
-        ...(CTX_MAX
-          ? [
-              [
-                "+context",
-                ctxMark,
-                "Context",
-                "A row under each session's calls: the size of its context turn by turn, each turn's largest request, on one scale for every session. It drops where the context was compacted. Off until clicked, as it makes every session's lane taller",
-              ] as Mark,
-            ]
-          : []),
+        ...(CTX_MAX ? [["+context", ctxMark, "Context", "Context size by turn, on a shared scale"] as Mark] : []),
       ],
     ],
     [
@@ -173,7 +159,7 @@ function marks(): [group: string, marks: Mark[]][] {
           "subagent",
           faded,
           "Subagent",
-          "A call made by a subagent: faded in its session's rows, at full strength in a row of its own, which its session's lane header opens. Hidden, the subagents' calls leave the page: their rows, the search, Align and the resources",
+          "A call made by a subagent: faded in its session's rows, at full strength in its own row",
         ],
       ],
     ],
