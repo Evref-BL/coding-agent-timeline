@@ -2,7 +2,6 @@
 // of work on a made-up machine, built by the build itself. Nobody's sessions
 // are in it, and the same seed draws the same day.
 //   npm run screenshot
-import { chromium } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -11,6 +10,7 @@ import { writePage } from "../lib/build.ts";
 import { Rollout, meta, write as writeRollout } from "../test/fixture/codex.ts";
 import { session, text, write } from "../test/fixture/make.ts";
 import type { SessionWriter } from "../test/fixture/make.ts";
+import { launchBrowser } from "./probe/browser.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const DAY = "2026-11-02";
@@ -553,7 +553,7 @@ try {
   const data = JSON.parse(fs.readFileSync(path.join(out, ".data.json"), "utf8"));
   data.built = `${DAY}T16:45:00+00:00`;
   writePage(out, JSON.stringify(data));
-  const browser = await chromium.launch();
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage({
       viewport: { width: 1400, height: 820 },
@@ -575,8 +575,10 @@ try {
     // Away over an empty part of the timeline, which takes the button's
     // tooltip away, then off the page.
     await page.mouse.move(900, 790);
+    await page.locator("#tip").waitFor({ state: "hidden" });
     await page.waitForTimeout(100);
     await page.mouse.move(1, 1);
+    await page.locator("#tip").waitFor({ state: "hidden" });
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(ROOT, "docs", "timeline.png") });
   } finally {

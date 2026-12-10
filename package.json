@@ -63,6 +63,7 @@
     "check:placement": "node scripts/check-placement.ts",
     "schema": "node scripts/data-schema.ts",
     "screenshot": "npm run build:page && node scripts/screenshot.ts",
+    "docs:screenshots": "npm run screenshot && npm run docs:parts",
     "generate:page": "node scripts/probe/generate.ts",
     "compare:page": "node scripts/probe/compare.ts",
     "bench:page": "node scripts/probe/bench.ts",

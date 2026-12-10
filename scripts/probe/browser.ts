@@ -2,12 +2,19 @@
 // it, at the fixture's build time, and two screenshots compared pixel by
 // pixel.
 import { pathToFileURL } from "node:url";
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import { chromium, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { END } from "./generate.ts";
 
 /** Chromium's flags for screenshots that are the same from run to run:
  * partial raster and GPU raster each change a corner's pixels at times. */
 export const STEADY = ["--disable-partial-raster", "--disable-gpu-rasterization"];
+
+/** Native date fields use macOS's system locale; pictures.yml pins it to en-GB. */
+export const launchBrowser = (args: string[] = []) =>
+  chromium.launch({
+    args: [...args, "--lang=en-GB"],
+    env: { ...process.env, LANG: "en_GB.UTF-8", LC_ALL: "en_GB.UTF-8" },
+  });
 
 /** The window a page opens in. */
 export interface Viewport {
