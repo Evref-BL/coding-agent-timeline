@@ -1144,6 +1144,23 @@ body.top-folded .overview,
   min-width: 0;
   display: flex;
 }
+#markerUndo {
+  position: absolute;
+  bottom: 1rem;
+  left: 1rem;
+  z-index: 5;
+}
+#markerUndo [role="status"]:not(:empty) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  box-shadow: 0 2px 8px #0002;
+}
 .tl-box .tl-wrap {
   flex: 1;
 }
@@ -1217,6 +1234,9 @@ main.panel-folded .panel-box {
 .cursor[hidden] {
   display: none;
 }
+.cursor.aligning {
+  z-index: 5;
+}
 .cursor span {
   position: absolute;
   top: 5px;
@@ -1269,6 +1289,11 @@ main.panel-folded .panel-box {
   color: var(--ink);
   max-width: 112px;
 }
+.alignBar button {
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 4px;
+}
 #alignBtn[aria-pressed="true"] {
   color: var(--surface);
   background: var(--accent);
@@ -1300,8 +1325,11 @@ main.panel-folded .panel-box {
   margin-left: 0;
 }
 dialog.keys {
-  max-width: min(720px, calc(100vw - 32px));
-  max-height: calc(100vh - 64px);
+  width: min(90vw, 76rem);
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100vh - 2rem);
+  box-sizing: border-box;
+  overflow: auto;
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 16px 20px;
@@ -1317,12 +1345,35 @@ dialog.keys h2 {
   margin: 0 0 4px;
 }
 dialog.keys .cols {
-  columns: 2 300px;
-  column-gap: 28px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    "keys-timeline keys-selection-and-panel-history"
+    "keys-lanes-and-layout keys-lanes-and-layout"
+    "keys-align keys-markers-and-views"
+    "keys-page keys-page";
+  gap: 1rem 1.75rem;
 }
 dialog.keys section {
-  break-inside: avoid;
-  margin-top: 10px;
+  min-width: 0;
+}
+dialog.keys .keys-timeline {
+  grid-area: keys-timeline;
+}
+dialog.keys .keys-selection-and-panel-history {
+  grid-area: keys-selection-and-panel-history;
+}
+dialog.keys .keys-lanes-and-layout {
+  grid-area: keys-lanes-and-layout;
+}
+dialog.keys .keys-align {
+  grid-area: keys-align;
+}
+dialog.keys .keys-markers-and-views {
+  grid-area: keys-markers-and-views;
+}
+dialog.keys .keys-page {
+  grid-area: keys-page;
 }
 dialog.keys h3 {
   font-size: 11px;
@@ -1334,20 +1385,27 @@ dialog.keys h3 {
 }
 dialog.keys dl {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
   gap: 3px 12px;
   margin: 0;
   font-size: 12px;
 }
+/* The sections as wide as the sheet hold two columns of rows. */
+dialog.keys .keys-lanes-and-layout dl,
+dialog.keys .keys-page dl {
+  grid-template-columns: repeat(2, minmax(0, 0.8fr) minmax(0, 1.2fr));
+  column-gap: 1.75rem;
+}
 dialog.keys dt {
   color: var(--ink);
-  white-space: nowrap;
 }
 dialog.keys dd {
   margin: 0;
   color: var(--ink-2);
 }
 dialog.keys kbd {
+  display: inline-block;
+  white-space: nowrap;
   font:
     11px ui-monospace,
     SFMono-Regular,
@@ -1358,6 +1416,28 @@ dialog.keys kbd {
   border-bottom-width: 2px;
   border-radius: 4px;
   background: var(--surface-2);
+}
+@media (max-width: 60rem) {
+  dialog.keys .cols {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "keys-timeline"
+      "keys-selection-and-panel-history"
+      "keys-lanes-and-layout"
+      "keys-align"
+      "keys-markers-and-views"
+      "keys-page";
+  }
+}
+@media (max-width: 30rem) {
+  dialog.keys dl,
+  dialog.keys .keys-lanes-and-layout dl,
+  dialog.keys .keys-page dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  dialog.keys dd {
+    margin-bottom: 0.6rem;
+  }
 }
 .go {
   cursor: pointer;

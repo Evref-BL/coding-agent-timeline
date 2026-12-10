@@ -23,6 +23,80 @@ import {
 
 setUp();
 
+test("the keys sheet keeps each section visible in its own grid area", async () => {
+  await page.locator("#keysBtn").click();
+  const sections = page.locator("dialog.keys section");
+  const result = await sections.evaluateAll((els) => {
+    const boxes = els.map((el) => {
+      const box = el.getBoundingClientRect(),
+        heading = el.querySelector("h3")!,
+        head = heading.getBoundingClientRect();
+      return {
+        name: heading.textContent,
+        box: [box.left, box.top, box.right, box.bottom],
+        hit: document.elementFromPoint(head.left + head.width / 2, head.top + head.height / 2),
+        section: el,
+      };
+    });
+    return boxes.map((a, i) => ({
+      name: a.name,
+      visible: a.hit === a.section || a.section.contains(a.hit),
+      overlaps: boxes.some(
+        (b, j) => i !== j && a.box[0] < b.box[2] && a.box[2] > b.box[0] && a.box[1] < b.box[3] && a.box[3] > b.box[1],
+      ),
+    }));
+  });
+  assert.ok(
+    result.every((s) => s.visible && !s.overlaps),
+    JSON.stringify(result),
+  );
+  assert.deepEqual(errors, []);
+});
+
+test("a repository's related session row spans its linked turn, not the session's other work", async () => {
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as any;
+  data.built = "2026-11-05T12:00:00+00:00";
+  data.repos = [data.repos[1]];
+  data.repoProjects = [data.repoProjects[1]];
+  data.commitUrls = { "example/shop": data.commitUrls["example/shop"] };
+  data.commits = [data.commits[0]];
+  data.commits[0][1] = 0;
+  data.prs = [];
+  data.releases = [];
+  data.sessions[0].b = 86400;
+  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "related-span.html"))));
+  await page.locator("[data-span=all]").click();
+  await page.locator("#alignBtn").click();
+  await page.selectOption("#alignBy", "repos");
+  await page.locator("#alignRelated").click();
+  const box = (await page.locator("#align").boundingBox())!;
+  let rowY = -1;
+  for (let y = box.y + 34; y < box.y + box.height - 4; y += 3) {
+    await page.mouse.move(box.x + 60, y);
+    if ((await page.locator("#tip").innerText()).includes("Session · Price list")) {
+      rowY = y;
+      break;
+    }
+  }
+  assert.notEqual(rowY, -1, "the commit's related session row was not shown");
+  const linked = await page.evaluate((box) => {
+    const canvas = document.querySelector<HTMLCanvasElement>("#align")!,
+      tip = document.querySelector<HTMLElement>("#tip")!,
+      y = box.y + 28 + 34 + 3,
+      found: string[] = [];
+    for (let x = box.x + 45; x < box.x + box.width - 4; x += 2) {
+      canvas.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+      if (tip.innerText.includes("Linked ")) found.push(tip.innerText);
+    }
+    return found;
+  }, box);
+  assert.ok(linked.length > 0, "the linked turn was not drawn in the related row");
+  assert.ok(!linked.some((tip) => /Linked .* \+\d+ min/.test(tip)), "an unrelated later turn appeared in the row");
+  assert.deepEqual(errors, []);
+});
+
 test("the header's Clear takes off what a click or a search left highlighted, wherever the panel is", async () => {
   await page.keyboard.press("Escape");
   await page.fill("#from", "2026-11-02T09:59");
@@ -80,6 +154,93 @@ test("back and forward go through what was selected, ‹ › as the browser's ow
   await page.goBack();
   await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Read");
   await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+});
+
+test("Alt-scroll over the panel steps selection history once per burst", async () => {
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  const title = () => page.locator("#panel h2").first().innerText(),
+    tips = await tooltips(),
+    bash = tips.find((h) => h.t.startsWith("Bash · Shell"))!,
+    read = tips.find((h) => h.t.startsWith("Read"))!;
+  await page.mouse.click(bash.x, bash.y);
+  await page.mouse.click(read.x, read.y);
+  assert.equal(await title(), "Read");
+
+  const burst = await page.locator("#panel").evaluate((panel) =>
+    Array.from({ length: 5 }, () => {
+      const event = new WheelEvent("wheel", { deltaY: -100, altKey: true, bubbles: true, cancelable: true });
+      panel.dispatchEvent(event);
+      return event.defaultPrevented;
+    }),
+  );
+  assert.deepEqual(burst, [true, true, true, true, true]);
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Bash");
+  assert.ok(await page.locator("#back").isEnabled());
+
+  await page.waitForTimeout(300);
+  const boundary = await page.locator("#panel").evaluate((panel) => {
+    const event = new WheelEvent("wheel", { deltaY: -100, altKey: true, bubbles: true, cancelable: true });
+    panel.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  assert.ok(boundary);
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "In view");
+
+  await page.waitForTimeout(300);
+  const atBoundary = await page.locator("#panel").evaluate((panel) => {
+    const event = new WheelEvent("wheel", { deltaY: -100, altKey: true, bubbles: true, cancelable: true });
+    panel.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  assert.ok(atBoundary, "Alt-scroll at the history boundary was not handled");
+  assert.ok(await page.locator("#back").isDisabled());
+  assert.equal(await title(), "In view");
+
+  await page.waitForTimeout(300);
+  const forward = await page.locator("#panel").evaluate((panel) => {
+    const event = new WheelEvent("wheel", { deltaY: 100, altKey: true, bubbles: true, cancelable: true });
+    panel.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  assert.ok(forward);
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Bash");
+  await page.waitForTimeout(300);
+  await page
+    .locator("#panel")
+    .evaluate((panel) =>
+      panel.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, altKey: true, bubbles: true, cancelable: true })),
+    );
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Read");
+
+  const editable = await page.locator("#panel").evaluate((panel) => {
+    const field = document.createElement("textarea");
+    panel.append(field);
+    const event = new WheelEvent("wheel", { deltaY: -100, altKey: true, bubbles: true, cancelable: true });
+    field.dispatchEvent(event);
+    field.remove();
+    return event.defaultPrevented;
+  });
+  assert.equal(editable, false, "the history gesture took a wheel event from an editable field");
+  const ordinary = await page.locator("#panel").evaluate((panel) => {
+    const event = new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true });
+    panel.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  assert.equal(ordinary, false, "ordinary panel scrolling was intercepted");
+
+  await page.waitForTimeout(300);
+  await page
+    .locator("#panel")
+    .evaluate((panel) =>
+      panel.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, altKey: true, bubbles: true, cancelable: true })),
+    );
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Bash");
+  await page.mouse.click(read.x, read.y);
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Read");
+  assert.ok(await page.locator("#fwd").isDisabled(), "a new selection kept stale forward history");
   assert.deepEqual(errors, []);
 });
 
@@ -925,11 +1086,17 @@ test("? lists the keys and gestures, and Esc closes it; an export holds none of 
   const sheet = page.locator("#keys");
   assert.ok(await sheet.isVisible());
   const text = await sheet.innerText();
-  for (const part of ["MOVING", "SELECTING", "LANES", "MARKERS AND VIEWS", "PAGE"])
+  for (const part of [
+    "TIMELINE",
+    "SELECTION AND PANEL HISTORY",
+    "LANES AND LAYOUT",
+    "ALIGN",
+    "MARKERS AND VIEWS",
+    "PAGE",
+  ])
     assert.ok(text.includes(part), part);
   for (const part of [
-    "Move a tenth of the view, with nothing selected",
-    "Move a whole view, with nothing selected",
+    "With nothing selected, move a tenth of the view, or a whole view",
     "The one before and after",
     "Your prompt before and after",
   ])
@@ -954,6 +1121,34 @@ test("? lists the keys and gestures, and Esc closes it; an export holds none of 
   assert.ok(await sheet.isVisible());
   await page.mouse.click(10, 10);
   assert.ok(await sheet.isHidden());
+  assert.deepEqual(errors, []);
+});
+
+test("the help sheet uses its space without clipping at wide, medium and narrow widths", async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator("#keysBtn").click();
+  const layout = () =>
+    page.locator("#keys").evaluate((dialog) => {
+      const cols = dialog.querySelector<HTMLElement>(".cols")!,
+        sections = Array.from(cols.children) as HTMLElement[];
+      return {
+        columns: getComputedStyle(cols).gridTemplateColumns.split(" ").length,
+        widthFits: dialog.scrollWidth === dialog.clientWidth,
+        lanes: getComputedStyle(sections.find((section) => section.classList.contains("keys-lanes-and-layout"))!)
+          .gridArea,
+      };
+    });
+  for (const [width, columns] of [
+    [1440, 2],
+    [1024, 2],
+    [390, 1],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const result = await layout();
+    assert.equal(result.columns, columns, `${width}px viewport column count`);
+    assert.ok(result.widthFits, `${width}px viewport clips the help sheet horizontally`);
+    assert.equal(result.lanes, "keys-lanes-and-layout", "Lanes does not have its own grid area");
+  }
   assert.deepEqual(errors, []);
 });
 
@@ -988,6 +1183,84 @@ test("the page's keys wait while the sheet shows, and work again as soon as Esc 
   await Promise.all([page.keyboard.press("Escape"), page.keyboard.press("z")]);
   assert.ok(await sheet.isHidden());
   assert.deepEqual(await range(), ["2026-11-02T09:00", "2026-11-02T12:00"]);
+  assert.deepEqual(errors, []);
+});
+
+test("Align's inspection cursor shows signed elapsed time and follows its changing view", async () => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  await page.locator("#alignBtn").click();
+  const alignBox = (await page.locator("#align").boundingBox())!,
+    cursor = page.locator("#cursor"),
+    eventPosition = { x: alignBox.x + alignBox.width * 0.7, y: alignBox.y + 100 },
+    history = await page.evaluate(() => [window.history.length, JSON.stringify(window.history.state)]),
+    range = [await page.locator("#from").inputValue(), await page.locator("#to").inputValue()];
+  await page.mouse.move(alignBox.x + 214, eventPosition.y);
+  assert.ok(await cursor.isVisible(), "the cursor did not show in Align");
+  assert.match(await page.locator("#cursorAt").innerText(), /^−/, "the cursor omitted negative elapsed time");
+  await page.mouse.move(eventPosition.x, eventPosition.y);
+  assert.match(await page.locator("#cursorAt").innerText(), /^\+/, "the cursor omitted positive elapsed time");
+  await page.mouse.move(eventPosition.x, alignBox.y + alignBox.height - 2);
+  assert.ok(await cursor.isVisible(), "the cursor disappeared over empty plot space");
+  await page.mouse.move(eventPosition.x, eventPosition.y);
+  const positive = await page.locator("#cursorAt").innerText();
+  const wheel = (options: { deltaY: number; ctrlKey?: boolean; shiftKey?: boolean }) =>
+    page.locator("#align").evaluate((canvas, eventOptions) => {
+      const box = canvas.getBoundingClientRect(),
+        event = new WheelEvent("wheel", {
+          ...eventOptions,
+          clientX: box.left + box.width * 0.7,
+          clientY: box.top + 100,
+          bubbles: true,
+          cancelable: true,
+        });
+      canvas.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, options);
+  assert.ok(await wheel({ deltaY: 100, shiftKey: true }), "the time pan was not handled");
+  const panned = await page.locator("#cursorAt").innerText();
+  assert.notEqual(panned, positive, "the elapsed label did not follow a pan");
+  assert.ok(await wheel({ deltaY: -30, ctrlKey: true }), "the zoom was not handled");
+  assert.equal(await page.locator("#cursorAt").innerText(), panned, "zoom moved the cursor's elapsed time");
+  assert.ok(await wheel({ deltaY: 100 }), "the vertical scroll was not handled");
+  const line = (await cursor.boundingBox())!,
+    finalAlign = (await page.locator("#align").boundingBox())!;
+  assert.ok(Math.abs(line.x - eventPosition.x) < 1, "resize/pan moved the cursor away from the pointer");
+  assert.ok(
+    Math.abs(line.y + line.height - (finalAlign.y + finalAlign.height)) < 1,
+    "the cursor does not span the aligned lanes",
+  );
+  await page.setViewportSize({ width: 1050, height: 700 });
+  // Where the header wraps differently, Align may no longer be under the
+  // pointer, and the cursor hides: point at the resized Align again.
+  const moved = (await page.locator("#align").boundingBox())!,
+    pointer = { x: Math.min(eventPosition.x, moved.x + moved.width - 20), y: moved.y + moved.height / 2 };
+  await page.mouse.move(pointer.x, pointer.y);
+  await page.waitForFunction(() => {
+    const cursor = document.querySelector<HTMLElement>("#cursor")!,
+      canvas = document.querySelector<HTMLCanvasElement>("#align")!;
+    return (
+      !cursor.hidden &&
+      Math.abs(parseFloat(cursor.style.height) + parseFloat(cursor.style.top) - canvas.clientHeight) < 1
+    );
+  });
+  const resized = (await cursor.boundingBox())!,
+    resizedAlign = (await page.locator("#align").boundingBox())!;
+  assert.ok(await cursor.isVisible(), "the cursor disappeared after resize");
+  assert.ok(Math.abs(resized.x - pointer.x) < 1, "the cursor lost the pointer position after resize");
+  assert.ok(
+    Math.abs(resized.y + resized.height - (resizedAlign.y + resizedAlign.height)) < 1,
+    `the cursor does not span Align after resize: ${JSON.stringify({ resized, resizedAlign })}`,
+  );
+  assert.deepEqual(await page.evaluate(() => [window.history.length, JSON.stringify(window.history.state)]), history);
+  assert.deepEqual([await page.locator("#from").inputValue(), await page.locator("#to").inputValue()], range);
+  await page.mouse.move(resizedAlign.x + 5, resizedAlign.y + 50);
+  assert.ok(await cursor.isHidden(), "the cursor entered the gutter");
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#align").isHidden());
+  assert.ok(await cursor.isHidden(), "the cursor stayed visible after leaving Align");
   assert.deepEqual(errors, []);
 });
 
@@ -1042,6 +1315,72 @@ test("Align follows a project or a range changed while it is open", async () => 
   await page.waitForFunction(() => document.querySelector("#alignBy option")!.textContent !== "Sessions · 9");
   assert.equal(await first(), "Untitled session");
   await page.locator("#alignBtn").click();
+  assert.deepEqual(errors, []);
+});
+
+test("Align shows linked lanes under each subject at that subject's start", async () => {
+  await page.locator("[data-span=all]").click();
+  await page.locator("#alignBtn").click();
+  await page.selectOption("#alignBy", "repos");
+  const related = page.locator("#alignRelated");
+  assert.equal(await related.getAttribute("aria-pressed"), "false");
+  await related.click();
+  assert.equal(await related.getAttribute("aria-pressed"), "true");
+  const box = (await page.locator("#align").boundingBox())!;
+  let linkedRow = -1;
+  for (let y = box.y + 34; y < box.y + box.height - 4; y += 7) {
+    await page.mouse.move(box.x + 60, y);
+    if ((await page.locator("#tip").innerText()).includes("Session · Price list")) {
+      linkedRow = y;
+      break;
+    }
+  }
+  assert.notEqual(linkedRow, -1, "the repository's linked session row was not shown");
+  const tip = await page.locator("#tip").innerText();
+  assert.match(tip, /Commits or pull requests tied to this session/);
+  assert.match(tip, /Aligned to example\/shop's start/);
+  await page.mouse.click(box.x + 60, linkedRow);
+  assert.equal(await page.locator("#panel h2").innerText(), "Price list");
+  await page.selectOption("#alignBy", "rt:images");
+  let resourceSession = -1;
+  const resourceBox = (await page.locator("#align").boundingBox())!;
+  for (let y = resourceBox.y + 34; y < resourceBox.y + resourceBox.height - 4; y += 7) {
+    await page.mouse.move(resourceBox.x + 60, y);
+    if ((await page.locator("#tip").innerText()).includes("Session · Parser loader")) {
+      resourceSession = y;
+      break;
+    }
+  }
+  assert.notEqual(resourceSession, -1, "the resource's linked session row was not shown");
+  assert.match(await page.locator("#tip").innerText(), /Calls tied to this resource/);
+  await page.selectOption("#alignBy", "turns");
+  const turnBox = (await page.locator("#align").boundingBox())!;
+  let turnRepo = -1;
+  for (let y = turnBox.y + 34; y < turnBox.y + turnBox.height - 4; y += 7) {
+    await page.mouse.move(turnBox.x + 60, y);
+    if ((await page.locator("#tip").innerText()).includes("Repository · example/shop")) {
+      turnRepo = y;
+      break;
+    }
+  }
+  assert.notEqual(turnRepo, -1, "the turn's linked repository row was not shown");
+  assert.match(await page.locator("#tip").innerText(), /tied to this turn/);
+  await page.evaluate(() => localStorage.setItem("usage-timeline.hidden", JSON.stringify(["g:sessions"])));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
+  await page.locator("#alignBtn").click();
+  await page.selectOption("#alignBy", "repos");
+  assert.equal(await page.locator("#alignRelated").getAttribute("aria-pressed"), "true");
+  const hiddenGroupBox = (await page.locator("#align").boundingBox())!;
+  for (let y = hiddenGroupBox.y + 34; y < hiddenGroupBox.y + hiddenGroupBox.height - 4; y += 7) {
+    await page.mouse.move(hiddenGroupBox.x + 60, y);
+    assert.ok(
+      !(await page.locator("#tip").innerText()).includes("Session · Price list"),
+      "a hidden session appeared as related context",
+    );
+  }
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#align").isHidden());
   assert.deepEqual(errors, []);
 });
 

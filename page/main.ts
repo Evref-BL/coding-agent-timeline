@@ -45,6 +45,7 @@ import { mountStats } from "./ui/stats.tsx";
 import { mountAlign } from "./ui/align.tsx";
 import { mountLegend } from "./ui/legend.tsx";
 import { mountColors } from "./ui/colors.tsx";
+import { mountMarkerUndo } from "./ui/marker-undo.tsx";
 import { mountTip } from "./ui/tip.tsx";
 
 // The header's theme button: what it shows and names follows the theme.
@@ -87,6 +88,7 @@ mountLegend();
 mountAlign();
 mountColors();
 mountTip();
+mountMarkerUndo();
 mountPanel();
 
 $("foldPanel").onclick = () => setFold("panel", !folds.panel);

@@ -12,7 +12,7 @@ import { headerEnd, hit, laneAt } from "./hit.ts";
 import { renderPanel } from "./panel.ts";
 import { copyText, pick, reportCommand, showLaneOf } from "./picks.ts";
 import { setHidden } from "./stats.ts";
-import { centreOnMarker, keyOf, markers, targetOf } from "./markers.ts";
+import { centreOnMarker, deleteMarker, keyOf, markers, targetOf } from "./markers.ts";
 import type { Target } from "./refs.ts";
 import { hideTip, placeTip, showTip, timelineTip } from "./ui/tip.tsx";
 
@@ -59,7 +59,7 @@ export function hover(e) {
   tl.style.cursor = h.kind === "edge" ? "ns-resize" : grab ? "grab" : h.kind === "step" && !stepOk(h) ? "" : "pointer";
   showTip(timelineTip, h, e);
 }
-export function click(e) {
+export function click(e, shifted = e.shiftKey) {
   const h = hit(e);
   if (!h) return;
   // A marker's flag centres the view on it, as its Go in Locations does,
@@ -67,6 +67,11 @@ export function click(e) {
   if (h.kind === "marker") {
     const m = markers.value[h.m];
     if (!m) return;
+    if (shifted) {
+      hideTip();
+      deleteMarker(keyOf(m));
+      return;
+    }
     centreOnMarker(keyOf(m));
     const t = targetOf(m);
     if (t) openTarget(t);
