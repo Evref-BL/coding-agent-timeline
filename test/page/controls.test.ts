@@ -925,7 +925,7 @@ test("? lists the keys and gestures, and Esc closes it; an export holds none of 
   const sheet = page.locator("#keys");
   assert.ok(await sheet.isVisible());
   const text = await sheet.innerText();
-  for (const part of ["MOVING", "SELECTING", "LANES", "MARKERS AND VIEWS", "PAGE"])
+  for (const part of ["TIMELINE", "SELECTION AND PANEL HISTORY", "LANES AND LAYOUT", "ALIGN", "MARKERS AND VIEWS", "PAGE"])
     assert.ok(text.includes(part), part);
   // An export clones the page as it was served: the sheet's place is empty
   // in it, even while the sheet shows. The sheet keeps the rest of the page
@@ -947,6 +947,33 @@ test("? lists the keys and gestures, and Esc closes it; an export holds none of 
   assert.ok(await sheet.isVisible());
   await page.mouse.click(10, 10);
   assert.ok(await sheet.isHidden());
+  assert.deepEqual(errors, []);
+});
+
+test("the help sheet uses its space without clipping at wide, medium and narrow widths", async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator("#keysBtn").click();
+  const layout = () =>
+    page.locator("#keys").evaluate((dialog) => {
+      const cols = dialog.querySelector<HTMLElement>(".cols")!,
+        sections = Array.from(cols.children) as HTMLElement[];
+      return {
+        columns: getComputedStyle(cols).gridTemplateColumns.split(" ").length,
+        widthFits: dialog.scrollWidth === dialog.clientWidth,
+        lanes: getComputedStyle(sections.find((section) => section.classList.contains("lanes-and-layout"))!).gridArea,
+      };
+    });
+  for (const [width, columns] of [
+    [1440, 2],
+    [1024, 2],
+    [390, 1],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    const result = await layout();
+    assert.equal(result.columns, columns, `${width}px viewport column count`);
+    assert.ok(result.widthFits, `${width}px viewport clips the help sheet horizontally`);
+    assert.equal(result.lanes, "lanes-and-layout", "Lanes does not have its own grid area");
+  }
   assert.deepEqual(errors, []);
 });
 

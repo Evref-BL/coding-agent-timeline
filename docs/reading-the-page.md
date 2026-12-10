@@ -128,12 +128,15 @@ The call open in the panel stays outlined in all of them.
 
 ## Moving through time
 
-Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll for
-taller rows, and drag across the range strip to pick a range. **Z** and **⇧Z**,
+Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, and drag across
+the range strip to pick a range. ⌥-scroll over the timeline changes row
+height; over an eligible session header it changes only that session's rows.
+**Z** and **⇧Z**,
 or ↶ and ↷ beside + and −, go back and forth through the ranges you looked at.
 A line follows the pointer down every lane, with its time on the time axis,
-to read what happened at the same moment elsewhere. **?** lists every key and
-gesture.
+to read what happened at the same moment elsewhere. **?** groups keys and
+gestures by the timeline, selection and panel history, lanes and layout,
+Align, markers and views, and the page.
 
 ## The legend
 

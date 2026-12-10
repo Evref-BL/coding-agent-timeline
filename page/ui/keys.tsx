@@ -39,7 +39,7 @@ function sections(): [title: string, rows: Row[]][] {
     alt = MAC ? "⌥" : "Alt";
   return [
     [
-      "Moving",
+      "Timeline",
       [
         ["Drag, or scroll sideways", "Move in time"],
         [<>{k("⇧")}-scroll</>, "Move in time"],
@@ -51,15 +51,13 @@ function sections(): [title: string, rows: Row[]][] {
         ],
         ["Double-click", "Zoom in there"],
         [<>{k("Z", "⇧Z")}, ↶ ↷</>, "Back and forth through the ranges looked at"],
-        [<>{k(alt)}-scroll, ↕ − ↕ +</>, "Shorter or taller rows"],
-        ["Fit, Restore", "Fit the lanes shown to the timeline's height; give back the layout before"],
         ["Drag across the range strip", "Pick a range"],
       ],
     ],
     [
-      "Selecting",
+      "Selection and panel history",
       [
-        ["Click", "Open it in the panel"],
+        ["Click a timeline mark", "Open it in the panel"],
         [k("←", "→"), "The one before and after"],
         [k("⇧←", "⇧→"), "Your prompt before and after"],
         [<>{MAC ? k("⌘[", "⌘]") : k("Alt+←", "Alt+→")}, ‹ ›</>, "Back and forth through what was selected"],
@@ -67,8 +65,10 @@ function sections(): [title: string, rows: Row[]][] {
       ],
     ],
     [
-      "Lanes",
+      "Lanes and layout",
       [
+        [<>{k(alt)}-scroll over the timeline</>, "Change row height; over a session header, change its rows only"],
+        ["Fit, Restore", "Fit the lanes shown to the timeline's height; give back the layout before"],
         ["Drag a lane header", "Move the lane"],
         ["S on a lane header", "Show it alone in its group (solo)"],
         [
@@ -103,7 +103,18 @@ function sections(): [title: string, rows: Row[]][] {
           "Give the lane a colour",
         ],
         ["A legend item", "Hide or show its marks"],
-        ["Align", <>Sessions, turns, repositories or resources from their own start; {k("Esc")} leaves</>],
+      ],
+    ],
+    [
+      "Align",
+      [
+        ["Align", "Compare sessions, turns, repositories or resources from their own start"],
+        ["Drag", "Move in time and through the lanes"],
+        ["Scroll", "Scroll the lanes"],
+        [<>{k("⇧")}-scroll, or scroll sideways</>, "Move in time"],
+        [<>{k(mod)}-scroll, pinch</>, "Zoom around the pointer"],
+        ["Click a row or mark", "Open it in the panel"],
+        [k("Esc"), "Leave Align"],
       ],
     ],
     [
@@ -141,7 +152,7 @@ function Sheet() {
       <p class="meta">Esc closes this.</p>
       <div class="cols">
         {sections().map(([title, rows]) => (
-          <section key={title}>
+          <section key={title} class={title.toLowerCase().replaceAll(" ", "-")}>
             <h3>{title}</h3>
             <dl>
               {/* The rows never change order: their place is their key. */}
