@@ -91,6 +91,14 @@ Where no session started in the folder or under it, `scope` says so in
   in any case; `project:/^lab$/` matches a whole value. `--help` lists the
   fields, and the MCP tools' `filter` names them. `scope.filter` repeats
   it.
+  - `start` and `end` take local dates such as `start:>=2026-12-01`; a day
+    or month names its whole span. Quote a time of day, as
+    `end:<"2026-12-01 12:00"`.
+  - `duration`, `worktime` and `waiting` take seconds or `min`, `h` and `d`,
+    as `duration:>2h`. `output` and `context` take token counts, as
+    `context:>500k`.
+  - `repo` names a repository; `commits`, `prs` and `errors` are counts;
+    `fork:true` selects forks; `id` matches a short or whole session id.
   - The fields are read as a page of the sessions in the time asked for
     would show them: a session with no prompt or call in that time passes
     no filter.

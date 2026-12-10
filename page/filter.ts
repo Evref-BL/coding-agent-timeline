@@ -13,8 +13,11 @@ const ITEM_CALLS: number[][][] = RT.map((t) => t.itemCalls.map((cs: number[]) =>
 // signal, so that what counts the sessions shown counts again as it changes.
 const kept = signal<Uint8Array | null>(null);
 const problem = signal("");
+const count = signal<{ kept: number; total: number } | null>(null);
 /** Why the filter given does not read, or nothing. */
 export const filterProblem: ReadonlySignal<string> = problem;
+/** The sessions a valid filter keeps, and all sessions, or none. */
+export const filterCount: ReadonlySignal<{ kept: number; total: number } | null> = count;
 
 /** Whether session `s` passes the filter. */
 export const keptByFilter = (s: number) => {
@@ -43,4 +46,5 @@ function keep(k: Uint8Array | null) {
     }),
   );
   kept.value = k;
+  count.value = k ? { kept: k.reduce((n, yes) => n + yes, 0), total: k.length } : null;
 }

@@ -72,6 +72,7 @@ import { pick } from "../picks.ts";
 import { around, clearFails, closeTurn, goTo, pickFails, repoLastAt } from "../panel.ts";
 import { Mixer } from "./mixer.tsx";
 import { typed } from "../controls.ts";
+import { filterCount } from "../filter.ts";
 import { looksLikeRef, parseRef } from "../refs.ts";
 import { PickView } from "./picks.tsx";
 import {
@@ -374,6 +375,13 @@ function Cost({ a, b, shown, models }: { a: number; b: number; shown: boolean[];
  * what it cost, the calls by kind and tool, the lanes, the failures, and
  * what a report found on the machine. */
 function InView() {
+  if (filterCount.value?.kept === 0)
+    return (
+      <>
+        <h2>In view</h2>
+        <p class="meta">No session matches the filter.</p>
+      </>
+    );
   const { a, b } = settled.value;
   // Each session's once: what it reads, the render reads once, not per call.
   const shown = S.map((_, s) => shownSession(s)),

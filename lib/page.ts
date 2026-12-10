@@ -13,7 +13,7 @@ import type { Missing } from "./discovery.ts";
 import { build, loadPlugins } from "./build.ts";
 import type { PageHolds } from "./build.ts";
 import { ArgumentError, BuildError } from "./errors.ts";
-import { run } from "./git.ts";
+import { githubUser } from "./forges.ts";
 import type { HostName } from "./sources.ts";
 import type { Plugin } from "./types.ts";
 import { cacheDir } from "./forge-cache.ts";
@@ -40,13 +40,6 @@ export interface PageAnswer extends PageHolds {
   /** With a repository, the folders that did not answer a look, whose
    * sessions' calls are on none of its pull requests. */
   unanswered?: string[];
-}
-
-/** The GitHub user gh is logged in as; null where gh answers none. */
-function githubUser(): string | null {
-  const r = run("gh", ["api", "user", "--jq", ".login"], { timeout: 30 });
-  const login = r.error || r.status !== 0 ? "" : r.stdout.trim();
-  return /^[\w-]+$/.test(login) ? login : null;
 }
 
 /** What the page's file is named for: its repository or project, and its

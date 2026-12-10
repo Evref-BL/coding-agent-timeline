@@ -5,7 +5,7 @@ import { render } from "./render.ts";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { $, keepInView } from "../dom.ts";
 import { typeFilter, typedFilter } from "../controls.ts";
-import { filterProblem } from "../filter.ts";
+import { filterCount, filterProblem } from "../filter.ts";
 import { FIELDS } from "../../lib/filter.ts";
 
 const HOW =
@@ -16,19 +16,24 @@ const HOW =
 
 function Filter() {
   const problem = filterProblem.value,
+    count = filterCount.value,
     note = useRef<HTMLSpanElement>(null),
-    place = () => note.current && keepInView(note.current);
+    place = () => note.current && keepInView(note.current),
+    shown = count && !problem ? `${count.kept} of ${count.total}` : "";
   useLayoutEffect(place, [problem]);
   return (
     <>
       <input
         type="search"
         id="filter"
+        // The query's text stops short of the count.
+        class={shown ? "counted" : undefined}
+        style={shown ? { "--count": shown.length } : undefined}
         placeholder="Filter sessions"
         aria-label="Filter sessions"
         aria-invalid={problem ? "true" : undefined}
         aria-describedby="filterNote"
-        title={problem || HOW}
+        title={problem || (count ? `${count.kept} of ${count.total} sessions kept` : HOW)}
         spellcheck={false}
         value={typedFilter.value}
         onInput={(e) => {
@@ -40,6 +45,11 @@ function Filter() {
           if (e.key === "Enter") typeFilter(e.currentTarget.value, true);
         }}
       />
+      {shown ? (
+        <span class="filter-count" aria-hidden="true">
+          {shown}
+        </span>
+      ) : null}
       <span class="float-note" id="filterNote" role="status" title={problem} ref={note}>
         {problem}
       </span>

@@ -85,6 +85,7 @@ import { renderPanel } from "./panel.ts";
 import { REPORTS, picked, reportCommand } from "./picks.ts";
 import { updateStats } from "./stats.ts";
 import { folds } from "./history.ts";
+import { filterCount } from "./filter.ts";
 
 // The range the draw draws, read from the view once as it starts: the draw
 // places each call, and a read through the view's signal costs more than a
@@ -270,6 +271,15 @@ export function draw() {
   drawHideButton(top);
   drawKindsButton(top);
   drawLaneDrag(top);
+  if (filterCount.value?.kept === 0) {
+    ctx.save();
+    ctx.fillStyle = colors["ink-2"];
+    ctx.font = "13px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("No session matches the filter", (GUTTER + W) / 2, AXIS + (H - AXIS) / 2);
+    ctx.restore();
+  }
   ctx.restore();
 
   // Markers: a dashed line down the lanes.

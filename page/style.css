@@ -210,6 +210,25 @@ input[type="search"] {
 input[type="search"] {
   width: 200px;
 }
+/* Its outer size as the other search fields'; the count's room is made only
+   while it shows. */
+#filter {
+  box-sizing: border-box;
+  width: 218px;
+}
+#filter.counted {
+  padding-right: calc(var(--count) * 0.92ch + 22px);
+}
+.filter-count {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
 .find {
   display: inline-flex;
   min-width: 0;

@@ -36,7 +36,7 @@ const WHERE = {
   project: { type: "string", help: "the sessions of the project of this name, as sessions names it" },
   filter: {
     type: "string",
-    help: `only the sessions that pass this filter, such as host:codex, model:opus-5.5 AND cost:>2, or (tool:Agent OR subagents:>0) -project:lab, a value matching in part and in any case, /^lab$/ a whole value; its fields: ${fieldNames()}`,
+    help: `only the sessions that pass this filter, such as host:codex, model:opus-5.5 AND cost:>2, start:>=2026-12-01, duration:>2h or context:>500k, a value matching in part and in any case, /^lab$/ a whole value; its fields: ${fieldNames()}`,
   },
   since: { type: "time", help: "from a day, such as 2026-11-01, or a time, such as 2026-11-01T14:05" },
   until: { type: "time", help: "before a day, that day included, or a time" },
