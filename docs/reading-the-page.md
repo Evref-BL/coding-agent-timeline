@@ -132,9 +132,9 @@ Drag or scroll sideways to move, ⌘-scroll or pinch to zoom. ⌥-scroll over th
 timeline changes row height; over an eligible session header it changes only
 that session's rows. In the range strip, drag inside the shown range to move
 it, drag an edge to resize it, or drag outside to pick a new range. The strip
-previews the range while you drag. **Home** and **End**, or the buttons at
-either end of the strip, move the range to the start or end of the whole
-period. With no selection, **←** and **→** move the view by a tenth of its
+previews the range while you drag, and a click moves the range there.
+**Home** and **End** move the range to the start or end of the whole period.
+With no selection, **←** and **→** move the view by a tenth of its
 width; **⇧←** and **⇧→** move it by its full width. With a selection, these
 keys still step through the selected items. Double-click the time axis to add
 a marker. **Z** and **⇧Z**, or ↶ and ↷ beside + and −, go back and forth

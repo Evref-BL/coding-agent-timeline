@@ -104,8 +104,6 @@ const moveOverview = (end: boolean) => {
   const width = view.b - view.a;
   setView(end ? ovB - width : ovA, end ? ovB : ovA + width);
 };
-env.listen(env.byId("ovHome"), "click", () => moveOverview(false));
-env.listen(env.byId("ovEnd"), "click", () => moveOverview(true));
 export function zoomAt(t, f) {
   setView(t - (t - view.a) * f, t + (view.b - t) * f);
 }

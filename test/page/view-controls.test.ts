@@ -82,14 +82,8 @@ test("the range strip moves and resizes its window, previews drags, and picks a 
   assert.deepEqual(errors, []);
 });
 
-test("Home and End keys and strip buttons move the range to either end", async () => {
+test("Home and End move the range to either end, keeping its width", async () => {
   await setRange();
-  assert.equal(await page.locator("#ovHome").innerText(), "⇤");
-  assert.equal(await page.locator("#ovHome").getAttribute("aria-label"), "Start (Home)");
-  assert.equal(await page.locator("#ovHome").getAttribute("title"), "Start (Home)");
-  assert.equal(await page.locator("#ovEnd").innerText(), "⇥");
-  assert.equal(await page.locator("#ovEnd").getAttribute("aria-label"), "End (End)");
-  assert.equal(await page.locator("#ovEnd").getAttribute("title"), "End (End)");
   const strip = page.locator("#ov"),
     help = "Drag the range to move it, an edge to resize it, elsewhere to pick a range";
   assert.equal(await strip.getAttribute("title"), help);
@@ -98,15 +92,12 @@ test("Home and End keys and strip buttons move the range to either end", async (
     width = Date.parse(initial.range[1]) - Date.parse(initial.range[0]);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Home");
-  const homeKey = (await view()).range;
-  await page.locator("#ovEnd").click();
-  const endButton = (await view()).range;
+  const home = (await view()).range;
   await page.keyboard.press("End");
-  assert.deepEqual((await view()).range, endButton, "End key differs from the End button");
-  await page.locator("#ovHome").click();
-  assert.deepEqual((await view()).range, homeKey, "Home button differs from the Home key");
-  assert.equal(Date.parse(homeKey[1]) - Date.parse(homeKey[0]), width, "Home changed the range width");
-  assert.equal(Date.parse(endButton[1]) - Date.parse(endButton[0]), width, "End changed the range width");
+  const end = (await view()).range;
+  assert.ok(Date.parse(home[0]) < Date.parse(end[0]), "Home and End went to the same place");
+  assert.equal(Date.parse(home[1]) - Date.parse(home[0]), width, "Home changed the range width");
+  assert.equal(Date.parse(end[1]) - Date.parse(end[0]), width, "End changed the range width");
 });
 
 test("dragging a narrow range from beside it keeps its width", async () => {
