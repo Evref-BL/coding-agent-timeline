@@ -23,6 +23,36 @@ import {
 
 setUp();
 
+test("the keys sheet keeps each section visible in its own grid area", async () => {
+  await page.locator("#keysBtn").click();
+  const sections = page.locator("dialog.keys section");
+  const result = await sections.evaluateAll((els) => {
+    const boxes = els.map((el) => {
+      const box = el.getBoundingClientRect(),
+        heading = el.querySelector("h3")!,
+        head = heading.getBoundingClientRect();
+      return {
+        name: heading.textContent,
+        box: [box.left, box.top, box.right, box.bottom],
+        hit: document.elementFromPoint(head.left + head.width / 2, head.top + head.height / 2),
+        section: el,
+      };
+    });
+    return boxes.map((a, i) => ({
+      name: a.name,
+      visible: a.hit === a.section || a.section.contains(a.hit),
+      overlaps: boxes.some(
+        (b, j) => i !== j && a.box[0] < b.box[2] && a.box[2] > b.box[0] && a.box[1] < b.box[3] && a.box[3] > b.box[1],
+      ),
+    }));
+  });
+  assert.ok(
+    result.every((s) => s.visible && !s.overlaps),
+    JSON.stringify(result),
+  );
+  assert.deepEqual(errors, []);
+});
+
 test("the header's Clear takes off what a click or a search left highlighted, wherever the panel is", async () => {
   await page.keyboard.press("Escape");
   await page.fill("#from", "2026-11-02T09:59");
@@ -1054,7 +1084,8 @@ test("the help sheet uses its space without clipping at wide, medium and narrow 
       return {
         columns: getComputedStyle(cols).gridTemplateColumns.split(" ").length,
         widthFits: dialog.scrollWidth === dialog.clientWidth,
-        lanes: getComputedStyle(sections.find((section) => section.classList.contains("lanes-and-layout"))!).gridArea,
+        lanes: getComputedStyle(sections.find((section) => section.classList.contains("keys-lanes-and-layout"))!)
+          .gridArea,
       };
     });
   for (const [width, columns] of [
@@ -1066,7 +1097,7 @@ test("the help sheet uses its space without clipping at wide, medium and narrow 
     const result = await layout();
     assert.equal(result.columns, columns, `${width}px viewport column count`);
     assert.ok(result.widthFits, `${width}px viewport clips the help sheet horizontally`);
-    assert.equal(result.lanes, "lanes-and-layout", "Lanes does not have its own grid area");
+    assert.equal(result.lanes, "keys-lanes-and-layout", "Lanes does not have its own grid area");
   }
   assert.deepEqual(errors, []);
 });

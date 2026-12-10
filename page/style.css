@@ -1337,32 +1337,32 @@ dialog.keys .cols {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-areas:
-    "timeline selection-and-panel-history"
-    "lanes-and-layout lanes-and-layout"
-    "align markers-and-views"
-    "page page";
+    "keys-timeline keys-selection-and-panel-history"
+    "keys-lanes-and-layout keys-lanes-and-layout"
+    "keys-align keys-markers-and-views"
+    "keys-page keys-page";
   gap: 1rem 1.75rem;
 }
 dialog.keys section {
   min-width: 0;
 }
-dialog.keys .timeline {
-  grid-area: timeline;
+dialog.keys .keys-timeline {
+  grid-area: keys-timeline;
 }
-dialog.keys .selection-and-panel-history {
-  grid-area: selection-and-panel-history;
+dialog.keys .keys-selection-and-panel-history {
+  grid-area: keys-selection-and-panel-history;
 }
-dialog.keys .lanes-and-layout {
-  grid-area: lanes-and-layout;
+dialog.keys .keys-lanes-and-layout {
+  grid-area: keys-lanes-and-layout;
 }
-dialog.keys .align {
-  grid-area: align;
+dialog.keys .keys-align {
+  grid-area: keys-align;
 }
-dialog.keys .markers-and-views {
-  grid-area: markers-and-views;
+dialog.keys .keys-markers-and-views {
+  grid-area: keys-markers-and-views;
 }
-dialog.keys .page {
-  grid-area: page;
+dialog.keys .keys-page {
+  grid-area: keys-page;
 }
 dialog.keys h3 {
   font-size: 11px;
@@ -1404,12 +1404,12 @@ dialog.keys kbd {
   dialog.keys .cols {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      "timeline"
-      "selection-and-panel-history"
-      "lanes-and-layout"
-      "align"
-      "markers-and-views"
-      "page";
+      "keys-timeline"
+      "keys-selection-and-panel-history"
+      "keys-lanes-and-layout"
+      "keys-align"
+      "keys-markers-and-views"
+      "keys-page";
   }
 }
 @media (max-width: 30rem) {

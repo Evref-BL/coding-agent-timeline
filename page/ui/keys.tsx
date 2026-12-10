@@ -155,7 +155,7 @@ function Sheet() {
       <p class="meta">Esc closes this.</p>
       <div class="cols">
         {sections().map(([title, rows]) => (
-          <section key={title} class={title.toLowerCase().replaceAll(" ", "-")}>
+          <section key={title} class={`keys-${title.toLowerCase().replaceAll(" ", "-")}`}>
             <h3>{title}</h3>
             <dl>
               {/* The rows never change order: their place is their key. */}
