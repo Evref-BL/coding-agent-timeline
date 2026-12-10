@@ -5,7 +5,7 @@ import { render } from "./render.ts";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { $, keepInView } from "../dom.ts";
 import { typeFilter, typedFilter } from "../controls.ts";
-import { filterProblem } from "../filter.ts";
+import { filterCount, filterProblem } from "../filter.ts";
 import { FIELDS } from "../../lib/filter.ts";
 
 const HOW =
@@ -16,6 +16,7 @@ const HOW =
 
 function Filter() {
   const problem = filterProblem.value,
+    count = filterCount.value,
     note = useRef<HTMLSpanElement>(null),
     place = () => note.current && keepInView(note.current);
   useLayoutEffect(place, [problem]);
@@ -28,7 +29,7 @@ function Filter() {
         aria-label="Filter sessions"
         aria-invalid={problem ? "true" : undefined}
         aria-describedby="filterNote"
-        title={problem || HOW}
+        title={problem || (count ? `${count.kept} of ${count.total} sessions kept` : HOW)}
         spellcheck={false}
         value={typedFilter.value}
         onInput={(e) => {
@@ -40,6 +41,11 @@ function Filter() {
           if (e.key === "Enter") typeFilter(e.currentTarget.value, true);
         }}
       />
+      {count && !problem ? (
+        <span class="filter-count" aria-hidden="true">
+          {`${count.kept} of ${count.total}`}
+        </span>
+      ) : null}
       <span class="float-note" id="filterNote" role="status" title={problem} ref={note}>
         {problem}
       </span>

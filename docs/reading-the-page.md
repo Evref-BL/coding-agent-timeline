@@ -250,6 +250,8 @@ panel, the search, the overview and an export. Repositories, pull requests
 and releases stay, as the project leaves them. A query is written as Kibana
 and Elasticsearch take one:
 
+The field counts the sessions the filter keeps.
+
 - `field:value`, such as `host:codex`. A value matches in part and in any
   case: `project:lab` keeps the project `collab` too. A list, such as a
   session's models or tools, matches where one of its values does.

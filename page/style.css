@@ -210,6 +210,21 @@ input[type="search"] {
 input[type="search"] {
   width: 200px;
 }
+#filter {
+  box-sizing: border-box;
+  width: 218px;
+  padding-right: 110px;
+}
+.filter-count {
+  position: absolute;
+  right: 27px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
 .find {
   display: inline-flex;
   min-width: 0;

@@ -83,6 +83,52 @@ test("a filter keeps the sessions that pass it, counted alone, and one it cannot
   assert.deepEqual(await view(), all);
 });
 
+test("a valid filter counts its kept sessions, without changing the field size", async () => {
+  await press("All");
+  const width = await page.locator("#filter").evaluate((el) => el.getBoundingClientRect().width);
+  await page.fill("#filter", "host:codex");
+  await page.locator("#filter").press("Enter");
+  const count = page.locator(".filter-count");
+  assert.equal(await count.innerText(), "2 of 9");
+  assert.equal(await page.locator("#filter").getAttribute("title"), "2 of 9 sessions kept");
+  assert.equal(await page.locator("#filter").evaluate((el) => el.getBoundingClientRect().width), width);
+
+  await page.fill("#filter", "hots:codex");
+  await page.locator("#filter").press("Enter");
+  assert.equal(await count.count(), 0);
+  await page.fill("#filter", "");
+  await page.locator("#filter").press("Enter");
+  assert.equal(await count.count(), 0);
+});
+
+test("a filter that keeps no sessions labels the timeline and panel until cleared", async () => {
+  await press("All");
+  await view();
+  const before = await page.locator("#panel").innerText();
+  await page.evaluate(() => {
+    const proto = CanvasRenderingContext2D.prototype,
+      fillText = Object.getOwnPropertyDescriptor(proto, "fillText")!.value as (
+        this: CanvasRenderingContext2D,
+        text: string,
+        x: number,
+        y: number,
+        maxWidth?: number,
+      ) => void;
+    proto.fillText = function (text, x, y, maxWidth) {
+      if (text === "No session matches the filter") this.canvas.dataset.emptyMessage = "true";
+      Reflect.apply(fillText, this, maxWidth === undefined ? [text, x, y] : [text, x, y, maxWidth]);
+    };
+  });
+  await page.fill("#filter", "cost:>1000000");
+  await page.locator("#filter").press("Enter");
+  assert.equal(await page.locator("#tl").getAttribute("data-empty-message"), "true");
+  assert.deepEqual(await page.locator("#panel .meta").allTextContents(), ["No session matches the filter"]);
+  await page.fill("#filter", "");
+  await page.locator("#filter").press("Enter");
+  await view();
+  assert.equal(await page.locator("#panel").innerText(), before);
+});
+
 test("a resource keeps the calls of the sessions the filter keeps", async () => {
   // The search lists the image with its calls.
   const image = async () => {
