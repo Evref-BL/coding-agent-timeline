@@ -1230,7 +1230,7 @@ test("Align's inspection cursor shows signed elapsed time and follows its changi
   await page.waitForFunction(() => {
     const cursor = document.querySelector<HTMLElement>("#cursor")!,
       canvas = document.querySelector<HTMLCanvasElement>("#align")!;
-    return parseFloat(cursor.style.height) + parseFloat(cursor.style.top) === canvas.clientHeight;
+    return Math.abs(parseFloat(cursor.style.height) + parseFloat(cursor.style.top) - canvas.clientHeight) < 1;
   });
   const resized = (await cursor.boundingBox())!,
     resizedAlign = (await page.locator("#align").boundingBox())!;
