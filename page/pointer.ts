@@ -14,7 +14,7 @@ import { stepZoom } from "./zoom.ts";
 import { openKeys } from "./ui/keys.tsx";
 import { keyKeepsFocus } from "./ui/parts.tsx";
 import { laneKey, multiKey, saveOrder } from "./lanes.ts";
-import { clearHighlights, draw, tOf } from "./draw.ts";
+import { clearHighlights, draw, nearestLocal, plusLocalDays, tOf } from "./draw.ts";
 import { clearOverviewPreview, drawOverview, ovA, ovB, previewOverview } from "./overview.ts";
 import { headerEnd, hit, laneAt } from "./hit.ts";
 import { click, hover, stepPrompt } from "./hover.ts";
@@ -25,70 +25,105 @@ export let cursorX = null;
 // Where the pointer last was on the page, which M reads again: the view may
 // have scrolled or zoomed under it since.
 let pointerAt: { cx: number; cy: number } | null = null;
-let ovDown: { x: number; a: number; b: number; mode: "move" | "start" | "end" | "new" } | null = null;
+type OverviewMode = "move" | "start" | "end" | "jump" | "new";
+let ovDown: { x: number; a: number; b: number; mode: OverviewMode; jumped: boolean } | null = null;
 const overviewTime = (x: number) => ovA + (x / ov.clientWidth) * (ovB - ovA);
-function overviewMode(x: number): "move" | "start" | "end" | "new" {
+// A press moves the range, or the edge it is on; beside the range, it jumps
+// the range there first. Shift draws a new range.
+function overviewMode(x: number, draw: boolean): OverviewMode {
+  if (draw) return "new";
   const width = ov.clientWidth,
     ax = Math.max(0, ((view.a - ovA) / (ovB - ovA)) * width),
     bx = Math.min(width, Math.max(ax + 2, ((view.b - ovA) / (ovB - ovA)) * width)),
     edge = 8,
     wide = bx - ax > edge * 4;
   // A narrow range, a day among months, may be a pixel wide: the room around
-  // it moves it, and a drag beside it picks another range.
-  if (!wide) return x >= ax - edge && x <= bx + edge ? "move" : "new";
+  // it moves it as it is.
+  if (!wide) return x >= ax - edge && x <= bx + edge ? "move" : "jump";
   if (Math.abs(x - ax) <= edge) return "start";
   if (Math.abs(x - bx) <= edge) return "end";
-  return x > ax && x < bx ? "move" : "new";
+  return x > ax && x < bx ? "move" : "jump";
 }
-const overviewCursor = (mode: "move" | "start" | "end" | "new") =>
-  mode === "move" ? "grab" : mode === "new" ? "crosshair" : "ew-resize";
-function overviewRange(x: number) {
-  if (!ovDown) return;
-  const { a, b, mode } = ovDown,
+const overviewCursor = (mode: OverviewMode) =>
+  mode === "move" ? "grab" : mode === "new" ? "crosshair" : mode === "jump" ? "pointer" : "ew-resize";
+/** The range kept whole within the strip, from a start and its width. */
+const keptIn = (a: number, width: number): [number, number] => [
+  Math.max(ovA, Math.min(ovB - width, a)),
+  Math.max(ovA + width, Math.min(ovB, a + width)),
+];
+/** The unit a range of this width falls on: local days from two days or for
+ * about a whole number of them (a day across a clock change is 23 or 25
+ * hours), hours alike, else minutes. */
+function unitOf(width: number) {
+  for (const [unit, slack] of [
+    [86400, 3660],
+    [3600, 60],
+  ]) {
+    const n = Math.round(width / unit);
+    if (width >= 2 * unit || (n >= 1 && Math.abs(width - n * unit) <= slack)) return unit;
+  }
+  return 60;
+}
+const plusUnits = (t: number, n: number, unit: number) => (unit === 86400 ? plusLocalDays(t, n) : t + n * unit);
+/** A range set on the strip, on whole units of its width: a move keeps their
+ * count, a resize rounds only the edge it moves. */
+function rounded([a, b]: [number, number], mode: OverviewMode): [number, number] {
+  const unit = unitOf(b - a);
+  if (mode === "start") return [Math.min(nearestLocal(a, unit), b - 60), b];
+  if (mode === "end") return [a, Math.max(nearestLocal(b, unit), a + 60)];
+  const start = nearestLocal(a, unit);
+  if (mode !== "new") return [start, plusUnits(start, Math.max(1, Math.round((b - a) / unit)), unit)];
+  const end = nearestLocal(b, unit);
+  return [start, end > start ? end : plusUnits(start, 1, unit)];
+}
+/** Where the range goes, as the pointer is: rounded, so that the preview is
+ * what a release sets. */
+const stripRange = (x: number) => rounded(overviewRange(x), ovDown!.mode);
+/** Drops a drag on the strip, its preview with it: whether there was one. */
+function dropOverviewDrag() {
+  if (!ovDown) return false;
+  ovDown = null;
+  clearOverviewPreview();
+  return true;
+}
+function overviewRange(x: number): [number, number] {
+  const { a, b, mode } = ovDown!,
     t = overviewTime(x),
     width = b - a;
-  if (mode === "move") {
-    const d = t - overviewTime(ovDown.x);
-    return [Math.max(ovA, Math.min(ovB - width, a + d)), Math.max(ovA + width, Math.min(ovB, b + d))];
-  }
+  if (mode === "move") return keptIn(a + t - overviewTime(ovDown!.x), width);
   if (mode === "start") return [Math.max(ovA, Math.min(t, b - 60)), b];
   if (mode === "end") return [a, Math.min(ovB, Math.max(t, a + 60))];
-  return [Math.min(overviewTime(ovDown.x), t), Math.max(overviewTime(ovDown.x), t)];
+  return [Math.min(overviewTime(ovDown!.x), t), Math.max(overviewTime(ovDown!.x), t)];
 }
 env.listen(ov, "pointerdown", (e) => {
   if (e.button !== 0 || !ov.clientWidth) return;
-  ovDown = {
-    x: e.offsetX,
-    a: view.a,
-    b: view.b,
-    mode: overviewMode(e.offsetX),
-  };
+  const mode = overviewMode(e.offsetX, e.shiftKey),
+    width = view.b - view.a;
+  // Beside the range, the range comes under the pointer, which then holds it.
+  const [a, b] = mode === "jump" ? keptIn(overviewTime(e.offsetX) - width / 2, width) : [view.a, view.b];
+  ovDown = { x: e.offsetX, a, b, mode: mode === "jump" ? "move" : mode, jumped: mode === "jump" };
   ov.setPointerCapture(e.pointerId);
+  if (mode === "jump") previewOverview(...rounded([a, b], "move"));
+  ov.style.cursor = mode === "jump" || mode === "move" ? "grabbing" : overviewCursor(mode);
 });
 env.listen(ov, "pointermove", (e) => {
-  const mode = overviewMode(e.offsetX);
-  ov.style.cursor = overviewCursor(mode);
-  if (ovDown) {
-    const [a, b] = overviewRange(e.offsetX)!;
-    previewOverview(a, b);
-    ov.style.cursor = ovDown.mode === "move" ? "grabbing" : overviewCursor(ovDown.mode);
-  }
+  if (!ovDown) return void (ov.style.cursor = overviewCursor(overviewMode(e.offsetX, e.shiftKey)));
+  previewOverview(...stripRange(e.offsetX));
 });
 env.listen(ov, "pointerup", (e) => {
   if (ovDown == null) return;
-  const [a, b] = overviewRange(e.offsetX)!;
-  if (ovDown.mode === "new" && Math.abs(e.offsetX - ovDown.x) < 4) {
-    const c = overviewTime(e.offsetX),
-      half = (view.b - view.a) / 2;
-    setView(c - half, c + half);
-  } else setView(a, b);
-  ovDown = null;
-  clearOverviewPreview();
+  const [a, b] = stripRange(e.offsetX),
+    still = Math.abs(e.offsetX - ovDown.x) < 4;
+  // A Shift-click draws no range: it moves the range there, as a click does.
+  if (ovDown.mode === "new" && still) {
+    const half = (view.b - view.a) / 2;
+    setView(...rounded(keptIn(overviewTime(e.offsetX) - half, half * 2), "move"));
+    // A click on the range or an edge leaves it as it is.
+  } else if (!(still && !ovDown.jumped) && (a !== view.a || b !== view.b)) setView(a, b);
+  dropOverviewDrag();
+  ov.style.cursor = overviewCursor(overviewMode(e.offsetX, e.shiftKey));
 });
-env.listen(ov, "pointercancel", () => {
-  ovDown = null;
-  clearOverviewPreview();
-});
+env.listen(ov, "pointercancel", dropOverviewDrag);
 
 // ---- Navigation -----------------------------------------------------------
 export function setView(a, b) {
@@ -104,8 +139,6 @@ const moveOverview = (end: boolean) => {
   const width = view.b - view.a;
   setView(end ? ovB - width : ovA, end ? ovB : ovA + width);
 };
-env.listen(env.byId("ovHome"), "click", () => moveOverview(false));
-env.listen(env.byId("ovEnd"), "click", () => moveOverview(true));
 export function zoomAt(t, f) {
   setView(t - (t - view.a) * f, t + (view.b - t) * f);
 }
@@ -371,6 +404,12 @@ function dropMarker() {
 // The page's keys wait while a field or a modal dialog has them. The DOM says
 // a dialog closed by Esc is closed at once, before its close event.
 env.listenRoot("keydown", (e) => {
+  // Esc drops a drag on the range strip, and only that.
+  if (e.key === "Escape" && dropOverviewDrag()) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    return;
+  }
   if (
     (e.target as HTMLElement).tagName === "INPUT" ||
     (e.target as HTMLElement).tagName === "SELECT" ||

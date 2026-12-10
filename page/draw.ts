@@ -115,6 +115,22 @@ export function localMidnight(t) {
   d.setHours(0, 0, 0, 0);
   return d.getTime() / 1000 - T0;
 }
+/** The time `n` local days after `t`, at the same clock time: a day across a
+ * clock change is 23 or 25 hours long. */
+export function plusLocalDays(t: number, n: number) {
+  const d = dateOf(t);
+  d.setDate(d.getDate() + n);
+  return d.getTime() / 1000 - T0;
+}
+/** The local midnight, whole hour or whole minute nearest `t`, for a unit of
+ * 86400, 3600 or 60 seconds. */
+export function nearestLocal(t: number, unit: number) {
+  if (unit >= 86400) return localMidnight(t + 43200);
+  const d = dateOf(t + unit / 2);
+  if (unit >= 3600) d.setMinutes(0, 0, 0);
+  else d.setSeconds(0, 0);
+  return d.getTime() / 1000 - T0;
+}
 function ticks() {
   const span = drawn.b - drawn.a,
     px = W - GUTTER - 10;
