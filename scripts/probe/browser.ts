@@ -9,7 +9,7 @@ import { END } from "./generate.ts";
  * partial raster and GPU raster each change a corner's pixels at times. */
 export const STEADY = ["--disable-partial-raster", "--disable-gpu-rasterization"];
 
-/** Pin Chromium's process locale; a page's context locale is not enough. */
+/** Native date fields use macOS's system locale; pictures.yml pins it to en-GB. */
 export const launchBrowser = (args: string[] = []) =>
   chromium.launch({
     args: [...args, "--lang=en-GB"],

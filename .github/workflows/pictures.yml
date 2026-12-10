@@ -53,6 +53,10 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --only-shell chromium
+      - name: Set the picture locale
+        run: |
+          defaults write -g AppleLocale en_GB
+          defaults write -g AppleLanguages -array en-GB
       - run: npm run docs:screenshots
 
       - name: Commit changed pictures

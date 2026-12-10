@@ -235,11 +235,10 @@ env.listen(tl, "pointerup", (e) => {
   // What the pointer is on may have changed under it: a group stepped, a
   // lane moved. Read again once the page has drawn it, from where the
   // pointer is: the event's own offsets may be stale by then.
-  const cx = e.clientX,
-    cy = e.clientY;
   env.requestAnimationFrame(() => {
-    if (drag || laneDrag) return;
+    if (drag || laneDrag || cursorX == null || pointerAt === null) return;
     const r = tl.getBoundingClientRect();
+    const { cx, cy } = pointerAt;
     hover({ clientX: cx, clientY: cy, offsetX: cx - r.left, offsetY: cy - r.top });
   });
 });

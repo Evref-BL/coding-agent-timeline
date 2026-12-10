@@ -175,6 +175,24 @@ test("a group header's tooltip follows the click that changes it", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("a tooltip stays hidden when the pointer leaves after a lane button click", async () => {
+  await page.fill("#from", "2026-11-02T09:58");
+  await page.fill("#to", "2026-11-02T10:30");
+  await page.locator("#to").press("Enter");
+  const at = (await tooltips({ width: 200 })).find((h) => h.t.includes("Open its subagents' rows"));
+  assert.ok(at, "no session has a subagents button in view");
+  await page.evaluate(({ x, y }) => {
+    const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
+      init = { clientX: x, clientY: y, bubbles: true };
+    tl.dispatchEvent(new PointerEvent("pointermove", init));
+    tl.dispatchEvent(new PointerEvent("pointerup", { ...init, button: 0 }));
+    tl.dispatchEvent(new PointerEvent("pointerleave"));
+  }, at);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await page.locator("#tip").evaluate((tip: HTMLElement) => tip.hidden), true);
+  assert.deepEqual(errors, []);
+});
+
 test("a lane header's solo button shows its lane alone in its group, ⌘ or ctrl adds one, and the group header shows them all again", async () => {
   await page.keyboard.press("Escape");
   await page.fill("#from", "2026-11-02T09:58");
