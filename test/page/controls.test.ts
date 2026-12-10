@@ -1227,15 +1227,23 @@ test("Align's inspection cursor shows signed elapsed time and follows its changi
     "the cursor does not span the aligned lanes",
   );
   await page.setViewportSize({ width: 1050, height: 700 });
+  // Where the header wraps differently, Align may no longer be under the
+  // pointer, and the cursor hides: point at the resized Align again.
+  const moved = (await page.locator("#align").boundingBox())!,
+    pointer = { x: Math.min(eventPosition.x, moved.x + moved.width - 20), y: moved.y + moved.height / 2 };
+  await page.mouse.move(pointer.x, pointer.y);
   await page.waitForFunction(() => {
     const cursor = document.querySelector<HTMLElement>("#cursor")!,
       canvas = document.querySelector<HTMLCanvasElement>("#align")!;
-    return Math.abs(parseFloat(cursor.style.height) + parseFloat(cursor.style.top) - canvas.clientHeight) < 1;
+    return (
+      !cursor.hidden &&
+      Math.abs(parseFloat(cursor.style.height) + parseFloat(cursor.style.top) - canvas.clientHeight) < 1
+    );
   });
   const resized = (await cursor.boundingBox())!,
     resizedAlign = (await page.locator("#align").boundingBox())!;
   assert.ok(await cursor.isVisible(), "the cursor disappeared after resize");
-  assert.ok(Math.abs(resized.x - eventPosition.x) < 1, "the cursor lost the pointer position after resize");
+  assert.ok(Math.abs(resized.x - pointer.x) < 1, "the cursor lost the pointer position after resize");
   assert.ok(
     Math.abs(resized.y + resized.height - (resizedAlign.y + resizedAlign.height)) < 1,
     `the cursor does not span Align after resize: ${JSON.stringify({ resized, resizedAlign })}`,
