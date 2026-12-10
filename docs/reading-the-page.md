@@ -130,9 +130,9 @@ The call open in the panel stays outlined in all of them.
 
 Drag or scroll sideways to move, ⌘-scroll or pinch to zoom. ⌥-scroll over the
 timeline changes row height; over an eligible session header it changes only
-that session's rows. In the range strip, drag inside the shown range to move
-it, drag an edge to resize it, or drag outside to pick a new range. The strip
-previews the range while you drag, and a click moves the range there.
+that session's rows. In the range strip, click or drag to move the range
+there, drag an edge to resize it, or **⇧**-drag to pick a new range. The
+strip previews the range while you drag.
 **Home** and **End** move the range to the start or end of the whole period.
 With no selection, **←** and **→** move the view by a tenth of its
 width; **⇧←** and **⇧→** move it by its full width. With a selection, these
