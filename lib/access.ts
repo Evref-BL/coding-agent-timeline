@@ -56,7 +56,9 @@ import type {
 import { shortId } from "./sources.ts";
 import { cut, dumps, firstText, strip } from "./text.ts";
 import { sessionsData } from "./build/sessions-data.ts";
-import { FilterError, facetsOf, knownData, needsNoTranscript, parseFilter, passes } from "./filter.ts";
+import { authorPattern } from "./git.ts";
+import { githubUser } from "./forges.ts";
+import { FilterError, facetsOf, fieldsOf, knownData, needsNoTranscript, parseFilter, passes } from "./filter.ts";
 import type { Facets } from "./filter.ts";
 import { localDay } from "./time.ts";
 import type { Plugin } from "./types.ts";
@@ -500,12 +502,40 @@ function passing(got: InScope, scope: Scope, text: string, plugins: Plugin[]): I
   const filter = filterArg(text) && parseFilter(text);
   if (!filter) return got;
   const active = got.sessions.filter((s) => inWindow(s, scope));
+  const readsForges =
+    scope.page === undefined && [...fieldsOf(filter)].some((name) => ["repo", "commits", "prs"].includes(name));
+  const dir = scope.cwd ?? process.cwd();
+  const github = readsForges ? githubUser() : null;
+  const page = {
+    sessions: new Set(active.map((s) => s.id)),
+    window: [scope.since ?? null, scope.until ?? null] as const,
+    id: "",
+    ...(github && { github }),
+  };
   const data =
     scope.page !== undefined
       ? readPage(scope.page).data
       : needsNoTranscript(filter)
         ? knownData(active)
-        : sessionsData(new Set(active.map((s) => s.id)), [scope.since ?? null, scope.until ?? null], plugins);
+        : sessionsData(
+            new Set(active.map((s) => s.id)),
+            [scope.since ?? null, scope.until ?? null],
+            plugins,
+            readsForges
+              ? {
+                  session: false,
+                  page,
+                  since: "",
+                  me: authorPattern({}, dir, true),
+                  plugins,
+                  ghUser: page.github,
+                  gitlabHost: undefined,
+                  github: true,
+                  refresh: false,
+                  dir,
+                }
+              : undefined,
+          );
   const facets = new Map<string, Facets>();
   const facetList = facetsOf(data);
   data.sessions.forEach((s, i) => {

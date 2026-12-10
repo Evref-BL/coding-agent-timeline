@@ -160,6 +160,26 @@ describe("a session's fields", () => {
       FIELDS.map((f) => f.name),
     );
   });
+
+  test("round a local time of day to its whole minute for every operator", () => {
+    const start = new Date(2026, 11, 1, 12, 0).getTime() / 1000;
+    const at = (query: string, value: number) => passes(parseFilter(query)!, { start: value });
+    const minute = '"2026-12-01 12:00"';
+    assert.equal(at(`start:${minute}`, start), true);
+    assert.equal(at(`start:${minute}`, start + 59), true);
+    assert.equal(at(`start:${minute}`, start + 60), false);
+    assert.equal(at(`start:>${minute}`, start + 59), false);
+    assert.equal(at(`start:>${minute}`, start + 60), true);
+    assert.equal(at(`start:>=${minute}`, start), true);
+    assert.equal(at(`start:>=${minute}`, start - 1), false);
+    assert.equal(at(`start:<${minute}`, start - 1), true);
+    assert.equal(at(`start:<${minute}`, start), false);
+    assert.equal(at(`start:<=${minute}`, start + 59), true);
+    assert.equal(at(`start:<=${minute}`, start + 60), false);
+    const second = '"2026-12-01 12:00:07"';
+    assert.equal(at(`start:${second}`, start + 7), true);
+    assert.equal(at(`start:${second}`, start + 8), false);
+  });
 });
 
 describe("a filter", () => {
@@ -302,11 +322,12 @@ const listed = (a: SessionsAnswer | object) => {
   assert.ok("sessions" in a && Array.isArray(a.sessions), JSON.stringify(a));
   return (a as SessionsAnswer).sessions.map((s) => (s as SessionLine).ref).sort();
 };
-const refs = (filter?: string, o: { page?: string; since?: number } = {}) =>
+const refs = (filter?: string, o: { page?: string; since?: number; cwd?: string } = {}) =>
   listed(
     sessions({
       ...(o.page ? { page: o.page } : { all: true }),
       ...(o.since && { since: o.since }),
+      ...(o.cwd && { cwd: o.cwd }),
       ...(filter && { filter }),
       limit: 500,
     }),
@@ -370,6 +391,29 @@ describe("the commands", () => {
     // In the window, a session's calls before it count for nothing.
     const since = Date.parse("2026-11-04T00:00:00+01:00") / 1000;
     assert.ok(refs("calls:>5", { since }).length < refs("calls:>5").length);
+  });
+
+  test("read repos, commits, pull requests and API errors like the page", async () => {
+    const oldPath = process.env.PATH;
+    process.env.PATH = [path.join(import.meta.dirname, "fixture", "bin"), oldPath].filter(Boolean).join(path.delimiter);
+    process.env.FIXTURE_FORGES = path.resolve(import.meta.dirname, "fixture", "forges.json");
+    fs.writeFileSync(
+      path.join(tmp, "config.json"),
+      JSON.stringify({ author: "Test Author", github: { user: "tester" } }),
+    );
+    try {
+      const written = (await page({ all: true, out: path.join(tmp, "forges.html") })) as PageAnswer;
+      for (const filter of ["prs:>0", "commits:0", "errors:>0"]) {
+        const fromPage = refs(filter, { page: written.page });
+        const fromCommand = refs(filter, { cwd: tmp });
+        assert.ok(fromPage.length, `${filter} has fixture sessions`);
+        assert.deepEqual(fromCommand, fromPage, filter);
+      }
+    } finally {
+      if (oldPath === undefined) delete process.env.PATH;
+      else process.env.PATH = oldPath;
+      delete process.env.FIXTURE_FORGES;
+    }
   });
 
   test("read no transcript for the host alone, and keep what a read keeps", () => {

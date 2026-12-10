@@ -17,6 +17,13 @@ export const MR_URL = new Pattern(String.raw`https://[\w.-]+/([\w./-]+?)/-/merge
 /** A command that opens a pull request or a merge request. */
 export const OPENING = /\bgh\s+pr\s+create\b|\bglab\s+mr\s+create\b/;
 
+/** The GitHub user authenticated for the page, or null when gh cannot name one. */
+export function githubUser(): string | null {
+  const r = run("gh", ["api", "user", "--jq", ".login"], { timeout: 30 });
+  const login = r.error || r.status !== 0 ? "" : r.stdout.trim();
+  return /^[\w-]+$/.test(login) ? login : null;
+}
+
 /** The repository a --repo names, as owner/name: an address's host, a
  * trailing / and .git taken off. */
 const repoNamed = (r: string) =>

@@ -142,7 +142,7 @@ export const FIELDS: readonly Field[] = [
   {
     name: "duration",
     type: "duration",
-    help: "how long it lasted, in seconds or as duration:>2h",
+    help: "how long it lasted, as duration:>2h",
     of: (x, s) => x.d.sessions[s].b - x.d.sessions[s].a,
   },
   {
@@ -236,7 +236,17 @@ function timeSpan(raw: string): [number, number] | null {
     start = local(mo - 1, d, h, mi, sec),
     month = !ds,
     day = !!ds && !hs,
-    end = month ? local(mo, 1) : day ? local(mo - 1, d + 1) : start;
+    minute = !!hs && !ss,
+    second = !!ss,
+    end = month
+      ? local(mo, 1)
+      : day
+        ? local(mo - 1, d + 1)
+        : minute
+          ? local(mo - 1, d, h, mi + 1)
+          : second
+            ? local(mo - 1, d, h, mi, sec + 1)
+            : start;
   if (
     mo < 1 ||
     mo > 12 ||
@@ -251,7 +261,7 @@ function timeSpan(raw: string): [number, number] | null {
     sec > 59
   )
     return null;
-  return [start.getTime() / 1000, (end.getTime() - (month || day ? 1 : 0)) / 1000];
+  return [start.getTime() / 1000, (end.getTime() - (month || day || minute || second ? 1 : 0)) / 1000];
 }
 
 function numericValue(raw: unknown, type: Field["type"], upper = false): number {
@@ -449,7 +459,7 @@ function tag(q: TagToken, text: string): LiqeQuery {
             } as unknown as TagToken["expression"];
           } else if (span && op === ":>") {
             operator = { ...q.operator, operator: ":>=" as const };
-            expression = { ...e, value: span[1] + 0.001 } as unknown as TagToken["expression"];
+            expression = { ...e, value: span[1] } as unknown as TagToken["expression"];
           } else if (span && op === ":<=") expression = { ...e, value: span[1] } as unknown as TagToken["expression"];
           else if (span && (op === ":<" || op === ":>="))
             expression = { ...e, value: span[0] } as unknown as TagToken["expression"];

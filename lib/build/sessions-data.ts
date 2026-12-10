@@ -5,6 +5,9 @@
 import { callReader } from "../calls.ts";
 import { failures } from "../failures.ts";
 import type { FilterData } from "../filter.ts";
+import { localDay } from "../time.ts";
+import { joinForges } from "./forges.ts";
+import type { ForgesTaken } from "./forges.ts";
 import { readTranscripts } from "../transcripts.ts";
 import type { Plugin } from "../types.ts";
 import { sourcesFor } from "./scope.ts";
@@ -19,6 +22,7 @@ export function sessionsData(
   ids: ReadonlySet<string>,
   window: PageScope["window"] = [null, null],
   plugins: Plugin[] = [],
+  forges?: ForgesTaken,
 ): FilterData {
   const page: PageScope = { sessions: ids, window, id: "" };
   const reader = callReader(plugins);
@@ -37,7 +41,7 @@ export function sessionsData(
     ids: false,
     depth: false,
   });
-  return {
+  const data: FilterData = {
     t0: placed.t0,
     projects: placed.projects,
     sessions: placed.out,
@@ -47,5 +51,13 @@ export function sessionsData(
     agents: agentsOf(read, calls),
     callAgents: calls.callAgents,
     compactions: eventsOf(placed, read.compactions),
+    apiErrors: eventsOf(placed, read.apiErrors),
   };
+  if (forges) {
+    const joined = joinForges(read, placed, turns, { ...forges, page, since: localDay(placed.pageWin[0]) });
+    data.repos = joined.repos;
+    data.commits = joined.commits;
+    data.prs = joined.prs;
+  }
+  return data;
 }
