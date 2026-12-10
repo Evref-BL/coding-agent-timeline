@@ -1,5 +1,11 @@
 name: Draw documentation pictures
 
+# Draws the docs' pictures again on a pull request that may change what they
+# show, and commits them to its branch when they changed. Only CI draws them,
+# always on the same runner, so they do not differ by the machine's fonts.
+# The commit is the automation app's, as the run of a pull request from a
+# fork, or Dependabot's, cannot read its key: those are left as they are.
+
 on:
   pull_request:
     paths:
@@ -9,14 +15,16 @@ on:
       - "scripts/page-parts.ts"
       - "scripts/probe/**"
       - "test/fixture/**"
+      - "package.json"
       - "package-lock.json"
+      - ".github/workflows/pictures.yml"
 
 permissions:
   contents: read
 
 jobs:
   pictures:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -44,12 +52,16 @@ jobs:
       - run: npm run docs:screenshots
 
       - name: Commit changed pictures
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SLUG: ${{ steps.app-token.outputs.app-slug }}
         run: |
-          if git diff --quiet -- docs/timeline.png docs/page-parts.png; then
+          if [ -z "$(git status --porcelain -- docs)" ]; then
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- docs/timeline.png docs/page-parts.png
+          id="$(gh api "/users/${SLUG}[bot]" --jq .id)"
+          git config user.name "${SLUG}[bot]"
+          git config user.email "${id}+${SLUG}[bot]@users.noreply.github.com"
+          git add -- docs
           git commit -m "Draw the docs' pictures again"
           git push
