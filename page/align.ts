@@ -587,7 +587,13 @@ function relatedRows(by, subjects) {
       }
     } else if (by === "repos") {
       for (const s of (sessionsByRepo.get(subject.r) || new Map()).keys()) {
-        if (shownSession(s))
+        if (shownSession(s)) {
+          const group = reposBySession.get(s).get(subject.r),
+            turns = new Set(
+              [...group.commits.map((i) => D.commits[i][5]), ...group.prs.map((i) => D.prs[i].k)].filter((k) => k >= 0),
+            ),
+            prompts = [...turns],
+            calls = [...new Set(prompts.flatMap((k) => pCalls[k]))];
           add(
             subject,
             {
@@ -596,11 +602,14 @@ function relatedRows(by, subjects) {
               name: `Session · ${sessionName(s)}`,
               meta: "Related turns and calls",
               U: ALIGN_UNITS.sessions,
+              prompts,
+              calls,
             },
             "sessions",
-            [...sessPrompts[s].map((k) => P[k].t), ...callTimes(sessCalls[s])],
+            turns.size ? [...prompts.flatMap((k) => [P[k].t, wEnd[k]]), ...callTimes(calls)] : group.times,
             "Commits or pull requests tied to this session",
           );
+        }
       }
     }
   }
