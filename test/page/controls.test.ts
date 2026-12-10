@@ -53,6 +53,50 @@ test("the keys sheet keeps each section visible in its own grid area", async () 
   assert.deepEqual(errors, []);
 });
 
+test("a repository's related session row spans its linked turn, not the session's other work", async () => {
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as any;
+  data.built = "2026-11-05T12:00:00+00:00";
+  data.repos = [data.repos[1]];
+  data.repoProjects = [data.repoProjects[1]];
+  data.commitUrls = { "example/shop": data.commitUrls["example/shop"] };
+  data.commits = [data.commits[0]];
+  data.commits[0][1] = 0;
+  data.prs = [];
+  data.releases = [];
+  data.sessions[0].b = 86400;
+  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "related-span.html"))));
+  await page.locator("[data-span=all]").click();
+  await page.locator("#alignBtn").click();
+  await page.selectOption("#alignBy", "repos");
+  await page.locator("#alignRelated").click();
+  const box = (await page.locator("#align").boundingBox())!;
+  let rowY = -1;
+  for (let y = box.y + 34; y < box.y + box.height - 4; y += 3) {
+    await page.mouse.move(box.x + 60, y);
+    if ((await page.locator("#tip").innerText()).includes("Session · Price list")) {
+      rowY = y;
+      break;
+    }
+  }
+  assert.notEqual(rowY, -1, "the commit's related session row was not shown");
+  const linked = await page.evaluate((box) => {
+    const canvas = document.querySelector<HTMLCanvasElement>("#align")!,
+      tip = document.querySelector<HTMLElement>("#tip")!,
+      y = box.y + 28 + 34 + 3,
+      found: string[] = [];
+    for (let x = box.x + 45; x < box.x + box.width - 4; x += 2) {
+      canvas.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
+      if (tip.innerText.includes("Linked ")) found.push(tip.innerText);
+    }
+    return found;
+  }, box);
+  assert.ok(linked.length > 0, "the linked turn was not drawn in the related row");
+  assert.ok(!linked.some((tip) => /Linked .* \+\d+ min/.test(tip)), "an unrelated later turn appeared in the row");
+  assert.deepEqual(errors, []);
+});
+
 test("the header's Clear takes off what a click or a search left highlighted, wherever the panel is", async () => {
   await page.keyboard.press("Escape");
   await page.fill("#from", "2026-11-02T09:59");
