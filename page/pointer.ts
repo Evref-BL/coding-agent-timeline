@@ -27,6 +27,24 @@ export let cursorX = null;
 let pointerAt: { cx: number; cy: number } | null = null;
 let ovDown: { x: number; a: number; b: number; mode: "move" | "start" | "end" | "new" } | null = null;
 const overviewTime = (x: number) => ovA + (x / ov.clientWidth) * (ovB - ovA);
+function overviewMode(x: number): "move" | "start" | "end" | "new" {
+  const width = ov.clientWidth,
+    ax = Math.max(0, ((view.a - ovA) / (ovB - ovA)) * width),
+    bx = Math.min(width, Math.max(ax + 2, ((view.b - ovA) / (ovB - ovA)) * width)),
+    edge = 8,
+    inside = x >= ax && x <= bx,
+    wide = bx - ax > edge * 4;
+  if (inside) {
+    if (wide && x - ax <= edge) return "start";
+    if (wide && bx - x <= edge) return "end";
+    return "move";
+  }
+  if (Math.abs(x - ax) <= edge && (Math.abs(x - ax) <= Math.abs(x - bx) || Math.abs(x - bx) > edge)) return "start";
+  if (Math.abs(x - bx) <= edge) return "end";
+  return "new";
+}
+const overviewCursor = (mode: "move" | "start" | "end" | "new") =>
+  mode === "move" ? "grab" : mode === "new" ? "crosshair" : "ew-resize";
 function overviewRange(x: number) {
   if (!ovDown) return;
   const { a, b, mode } = ovDown,
@@ -42,32 +60,21 @@ function overviewRange(x: number) {
 }
 env.listen(ov, "pointerdown", (e) => {
   if (e.button !== 0 || !ov.clientWidth) return;
-  const x = e.offsetX,
-    ax = ((view.a - ovA) / (ovB - ovA)) * ov.clientWidth,
-    bx = ((view.b - ovA) / (ovB - ovA)) * ov.clientWidth,
-    edge = 8;
   ovDown = {
-    x,
+    x: e.offsetX,
     a: view.a,
     b: view.b,
-    mode: Math.abs(x - ax) <= edge ? "start" : Math.abs(x - bx) <= edge ? "end" : x >= ax && x <= bx ? "move" : "new",
+    mode: overviewMode(e.offsetX),
   };
   ov.setPointerCapture(e.pointerId);
 });
 env.listen(ov, "pointermove", (e) => {
-  const w = ov.clientWidth,
-    ax = ((view.a - ovA) / (ovB - ovA)) * w,
-    bx = ((view.b - ovA) / (ovB - ovA)) * w;
-  ov.style.cursor =
-    Math.abs(e.offsetX - ax) <= 8 || Math.abs(e.offsetX - bx) <= 8
-      ? "ew-resize"
-      : e.offsetX >= ax && e.offsetX <= bx
-        ? "grab"
-        : "crosshair";
+  const mode = overviewMode(e.offsetX);
+  ov.style.cursor = overviewCursor(mode);
   if (ovDown) {
     const [a, b] = overviewRange(e.offsetX)!;
     previewOverview(a, b);
-    ov.style.cursor = ovDown.mode === "new" ? "crosshair" : ovDown.mode === "move" ? "grabbing" : "ew-resize";
+    ov.style.cursor = ovDown.mode === "move" ? "grabbing" : overviewCursor(ovDown.mode);
   }
 });
 env.listen(ov, "pointerup", (e) => {
@@ -319,7 +326,6 @@ env.listen(tl, "pointerleave", () => {
 // A double click zooms on the time it points at; on a lane header or a
 // group header, it is two clicks on what is there.
 env.listen(tl, "dblclick", (e) => {
-  if (e.target === env.byId("foldPanel")) return;
   if (e.offsetY < AXIS && e.offsetX >= GUTTER && e.offsetX < W) {
     addMarker(tOf(e.offsetX));
     return;

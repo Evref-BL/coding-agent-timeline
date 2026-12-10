@@ -84,6 +84,16 @@ test("the range strip moves and resizes its window, previews drags, and picks a 
 
 test("Home and End keys and strip buttons move the range to either end", async () => {
   await setRange();
+  assert.equal(await page.locator("#ovHome").innerText(), "⇤");
+  assert.equal(await page.locator("#ovHome").getAttribute("aria-label"), "Start (Home)");
+  assert.equal(await page.locator("#ovHome").getAttribute("title"), "Start (Home)");
+  assert.equal(await page.locator("#ovEnd").innerText(), "⇥");
+  assert.equal(await page.locator("#ovEnd").getAttribute("aria-label"), "End (End)");
+  assert.equal(await page.locator("#ovEnd").getAttribute("title"), "End (End)");
+  const strip = page.locator("#ov"),
+    help = "Drag the range to move it, an edge to resize it, elsewhere to pick a range";
+  assert.equal(await strip.getAttribute("title"), help);
+  assert.equal(await strip.getAttribute("aria-label"), help);
   const initial = await view(),
     width = Date.parse(initial.range[1]) - Date.parse(initial.range[0]);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -97,6 +107,54 @@ test("Home and End keys and strip buttons move the range to either end", async (
   assert.deepEqual((await view()).range, homeKey, "Home button differs from the Home key");
   assert.equal(Date.parse(homeKey[1]) - Date.parse(homeKey[0]), width, "Home changed the range width");
   assert.equal(Date.parse(endButton[1]) - Date.parse(endButton[0]), width, "End changed the range width");
+});
+
+test("dragging a narrow range from its middle keeps its width", async () => {
+  await setRange("2026-11-02T10:00", "2026-11-02T11:00");
+  const strip = page.locator("#ov"),
+    before = await view(),
+    box = await strip.boundingBox(),
+    old = await overviewWindow(),
+    width = old.last - old.first;
+  assert.ok(width >= 1 && width < 32, `expected a narrow range, got ${width}px`);
+  const middle = (old.first + old.last) / 2,
+    start = Date.parse(before.range[0]),
+    end = Date.parse(before.range[1]);
+  await page.mouse.move(box!.x + middle, box!.y + 20);
+  assert.equal(await strip.evaluate((c: HTMLCanvasElement) => getComputedStyle(c).cursor), "grab");
+  await page.mouse.down();
+  await page.mouse.move(box!.x + middle - 4, box!.y + 20);
+  await page.mouse.up();
+  const after = await view();
+  assert.equal(Date.parse(after.range[1]) - Date.parse(after.range[0]), end - start, "moving changed the range width");
+  assert.ok(Date.parse(after.range[0]) < start, "dragging left did not move the range left");
+  assert.deepEqual(errors, []);
+});
+
+test("dragging inside the edge of a wide range resizes it", async () => {
+  await setRange("2026-10-28T00:00", "2026-11-03T00:00");
+  const strip = page.locator("#ov"),
+    box = await strip.boundingBox(),
+    old = await overviewWindow(),
+    width = old.last - old.first;
+  assert.ok(width > 32, `expected a wide range, got ${width}px`);
+  const before = await view(),
+    start = Date.parse(before.range[0]),
+    end = Date.parse(before.range[1]);
+  let edge = -1;
+  for (let x = 1; x <= 8 && edge < 0; x++) {
+    await page.mouse.move(box!.x + old.first + x, box!.y + 20);
+    if ((await strip.evaluate((c: HTMLCanvasElement) => getComputedStyle(c).cursor)) === "ew-resize") edge = x;
+  }
+  assert.ok(edge > 0, "the inside edge did not show the resize cursor");
+  await page.mouse.move(box!.x + old.first + edge, box!.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + old.first + edge + 12, box!.y + 20);
+  await page.mouse.up();
+  const after = await view();
+  assert.ok(Date.parse(after.range[0]) > start, "dragging the inside edge did not move the start");
+  assert.equal(Date.parse(after.range[1]), end, "dragging the inside edge changed the end");
+  assert.deepEqual(errors, []);
 });
 
 test("the time axis adds a marker, and arrows move the view only without a selection", async () => {

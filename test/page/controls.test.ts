@@ -927,6 +927,13 @@ test("? lists the keys and gestures, and Esc closes it; an export holds none of 
   const text = await sheet.innerText();
   for (const part of ["MOVING", "SELECTING", "LANES", "MARKERS AND VIEWS", "PAGE"])
     assert.ok(text.includes(part), part);
+  for (const part of [
+    "Move a tenth of the view, with nothing selected",
+    "Move a whole view, with nothing selected",
+    "The one before and after",
+    "Your prompt before and after",
+  ])
+    assert.ok(text.includes(part), part);
   // An export clones the page as it was served: the sheet's place is empty
   // in it, even while the sheet shows. The sheet keeps the rest of the page
   // from the pointer: the clicks are the page's own.
