@@ -1223,6 +1223,9 @@ main.panel-folded .panel-box {
 .cursor[hidden] {
   display: none;
 }
+.cursor.aligning {
+  z-index: 5;
+}
 .cursor span {
   position: absolute;
   top: 5px;

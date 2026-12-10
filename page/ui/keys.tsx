@@ -110,6 +110,7 @@ function sections(): [title: string, rows: Row[]][] {
       "Align",
       [
         ["Align", "Compare sessions, turns, repositories or resources from their own start"],
+        ["Move the pointer over the plot", "Read elapsed time across the lanes"],
         ["Drag", "Move in time and through the lanes"],
         ["Scroll", "Scroll the lanes"],
         [<>{k("⇧")}-scroll, or scroll sideways</>, "Move in time"],

@@ -396,8 +396,10 @@ time elapsed: the sessions, the turns, the repositories (from their first
 activity) or each kind of resource (from its making), chosen at its top left,
 by start or longest first. It compares how long like work took. It has its own
 zoom and scroll, so the timeline's range, counts and export stay as they were;
-point at anything for what it is, click to open it in the panel. **Align** or
-Esc leaves.
+point at anything for what it is, click to open it in the panel. A line follows
+the pointer across the plot, labelled with elapsed time from the aligned start;
+negative times are before that start. The label does not change the event's
+source time. **Align** or Esc leaves.
 
 ## Order
 

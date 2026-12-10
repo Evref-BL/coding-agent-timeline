@@ -401,6 +401,7 @@ function layAlign(by, rows) {
   sizeAlign();
 }
 function openAlign(by = alignPref.by) {
+  if (!align) hideAlignCursor();
   if (!ALIGN_UNITS[by]) by = "sessions";
   alignPref.by = by;
   try {
@@ -426,6 +427,7 @@ export function relayAlign() {
   layAlign(align.by, rows);
 }
 export function closeAlign() {
+  hideAlignCursor();
   align = null;
   alignC.hidden = true;
   aligned.value = null;
@@ -446,6 +448,7 @@ function sizeAlign() {
   alignC.width = Math.round(alignC.clientWidth * dpr);
   alignC.height = Math.round(alignC.clientHeight * dpr);
   drawAlign();
+  if (alignCursor) placeAlignCursor(alignCursor.clientX, alignCursor.clientY);
 }
 new env.ResizeObserver(sizeAlign).observe(alignC);
 const aW = () => alignC.clientWidth,
@@ -453,6 +456,29 @@ const aW = () => alignC.clientWidth,
 const axOf = (e) => GUTTER + ((e - align.x0) / align.span) * (aW() - GUTTER - 10);
 const aeOf = (x) => align.x0 + ((x - GUTTER) / (aW() - GUTTER - 10)) * align.span;
 const aMaxTop = () => Math.max(0, align.rows.length * align.U.h() - (aH() - AXIS));
+let alignCursor: { clientX: number; clientY: number } | null = null;
+function placeAlignCursor(clientX: number, clientY: number) {
+  const box = alignC.getBoundingClientRect(),
+    x = clientX - box.left,
+    y = clientY - box.top;
+  const c = $("cursor");
+  alignCursor = x > GUTTER && x < aW() && y >= AXIS && y < aH() ? { clientX, clientY } : null;
+  c.classList.toggle("aligning", !!alignCursor);
+  c.hidden = !alignCursor;
+  if (!alignCursor || !align) return;
+  const elapsed = aeOf(x);
+  c.style.left = x + "px";
+  c.style.top = AXIS + "px";
+  c.style.height = aH() - AXIS + "px";
+  c.classList.toggle("flip", x > aW() - 130);
+  $("cursorAt").textContent = `${elapsed < 0 ? "−" : "+"}${fmtDur(Math.abs(elapsed))}`;
+}
+function hideAlignCursor() {
+  alignCursor = null;
+  const c = $("cursor");
+  c.classList.remove("aligning");
+  c.hidden = true;
+}
 function drawAlign() {
   if (!align) return;
   const c = actx,
@@ -563,9 +589,11 @@ env.listen(alignC, "pointermove", (e) => {
       align.top = Math.max(0, Math.min(aMaxTop(), aDrag.top - dy));
       hideTip();
       drawAlign();
+      placeAlignCursor(e.clientX, e.clientY);
       return;
     }
   }
+  placeAlignCursor(e.clientX, e.clientY);
   const h = alignHit(e);
   align.hover = h;
   drawAlign();
@@ -588,6 +616,7 @@ env.listen(alignC, "pointerup", (e) => {
 });
 env.listen(alignC, "pointerleave", () => {
   if (align) {
+    hideAlignCursor();
     align.hover = null;
     hideTip();
     drawAlign();
@@ -608,6 +637,7 @@ env.listen(
     else align.top = Math.max(0, Math.min(aMaxTop(), align.top + e.deltaY));
     hideTip();
     drawAlign();
+    placeAlignCursor(e.clientX, e.clientY);
   },
   { passive: false },
 );

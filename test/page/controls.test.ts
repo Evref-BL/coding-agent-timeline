@@ -1094,6 +1094,79 @@ test("the page's keys wait while the sheet shows, and work again as soon as Esc 
   assert.deepEqual(errors, []);
 });
 
+test("Align's inspection cursor shows signed elapsed time and follows its changing view", async () => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  await page.locator("#alignBtn").click();
+  const alignBox = (await page.locator("#align").boundingBox())!,
+    cursor = page.locator("#cursor"),
+    eventPosition = { x: alignBox.x + alignBox.width * 0.7, y: alignBox.y + 100 },
+    history = await page.evaluate(() => [window.history.length, JSON.stringify(window.history.state)]),
+    range = [await page.locator("#from").inputValue(), await page.locator("#to").inputValue()];
+  await page.mouse.move(alignBox.x + 214, eventPosition.y);
+  assert.ok(await cursor.isVisible(), `cursor hidden after resize: ${JSON.stringify(await cursor.evaluate((el) => ({ hidden: el.hidden, className: el.className, style: el.getAttribute("style") })))} `);
+  assert.match(await page.locator("#cursorAt").innerText(), /^−/, "the cursor omitted negative elapsed time");
+  await page.mouse.move(eventPosition.x, eventPosition.y);
+  assert.match(await page.locator("#cursorAt").innerText(), /^\+/, "the cursor omitted positive elapsed time");
+  await page.mouse.move(eventPosition.x, alignBox.y + alignBox.height - 2);
+  assert.ok(await cursor.isVisible(), "the cursor disappeared over empty plot space");
+  await page.mouse.move(eventPosition.x, eventPosition.y);
+  const positive = await page.locator("#cursorAt").innerText();
+  const wheel = (options: { deltaY: number; ctrlKey?: boolean; shiftKey?: boolean }) =>
+    page.locator("#align").evaluate(
+      (canvas, eventOptions) => {
+        const box = canvas.getBoundingClientRect(),
+          event = new WheelEvent("wheel", {
+            ...eventOptions,
+            clientX: box.left + box.width * 0.7,
+            clientY: box.top + 100,
+            bubbles: true,
+            cancelable: true,
+          });
+        canvas.dispatchEvent(event);
+        return event.defaultPrevented;
+      },
+      options,
+    );
+  assert.ok(await wheel({ deltaY: 100, shiftKey: true }), "the time pan was not handled");
+  const panned = await page.locator("#cursorAt").innerText();
+  assert.notEqual(panned, positive, "the elapsed label did not follow a pan");
+  assert.ok(await wheel({ deltaY: -30, ctrlKey: true }), "the zoom was not handled");
+  assert.equal(await page.locator("#cursorAt").innerText(), panned, "zoom moved the cursor's elapsed time");
+  assert.ok(await wheel({ deltaY: 100 }), "the vertical scroll was not handled");
+  const line = (await cursor.boundingBox())!,
+    finalAlign = (await page.locator("#align").boundingBox())!;
+  assert.ok(Math.abs(line.x - eventPosition.x) < 1, "resize/pan moved the cursor away from the pointer");
+  assert.ok(Math.abs(line.y + line.height - (finalAlign.y + finalAlign.height)) < 1, "the cursor does not span the aligned lanes");
+  await page.setViewportSize({ width: 1050, height: 700 });
+  await page.waitForFunction(() => {
+    const cursor = document.querySelector<HTMLElement>("#cursor")!,
+      canvas = document.querySelector<HTMLCanvasElement>("#align")!;
+    return parseFloat(cursor.style.height) + parseFloat(cursor.style.top) === canvas.clientHeight;
+  });
+  const resized = (await cursor.boundingBox())!,
+    resizedAlign = (await page.locator("#align").boundingBox())!;
+  assert.ok(
+    await cursor.isVisible(),
+    `cursor hidden after resize: ${JSON.stringify(await cursor.evaluate((el) => ({ hidden: el.hidden, className: el.className, style: el.getAttribute("style") })))}`,
+  );
+  assert.ok(Math.abs(resized.x - eventPosition.x) < 1, "the cursor lost the pointer position after resize");
+  assert.ok(
+    Math.abs(resized.y + resized.height - (resizedAlign.y + resizedAlign.height)) < 1,
+    `the cursor does not span Align after resize: ${JSON.stringify({ resized, resizedAlign })}`,
+  );
+  assert.deepEqual(await page.evaluate(() => [window.history.length, JSON.stringify(window.history.state)]), history);
+  assert.deepEqual([await page.locator("#from").inputValue(), await page.locator("#to").inputValue()], range);
+  await page.mouse.move(resizedAlign.x + 5, resizedAlign.y + 50);
+  assert.ok(await cursor.isHidden(), "the cursor entered the gutter");
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#align").isHidden());
+  assert.ok(await cursor.isHidden(), "the cursor stayed visible after leaving Align");
+  assert.deepEqual(errors, []);
+});
+
 test("Align lays the sessions, turns, repositories or resources in view from their own start; a click opens one, Esc leaves", async () => {
   await page.locator("[data-span=all]").click();
   await page.locator("#alignBtn").click();
