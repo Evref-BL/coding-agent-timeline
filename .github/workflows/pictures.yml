@@ -19,6 +19,10 @@ on:
       - "package-lock.json"
       - ".github/workflows/pictures.yml"
 
+# Node 22.15 runs the scripts' TypeScript only with this flag, as in ci.yml.
+env:
+  NODE_OPTIONS: --experimental-strip-types --disable-warning=ExperimentalWarning
+
 permissions:
   contents: read
 
