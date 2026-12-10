@@ -11,7 +11,7 @@ import { D, P, cD, cDe, cF, cS, cT, turnName } from "../data.ts";
 import { fmt, fmtDur } from "../format.ts";
 import { $ } from "../dom.ts";
 import { settled } from "../state.ts";
-import { align, alignBy, alignOpen, alignUnits, along, relayAlign, sortAlign } from "../align.ts";
+import { align, alignBy, alignOpen, alignUnits, along, relayAlign, showRelated, sortAlign } from "../align.ts";
 
 /** Nothing while Align is closed: its place goes, empty. */
 function AlignBar() {
@@ -44,6 +44,15 @@ function AlignBar() {
         <option value="start">By start</option>
         <option value="length">Longest first</option>
       </select>
+      <button
+        id="alignRelated"
+        type="button"
+        aria-pressed={at.related}
+        title="Show rows linked to each aligned subject"
+        onClick={() => showRelated(!at.related)}
+      >
+        Related lanes
+      </button>
     </>
   );
 }
@@ -59,6 +68,31 @@ export function mountAlign() {
 export function alignTip(h): ComponentChildren {
   const R = h.R,
     from = (t: number) => <div class="k">{`+${fmtDur(t - R.a)} from its start · ${fmt(t)}`}</div>;
+  if (R.related) {
+    const at =
+        h.kind === "call"
+          ? cS[h.i]
+          : h.kind === "prompt"
+            ? P[h.k].t
+            : h.kind === "commit"
+              ? D.commits[h.i][0]
+              : h.kind === "pr"
+                ? D.prs[h.i].a
+                : null,
+      activity = h.kind === "call" ? D.tools[cT[h.i]] : h.kind === "prompt" ? turnName(P[h.k]) : h.kind;
+    return (
+      <>
+        <b>{R.name}</b>
+        <div class="k">{R.reason}</div>
+        <div class="k">Aligned to {R.subject}'s start; original times are kept.</div>
+        {at != null ? (
+          <div class="k">{`Linked ${activity} · ${at < R.a ? "−" : "+"}${fmtDur(Math.abs(at - R.a))} · ${fmt(at)}`}</div>
+        ) : null}
+        {R.groupFolded ? <div class="k">Shown here from the folded {R.U.name.toLowerCase()} group.</div> : null}
+        {R.outside ? <div class="k">Includes linked activity outside the visible time range.</div> : null}
+      </>
+    );
+  }
   switch (h.kind) {
     case "prompt":
       return (

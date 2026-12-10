@@ -134,9 +134,11 @@ test("Alt-scroll over the panel steps selection history once per burst", async (
   assert.ok(forward);
   await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Bash");
   await page.waitForTimeout(300);
-  await page.locator("#panel").evaluate((panel) =>
-    panel.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, altKey: true, bubbles: true, cancelable: true })),
-  );
+  await page
+    .locator("#panel")
+    .evaluate((panel) =>
+      panel.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, altKey: true, bubbles: true, cancelable: true })),
+    );
   await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Read");
 
   const editable = await page.locator("#panel").evaluate((panel) => {
@@ -156,9 +158,11 @@ test("Alt-scroll over the panel steps selection history once per burst", async (
   assert.equal(ordinary, false, "ordinary panel scrolling was intercepted");
 
   await page.waitForTimeout(300);
-  await page.locator("#panel").evaluate((panel) =>
-    panel.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, altKey: true, bubbles: true, cancelable: true })),
-  );
+  await page
+    .locator("#panel")
+    .evaluate((panel) =>
+      panel.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, altKey: true, bubbles: true, cancelable: true })),
+    );
   await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Bash");
   await page.mouse.click(read.x, read.y);
   await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Read");
@@ -1008,7 +1012,14 @@ test("? lists the keys and gestures, and Esc closes it; an export holds none of 
   const sheet = page.locator("#keys");
   assert.ok(await sheet.isVisible());
   const text = await sheet.innerText();
-  for (const part of ["TIMELINE", "SELECTION AND PANEL HISTORY", "LANES AND LAYOUT", "ALIGN", "MARKERS AND VIEWS", "PAGE"])
+  for (const part of [
+    "TIMELINE",
+    "SELECTION AND PANEL HISTORY",
+    "LANES AND LAYOUT",
+    "ALIGN",
+    "MARKERS AND VIEWS",
+    "PAGE",
+  ])
     assert.ok(text.includes(part), part);
   // An export clones the page as it was served: the sheet's place is empty
   // in it, even while the sheet shows. The sheet keeps the rest of the page
@@ -1106,7 +1117,7 @@ test("Align's inspection cursor shows signed elapsed time and follows its changi
     history = await page.evaluate(() => [window.history.length, JSON.stringify(window.history.state)]),
     range = [await page.locator("#from").inputValue(), await page.locator("#to").inputValue()];
   await page.mouse.move(alignBox.x + 214, eventPosition.y);
-  assert.ok(await cursor.isVisible(), `cursor hidden after resize: ${JSON.stringify(await cursor.evaluate((el) => ({ hidden: el.hidden, className: el.className, style: el.getAttribute("style") })))} `);
+  assert.ok(await cursor.isVisible(), "the cursor did not show in Align");
   assert.match(await page.locator("#cursorAt").innerText(), /^−/, "the cursor omitted negative elapsed time");
   await page.mouse.move(eventPosition.x, eventPosition.y);
   assert.match(await page.locator("#cursorAt").innerText(), /^\+/, "the cursor omitted positive elapsed time");
@@ -1115,21 +1126,18 @@ test("Align's inspection cursor shows signed elapsed time and follows its changi
   await page.mouse.move(eventPosition.x, eventPosition.y);
   const positive = await page.locator("#cursorAt").innerText();
   const wheel = (options: { deltaY: number; ctrlKey?: boolean; shiftKey?: boolean }) =>
-    page.locator("#align").evaluate(
-      (canvas, eventOptions) => {
-        const box = canvas.getBoundingClientRect(),
-          event = new WheelEvent("wheel", {
-            ...eventOptions,
-            clientX: box.left + box.width * 0.7,
-            clientY: box.top + 100,
-            bubbles: true,
-            cancelable: true,
-          });
-        canvas.dispatchEvent(event);
-        return event.defaultPrevented;
-      },
-      options,
-    );
+    page.locator("#align").evaluate((canvas, eventOptions) => {
+      const box = canvas.getBoundingClientRect(),
+        event = new WheelEvent("wheel", {
+          ...eventOptions,
+          clientX: box.left + box.width * 0.7,
+          clientY: box.top + 100,
+          bubbles: true,
+          cancelable: true,
+        });
+      canvas.dispatchEvent(event);
+      return event.defaultPrevented;
+    }, options);
   assert.ok(await wheel({ deltaY: 100, shiftKey: true }), "the time pan was not handled");
   const panned = await page.locator("#cursorAt").innerText();
   assert.notEqual(panned, positive, "the elapsed label did not follow a pan");
@@ -1139,7 +1147,10 @@ test("Align's inspection cursor shows signed elapsed time and follows its changi
   const line = (await cursor.boundingBox())!,
     finalAlign = (await page.locator("#align").boundingBox())!;
   assert.ok(Math.abs(line.x - eventPosition.x) < 1, "resize/pan moved the cursor away from the pointer");
-  assert.ok(Math.abs(line.y + line.height - (finalAlign.y + finalAlign.height)) < 1, "the cursor does not span the aligned lanes");
+  assert.ok(
+    Math.abs(line.y + line.height - (finalAlign.y + finalAlign.height)) < 1,
+    "the cursor does not span the aligned lanes",
+  );
   await page.setViewportSize({ width: 1050, height: 700 });
   await page.waitForFunction(() => {
     const cursor = document.querySelector<HTMLElement>("#cursor")!,
@@ -1148,10 +1159,7 @@ test("Align's inspection cursor shows signed elapsed time and follows its changi
   });
   const resized = (await cursor.boundingBox())!,
     resizedAlign = (await page.locator("#align").boundingBox())!;
-  assert.ok(
-    await cursor.isVisible(),
-    `cursor hidden after resize: ${JSON.stringify(await cursor.evaluate((el) => ({ hidden: el.hidden, className: el.className, style: el.getAttribute("style") })))}`,
-  );
+  assert.ok(await cursor.isVisible(), "the cursor disappeared after resize");
   assert.ok(Math.abs(resized.x - eventPosition.x) < 1, "the cursor lost the pointer position after resize");
   assert.ok(
     Math.abs(resized.y + resized.height - (resizedAlign.y + resizedAlign.height)) < 1,
@@ -1218,6 +1226,72 @@ test("Align follows a project or a range changed while it is open", async () => 
   await page.waitForFunction(() => document.querySelector("#alignBy option")!.textContent !== "Sessions · 9");
   assert.equal(await first(), "Untitled session");
   await page.locator("#alignBtn").click();
+  assert.deepEqual(errors, []);
+});
+
+test("Align shows linked lanes under each subject at that subject's start", async () => {
+  await page.locator("[data-span=all]").click();
+  await page.locator("#alignBtn").click();
+  await page.selectOption("#alignBy", "repos");
+  const related = page.locator("#alignRelated");
+  assert.equal(await related.getAttribute("aria-pressed"), "false");
+  await related.click();
+  assert.equal(await related.getAttribute("aria-pressed"), "true");
+  const box = (await page.locator("#align").boundingBox())!;
+  let linkedRow = -1;
+  for (let y = box.y + 34; y < box.y + box.height - 4; y += 7) {
+    await page.mouse.move(box.x + 60, y);
+    if ((await page.locator("#tip").innerText()).includes("Session · Price list")) {
+      linkedRow = y;
+      break;
+    }
+  }
+  assert.notEqual(linkedRow, -1, "the repository's linked session row was not shown");
+  const tip = await page.locator("#tip").innerText();
+  assert.match(tip, /Commits or pull requests tied to this session/);
+  assert.match(tip, /Aligned to example\/shop's start/);
+  await page.mouse.click(box.x + 60, linkedRow);
+  assert.equal(await page.locator("#panel h2").innerText(), "Price list");
+  await page.selectOption("#alignBy", "rt:images");
+  let resourceSession = -1;
+  const resourceBox = (await page.locator("#align").boundingBox())!;
+  for (let y = resourceBox.y + 34; y < resourceBox.y + resourceBox.height - 4; y += 7) {
+    await page.mouse.move(resourceBox.x + 60, y);
+    if ((await page.locator("#tip").innerText()).includes("Session · Parser loader")) {
+      resourceSession = y;
+      break;
+    }
+  }
+  assert.notEqual(resourceSession, -1, "the resource's linked session row was not shown");
+  assert.match(await page.locator("#tip").innerText(), /Calls tied to this resource/);
+  await page.selectOption("#alignBy", "turns");
+  const turnBox = (await page.locator("#align").boundingBox())!;
+  let turnRepo = -1;
+  for (let y = turnBox.y + 34; y < turnBox.y + turnBox.height - 4; y += 7) {
+    await page.mouse.move(turnBox.x + 60, y);
+    if ((await page.locator("#tip").innerText()).includes("Repository · example/shop")) {
+      turnRepo = y;
+      break;
+    }
+  }
+  assert.notEqual(turnRepo, -1, "the turn's linked repository row was not shown");
+  assert.match(await page.locator("#tip").innerText(), /tied to this turn/);
+  await page.evaluate(() => localStorage.setItem("usage-timeline.hidden", JSON.stringify(["g:sessions"])));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
+  await page.locator("#alignBtn").click();
+  await page.selectOption("#alignBy", "repos");
+  assert.equal(await page.locator("#alignRelated").getAttribute("aria-pressed"), "true");
+  const hiddenGroupBox = (await page.locator("#align").boundingBox())!;
+  for (let y = hiddenGroupBox.y + 34; y < hiddenGroupBox.y + hiddenGroupBox.height - 4; y += 7) {
+    await page.mouse.move(hiddenGroupBox.x + 60, y);
+    assert.ok(
+      !(await page.locator("#tip").innerText()).includes("Session · Price list"),
+      "a hidden session appeared as related context",
+    );
+  }
+  await page.keyboard.press("Escape");
+  assert.ok(await page.locator("#align").isHidden());
   assert.deepEqual(errors, []);
 });
 

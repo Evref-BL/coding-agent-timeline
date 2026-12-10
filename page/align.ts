@@ -12,11 +12,16 @@ import {
   cF,
   cK,
   cS,
+  cP,
+  cSe,
   cap,
   commitsBy,
   counted,
   nowRel,
   pCalls,
+  pCommits,
+  pPrs,
+  prRepo,
   pEnd,
   prsBy,
   relBy,
@@ -28,7 +33,7 @@ import {
 } from "./data.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
 import { dateOf, dfDay, fmt, fmtDur, fmtWork } from "./format.ts";
-import { colors, markOn, settleView, view, type Range } from "./state.ts";
+import { colors, markOn, settleView, state, view, type Range } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $, actx, alignC, tip } from "./dom.ts";
 import { AXIS, GUTTER, VK, dpr, kRow, sessionLane } from "./layout.ts";
@@ -137,15 +142,15 @@ const ALIGN_UNITS = {
     },
     draw(c, R, y, w) {
       c.fillStyle = colors["ink-3"];
-      for (const k of sessPrompts[R.s]) {
+      for (const k of R.prompts || sessPrompts[R.s]) {
         const x1 = axOf(P[k].t - R.a),
           x2 = axOf(wEnd[k] - R.a);
         if (x2 >= GUTTER && x1 <= w)
           c.fillRect(Math.max(GUTTER, x1), y + 12, Math.max(1, Math.min(w, x2) - Math.max(GUTTER, x1)), 2);
       }
-      alignCalls(c, sessCalls[R.s], R.a, y + 16, w);
+      alignCalls(c, R.calls || sessCalls[R.s], R.a, y + 16, w);
       c.fillStyle = colors.ink;
-      for (const k of sessPrompts[R.s]) {
+      for (const k of R.prompts || sessPrompts[R.s]) {
         if (P[k].k === 4 && !markOn("+notification")) continue;
         const xx = axOf(P[k].t - R.a);
         if (xx > GUTTER - 4 && xx < w + 4) triangle(c, xx, y + 3);
@@ -155,7 +160,7 @@ const ALIGN_UNITS = {
       if (dy < 12) {
         let best = -1,
           d0 = tol;
-        for (const k of sessPrompts[R.s]) {
+        for (const k of R.prompts || sessPrompts[R.s]) {
           const d = Math.abs(P[k].t - R.a - el);
           if (d <= d0) {
             d0 = d;
@@ -164,7 +169,7 @@ const ALIGN_UNITS = {
         }
         if (best >= 0) return { kind: "prompt", k: best };
       }
-      const i = callAt(sessCalls[R.s], R.a, el, tol, Math.floor((dy - 16) / 4));
+      const i = callAt(R.calls || sessCalls[R.s], R.a, el, tol, Math.floor((dy - 16) / 4));
       return i >= 0 ? { kind: "call", i } : null;
     },
     tip: (R) => [
@@ -243,7 +248,7 @@ const ALIGN_UNITS = {
     },
     draw(c, R, y, w) {
       const r = R.r;
-      (prsBy[r] || []).forEach((i, n) => {
+      (R.prs || prsBy[r] || []).forEach((i, n) => {
         const p = D.prs[i],
           x1 = Math.max(GUTTER, axOf(p.a - R.a)),
           x2 = Math.min(w, axOf(prEnd(p) - R.a));
@@ -254,11 +259,11 @@ const ALIGN_UNITS = {
         if (p.m == null) c.strokeRect(x1 + 0.5, y + 20.5 + (n % 2) * 5, Math.max(1, x2 - x1), 3);
       });
       c.fillStyle = colors.ink;
-      for (const i of commitsBy[r] || []) {
+      for (const i of R.commits || commitsBy[r] || []) {
         const x = axOf(D.commits[i][0] - R.a);
         if (x >= GUTTER && x <= w) c.fillRect(x - 0.5, y + 6, 1.5, 11);
       }
-      for (const i of relBy[r] || []) {
+      for (const i of (R.related ? [] : relBy[r]) || []) {
         const x = axOf(D.releases[i].t - R.a);
         if (x < GUTTER || x > w) continue;
         c.beginPath();
@@ -285,13 +290,13 @@ const ALIGN_UNITS = {
           return best;
         };
       if (dy < 19) {
-        const l = near(relBy[R.r] || [], (i) => D.releases[i].t);
+        const l = near(R.related ? [] : relBy[R.r] || [], (i) => D.releases[i].t);
         if (l >= 0) return { kind: "release", i: l };
-        const cm = near(commitsBy[r] || [], (i) => D.commits[i][0]);
+        const cm = near(R.commits || commitsBy[r] || [], (i) => D.commits[i][0]);
         if (cm >= 0) return { kind: "commit", i: cm };
         return null;
       }
-      const pr = (prsBy[r] || []).find(
+      const pr = (R.prs || prsBy[r] || []).find(
         (i, n) =>
           dy >= 19 + (n % 2) * 5 &&
           dy < 25 + (n % 2) * 5 &&
@@ -335,16 +340,16 @@ RT.forEach((t, rt) => {
         x1 = Math.max(GUTTER, axOf(0)),
         x2 = Math.min(w, axOf(R.b - R.a));
       c.fillStyle = colors["ink-3"];
-      if (x2 > x1) c.fillRect(x1, y + 10, x2 - x1, 1);
+      if (!R.related && x2 > x1) c.fillRect(x1, y + 10, x2 - x1, 1);
       c.fillStyle = t.color || colors.accent;
       c.globalAlpha = 0.55;
-      for (const r of it.r) {
+      for (const r of R.related ? [] : it.r) {
         const a = Math.max(GUTTER, axOf(r[0] - R.a)),
           b = Math.min(w, axOf(r[1] - R.a));
         if (b > a || (b >= GUTTER && a <= w)) c.fillRect(a, y + 6, Math.max(1, b - a), 9);
       }
       c.globalAlpha = 1;
-      for (const i of t.itemCalls[R.i]) {
+      for (const i of R.calls || t.itemCalls[R.i]) {
         const x = axOf(cS[i] - R.a);
         if (x < GUTTER || x > w) continue;
         c.fillStyle = cF[i] & 2 ? colors.critical : colors.kinds[cK[i]];
@@ -355,7 +360,7 @@ RT.forEach((t, rt) => {
       if (dy >= 17) {
         let best = -1,
           d0 = tol;
-        for (const i of t.itemCalls[R.i]) {
+        for (const i of R.calls || t.itemCalls[R.i]) {
           const d = Math.abs(cS[i] - R.a - el);
           if (d <= d0) {
             d0 = d;
@@ -364,7 +369,7 @@ RT.forEach((t, rt) => {
         }
         return best >= 0 ? { kind: "call", i: best } : null;
       }
-      const r = t.items[R.i].r.find((r) => r[0] - R.a - tol <= el && r[1] - R.a + tol >= el);
+      const r = R.related ? null : t.items[R.i].r.find((r) => r[0] - R.a - tol <= el && r[1] - R.a + tol >= el);
       return r ? { kind: "run", r } : null;
     },
     tip: (R) => [
@@ -378,6 +383,7 @@ RT.forEach((t, rt) => {
 interface Aligned {
   by: string;
   sort: "start" | "length";
+  related: boolean;
 }
 const aligned = signal<Readonly<Aligned> | null>(null);
 /** What Align aligns and in what order, which the bar over its view, in
@@ -391,15 +397,235 @@ export const alignUnits = (r: Range) =>
 function rowsOf(by) {
   const rows = ALIGN_UNITS[by].rows(view);
   rows.sort(alignPref.sort === "length" ? (x, y) => y.b - y.a - (x.b - x.a) : (x, y) => x.lane - y.lane || x.a - y.a);
-  return rows;
+  const subjects = rows.map((R) => ({ ...R, U: ALIGN_UNITS[by] }));
+  return alignPref.related ? relatedRows(by, subjects) : subjects;
+}
+function relatedRows(by, subjects) {
+  const out = [];
+  function* callTimes(calls) {
+    for (const c of calls) {
+      yield cS[c];
+      yield cS[c] + cD[c];
+    }
+  }
+  const add = (subject, row, group, events, reason) => {
+    if (!row) return;
+    let first = subject.a,
+      last = subject.a,
+      outside = false;
+    for (const t of events) {
+      first = Math.min(first, t);
+      last = Math.max(last, t);
+      outside ||= t < view.a || t > view.b;
+    }
+    row.related = true;
+    row.anchor = subject.a;
+    row.a = subject.a;
+    row.b = last;
+    row.min = first;
+    row.group = group;
+    row.groupFolded = state.shut.has(group);
+    row.subject = subject.name;
+    row.reason = reason;
+    row.outside = outside;
+    out.push(row);
+  };
+  const resourcesBySession = new Map(),
+    reposBySession = new Map(),
+    sessionsByRepo = new Map();
+  if (by === "sessions")
+    for (const t of RT)
+      t.itemCalls.forEach((calls, i) => {
+        if (!shownItem(t, i)) return;
+        for (const c of calls) {
+          const s = cSe[c],
+            key = `${t.key}:${i}`;
+          if (!resourcesBySession.has(s)) resourcesBySession.set(s, new Map());
+          const items = resourcesBySession.get(s);
+          let item = items.get(key);
+          if (!item) items.set(key, (item = { t, i, calls: [] }));
+          item.calls.push(c);
+        }
+      });
+  if (by === "sessions" || by === "repos") {
+    D.commits.forEach((c, i) => {
+      if (c[4] < 0 || !shownRepo(c[1])) return;
+      if (!reposBySession.has(c[4])) reposBySession.set(c[4], new Map());
+      const map = reposBySession.get(c[4]);
+      if (!map.has(c[1])) map.set(c[1], { commits: [], prs: [], times: [] });
+      map.get(c[1]).commits.push(i);
+      map.get(c[1]).times.push(c[0]);
+      if (!sessionsByRepo.has(c[1])) sessionsByRepo.set(c[1], new Map());
+      sessionsByRepo.get(c[1]).set(c[4], true);
+    });
+    D.prs.forEach((p, i) => {
+      const r = prRepo[i];
+      if (p.s < 0 || !shownRepo(r)) return;
+      if (!reposBySession.has(p.s)) reposBySession.set(p.s, new Map());
+      const map = reposBySession.get(p.s);
+      if (!map.has(r)) map.set(r, { commits: [], prs: [], times: [] });
+      map.get(r).prs.push(i);
+      map.get(r).times.push(p.a, prEnd(p));
+      if (!sessionsByRepo.has(r)) sessionsByRepo.set(r, new Map());
+      sessionsByRepo.get(r).set(p.s, true);
+    });
+  }
+  for (const subject of subjects) {
+    out.push(subject);
+    if (by === "sessions") {
+      for (const { t, i, calls } of resourcesBySession.get(subject.s)?.values() || [])
+        add(
+          subject,
+          {
+            i,
+            key: itemKey(t, i),
+            name: `${cap(t.one)} · ${t.items[i].n}`,
+            meta: `${t.name} · related calls`,
+            U: ALIGN_UNITS[`rt:${t.key}`],
+            calls,
+          },
+          t.key,
+          callTimes(calls),
+          "Calls tied to this session",
+        );
+      for (const [r, group] of reposBySession.get(subject.s) || []) {
+        const row = {
+          r,
+          key: repoKey(r),
+          name: `Repository · ${repoNames[r]}`,
+          meta: "Related commits and pull requests",
+          U: ALIGN_UNITS.repos,
+          commits: group.commits,
+          prs: group.prs,
+        };
+        add(subject, row, "repos", group.times, "Commits and pull requests tied to this session");
+      }
+    } else if (by === "turns") {
+      const byItem = new Map();
+      for (const c of pCalls[subject.k])
+        for (const t of RT) {
+          const i = t.callItem[c];
+          if (i < 0 || !shownItem(t, i)) continue;
+          const key = `${t.key}:${i}`;
+          if (!byItem.has(key)) byItem.set(key, { t, i, calls: [] });
+          byItem.get(key).calls.push(c);
+        }
+      for (const { t, i, calls } of byItem.values())
+        add(
+          subject,
+          {
+            i,
+            key: itemKey(t, i),
+            name: `${cap(t.one)} · ${t.items[i].n}`,
+            meta: `${t.name} · related calls`,
+            U: ALIGN_UNITS[`rt:${t.key}`],
+            calls,
+          },
+          t.key,
+          callTimes(calls),
+          "Calls tied to this turn",
+        );
+      const byRepo = new Map();
+      for (const i of pCommits[subject.k]) {
+        const c = D.commits[i],
+          r = c[1];
+        if (!shownRepo(r)) continue;
+        if (!byRepo.has(r)) byRepo.set(r, { commits: [], prs: [], times: [] });
+        byRepo.get(r).commits.push(i);
+        byRepo.get(r).times.push(c[0]);
+      }
+      for (const i of pPrs[subject.k]) {
+        const p = D.prs[i],
+          r = prRepo[i];
+        if (!shownRepo(r)) continue;
+        if (!byRepo.has(r)) byRepo.set(r, { commits: [], prs: [], times: [] });
+        byRepo.get(r).prs.push(i);
+        byRepo.get(r).times.push(p.a, prEnd(p));
+      }
+      for (const [r, group] of byRepo)
+        add(
+          subject,
+          {
+            r,
+            key: repoKey(r),
+            name: `Repository · ${repoNames[r]}`,
+            meta: "Related commits and pull requests",
+            U: ALIGN_UNITS.repos,
+            commits: group.commits,
+            prs: group.prs,
+          },
+          "repos",
+          group.times,
+          "Commits and pull requests tied to this turn",
+        );
+    } else if (by.startsWith("rt:")) {
+      const t = RT.find((x) => `rt:${x.key}` === by);
+      const bySession = new Map();
+      for (const c of t.itemCalls[subject.i]) {
+        const s = cSe[c];
+        if (!shownSession(s)) continue;
+        if (!bySession.has(s)) bySession.set(s, []);
+        bySession.get(s).push(c);
+      }
+      for (const [s, calls] of bySession) {
+        const prompts = [...new Set(calls.map((i) => cP[i]).filter((k) => k >= 0))];
+        add(
+          subject,
+          {
+            s,
+            key: `s:${S[s].id}`,
+            name: `Session · ${sessionName(s)}`,
+            meta: "Related turns and calls",
+            U: ALIGN_UNITS.sessions,
+            calls,
+            prompts,
+          },
+          "sessions",
+          callTimes(calls),
+          "Calls tied to this resource",
+        );
+      }
+    } else if (by === "repos") {
+      for (const s of (sessionsByRepo.get(subject.r) || new Map()).keys()) {
+        if (shownSession(s))
+          add(
+            subject,
+            {
+              s,
+              key: `s:${S[s].id}`,
+              name: `Session · ${sessionName(s)}`,
+              meta: "Related turns and calls",
+              U: ALIGN_UNITS.sessions,
+            },
+            "sessions",
+            [...sessPrompts[s].map((k) => P[k].t), ...callTimes(sessCalls[s])],
+            "Commits or pull requests tied to this session",
+          );
+      }
+    }
+  }
+  return out;
 }
 // Lays `rows` out from their start, the longest in the width.
 function layAlign(by, rows) {
   // A little room before the start, for what happens at once.
-  const span = Math.max(60, ...rows.map((R) => R.b - R.a)) * 1.04;
-  align = { by, U: ALIGN_UNITS[by], rows, span, x0: -span * 0.015, top: 0, hover: null };
+  let first = 0,
+    last = 60;
+  for (const R of rows) {
+    first = Math.min(first, (R.min ?? R.a) - R.a);
+    last = Math.max(last, R.b - R.a);
+  }
+  const span = (last - first) * 1.04;
+  let total = 0;
+  const tops = rows.map((R) => {
+    const y = total;
+    total += rowHeight(R);
+    return y;
+  });
+  align = { by, U: ALIGN_UNITS[by], rows, tops, total, span, x0: first - span * 0.015, top: 0, hover: null };
   sizeAlign();
 }
+const rowHeight = (R) => (R.related ? 28 : R.U.h());
 function openAlign(by = alignPref.by) {
   if (!align) hideAlignCursor();
   if (!ALIGN_UNITS[by]) by = "sessions";
@@ -411,11 +637,15 @@ function openAlign(by = alignPref.by) {
   $("alignBtn").setAttribute("aria-pressed", "true");
   // Its bar counts what is in view as it settled: the view as it opens.
   settleView();
-  aligned.value = Object.freeze({ by, sort: alignPref.sort === "length" ? "length" : "start" });
+  aligned.value = Object.freeze({
+    by,
+    sort: alignPref.sort === "length" ? "length" : "start",
+    related: !!alignPref.related,
+  });
   layAlign(by, rowsOf(by));
 }
 // A row by what it is: a session, a turn, a repository or a resource.
-const rowId = (R) => R.s ?? R.k ?? R.r ?? R.i;
+const rowId = (R) => (R.related ? `${R.U.name}:${R.key}` : (R.s ?? R.k ?? R.r ?? R.i));
 /** Lays Align's rows out again where what is in view changed them, the
  * range or what the filters show, while it is open; where they are the
  * same, it keeps its zoom and scroll. */
@@ -442,6 +672,15 @@ export function sortAlign(sort: string) {
   alignPref.sort = sort;
   openAlign(align.by);
 }
+export function showRelated(related: boolean) {
+  if (!align || !aligned.value) return;
+  alignPref.related = related;
+  try {
+    env.storage.setItem(ALIGN_KEY, JSON.stringify(alignPref));
+  } catch {}
+  aligned.value = Object.freeze({ ...aligned.value, related });
+  layAlign(align.by, rowsOf(align.by));
+}
 $("alignBtn").onclick = () => (align ? closeAlign() : openAlign());
 function sizeAlign() {
   if (!align) return;
@@ -455,7 +694,17 @@ const aW = () => alignC.clientWidth,
   aH = () => alignC.clientHeight;
 const axOf = (e) => GUTTER + ((e - align.x0) / align.span) * (aW() - GUTTER - 10);
 const aeOf = (x) => align.x0 + ((x - GUTTER) / (aW() - GUTTER - 10)) * align.span;
-const aMaxTop = () => Math.max(0, align.rows.length * align.U.h() - (aH() - AXIS));
+const aMaxTop = () => Math.max(0, align.total - (aH() - AXIS));
+function rowAt(y) {
+  let lo = 0,
+    hi = align.tops.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (align.tops[mid] + rowHeight(align.rows[mid]) <= y) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 let alignCursor: { clientX: number; clientY: number } | null = null;
 function placeAlignCursor(clientX: number, clientY: number) {
   const box = alignC.getBoundingClientRect(),
@@ -483,8 +732,7 @@ function drawAlign() {
   if (!align) return;
   const c = actx,
     w = aW(),
-    h = aH(),
-    row = align.U.h();
+    h = aH();
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.fillStyle = colors.surface;
   c.fillRect(0, 0, w, h);
@@ -497,18 +745,19 @@ function drawAlign() {
     c.fillText(`No ${align.U.name.toLowerCase()} in view.`, GUTTER, AXIS + 20);
   }
   const colours = laneColors.value;
-  for (let r = Math.floor(align.top / row); r < align.rows.length; r++) {
+  for (let r = rowAt(align.top); r < align.rows.length; r++) {
     const R = align.rows[r],
-      y = AXIS + r * row - align.top;
+      h0 = rowHeight(R),
+      y = AXIS + align.tops[r] - align.top;
     if (y > h) break;
     if (align.hover && align.hover.r === r) {
       c.fillStyle = colors.hover;
-      c.fillRect(0, y, w, row);
+      c.fillRect(0, y, w, h0);
     }
     const lc = PALETTE[colours[R.key]];
     if (lc) {
       c.fillStyle = lc;
-      c.fillRect(0, y + 1, 4, row - 2);
+      c.fillRect(0, y + 1, 4, h0 - 2);
     }
     c.textAlign = "left";
     c.fillStyle = colors.ink;
@@ -519,16 +768,16 @@ function drawAlign() {
     c.fillText(fitText(c, R.meta, GUTTER - 20), 10, y + 24);
     c.save();
     c.beginPath();
-    c.rect(GUTTER, y, w - GUTTER, row);
+    c.rect(GUTTER, y, w - GUTTER, h0);
     c.clip();
     const a0 = Math.max(GUTTER, axOf(0)),
       b0 = Math.min(w, axOf(R.b - R.a));
     c.fillStyle = colors["surface-2"];
-    if (b0 > a0) c.fillRect(a0, y + 2, b0 - a0, row - 5);
-    align.U.draw(c, R, y, w);
+    if (b0 > a0) c.fillRect(a0, y + 2, b0 - a0, h0 - 5);
+    R.U.draw(c, R, y, w);
     c.restore();
     c.fillStyle = colors.grid;
-    c.fillRect(0, y + row - 1, w, 1);
+    c.fillRect(0, y + h0 - 1, w, 1);
   }
   // The ruler.
   c.fillStyle = colors.surface;
@@ -543,20 +792,19 @@ function drawAlign() {
     c.fillStyle = colors.grid;
     c.fillRect(Math.round(x), AXIS, 1, h - AXIS);
     c.fillStyle = colors["ink-2"];
-    c.fillText(t ? "+" + fmtDur(t) : "start", x + 4, AXIS / 2);
+    c.fillText(t ? `${t < 0 ? "−" : "+"}${fmtDur(Math.abs(t))}` : "start", x + 4, AXIS / 2);
   }
 }
 // What the pointer is on: a row, and in it what the unit says.
 function alignHit(e) {
-  const row = align.U.h(),
-    r = Math.floor((e.offsetY - AXIS + align.top) / row);
+  const r = rowAt(e.offsetY - AXIS + align.top);
   if (e.offsetY < AXIS || r < 0 || r >= align.rows.length) return null;
   const R = align.rows[r],
-    dy = e.offsetY - AXIS + align.top - r * row;
+    dy = e.offsetY - AXIS + align.top - align.tops[r];
   if (e.offsetX < GUTTER) return { r, R, kind: "row" };
   const el = aeOf(e.offsetX),
     tol = (4 / (aW() - GUTTER - 10)) * align.span;
-  return { r, R, el, kind: "row", ...align.U.hit(R, el, dy, tol) };
+  return { r, R, el, kind: "row", ...R.U.hit(R, el, dy, tol) };
 }
 // How far into its row the pointer is, which the tooltip says on the row
 // where it is in it.
@@ -612,7 +860,7 @@ env.listen(alignC, "pointerup", (e) => {
   if (h.kind === "prompt") select(h.k);
   else if (h.kind === "call") pick("call", h.i);
   else if (h.kind === "commit" || h.kind === "pr" || h.kind === "release") pick(h.kind, h.i);
-  else align.U.open(h.R);
+  else h.R.U.open(h.R);
 });
 env.listen(alignC, "pointerleave", () => {
   if (align) {

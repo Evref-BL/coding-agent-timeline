@@ -110,6 +110,7 @@ function sections(): [title: string, rows: Row[]][] {
       "Align",
       [
         ["Align", "Compare sessions, turns, repositories or resources from their own start"],
+        ["Related lanes", "Show linked activity at each subject's start; hidden lanes stay hidden"],
         ["Move the pointer over the plot", "Read elapsed time across the lanes"],
         ["Drag", "Move in time and through the lanes"],
         ["Scroll", "Scroll the lanes"],

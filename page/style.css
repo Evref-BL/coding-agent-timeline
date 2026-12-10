@@ -1278,6 +1278,11 @@ main.panel-folded .panel-box {
   color: var(--ink);
   max-width: 112px;
 }
+.alignBar button {
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 4px;
+}
 #alignBtn[aria-pressed="true"] {
   color: var(--surface);
   background: var(--accent);

@@ -399,7 +399,12 @@ zoom and scroll, so the timeline's range, counts and export stay as they were;
 point at anything for what it is, click to open it in the panel. A line follows
 the pointer across the plot, labelled with elapsed time from the aligned start;
 negative times are before that start. The label does not change the event's
-source time. **Align** or Esc leaves.
+source time. **Related lanes** shows linked repository or resource activity
+under each session, or linked sessions under a repository or resource. It
+keeps the subject's start as the anchor, so related events can be before it;
+hidden lanes stay hidden, and the tooltip names a folded group or activity
+outside the visible time range. These rows do not change counts or exports.
+**Align** or Esc leaves.
 
 ## Order
 
