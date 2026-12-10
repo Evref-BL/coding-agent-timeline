@@ -18,13 +18,17 @@ function Filter() {
   const problem = filterProblem.value,
     count = filterCount.value,
     note = useRef<HTMLSpanElement>(null),
-    place = () => note.current && keepInView(note.current);
+    place = () => note.current && keepInView(note.current),
+    shown = count && !problem ? `${count.kept} of ${count.total}` : "";
   useLayoutEffect(place, [problem]);
   return (
     <>
       <input
         type="search"
         id="filter"
+        // The query's text stops short of the count.
+        class={shown ? "counted" : undefined}
+        style={shown ? { "--count": shown.length } : undefined}
         placeholder="Filter sessions"
         aria-label="Filter sessions"
         aria-invalid={problem ? "true" : undefined}
@@ -41,9 +45,9 @@ function Filter() {
           if (e.key === "Enter") typeFilter(e.currentTarget.value, true);
         }}
       />
-      {count && !problem ? (
+      {shown ? (
         <span class="filter-count" aria-hidden="true">
-          {`${count.kept} of ${count.total}`}
+          {shown}
         </span>
       ) : null}
       <span class="float-note" id="filterNote" role="status" title={problem} ref={note}>

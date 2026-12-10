@@ -247,10 +247,9 @@ folder: it writes the report and opens it.
 **Filter sessions** keeps the sessions whose fields match a query, and what
 is theirs: their lanes, their calls in the resources' lanes, the counts, the
 panel, the search, the overview and an export. Repositories, pull requests
-and releases stay, as the project leaves them. A query is written as Kibana
-and Elasticsearch take one:
-
-The field counts the sessions the filter keeps.
+and releases stay, as the project leaves them. The field counts the
+sessions the filter keeps. A query is written as Kibana and Elasticsearch
+take one:
 
 - `field:value`, such as `host:codex`. A value matches in part and in any
   case: `project:lab` keeps the project `collab` too. A list, such as a

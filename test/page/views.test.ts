@@ -92,6 +92,13 @@ test("a valid filter counts its kept sessions, without changing the field size",
   assert.equal(await count.innerText(), "2 of 9");
   assert.equal(await page.locator("#filter").getAttribute("title"), "2 of 9 sessions kept");
   assert.equal(await page.locator("#filter").evaluate((el) => el.getBoundingClientRect().width), width);
+  // The query's text stops before the count.
+  const room = await page.locator("#filter").evaluate((el) => {
+    const field = el.getBoundingClientRect(),
+      shown = document.querySelector(".filter-count")!.getBoundingClientRect();
+    return { textEnd: field.right - parseFloat(getComputedStyle(el).paddingRight), countStart: shown.left };
+  });
+  assert.ok(room.textEnd <= room.countStart, "the query's text runs under the count");
 
   await page.fill("#filter", "hots:codex");
   await page.locator("#filter").press("Enter");
@@ -122,7 +129,7 @@ test("a filter that keeps no sessions labels the timeline and panel until cleare
   await page.fill("#filter", "cost:>1000000");
   await page.locator("#filter").press("Enter");
   assert.equal(await page.locator("#tl").getAttribute("data-empty-message"), "true");
-  assert.deepEqual(await page.locator("#panel .meta").allTextContents(), ["No session matches the filter"]);
+  assert.deepEqual(await page.locator("#panel .meta").allTextContents(), ["No session matches the filter."]);
   await page.fill("#filter", "");
   await page.locator("#filter").press("Enter");
   await view();

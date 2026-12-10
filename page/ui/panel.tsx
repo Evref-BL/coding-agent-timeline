@@ -379,7 +379,7 @@ function InView() {
     return (
       <>
         <h2>In view</h2>
-        <p class="meta">No session matches the filter</p>
+        <p class="meta">No session matches the filter.</p>
       </>
     );
   const { a, b } = settled.value;
