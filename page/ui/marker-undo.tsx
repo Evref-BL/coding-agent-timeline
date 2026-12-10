@@ -9,10 +9,15 @@ function MarkerUndo() {
       {deletedMarker.value && (
         <>
           <span>Marker deleted.</span>
-          <button class="btn" onClick={() => {
-            $("markerUndo").focus();
-            undoMarker();
-          }}>Undo</button>
+          <button
+            class="btn"
+            onClick={() => {
+              $("markerUndo").focus();
+              undoMarker();
+            }}
+          >
+            Undo
+          </button>
         </>
       )}
     </div>
