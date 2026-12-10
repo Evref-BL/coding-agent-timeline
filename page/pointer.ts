@@ -92,6 +92,7 @@ env.listen(
   { passive: false },
 );
 let drag = null;
+let downShift = false;
 // ---- Rearranging lanes ------------------------------------------------------
 // A lane's label drags it among its siblings: a group among the groups, a
 // repository or an item within its group, a session, its branches with it,
@@ -147,6 +148,7 @@ export function drawLaneDrag(top) {
 let sizing = null;
 env.listen(tl, "pointerdown", (e) => {
   if (e.button !== 0) return;
+  downShift = e.shiftKey;
   const eh = e.offsetX < GUTTER ? hit(e) : null;
   if (eh && eh.kind === "edge") {
     sizing = { key: eh.key, y0: e.clientY, rh0: rhOf(eh.L) };
@@ -154,7 +156,7 @@ env.listen(tl, "pointerdown", (e) => {
     return;
   }
   if (e.offsetX > GUTTER) {
-    drag = { x: e.clientX, a: view.a, b: view.b, moved: false };
+    drag = { x: e.clientX, y: e.clientY, a: view.a, b: view.b, moved: false };
     tl.setPointerCapture(e.pointerId);
     return;
   }
@@ -192,7 +194,7 @@ env.listen(tl, "pointermove", (e) => {
   }
   if (drag) {
     const dx = e.clientX - drag.x;
-    if (Math.abs(dx) > 3) {
+    if (Math.abs(dx) + Math.abs(e.clientY - drag.y) > 3) {
       drag.moved = true;
       tl.classList.add("drag");
     }
@@ -208,6 +210,8 @@ env.listen(tl, "pointermove", (e) => {
   hover(e);
 });
 env.listen(tl, "pointerup", (e) => {
+  const shifted = downShift || e.shiftKey;
+  downShift = false;
   if (sizing) {
     sizing = null;
     keepHeights();
@@ -231,7 +235,7 @@ env.listen(tl, "pointerup", (e) => {
   }
   // Only the main button picks: the right one opens a lane's colours.
   if (e.button !== 0) return;
-  click(e);
+  click(e, shifted);
   // What the pointer is on may have changed under it: a group stepped, a
   // lane moved. Read again once the page has drawn it, from where the
   // pointer is: the event's own offsets may be stale by then.
@@ -244,6 +248,7 @@ env.listen(tl, "pointerup", (e) => {
 });
 // A pointer the browser takes back ends a drag where it is.
 env.listen(tl, "pointercancel", () => {
+  downShift = false;
   if (laneDrag) {
     laneDrag = null;
     tl.classList.remove("drag");

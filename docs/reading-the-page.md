@@ -128,12 +128,15 @@ The call open in the panel stays outlined in all of them.
 
 ## Moving through time
 
-Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, ⌥-scroll for
-taller rows, and drag across the range strip to pick a range. **Z** and **⇧Z**,
+Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, and drag across
+the range strip to pick a range. ⌥-scroll over the timeline changes row
+height; over an eligible session header it changes only that session's rows.
+**Z** and **⇧Z**,
 or ↶ and ↷ beside + and −, go back and forth through the ranges you looked at.
 A line follows the pointer down every lane, with its time on the time axis,
-to read what happened at the same moment elsewhere. **?** lists every key and
-gesture.
+to read what happened at the same moment elsewhere. **?** groups keys and
+gestures by the timeline, selection and panel history, lanes and layout,
+Align, markers and views, and the page.
 
 ## The legend
 
@@ -167,6 +170,8 @@ Each selection is a step in the browser's history: its back and forward, or
 ‹ and › beside the title, go back to what you selected before and forth
 again, clearing included. What they go to comes into view if it is out of it,
 and a reload keeps the selection.
+⌥-scroll over the right panel goes back or forward through those selections:
+up goes back, down goes forward. A wheel burst takes one step.
 
 » at the panel's top right folds it away, giving its room to the timeline;
 « at the right end of the time axis brings it back, and its tooltip names what
@@ -305,7 +310,9 @@ says so in its tooltip. A flag centres the view on its marker; **,** and
 
 **Locations**, at the top, lists the markers: rename one, write its comment,
 **Open** its element, or **Go** to a marker of a time only, **Copy** it, or
-delete it. **Copy markers** copies every marker
+delete it. **Shift-click** a flag to delete that marker on the timeline;
+**Undo** restores the last deleted marker, including its comment and anchor.
+**Copy markers** copies every marker
 in view as text, to paste into a prompt, an issue or a chat: each marker's
 number, name and time, its element's reference, and its comment. The panel
 lists the markers on what it shows under **Markers**, and In view lists those
@@ -389,8 +396,15 @@ time elapsed: the sessions, the turns, the repositories (from their first
 activity) or each kind of resource (from its making), chosen at its top left,
 by start or longest first. It compares how long like work took. It has its own
 zoom and scroll, so the timeline's range, counts and export stay as they were;
-point at anything for what it is, click to open it in the panel. **Align** or
-Esc leaves.
+point at anything for what it is, click to open it in the panel. A line follows
+the pointer across the plot, labelled with elapsed time from the aligned start;
+negative times are before that start. The label does not change the event's
+source time. **Related lanes** shows linked repository or resource activity
+under each session, or linked sessions under a repository or resource. It
+keeps the subject's start as the anchor, so related events can be before it;
+hidden lanes stay hidden, and the tooltip names a folded group or activity
+outside the visible time range. These rows do not change counts or exports.
+**Align** or Esc leaves.
 
 ## Order
 

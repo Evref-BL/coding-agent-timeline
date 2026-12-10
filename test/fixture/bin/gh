@@ -35,17 +35,23 @@ if (args[0] === "auth" && args[1] === "token") {
     };
   // A repository's releases, as GitHub's REST API answers them in
   // ../forges.json; null for a repository it does not show.
-  for (const m of q.matchAll(/(r\d+):repository\(owner:"([^"]+)",name:"([^"]+)"\)\{releases\(/g)) {
+  for (const m of q.matchAll(
+    /(r\d+):repository\(owner:"([^"]+)",name:"([^"]+)"\)\{releases\(first:(\d+),after:(null|"[^"]*")/g,
+  )) {
     const list = github.releases[`${m[2]}/${m[3]}`];
+    const first = Number(m[4]);
+    const after = m[5] === "null" ? 0 : Number(JSON.parse(m[5]));
+    const nodes = list?.slice(after, after + first) ?? [];
     data[m[1]] = list
       ? {
           releases: {
-            nodes: list.map((r) => ({
+            nodes: nodes.map((r) => ({
               tagName: r.tag_name,
               publishedAt: r.published_at ?? null,
               url: r.html_url,
               author: r.author ?? null,
             })),
+            pageInfo: { hasNextPage: after + nodes.length < list.length, endCursor: String(after + nodes.length) },
           },
         }
       : null;

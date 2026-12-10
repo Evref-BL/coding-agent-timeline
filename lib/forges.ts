@@ -272,10 +272,10 @@ interface KeptSearch {
 }
 
 /** What the build keeps of GitHub's answers: each search's, by its query;
- * each repository's releases, when asked. */
+ * each repository's releases and the oldest time through which they are complete. */
 interface GithubKept {
   searches: Record<string, KeptSearch>;
-  releases: Record<string, { at: number; list: Release[] }>;
+  releases: Record<string, { at: number; list: Release[]; through?: number; complete?: boolean }>;
 }
 
 // How long a week's answer is kept before it is asked whole again, kept
@@ -384,60 +384,98 @@ function askUpdated(
   return true;
 }
 
-/** The releases of `repos`, LISTS at a time, the last hundred of each:
- * kept for FRESH, unless `refresh`. A query not answered takes each
- * repository's last kept answer, however old, and says which have none. A
- * repository GitHub does not show has none. */
-function releasesOf(env: NodeJS.ProcessEnv, repos: string[], kept: GithubKept, refresh: boolean): Release[] {
+/** The releases of `repos`, ten at a time until each reaches `since`:
+ * kept for FRESH when the answer covers that range, unless `refresh`. A
+ * query not answered takes each repository's last kept answer, however old. */
+function releasesOf(
+  env: NodeJS.ProcessEnv,
+  repos: string[],
+  kept: GithubKept,
+  refresh: boolean,
+  since: number,
+): Release[] {
   const now = Date.now() / 1000;
   const of = new Map<string, Release[]>();
-  const ask: string[] = [];
+  const ask: { repo: string; cursor: string | null; list: Release[] }[] = [];
   for (const repo of repos) {
     const had = Object.hasOwn(kept.releases, repo) ? kept.releases[repo] : undefined;
-    if (had && !refresh && now - had.at < FRESH) of.set(repo, had.list);
-    else ask.push(repo);
+    const through = had?.through ?? Math.min(...(had?.list.map((x) => x.t as number) ?? [Infinity]));
+    const complete = had?.complete ?? (had !== undefined && had.list.length < 100);
+    if (had && !refresh && now - had.at < FRESH && (complete || through < since)) of.set(repo, had.list);
+    else ask.push({ repo, cursor: null, list: [] });
   }
   const lacking: string[] = [];
-  for (let at = 0; at < ask.length; at += LISTS) {
-    const batch = ask.slice(at, at + LISTS);
-    const got = askGithub(
-      `{${batch
-        .map(
-          (repo, i) =>
-            `r${i}:repository(${ownerName(repo)}){releases(first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{tagName publishedAt url author{login}}}}`,
-        )
-        .join(" ")}}`,
-      env,
-    );
-    batch.forEach((repo, i) => {
-      if (!got) {
+  const active = new Set(ask);
+  while (active.size) {
+    const pending = [...active];
+    for (let at = 0; at < pending.length; at += LISTS) {
+      const batch = pending.slice(at, at + LISTS);
+      const got = askGithub(
+        `{${batch
+          .map(
+            ({ repo, cursor }, i) =>
+              `r${i}:repository(${ownerName(repo)}){releases(first:10,after:${cursor === null ? "null" : JSON.stringify(cursor)},orderBy:{field:CREATED_AT,direction:DESC}){nodes{tagName publishedAt url author{login}}pageInfo{hasNextPage endCursor}}}`,
+          )
+          .join(" ")}}`,
+        env,
+      );
+      batch.forEach((state, i) => {
+        const { repo } = state;
         const had = Object.hasOwn(kept.releases, repo) ? kept.releases[repo] : undefined;
-        if (had) of.set(repo, had.list);
-        else lacking.push(repo);
-        return;
-      }
-      const nodes = (got[`r${i}`] as { releases?: { nodes?: unknown } } | null)?.releases?.nodes;
-      // A repository GitHub does not show, or did not answer beside the
-      // others: as kept, else none.
-      const had = Object.hasOwn(kept.releases, repo) ? kept.releases[repo] : undefined;
-      if (!Array.isArray(nodes) && had) {
-        of.set(repo, had.list);
-        return;
-      }
-      const list: Release[] = [];
-      for (const n of Array.isArray(nodes) ? (nodes as Record<string, any>[]) : []) {
-        if (!n || typeof n.publishedAt !== "string" || typeof n.tagName !== "string") continue;
-        list.push({
-          repo,
-          tag: n.tagName,
-          t: when(n.publishedAt),
-          url: typeof n.url === "string" ? n.url : "",
-          by: typeof n.author?.login === "string" ? n.author.login : "",
-        });
-      }
-      kept.releases[repo] = { at: now, list };
-      of.set(repo, list);
-    });
+        const response = got?.[`r${i}`] as
+          | { releases?: { nodes?: unknown; pageInfo?: { hasNextPage?: boolean; endCursor?: string | null } } }
+          | null
+          | undefined;
+        if (got && response === null) {
+          if (had) of.set(repo, had.list);
+          else {
+            kept.releases[repo] = { at: now, list: [], through: Infinity, complete: true };
+            of.set(repo, []);
+          }
+          active.delete(state);
+          return;
+        }
+        if (!got || !response || !Array.isArray(response.releases?.nodes)) {
+          if (had) of.set(repo, had.list);
+          else lacking.push(repo);
+          active.delete(state);
+          return;
+        }
+        const page = response.releases.pageInfo;
+        if (
+          !page ||
+          typeof page.hasNextPage !== "boolean" ||
+          (page.hasNextPage && typeof page.endCursor !== "string")
+        ) {
+          if (had) of.set(repo, had.list);
+          else lacking.push(repo);
+          active.delete(state);
+          return;
+        }
+        for (const n of response.releases.nodes as Record<string, any>[]) {
+          if (!n || typeof n.publishedAt !== "string" || typeof n.tagName !== "string") continue;
+          state.list.push({
+            repo,
+            tag: n.tagName,
+            t: when(n.publishedAt),
+            url: typeof n.url === "string" ? n.url : "",
+            by: typeof n.author?.login === "string" ? n.author.login : "",
+          });
+        }
+        const boundary = state.list.some((x) => (x.t as number) < since);
+        const done = !page.hasNextPage || boundary;
+        if (done) {
+          kept.releases[repo] = {
+            at: now,
+            list: state.list,
+            through: Math.min(...state.list.map((x) => x.t as number), Infinity),
+            complete: !page.hasNextPage,
+          };
+          of.set(repo, state.list);
+          active.delete(state);
+        } else state.cursor = page.endCursor!;
+      });
+    }
   }
   if (lacking.length) log(`GitHub did not answer the releases of ${lacking.join(", ")}: the page lacks them`);
   return repos.flatMap((repo) => of.get(repo) ?? []);
@@ -499,7 +537,7 @@ export function readGithub(
   const repos = new Set(prs.map((p) => p.repository.nameWithOwner));
   for (const r of localRepos) if (r.url.includes("github.com")) repos.add(r.name);
   // Published since the day `since`, in UTC as GitHub's days.
-  const releases = releasesOf(env, sorted(repos), kept, refresh).filter(
+  const releases = releasesOf(env, sorted(repos), kept, refresh, Date.parse(`${since}T00:00:00Z`) / 1000).filter(
     (x) => (x.t as number) >= Date.parse(`${since}T00:00:00Z`) / 1000,
   );
   // What no run asked for a while goes.
@@ -517,6 +555,43 @@ function glabApi(host: string, p: string, timeout = 60): unknown {
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error(strip(r.stderr || r.stdout).slice(0, 200));
   return JSON.parse(r.stdout);
+}
+
+/** Whether GitLab accepts a TCP connection within two seconds. The API
+ * request itself keeps its longer timeout for slow reachable instances. */
+export function gitlabConnects(host: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(host.includes("://") ? host : `${process.env.GLAB_API_PROTOCOL || "https"}://${host}`);
+  } catch {
+    return false;
+  }
+  const targetPort = url.port || (url.protocol === "http:" ? "80" : "443");
+  const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const bypass = [process.env.NO_PROXY, process.env.no_proxy]
+    .filter(Boolean)
+    .join(",")
+    .split(",")
+    .some((entry) => {
+      const value = entry.trim().toLowerCase();
+      if (value === "*") return true;
+      const m = /^(?:\[([^\]]+)\]|([^:]+))(?::(\d+))?$/.exec(value);
+      if (!m) return false;
+      const name = (m[1] ?? m[2]).replace(/^\*?\.?/, "").replace(/^\[|\]$/g, "");
+      return (!m[3] || m[3] === targetPort) && (hostname === name || hostname.endsWith(`.${name}`));
+    });
+  const proxy = bypass
+    ? undefined
+    : (process.env.HTTPS_PROXY ?? process.env.https_proxy ?? process.env.HTTP_PROXY ?? process.env.http_proxy);
+  try {
+    if (proxy) url = new URL(proxy);
+  } catch {
+    return false;
+  }
+  const code =
+    "const s=require('node:net').connect({host:process.argv[1],port:Number(process.argv[2])});s.once('connect',()=>process.exit(0));s.once('error',()=>process.exit(1))";
+  const port = url.port || (url.protocol === "http:" ? "80" : "443");
+  return run(process.execPath, ["-e", code, url.hostname, port], { timeout: 2 }).status === 0;
 }
 
 /** A path's characters escaped for a URL, `/` among them. */
@@ -555,7 +630,7 @@ export function readGitlab(since: string, localRepos: Repo[], host: string, dir:
   const key = `${path.resolve(dir)} ${host}`;
   let mrs: GitlabMr[] = [];
   try {
-    glabApi(host, "version", 20);
+    if (!gitlabConnects(host)) throw new Error("could not connect to GitLab");
     for (let page = 1; ; page++) {
       const got = glabApi(
         host,
