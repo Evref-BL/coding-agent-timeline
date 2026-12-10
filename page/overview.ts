@@ -15,6 +15,15 @@ const OV_SPAN = 10 * 365 * 86400;
 export let ovBins = null,
   ovA = 0,
   ovB = 1;
+let preview: { a: number; b: number } | null = null;
+export function previewOverview(a: number, b: number) {
+  preview = { a, b };
+  drawOverview();
+}
+export function clearOverviewPreview() {
+  preview = null;
+  drawOverview();
+}
 export function buildOverview() {
   ovA = dataStart - 3600;
   ovB = Math.min(nowRel + 3600, ovA + OV_SPAN);
@@ -64,8 +73,9 @@ export function drawOverview() {
     if (dd.getDate() === 1 || d === localMidnight(ovA)) octx.fillText(dfDay.format(dd), x(d) + 3, 3);
   }
   // Window.
-  const a = Math.max(0, x(view.a)),
-    b = Math.min(w, Math.max(a + 2, x(view.b)));
+  const range = preview ?? view,
+    a = Math.max(0, x(range.a)),
+    b = Math.min(w, Math.max(a + 2, x(range.b)));
   octx.fillStyle = colors.band;
   octx.fillRect(a, 0, b - a, h);
   octx.strokeStyle = colors.accent;
