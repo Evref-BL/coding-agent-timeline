@@ -191,7 +191,7 @@ each answers. page writes the timeline page of what they found, for the person t
   --project NAME   the sessions of the project of this name
 ${option(
   "--filter QUERY",
-  `only the sessions that pass this query, such as host:codex, model:opus-5.5 AND cost:>2, or (tool:Agent OR subagents:>0) -project:lab: field:value joined by AND, OR, NOT or - and parentheses, a value matching in part and in any case, /^lab$/ a whole value, numbers compared with >, < or a range in brackets; its fields: ${fieldNames()}`,
+  `only the sessions that pass this query, such as host:codex, model:opus-5.5 AND cost:>2, start:>=2026-12-01, duration:>2h or context:>500k. Join field:value terms with AND, OR, NOT or - and parentheses; values match in part and in any case, /^lab$/ matches a whole value, and numbers compare with >, < or a range in brackets. Its fields: ${fieldNames()}`,
 )}
   --session REF    search only: one session's messages, and its subagents'
   --since TIME     from a day, such as 2026-11-01, or a time, such as

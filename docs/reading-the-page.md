@@ -272,6 +272,15 @@ For example:
   as the host does, `mcp__github__create_issue`.
 - `(tool:Agent OR subagents:>0) -project:lab` keeps the sessions that
   started subagents, outside the lab project.
+- `start:>=2026-12-01` selects sessions starting on or after that local day;
+  a bare month selects its whole month. Quote a time of day, as
+  `start:>"2026-12-01 12:00"`.
+- `duration:>2h` selects sessions longer than two hours. `worktime` and
+  `waiting` use the same units. `context:>500k` selects sessions whose
+  largest context was above 500,000 tokens; `output` counts turn output.
+- `repo:"owner/name"` selects work in that repository. `commits`, `prs` and
+  `errors` count commits, pull requests and API errors. `fork:true` selects
+  forks, and `id` matches a short or whole session id.
 
 The field's tooltip lists the fields and what each holds. A query the page
 cannot read is marked, with why beside it, and every session shows until it
