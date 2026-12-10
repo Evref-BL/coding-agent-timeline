@@ -170,6 +170,8 @@ Each selection is a step in the browser's history: its back and forward, or
 ‹ and › beside the title, go back to what you selected before and forth
 again, clearing included. What they go to comes into view if it is out of it,
 and a reload keeps the selection.
+⌥-scroll over the right panel goes back or forward through those selections:
+up goes back, down goes forward. A wheel burst takes one step.
 
 » at the panel's top right folds it away, giving its room to the timeline;
 « at the right end of the time axis brings it back, and its tooltip names what

@@ -83,6 +83,89 @@ test("back and forward go through what was selected, ‹ › as the browser's ow
   assert.deepEqual(errors, []);
 });
 
+test("Alt-scroll over the panel steps selection history once per burst", async () => {
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  const title = () => page.locator("#panel h2").first().innerText(),
+    tips = await tooltips(),
+    bash = tips.find((h) => h.t.startsWith("Bash · Shell"))!,
+    read = tips.find((h) => h.t.startsWith("Read"))!;
+  await page.mouse.click(bash.x, bash.y);
+  await page.mouse.click(read.x, read.y);
+  assert.equal(await title(), "Read");
+
+  const burst = await page.locator("#panel").evaluate((panel) =>
+    Array.from({ length: 5 }, () => {
+      const event = new WheelEvent("wheel", { deltaY: -100, altKey: true, bubbles: true, cancelable: true });
+      panel.dispatchEvent(event);
+      return event.defaultPrevented;
+    }),
+  );
+  assert.deepEqual(burst, [true, true, true, true, true]);
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Bash");
+  assert.ok(await page.locator("#back").isEnabled());
+
+  await page.waitForTimeout(300);
+  const boundary = await page.locator("#panel").evaluate((panel) => {
+    const event = new WheelEvent("wheel", { deltaY: -100, altKey: true, bubbles: true, cancelable: true });
+    panel.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  assert.ok(boundary);
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "In view");
+
+  await page.waitForTimeout(300);
+  const atBoundary = await page.locator("#panel").evaluate((panel) => {
+    const event = new WheelEvent("wheel", { deltaY: -100, altKey: true, bubbles: true, cancelable: true });
+    panel.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  assert.ok(atBoundary, "Alt-scroll at the history boundary was not handled");
+  assert.ok(await page.locator("#back").isDisabled());
+  assert.equal(await title(), "In view");
+
+  await page.waitForTimeout(300);
+  const forward = await page.locator("#panel").evaluate((panel) => {
+    const event = new WheelEvent("wheel", { deltaY: 100, altKey: true, bubbles: true, cancelable: true });
+    panel.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  assert.ok(forward);
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Bash");
+  await page.waitForTimeout(300);
+  await page.locator("#panel").evaluate((panel) =>
+    panel.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, altKey: true, bubbles: true, cancelable: true })),
+  );
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Read");
+
+  const editable = await page.locator("#panel").evaluate((panel) => {
+    const field = document.createElement("textarea");
+    panel.append(field);
+    const event = new WheelEvent("wheel", { deltaY: -100, altKey: true, bubbles: true, cancelable: true });
+    field.dispatchEvent(event);
+    field.remove();
+    return event.defaultPrevented;
+  });
+  assert.equal(editable, false, "the history gesture took a wheel event from an editable field");
+  const ordinary = await page.locator("#panel").evaluate((panel) => {
+    const event = new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true });
+    panel.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  assert.equal(ordinary, false, "ordinary panel scrolling was intercepted");
+
+  await page.waitForTimeout(300);
+  await page.locator("#panel").evaluate((panel) =>
+    panel.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, altKey: true, bubbles: true, cancelable: true })),
+  );
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Bash");
+  await page.mouse.click(read.x, read.y);
+  await page.waitForFunction(() => document.querySelector("#panel h2")?.textContent === "Read");
+  assert.ok(await page.locator("#fwd").isDisabled(), "a new selection kept stale forward history");
+  assert.deepEqual(errors, []);
+});
+
 test("the panel folds away, its button on the timeline naming what is open, and the header folds into its title", async () => {
   const size = () =>
     page.evaluate(

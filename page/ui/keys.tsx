@@ -61,6 +61,7 @@ function sections(): [title: string, rows: Row[]][] {
         [k("←", "→"), "The one before and after"],
         [k("⇧←", "⇧→"), "Your prompt before and after"],
         [<>{MAC ? k("⌘[", "⌘]") : k("Alt+←", "Alt+→")}, ‹ ›</>, "Back and forth through what was selected"],
+        [<>{k(alt)}-scroll over the panel</>, "Up: previous selection. Down: next selection."],
         [<>{k("Esc")}, Clear</>, "Clear the selection, the search and the outlines"],
       ],
     ],
