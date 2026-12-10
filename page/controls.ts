@@ -8,7 +8,7 @@ import { MARKS_KEY, SCOPES, SCOPE_KEY, setMark, state, view } from "./state.ts";
 import { $ } from "./dom.ts";
 import { buildPrSteps, fitLanes, fitted, relayout, restoreLayout, setCompact, vzoom } from "./layout.ts";
 import { buildRunning } from "./lanes.ts";
-import { drawAll } from "./draw.ts";
+import { drawAll, plusLocalDays } from "./draw.ts";
 import { buildOverview } from "./overview.ts";
 import { setView, zoomAt } from "./pointer.ts";
 import { hideTip } from "./ui/tip.tsx";
@@ -131,8 +131,14 @@ env.queryAll<HTMLElement>("#presets button").forEach(
       if (b.dataset.span === "all") setView(dataStart - 3600, nowRel + 3600);
       else {
         const w = +b.dataset.span,
-          c = Math.min((view.a + view.b) / 2, nowRel - w / 2 + 1800);
-        setView(c - w / 2, c + w / 2);
+          latest = (view.a + view.b) / 2 >= nowRel - w / 2 + 1800,
+          c = latest ? nowRel - w / 2 + 1800 : (view.a + view.b) / 2,
+          days = Math.floor(w / 86400);
+        // Week and Day count local days, which a clock change makes 23 or 25
+        // hours long; the latest ends where it would, after now.
+        if (!days) setView(c - w / 2, c + w / 2);
+        else if (latest) setView(plusLocalDays(c + w / 2, -days), c + w / 2);
+        else setView(c - w / 2, plusLocalDays(c - w / 2, days));
       }
       b.setAttribute("aria-pressed", "true");
     }),

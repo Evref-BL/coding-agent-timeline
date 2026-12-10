@@ -34,7 +34,7 @@ async function overviewWindow() {
   });
 }
 
-test("the range strip moves and resizes its window, previews drags, and picks a new range outside", async () => {
+test("the range strip moves and resizes its window, previews drags, and draws a new range with Shift", async () => {
   await setRange();
   const strip = page.locator("#ov"),
     before = await view(),
@@ -72,41 +72,83 @@ test("the range strip moves and resizes its window, previews drags, and picks a 
   await page.mouse.up();
   assert.ok((await overviewWindow()).first < resized.first, "dragging the left edge did not resize the range");
 
-  const outside = box!.width / 2;
-  await page.mouse.move(box!.x + outside, box!.y + 20);
-  assert.equal(await strip.evaluate((c: HTMLCanvasElement) => getComputedStyle(c).cursor), "crosshair");
+  // Beside the range, a press brings the range under the pointer, which then
+  // carries it: pressing there and dragging lands where a click would.
+  const cursor = () => strip.evaluate((c: HTMLCanvasElement) => getComputedStyle(c).cursor),
+    // The view's range is read to the minute.
+    span = (r: string[]) => Date.parse(r[1]) - Date.parse(r[0]),
+    // The header may have moved the strip as the range changed.
+    at = (await strip.boundingBox())!,
+    y = at.y + 20,
+    x = at.x + at.width / 2,
+    kept = (await view()).range,
+    canvas = await strip.evaluate((c: HTMLCanvasElement) => c.toDataURL());
+  const clickAt = async (dx: number) => {
+    await page.mouse.move(x + dx, y);
+    assert.equal(await cursor(), "pointer", `${dx} is not beside the range`);
+    await page.mouse.click(x + dx, y);
+    return (await view()).range;
+  };
+  await page.mouse.move(x, y);
+  assert.equal(await cursor(), "pointer");
   await page.mouse.down();
-  await page.mouse.move(box!.x + outside - 50, box!.y + 20);
+  assert.notEqual(await strip.evaluate((c: HTMLCanvasElement) => c.toDataURL()), canvas, "the press drew no preview");
+  assert.deepEqual((await view()).range, kept, "the press applied before release");
   await page.mouse.up();
-  assert.notDeepEqual((await view()).range, before.range, "dragging outside did not choose a new range");
+  const there = (await view()).range;
+  assert.notDeepEqual(there, kept, "a click beside the range did not move it");
+  // A range some hours wide falls on whole hours.
+  assert.ok(
+    there.every((t) => t.endsWith(":00")),
+    "a click did not round the range to the hour",
+  );
+  assert.ok(Math.abs(span(there) - span(kept)) <= 1_800_000, "a click changed the range width");
+  const further = await clickAt(150);
+  await clickAt(0);
+  await page.mouse.move(x + 300, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 150, y);
+  await page.mouse.up();
+  const carried = (await view()).range;
+  assert.ok(
+    Math.abs(Date.parse(carried[0]) - Date.parse(further[0])) <= 60_000,
+    "pressing beside the range and dragging did not carry it",
+  );
+  assert.equal(span(carried), span(there), "carrying changed the range width");
+
+  const draw = async (from: number, to: number) => {
+    await page.keyboard.down("Shift");
+    await page.mouse.move(at.x + from, y);
+    assert.equal(await cursor(), "crosshair");
+    await page.mouse.down();
+    await page.mouse.move(at.x + to, y);
+    await page.mouse.up();
+    await page.keyboard.up("Shift");
+    return span((await view()).range);
+  };
+  const short = await draw(40, 140),
+    long = await draw(40, 240);
+  assert.notEqual(short, span(kept), "Shift-drag did not draw a range");
+  assert.ok(Math.abs(long / short - 2) < 0.05, "Shift-drag did not draw the range dragged over");
   assert.deepEqual(errors, []);
 });
 
-test("Home and End keys and strip buttons move the range to either end", async () => {
+test("Home and End move the range to either end, keeping its width", async () => {
   await setRange();
-  assert.equal(await page.locator("#ovHome").innerText(), "⇤");
-  assert.equal(await page.locator("#ovHome").getAttribute("aria-label"), "Start (Home)");
-  assert.equal(await page.locator("#ovHome").getAttribute("title"), "Start (Home)");
-  assert.equal(await page.locator("#ovEnd").innerText(), "⇥");
-  assert.equal(await page.locator("#ovEnd").getAttribute("aria-label"), "End (End)");
-  assert.equal(await page.locator("#ovEnd").getAttribute("title"), "End (End)");
   const strip = page.locator("#ov"),
-    help = "Drag the range to move it, an edge to resize it, elsewhere to pick a range";
+    help = "Click or drag to move the range there, drag an edge to resize it, Shift-drag to pick another";
   assert.equal(await strip.getAttribute("title"), help);
   assert.equal(await strip.getAttribute("aria-label"), help);
   const initial = await view(),
     width = Date.parse(initial.range[1]) - Date.parse(initial.range[0]);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Home");
-  const homeKey = (await view()).range;
-  await page.locator("#ovEnd").click();
-  const endButton = (await view()).range;
+  const home = (await view()).range;
   await page.keyboard.press("End");
-  assert.deepEqual((await view()).range, endButton, "End key differs from the End button");
-  await page.locator("#ovHome").click();
-  assert.deepEqual((await view()).range, homeKey, "Home button differs from the Home key");
-  assert.equal(Date.parse(homeKey[1]) - Date.parse(homeKey[0]), width, "Home changed the range width");
-  assert.equal(Date.parse(endButton[1]) - Date.parse(endButton[0]), width, "End changed the range width");
+  const end = (await view()).range;
+  assert.ok(Date.parse(home[0]) < Date.parse(end[0]), "Home and End went to the same place");
+  assert.equal(Date.parse(home[1]) - Date.parse(home[0]), width, "Home changed the range width");
+  assert.equal(Date.parse(end[1]) - Date.parse(end[0]), width, "End changed the range width");
 });
 
 test("dragging a narrow range from beside it keeps its width", async () => {
@@ -150,7 +192,8 @@ test("dragging inside the edge of a wide range resizes it", async () => {
   assert.ok(edge > 0, "the inside edge did not show the resize cursor");
   await page.mouse.move(box!.x + old.first + edge, box!.y + 20);
   await page.mouse.down();
-  await page.mouse.move(box!.x + old.first + edge + 12, box!.y + 20);
+  // Far enough for the start to pass a midnight: a range of days falls on them.
+  await page.mouse.move(box!.x + old.first + edge + 60, box!.y + 20);
   await page.mouse.up();
   const after = await view();
   assert.ok(Date.parse(after.range[0]) > start, "dragging the inside edge did not move the start");
@@ -197,5 +240,73 @@ test("the time axis adds a marker, and arrows move the view only without a selec
   const selected = await page.locator("#panel").innerText();
   await page.keyboard.press("ArrowRight");
   assert.notEqual(await page.locator("#panel").innerText(), selected, "right arrow did not step the selection");
+  assert.deepEqual(errors, []);
+});
+
+/** Where the strip shows the pointer cursor, beside the range, from the left. */
+async function besideRange() {
+  const strip = page.locator("#ov"),
+    box = (await strip.boundingBox())!;
+  for (let x = 4; x < box.width; x += 8) {
+    await page.mouse.move(box.x + x, box.y + 20);
+    if ((await strip.evaluate((c: HTMLCanvasElement) => getComputedStyle(c).cursor)) === "pointer")
+      return { x: box.x + x, y: box.y + 20 };
+  }
+  throw new Error("the strip shows the range everywhere");
+}
+/** The local days between a range's two dates. */
+const daysOf = (r: string[]) => (Date.parse(r[1].slice(0, 10)) - Date.parse(r[0].slice(0, 10))) / 86_400_000;
+
+test("a week or an hour moved on the range strip falls on whole days or hours", async () => {
+  await page.locator('#presets button[data-span="604800"]').click();
+  const at = await besideRange();
+  await page.mouse.click(at.x, at.y);
+  const range = (await view()).range;
+  assert.ok(
+    range.every((t) => t.endsWith("T00:00")),
+    `the week does not run from midnight to midnight: ${range.join(" – ")}`,
+  );
+  assert.equal(daysOf(range), 7);
+
+  await page.locator('#presets button[data-span="3600"]').click();
+  const near = await besideRange();
+  await page.mouse.click(near.x, near.y);
+  const hour = (await view()).range;
+  assert.ok(
+    hour.every((t) => t.endsWith(":00")),
+    `the hour does not start on the hour: ${hour.join(" – ")}`,
+  );
+  assert.equal(Date.parse(hour[1] + "Z") - Date.parse(hour[0] + "Z"), 3_600_000);
+  assert.deepEqual(errors, []);
+});
+
+test.describe("in New York", () => {
+  // Its clocks go back on 1 November 2026, inside the fixture's days.
+  test.use({ timezoneId: "America/New_York" });
+  test("Week counts days on the clock across a clock change", async () => {
+    await setRange("2026-10-29T10:00", "2026-10-31T10:00");
+    await page.locator('#presets button[data-span="604800"]').click();
+    const range = (await view()).range;
+    assert.ok(range[0] < "2026-11-01" && range[1] > "2026-11-01", `the week misses the change: ${range.join(" – ")}`);
+    assert.equal(range[0].slice(11), range[1].slice(11), `the week ends at another time of day: ${range.join(" – ")}`);
+    assert.equal(daysOf(range), 7);
+  });
+});
+
+test("Esc drops a drag on the range strip and keeps the range", async () => {
+  await setRange();
+  const strip = page.locator("#ov"),
+    box = (await strip.boundingBox())!,
+    old = await overviewWindow(),
+    before = (await view()).range,
+    canvas = await strip.evaluate((c: HTMLCanvasElement) => c.toDataURL()),
+    x = box.x + (old.first + old.last) / 2;
+  await page.mouse.move(x, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, box.y + 20);
+  await page.keyboard.press("Escape");
+  assert.equal(await strip.evaluate((c: HTMLCanvasElement) => c.toDataURL()), canvas, "Esc left the preview");
+  await page.mouse.up();
+  assert.deepEqual((await view()).range, before, "the range moved after Esc");
   assert.deepEqual(errors, []);
 });
