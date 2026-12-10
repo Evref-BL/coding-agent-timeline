@@ -519,55 +519,59 @@ test("a second build asks GitHub only what can still change, and --refresh all a
   assert.equal(stable(fresh.data), stable(first.data));
 });
 
-test("GitHub reads releases through the requested range and extends the cache for an earlier range", () => {
-  const dir = fs.mkdtempSync(path.join(tmp, "release-range-"));
-  const served = path.join(dir, "forges.json"),
-    log = path.join(dir, "gh.log");
-  const names = ["XDG_CACHE_HOME", "PATH", "FIXTURE_FORGES", "FIXTURE_LOG"];
-  const was = Object.fromEntries(names.map((name) => [name, process.env[name]]));
-  const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "forges.json"), "utf8")) as {
-    github: { releases: Record<string, unknown[]> };
-  };
-  fixture.github.releases["example/shop"] = Array.from({ length: 23 }, (_, i) => {
-    const date =
-      i < 12
-        ? `2026-11-${String(12 - i).padStart(2, "0")}`
-        : new Date(Date.UTC(2026, 9, 43 - i)).toISOString().slice(0, 10);
-    return {
-      tag_name: `v${13 - i}`,
-      published_at: `${date}T12:00:00Z`,
-      html_url: `https://github.com/example/shop/releases/tag/v${13 - i}`,
-      author: { login: "tester" },
+test(
+  "GitHub reads releases through the requested range and extends the cache for an earlier range",
+  { skip: scripts },
+  () => {
+    const dir = fs.mkdtempSync(path.join(tmp, "release-range-"));
+    const served = path.join(dir, "forges.json"),
+      log = path.join(dir, "gh.log");
+    const names = ["XDG_CACHE_HOME", "PATH", "FIXTURE_FORGES", "FIXTURE_LOG"];
+    const was = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+    const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "forges.json"), "utf8")) as {
+      github: { releases: Record<string, unknown[]> };
     };
-  });
-  fs.writeFileSync(served, JSON.stringify(fixture));
-  Object.assign(process.env, {
-    XDG_CACHE_HOME: path.join(dir, "cache"),
-    PATH: STUBS + path.delimiter + was.PATH,
-    FIXTURE_FORGES: served,
-    FIXTURE_LOG: log,
-  });
-  const asked = () =>
-    fs
-      .readFileSync(log, "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as string[])
-      .filter((args) => args[0] === "gh" && args.some((arg) => arg.includes("releases(first:10")));
-  try {
-    assert.equal(readGithub("2026-11-01", [], "tester")[1].length, 12);
-    assert.equal(asked().length, 2);
-    assert.ok(asked().every((args) => args.some((arg) => arg.includes("releases(first:10"))));
-    assert.equal(readGithub("2026-11-01", [], "tester")[1].length, 12);
-    assert.equal(asked().length, 2);
-    assert.equal(readGithub("2026-10-01", [], "tester")[1].length, 23);
-    assert.equal(asked().length, 5);
-  } finally {
-    for (const name of names)
-      if (was[name] === undefined) delete process.env[name];
-      else process.env[name] = was[name];
-  }
-});
+    fixture.github.releases["example/shop"] = Array.from({ length: 23 }, (_, i) => {
+      const date =
+        i < 12
+          ? `2026-11-${String(12 - i).padStart(2, "0")}`
+          : new Date(Date.UTC(2026, 9, 43 - i)).toISOString().slice(0, 10);
+      return {
+        tag_name: `v${13 - i}`,
+        published_at: `${date}T12:00:00Z`,
+        html_url: `https://github.com/example/shop/releases/tag/v${13 - i}`,
+        author: { login: "tester" },
+      };
+    });
+    fs.writeFileSync(served, JSON.stringify(fixture));
+    Object.assign(process.env, {
+      XDG_CACHE_HOME: path.join(dir, "cache"),
+      PATH: STUBS + path.delimiter + was.PATH,
+      FIXTURE_FORGES: served,
+      FIXTURE_LOG: log,
+    });
+    const asked = () =>
+      fs
+        .readFileSync(log, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as string[])
+        .filter((args) => args[0] === "gh" && args.some((arg) => arg.includes("releases(first:10")));
+    try {
+      assert.equal(readGithub("2026-11-01", [], "tester")[1].length, 12);
+      assert.equal(asked().length, 2);
+      assert.ok(asked().every((args) => args.some((arg) => arg.includes("releases(first:10"))));
+      assert.equal(readGithub("2026-11-01", [], "tester")[1].length, 12);
+      assert.equal(asked().length, 2);
+      assert.equal(readGithub("2026-10-01", [], "tester")[1].length, 23);
+      assert.equal(asked().length, 5);
+    } finally {
+      for (const name of names)
+        if (was[name] === undefined) delete process.env[name];
+        else process.env[name] = was[name];
+    }
+  },
+);
 
 test(
   "the search of what was updated goes by GitHub's clock, and gives way to asking weeks whole",
