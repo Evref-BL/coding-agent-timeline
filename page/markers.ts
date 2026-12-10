@@ -267,8 +267,19 @@ export function renameMarker(key: number, name: string) {
   if (targets.has(list[i])) targets.set(next, targets.get(list[i]));
   keepMarkers(list.map((m, j) => (j === i ? inPlaceOf(m, next) : m)));
 }
+const deleted = signal<Marker | null>(null);
+export const deletedMarker: ReadonlySignal<Marker | null> = deleted;
 export function deleteMarker(key: number) {
+  const m = markers.value.find((m) => keyOf(m) === key);
+  if (!m) return;
+  deleted.value = m;
   keepMarkers(markers.value.filter((m) => keyOf(m) !== key));
+}
+export function undoMarker() {
+  const m = deleted.value;
+  if (!m) return;
+  deleted.value = null;
+  keepMarkers([...markers.value, m]);
 }
 const centreOn = (t) => {
   const span = view.b - view.a;

@@ -171,6 +171,26 @@ env.listenGlobal("popstate", (e) => {
 $("back").onclick = () => history.back();
 $("fwd").onclick = () => history.forward();
 
+let wheelAt = -Infinity;
+env.listen(
+  panel,
+  "wheel",
+  (e) => {
+    if (!HIST || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !e.deltaY) return;
+    if ((e.target as Element).closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault();
+    const now = performance.now();
+    if (now - wheelAt < 250) {
+      wheelAt = now;
+      return;
+    }
+    wheelAt = now;
+    const button = $(e.deltaY < 0 ? "back" : "fwd");
+    if (!button.disabled) button.click();
+  },
+  { passive: false },
+);
+
 // ---- Folds -------------------------------------------------------------------
 // The panel folds away, its button left on the timeline's right edge, naming
 // what is open in it; the header folds into its title. The page keeps both.

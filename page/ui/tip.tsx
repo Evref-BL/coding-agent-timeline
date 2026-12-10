@@ -305,7 +305,7 @@ export function timelineTip(h): ComponentChildren {
           {m.c ? <div class="comment">{m.c}</div> : null}
           <div class="k">
             {t ? "Click to centre the view on it and open its element" : "Click to centre the view on it"}; “,” and “.”
-            go from one to the next. Locations, at the top, renames it, comments on it or deletes it.
+            go from one to the next. Shift-click to delete.
           </div>
         </>
       );
