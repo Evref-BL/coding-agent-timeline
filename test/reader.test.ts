@@ -217,6 +217,39 @@ test("a fork's copies of its parent's records stay the parent's", () => {
   assert.deepEqual(read.sessions.get(F)!.fork?.session, A);
 });
 
+test("a fork made before its parent is still read after the parent's records", () => {
+  const parent = session(A, "/work/shop")
+    .prompt(T(1), "parent record")
+    .say(T(2), [text("parent answer")]);
+  const fork = session(B, "/work/shop")
+    .raw(...parent.lines)
+    .prompt(T(20), "fork record");
+  const { found } = readCase({
+    [`-work-shop/${B}.jsonl`]: fork.lines,
+    [`-work-shop/${A}.jsonl`]: parent.lines,
+  });
+  const forkSource = found.find((s) => s.id === B)!;
+  const parentSource = found.find((s) => s.id === A)!;
+  if (forkSource.created !== null && parentSource.created !== null)
+    assert.ok(forkSource.created < parentSource.created, "the fork file was created first");
+  const got: SourceRecord[] = [];
+  const r = claude.read([forkSource], (record) => got.push(record));
+  const copied = got.filter((record) => record.locator === forkSource.locator && record.copied);
+  assert.ok(copied.length);
+  assert.ok(copied.every((record) => record.session === A));
+  assert.deepEqual(r.sessions.get(B)!.fork?.session, A);
+});
+
+test("a fork whose copies rewrite session ids finds its parent by shared uuids", () => {
+  const got: SourceRecord[] = [];
+  const r = claude.read([source(F)], (record) => got.push(record));
+  assert.ok(r.sessions.has(A));
+  const copied = got.filter((record) => record.locator === source(F).locator && record.copied);
+  assert.ok(copied.length);
+  assert.ok(copied.every((record) => record.session === A));
+  assert.deepEqual(r.sessions.get(F)!.fork?.session, A);
+});
+
 test("where the host records no turns, a prompt to the session's agent opens one, but not a queued one", () => {
   const turns = of("turn").filter((t) => t.session === A && !t.copied);
   assert.ok(turns.every((t: TurnRecord) => t.inferred && t.prompt === null && t.agent === ""));
@@ -747,6 +780,27 @@ test("a transcript holding copies after records of its own is read alone with th
     const [a, w] = [alone.sessions.get(sid)!, all.sessions.get(sid)!];
     assert.deepEqual([a.start, a.fork, a.cwds], [w.start, w.fork, w.cwds]);
   }
+});
+
+test("shared fork heads find their parent when another fork is listed first", () => {
+  const P = "9c400000-0000-4000-8000-000000000011",
+    Q = "9c300000-0000-4000-8000-000000000012",
+    R = "9c200000-0000-4000-8000-000000000013";
+  const parent = session(P, "/work/shared")
+    .prompt(T(0), "Parent")
+    .say(T(1), [text("Shared.")]);
+  const copies = (sid: string) => parent.lines.map((l) => ({ ...(l as Record<string, unknown>), sessionId: sid }));
+  const fork = session(Q, "/work/shared").prompt(T(10), "Fork");
+  const { found } = readCase({
+    [`-work-shared/${P}.jsonl`]: parent.lines,
+    [`-work-shared/${R}.jsonl`]: [...copies(R), ...session(R, "/work/shared").prompt(T(20), "Other").lines],
+    [`-work-shared/${Q}.jsonl`]: [...copies(Q), ...fork.lines],
+  });
+  const selected = found.find((s) => s.id === Q)!;
+  const got: SourceRecord[] = [];
+  const result = claude.read([selected], (r) => got.push(r));
+  assert.ok(result.sessions.has(P));
+  assert.ok(got.some((r) => r.type === "message" && r.session === P && r.copied));
 });
 
 test("the page reads every task a subagent was given, no prompt in the host's words, and a fork's title from its parent", () => {
