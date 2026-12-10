@@ -630,8 +630,7 @@ export function readGitlab(since: string, localRepos: Repo[], host: string, dir:
   const key = `${path.resolve(dir)} ${host}`;
   let mrs: GitlabMr[] = [];
   try {
-    // Fixture responses do not have a network host to probe.
-    if (!process.env.FIXTURE_FORGES && !gitlabConnects(host)) throw new Error("could not connect to GitLab");
+    if (!gitlabConnects(host)) throw new Error("could not connect to GitLab");
     for (let page = 1; ; page++) {
       const got = glabApi(
         host,

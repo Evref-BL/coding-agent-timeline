@@ -13,8 +13,7 @@ const fail = (msg) => {
 if (process.env.FIXTURE_GITLAB_DELAY)
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FIXTURE_GITLAB_DELAY));
 if (process.env.FIXTURE_GITLAB === "down") fail("dial tcp: connect: connection refused");
-if (args[0] !== "api" || args[1] !== "--hostname" || args[2] !== gitlab.host)
-  fail(`glab fixture: no answer for ${args.join(" ")}`);
+if (args[0] !== "api" || args[1] !== "--hostname") fail(`glab fixture: no answer for ${args.join(" ")}`);
 const p = args[3];
 if (p === "version") {
   process.stdout.write(JSON.stringify({ version: "17.0.0" }));

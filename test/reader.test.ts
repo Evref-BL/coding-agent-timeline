@@ -782,6 +782,27 @@ test("a transcript holding copies after records of its own is read alone with th
   }
 });
 
+test("shared fork heads find their parent when another fork is listed first", () => {
+  const P = "9c400000-0000-4000-8000-000000000011",
+    Q = "9c300000-0000-4000-8000-000000000012",
+    R = "9c200000-0000-4000-8000-000000000013";
+  const parent = session(P, "/work/shared")
+    .prompt(T(0), "Parent")
+    .say(T(1), [text("Shared.")]);
+  const copies = (sid: string) => parent.lines.map((l) => ({ ...(l as Record<string, unknown>), sessionId: sid }));
+  const fork = session(Q, "/work/shared").prompt(T(10), "Fork");
+  const { found } = readCase({
+    [`-work-shared/${P}.jsonl`]: parent.lines,
+    [`-work-shared/${R}.jsonl`]: [...copies(R), ...session(R, "/work/shared").prompt(T(20), "Other").lines],
+    [`-work-shared/${Q}.jsonl`]: [...copies(Q), ...fork.lines],
+  });
+  const selected = found.find((s) => s.id === Q)!;
+  const got: SourceRecord[] = [];
+  const result = claude.read([selected], (r) => got.push(r));
+  assert.ok(result.sessions.has(P));
+  assert.ok(got.some((r) => r.type === "message" && r.session === P && r.copied));
+});
+
 test("the page reads every task a subagent was given, no prompt in the host's words, and a fork's title from its parent", () => {
   const S = "9c500000-0000-4000-8000-000000000001",
     K = "9c600000-0000-4000-8000-000000000002";

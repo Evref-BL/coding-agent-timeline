@@ -40,16 +40,31 @@ type Data = PageData &
   Required<Pick<PageData, "evidence" | "depth" | "left" | "span">>;
 const parse = (text: string | null): Data => JSON.parse(text!);
 
-let tmp: string, machine: Record<string, string>;
-before(() => {
+let tmp: string, machine: Record<string, string>, fixtureGitlabHost: string;
+const fixtureGitlab = net.createServer();
+const fixtureSockets = new Set<net.Socket>();
+fixtureGitlab.on("connection", (socket) => {
+  fixtureSockets.add(socket);
+  socket.on("close", () => fixtureSockets.delete(socket));
+  socket.destroy();
+});
+before(async () => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-")));
   fs.mkdirSync(path.join(tmp, "machine"));
   machine = makeFixture(path.join(tmp, "machine"));
   // What runs in this process keeps the forges' answers here, not in the
   // user's cache.
   process.env.XDG_CACHE_HOME = path.join(tmp, "cache");
+  await new Promise<void>((resolve) => fixtureGitlab.listen(0, "127.0.0.1", resolve));
+  const address = fixtureGitlab.address();
+  assert.ok(address && typeof address !== "string");
+  fixtureGitlabHost = `127.0.0.1:${address.port}`;
 });
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+after(async () => {
+  for (const socket of fixtureSockets) socket.destroy();
+  await new Promise<void>((resolve, reject) => fixtureGitlab.close((error) => (error ? reject(error) : resolve())));
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
 
 /** The environment that reads the Claude Code sessions under `config` alone,
  * no Codex thread. */
@@ -79,6 +94,9 @@ function run(
       XDG_CACHE_HOME: path.join(dir, ".cache"),
       PATH: STUBS + path.delimiter + process.env.PATH,
       FIXTURE_FORGES: path.join(ROOT, "test", "fixture", "forges.json"),
+      HTTPS_PROXY: `http://${fixtureGitlabHost}`,
+      HTTP_PROXY: `http://${fixtureGitlabHost}`,
+      NO_PROXY: "",
       FORCE_HYPERLINK: "",
       ...env,
     },
@@ -678,18 +696,29 @@ test(
   },
 );
 
-test("when GitLab never answered, its merge requests are left out", { skip: scripts }, () => {
+test("when GitLab refuses the connection, merge requests are skipped quickly", { skip: scripts }, async () => {
   const log = path.join(tmp, "gitlab-down.log");
-  const r = run([], { config: FORGES, env: { FIXTURE_GITLAB: "down", FIXTURE_LOG: log } });
+  const server = net.createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const port = address.port;
+  server.close();
+  const start = Date.now();
+  const r = run([], {
+    config: { ...FORGES, gitlab: { host: `127.0.0.1:${port}` } },
+    env: { FIXTURE_LOG: log, GLAB_API_PROTOCOL: "http", NO_PROXY: "127.0.0.1" },
+  });
+  assert.ok(Date.now() - start < 5000);
   assert.equal(r.status, 0, r.log);
-  assert.match(r.log, /^GitLab unreachable \(dial tcp: connect: connection refused\): merge requests skipped$/m);
-  const asked = fs
-    .readFileSync(log, "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line) as string[]);
-  assert.equal(asked.filter((args) => args[0] === "glab").length, 1);
-  assert.match(asked.find((args) => args[0] === "glab")![4], /^merge_requests\?/);
+  assert.match(r.log, /^GitLab unreachable \(could not connect to GitLab\): merge requests skipped$/m, r.log);
+  assert.ok(
+    fs
+      .readFileSync(log, "utf8")
+      .trim()
+      .split("\n")
+      .every((line) => !(JSON.parse(line) as string[]).at(-1)?.startsWith("merge_requests?")),
+  );
   const data = parse(r.data);
   assert.deepEqual(
     data.prs.map((p) => `${p.r}#${p.n}`),
@@ -701,8 +730,16 @@ test("when GitLab never answered, its merge requests are left out", { skip: scri
   );
 });
 
-test("a slow but reachable GitLab can still answer", { skip: scripts }, () => {
-  const r = run([], { config: FORGES, env: { FIXTURE_GITLAB_DELAY: "1200" } });
+test("a slow but reachable GitLab can still answer", { skip: scripts }, async () => {
+  const server = net.createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const r = run([], {
+    config: { ...FORGES, gitlab: { host: `127.0.0.1:${address.port}` } },
+    env: { FIXTURE_GITLAB_DELAY: "1200", GLAB_API_PROTOCOL: "http", NO_PROXY: "127.0.0.1" },
+  });
+  await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   assert.equal(r.status, 0, r.log);
   assert.doesNotMatch(r.log, /^GitLab unreachable/m);
   assert.ok(parse(r.data).prs.some((pr) => pr.gl === 1));

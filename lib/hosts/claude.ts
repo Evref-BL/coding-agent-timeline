@@ -574,17 +574,15 @@ function uuidsIn(file: string, into: Set<string>): void {
 }
 
 /** The uuid-bearing records shared with siblings and any session they name. */
-function copiedFrom(src: SessionSource, candidates: ReadonlyMap<string, SessionSource>): SessionSource[] {
+function copiedFrom(src: SessionSource, candidates: ReadonlyMap<string, SessionSource[]>): SessionSource[] {
   try {
     const uuids = new Set<string>();
     uuidsIn(src.locator, uuids);
-    const parents = new Set(
-      [...uuids].map((uuid) => candidates.get(uuid)).filter((s): s is SessionSource => s !== undefined),
-    );
+    const parents = new Set([...uuids].flatMap((uuid) => candidates.get(uuid) ?? []));
     const head = firstTimed(src.locator);
     if (head && typeof head.sessionId === "string" && head.sessionId !== src.id) {
       const named = candidates.get(`session:${head.sessionId}`);
-      if (named) parents.add(named);
+      for (const candidate of named ?? []) parents.add(candidate);
     }
     parents.delete(src);
     return [...parents];
@@ -621,6 +619,7 @@ function needed(sources: SessionSource[]): SessionSource[] {
   const wanted = new Set(sources.map((s) => s.locator));
   const out = new Map<string, SessionSource>();
   const others = new Map<string, SessionSource[]>();
+  const candidatesByDir = new Map<string, Map<string, SessionSource[]>>();
   for (const src of sources) {
     const dir = path.dirname(src.locator);
     let siblings = others.get(dir);
@@ -633,15 +632,20 @@ function needed(sources: SessionSource[]): SessionSource[] {
       }
       others.set(dir, siblings);
     }
-    const candidates = new Map<string, SessionSource>();
-    for (const sibling of siblings) {
-      candidates.set(`session:${sibling.id}`, sibling);
-      try {
-        const head = firstTimed(sibling.locator);
-        if (typeof head?.uuid === "string" && !candidates.has(head.uuid)) candidates.set(head.uuid, sibling);
-      } catch {
-        // The transcript read below reports an unreadable sibling in its coverage.
+    let candidates = candidatesByDir.get(dir);
+    if (candidates === undefined) {
+      candidates = new Map<string, SessionSource[]>();
+      for (const sibling of siblings) {
+        candidates.set(`session:${sibling.id}`, [sibling]);
+        try {
+          const head = firstTimed(sibling.locator);
+          if (typeof head?.uuid === "string")
+            candidates.set(head.uuid, [...(candidates.get(head.uuid) ?? []), sibling]);
+        } catch {
+          // The transcript read below reports an unreadable sibling in its coverage.
+        }
       }
+      candidatesByDir.set(dir, candidates);
     }
     const queue = copiedFrom(src, candidates);
     while (queue.length) {
