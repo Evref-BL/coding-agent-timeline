@@ -1,6 +1,6 @@
 {
   "name": "@evref-bl/coding-agent-timeline",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "One page of the AI coding agents' sessions on a machine, with the commits, pull requests and releases they led to.",
   "license": "Apache-2.0",
   "keywords": [
