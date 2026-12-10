@@ -485,8 +485,9 @@ learns to read goes into the fixture in the same change.
 
 The README's picture, `docs/timeline.png`, is a made-up day the build draws
 with the same stand-ins. The glossary's, `docs/page-parts.png`, outlines and
-names each part of a generated page. After a page change, regenerate both
-pictures from the fixture with `npm run docs:screenshots`.
+names each part of a generated page. CI draws both again on each pull request
+that changes what they show. Run `npm run docs:screenshots` locally to look
+at them.
 
 - Before writing a script to probe the page, for a large page, what a change
   does to what it shows, or how long it takes, use or extend the tools of

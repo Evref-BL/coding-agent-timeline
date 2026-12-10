@@ -1,0 +1,55 @@
+name: Draw documentation pictures
+
+on:
+  pull_request:
+    paths:
+      - "page/**"
+      - "lib/**"
+      - "scripts/screenshot.ts"
+      - "scripts/page-parts.ts"
+      - "scripts/probe/**"
+      - "test/fixture/**"
+      - "package-lock.json"
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app-token
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          token: ${{ steps.app-token.outputs.token }}
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.15.0
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --only-shell chromium
+      - run: npm run docs:screenshots
+
+      - name: Commit changed pictures
+        run: |
+          if git diff --quiet -- docs/timeline.png docs/page-parts.png; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- docs/timeline.png docs/page-parts.png
+          git commit -m "Draw the docs' pictures again"
+          git push
