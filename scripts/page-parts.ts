@@ -6,12 +6,12 @@
 // a module bundled after the page's, into a template of this script's own,
 // reads. The template the package ships holds no such module.
 //   npm run docs:parts
-import { chromium, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { probeTemplate } from "./build-page.ts";
-import { STEADY, openPage, settle } from "./probe/browser.ts";
+import { STEADY, launchBrowser, openPage, settle } from "./probe/browser.ts";
 import { generate, writeGenerated } from "./probe/generate.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -119,6 +119,7 @@ async function bring(page: Page) {
   if (!subs) throw new Error("the session shown has no button for its subagents' rows");
   await page.mouse.click(subs.x, subs.y);
   await page.mouse.move(0, 0);
+  await page.locator("#tip").waitFor({ state: "hidden" });
   await settle(page);
 }
 
@@ -277,7 +278,7 @@ ${names.join("\n")}
 }
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-parts-"));
-const browser = await chromium.launch({ args: STEADY });
+const browser = await launchBrowser(STEADY);
 try {
   const file = await writeGenerated(path.join(tmp, "parts.html"), data, await probeTemplate(PROBE));
   const { page, context, errors } = await openPage(browser, file, { width: WIDTH, height: HEIGHT });
