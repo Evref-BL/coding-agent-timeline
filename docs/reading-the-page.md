@@ -132,7 +132,10 @@ Drag or scroll sideways to move, ⌘-scroll or pinch to zoom. ⌥-scroll over th
 timeline changes row height; over an eligible session header it changes only
 that session's rows. In the range strip, click or drag to move the range
 there, drag an edge to resize it, or **⇧**-drag to pick a new range. The
-strip previews the range while you drag.
+strip previews the range while you drag, and **Esc** drops the drag. A range
+set there falls on whole days, hours or minutes, by how wide it is. **Week**
+and **Day** count days on your clock, so a week across a clock change ends
+at the same time of day.
 **Home** and **End** move the range to the start or end of the whole period.
 With no selection, **←** and **→** move the view by a tenth of its
 width; **⇧←** and **⇧→** move it by its full width. With a selection, these
