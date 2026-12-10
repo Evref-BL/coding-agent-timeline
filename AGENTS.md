@@ -484,11 +484,9 @@ rewrites them with `UPDATE_EXPECTED=1 npm test` or
 learns to read goes into the fixture in the same change.
 
 The README's picture, `docs/timeline.png`, is a made-up day the build draws
-with the same stand-ins: a change to how the page looks draws it again with
-`npm run screenshot`. The glossary's, `docs/page-parts.png`, outlines and
-names each part of a generated page where the page lays it out: a change to
-a part, its place or its name, draws it again with `npm run docs:parts`,
-whose `scripts/page-parts.ts` lists the parts.
+with the same stand-ins. The glossary's, `docs/page-parts.png`, outlines and
+names each part of a generated page. After a page change, regenerate both
+pictures from the fixture with `npm run docs:screenshots`.
 
 - Before writing a script to probe the page, for a large page, what a change
   does to what it shows, or how long it takes, use or extend the tools of
