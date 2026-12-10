@@ -136,8 +136,8 @@ of the strip, move the range to the start or end of the whole period. With no
 selection, **←** and **→** move the view by a tenth of its width; **⇧←** and
 **⇧→** move it by its full width. With a selection, these keys still step
 through the selected items. Double-click the time axis to add a marker.
-**Z** and **⇧Z**,
-or ↶ and ↷ beside + and −, go back and forth through the ranges you looked at.
+**Z** and **⇧Z**, or ↶ and ↷ beside + and −, go back and forth through the
+ranges you looked at.
 A line follows the pointer down every lane, with its time on the time axis,
 to read what happened at the same moment elsewhere. **?** lists every key and
 gesture.

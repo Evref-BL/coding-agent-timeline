@@ -109,7 +109,7 @@ test("Home and End keys and strip buttons move the range to either end", async (
   assert.equal(Date.parse(endButton[1]) - Date.parse(endButton[0]), width, "End changed the range width");
 });
 
-test("dragging a narrow range from its middle keeps its width", async () => {
+test("dragging a narrow range from beside it keeps its width", async () => {
   await setRange("2026-11-02T10:00", "2026-11-02T11:00");
   const strip = page.locator("#ov"),
     before = await view(),
@@ -117,7 +117,8 @@ test("dragging a narrow range from its middle keeps its width", async () => {
     old = await overviewWindow(),
     width = old.last - old.first;
   assert.ok(width >= 1 && width < 32, `expected a narrow range, got ${width}px`);
-  const middle = (old.first + old.last) / 2,
+  // Beside the range, as a range a pixel wide is hard to hit.
+  const middle = old.last + 5,
     start = Date.parse(before.range[0]),
     end = Date.parse(before.range[1]);
   await page.mouse.move(box!.x + middle, box!.y + 20);

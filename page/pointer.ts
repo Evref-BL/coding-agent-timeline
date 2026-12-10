@@ -32,16 +32,13 @@ function overviewMode(x: number): "move" | "start" | "end" | "new" {
     ax = Math.max(0, ((view.a - ovA) / (ovB - ovA)) * width),
     bx = Math.min(width, Math.max(ax + 2, ((view.b - ovA) / (ovB - ovA)) * width)),
     edge = 8,
-    inside = x >= ax && x <= bx,
     wide = bx - ax > edge * 4;
-  if (inside) {
-    if (wide && x - ax <= edge) return "start";
-    if (wide && bx - x <= edge) return "end";
-    return "move";
-  }
-  if (Math.abs(x - ax) <= edge && (Math.abs(x - ax) <= Math.abs(x - bx) || Math.abs(x - bx) > edge)) return "start";
+  // A narrow range, a day among months, may be a pixel wide: the room around
+  // it moves it, and a drag beside it picks another range.
+  if (!wide) return x >= ax - edge && x <= bx + edge ? "move" : "new";
+  if (Math.abs(x - ax) <= edge) return "start";
   if (Math.abs(x - bx) <= edge) return "end";
-  return "new";
+  return x > ax && x < bx ? "move" : "new";
 }
 const overviewCursor = (mode: "move" | "start" | "end" | "new") =>
   mode === "move" ? "grab" : mode === "new" ? "crosshair" : "ew-resize";
