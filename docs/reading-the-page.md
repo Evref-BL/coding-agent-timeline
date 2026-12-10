@@ -128,11 +128,17 @@ The call open in the panel stays outlined in all of them.
 
 ## Moving through time
 
-Drag or scroll sideways to move, ⌘-scroll or pinch to zoom, and drag across
-the range strip to pick a range. ⌥-scroll over the timeline changes row
-height; over an eligible session header it changes only that session's rows.
-**Z** and **⇧Z**,
-or ↶ and ↷ beside + and −, go back and forth through the ranges you looked at.
+Drag or scroll sideways to move, ⌘-scroll or pinch to zoom. ⌥-scroll over the
+timeline changes row height; over an eligible session header it changes only
+that session's rows. In the range strip, drag inside the shown range to move
+it, drag an edge to resize it, or drag outside to pick a new range. The strip
+previews the range while you drag. **Home** and **End**, or the buttons at
+either end of the strip, move the range to the start or end of the whole
+period. With no selection, **←** and **→** move the view by a tenth of its
+width; **⇧←** and **⇧→** move it by its full width. With a selection, these
+keys still step through the selected items. Double-click the time axis to add
+a marker. **Z** and **⇧Z**, or ↶ and ↷ beside + and −, go back and forth
+through the ranges you looked at.
 A line follows the pointer down every lane, with its time on the time axis,
 to read what happened at the same moment elsewhere. **?** groups keys and
 gestures by the timeline, selection and panel history, lanes and layout,

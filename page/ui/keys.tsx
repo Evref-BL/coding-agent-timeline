@@ -49,9 +49,16 @@ function sections(): [title: string, rows: Row[]][] {
           </>,
           "Zoom",
         ],
-        ["Double-click", "Zoom in there"],
+        ["Double-click", "Zoom in there; on the time axis, add a marker"],
+        [
+          <>
+            {k("←", "→")}, {k("⇧←", "⇧→")}
+          </>,
+          "With nothing selected, move a tenth of the view, or a whole view",
+        ],
         [<>{k("Z", "⇧Z")}, ↶ ↷</>, "Back and forth through the ranges looked at"],
-        ["Drag across the range strip", "Pick a range"],
+        ["Drag in the range strip", "Move the range, resize it by an edge, or pick another"],
+        [<>{k("Home", "End")}</>, "Move the range to either end"],
       ],
     ],
     [

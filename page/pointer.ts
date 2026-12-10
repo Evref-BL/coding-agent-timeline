@@ -15,7 +15,7 @@ import { openKeys } from "./ui/keys.tsx";
 import { keyKeepsFocus } from "./ui/parts.tsx";
 import { laneKey, multiKey, saveOrder } from "./lanes.ts";
 import { clearHighlights, draw, tOf } from "./draw.ts";
-import { drawOverview, ovA, ovB } from "./overview.ts";
+import { clearOverviewPreview, drawOverview, ovA, ovB, previewOverview } from "./overview.ts";
 import { headerEnd, hit, laneAt } from "./hit.ts";
 import { click, hover, stepPrompt } from "./hover.ts";
 import { hideTip } from "./ui/tip.tsx";
@@ -25,21 +25,69 @@ export let cursorX = null;
 // Where the pointer last was on the page, which M reads again: the view may
 // have scrolled or zoomed under it since.
 let pointerAt: { cx: number; cy: number } | null = null;
-let ovDown = null;
+let ovDown: { x: number; a: number; b: number; mode: "move" | "start" | "end" | "new" } | null = null;
+const overviewTime = (x: number) => ovA + (x / ov.clientWidth) * (ovB - ovA);
+function overviewMode(x: number): "move" | "start" | "end" | "new" {
+  const width = ov.clientWidth,
+    ax = Math.max(0, ((view.a - ovA) / (ovB - ovA)) * width),
+    bx = Math.min(width, Math.max(ax + 2, ((view.b - ovA) / (ovB - ovA)) * width)),
+    edge = 8,
+    wide = bx - ax > edge * 4;
+  // A narrow range, a day among months, may be a pixel wide: the room around
+  // it moves it, and a drag beside it picks another range.
+  if (!wide) return x >= ax - edge && x <= bx + edge ? "move" : "new";
+  if (Math.abs(x - ax) <= edge) return "start";
+  if (Math.abs(x - bx) <= edge) return "end";
+  return x > ax && x < bx ? "move" : "new";
+}
+const overviewCursor = (mode: "move" | "start" | "end" | "new") =>
+  mode === "move" ? "grab" : mode === "new" ? "crosshair" : "ew-resize";
+function overviewRange(x: number) {
+  if (!ovDown) return;
+  const { a, b, mode } = ovDown,
+    t = overviewTime(x),
+    width = b - a;
+  if (mode === "move") {
+    const d = t - overviewTime(ovDown.x);
+    return [Math.max(ovA, Math.min(ovB - width, a + d)), Math.max(ovA + width, Math.min(ovB, b + d))];
+  }
+  if (mode === "start") return [Math.max(ovA, Math.min(t, b - 60)), b];
+  if (mode === "end") return [a, Math.min(ovB, Math.max(t, a + 60))];
+  return [Math.min(overviewTime(ovDown.x), t), Math.max(overviewTime(ovDown.x), t)];
+}
 env.listen(ov, "pointerdown", (e) => {
+  if (e.button !== 0 || !ov.clientWidth) return;
+  ovDown = {
+    x: e.offsetX,
+    a: view.a,
+    b: view.b,
+    mode: overviewMode(e.offsetX),
+  };
   ov.setPointerCapture(e.pointerId);
-  ovDown = e.offsetX;
+});
+env.listen(ov, "pointermove", (e) => {
+  const mode = overviewMode(e.offsetX);
+  ov.style.cursor = overviewCursor(mode);
+  if (ovDown) {
+    const [a, b] = overviewRange(e.offsetX)!;
+    previewOverview(a, b);
+    ov.style.cursor = ovDown.mode === "move" ? "grabbing" : overviewCursor(ovDown.mode);
+  }
 });
 env.listen(ov, "pointerup", (e) => {
   if (ovDown == null) return;
-  const w = ov.clientWidth,
-    t = (x) => ovA + (x / w) * (ovB - ovA);
-  if (Math.abs(e.offsetX - ovDown) < 4) {
-    const c = t(e.offsetX),
+  const [a, b] = overviewRange(e.offsetX)!;
+  if (ovDown.mode === "new" && Math.abs(e.offsetX - ovDown.x) < 4) {
+    const c = overviewTime(e.offsetX),
       half = (view.b - view.a) / 2;
     setView(c - half, c + half);
-  } else setView(t(Math.min(ovDown, e.offsetX)), t(Math.max(ovDown, e.offsetX)));
+  } else setView(a, b);
   ovDown = null;
+  clearOverviewPreview();
+});
+env.listen(ov, "pointercancel", () => {
+  ovDown = null;
+  clearOverviewPreview();
 });
 
 // ---- Navigation -----------------------------------------------------------
@@ -52,6 +100,12 @@ export function setView(a, b) {
   env.queryAll("#presets button").forEach((btn) => btn.setAttribute("aria-pressed", "false"));
   relayout();
 }
+const moveOverview = (end: boolean) => {
+  const width = view.b - view.a;
+  setView(end ? ovB - width : ovA, end ? ovB : ovA + width);
+};
+env.listen(env.byId("ovHome"), "click", () => moveOverview(false));
+env.listen(env.byId("ovEnd"), "click", () => moveOverview(true));
 export function zoomAt(t, f) {
   setView(t - (t - view.a) * f, t + (view.b - t) * f);
 }
@@ -273,6 +327,10 @@ env.listen(tl, "pointerleave", () => {
 // A double click zooms on the time it points at; on a lane header or a
 // group header, it is two clicks on what is there.
 env.listen(tl, "dblclick", (e) => {
+  if (e.offsetY < AXIS && e.offsetX >= GUTTER && e.offsetX < W) {
+    addMarker(tOf(e.offsetX));
+    return;
+  }
   const eh = hit(e);
   if (eh && eh.kind === "edge") {
     setLaneScale(eh.key, null);
@@ -334,6 +392,10 @@ env.listenRoot("keydown", (e) => {
   }
   if (plain && (e.key === "z" || e.key === "Z")) return act(() => stepZoom(e.shiftKey ? 1 : -1));
   if (plain && (e.key === "m" || e.key === "M")) return act(dropMarker);
+  if (plain && (e.key === "Home" || e.key === "End")) {
+    e.preventDefault();
+    return act(() => moveOverview(e.key === "End"));
+  }
   if (plain && (e.key === "," || e.key === ".")) return act(() => stepMarker(e.key === "," ? -1 : 1));
   if (plain && /^[1-9]$/.test(e.key) && views.value[+e.key - 1]) return act(() => recallView(views.value[+e.key - 1]));
   if (e.key === "Escape" && align) return act(closeAlign);
@@ -344,15 +406,17 @@ env.listenRoot("keydown", (e) => {
       act(() => keyKeepsFocus(state.q || state.pick || state.sel >= 0 ? "other" : "same", clearHighlights));
     return;
   }
-  if (
-    (state.pick || state.sel >= 0) &&
-    (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
-    !e.altKey &&
-    !e.metaKey &&
-    !e.ctrlKey
-  ) {
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey && !e.metaKey && !e.ctrlKey) {
     const d = e.key === "ArrowLeft" ? -1 : 1;
-    act(() => keyKeepsFocus("same", () => (state.pick ? stepPick(d) : stepPrompt(d, e.shiftKey))));
+    act(() => {
+      if (state.pick || state.sel >= 0)
+        keyKeepsFocus("same", () => (state.pick ? stepPick(d) : stepPrompt(d, e.shiftKey)));
+      else {
+        const shift = e.shiftKey ? 1 : 0.1,
+          width = (view.b - view.a) * shift;
+        setView(view.a + d * width, view.b + d * width);
+      }
+    });
     e.preventDefault();
   }
 });

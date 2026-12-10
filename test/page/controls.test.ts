@@ -1095,6 +1095,12 @@ test("? lists the keys and gestures, and Esc closes it; an export holds none of 
     "PAGE",
   ])
     assert.ok(text.includes(part), part);
+  for (const part of [
+    "With nothing selected, move a tenth of the view, or a whole view",
+    "The one before and after",
+    "Your prompt before and after",
+  ])
+    assert.ok(text.includes(part), part);
   // An export clones the page as it was served: the sheet's place is empty
   // in it, even while the sheet shows. The sheet keeps the rest of the page
   // from the pointer: the clicks are the page's own.
