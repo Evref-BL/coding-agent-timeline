@@ -7,14 +7,15 @@
 // The page runs this too: nothing here may need Node.
 import { parse, test, type ExpressionToken, type LiqeQuery, type TagToken } from "liqe";
 import type { PageData } from "./data.ts";
+import { sessionWork } from "./session-work.ts";
 import { toolName } from "./tool-names.ts";
 
 /** What the fields are read from: a page's sessions, turns and calls. */
-export type FilterData = Pick<PageData, "sessions" | "projects" | "prompts" | "tools" | "calls"> &
-  Partial<Pick<PageData, "agents" | "callAgents" | "compactions">>;
+export type FilterData = Pick<PageData, "t0" | "sessions" | "projects" | "prompts" | "tools" | "calls"> &
+  Partial<Pick<PageData, "agents" | "callAgents" | "compactions" | "apiErrors" | "commits" | "prs" | "repos">>;
 
 /** A session's fields, by name, as a filter tests them. */
-export type Facets = Record<string, string | string[] | number>;
+export type Facets = Record<string, string | string[] | number | boolean>;
 
 /** What a session is read from: its turns and calls, by index. */
 interface Of {
@@ -23,6 +24,7 @@ interface Of {
   calls: number[][];
   agents: number[];
   compactions: number[];
+  work: ReturnType<typeof sessionWork>[];
 }
 
 /** A field of a session: its name, what it holds, for the help, and its
@@ -32,11 +34,11 @@ interface Of {
  * transcript read. */
 export interface Field {
   name: string;
-  type: "text" | "texts" | "number";
+  type: "text" | "texts" | "number" | "time" | "duration" | "tokens" | "flag";
   help: string;
   norm?: (s: string) => string;
   known?: true;
-  of: (x: Of, s: number) => string | string[] | number;
+  of: (x: Of, s: number) => string | string[] | number | boolean;
 }
 
 /** A name in lower case, its spaces, dots, underscores and slashes as
@@ -125,11 +127,154 @@ export const FIELDS: readonly Field[] = [
     help: "what its model requests would cost at API list prices, in US dollars",
     of: (x, s) => x.d.sessions[s].cost,
   },
+  {
+    name: "start",
+    type: "time",
+    help: "when it started, as start:>=2026-12-01",
+    of: (x, s) => x.d.t0 + x.d.sessions[s].a,
+  },
+  {
+    name: "end",
+    type: "time",
+    help: "when its last record was written, as end:<=2026-12",
+    of: (x, s) => x.d.t0 + x.d.sessions[s].b,
+  },
+  {
+    name: "duration",
+    type: "duration",
+    help: "how long it lasted, in seconds or as duration:>2h",
+    of: (x, s) => x.d.sessions[s].b - x.d.sessions[s].a,
+  },
+  {
+    name: "worktime",
+    type: "duration",
+    help: "the agent's worktime, as worktime:>30min",
+    of: (x, s) => x.work[s].work,
+  },
+  {
+    name: "waiting",
+    type: "duration",
+    help: "time it waited for your answers, as waiting:>1h",
+    of: (x, s) => x.work[s].waiting,
+  },
+  {
+    name: "repo",
+    type: "texts",
+    help: "repositories of its commits and pull requests",
+    of: (x, s) =>
+      distinct([
+        ...(x.d.commits ?? []).filter((c) => c[4] === s).map((c) => x.d.repos?.[c[1]] ?? ""),
+        ...(x.d.prs ?? []).filter((p) => p.s === s).map((p) => p.r),
+      ]),
+  },
+  {
+    name: "commits",
+    type: "number",
+    help: "how many commits it made",
+    of: (x, s) => (x.d.commits ?? []).filter((c) => c[4] === s).length,
+  },
+  {
+    name: "prs",
+    type: "number",
+    help: "how many pull requests it opened",
+    of: (x, s) => (x.d.prs ?? []).filter((p) => p.s === s).length,
+  },
+  {
+    name: "output",
+    type: "tokens",
+    help: "output tokens of its turns, as output:>500k",
+    of: (x, s) => x.turns[s].reduce((n, k) => n + (x.d.prompts[k].tk?.[1] ?? 0), 0),
+  },
+  {
+    name: "context",
+    type: "tokens",
+    help: "the largest context its turns sent, as context:>500k",
+    of: (x, s) => Math.max(0, ...x.turns[s].map((k) => x.d.prompts[k].cx ?? 0)),
+  },
+  {
+    name: "errors",
+    type: "number",
+    help: "how many API errors it had",
+    of: (x, s) => (x.d.apiErrors ?? []).filter((e) => e[1] === s).length,
+  },
+  {
+    name: "fork",
+    type: "flag",
+    help: "true if it was forked from another session",
+    of: (x, s) => x.d.sessions[s].f !== undefined,
+  },
+  {
+    name: "id",
+    type: "texts",
+    help: "its short or whole id",
+    known: true,
+    of: (x, s) => (x.d.sessions[s].uid ? [x.d.sessions[s].id, x.d.sessions[s].uid!] : x.d.sessions[s].id),
+  },
 ];
 
 const BY_NAME = new Map(FIELDS.map((f) => [f.name, f]));
 const lower = (s: string) => s.toLowerCase();
 const normOf = (f: Field | undefined) => f?.norm ?? lower;
+
+/** Local calendar bounds, in seconds since the epoch. */
+function timeSpan(raw: string): [number, number] | null {
+  const m = /^(\d{4})-(\d{2})(?:-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?)?$/.exec(raw);
+  if (!m) return null;
+  const [, ys, mos, ds, hs, mis, ss] = m,
+    y = +ys,
+    mo = +mos,
+    d = ds ? +ds : 1,
+    h = +(hs ?? 0),
+    mi = +(mis ?? 0),
+    sec = +(ss ?? 0),
+    local = (month: number, day: number, hour = 0, minute = 0, second = 0) => {
+      const date = new Date(0);
+      date.setFullYear(y, month, day);
+      date.setHours(hour, minute, second, 0);
+      return date;
+    },
+    start = local(mo - 1, d, h, mi, sec),
+    month = !ds,
+    day = !!ds && !hs,
+    end = month ? local(mo, 1) : day ? local(mo - 1, d + 1) : start;
+  if (
+    mo < 1 ||
+    mo > 12 ||
+    d !== start.getDate() ||
+    mo - 1 !== start.getMonth() ||
+    y !== start.getFullYear() ||
+    h !== start.getHours() ||
+    mi !== start.getMinutes() ||
+    sec !== start.getSeconds() ||
+    h > 23 ||
+    mi > 59 ||
+    sec > 59
+  )
+    return null;
+  return [start.getTime() / 1000, (end.getTime() - (month || day ? 1 : 0)) / 1000];
+}
+
+function numericValue(raw: unknown, type: Field["type"], upper = false): number {
+  if (typeof raw === "number") return raw;
+  if (typeof raw !== "string") throw new Error("not text");
+  if (type === "time") {
+    const span = timeSpan(raw);
+    if (!span) throw new Error("not a local time");
+    return upper ? span[1] : span[0];
+  }
+  const m = /^(\d+(?:\.\d+)?)(s|min|m|h|d|k|K|M)?$/.exec(raw);
+  if (!m) throw new Error("not a number");
+  const n = Number(m[1]),
+    unit = m[2];
+  return (
+    n *
+    (type === "duration"
+      ? ({ s: 1, min: 60, m: 60, h: 3600, d: 86400 }[unit ?? "s"] ?? NaN)
+      : type === "tokens"
+        ? ({ k: 1000, K: 1000, M: 1000000 }[unit ?? ""] ?? (unit ? NaN : 1))
+        : 1)
+  );
+}
 
 /** Each session's fields, in the order of the data's sessions. */
 export function facetsOf(d: FilterData): Facets[] {
@@ -148,9 +293,16 @@ export function facetsOf(d: FilterData): Facets[] {
     if (busy.has(a) && s < n) agents[s]++;
   });
   for (const [, s] of d.compactions ?? []) if (s < n) compactions[s]++;
-  const x: Of = { d, turns, calls, agents, compactions };
-  const written = (f: Field, v: string | string[] | number) =>
-    typeof v === "number" ? v : Array.isArray(v) ? distinct(v.map(normOf(f))) : normOf(f)(v);
+  const promptIndexes = d.sessions.map(() => [] as number[]),
+    callIndexes = d.sessions.map(() => [] as number[]);
+  d.prompts.forEach((p, i) => promptIndexes[p.s]?.push(i));
+  for (let i = 0; i < d.calls.length; i += 8) callIndexes[d.calls[i + 3]]?.push(i / 8);
+  const work = d.sessions.map((session, s) =>
+    sessionWork(d as PageData, s, session.a, session.b, promptIndexes[s], callIndexes[s]),
+  );
+  const x: Of = { d, turns, calls, agents, compactions, work };
+  const written = (f: Field, v: string | string[] | number | boolean) =>
+    typeof v === "number" || typeof v === "boolean" ? v : Array.isArray(v) ? distinct(v.map(normOf(f))) : normOf(f)(v);
   return d.sessions.map((_, s) => Object.fromEntries(FIELDS.map((f) => [f.name, written(f, f.of(x, s))])));
 }
 
@@ -158,8 +310,19 @@ export function facetsOf(d: FilterData): Facets[] {
  * each is found: enough for a filter that `needsNoTranscript`. */
 export const knownData = (sessions: readonly { id: string; host: string }[]): FilterData =>
   ({
+    t0: 0,
     projects: [""],
-    sessions: sessions.map((s) => ({ id: s.id, host: s.host, title: "", p: 0, entry: "", a: 0, b: 0, cost: 0 })),
+    sessions: sessions.map((s) => ({
+      id: s.host === "codex" ? s.id.slice(-8) : s.id.slice(0, 8),
+      uid: s.id,
+      host: s.host,
+      title: "",
+      p: 0,
+      entry: "",
+      a: 0,
+      b: 0,
+      cost: 0,
+    })),
     prompts: [],
     tools: [],
     calls: [],
@@ -221,7 +384,7 @@ function checked(q: LiqeQuery, text: string): LiqeQuery {
 
 /** A word alone: looked for in every field of text, each its own way. */
 function anyField(q: TagToken, text: string): LiqeQuery {
-  const terms = FIELDS.filter((f) => f.type !== "number").map((f) =>
+  const terms = FIELDS.filter((f) => f.type === "text" || f.type === "texts").map((f) =>
     tag(
       {
         ...q,
@@ -255,13 +418,56 @@ function tag(q: TagToken, text: string): LiqeQuery {
   if (e.type === "EmptyExpression")
     throw new FilterError(`gives ${f.name} no value: write one after the colon, such as ${EXAMPLES[f.type](f.name)}`);
   let checkedTag: TagToken;
-  if (f.type === "number") {
-    if (e.type !== "RangeExpression" && !(e.type === "LiteralExpression" && typeof e.value === "number"))
+  if (["number", "time", "duration", "tokens"].includes(f.type)) {
+    if (e.type !== "LiteralExpression" && e.type !== "RangeExpression")
+      throw new FilterError(
+        `gives ${f.name} no ${f.type === "time" ? "time" : "number"}: write one such as ${EXAMPLES[f.type](f.name)}`,
+      );
+    if (f.type === "number" && e.type === "LiteralExpression" && (typeof e.value !== "number" || e.quoted))
       throw new FilterError(`gives ${f.name} no number: write one such as ${EXAMPLES.number(f.name)}`);
+    let expression: TagToken["expression"] = e;
+    let operator = q.operator;
+    try {
+      if (e.type === "RangeExpression") {
+        expression = {
+          ...e,
+          range: { ...e.range, min: numericValue(e.range.min, f.type), max: numericValue(e.range.max, f.type, true) },
+        } as unknown as TagToken["expression"];
+      } else {
+        const raw = typeof e.value === "string" ? e.value : text.slice(e.location.start, e.location.end);
+        const parsed = numericValue(raw, f.type);
+        expression = { ...e, value: parsed } as unknown as TagToken["expression"];
+        if (f.type === "time") {
+          const span = timeSpan(raw);
+          if (span && op === ":") {
+            operator = { ...q.operator, operator: ":=" as const };
+            // A calendar literal matches any instant in its local span.
+            expression = {
+              ...e,
+              type: "RangeExpression",
+              range: { min: span[0], max: span[1], minInclusive: true, maxInclusive: true },
+            } as unknown as TagToken["expression"];
+          } else if (span && op === ":>") {
+            operator = { ...q.operator, operator: ":>=" as const };
+            expression = { ...e, value: span[1] + 0.001 } as unknown as TagToken["expression"];
+          } else if (span && op === ":<=") expression = { ...e, value: span[1] } as unknown as TagToken["expression"];
+          else if (span && (op === ":<" || op === ":>="))
+            expression = { ...e, value: span[0] } as unknown as TagToken["expression"];
+        }
+      }
+    } catch {
+      throw new FilterError(
+        `gives ${f.name} an invalid ${f.type === "time" ? "time" : "number"}: write one such as ${EXAMPLES[f.type](f.name)}`,
+      );
+    }
     // field:N is the number N, not a number that holds its digits.
-    const operator =
-      op === ":" && e.type === "LiteralExpression" ? { ...q.operator, operator: ":=" as const } : q.operator;
-    checkedTag = { ...q, field: { ...q.field, name, path: [name] }, operator };
+    if (op === ":" && e.type === "LiteralExpression" && f.type !== "time")
+      operator = { ...q.operator, operator: ":=" as const };
+    checkedTag = { ...q, field: { ...q.field, name, path: [name] }, operator, expression };
+  } else if (f.type === "flag") {
+    if (op !== ":" || e.type !== "LiteralExpression" || typeof e.value !== "boolean")
+      throw new FilterError(`gives ${f.name} no flag: write ${f.name}:true or ${f.name}:false`);
+    checkedTag = { ...q, field: { ...q.field, name, path: [name] } };
   } else {
     if (op !== ":" || e.type === "RangeExpression")
       throw new FilterError(
@@ -298,10 +504,23 @@ const EXAMPLES = {
   text: (n: string) => `${n}:word or ${n}:"a few words"`,
   texts: (n: string) => `${n}:word or ${n}:"a few words"`,
   number: (n: string) => `${n}:>2 or ${n}:[1 TO 5]`,
+  time: (n: string) => `${n}:>=2026-12-01 or ${n}:"2026-12-01 12:00"`,
+  duration: (n: string) => `${n}:>2h`,
+  tokens: (n: string) => `${n}:>500k`,
+  flag: (n: string) => `${n}:true`,
 };
 /** A session's fields, each with a value of its kind, to test a term on. */
 const SAMPLE: Facets = Object.fromEntries(
-  FIELDS.map((f) => [f.name, f.type === "number" ? 0 : f.type === "texts" ? ["x"] : "x"]),
+  FIELDS.map((f) => [
+    f.name,
+    ["number", "time", "duration", "tokens"].includes(f.type)
+      ? 0
+      : f.type === "flag"
+        ? false
+        : f.type === "texts"
+          ? ["x"]
+          : "x",
+  ]),
 );
 
 /** The fields a filter tests: all those of text for a word alone. */

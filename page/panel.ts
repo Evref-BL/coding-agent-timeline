@@ -3,8 +3,8 @@ import { env } from "./environment.ts";
 // Its views are the surface of ui/panel.tsx, with the mixer of ui/mixer.tsx
 // and a pick's view of ui/picks.tsx.
 
-import { AP, P, RT, cD, cF, cP, cS, maxDur, sessCalls, sessPrompts, wEnd } from "./data.ts";
-import { lowerBound } from "./format.ts";
+import { AP, D, P, RT, sessCalls, sessPrompts } from "./data.ts";
+import { sessionWork as workOf } from "../lib/session-work.ts";
 import { settleView, state, view } from "./state.ts";
 import { $, panel, wrap } from "./dom.ts";
 import { refilter } from "./controls.ts";
@@ -88,30 +88,8 @@ export function revealRepo(r: number) {
   if (L) wrap.scrollTop = Math.max(0, L.y - 80);
   drawAll();
 }
-// A session's worktime, cost and failed calls in the range `a`–`b`.
-export function sessionWork(s: number, a: number, b: number) {
-  let turns = 0,
-    asked = 0,
-    cost = 0,
-    failed = 0;
-  for (const k of sessPrompts[s]) {
-    const p = P[k],
-      lo = Math.max(p.t, a),
-      hi = Math.min(wEnd[k], b);
-    if (p.t >= a && p.t <= b) cost += p.c || 0;
-    if (hi > lo) turns += hi - lo;
-  }
-  const cs = sessCalls[s];
-  for (let j = lowerBound(cs, a - maxDur, (i) => cS[i]); j < cs.length && cS[cs[j]] <= b; j++) {
-    const i = cs[j];
-    if (cS[i] + cD[i] < a) continue;
-    if (cF[i] & 2) failed++;
-    const k = cP[i];
-    if (!(cF[i] & 8) || cF[i] & 1 || k < 0) continue;
-    asked += Math.max(0, Math.min(cS[i] + cD[i], b, wEnd[k]) - Math.max(cS[i], a, P[k].t));
-  }
-  return { work: Math.max(0, turns - asked), cost, failed };
-}
+// The panel's worktime is also the value the session filter uses.
+export const sessionWork = (s: number, a: number, b: number) => workOf(D, s, a, b, sessPrompts[s], sessCalls[s]);
 
 /** Shows only the lanes `by`, by group, in each group, as their S would. */
 export function soloLanes(by: Record<string, string[]>) {

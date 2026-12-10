@@ -36,16 +36,29 @@ const turn = (s: number, extra: object) => ({
 // A call: session, flags (1 a subagent's, 2 failed) and tool.
 const call = (s: number, flags: number, tool: number) => [0, 10, 0, s, flags, tool, 0, -1];
 const DATA = {
+  t0: 1796169600,
   projects: ["shop", "lab"],
   sessions: [
     { id: "aaaa1111", title: "Cart total", p: 0, entry: "cli", a: 0, b: 9, cost: 2.5 },
-    { id: "0000c0de", host: "codex", title: "Keyboard", p: 0, entry: "vscode", a: 0, b: 9, cost: 0.4, np: 3 },
+    {
+      id: "0000c0de",
+      uid: "codex-thread-0000c0de",
+      host: "codex",
+      title: "Keyboard",
+      p: 0,
+      entry: "vscode",
+      a: 0,
+      b: 9,
+      cost: 0.4,
+      np: 3,
+      f: 0,
+    },
     { id: "bbbb2222", title: "Notes", p: 1, entry: "cli", a: 0, b: 9, cost: 0 },
   ],
   prompts: [
-    turn(0, { br: "main", mr: { "claude-opus-5-5": 3, "claude-haiku-5-5": 1 } }),
-    turn(0, { k: 4, br: "fix" }),
-    turn(1, { m: "gpt-5.5" }),
+    turn(0, { br: "main", tk: [0, 1200, 0, 0, 1], cx: 300000, mr: { "claude-opus-5-5": 3, "claude-haiku-5-5": 1 } }),
+    turn(0, { k: 4, br: "fix", tk: [0, 1300, 0, 0, 1], cx: 400000 }),
+    turn(1, { m: "gpt-5.5", tk: [0, 1500, 0, 0, 1], cx: 800000 }),
     turn(2, { m: "claude-opus-5-5" }),
   ],
   tools: ["Bash", "Agent", "Read", "exec_command"],
@@ -56,6 +69,10 @@ const DATA = {
   ],
   callAgents: [0, 0, 1, 0, 0],
   compactions: [[5, 0, 0, 160000]],
+  repos: ["shop/cart"],
+  commits: [[1, 0, "abc", "fix", 0, 0]],
+  prs: [{ r: "shop/cart", s: 1 }],
+  apiErrors: [[1, 1, 1, 0, "error"]],
 } as unknown as FilterData;
 
 const facets = facetsOf(DATA);
@@ -87,6 +104,19 @@ describe("a session's fields", () => {
       subagents: 1,
       compactions: 1,
       cost: 2.5,
+      start: 1796169600,
+      end: 1796169609,
+      duration: 9,
+      worktime: 1,
+      waiting: 0,
+      repo: ["shop/cart"],
+      commits: 1,
+      prs: 0,
+      output: 2500,
+      context: 400000,
+      errors: 0,
+      fork: false,
+      id: "aaaa1111",
     });
     assert.deepEqual(facets[1], {
       host: "codex",
@@ -102,6 +132,19 @@ describe("a session's fields", () => {
       subagents: 0,
       compactions: 0,
       cost: 0.4,
+      start: 1796169600,
+      end: 1796169609,
+      duration: 9,
+      worktime: 1,
+      waiting: 0,
+      repo: ["shop/cart"],
+      commits: 0,
+      prs: 1,
+      output: 1500,
+      context: 800000,
+      errors: 1,
+      fork: true,
+      id: ["0000c0de", "codex-thread-0000c0de"],
     });
   });
 
@@ -147,6 +190,32 @@ describe("a filter", () => {
     assert.deepEqual(kept("prompts:3"), ["Keyboard"]);
   });
 
+  test("reads local times, durations, tokens, flags and ids", () => {
+    assert.deepEqual(kept("start:2026-12-02"), ["Cart total", "Keyboard", "Notes"]);
+    assert.deepEqual(kept("start:2026-12"), ["Cart total", "Keyboard", "Notes"]);
+    assert.deepEqual(kept('start:"2026-12-02 01:00"'), ["Cart total", "Keyboard", "Notes"]);
+    assert.deepEqual(kept("start:>=2026-12-02"), ["Cart total", "Keyboard", "Notes"]);
+    assert.deepEqual(kept("start:>2026-12-02"), []);
+    assert.deepEqual(kept("start:<2026-12-02"), []);
+    assert.deepEqual(kept("start:<=2026-12-02"), ["Cart total", "Keyboard", "Notes"]);
+    assert.deepEqual(kept('start:["2026-12-02" TO "2026-12-02"]'), ["Cart total", "Keyboard", "Notes"]);
+    assert.deepEqual(kept("duration:>2s"), ["Cart total", "Keyboard", "Notes"]);
+    assert.deepEqual(kept('duration:>"0.1min"'), ["Cart total", "Keyboard", "Notes"]);
+    assert.deepEqual(kept('duration:>"0.1m"'), ["Cart total", "Keyboard", "Notes"]);
+    assert.deepEqual(kept('duration:>"0.0001h"'), ["Cart total", "Keyboard", "Notes"]);
+    assert.deepEqual(kept('duration:>"0.0001d"'), ["Cart total", "Keyboard", "Notes"]);
+    assert.deepEqual(kept("duration:>1min"), []);
+    assert.deepEqual(kept('duration:>"1.5s"'), ["Cart total", "Keyboard", "Notes"]);
+    assert.deepEqual(kept("context:>500k"), ["Keyboard"]);
+    assert.deepEqual(kept('context:>"0.5M"'), ["Keyboard"]);
+    assert.deepEqual(kept("fork:true"), ["Keyboard"]);
+    assert.deepEqual(kept("fork:false"), ["Cart total", "Notes"]);
+    assert.deepEqual(kept("id:codex-thread-0000c0de"), ["Keyboard"]);
+    assert.deepEqual(kept("commits:1"), ["Cart total"]);
+    assert.deepEqual(kept("prs:1"), ["Keyboard"]);
+    assert.deepEqual(kept('repo:"shop/cart"'), ["Cart total", "Keyboard"]);
+  });
+
   test("takes a number as the number, not as digits a number holds", () => {
     // 2.5 holds a 2, and 0.4 a 0.
     assert.deepEqual(kept("cost:2"), []);
@@ -163,7 +232,7 @@ describe("a filter", () => {
   });
 
   test("looks for a word alone in every field of text, each written its way", () => {
-    assert.deepEqual(kept("cart"), ["Cart total"]);
+    assert.deepEqual(kept("cart"), ["Cart total", "Keyboard"]);
     assert.deepEqual(kept("opus-5.5"), ["Cart total", "Notes"]);
     assert.deepEqual(kept("5.5"), ["Cart total", "Keyboard", "Notes"]);
     assert.deepEqual(kept("-codex"), ["Cart total", "Notes"]);
@@ -196,9 +265,13 @@ describe("a filter", () => {
   });
 
   test("says what is wrong with one it cannot read", () => {
-    assert.match(wrong("hots:codex"), /^has no field "hots": the fields are host, app, .*, cost$/);
+    assert.match(wrong("hots:codex"), /^has no field "hots": the fields are host, app, .*, id$/);
     assert.match(wrong("host:"), /^gives host no value: write one after the colon/);
     assert.match(wrong("cost:a lot"), /^gives cost no number: write one such as cost:>2/);
+    assert.match(wrong("start:tomorrow"), /write one such as start:>=2026-12-01/);
+    assert.match(wrong("duration:lots"), /write one such as duration:>2h/);
+    assert.match(wrong("output:2bananas"), /write one such as output:>500k/);
+    assert.match(wrong("fork:yes"), /write fork:true or fork:false/);
     assert.match(wrong("host:(codex"), /^does not read at character 6: write field:value/);
     assert.match(wrong("branch:feature/x"), /a value that holds a space or a \/ in quotes$/);
     assert.match(wrong("host:codex AND"), /^does not read: .*each followed by a term/);
@@ -251,6 +324,7 @@ describe("the commands", () => {
     );
     const a = sessions({ all: true, filter: "host:codex", limit: 500 }) as SessionsAnswer;
     assert.deepEqual(a.scope, { all: true, filter: "host:codex", sessions: codex.length });
+    assert.ok(refs("duration:>1h").length > 0);
   });
 
   test("join a filter's terms as sets join", () => {
@@ -279,7 +353,14 @@ describe("the commands", () => {
   });
 
   test("keep the same sessions of a page as of this machine, in the time asked for", async () => {
-    const filters = ["host:codex", "failed:>0", "calls:>5", "tool:Agent OR subagents:>0", "model:opus -project:lab"];
+    const filters = [
+      "host:codex",
+      "failed:>0",
+      "calls:>5",
+      "tool:Agent OR subagents:>0",
+      "model:opus -project:lab",
+      "duration:>1h",
+    ];
     for (const since of [undefined, Date.parse("2026-11-04T00:00:00+01:00") / 1000]) {
       const out = path.join(tmp, `page-${since ?? "all"}.html`);
       const written = (await page({ all: true, out, github: false, ...(since && { since }) })) as PageAnswer;
@@ -294,5 +375,6 @@ describe("the commands", () => {
   test("read no transcript for the host alone, and keep what a read keeps", () => {
     assert.deepEqual(refs("host:codex"), refs("host:codex AND cost:>=0"));
     assert.deepEqual(refs("-host:codex"), refs("-host:codex AND cost:>=0"));
+    assert.deepEqual(refs("id:aaaa1111"), refs("id:aaaa1111 AND cost:>=0"));
   });
 });

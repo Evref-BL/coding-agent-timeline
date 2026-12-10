@@ -26,7 +26,7 @@ export function sessionsData(
   const read = readTranscripts(sourcesFor(null, page), reader);
   // A session that holds no prompt or call is in no page.
   if (![...read.sessions.values()].some((s) => ids.has(s.id) && s.start !== null))
-    return { projects: [], sessions: [], prompts: [], tools: [], calls: [] };
+    return { t0: 0, projects: [], sessions: [], prompts: [], tools: [], calls: [] };
   const placed = placeSessions(read.sessions, { session: null, page, from: null, to: null });
   const turns = placeTurns(read, placed);
   const calls = placeCalls(read, placed, turns, {
@@ -38,6 +38,7 @@ export function sessionsData(
     depth: false,
   });
   return {
+    t0: placed.t0,
     projects: placed.projects,
     sessions: placed.out,
     prompts: turns.prompts,

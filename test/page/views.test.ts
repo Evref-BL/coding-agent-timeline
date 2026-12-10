@@ -68,6 +68,9 @@ test("a filter keeps the sessions that pass it, counted alone, and one it cannot
   await filter("host:codex");
   await expectView("filter host:codex");
   assert.match((await view()).panel, /Sessions · 2 /);
+  await filter("duration:>1h");
+  assert.match((await view()).panel, /Sessions · 2 /);
+  assert.equal(await page.locator("#filter").getAttribute("aria-invalid"), null);
   await filter("model:opus-5.5 OR failed:>2");
   await expectView("filter model or failed");
   assert.equal(await page.locator("#filter").getAttribute("aria-invalid"), null);
