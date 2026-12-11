@@ -11,6 +11,11 @@ import {
   RT,
   S,
   agentCalls,
+  AREQ,
+  CTX_MAX,
+  REQ,
+  agentHasContext,
+  agentReqs,
   agentEnd,
   cD,
   cS,
@@ -136,11 +141,25 @@ function applySizes() {
   CROW = Math.round(Math.min(28, Math.max(16, 18 * v)));
   ITEM = Math.max(12, Math.round(16 * v));
   RUN = Math.max(28, Math.round(34 * v));
-  CTXH = markOn("+context") ? Math.max(12, Math.round(14 * v)) : 0;
+  MEASURE = measureShown();
+  // A request's stem needs more room than a turn's step.
+  CTXH = !MEASURE ? 0 : MEASURE === "context" ? Math.max(12, Math.round(14 * v)) : Math.max(16, Math.round(22 * v));
 }
+// The measure each lane's measure row draws, null with no row; and the
+// row's height.
+export let MEASURE: string | null = null;
+// The measures a lane's measure row draws, one at a time, by their marks'
+// keys; the page offers those it holds.
+export const MEASURES = ["context", "cost", "input", "output"];
+export const measureHeld = (m) => (m === "context" ? CTX_MAX > 0 : REQ.length + AREQ.length > 0);
+/** The measure the rows draw: the one whose mark is on, if the page holds
+ * it; else null. */
+const measureShown = () => MEASURES.find((m) => markOn("+" + m) && measureHeld(m)) ?? null;
+/** Whether subagent `g` has a measure row: data for the measure shown. */
+export const agentHasMeasure = (g) => (MEASURE === "context" ? agentHasContext[g] : agentReqs[g].length > 0);
 // A session lane's call rows can have a height of their own, by its key,
 // as a factor of the others'; its lane takes the room they need and its
-// context row.
+// measure row.
 export let CTXH = 0;
 const HEIGHTS_KEY = D.span
   ? "usage-timeline.export.heights." + (D.id || `${D.span[0]}-${D.span[1]}`)
@@ -610,8 +629,9 @@ function layOut() {
           agents.forEach((g) => {
             agentLane[g] = lanes.length;
             const one = state.compact && VK.length > 0 && !byKind.has(`a:${S[i].id}/${AG[g][2]}`);
-            if (!one) return add("agent", AGENT, { a: g, s: i, dim });
-            add("agent", AP.length ? Math.max(14, PROW + BAND + 4) : Math.max(12, BAND + 8), {
+            const ctx = agentHasMeasure(g) ? CTXH : 0;
+            if (!one) return add("agent", AGENT + ctx, { a: g, s: i, dim });
+            add("agent", (AP.length ? Math.max(14, PROW + BAND + 4) : Math.max(12, BAND + 8)) + ctx, {
               a: g,
               s: i,
               dim,
@@ -632,11 +652,13 @@ function layOut() {
     L.busy =
       L.type === "session"
         ? callsIn(sessCalls[L.s])
-        : L.type === "item"
-          ? callsIn(RT[L.rt].itemCalls[L.i])
-          : L.type === "repo"
-            ? repoBusy(L.r)
-            : null;
+        : L.type === "agent"
+          ? callsIn(agentCalls[L.a])
+          : L.type === "item"
+            ? callsIn(RT[L.rt].itemCalls[L.i])
+            : L.type === "repo"
+              ? repoBusy(L.r)
+              : null;
     if (L.busy != null) most[L.type] = Math.max(most[L.type] || 0, L.busy);
   }
   for (const L of lanes) if (L.busy != null) L.meter = most[L.type] ? L.busy / most[L.type] : 0;

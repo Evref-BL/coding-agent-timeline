@@ -8,6 +8,7 @@ import {
   AG,
   AP,
   API_ERRORS,
+  AREQ,
   COMPACTIONS,
   D,
   EVIDENCE,
@@ -18,6 +19,7 @@ import {
   P,
   PLUGINS,
   REPORT,
+  REQ,
   RT,
   S,
   T0,
@@ -317,8 +319,14 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
       am: at(p.am),
       aa: at(p.aa),
       mx: keep.answers ? textsIn(p, t) : undefined,
+      cx: p.cx,
     });
   });
+  // The requests in range of the sessions and subagents kept.
+  const requestsOf = (list, laneMap, turnMap) =>
+    list
+      .filter(([t, lane]) => t >= A && t <= B && laneMap[lane] >= 0)
+      .map(([t, lane, turn, ...rest]) => [T(t), laneMap[lane], turn >= 0 ? turnMap[turn] : -1, ...rest]);
   const repos = [],
     rIdx = new Map(),
     commits = [],
@@ -476,6 +484,8 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
     agents,
     callAgents,
     agentPrompts,
+    requests: requestsOf(REQ, sMap, pMap),
+    agentRequests: requestsOf(AREQ, gMap, apMap),
     failClasses: D.failClasses,
     fails,
     failPats: pats,

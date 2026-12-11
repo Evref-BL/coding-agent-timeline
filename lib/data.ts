@@ -168,6 +168,24 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
     })
     .describe("a prompt, and its turn: what the agent did until the next");
 
+  /** A model request: when, whose, the turn it is part of, its tokens of
+   * each kind and its cost. */
+  const request = (whose: string, who: string, turns: string, turn: string) =>
+    z.tuple([
+      time("when it was made"),
+      index(whose, who),
+      ref(turns, turn),
+      count("tokens of input, neither read from the cache nor written to it"),
+      count("tokens of output, its reasoning included"),
+      count("tokens of input read from the cache"),
+      count("tokens of input written to it"),
+      z
+        .number()
+        .min(0)
+        .nullable()
+        .describe("what it would cost at API list prices, in US dollars; null when its model has no known price"),
+    ]);
+
   const agentPrompt = z
     .object({
       id: recordId("its record's id in the subagent's transcript, which its references spell").optional(),
@@ -175,6 +193,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       t: time("when it was sent"),
       x: text("its text"),
       n: z.int().min(1).describe("its number among its subagent's prompts, from 1").optional(),
+      cx: count("the largest context its subagent sent until its next prompt, in tokens").optional(),
       ...agentText,
     })
     .describe("a prompt to a subagent: the one that started it, or one sent to it after");
@@ -411,6 +430,14 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .describe("by call, the agent that made it: 0 the main agent, k + 1 the k-th of agents")
         .optional(),
       agentPrompts: z.array(agentPrompt).describe("the prompts to subagents, in time order").optional(),
+      requests: z
+        .array(request("sessions", "its session", "prompts", "its turn"))
+        .describe("the main agents' model requests, in time order")
+        .optional(),
+      agentRequests: z
+        .array(request("agents", "its subagent", "agentPrompts", "the prompt it worked for"))
+        .describe("the subagents' model requests, in time order")
+        .optional(),
       failClasses: strings("the classes of failure, which fails name by index"),
       fails: z
         .array(z.int().min(0))
@@ -538,6 +565,7 @@ export type Kind = z.output<typeof strict.kind>;
 export type Session = z.output<typeof strict.session>;
 export type Prompt = z.output<typeof strict.prompt>;
 export type AgentPrompt = z.output<typeof strict.agentPrompt>;
+export type Request = NonNullable<PageData["requests"]>[number];
 export type Commit = z.output<typeof strict.commit>;
 export type PullRequest = z.output<typeof strict.pr>;
 export type Release = z.output<typeof strict.release>;
@@ -634,6 +662,14 @@ function crossCheck(d: PageData, bad: Bad): void {
     });
   }
   d.agentPrompts?.forEach((p, i) => into(["agentPrompts", i, "g"], p.g, G, "agents"));
+  d.requests?.forEach((r, i) => {
+    into(["requests", i, 1], r[1], S, "sessions");
+    into(["requests", i, 2], r[2], P, "prompts", true);
+  });
+  d.agentRequests?.forEach((r, i) => {
+    into(["agentRequests", i, 1], r[1], G, "agents");
+    into(["agentRequests", i, 2], r[2], d.agentPrompts?.length ?? 0, "agentPrompts", true);
+  });
 
   const f = d.fails;
   for (let j = 0, m = groups(["fails"], f, 4); j < m; j++) {

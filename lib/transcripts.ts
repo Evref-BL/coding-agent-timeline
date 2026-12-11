@@ -219,11 +219,11 @@ export function readTranscripts(
       return;
     }
     if (m.agent) {
-      // A prompt to a subagent: the one that starts it, and each sent to it
-      // after, queued while it works or not; not a summary or a mark the
-      // host gave it.
+      // A prompt to a subagent: the one that starts it, each sent to it
+      // after, queued while it works or not, and a notification of its
+      // background work; not a summary or a mark the host gave it.
       const uid = keyOf(m.id, sid, t);
-      if (m.kind === "task" && !subPrompts.has(uid))
+      if ((m.kind === "task" || m.kind === "notification") && !subPrompts.has(uid))
         subPrompts.set(uid, { sid, id: m.id, agent: m.agent, t, text: strip(m.text) });
       return;
     }

@@ -37,6 +37,41 @@ test("the group and lane headers' buttons collapse and expand each group a step,
   };
   await tap("Open its subagents' rows");
   assert.ok(await says("Look around · subagent of Price list"), "no row for the subagent");
+  // Its calls meter against the busiest subagent's, and Context gives it a
+  // row of its own context, on the page's scale.
+  const row = (await headers()).find((h) => h.t.includes("Look around · subagent of Price list"))!;
+  assert.match(row.t, /1 call in view, the busiest of its group/);
+  await page.locator('[data-mark="+context"]').click();
+  const context = (await tooltips()).find((h) => h.t.startsWith("2,100 tokens of context · "));
+  assert.ok(context, "no context row for the subagent");
+  assert.match(context.t, /This subagent's largest request until its next prompt/);
+  // One measure at a time: Input turns Context off, and draws each request,
+  // the subagent's in its own row.
+  await page.locator('[data-mark="+input"]').click();
+  assert.deepEqual(
+    await page
+      .locator('#legend [data-mark^="+"][aria-pressed="true"]')
+      .evaluateAll((ms) => ms.map((m) => m.dataset.mark)),
+    ["+input"],
+  );
+  const tips = await tooltips();
+  const sub = tips.find((h) =>
+    h.t.startsWith("2,100 tokens of input: 0 read from the cache, 0 written to it, 2,100 new"),
+  );
+  assert.ok(sub, "no input row for the subagent");
+  assert.match(sub.t, /\$0\.0022 at API list prices[^]*50 tokens of output|30 tokens of output/);
+  assert.match(sub.t, /Look around/);
+  const owns = tips.filter((h) =>
+      h.t.startsWith("5,800 tokens of input: 4,000 read from the cache, 600 written to it"),
+    ),
+    own = owns[owns.length >> 1];
+  assert.ok(own, "no input row for the session");
+  // On a page of 100 requests or fewer, the row's top is the largest.
+  assert.match(own.t, /The row's top is 5,800 tokens, the page's largest request\./);
+  // A request opens its turn.
+  await page.mouse.click(own.x, own.y);
+  assert.match(await page.locator("#panel").innerText(), /^(?!In view)[^]*Add the price list/);
+  await page.locator('[data-mark="+input"]').click();
   assert.ok(
     (await tooltips()).some((h) => h.t.startsWith("Grep · Files · subagent")),
     "the subagent's call is not in view",
@@ -64,6 +99,20 @@ test("the group and lane headers' buttons collapse and expand each group a step,
   await page.click("#expBtn");
   const [data] = await saveExport("subagents.html");
   assert.deepEqual([data.init.subs, data.agents.length, data.callAgents.filter(Boolean).length], [["aaaa1111"], 1, 1]);
+  // And its context, and the requests in range, each on its lane and in its turn.
+  assert.equal(data.agentPrompts[0].cx, 2100);
+  assert.deepEqual(
+    data.agentRequests!.map(([, ...rest]) => rest),
+    [
+      [0, 0, 2000, 50, 0, 0, 0.0022],
+      [0, 0, 2100, 30, 0, 0, 0.0022],
+    ],
+  );
+  assert.ok(data.requests!.length > 0);
+  for (const [t, s, k] of data.requests!) {
+    assert.equal(data.prompts[k].s, s);
+    assert.ok(t >= 0 && t <= data.span![1]);
+  }
   await page.keyboard.press("Escape");
   if (await page.locator("#expPop").isVisible()) await page.click("#expBtn");
   // Sessions: their subagents' rows, a lane each, one lane for all, the
@@ -131,8 +180,8 @@ test("the legend keeps each mark with what it belongs to", async () => {
       ]),
     );
   assert.deepEqual(
-    groups.slice(0, 3).map(([g]) => g.toLowerCase()),
-    ["sessions", "calls", "repositories"],
+    groups.slice(0, 4).map(([g]) => g.toLowerCase()),
+    ["sessions", "calls", "measure", "repositories"],
   );
   assert.deepEqual(groups[0][1], [
     "Prompt",
@@ -144,10 +193,10 @@ test("the legend keeps each mark with what it belongs to", async () => {
     "Compaction",
     "Branch",
     "API error",
-    "Context",
   ]);
-  assert.deepEqual(groups[2][1], ["Commit", "PR", "Open", "Closed", "Release"]);
-  assert.deepEqual([groups[3][0].toLowerCase(), groups[3][1]], ["images", ["Image", "Running"]]);
+  assert.deepEqual(groups[2][1], ["Context", "Cost", "Input", "Output"]);
+  assert.deepEqual(groups[3][1], ["Commit", "PR", "Open", "Closed", "Release"]);
+  assert.deepEqual([groups[4][0].toLowerCase(), groups[4][1]], ["images", ["Image", "Running"]]);
 });
 
 test("a group header's tooltip follows the click that changes it", async () => {

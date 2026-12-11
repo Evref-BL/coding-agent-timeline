@@ -11,7 +11,7 @@ import { priceRowOf } from "./data-rules.ts";
 import { ArgumentError, BuildError } from "./errors.ts";
 import { promptTurn, readPage } from "./page-source.ts";
 import { COUNTED } from "./sources.ts";
-import type { HostName, SourceRecord } from "./sources.ts";
+import type { HostName, MessageKind, SourceRecord } from "./sources.ts";
 import { roundTo } from "./text.ts";
 import { localDay, localHour, localZone } from "./time.ts";
 import { byName, currentTurn, holders, isoWeek, originals } from "./work.ts";
@@ -43,8 +43,62 @@ export const COST_DIMS = [
   "day",
   "week",
   "hour",
+  "trigger",
   "request",
 ] as const;
+
+/** What a request read since its agent's previous one, in its transcript:
+ * of all it read, the first kind of this list. A person's prompt, another
+ * session's message, a notification of background work, a subagent's first
+ * instruction or a later one, a compaction's summary, a call's result about
+ * a subagent or another's, what the host gave alone; or nothing. */
+export const TRIGGERS = [
+  "prompt",
+  "peer",
+  "notification",
+  "task",
+  "follow-up",
+  "compaction",
+  "subagent",
+  "tool",
+  "context",
+  "none",
+] as const;
+type Trigger = (typeof TRIGGERS)[number];
+
+/** The trigger a message reads as; a task's is task or follow-up. */
+const MESSAGE_TRIGGERS: Partial<Record<MessageKind, Trigger>> = {
+  human: "prompt",
+  command: "prompt",
+  shell: "prompt",
+  output: "prompt",
+  peer: "peer",
+  notification: "notification",
+  task: "task",
+  summary: "compaction",
+  context: "context",
+  interruption: "context",
+};
+
+/** The tools whose calls are about a subagent: start it, send it a
+ * message, wait for it or close it. */
+const ABOUT_SUBAGENTS = new Set([
+  "Agent",
+  "Task",
+  "Workflow",
+  "SendMessage",
+  "ListAgents",
+  "spawn_agent",
+  "send_input",
+  "resume_agent",
+  "wait_agent",
+  "close_agent",
+]);
+
+/** The hosts that write a request's usage after its response, as Codex
+ * does: a call's result written before it is part of that response, as a
+ * web search the model ran. */
+const USAGE_AFTER: ReadonlySet<HostName> = new Set(["codex"]);
 export type CostDim = (typeof COST_DIMS)[number];
 const TIMES = new Set<CostDim>(["day", "week", "hour"]);
 
@@ -105,15 +159,21 @@ export type CostRow = { [d in Exclude<CostDim, "request">]?: string } & CostTota
 
 /** One request: a reference that `show` opens, its response's id as its
  * host wrote it, its turn, and its subagent where a subagent made it; when
- * it was made, on what model; what it cost, by kind, its tokens and the
- * context it sent; whether its model has no price, and whether it was its
- * agent's first. */
+ * it was made, what it read before, with the reference of the last record
+ * of its trigger, the seconds since its agent's previous request and the
+ * failed requests between; on what model; what it cost, by kind, its
+ * tokens and the context it sent; whether its model has no price, and
+ * whether it was its agent's first. */
 export interface RequestRow {
   request: string;
   response?: string;
   turn: string;
   agent?: string;
   t: string;
+  trigger: Trigger;
+  after?: string;
+  gap?: number;
+  retries?: number;
   model: string;
   cost: number;
   costs: Partial<Record<Kind | "webSearch", number>>;
@@ -170,7 +230,9 @@ export interface CostAnswer<R = CostRow> {
 }
 
 /** A model request, its counts the largest of its parts': its response's
- * id and the first message of it, and when its turn started. */
+ * id and the first message of it, when its turn started, and what it read
+ * before: its trigger, the reference of the trigger's last record, the
+ * seconds since its agent's previous request, and the failed requests. */
 interface Req {
   host: HostName;
   session: string;
@@ -190,6 +252,24 @@ interface Req {
   response: string | null;
   msg: string | null;
   start: number | null;
+  trigger: Trigger;
+  after: string | null;
+  gap: number | null;
+  retries: number;
+}
+
+/** What an agent's records held since its previous request: the triggers
+ * read, the reference of each one's last record, the failed requests, the
+ * calls made; when its previous request was made, and how many it made;
+ * and whether they are copies, which a session's own records do not go on
+ * from. */
+interface Since {
+  read: Map<Trigger, string | null>;
+  retries: number;
+  calls: Set<string>;
+  prev: number | null;
+  made: number;
+  copied: boolean;
 }
 
 /** What `--of` names, found: a session, and its subagent or its turn, by
@@ -308,11 +388,66 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
   // first message of each response.
   const starts = new Map<string, { t: number; own: boolean }>();
   const firstMessage = new Map<string, string>();
+  // What each agent's transcript held since its previous request.
+  // What each agent's records held since its previous request, by its
+  // session and its id: a thread written in several files is one.
+  const streams = new Map<string, Since>();
+  const sinceOf = (r: SourceRecord, holder: string) => {
+    const k = `${holder}\0${r.agent}`;
+    let x = streams.get(k);
+    if (!x || x.copied !== r.copied)
+      streams.set(k, (x = { read: new Map(), retries: 0, calls: new Set(), prev: null, made: 0, copied: r.copied }));
+    return x;
+  };
+  /** Notes what `r`, which is no request, gives the next request of its agent. */
+  const note = (r: SourceRecord, host: HostName, holder: string) => {
+    let trigger: Trigger | undefined,
+      id: string | null = null;
+    if (r.type === "message" && r.role === "user") {
+      trigger = MESSAGE_TRIGGERS[r.kind];
+      id = r.id;
+    } else if (r.type === "call") {
+      if (r.id !== null) sinceOf(r, holder).calls.add(r.id);
+    } else if (r.type === "result") {
+      if (USAGE_AFTER.has(host) && r.call !== null && sinceOf(r, holder).calls.has(r.call)) return;
+      trigger = r.subagent || r.run || ABOUT_SUBAGENTS.has(r.tool ?? "") ? "subagent" : "tool";
+      id = r.call;
+    } else if (r.type === "compaction") {
+      // A compaction's record opens in no answer; its summary does.
+      trigger = "compaction";
+    } else if (r.type === "api-error") sinceOf(r, holder).retries += 1;
+    if (!trigger) return;
+    const x = sinceOf(r, holder);
+    if (trigger === "task" && x.made > 0) trigger = "follow-up";
+    // The last record of each trigger that a reference opens.
+    const part = partOf(id);
+    if (part) x.read.set(trigger, refOf(host, r.session, r.agent, part));
+    else if (!x.read.has(trigger)) x.read.set(trigger, null);
+  };
+  /** What a new request `r` read since its agent's previous one, which it
+   * then becomes. */
+  const take = (r: SourceRecord & { t: number }, holder: string) => {
+    const x = sinceOf(r, holder);
+    const trigger = TRIGGERS.find((k) => x.read.has(k)) ?? "none";
+    const got = {
+      trigger,
+      after: x.read.get(trigger) ?? null,
+      gap: x.prev === null ? null : r.t - x.prev,
+      retries: x.retries,
+    };
+    x.read.clear();
+    x.retries = 0;
+    x.calls.clear();
+    x.prev = r.t;
+    x.made += 1;
+    return got;
+  };
   const onRecord = (r: SourceRecord) => {
     const holder = original(r);
     if (holder === null) return;
     asking.see(r);
     const host = hostOf.get(holder) ?? "claude";
+    if (r.type !== "usage") note(r, host, holder);
     if (r.type === "turn") {
       if (r.t === null) return;
       const k = `${host}\0${r.session}\0${r.id}`,
@@ -363,6 +498,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
       response: r.response,
       msg: null,
       start: null,
+      ...take({ ...r, t: r.t }, holder),
     });
   };
   try {
@@ -418,6 +554,8 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
           return localHour(when(q));
         case "week":
           return isoWeek(when(q));
+        case "trigger":
+          return q.trigger;
         case "request":
           return requestRef(q);
       }
@@ -601,6 +739,10 @@ function requestRows(
       turn: turnRef(q),
       ...(q.agent && { agent: refOf(q.host, q.session, q.agent) }),
       t: stamp(q.t),
+      trigger: q.trigger,
+      ...(q.after && { after: q.after }),
+      ...(q.gap !== null && { gap: Math.round(q.gap) }),
+      ...(q.retries && { retries: q.retries }),
       model: q.model,
       cost: roundTo(c?.total ?? 0, 4),
       costs: keptKinds(costs, tokens, q.web, (x) => roundTo(x, 4)),
@@ -671,7 +813,9 @@ function rowsOf<T>(
 
 /** What a page's turns are counted by: all but who made each request and
  * with which model, as a turn's usage is one, whoever made its requests. */
-const PAGE_DIMS = COST_DIMS.filter((d) => d !== "who" && d !== "agent" && d !== "model" && d !== "request");
+const PAGE_DIMS = COST_DIMS.filter(
+  (d) => d !== "who" && d !== "agent" && d !== "model" && d !== "trigger" && d !== "request",
+);
 
 /** A page's turn, as cost counts it: its figures, as the page holds them. */
 interface PageTurn {

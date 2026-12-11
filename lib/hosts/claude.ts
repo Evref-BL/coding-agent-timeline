@@ -84,11 +84,13 @@ export function classify(o: Dict, text: string): [MessageKind, string] {
 }
 
 /** A user's message in a subagent's transcript: what the agent that runs it
- * told it, or the host's. Its text stays as recorded. */
+ * told it, a notification of its background work, or the host's. Its text
+ * stays as recorded. */
 function classifySide(o: Dict, text: string): MessageKind {
   if (originOf(o) === "coordinator") return "task";
-  if (truthy(o.isMeta)) return "context";
   const s = lstrip(text);
+  if (originOf(o) === "task-notification" || s.startsWith("<task-notification")) return "notification";
+  if (truthy(o.isMeta)) return "context";
   if (truthy(o.isCompactSummary) || s.startsWith("This session is being continued")) return "summary";
   if (s.startsWith("[Request interrupted by user")) return "interruption";
   return "task";

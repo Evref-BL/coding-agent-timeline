@@ -8,9 +8,11 @@ import {
   AG,
   AP,
   API_ERROR_TURN,
+  AREQ,
   COMPACTION_TURN,
   D,
   P,
+  REQ,
   RT,
   S,
   T0,
@@ -53,6 +55,14 @@ export function targetOfHit(h): Target | null {
     }
     case "amsg":
       return { k: "aprompt", i: h.k };
+    case "actx":
+      return { k: "aprompt", i: h.j };
+    // A request with no turn, made before its session's first prompt or its
+    // subagent's, opens what its lane header does.
+    case "req":
+      return REQ[h.j][2] >= 0 ? { k: "turn", i: REQ[h.j][2] } : { k: "session", i: REQ[h.j][1] };
+    case "areq":
+      return AREQ[h.j][2] >= 0 ? { k: "aprompt", i: AREQ[h.j][2] } : targetOfHit({ kind: "agent", a: AREQ[h.j][1] });
     case "aprompt":
     case "call":
     case "commit":

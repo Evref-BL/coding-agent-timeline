@@ -12,6 +12,7 @@ import type {
   PageData,
   PluginData as OutPlugin,
   Prompt as OutPrompt,
+  Request as OutRequest,
 } from "../data.ts";
 import { BuildError } from "../errors.ts";
 import { FAIL_CLASSES } from "../failures.ts";
@@ -438,7 +439,8 @@ export function pluginsOf(plugins: Plugin[], calls: Calls, t0: number): Record<s
 
 /** Each subagent's prompts, the one that started it and those sent to it
  * after, with the messages it wrote in each turn and its answer: what it
- * wrote after its last call in the turn. */
+ * wrote after its last call in the turn; and the largest context its
+ * requests sent until its next prompt. */
 export function subagentTurns(read: Transcripts, placed: Placed, calls: Calls): OutAgentPrompt[] {
   const { t0, win, clamp, inWin } = placed;
   const { agents, aidx, agentSeqs } = calls;
@@ -449,6 +451,12 @@ export function subagentTurns(read: Transcripts, placed: Placed, calls: Calls): 
   for (const p of read.subPrompts.values()) subBy[aidx.get(`${p.sid}\0${p.agent}`) ?? -1]?.ps.push(p);
   for (const [sid, agent, t, order, text] of read.subTexts.values())
     subBy[aidx.get(`${sid}\0${agent}`) ?? -1]?.ms.push([order, t, text]);
+  // Each subagent's requests: when, and the context each sent.
+  const sent = agents.map((): [t: number, cx: number][] => []);
+  for (const [mid, [sid, t, i, , cr, cw]] of read.usage) {
+    const agent = read.usageAgent.get(mid);
+    if (agent) sent[aidx.get(`${sid}\0${agent}`) ?? -1]?.push([t, i + cr + cw]);
+  }
   const agentPrompts: OutAgentPrompt[] = [];
   subBy.forEach(({ ps, ms }, g) => {
     ps.sort((x, y) => x.t - y.t);
@@ -484,8 +492,51 @@ export function subagentTurns(read: Transcripts, placed: Placed, calls: Calls): 
       if (am.length) out.am = am;
       if (aa.length) out.aa = aa;
       if (mx.length) out.mx = mx;
+      // Its first prompt also holds the requests made before it was
+      // recorded.
+      const cx = sent[g].reduce((m, [at, c]) => ((j === 0 || at >= p.t) && at < next ? Math.max(m, c) : m), 0);
+      if (cx) out.cx = cx;
       agentPrompts.push(out);
     });
   });
   return agentPrompts.sort((x, y) => x.t - y.t);
+}
+
+/** The model requests in the window, each on its own lane: a main agent's
+ * with its turn, by the rule its turn's totals follow; a subagent's with the
+ * prompt it worked for, the one before it, or its first, by the rule its
+ * prompts' context follows. A request whose model has no known price costs
+ * null. */
+export function requestsOf(
+  read: Transcripts,
+  placed: Placed,
+  turns: Turns,
+  calls: Calls,
+  agentPrompts: OutAgentPrompt[],
+): { requests: OutRequest[]; agentRequests: OutRequest[] } {
+  const { sidx, t0, inWin } = placed;
+  // Each subagent's prompts, when they were sent, as subagentTurns reads
+  // them; and where each is in agentPrompts, by subagent and number.
+  const times = calls.agents.map((): number[] => []);
+  for (const p of read.subPrompts.values()) times[calls.aidx.get(`${p.sid}\0${p.agent}`) ?? -1]?.push(p.t);
+  for (const ts of times) ts.sort((a, b) => a - b);
+  const shown = new Map(agentPrompts.map((p, j) => [`${p.g}\0${p.n}`, j]));
+  const requests: OutRequest[] = [],
+    agentRequests: OutRequest[] = [];
+  for (const [mid, [sid, at, i, o, cr, cw, cw1h, web, model, fast]] of read.usage) {
+    if (!sidx.has(sid) || !inWin(at, at)) continue;
+    const t = Math.trunc(at - t0),
+      c = priced(model) ? roundTo(costOf(model, i, o, cr, cw, cw1h, web, fast), 4) : model.startsWith("<") ? 0 : null;
+    const agent = read.usageAgent.get(mid);
+    if (!agent) {
+      requests.push([t, sidx.get(sid)!, turns.shownAt(sid, at), i, o, cr, cw, c]);
+      continue;
+    }
+    const g = calls.aidx.get(`${sid}\0${agent}`);
+    if (g === undefined) continue;
+    const n = Math.max(1, bisect(times[g], at, true));
+    agentRequests.push([t, g, shown.get(`${g}\0${n}`) ?? -1, i, o, cr, cw, c]);
+  }
+  const byTime = (a: OutRequest, b: OutRequest) => a[0] - b[0] || a[1] - b[1];
+  return { requests: requests.sort(byTime), agentRequests: agentRequests.sort(byTime) };
 }

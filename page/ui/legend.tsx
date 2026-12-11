@@ -8,7 +8,8 @@ import { render } from "./render.ts";
 import { AP, KINDS, RT, apKind, cap, kindMark, numWord } from "../data.ts";
 import { $ } from "../dom.ts";
 import { markOn } from "../state.ts";
-import { CTX_MAX, setMarks } from "../controls.ts";
+import { setMarks } from "../controls.ts";
+import { measureHeld } from "../layout.ts";
 
 /** A mark: its key, its icon, its name and what it means; and its full
  * name, where another group's mark has the same short one. */
@@ -63,6 +64,34 @@ const ctxMark = (
     <path d="M1 8V6h4V3h3v5h5" fill="none" stroke="var(--ink-2)" stroke-width="1.3" />
   </svg>
 );
+// Stems of a request's measure: one dotted, unknown.
+const stems = (dotted: boolean) => (
+  <svg width="14" height="10" viewBox="0 0 14 10">
+    <path
+      d={dotted ? "M2 10V6M5 10V1M11 10V4" : "M2 10V6M5 10V1M8 10V7M11 10V4"}
+      stroke="var(--ink-2)"
+      stroke-width="1.5"
+    />
+    {dotted && <path d="M8 10V1" stroke="var(--ink-3)" stroke-width="1.5" stroke-dasharray="1.5 1.5" />}
+  </svg>
+);
+const costMark = stems(true),
+  stemMark = stems(false);
+const inputMark = (
+  <svg width="14" height="10" viewBox="0 0 14 10">
+    {[
+      [2, 4, 1, 1],
+      [6, 7, 1, 1],
+      [10, 5, 3, 1],
+    ].map(([x, read, written, fresh]) => (
+      <g key={x}>
+        <rect x={x} y={10 - read} width="1.5" height={read} fill="var(--ink-3)" />
+        <rect x={x} y={10 - read - written} width="1.5" height={written} fill="var(--ink-2)" />
+        <rect x={x} y={10 - read - written - fresh} width="1.5" height={fresh} fill="var(--ink)" />
+      </g>
+    ))}
+  </svg>
+);
 const tick = (
   <svg width="6" height="10" viewBox="0 0 6 10">
     <rect x="2" y="0" width="2" height="10" fill="var(--ink)" />
@@ -103,8 +132,27 @@ const run = (c: string) => (
 );
 const faded = <i style={{ background: "var(--ink-2)", opacity: 0.42 }} />;
 
-/** The marks, a session's rows in their order, top to bottom. */
-function marks(): [group: string, marks: Mark[]][] {
+/** The marks, a session's rows in their order, top to bottom; and the
+ * group's tip, where it needs one. */
+function marks(): [group: string, marks: Mark[], tip?: string][] {
+  const measures = (
+    [
+      ["+context", ctxMark, "Context", "Each turn's largest request, a subagent's by prompt, in tokens"],
+      [
+        "+cost",
+        costMark,
+        "Cost",
+        "Each request's cost at API list prices. A dotted line: its model has no known price",
+      ],
+      [
+        "+input",
+        inputMark,
+        "Input",
+        "Each request's input, in tokens, bottom to top: read from the cache, written to it, new",
+      ],
+      ["+output", stemMark, "Output", "Each request's output, in tokens, its reasoning included"],
+    ] as Mark[]
+  ).filter(([key]) => measureHeld(key.slice(1)));
   return [
     [
       "Sessions",
@@ -143,7 +191,6 @@ function marks(): [group: string, marks: Mark[]][] {
         ],
         ["branch", forkMark, "Branch", "Where a session branched from the one above it: a fork or a resume"],
         ["apiError", apiMark, "API error", "A request to the model's API that failed, then was retried"],
-        ...(CTX_MAX ? [["+context", ctxMark, "Context", "Context size by turn, on a shared scale"] as Mark] : []),
       ],
     ],
     [
@@ -163,6 +210,15 @@ function marks(): [group: string, marks: Mark[]][] {
         ],
       ],
     ],
+    ...(measures.length
+      ? [
+          ["Measure", measures, "A row under each lane, one measure at a time, on one scale"] as [
+            string,
+            Mark[],
+            string,
+          ],
+        ]
+      : []),
     [
       "Repositories",
       [
@@ -190,17 +246,17 @@ function marks(): [group: string, marks: Mark[]][] {
 
 /** Each group's name, which is pressed while all its marks show, and its
  * marks, each pressed while it shows. */
-function Legend({ groups }: { groups: [group: string, marks: Mark[]][] }) {
+function Legend({ groups }: { groups: [group: string, marks: Mark[], tip?: string][] }) {
   return (
     <>
-      {groups.map(([group, list], g) => {
+      {groups.map(([group, list, tip], g) => {
         const shown = list.filter(([key]) => markOn(key)).length;
         return (
           <span class="grp" key={group}>
             <button
               data-grp={g}
               aria-pressed={shown === list.length ? "true" : shown ? "mixed" : "false"}
-              title={`${shown ? "Hide" : "Show"} all of these on the timeline`}
+              title={`${tip ? tip + "\n" : ""}${shown ? "Hide" : "Show"} all of these on the timeline`}
               onClick={() =>
                 setMarks(
                   list.map(([key]) => key),

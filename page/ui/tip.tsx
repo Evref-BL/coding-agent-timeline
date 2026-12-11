@@ -13,20 +13,24 @@ import {
   AG,
   AP,
   API_ERRORS,
+  AREQ,
   COMPACTIONS,
+  CTX_MAX,
   D,
   FC,
   FMSG,
   KINDS,
   P,
-  turnName,
-  agentPromptName,
+  REQ,
+  REQ_TOP,
+  REQ_TOP_IS_MAX,
   RT,
   S,
   T0,
   agentCalls,
   agentEnd,
   agentName,
+  agentPromptName,
   apCalls,
   apEnd,
   cD,
@@ -49,13 +53,13 @@ import {
   sessCalls,
   sessPrompts,
   times,
+  turnName,
 } from "../data.ts";
 import { apiReason, dateOf, dfFullSec, fmt, fmtDur, fmtIn, fmtN, fmtUsd, prNum } from "../format.ts";
 import { state } from "../state.ts";
 import { sessionName } from "../search.ts";
 import { MAC, tip } from "../dom.ts";
-import { CTX_MAX } from "../controls.ts";
-import { lanes, markedPrs, sessionLane, stepAt } from "../layout.ts";
+import { MEASURE, agentLane, lanes, markedPrs, sessionLane, stepAt } from "../layout.ts";
 import { markers, targetOf } from "../markers.ts";
 import { anchorText, targetName } from "../refs.ts";
 import { soloed } from "../lanes.ts";
@@ -269,6 +273,9 @@ function step(h) {
   );
 }
 
+/** A request's cost in dollars, to a tenth of a cent or finer. */
+const usd = (c) => (c >= 1 ? fmtUsd(c) : "$" + c.toFixed(c < 0.01 ? 4 : 3));
+
 /** What the tooltip says of what the pointer is on over the timeline, the
  * target `hit` found. */
 export function timelineTip(h): ComponentChildren {
@@ -280,6 +287,41 @@ export function timelineTip(h): ComponentChildren {
           <b>{`${p.cx.toLocaleString()} tokens of context`}</b> <span class="k">{`· ${fmt(p.t)}`}</span>
           <div class="k">{`This turn's largest request; the page's largest is ${CTX_MAX.toLocaleString()}.`}</div>
           <div class="k">{sessionName(p.s)}</div>
+        </>
+      );
+    }
+    case "actx": {
+      const p = AP[h.j];
+      return (
+        <>
+          <b>{`${p.cx.toLocaleString()} tokens of context`}</b> <span class="k">{`· ${fmt(p.t)}`}</span>
+          <div class="k">{`This subagent's largest request until its next prompt; the page's largest is ${CTX_MAX.toLocaleString()}.`}</div>
+          <div class="k">{agentName(p.g)}</div>
+        </>
+      );
+    }
+    case "req":
+    case "areq": {
+      const r = (h.kind === "req" ? REQ : AREQ)[h.j],
+        m = MEASURE,
+        n = (x) => x.toLocaleString();
+      const said = {
+        cost: r[7] === null ? "Cost unknown: its model has no known price" : `${usd(r[7])} at API list prices`,
+        input: `${n(r[3] + r[5] + r[6])} tokens of input: ${n(r[5])} read from the cache, ${n(r[6])} written to it, ${n(r[3])} new`,
+        output: `${n(r[4])} tokens of output`,
+      };
+      return (
+        <>
+          <b>{said[m]}</b> <span class="k">{`· ${fmt(r[0])}`}</span>
+          {["cost", "input", "output"]
+            .filter((k) => k !== m)
+            .map((k) => (
+              <div class="k" key={k}>
+                {said[k]}
+              </div>
+            ))}
+          <div class="k">{`The row's top is ${m === "cost" ? usd(REQ_TOP.cost) : n(REQ_TOP[m]) + " tokens"}${REQ_TOP_IS_MAX[m] ? ", the page's largest request." : `: one request in 100 on the page ${{ cost: "costs", input: "sends", output: "writes" }[m]} more.`}`}</div>
+          <div class="k">{h.kind === "req" ? sessionName(r[1]) : agentName(r[1])}</div>
         </>
       );
     }
@@ -534,6 +576,7 @@ export function timelineTip(h): ComponentChildren {
         <>
           <b>{agentName(g)}</b> <span class="k">{`· subagent of ${sessionName(AG[g][0])}`}</span>
           <div class="k">{`${fmt(cS[cs[0]])} – ${fmt(agentEnd[g])} · ${counted(cs.length, "call")}`}</div>
+          {meter(lanes[agentLane[g]], "call")}
           {AG[g][1] >= 0 ? <div class="k">click for the call that started it</div> : null}
         </>
       );

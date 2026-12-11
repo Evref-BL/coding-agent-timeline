@@ -89,7 +89,7 @@ try {
   // The page's code, not minified, with what it bundles, liqe's parser for
   // the filter among them.
   assert(
-    fs.statSync(path.join(installed, "dist/viewer.js")).size <= 800 * 1024,
+    fs.statSync(path.join(installed, "dist/viewer.js")).size <= 850 * 1024,
     "the viewer exceeds its browser payload budget",
   );
   for (const file of fs
