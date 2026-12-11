@@ -850,10 +850,16 @@ test("what the CLI says when it cannot build", async (t) => {
     assert.equal(r.status, 1);
     assert.equal(r.last, `no sessions in ${path.join(tmp, "nowhere", "projects")} or ${path.join(tmp, "no-codex")}`);
   });
+  // A mistake in the arguments answers in one line; --help gives the usage.
   await t.test("an option it does not know", () => {
     const r = run(["--bogus"]);
     assert.equal(r.status, 2);
-    assert.match(r.log, /^usage: coding-agent-timeline [^]*?\ncoding-agent-timeline: .*--bogus.*; --help says more\n$/);
+    assert.match(r.log, /^coding-agent-timeline: [^\n]*--bogus[^\n]*; --help says more\n$/);
+  });
+  await t.test("a filter it cannot read", () => {
+    const r = run(["sessions", "--all", "--filter", "duration:>2x"]);
+    assert.equal(r.status, 2);
+    assert.match(r.log, /^coding-agent-timeline: [^\n]*write one such as duration:>2h; --help says more\n$/);
   });
   await t.test("--help", () => {
     const r = run(["--help"]);
