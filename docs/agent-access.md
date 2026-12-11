@@ -159,9 +159,15 @@ refused.
 - `sessions` adds a report's `evidence`: its sections, each with its facts
   and its text, a long text cut in its middle, blanked as all answers are.
 - `cost` counts each turn's figures, which is what a page holds of the
-  requests: by `turn` by default, never by `who`, `agent` or `model`, nor
-  with `--who`. A turn counts whole at its prompt's time, for `--since`,
-  `--until`, `--split` and the times it is counted by. A cache write for an
+  requests: by `turn` by default, never by `who`, `agent`, `model` or
+  `request`, nor with `--who`. A turn counts whole at its prompt's time, for
+  `--since`, `--until`, `--split` and the times it is counted by: its
+  `window` says `turns`, and `--basis requests` is refused. `--of` takes a
+  session's or a turn's reference. A page's turn opens at a prompt; on this
+  machine, a turn is the one the host records, and Claude Code also opens
+  one where it gives the agent context itself, as after a compaction. There,
+  `--basis turns` on this machine and on a page count the requests in
+  different turns. A cache write for an
   hour counts in `cacheWrite`; `webSearch` is what a turn cost beyond its
   tokens; a page holds no mean context, nor `agents` and `fresh`.
 - `events` answers the page's releases and the settings and guidance its
@@ -358,6 +364,7 @@ coding-agent-timeline cost --all --since 2026-12-05T23:00
 
 ```json
 {"scope":{"all":true,"sessions":3},
+ "window":{"basis":"requests","zone":"Europe/Paris","since":"2026-12-05T23:00:00+01:00"},
  "total":{"sessions":3,"requests":7667,"cost":611.1,
           "costs":{"input":0.06,"cacheWrite":95.41,"cacheWrite1h":33.39,"cacheRead":318.22,"output":164.02},
           "tokens":{"input":15420,"cacheWrite":19159500,"cacheWrite1h":4173419,"cacheRead":1591367368,"output":8206080},
@@ -382,13 +389,27 @@ tell why some work cost what it did. Each row and the total give:
 - `agents`: how many made them, the sessions' own agents and their
   subagents; and `fresh`, what the first request of each of those agents
   cost, where it is among them: the price of starting fresh. An agent whose
-  first request is before `--since` has none in the answer.
+  first request is before `--since` has none in the answer;
+- `noPrice`: how many were made on a model with no price. Their tokens
+  count; their cost is not known, and is not in `cost`.
 
-Prices are those of `lib/cost.ts`, the models' list prices: the best measure
-of a share of a subscription's quota, which follows no published formula.
-`unpriced` names the models with no price, by how many requests they made:
-their tokens count, their cost is 0. The current turn of the session asking
-is left out, as in `calls`.
+Prices are those of `lib/cost.ts`, the models' list prices: an estimate of
+what the requests would cost through the API. It is not what was billed,
+nor a share of a subscription's quota, which follows no published formula;
+the tokens are the measure that needs no price. `unpriced` names the models
+with no price, by how many requests they made. The current turn of the
+session asking is left out, its subagents' requests with it, as in `calls`.
+
+`window` names which requests the answer holds, the time zone of its days
+and hours, and the `since` and `until` given, the end left out:
+
+- `--basis requests`, the default, holds the requests made in the window,
+  at the time each was first recorded;
+- `--basis turns` holds the turns started in it, each whole: all its
+  requests, its subagents' included, even those made after the window.
+
+A turn holds its subagents' requests, even those made after its next prompt
+started.
 
 - `--who agent` keeps the sessions' own agents' requests; `--who subagent`,
   their subagents'.
@@ -396,10 +417,26 @@ is left out, as in `calls`.
   `agent` (each agent's reference, `claude:SESSION` or
   `claude:SESSION/AGENT`, which `show` takes), `session`, `turn`, `model`,
   `project`, `day`, `week` or `hour`; given twice, by both, as
-  `--by session --by who`. Times come in order, the rest the costliest first.
+  `--by session --by who`. An hour carries its offset from UTC, as
+  `2026-12-05T21+01:00`, so the hour a clock change repeats is two.
+- `--by request` lists the requests one by one: `request`, a reference that
+  `show` opens; `response`, its id as the host wrote it; its `turn`, and
+  its `agent` where a subagent made it; `t`, `model`, `cost` and `costs` to
+  the hundredth of a cent, `tokens` and `context`; `fresh` for its agent's
+  first, and `noPrice`.
+- `--order ORDER` ranks the rows by `cost` (the default), `time`, the
+  earliest first, `requests`, `tokens` of every kind, `input`, `cacheRead`,
+  `cacheWrite`, `cacheWrite1h`, `output` or `context`, the largest. Times
+  counted by stay in order.
+- `--of REF` keeps the requests of one session, subagent or turn, by the
+  reference a row gives, or a turn by its prompt's: from an agent to its
+  turns, from a turn to its requests. A reference it cannot find is
+  answered as `show` answers it.
 - `--split TIME` answers each side of a time apart, `before` and `after`,
   each with its sessions, totals and rows.
-- `--limit N` keeps N rows (default 20); `more` counts the others.
+- `--limit N` keeps N rows (default 20); `more` counts the others, and
+  `rest` sums their requests, cost and tokens: the rows and `rest` add up to
+  the total, its cost but for rounding.
 
 The scope is that of `search`: this folder's sessions, `--all`,
 `--project`, `--session`, `--filter`, `--since` and `--until`.

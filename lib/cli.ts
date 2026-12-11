@@ -71,9 +71,9 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} calls [--tool NAME]... [--args WORDS]... [--who WHO] [--failed] [--by DIM]... [--split TIME]
        ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}       [--limit N] [--page FILE]
-       ${TIMELINE} cost [--who WHO] [--by DIM]... [--split TIME] [--page FILE]
+       ${TIMELINE} cost [--who WHO] [--basis BASIS] [--by DIM]... [--order ORDER] [--of REF] [--split TIME]
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
-       ${" ".repeat(TIMELINE.length)}      [--limit N]
+       ${" ".repeat(TIMELINE.length)}      [--limit N] [--page FILE]
        ${TIMELINE} events [--kind KIND]... [--since TIME] [--until TIME] [--limit N] [--page FILE]
        ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh]
        ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
@@ -224,8 +224,16 @@ ${option(
                    context, and the agents that made them with what their
                    first requests cost; by who made them, the sessions' own
                    agents or their subagents
+  --basis BASIS    cost: which requests --since and --until hold: requests,
+                   those made in that time (the default); or turns, all
+                   the requests of the turns started in it, as on a page
   --by DIM         cost: count by who, agent, session, turn, model, project,
-                   day, week or hour instead; may be given twice
+                   day, week or hour instead; may be given twice; or by
+                   request alone, each request a row with its reference
+  --order ORDER    cost: rank the rows by cost (the default), time,
+                   requests, tokens, input, cacheRead, cacheWrite,
+                   cacheWrite1h, output or context
+  --of REF         cost: only the requests of this session, subagent or turn
   --split TIME     cost: count each side of a time apart
   events           what changed on this machine, newest first: plugins
                    installed, the host's version, settings and guidance

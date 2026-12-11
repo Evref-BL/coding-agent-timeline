@@ -7,16 +7,19 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isMissing, stamp } from "../lib/access.ts";
+import { isMissing, resolve, stamp } from "../lib/access.ts";
 import { ArgumentError } from "../lib/errors.ts";
 import { cost } from "../lib/spend.ts";
-import type { CostAnswer, CostOptions } from "../lib/spend.ts";
+import type { CostAnswer, CostOptions, CostRow, RequestRow } from "../lib/spend.ts";
+import { localHour, localZone } from "../lib/time.ts";
 import { session, text } from "./fixture/make.ts";
 import { makeCountsOnly } from "./fixture/codex.ts";
 
 const A = "cccc0001-0000-4000-8000-000000000001",
   K = "cccc0002-0000-4000-8000-000000000002",
-  B = "cccc0003-0000-4000-8000-000000000003";
+  B = "cccc0003-0000-4000-8000-000000000003",
+  C = "cccc0004-0000-4000-8000-000000000004",
+  D = "cccc0005-0000-4000-8000-000000000005";
 const T = (h: number, m = 0, s = 0) =>
   `2026-12-01T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.000Z`;
 const at = (h: number, m = 0) => Date.parse(T(h, m)) / 1000;
@@ -93,7 +96,50 @@ before(() => {
     .prompt(T(16), "Hello")
     .say(T(16, 0, 5), [text("Hi.")], { ...usage(100, 100, 0, 0), model: "gpt-5.5-codex" });
   put(path.join(projects, folderOf(other), `${B}.jsonl`), b.lines);
+
+  // Elsewhere, C: a subagent its first turn started, $1.00, which answers
+  // after the second prompt, $2.00; and a request too small for a cent.
+  const elsewhere = path.join(tmp, "elsewhere", ".claude", "projects"),
+    par = path.join(home, "parallel");
+  const c = session(C, par)
+    .prompt(T(10), "Look long")
+    .say(
+      T(10, 0, 4),
+      [{ type: "tool_use", id: "toolu_c1", name: "Agent", input: { description: "Long" } }],
+      usage(0, 40_000, 0, 0),
+    )
+    .result(T(10, 0, 5), "toolu_c1", [text("Started.")], false, {
+      toolUseResult: { status: "async_launched", agentId: "long" },
+    })
+    .prompt(T(10, 10), "Something else")
+    .say(T(10, 10, 4), [text("Sure.")], usage(10, 10, 0, 0));
+  put(path.join(elsewhere, folderOf(par), `${C}.jsonl`), c.lines);
+  const long = session(C, par, { tag: "s" })
+    .prompt(T(10, 0, 6), "Look long", { isSidechain: true })
+    .say(T(10, 12), [text("Found.")], { ...usage(0, 80_000, 0, 0), sidechain: true });
+  put(path.join(elsewhere, folderOf(par), C, "subagents", "agent-long.jsonl"), long.lines);
+
+  // In Paris's clock change, D: a request at 2:30 in summer time, and one at
+  // 2:30 again an hour later, in winter time.
+  const d = session(D, par)
+    .prompt("2026-10-25T00:20:00.000Z", "Over the change")
+    .say("2026-10-25T00:30:00.000Z", [text("One.")], usage(0, 40_000, 0, 0))
+    .say("2026-10-25T01:30:00.000Z", [text("Two.")], usage(0, 40_000, 0, 0));
+  put(path.join(tmp, "clock", ".claude", "projects", folderOf(par), `${D}.jsonl`), d.lines);
 });
+
+/** Runs `f` on the sessions written in `config`: C alone elsewhere, D alone
+ * in clock. */
+function under<T>(config: "elsewhere" | "clock", f: () => T): T {
+  const was = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = path.join(tmp, config, ".claude");
+  try {
+    return f();
+  } finally {
+    process.env.CLAUDE_CONFIG_DIR = was;
+  }
+}
+const elsewhere = <T>(f: () => T) => under("elsewhere", f);
 
 after(() => {
   for (const [k, v] of Object.entries(saved)) {
@@ -103,10 +149,11 @@ after(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-const got = (o: CostOptions = {}) => {
+/** What cost answers, rows of R: CostRow, or RequestRow by request. */
+const got = <R = CostRow>(o: CostOptions = {}) => {
   const a = cost({ all: true, ...o });
   assert.ok(!isMissing(a), JSON.stringify(a));
-  return a as CostAnswer;
+  return a as CostAnswer<R>;
 };
 
 test("prices each request by kind, and counts the sessions' own agents apart from their subagents", () => {
@@ -141,9 +188,13 @@ test("counts by agent, turn, session, model or time, the costliest first", () =>
       [`claude:${A}/agent-look`, 2.11],
     ],
   );
+  // A subagent's requests are in the turn of the call that started it.
   const byTurn = got({ until: at(12), by: ["turn"] });
-  assert.equal(byTurn.rows!.length, 2);
-  assert.ok(byTurn.rows!.every((r) => r.turn!.startsWith(`claude:${A}/`)));
+  assert.deepEqual(
+    byTurn.rows!.map((r) => [r.turn!.split("/").length, r.requests, r.cost]),
+    [[2, 4, 6.12]],
+  );
+  assert.ok(byTurn.rows![0].turn!.startsWith(`claude:${A}/`));
   const twice = got({ by: ["session", "who"] });
   assert.deepEqual(
     twice.rows!.map((r) => [r.session, r.who, r.cost]),
@@ -181,7 +232,203 @@ test("answers each side of a time apart", () => {
 test("lists the models with no price, their requests counted, at no cost", () => {
   const a = got({ all: false, project: "other" });
   assert.deepEqual(a.unpriced, { "gpt-5.5-codex": 1 });
-  assert.deepEqual([a.total!.requests, a.total!.cost, a.total!.tokens], [1, 0, { input: 100, output: 100 }]);
+  assert.deepEqual(
+    [a.total!.requests, a.total!.cost, a.total!.noPrice, a.total!.tokens],
+    [1, 0, 1, { input: 100, output: 100 }],
+  );
+  // A request with a price is no request without one.
+  assert.equal(got({ until: at(12) }).total!.noPrice, undefined);
+});
+
+test("holds the requests made in a window, or the turns started in it, whole", () => {
+  // A's turn starts at 9:00; its requests run to 9:06.
+  const made = got({ since: at(8), until: at(9, 3) });
+  assert.deepEqual([made.total!.requests, made.total!.cost], [3, 4.12]);
+  assert.deepEqual(made.window, {
+    basis: "requests",
+    zone: localZone(),
+    since: stamp(at(8)),
+    until: stamp(at(9, 3)),
+  });
+  const started = got({ since: at(8), until: at(9, 3), basis: "turns" });
+  assert.deepEqual([started.total!.requests, started.total!.cost, started.window.basis], [4, 6.12, "turns"]);
+  assert.equal(got({ since: at(9, 5), until: at(12), basis: "turns" }).total!.requests, 0);
+  assert.equal(got({ since: at(9, 5), until: at(12) }).total!.requests, 1);
+  assert.throws(
+    () => cost({ all: true, basis: "days" }),
+    (e) => e instanceof ArgumentError && e.arg === "basis",
+  );
+});
+
+test("keeps a subagent's requests in the turn that started it, after the next prompt", () => {
+  const byTurn = elsewhere(() => got({ by: ["turn"] }));
+  assert.deepEqual(
+    byTurn.rows!.map((r) => [r.requests, r.cost]),
+    [
+      [2, 3],
+      [1, 0],
+    ],
+  );
+  // From 10:05, the second turn alone; its prompt's time does not take the
+  // subagent's late request.
+  assert.equal(elsewhere(() => got({ since: at(10, 5), basis: "turns" })).total!.requests, 1);
+  assert.equal(elsewhere(() => got({ since: at(10, 5) })).total!.requests, 2);
+});
+
+test("lists requests one by one, each with a reference show opens", () => {
+  const a = got<RequestRow>({ until: at(12), by: ["request"] });
+  assert.deepEqual(
+    a.rows!.map((r) => r.cost),
+    [2.01, 2, 1.46, 0.65],
+  );
+  const [top, , sub] = a.rows!;
+  assert.deepEqual(
+    [top.fresh, top.agent, top.context, top.model],
+    [true, undefined, 1_102_000, "claude-opus-4-5-20251101"],
+  );
+  assert.match(top.response!, /^msg_/);
+  assert.equal(sub.agent, `claude:${A}/agent-look`);
+  assert.equal(sub.turn, top.turn);
+  for (const r of a.rows!) {
+    const found = resolve(r.request);
+    assert.ok(!isMissing(found), JSON.stringify(found));
+    assert.equal(found.type, "message");
+  }
+  // A request too small for a cent keeps what it cost.
+  const small = elsewhere(() => got<RequestRow>({ by: ["request"], order: "time" }));
+  assert.deepEqual(
+    small.rows!.map((r) => r.cost),
+    [1, 0.0003, 2],
+  );
+  assert.ok(small.rows!.every((r, k) => k === 0 || r.t >= small.rows![k - 1].t));
+  assert.throws(
+    () => cost({ all: true, by: ["request", "day"] }),
+    (e) => e instanceof ArgumentError && e.arg === "by",
+  );
+});
+
+test("sums the rows a limit leaves out, which add up to the total", () => {
+  const a = got({ until: at(12), by: ["request"], limit: 1 });
+  assert.equal(a.more, 3);
+  assert.deepEqual(a.rest, { requests: 3, cost: 4.11, tokens: 2_698_000 });
+  assert.equal(a.rows![0].cost + a.rest!.cost, a.total!.cost);
+  assert.equal(got({ by: ["session"] }).rest, undefined);
+});
+
+test("ranks the rows by tokens, which need no price, or as asked", () => {
+  assert.deepEqual(
+    got({ by: ["session"], order: "input" }).rows!.map((r) => r.session),
+    [`claude:${A}`, `claude:${B}`, `claude:${K}`],
+  );
+  assert.deepEqual(
+    got({ by: ["session"] }).rows!.map((r) => r.session),
+    [`claude:${A}`, `claude:${K}`, `claude:${B}`],
+  );
+  assert.throws(
+    () => cost({ all: true, order: "size" }),
+    (e) => e instanceof ArgumentError && e.arg === "order",
+  );
+});
+
+test("keeps a session's, a subagent's or a turn's requests alone", () => {
+  const of = (ref: string, o: CostOptions = {}) => {
+    const a = cost({ of: ref, ...o });
+    assert.ok(!isMissing(a), JSON.stringify(a));
+    return a as CostAnswer;
+  };
+  const sub = of(`claude:${A}/agent-look`);
+  assert.deepEqual([sub.total!.requests, sub.total!.cost], [2, 2.11]);
+  assert.deepEqual([of(`claude:${A}`).total!.requests, of(`claude:${A}`).total!.cost], [4, 6.12]);
+  const turn = got({ until: at(12), by: ["turn"] }).rows![0].turn!;
+  assert.equal(of(turn).total!.requests, 4);
+  // A turn by its prompt's number, as show takes it.
+  assert.equal(of(`claude:${A}/#1`).total!.requests, 4);
+  // One it cannot find is answered as show answers it, not as no request.
+  const none = cost({ of: `claude:${A}/nosuchturn1` });
+  assert.ok(isMissing(none) && none.error === "no-record", JSON.stringify(none));
+  // A request is no turn: the answer names its turn.
+  const request = got<RequestRow>({ until: at(12), by: ["request"] }).rows![0].request;
+  assert.throws(
+    () => cost({ of: request }),
+    (e) => e instanceof ArgumentError && e.arg === "of" && /not a message's/.test(e.message),
+  );
+  assert.equal(got({ of: `claude:${A}` }).total!.requests, 4);
+  assert.throws(
+    () => cost({ project: "repo", of: `claude:${A}` }),
+    (e) => e instanceof ArgumentError && e.arg === "project",
+  );
+  assert.throws(
+    () => cost({ of: "not a reference" }),
+    (e) => e instanceof ArgumentError && e.arg === "of",
+  );
+});
+
+test("leaves out the asking session's current turn, and only it", () => {
+  // Asked from C's second turn, at 10:10: its first turn's subagent answers
+  // at 10:12 and stays in.
+  const asked = elsewhere(() => got({ current: C, by: ["turn"], basis: "turns" }));
+  assert.deepEqual(
+    asked.rows!.map((r) => [r.requests, r.cost]),
+    [[2, 3]],
+  );
+  assert.equal(elsewhere(() => got({ current: C })).total!.requests, 2);
+});
+
+test("ranks the cache writes as the rows count them, an hour's apart", () => {
+  const writes = (order: string) =>
+    got<RequestRow>({ until: at(12), by: ["request"], order }).rows!.map((r) => [
+      r.tokens.cacheWrite ?? 0,
+      r.tokens.cacheWrite1h ?? 0,
+    ]);
+  assert.deepEqual(writes("cacheWrite"), [
+    [200_000, 0],
+    [40_000, 0],
+    [0, 100_000],
+    [0, 0],
+  ]);
+  assert.deepEqual(writes("cacheWrite1h")[0], [0, 100_000]);
+});
+
+test("splits and counts by time at each turn's start, on turns", () => {
+  const split = got({ basis: "turns", split: at(9, 3) });
+  assert.deepEqual([split.before!.requests, split.after!.requests], [4, 2]);
+  assert.deepEqual(
+    got({ basis: "turns", by: ["day"] }).rows!.map((r) => r.requests),
+    [6],
+  );
+});
+
+test("orders hours by when they were, the hour a clock change repeats included", () => {
+  const was = process.env.TZ;
+  process.env.TZ = "Europe/Paris";
+  try {
+    assert.deepEqual(
+      under("clock", () => got({ by: ["hour"] })).rows!.map((r) => [r.hour, r.requests]),
+      [
+        ["2026-10-25T02+02:00", 1],
+        ["2026-10-25T02+01:00", 1],
+      ],
+    );
+  } finally {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
+  }
+});
+
+test("names an hour with its offset, so a clock change's repeated hour is two", () => {
+  assert.ok(got({ by: ["hour"] }).rows!.every((r) => /T\d\d[+-]\d\d:\d\d$/.test(r.hour!)));
+  const was = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    // 1:30 on 1 Nov 2026, before and after the clocks go back.
+    assert.deepEqual(
+      [Date.parse("2026-11-01T05:30:00Z") / 1000, Date.parse("2026-11-01T06:30:00Z") / 1000].map(localHour),
+      ["2026-11-01T01-04:00", "2026-11-01T01-05:00"],
+    );
+  } finally {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
+  }
 });
 
 test("says how much of the output was reasoning, where the host says", () => {

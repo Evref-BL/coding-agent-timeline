@@ -161,7 +161,7 @@ test("a page's cost is by turn, which is what it holds, never by request", () =>
   assert.equal(a.total!.tokens.output, here.total!.tokens.output);
   // A turn with no request is none of its cost's.
   assert.ok(a.rows!.every((r) => r.requests > 0));
-  for (const by of ["who", "agent", "model"])
+  for (const by of ["who", "agent", "model", "request"])
     assert.throws(
       () => cost({ page: report, by: [by] }),
       (e) => e instanceof ArgumentError && e.arg === "by",
@@ -170,6 +170,24 @@ test("a page's cost is by turn, which is what it holds, never by request", () =>
     () => cost({ page: report, who: "agent" }),
     (e) => e instanceof ArgumentError && e.arg === "who",
   );
+  // A page counts turns started in the window, which is all it can.
+  assert.equal(a.window.basis, "turns");
+  assert.throws(
+    () => cost({ page: report, basis: "requests" }),
+    (e) => e instanceof ArgumentError && e.arg === "basis",
+  );
+  // Its requests with no price, by the prices it was built with.
+  const unpriced = Object.values(a.unpriced ?? {}).reduce((n, k) => n + k, 0);
+  assert.equal(a.total!.noPrice ?? 0, unpriced);
+  // Ranked as asked.
+  const outputs = found<CostAnswer>(cost({ page: report, order: "output" })).rows!.map((r) => r.tokens.output ?? 0);
+  assert.deepEqual(
+    outputs,
+    [...outputs].sort((x, y) => y - x),
+  );
+  // One turn alone, by the reference its row gives.
+  const one = found<CostAnswer>(cost({ page: report, of: a.rows![0].turn! }));
+  assert.deepEqual([one.total!.requests, one.rows!.length], [a.rows![0].requests, 1]);
 });
 
 test("a page's events are its releases and the settings its calls wrote, not its plugins or versions", () => {
