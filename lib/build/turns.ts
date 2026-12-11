@@ -527,7 +527,8 @@ export function subagentTurns(read: Transcripts, placed: Placed, calls: Calls): 
  * with its turn, by the rule its turn's totals follow; a subagent's with the
  * prompt it worked for, the one before it, or its first, by the rule its
  * prompts' context follows, and the turn whose totals hold it. A request
- * whose model has no known price costs null. */
+ * whose model has no known price costs null; one that names none, 0, as
+ * cost counts it. */
 export function requestsOf(
   read: Transcripts,
   placed: Placed,
@@ -547,7 +548,11 @@ export function requestsOf(
   for (const [mid, [sid, at, i, o, cr, cw, cw1h, web, model, fast]] of read.usage) {
     if (!sidx.has(sid) || !inWin(at, at)) continue;
     const t = Math.trunc(at - t0),
-      c = priced(model) ? roundTo(costOf(model, i, o, cr, cw, cw1h, web, fast), 4) : model.startsWith("<") ? 0 : null;
+      c = priced(model)
+        ? roundTo(costOf(model, i, o, cr, cw, cw1h, web, fast), 4)
+        : !model || model.startsWith("<")
+          ? 0
+          : null;
     const agent = read.usageAgent.get(mid);
     if (!agent) {
       requests.push([t, sidx.get(sid)!, turns.shownAt(sid, at), i, o, cr, cw, c]);

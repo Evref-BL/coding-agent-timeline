@@ -921,7 +921,7 @@ function pageRequests(page: PageRead, inScope: Set<string>): Req[] {
   };
   for (const r of d.requests ?? []) add(r[1], "", r[2], null, r);
   for (const r of d.agentRequests ?? [])
-    add(d.agents?.[r[1]]?.[0] ?? -1, agentIds[r[1]], r[8] ?? -1, d.agentPrompts?.[r[2]]?.id ?? null, r);
+    add(d.agents?.[r[1]]?.[0] ?? -1, agentIds[r[1]], r[8], d.agentPrompts?.[r[2]]?.id ?? null, r);
   return out;
 }
 

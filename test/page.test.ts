@@ -218,6 +218,12 @@ test("a page's requests are counted as the machine's are: by who, by agent, one 
     page({ who: "subagent" }).total!.requests,
     (here.rows as CostRow[]).find((r) => r.who === "subagent")!.requests,
   );
+  // Either side of a time, and from it.
+  const at = Date.parse((page({ by: ["request"], basis: "requests", order: "time" }).rows as RequestRow[])[3].t) / 1000;
+  const halves = page({ by: ["who"], basis: "requests", split: at });
+  assert.equal(halves.before!.requests + halves.after!.requests, byWho.total!.requests);
+  assert.ok(halves.before!.requests > 0 && halves.after!.requests > 0);
+  assert.equal(page({ by: ["who"], basis: "requests", since: at }).total!.requests, halves.after!.requests);
   // One by one, each a reference the page opens, and no model, costs by
   // kind nor trigger.
   const each = page({ by: ["request"], basis: "requests" });

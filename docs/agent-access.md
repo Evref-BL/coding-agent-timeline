@@ -167,7 +167,10 @@ refused.
   each request's tokens and cost, its session or subagent, and its turn, but
   not its model nor what it read before: `--by model` and `--by trigger` are
   refused, and these answers have no `costs` by kind, `model`, `trigger`,
-  `reasoning` or `fresh`. An older page holds no request: build
+  `reasoning`, `fresh` or `unpriced`. A request's reference opens its turn,
+  or the prompt its subagent worked for: the requests of one turn, or of one
+  such prompt, share it. A request made before its session's first prompt
+  counts here, in no turn's figures. An older page holds no request: build
   it again.
 - On a page, a cache write for an hour counts in `cacheWrite`. A page's turn
   opens at a prompt; on this machine, a turn is the one the host records,
