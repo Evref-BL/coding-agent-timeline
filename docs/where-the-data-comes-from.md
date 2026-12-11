@@ -87,6 +87,11 @@
   the largest context a main-agent request sent in each turn, and a
   subagent's request until its next prompt: its input tokens, with those read
   from the cache and written to it.
+- **Requests:** each model request's time, its agent, its turn, its tokens of
+  each kind and its cost at list prices, unknown when its model has no known
+  price. A page cut to a time range holds the requests in it, and a
+  subagent's only when the subagent has a lane. A turn's totals count all
+  its requests.
 - **Compactions and API errors:** Claude Code's `compact_boundary` records of
   the main agent, their time, whether asked for and the tokens before; and its
   `api_error` records, their time, attempt, retries allowed and reason, the

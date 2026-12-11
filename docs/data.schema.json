@@ -487,6 +487,126 @@
       },
       "description": "the prompts to subagents, in time order"
     },
+    "requests": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
+            "description": "when it was made"
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "description": "its session: an index into sessions"
+          },
+          {
+            "type": "integer",
+            "minimum": -1,
+            "description": "its turn: an index into prompts, or -1 for none"
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "description": "tokens of input, neither read from the cache nor written to it"
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "description": "tokens of output, its reasoning included"
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "description": "tokens of input read from the cache"
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "description": "tokens of input written to it"
+          },
+          {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what it would cost at API list prices, in US dollars; null when its model has no known price"
+          }
+        ],
+        "items": false,
+        "minItems": 8,
+        "maxItems": 8
+      },
+      "description": "the main agents' model requests, in time order"
+    },
+    "agentRequests": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": -100000000000,
+            "maximum": 100000000000,
+            "description": "when it was made"
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "description": "its subagent: an index into agents"
+          },
+          {
+            "type": "integer",
+            "minimum": -1,
+            "description": "the prompt it worked for: an index into agentPrompts, or -1 for none"
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "description": "tokens of input, neither read from the cache nor written to it"
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "description": "tokens of output, its reasoning included"
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "description": "tokens of input read from the cache"
+          },
+          {
+            "type": "integer",
+            "minimum": 0,
+            "description": "tokens of input written to it"
+          },
+          {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what it would cost at API list prices, in US dollars; null when its model has no known price"
+          }
+        ],
+        "items": false,
+        "minItems": 8,
+        "maxItems": 8
+      },
+      "description": "the subagents' model requests, in time order"
+    },
     "failClasses": {
       "type": "array",
       "items": {

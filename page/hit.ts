@@ -3,13 +3,15 @@
 import {
   AP,
   API_ERRORS,
+  AREQ,
   COMPACTIONS,
   D,
   P,
+  REQ,
   RT,
   agentCalls,
-  agentHasContext,
   agentPromptsOf,
+  agentReqs,
   cA,
   cD,
   cF,
@@ -19,15 +21,34 @@ import {
   maxDur,
   nowRel,
   pPrs,
+  reqValue,
   sessApiErrors,
   sessCalls,
   sessCompactions,
   sessPrompts,
+  sessReqs,
 } from "./data.ts";
 import { lowerBound } from "./format.ts";
 import { markOn, state, view } from "./state.ts";
 import { wrap } from "./dom.ts";
-import { AXIS, CROW, CTXH, GUTTER, PRH, PROW, VK, W, agentLane, callTop, kRow, lanes, rhOf, rowsOf } from "./layout.ts";
+import {
+  AXIS,
+  CROW,
+  CTXH,
+  GUTTER,
+  MEASURE,
+  PRH,
+  PROW,
+  VK,
+  W,
+  agentHasMeasure,
+  agentLane,
+  callTop,
+  kRow,
+  lanes,
+  rhOf,
+  rowsOf,
+} from "./layout.ts";
 import { markerAt } from "./markers.ts";
 import { laneKey } from "./lanes.ts";
 import {
@@ -162,8 +183,12 @@ export function hit(e) {
             : null;
   }
   if (L.type === "agent") {
-    // Its context row, at its foot.
-    if (CTXH && agentHasContext[L.a] && dy >= L.h - CTXH) {
+    // Its measure row, at its foot.
+    if (CTXH && agentHasMeasure(L.a) && dy >= L.h - CTXH) {
+      if (MEASURE !== "context") {
+        const j = requestAt(agentReqs[L.a], AREQ, t, tol);
+        return j >= 0 ? { kind: "areq", j } : null;
+      }
       const j = agentContextAt(L.a, t);
       return j >= 0 ? { kind: "actx", j } : null;
     }
@@ -250,6 +275,10 @@ export function hit(e) {
     const rh = rhOf(L),
       ctxTop = PROW + 3 + rh * rowsOf(L) + 2;
     if (CTXH && L.type === "session" && dy >= ctxTop && dy < ctxTop + CTXH) {
+      if (MEASURE !== "context") {
+        const j = requestAt(sessReqs[L.s], REQ, t, tol);
+        return j >= 0 ? { kind: "req", j } : null;
+      }
       const k = contextAt(L.s, t);
       return k >= 0 ? { kind: "ctx", k } : null;
     }
@@ -333,4 +362,24 @@ export function hit(e) {
     return best >= 0 ? { kind: "call", i: best } : { kind: "item", rt: L.rt, i: L.i };
   }
   return null;
+}
+
+/** The request of `js`, into `list`, drawn in the column of pixels nearest
+ * `t`, within 3 of it, `tol` being 5: the column's tallest, as the measure
+ * row draws it; or -1. */
+function requestAt(js, list, t, tol) {
+  const px = tol / 5,
+    col = (u) => Math.round((u - view.a) / px),
+    from = lowerBound(js, t - 3 * px, (j) => list[j][0]),
+    near = (q) => q < js.length && list[js[q]][0] <= t + 3 * px;
+  let c = null;
+  for (let q = from; near(q); q++) {
+    const d = col(list[js[q]][0]);
+    if (c === null || Math.abs(d - (t - view.a) / px) < Math.abs(c - (t - view.a) / px)) c = d;
+  }
+  let best = -1;
+  for (let q = from; near(q); q++)
+    if (col(list[js[q]][0]) === c && (best < 0 || reqValue(list[js[q]], MEASURE) > reqValue(list[best], MEASURE)))
+      best = js[q];
+  return best;
 }

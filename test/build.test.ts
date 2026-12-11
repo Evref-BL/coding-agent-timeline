@@ -18,6 +18,7 @@ import { KINDS, callReader, kindOf, waitsForUser } from "../lib/calls.ts";
 import { opener } from "../lib/terminal.ts";
 import { compare } from "../lib/text.ts";
 import { errorReason } from "../lib/hosts/claude.ts";
+import { requestsOf } from "../lib/build/turns.ts";
 import { gitlabConnects, readGithub } from "../lib/forges.ts";
 import { makeFixture, session, text, write } from "./fixture/make.ts";
 
@@ -1116,6 +1117,10 @@ test("--from and --to narrow a report to what ran between them, cut at its edges
   );
   assert.deepEqual(data.failMsgs, ["Error: MessageNotUnderstood: Parser>>tokens"]);
   assert.deepEqual([data.compactions, data.apiErrors], [[], []]);
+  // The requests in range only, in its turn; the turn's totals count all.
+  assert.ok(data.requests!.length > 0);
+  for (const [t, , k] of data.requests!) assert.ok(t >= 60 && t <= 630 && k === 0, `${t}, ${k}`);
+  assert.ok(data.requests!.length < data.prompts[0].tk[4]);
   assert.match(r.log, /^session cccc3333: 1 prompt, 5 tool calls, from 15:01 to 2026-11-03T15:10:30$/m);
 });
 
@@ -1200,6 +1205,69 @@ test("each call says which subagent made it, and each subagent the call that sta
   assert.equal(
     data.prompts.some((p) => p.x === "Find the totals"),
     false,
+  );
+});
+
+test("each request is on its own lane, in its turn, and they add up to their turns' totals", () => {
+  const r = run([]);
+  assert.equal(r.status, 0, r.log);
+  const data = parse(r.data);
+  const requests = data.requests ?? [],
+    agentRequests = data.agentRequests ?? [];
+  const all = [...requests, ...agentRequests];
+  // Every request of a turn, the subagents' as well, once.
+  assert.equal(
+    all.length,
+    data.prompts.reduce((n, p) => n + p.tk[4], 0),
+  );
+  // Their tokens of each kind: input, output, read from the cache, written to it.
+  ([3, 4, 5, 6] as const).forEach((f, k) =>
+    assert.equal(
+      all.reduce((n, q) => n + q[f], 0),
+      data.prompts.reduce((n, p) => n + (p.tk[k] ?? 0), 0),
+    ),
+  );
+  // A turn costs its main agent's requests and its subagents'.
+  data.prompts.forEach((p, i) => {
+    const own = requests.filter((q) => q[2] === i).reduce((c, q) => c + (q[7] ?? 0), 0);
+    assert.ok(Math.abs(own + (p.sc ?? 0) - p.c) < 0.002, `turn ${i}: ${own} + ${p.sc ?? 0} is not ${p.c}`);
+  });
+  // A main agent's request is in a turn of its session, after its prompt.
+  for (const [t, s, k] of requests) {
+    assert.equal(data.prompts[k].s, s);
+    assert.ok(data.prompts[k].t <= t);
+  }
+  // A subagent's, in a prompt of its subagent.
+  for (const [, g, j] of agentRequests) assert.equal(data.agentPrompts[j].g, g);
+  assert.ok(agentRequests.length > 0);
+  // In time order.
+  for (const list of [requests, agentRequests]) list.forEach((q, i) => assert.ok(i === 0 || list[i - 1][0] <= q[0]));
+});
+
+test("a subagent's request is in the prompt sent before it, to the fraction of a second, as its context is", () => {
+  const sid = "s1",
+    t0 = 1_000_000;
+  const read = {
+    usage: new Map([["m1", [sid, t0 + 100.2, 10, 5, 0, 0, 0, 0, "claude-haiku-4-5-20251001", false, 0]]]),
+    usageAgent: new Map([["m1", "a"]]),
+    subPrompts: new Map([
+      ["p1", { sid, agent: "a", t: t0 + 0.3 }],
+      ["p2", { sid, agent: "a", t: t0 + 100.7 }],
+    ]),
+  };
+  const { agentRequests } = requestsOf(
+    read as never,
+    { sidx: new Map([[sid, 0]]), t0, inWin: () => true } as never,
+    { shownAt: () => -1 } as never,
+    { agents: [[0, "a"]], aidx: new Map([[`${sid}\0a`, 0]]) } as never,
+    [
+      { g: 0, t: 0, x: "first", n: 1 },
+      { g: 0, t: 100, x: "second", n: 2 },
+    ],
+  );
+  assert.deepEqual(
+    agentRequests.map(([t, g, j]) => [t, g, j]),
+    [[100, 0, 0]],
   );
 });
 
@@ -1522,6 +1590,12 @@ test("open refuses a page whose data the page would read wrong, naming the field
     ["a count as a string", (d) => Object.assign(d.prs[0], { ad: MARK }), "prs[0].ad"],
     ["a hash with markup", (d) => (d.commits[0][2] = MARK), "commits[0][2]"],
     ["an index out of its list", (d) => (d.calls[3] = d.sessions.length), "calls[3]"],
+    ["a request's turn out of its list", (d) => (d.requests![0][2] = d.prompts.length), "requests[0][2]"],
+    [
+      "a subagent's request's prompt out of its list",
+      (d) => (d.agentRequests![0][2] = d.agentPrompts.length),
+      "agentRequests[0][2]",
+    ],
     [
       "a resource key that is no word",
       (d) => (d.plugins.pharo.resources[0].key = `"${MARK}`),

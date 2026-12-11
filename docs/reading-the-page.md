@@ -153,12 +153,24 @@ Align, markers and views, and the page.
 The legend above the timeline puts each mark with what it belongs to: a
 session's lane, its calls, the repositories, each plugin's resources. Click a
 mark to hide it on the timeline, a group's name to hide all of its marks, and
-again to show them; the counts stay as they are. **Context** adds a row under
-each session's calls: the size of its context turn by turn, on one scale for
-every session; and under each subagent's, its context prompt by prompt, on
-the same scale. A subagent's row counts its own requests: its context is not
-added to its session's. **Notification** shows the notifications the agent got as
-prompts. **Subagent**, under Calls, hidden, takes the subagents' calls off
+again to show them; the counts stay as they are. **Notification** shows the
+notifications the agent got as prompts.
+
+**Measure** adds a row under each lane's calls, one measure at a time:
+
+- **Context**: the size of the context turn by turn, a subagent's prompt by
+  prompt, on one scale: the page's largest.
+- **Cost**, **Input** and **Output**: each model request as a line at its
+  time, as tall as its cost, its input or its output. A dotted Cost line is
+  a request whose model has no known price. Input is in three parts, bottom
+  to top: read from the cache, written to it, and new.
+
+The top of a request row is the request that 1 in 100 of the page's pass,
+or its largest on a page of 100 requests or fewer. A request above it
+reaches the top, marked in black. Where requests are closer
+than a pixel, the tallest shows. Each lane shows its own requests: a
+subagent's are in its own row, not in its session's. Point at a line for the
+request's figures; click it to open its turn. **Subagent**, under Calls, hidden, takes the subagents' calls off
 the page: their rows, the search and Align. A kind of call hidden gives
 its row to the others, and with none left a session's lane keeps only its
 prompts. The page remembers what you

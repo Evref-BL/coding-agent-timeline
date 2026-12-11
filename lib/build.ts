@@ -37,7 +37,7 @@ import { joinForges } from "./build/forges.ts";
 import { sourcesFor } from "./build/scope.ts";
 import type { PageScope } from "./build/scope.ts";
 import { placeSessions } from "./build/sessions.ts";
-import { agentsOf, eventsOf, placeCalls, placeTurns, pluginsOf, subagentTurns } from "./build/turns.ts";
+import { agentsOf, eventsOf, placeCalls, placeTurns, pluginsOf, requestsOf, subagentTurns } from "./build/turns.ts";
 
 export type { Evidence, EvidenceGiven } from "./build/evidence.ts";
 export { checkEvidence } from "./build/evidence.ts";
@@ -343,6 +343,8 @@ async function written({
     dir,
   });
 
+  const agentPrompts = subagentTurns(read, placed, calls);
+  const { requests, agentRequests } = requestsOf(read, placed, turns, calls, agentPrompts);
   const data: PageData = {
     v: 2,
     t0,
@@ -356,7 +358,9 @@ async function written({
     calls: calls.flat,
     agents: agentsOf(read, calls),
     callAgents: calls.callAgents,
-    agentPrompts: subagentTurns(read, placed, calls),
+    agentPrompts,
+    requests,
+    agentRequests,
     failClasses: FAIL_CLASSES,
     fails: calls.fails,
     failPats: calls.failPats,

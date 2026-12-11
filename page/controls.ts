@@ -3,10 +3,10 @@ import { env } from "./environment.ts";
 // and the legend.
 
 import { signal, type ReadonlySignal } from "@preact/signals";
-import { AP, P, dataStart, nowRel } from "./data.ts";
+import { dataStart, nowRel } from "./data.ts";
 import { MARKS_KEY, SCOPES, SCOPE_KEY, setMark, state, view } from "./state.ts";
 import { $ } from "./dom.ts";
-import { buildPrSteps, fitLanes, fitted, relayout, restoreLayout, setCompact, vzoom } from "./layout.ts";
+import { MEASURES, buildPrSteps, fitLanes, fitted, relayout, restoreLayout, setCompact, vzoom } from "./layout.ts";
 import { buildRunning } from "./lanes.ts";
 import { drawAll, plusLocalDays } from "./draw.ts";
 import { buildOverview } from "./overview.ts";
@@ -154,13 +154,15 @@ $("zout").onclick = () => zoomAt((view.a + view.b) / 2, 2);
 // ---- Legend ---------------------------------------------------------------
 // The legend's marks, in ui/legend.tsx, hide what they stand for on the
 // timeline, or show it again.
-// The largest context of any turn: the scale of every session's context row.
-// The largest context of the page, a session's or a subagent's: their rows'
-// one scale.
-export const CTX_MAX = [...P, ...AP].reduce((m, p) => Math.max(m, p.cx || 0), 0);
 /** Shows the marks `keys` on the timeline, or hides them, and keeps the
- * marks hidden. */
+ * marks hidden. One measure shows at a time: the first of `keys` turns the
+ * others off. */
 export function setMarks(keys: string[], on: boolean) {
+  const measure = on ? keys.find((k) => MEASURES.includes(k.slice(1))) : undefined;
+  if (measure) {
+    for (const m of MEASURES) setMark("+" + m, false);
+    keys = keys.filter((k) => k === measure || !MEASURES.includes(k.slice(1)));
+  }
   for (const k of keys) setMark(k, on);
   try {
     env.storage.setItem(MARKS_KEY, JSON.stringify([...state.hiddenMarks]));

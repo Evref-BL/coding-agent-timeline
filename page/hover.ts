@@ -13,7 +13,7 @@ import { renderPanel } from "./panel.ts";
 import { copyText, pick, reportCommand, showLaneOf } from "./picks.ts";
 import { setHidden } from "./stats.ts";
 import { centreOnMarker, deleteMarker, keyOf, markers, targetOf } from "./markers.ts";
-import type { Target } from "./refs.ts";
+import { targetOfHit, type Target } from "./refs.ts";
 import { hideTip, placeTip, showTip, timelineTip } from "./ui/tip.tsx";
 
 // What the pointer was on when the timeline was last drawn for it: a move
@@ -131,6 +131,11 @@ export function click(e, shifted = e.shiftKey) {
   } else if (["call", "commit", "pr", "release", "aprompt"].includes(h.kind)) pick(h.kind, h.i);
   else if (h.kind === "session") pick("session", h.s);
   else if (h.kind === "item") pick("item", h.i, false, h.rt);
+  // A measure row's turn, or its request's.
+  else if (["ctx", "actx", "req", "areq"].includes(h.kind)) {
+    const t = targetOfHit(h);
+    if (t) openTarget(t);
+  }
 }
 /** Opens `t` in the panel. `zoom` brings it to the middle of the view;
  * without, the time range stays and its lane comes into sight. */

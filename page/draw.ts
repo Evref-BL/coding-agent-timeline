@@ -5,19 +5,23 @@ import {
   AG,
   AP,
   API_ERRORS,
+  AREQ,
   COMPACTIONS,
+  CTX_MAX,
   D,
   KINDS,
   N,
   P,
+  REQ,
+  REQ_TOP,
   RT,
   S,
   T0,
   agentCalls,
   agentEnd,
-  agentHasContext,
   agentName,
   agentPromptsOf,
+  agentReqs,
   apEnd,
   apKind,
   cA,
@@ -39,9 +43,11 @@ import {
   relBy,
   repoNames,
   repoOf,
+  reqValue,
   sessApiErrors,
   sessCompactions,
   sessPrompts,
+  sessReqs,
   wEnd,
 } from "./data.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
@@ -49,7 +55,7 @@ import { dateOf, dfDay, dfTime, fmtDur, lowerBound, prNum } from "./format.ts";
 import { colors, failMatch, init, markOn, state, toggled, view } from "./state.ts";
 import { search, sessionName } from "./search.ts";
 import { $, ctx, wrap } from "./dom.ts";
-import { CTX_MAX, clearSearch } from "./controls.ts";
+import { clearSearch } from "./controls.ts";
 import {
   AXIS,
   CROW,
@@ -57,22 +63,24 @@ import {
   FOLD_W,
   GUTTER,
   H,
+  MEASURE,
   PRH,
   PROW,
   RH,
   VK,
   W,
+  agentHasMeasure,
   agentLane,
   callTop,
   dpr,
   kRow,
-  rowOf,
-  rowsOf,
   lanes,
   markedPrs,
   prSteps,
   relayout,
   rhOf,
+  rowOf,
+  rowsOf,
   sessionLane,
   stepAt,
 } from "./layout.ts";
@@ -467,6 +475,59 @@ function drawContextSteps(ks, at, endOf, top, h) {
   ctx.lineWidth = 1.2;
   ctx.stroke(line);
   ctx.lineWidth = 1;
+}
+// The requests `js` of `list`, each a stem as tall as what it measures, on
+// the page's one scale: a column of pixels draws its tallest. One taller
+// than the row reaches its top, capped in ink. Input stems in three parts,
+// bottom to top: read from the cache, written to it, new. A request whose
+// cost is unknown is a dotted stem as tall as the row.
+function drawRequests(js, list, top, h) {
+  if (!js.length || h < 4) return;
+  const m = MEASURE,
+    max = REQ_TOP[m];
+  const tallest = new Map(),
+    unknown = new Set<number>();
+  for (let q = lowerBound(js, drawn.a, (j) => list[j][0]); q < js.length && list[js[q]][0] <= drawn.b; q++) {
+    const r = list[js[q]],
+      x = Math.round(xOf(r[0]));
+    if (x < GUTTER || x > W) continue;
+    if (m === "cost" && r[7] === null) unknown.add(x);
+    else if (!tallest.has(x) || reqValue(tallest.get(x), m) < reqValue(r, m)) tallest.set(x, r);
+  }
+  const scale = (v) => (max ? (v / max) * h : 0),
+    bottom = top + h;
+  for (const [x, r] of tallest) {
+    if (m !== "input") {
+      ctx.fillStyle = colors["ink-2"];
+      const hh = Math.min(h, Math.max(1, scale(reqValue(r, m))));
+      ctx.fillRect(x - 0.5, bottom - hh, 1, hh);
+    } else {
+      let y = bottom;
+      // A small input still shows, as read from the cache.
+      if (scale(r[3] + r[5] + r[6]) < 1) {
+        ctx.fillStyle = colors["ink-3"];
+        ctx.fillRect(x - 0.5, bottom - 1, 1, 1);
+        continue;
+      }
+      for (const [v, c] of [
+        [r[5], "ink-3"],
+        [r[6], "ink-2"],
+        [r[3], "ink"],
+      ] as const) {
+        const hh = Math.min(scale(v), y - top);
+        if (hh <= 0) continue;
+        ctx.fillStyle = colors[c];
+        ctx.fillRect(x - 0.5, y - hh, 1, hh);
+        y -= hh;
+      }
+    }
+    if (reqValue(r, m) > max) {
+      ctx.fillStyle = colors.ink;
+      ctx.fillRect(x - 1.5, top, 3, 2);
+    }
+  }
+  ctx.fillStyle = colors["ink-3"];
+  for (const x of unknown) if (!tallest.has(x)) for (let y = top; y < bottom; y += 3) ctx.fillRect(x - 0.5, y, 1, 1.5);
 }
 // The turn whose context is drawn at t: the last one started by then.
 export function contextAt(s, t) {
@@ -1159,7 +1220,9 @@ function drawCalls(top) {
         callh = rhOf(L) * rowsOf(L);
       ctx.fillStyle = colors["surface-2"];
       if (callh) ctx.fillRect(a, y + callTop(L) - 1, Math.max(1, b - a), callh + 2);
-      if (CTXH && agentHasContext[g]) drawAgentContext(g, y + L.h - CTXH, CTXH - 3);
+      if (CTXH && agentHasMeasure(g))
+        if (MEASURE === "context") drawAgentContext(g, y + L.h - CTXH, CTXH - 3);
+        else drawRequests(agentReqs[g], AREQ, y + L.h - CTXH, CTXH - 3);
       hline(y + L.h);
       // The selected turn, where it holds the subagent's calls.
       if (state.sel >= 0 && P[state.sel].s === L.s && cs.some((i) => cP[i] === state.sel)) {
@@ -1202,7 +1265,9 @@ function drawCalls(top) {
       b = Math.min(W, xOf(s.b));
     ctx.fillStyle = colors["surface-2"];
     if (callh) ctx.fillRect(a, y + PROW + 2, Math.max(1, b - a), callh + 2);
-    if (CTXH) drawContext(L.s, y + PROW + 3 + callh + 2, CTXH - 3);
+    if (CTXH)
+      if (MEASURE === "context") drawContext(L.s, y + PROW + 3 + callh + 2, CTXH - 3);
+      else drawRequests(sessReqs[L.s], REQ, y + PROW + 3 + callh + 2, CTXH - 3);
     hline(y + L.h);
     // Where it forked from its parent.
     if (s.f != null && s.ft >= drawn.a && s.ft <= drawn.b && markOn("branch")) {

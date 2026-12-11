@@ -12,6 +12,7 @@ import type {
   PageData,
   PluginData as OutPlugin,
   Prompt as OutPrompt,
+  Request as OutRequest,
 } from "../data.ts";
 import { BuildError } from "../errors.ts";
 import { FAIL_CLASSES } from "../failures.ts";
@@ -499,4 +500,43 @@ export function subagentTurns(read: Transcripts, placed: Placed, calls: Calls): 
     });
   });
   return agentPrompts.sort((x, y) => x.t - y.t);
+}
+
+/** The model requests in the window, each on its own lane: a main agent's
+ * with its turn, by the rule its turn's totals follow; a subagent's with the
+ * prompt it worked for, the one before it, or its first, by the rule its
+ * prompts' context follows. A request whose model has no known price costs
+ * null. */
+export function requestsOf(
+  read: Transcripts,
+  placed: Placed,
+  turns: Turns,
+  calls: Calls,
+  agentPrompts: OutAgentPrompt[],
+): { requests: OutRequest[]; agentRequests: OutRequest[] } {
+  const { sidx, t0, inWin } = placed;
+  // Each subagent's prompts, when they were sent, as subagentTurns reads
+  // them; and where each is in agentPrompts, by subagent and number.
+  const times = calls.agents.map((): number[] => []);
+  for (const p of read.subPrompts.values()) times[calls.aidx.get(`${p.sid}\0${p.agent}`) ?? -1]?.push(p.t);
+  for (const ts of times) ts.sort((a, b) => a - b);
+  const shown = new Map(agentPrompts.map((p, j) => [`${p.g}\0${p.n}`, j]));
+  const requests: OutRequest[] = [],
+    agentRequests: OutRequest[] = [];
+  for (const [mid, [sid, at, i, o, cr, cw, cw1h, web, model, fast]] of read.usage) {
+    if (!sidx.has(sid) || !inWin(at, at)) continue;
+    const t = Math.trunc(at - t0),
+      c = priced(model) ? roundTo(costOf(model, i, o, cr, cw, cw1h, web, fast), 4) : model.startsWith("<") ? 0 : null;
+    const agent = read.usageAgent.get(mid);
+    if (!agent) {
+      requests.push([t, sidx.get(sid)!, turns.shownAt(sid, at), i, o, cr, cw, c]);
+      continue;
+    }
+    const g = calls.aidx.get(`${sid}\0${agent}`);
+    if (g === undefined) continue;
+    const n = Math.max(1, bisect(times[g], at, true));
+    agentRequests.push([t, g, shown.get(`${g}\0${n}`) ?? -1, i, o, cr, cw, c]);
+  }
+  const byTime = (a: OutRequest, b: OutRequest) => a[0] - b[0] || a[1] - b[1];
+  return { requests: requests.sort(byTime), agentRequests: agentRequests.sort(byTime) };
 }
