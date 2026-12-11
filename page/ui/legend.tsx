@@ -143,7 +143,9 @@ function marks(): [group: string, marks: Mark[]][] {
         ],
         ["branch", forkMark, "Branch", "Where a session branched from the one above it: a fork or a resume"],
         ["apiError", apiMark, "API error", "A request to the model's API that failed, then was retried"],
-        ...(CTX_MAX ? [["+context", ctxMark, "Context", "Context size by turn, on a shared scale"] as Mark] : []),
+        ...(CTX_MAX
+          ? [["+context", ctxMark, "Context", "Context size by turn, a subagent's by prompt, on one scale"] as Mark]
+          : []),
       ],
     ],
     [

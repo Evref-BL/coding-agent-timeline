@@ -175,6 +175,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       t: time("when it was sent"),
       x: text("its text"),
       n: z.int().min(1).describe("its number among its subagent's prompts, from 1").optional(),
+      cx: count("the largest context its subagent sent until its next prompt, in tokens").optional(),
       ...agentText,
     })
     .describe("a prompt to a subagent: the one that started it, or one sent to it after");

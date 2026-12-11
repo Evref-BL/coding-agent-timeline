@@ -416,14 +416,16 @@ started.
 - `--by DIM` counts them by `who` (the default: `agent` or `subagent`),
   `agent` (each agent's reference, `claude:SESSION` or
   `claude:SESSION/AGENT`, which `show` takes), `session`, `turn`, `model`,
-  `project`, `day`, `week` or `hour`; given twice, by both, as
+  `project`, `day`, `week`, `hour` or `trigger`; given twice, by both, as
   `--by session --by who`. An hour carries its offset from UTC, as
   `2026-12-05T21+01:00`, so the hour a clock change repeats is two.
 - `--by request` lists the requests one by one: `request`, a reference that
   `show` opens; `response`, its id as the host wrote it; its `turn`, and
-  its `agent` where a subagent made it; `t`, `model`, `cost` and `costs` to
-  the hundredth of a cent, `tokens` and `context`; `fresh` for its agent's
-  first, and `noPrice`.
+  its `agent` where a subagent made it; `t`; its `trigger`, and `after`, the
+  reference of the last record of it; `gap`, the seconds since its agent's
+  previous request, and `retries`, the requests that failed between;
+  `model`, `cost` and `costs` to the hundredth of a cent, `tokens` and
+  `context`; `fresh` for its agent's first, and `noPrice`.
 - `--order ORDER` ranks the rows by `cost` (the default), `time`, the
   earliest first, `requests`, `tokens` of every kind, `input`, `cacheRead`,
   `cacheWrite`, `cacheWrite1h`, `output` or `context`, the largest. Times
@@ -437,6 +439,28 @@ started.
 - `--limit N` keeps N rows (default 20); `more` counts the others, and
   `rest` sums their requests, cost and tokens: the rows and `rest` add up to
   the total, its cost but for rounding.
+
+A request's `trigger` is what its agent read since its previous request,
+in its transcript. When it read several kinds, it is the first of these,
+so that the rows by trigger add up to the total:
+
+- `prompt`: a person's prompt, command or shell line;
+- `peer`: another session's message;
+- `notification`: background work done, a shell's or a subagent's;
+- `task`: a subagent's first instruction, which started it; `follow-up`, a
+  later one;
+- `compaction`: a compaction's summary;
+- `subagent`: a call's result about a subagent: the call started it, sent it
+  a message, waited for it or closed it;
+- `tool`: another call's result;
+- `context`: what the host gave alone;
+- `none`: nothing, as when the host makes a request again.
+
+It is what came before a request, not proof of what made it. To tell what
+subagents cost, `--by turn` counts each turn with its subagents' requests,
+`--by turn --by who` splits it into the agent's own and its subagents', and
+`--by trigger --by who` tells a subagent's start (`task`) and work (`tool`)
+from the agent reading its reports (`subagent`, `notification`).
 
 The scope is that of `search`: this folder's sessions, `--all`,
 `--project`, `--session`, `--filter`, `--since` and `--until`.

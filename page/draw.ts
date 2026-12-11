@@ -15,6 +15,7 @@ import {
   T0,
   agentCalls,
   agentEnd,
+  agentHasContext,
   agentName,
   agentPromptsOf,
   apEnd,
@@ -404,19 +405,40 @@ function drawSoloButtons(top) {
 // next turn, on the scale of the page's largest.
 function drawContext(s, top, h) {
   const ps = sessPrompts[s];
-  if (!ps.length || h < 4) return;
-  let j = Math.max(0, lowerBound(ps, drawn.a, (k) => P[k].t) - 1);
+  drawContextSteps(
+    ps,
+    (k) => P[k],
+    (j) => Math.max(ps[j + 1] != null ? P[ps[j + 1]].t : S[s].b, wEnd[ps[j]]),
+    top,
+    h,
+  );
+}
+// A subagent's context, prompt by prompt, on the same scale.
+function drawAgentContext(g, top, h) {
+  const js = agentPromptsOf[g];
+  drawContextSteps(
+    js,
+    (j) => AP[j],
+    (q) => (js[q + 1] != null ? AP[js[q + 1]].t : Math.max(apEnd[js[q]], agentEnd[g])),
+    top,
+    h,
+  );
+}
+// Steps of the context of `ks`, each held from its time to `endOf` its
+// place in `ks`.
+function drawContextSteps(ks, at, endOf, top, h) {
+  if (!ks.length || h < 4) return;
+  let j = Math.max(0, lowerBound(ks, drawn.a, (k) => at(k).t) - 1);
   const line = new Path2D(),
     area = new Path2D();
   let started = false,
     lastX = 0,
     lastY = 0;
-  for (; j < ps.length && P[ps[j]].t <= drawn.b; j++) {
-    const p = P[ps[j]];
+  for (; j < ks.length && at(ks[j]).t <= drawn.b; j++) {
+    const p = at(ks[j]);
     if (!p.cx) continue;
     const x1 = Math.max(GUTTER, xOf(p.t)),
-      next = ps[j + 1] != null ? P[ps[j + 1]].t : S[s].b,
-      x2 = Math.min(W, xOf(Math.max(next, wEnd[ps[j]])));
+      x2 = Math.min(W, xOf(endOf(j)));
     const yy = top + h - Math.max(1, (p.cx / CTX_MAX) * h);
     if (!started) {
       line.moveTo(x1, yy);
@@ -448,12 +470,18 @@ function drawContext(s, top, h) {
 }
 // The turn whose context is drawn at t: the last one started by then.
 export function contextAt(s, t) {
-  const ps = sessPrompts[s];
-  let j = lowerBound(ps, t, (k) => P[k].t);
-  if (j >= ps.length || P[ps[j]].t > t) j--;
-  while (j >= 0 && !P[ps[j]].cx) j--;
-  return j >= 0 ? ps[j] : -1;
+  return lastWith(sessPrompts[s], t, (k) => P[k]);
 }
+// The subagent's prompt whose context is drawn at t.
+export function agentContextAt(g, t) {
+  return lastWith(agentPromptsOf[g], t, (j) => AP[j]);
+}
+const lastWith = (ks, t, at) => {
+  let j = lowerBound(ks, t, (k) => at(k).t);
+  if (j >= ks.length || at(ks[j]).t > t) j--;
+  while (j >= 0 && !at(ks[j]).cx) j--;
+  return j >= 0 ? ks[j] : -1;
+};
 // A lane's colour, picked by hand: a strip along its lane header's edge, a
 // faint band across its lane. The page keeps them; an export starts from them.
 export const PALETTE = {
@@ -1131,6 +1159,7 @@ function drawCalls(top) {
         callh = rhOf(L) * rowsOf(L);
       ctx.fillStyle = colors["surface-2"];
       if (callh) ctx.fillRect(a, y + callTop(L) - 1, Math.max(1, b - a), callh + 2);
+      if (CTXH && agentHasContext[g]) drawAgentContext(g, y + L.h - CTXH, CTXH - 3);
       hline(y + L.h);
       // The selected turn, where it holds the subagent's calls.
       if (state.sel >= 0 && P[state.sel].s === L.s && cs.some((i) => cP[i] === state.sel)) {

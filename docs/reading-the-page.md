@@ -93,7 +93,8 @@ it. The page remembers solo safe lanes.
 
 A bar along the foot of each lane header meters its activity in view against
 the busiest lane of its group: a session's or a resource's calls, a
-repository's commits, pull requests and releases. The lane header's tooltip
+repository's commits, pull requests and releases. A subagent's meters its
+calls against the busiest subagent's. The lane header's tooltip
 gives the figures.
 
 Drag a session's lane header by its lower edge, or ⌥-scroll over it, to make
@@ -154,7 +155,9 @@ session's lane, its calls, the repositories, each plugin's resources. Click a
 mark to hide it on the timeline, a group's name to hide all of its marks, and
 again to show them; the counts stay as they are. **Context** adds a row under
 each session's calls: the size of its context turn by turn, on one scale for
-every session. **Notification** shows the notifications the agent got as
+every session; and under each subagent's, its context prompt by prompt, on
+the same scale. A subagent's row counts its own requests: its context is not
+added to its session's. **Notification** shows the notifications the agent got as
 prompts. **Subagent**, under Calls, hidden, takes the subagents' calls off
 the page: their rows, the search and Align. A kind of call hidden gives
 its row to the others, and with none left a session's lane keeps only its

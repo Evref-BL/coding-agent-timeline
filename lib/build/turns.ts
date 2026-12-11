@@ -438,7 +438,8 @@ export function pluginsOf(plugins: Plugin[], calls: Calls, t0: number): Record<s
 
 /** Each subagent's prompts, the one that started it and those sent to it
  * after, with the messages it wrote in each turn and its answer: what it
- * wrote after its last call in the turn. */
+ * wrote after its last call in the turn; and the largest context its
+ * requests sent until its next prompt. */
 export function subagentTurns(read: Transcripts, placed: Placed, calls: Calls): OutAgentPrompt[] {
   const { t0, win, clamp, inWin } = placed;
   const { agents, aidx, agentSeqs } = calls;
@@ -449,6 +450,12 @@ export function subagentTurns(read: Transcripts, placed: Placed, calls: Calls): 
   for (const p of read.subPrompts.values()) subBy[aidx.get(`${p.sid}\0${p.agent}`) ?? -1]?.ps.push(p);
   for (const [sid, agent, t, order, text] of read.subTexts.values())
     subBy[aidx.get(`${sid}\0${agent}`) ?? -1]?.ms.push([order, t, text]);
+  // Each subagent's requests: when, and the context each sent.
+  const sent = agents.map((): [t: number, cx: number][] => []);
+  for (const [mid, [sid, t, i, , cr, cw]] of read.usage) {
+    const agent = read.usageAgent.get(mid);
+    if (agent) sent[aidx.get(`${sid}\0${agent}`) ?? -1]?.push([t, i + cr + cw]);
+  }
   const agentPrompts: OutAgentPrompt[] = [];
   subBy.forEach(({ ps, ms }, g) => {
     ps.sort((x, y) => x.t - y.t);
@@ -484,6 +491,10 @@ export function subagentTurns(read: Transcripts, placed: Placed, calls: Calls): 
       if (am.length) out.am = am;
       if (aa.length) out.aa = aa;
       if (mx.length) out.mx = mx;
+      // Its first prompt also holds the requests made before it was
+      // recorded.
+      const cx = sent[g].reduce((m, [at, c]) => ((j === 0 || at >= p.t) && at < next ? Math.max(m, c) : m), 0);
+      if (cx) out.cx = cx;
       agentPrompts.push(out);
     });
   });

@@ -427,6 +427,11 @@
             "minimum": 1,
             "description": "its number among its subagent's prompts, from 1"
           },
+          "cx": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "the largest context its subagent sent until its next prompt, in tokens"
+          },
           "a": {
             "type": "string",
             "description": "the agent's answer: what it wrote after its last call in the turn"

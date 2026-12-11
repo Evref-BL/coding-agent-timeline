@@ -37,6 +37,15 @@ test("the group and lane headers' buttons collapse and expand each group a step,
   };
   await tap("Open its subagents' rows");
   assert.ok(await says("Look around · subagent of Price list"), "no row for the subagent");
+  // Its calls meter against the busiest subagent's, and Context gives it a
+  // row of its own context, on the page's scale.
+  const row = (await headers()).find((h) => h.t.includes("Look around · subagent of Price list"))!;
+  assert.match(row.t, /1 call in view, the busiest of its group/);
+  await page.locator('[data-mark="+context"]').click();
+  const context = (await tooltips()).find((h) => h.t.startsWith("2,100 tokens of context · "));
+  assert.ok(context, "no context row for the subagent");
+  assert.match(context.t, /This subagent's largest request until its next prompt/);
+  await page.locator('[data-mark="+context"]').click();
   assert.ok(
     (await tooltips()).some((h) => h.t.startsWith("Grep · Files · subagent")),
     "the subagent's call is not in view",

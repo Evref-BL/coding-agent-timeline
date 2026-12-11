@@ -53,6 +53,8 @@ export function targetOfHit(h): Target | null {
     }
     case "amsg":
       return { k: "aprompt", i: h.k };
+    case "actx":
+      return { k: "aprompt", i: h.j };
     case "aprompt":
     case "call":
     case "commit":

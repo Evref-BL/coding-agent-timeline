@@ -115,7 +115,7 @@ export const COMMANDS = {
       },
       by: {
         type: "list",
-        help: "count by who (the default), agent, session, turn, model, project, day, week or hour; two, as session then who; or request alone, each request a row; on a page, by turn (the default), session, project, day, week or hour",
+        help: "count by who (the default), agent, session, turn, model, project, day, week, hour or trigger, what each request read before it; two, as session then who; or request alone, each request a row; on a page, by turn (the default), session, project, day, week or hour",
       },
       order: {
         type: "string",

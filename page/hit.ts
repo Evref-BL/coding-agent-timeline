@@ -8,6 +8,7 @@ import {
   P,
   RT,
   agentCalls,
+  agentHasContext,
   agentPromptsOf,
   cA,
   cD,
@@ -32,6 +33,7 @@ import { laneKey } from "./lanes.ts";
 import {
   HIDE,
   STEP,
+  agentContextAt,
   contextAt,
   hideBox,
   kindsBox,
@@ -160,6 +162,11 @@ export function hit(e) {
             : null;
   }
   if (L.type === "agent") {
+    // Its context row, at its foot.
+    if (CTXH && agentHasContext[L.a] && dy >= L.h - CTXH) {
+      const j = agentContextAt(L.a, t);
+      return j >= 0 ? { kind: "actx", j } : null;
+    }
     if (AP.length && dy < PROW + 1) {
       let best = -1,
         bd = tol * 1.6;

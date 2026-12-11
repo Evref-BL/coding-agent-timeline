@@ -11,6 +11,7 @@ import {
   RT,
   S,
   agentCalls,
+  agentHasContext,
   agentEnd,
   cD,
   cS,
@@ -610,8 +611,9 @@ function layOut() {
           agents.forEach((g) => {
             agentLane[g] = lanes.length;
             const one = state.compact && VK.length > 0 && !byKind.has(`a:${S[i].id}/${AG[g][2]}`);
-            if (!one) return add("agent", AGENT, { a: g, s: i, dim });
-            add("agent", AP.length ? Math.max(14, PROW + BAND + 4) : Math.max(12, BAND + 8), {
+            const ctx = agentHasContext[g] ? CTXH : 0;
+            if (!one) return add("agent", AGENT + ctx, { a: g, s: i, dim });
+            add("agent", (AP.length ? Math.max(14, PROW + BAND + 4) : Math.max(12, BAND + 8)) + ctx, {
               a: g,
               s: i,
               dim,
@@ -632,11 +634,13 @@ function layOut() {
     L.busy =
       L.type === "session"
         ? callsIn(sessCalls[L.s])
-        : L.type === "item"
-          ? callsIn(RT[L.rt].itemCalls[L.i])
-          : L.type === "repo"
-            ? repoBusy(L.r)
-            : null;
+        : L.type === "agent"
+          ? callsIn(agentCalls[L.a])
+          : L.type === "item"
+            ? callsIn(RT[L.rt].itemCalls[L.i])
+            : L.type === "repo"
+              ? repoBusy(L.r)
+              : null;
     if (L.busy != null) most[L.type] = Math.max(most[L.type] || 0, L.busy);
   }
   for (const L of lanes) if (L.busy != null) L.meter = most[L.type] ? L.busy / most[L.type] : 0;

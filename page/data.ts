@@ -148,6 +148,9 @@ export const agentPromptsOf = AG.map(() => []),
   apCalls = AP.map(() => []),
   apEnd = AP.map((p) => p.t + Math.max(0, ...(p.am || []), ...(p.aa || [])));
 AP.forEach((p, j) => agentPromptsOf[p.g].push(j));
+// Whether each subagent's requests sent a context the page holds.
+export const agentHasContext = AG.map(() => false);
+for (const p of AP) if (p.cx) agentHasContext[p.g] = true;
 agentPromptsOf.forEach((js, g) => {
   let q = 0;
   for (const i of agentCalls[g]) {

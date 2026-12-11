@@ -228,8 +228,9 @@ ${option(
                    those made in that time (the default); or turns, all
                    the requests of the turns started in it, as on a page
   --by DIM         cost: count by who, agent, session, turn, model, project,
-                   day, week or hour instead; may be given twice; or by
-                   request alone, each request a row with its reference
+                   day, week, hour or trigger instead; may be given twice;
+                   or by request alone, each request a row with its
+                   reference
   --order ORDER    cost: rank the rows by cost (the default), time,
                    requests, tokens, input, cacheRead, cacheWrite,
                    cacheWrite1h, output or context

@@ -3,7 +3,7 @@ import { env } from "./environment.ts";
 // and the legend.
 
 import { signal, type ReadonlySignal } from "@preact/signals";
-import { P, dataStart, nowRel } from "./data.ts";
+import { AP, P, dataStart, nowRel } from "./data.ts";
 import { MARKS_KEY, SCOPES, SCOPE_KEY, setMark, state, view } from "./state.ts";
 import { $ } from "./dom.ts";
 import { buildPrSteps, fitLanes, fitted, relayout, restoreLayout, setCompact, vzoom } from "./layout.ts";
@@ -155,7 +155,9 @@ $("zout").onclick = () => zoomAt((view.a + view.b) / 2, 2);
 // The legend's marks, in ui/legend.tsx, hide what they stand for on the
 // timeline, or show it again.
 // The largest context of any turn: the scale of every session's context row.
-export const CTX_MAX = P.reduce((m, p) => Math.max(m, p.cx || 0), 0);
+// The largest context of the page, a session's or a subagent's: their rows'
+// one scale.
+export const CTX_MAX = [...P, ...AP].reduce((m, p) => Math.max(m, p.cx || 0), 0);
 /** Shows the marks `keys` on the timeline, or hides them, and keeps the
  * marks hidden. */
 export function setMarks(keys: string[], on: boolean) {

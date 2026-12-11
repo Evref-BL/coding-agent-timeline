@@ -83,9 +83,10 @@
   call. What a subagent was told is each user record of its transcript, and
   its answer in a turn what it wrote after its last call, as for the main
   agent. A turn's messages are the agent's text before its last call.
-- **Models and context:** each model request's model, subagents' included,
-  and the largest context a main-agent request sent: its input tokens, with
-  those read from the cache and written to it.
+- **Models and context:** each model request's model, subagents' included;
+  the largest context a main-agent request sent in each turn, and a
+  subagent's request until its next prompt: its input tokens, with those read
+  from the cache and written to it.
 - **Compactions and API errors:** Claude Code's `compact_boundary` records of
   the main agent, their time, whether asked for and the tokens before; and its
   `api_error` records, their time, attempt, retries allowed and reason, the

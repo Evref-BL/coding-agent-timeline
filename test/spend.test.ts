@@ -19,7 +19,8 @@ const A = "cccc0001-0000-4000-8000-000000000001",
   K = "cccc0002-0000-4000-8000-000000000002",
   B = "cccc0003-0000-4000-8000-000000000003",
   C = "cccc0004-0000-4000-8000-000000000004",
-  D = "cccc0005-0000-4000-8000-000000000005";
+  D = "cccc0005-0000-4000-8000-000000000005",
+  E = "cccc0006-0000-4000-8000-000000000006";
 const T = (h: number, m = 0, s = 0) =>
   `2026-12-01T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.000Z`;
 const at = (h: number, m = 0) => Date.parse(T(h, m)) / 1000;
@@ -126,11 +127,62 @@ before(() => {
     .say("2026-10-25T00:30:00.000Z", [text("One.")], usage(0, 40_000, 0, 0))
     .say("2026-10-25T01:30:00.000Z", [text("Two.")], usage(0, 40_000, 0, 0));
   put(path.join(tmp, "clock", ".claude", "projects", folderOf(par), `${D}.jsonl`), d.lines);
+
+  // In triggers, E: what each request read before it. Its agent's requests
+  // read a prompt, a subagent's report, a notification after a failed
+  // request, and a compaction; its subagent's, its task, a follow-up, and
+  // nothing.
+  const one = usage(0, 4000, 0, 0);
+  const e = session(E, par)
+    .prompt(T(11), "Start")
+    .call(T(11, 0, 4), "toolu_e1", "Agent", { description: "Help" }, one)
+    .result(T(11, 1), "toolu_e1", [text("Helped.")], false, { toolUseResult: { status: "completed", agentId: "help" } })
+    .say(T(11, 1, 5), [text("Thanks.")], one)
+    .prompt(
+      T(11, 20),
+      '<task-notification>\n<summary>Background command "npm test" completed</summary>\n</task-notification>',
+      {
+        origin: { kind: "task-notification" },
+      },
+    )
+    .raw({
+      type: "system",
+      subtype: "api_error",
+      uuid: "cccc0006-x1",
+      sessionId: E,
+      timestamp: T(11, 20, 1),
+      level: "error",
+      error: { message: "Overloaded" },
+      retryAttempt: 1,
+      maxRetries: 10,
+      retryInMs: 500,
+    })
+    .say(T(11, 20, 5), [text("Tests pass.")], one)
+    .raw({
+      type: "system",
+      subtype: "compact_boundary",
+      uuid: "cccc0006-x2",
+      sessionId: E,
+      timestamp: T(11, 30),
+      level: "info",
+      content: "Conversation compacted",
+      compactMetadata: { trigger: "auto", preTokens: 160_000 },
+    })
+    .prompt(T(11, 30, 1), "This session is being continued from a previous conversation.", { isCompactSummary: true })
+    .say(T(11, 30, 5), [text("Going on.")], one);
+  put(path.join(tmp, "triggers", ".claude", "projects", folderOf(par), `${E}.jsonl`), e.lines);
+  const help = session(E, par, { tag: "s" })
+    .prompt(T(11, 0, 5), "Help", { isSidechain: true })
+    .say(T(11, 0, 6), [text("On it.")], { ...one, sidechain: true })
+    .prompt(T(11, 0, 30), "Also the tests", { isSidechain: true, origin: { kind: "coordinator" } })
+    .say(T(11, 0, 40), [text("And the tests.")], { ...one, sidechain: true })
+    .say(T(11, 0, 50), [text("Done.")], { ...one, sidechain: true });
+  put(path.join(tmp, "triggers", ".claude", "projects", folderOf(par), E, "subagents", "agent-help.jsonl"), help.lines);
 });
 
 /** Runs `f` on the sessions written in `config`: C alone elsewhere, D alone
- * in clock. */
-function under<T>(config: "elsewhere" | "clock", f: () => T): T {
+ * in clock, E alone in triggers. */
+function under<T>(config: "elsewhere" | "clock" | "triggers", f: () => T): T {
   const was = process.env.CLAUDE_CONFIG_DIR;
   process.env.CLAUDE_CONFIG_DIR = path.join(tmp, config, ".claude");
   try {
@@ -360,6 +412,45 @@ test("keeps a session's, a subagent's or a turn's requests alone", () => {
   assert.throws(
     () => cost({ of: "not a reference" }),
     (e) => e instanceof ArgumentError && e.arg === "of",
+  );
+});
+
+test("tells what each request read before it, each in one trigger", () => {
+  const rows = under("triggers", () => got<RequestRow>({ by: ["request"], order: "time" })).rows!;
+  assert.deepEqual(
+    rows.map((r) => [r.agent ? "subagent" : "agent", r.trigger, r.gap ?? null, r.retries ?? 0]),
+    [
+      ["agent", "prompt", null, 0],
+      ["subagent", "task", null, 0],
+      ["subagent", "follow-up", 34, 0],
+      ["subagent", "none", 10, 0],
+      ["agent", "subagent", 61, 0],
+      ["agent", "notification", 1140, 1],
+      ["agent", "compaction", 600, 0],
+    ],
+  );
+  // What each read last of its trigger opens, but nothing.
+  for (const r of rows) {
+    if (r.trigger === "none") assert.equal(r.after, undefined);
+    else assert.ok(!isMissing(under("triggers", () => resolve(r.after!))), `${r.trigger}: ${r.after}`);
+  }
+  // Counted by trigger, the rows add up to the total.
+  const by = under("triggers", () => got({ by: ["trigger"] }));
+  assert.equal(by.rows!.length, 7);
+  assert.equal(
+    by.rows!.reduce((n, r) => n + r.requests, 0),
+    by.total!.requests,
+  );
+  // A's agent reads its subagent's report; the subagent goes on after its
+  // task with nothing new.
+  assert.deepEqual(
+    got({ until: at(12), by: ["trigger", "who"] }).rows!.map((r) => [r.trigger, r.who, r.requests, r.cost]),
+    [
+      ["prompt", "agent", 1, 2.01],
+      ["subagent", "agent", 1, 2],
+      ["task", "subagent", 1, 1.46],
+      ["none", "subagent", 1, 0.65],
+    ],
   );
 });
 

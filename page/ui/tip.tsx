@@ -55,7 +55,7 @@ import { state } from "../state.ts";
 import { sessionName } from "../search.ts";
 import { MAC, tip } from "../dom.ts";
 import { CTX_MAX } from "../controls.ts";
-import { lanes, markedPrs, sessionLane, stepAt } from "../layout.ts";
+import { agentLane, lanes, markedPrs, sessionLane, stepAt } from "../layout.ts";
 import { markers, targetOf } from "../markers.ts";
 import { anchorText, targetName } from "../refs.ts";
 import { soloed } from "../lanes.ts";
@@ -280,6 +280,16 @@ export function timelineTip(h): ComponentChildren {
           <b>{`${p.cx.toLocaleString()} tokens of context`}</b> <span class="k">{`· ${fmt(p.t)}`}</span>
           <div class="k">{`This turn's largest request; the page's largest is ${CTX_MAX.toLocaleString()}.`}</div>
           <div class="k">{sessionName(p.s)}</div>
+        </>
+      );
+    }
+    case "actx": {
+      const p = AP[h.j];
+      return (
+        <>
+          <b>{`${p.cx.toLocaleString()} tokens of context`}</b> <span class="k">{`· ${fmt(p.t)}`}</span>
+          <div class="k">{`This subagent's largest request until its next prompt; the page's largest is ${CTX_MAX.toLocaleString()}.`}</div>
+          <div class="k">{agentName(p.g)}</div>
         </>
       );
     }
@@ -534,6 +544,7 @@ export function timelineTip(h): ComponentChildren {
         <>
           <b>{agentName(g)}</b> <span class="k">{`· subagent of ${sessionName(AG[g][0])}`}</span>
           <div class="k">{`${fmt(cS[cs[0]])} – ${fmt(agentEnd[g])} · ${counted(cs.length, "call")}`}</div>
+          {meter(lanes[agentLane[g]], "call")}
           {AG[g][1] >= 0 ? <div class="k">click for the call that started it</div> : null}
         </>
       );
