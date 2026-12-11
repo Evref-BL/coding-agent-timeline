@@ -213,17 +213,20 @@ export function readTranscripts(
         ts.push(t);
       }
       if (m.kind !== "text" || !m.text) return;
-      const key = keyOf(m.id, sid, t);
+      // A subagent's own: Codex names a message by its line in its thread,
+      // and each subagent's thread is a file of its own. A copy of another
+      // agent's message is that agent's.
+      const key = m.agent ? `${keyOf(m.id, sid, t)}\0${m.agent}` : keyOf(m.id, sid, t);
       if (!m.agent && !texts.has(key)) texts.set(key, [sid, t, seq, m.text]);
-      if (m.agent && !subTexts.has(key)) subTexts.set(key, [sid, m.agent, t, seq, m.text]);
+      if (m.agent && !m.copied && !subTexts.has(key)) subTexts.set(key, [sid, m.agent, t, seq, m.text]);
       return;
     }
     if (m.agent) {
       // A prompt to a subagent: the one that starts it, each sent to it
       // after, queued while it works or not, and a notification of its
       // background work; not a summary or a mark the host gave it.
-      const uid = keyOf(m.id, sid, t);
-      if ((m.kind === "task" || m.kind === "notification") && !subPrompts.has(uid))
+      const uid = `${keyOf(m.id, sid, t)}\0${m.agent}`;
+      if ((m.kind === "task" || m.kind === "notification") && !m.copied && !subPrompts.has(uid))
         subPrompts.set(uid, { sid, id: m.id, agent: m.agent, t, text: strip(m.text) });
       return;
     }

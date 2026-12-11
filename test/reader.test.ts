@@ -856,6 +856,27 @@ test("the page reads every task a subagent was given, no prompt in the host's wo
   assert.deepEqual([own.title, own.copiedTitle], [null, "Line count"]);
 });
 
+test("a subagent's prompt copied into another subagent's transcript counts once", () => {
+  const S = "9c700000-0000-4000-8000-000000000001";
+  const a = session(S, "/work/t", { tag: "a" })
+    .prompt(T(1), "Read the menu", { isSidechain: true })
+    .say(T(2), [text("Soup.")], { sidechain: true });
+  const b = session(S, "/work/t", { tag: "b" })
+    .raw(a.lines[0])
+    .say(T(5), [text("Cheap.")], { sidechain: true });
+  const c = readCase({
+    [`-work-t/${S}.jsonl`]: session(S, "/work/t").prompt(T(0), "Ask two").lines,
+    [`-work-t/${S}/subagents/agent-a01.jsonl`]: a.lines,
+    [`-work-t/${S}/subagents/agent-b01.jsonl`]: b.lines,
+  });
+  const t = readTranscripts(c.found, { detailOf: () => "", pluginFields: () => null });
+  assert.deepEqual(
+    [...t.subPrompts.values()].map((x) => x.text),
+    ["Read the menu"],
+  );
+  assert.deepEqual([...t.subTexts.values()].map(([, agent, , , x]) => [agent, x]).length, 2);
+});
+
 test("the host's words in the person's place, and the person's own whatever they start with", () => {
   const H = "9f000000-0000-4000-8000-000000000001";
   const c = readCase({

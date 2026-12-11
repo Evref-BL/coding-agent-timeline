@@ -115,11 +115,11 @@ export const COMMANDS = {
       who: { type: "string", help: "agent (the sessions' own requests) or subagent" },
       basis: {
         type: "string",
-        help: "which requests --since and --until hold: requests (the default), those made in that time; or turns, all the requests of the turns started in it, their subagents' included; turns on a page, which holds each turn's figures",
+        help: "which requests --since and --until hold: requests (the default), those made in that time; or turns, all the requests of the turns started in it, their subagents' included; turns on a page by default",
       },
       by: {
         type: "list",
-        help: "count by who (the default), agent, session, turn, model, project, day, week, hour or trigger, what each request read before it; two, as session then who; or request alone, each request a row; on a page, by turn (the default), session, project, day, week or hour",
+        help: "count by who (the default), agent, session, turn, model, project, day, week, hour or trigger, what each request read before it; two, as session then who; or request alone, each request a row; on a page, by turn by default, and never by model or trigger, which a page does not hold",
       },
       order: {
         type: "string",

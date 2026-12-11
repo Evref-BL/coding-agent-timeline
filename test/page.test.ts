@@ -14,7 +14,7 @@ import { answer } from "../lib/ask.ts";
 import type { Missing, ResolveAnswer, SearchAnswer, SessionsAnswer } from "../lib/access.ts";
 import { ArgumentError, BuildError } from "../lib/errors.ts";
 import { cost } from "../lib/spend.ts";
-import type { CostAnswer } from "../lib/spend.ts";
+import type { CostAnswer, CostRow, RequestRow } from "../lib/spend.ts";
 import { calls, events } from "../lib/work.ts";
 import type { CallsAnswer } from "../lib/work.ts";
 import { makeFixture } from "./fixture/make.ts";
@@ -153,29 +153,23 @@ test("a project or a session narrows a page", () => {
   assert.ok(hits.hits.length > 0 && hits.hits.every((h) => h.ref.startsWith(`claude:${C}/`)));
 });
 
-test("a page's cost is by turn, which is what it holds, never by request", () => {
+test("a page's cost is by turn by default, which the page holds with its costs by kind", () => {
   const a = found<CostAnswer>(cost({ page: report }));
-  assert.ok(a.rows?.length && a.rows.every((r) => "turn" in r));
+  assert.ok(a.rows?.length && a.rows.every((r) => "turn" in r && r.costs));
   const here = machineSays<CostAnswer>("cost", "--session", "cccc");
   assert.equal(a.total!.requests, here.total!.requests);
   assert.equal(a.total!.tokens.output, here.total!.tokens.output);
   // A turn with no request is none of its cost's.
   assert.ok(a.rows!.every((r) => r.requests > 0));
-  for (const by of ["who", "agent", "model", "request"])
-    assert.throws(
-      () => cost({ page: report, by: [by] }),
-      (e) => e instanceof ArgumentError && e.arg === "by",
-    );
-  assert.throws(
-    () => cost({ page: report, who: "agent" }),
-    (e) => e instanceof ArgumentError && e.arg === "who",
-  );
-  // A page counts turns started in the window, which is all it can.
+  // A page holds no request's model, nor what it read before.
+  for (const by of ["model", "trigger"])
+    for (const who of [undefined, "agent"])
+      assert.throws(
+        () => cost({ page: report, by: [by], who }),
+        (e) => e instanceof ArgumentError && e.arg === "by",
+      );
+  // A page counts turns started in the window, unless asked otherwise.
   assert.equal(a.window.basis, "turns");
-  assert.throws(
-    () => cost({ page: report, basis: "requests" }),
-    (e) => e instanceof ArgumentError && e.arg === "basis",
-  );
   // Its requests with no price, by the prices it was built with.
   const unpriced = Object.values(a.unpriced ?? {}).reduce((n, k) => n + k, 0);
   assert.equal(a.total!.noPrice ?? 0, unpriced);
@@ -188,6 +182,87 @@ test("a page's cost is by turn, which is what it holds, never by request", () =>
   // One turn alone, by the reference its row gives.
   const one = found<CostAnswer>(cost({ page: report, of: a.rows![0].turn! }));
   assert.deepEqual([one.total!.requests, one.rows!.length], [a.rows![0].requests, 1]);
+});
+
+test("a page's requests are counted as the machine's are: by who, by agent, one by one, or of a subagent", () => {
+  type Row = CostAnswer<CostRow | RequestRow>;
+  const near = (x: number, y: number) => assert.ok(Math.abs(x - y) < 0.015, `${x} is not ${y}`);
+  const page = (o: Parameters<typeof cost>[0]) => found<Row>(cost({ page: timeline, limit: 1000, ...o }));
+  const byWho = page({ by: ["who"] });
+  const here = machineSays<Row>("cost", "--all", "--by", "who", "--limit", "1000");
+  // A page counts an hour's cache writes with the rest.
+  const folded = ({ cacheWrite1h, ...t }: CostRow["tokens"]) =>
+    cacheWrite1h ? { ...t, cacheWrite: (t.cacheWrite ?? 0) + cacheWrite1h } : t;
+  const rows = (a: Row) => (a.rows as CostRow[]).map((r) => [r.who, r.requests, folded(r.tokens)]);
+  assert.deepEqual(rows(byWho), rows(here));
+  assert.ok(rows(byWho).some(([w]) => w === "subagent"));
+  near(byWho.total!.cost, here.total!.cost);
+  // The mean context, and how many agents made them; not what a page
+  // does not hold.
+  assert.deepEqual(byWho.total!.context, here.total!.context);
+  assert.equal(byWho.total!.agents, here.total!.agents);
+  assert.equal(byWho.total!.costs, undefined);
+  assert.equal(byWho.total!.fresh, undefined);
+  // By agent, each the machine's.
+  const byAgent = page({ by: ["agent"] }).rows as CostRow[];
+  const agents = machineSays<Row>("cost", "--all", "--by", "agent", "--limit", "1000").rows as CostRow[];
+  assert.deepEqual(
+    new Map(byAgent.map((r) => [r.agent, r.requests])),
+    new Map(agents.map((r) => [r.agent, r.requests])),
+  );
+  // A subagent alone, by its reference.
+  const sub = byAgent.find((r) => r.agent!.split("/").length > 1)!;
+  const of = page({ of: sub.agent! });
+  assert.deepEqual([of.total!.requests, of.total!.tokens], [sub.requests, sub.tokens]);
+  assert.equal(
+    page({ who: "subagent" }).total!.requests,
+    (here.rows as CostRow[]).find((r) => r.who === "subagent")!.requests,
+  );
+  // Either side of a time, and from it.
+  const at = Date.parse((page({ by: ["request"], basis: "requests", order: "time" }).rows as RequestRow[])[3].t) / 1000;
+  const halves = page({ by: ["who"], basis: "requests", split: at });
+  assert.equal(halves.before!.requests + halves.after!.requests, byWho.total!.requests);
+  assert.ok(halves.before!.requests > 0 && halves.after!.requests > 0);
+  assert.equal(page({ by: ["who"], basis: "requests", since: at }).total!.requests, halves.after!.requests);
+  // One by one, each a reference the page opens, and no model, costs by
+  // kind nor trigger.
+  const each = page({ by: ["request"], basis: "requests" });
+  assert.equal(each.window.basis, "requests");
+  assert.equal(each.rows!.length, byWho.total!.requests);
+  for (const r of each.rows as RequestRow[]) {
+    assert.deepEqual([r.model, r.costs, r.trigger], [undefined, undefined, undefined]);
+    assert.ok(!isMissing(resolve(r.request, { page: timeline })), r.request);
+  }
+});
+
+test("a page's turns and its requests agree on what each turn holds", () => {
+  const turns = found<CostAnswer>(cost({ page: timeline, limit: 1000 })).rows!;
+  const requests = found<CostAnswer>(cost({ page: timeline, basis: "requests", limit: 1000 })).rows!;
+  const of = new Map(requests.map((r) => [r.turn, r]));
+  assert.ok(turns.length > 0);
+  for (const t of turns) {
+    const r = of.get(t.turn)!;
+    assert.ok(r, t.turn);
+    assert.deepEqual([r.requests, r.tokens], [t.requests, t.tokens], t.turn);
+    assert.ok(Math.abs(r.cost - t.cost) < 0.015, t.turn);
+  }
+});
+
+test("a page built before it held each request still counts its turns, and says why it counts no request", () => {
+  const older = changed(report, (d) => {
+    delete d.requests;
+    delete d.agentRequests;
+  });
+  assert.ok(found<CostAnswer>(cost({ page: older })).total!.requests > 0);
+  for (const [arg, o] of [
+    ["who", { who: "agent" }],
+    ["by", { by: ["request"] }],
+    ["basis", { basis: "requests" }],
+  ] as const)
+    assert.throws(
+      () => cost({ page: older, ...o }),
+      (e) => e instanceof ArgumentError && e.arg === arg && /built again/.test(e.message),
+    );
 });
 
 test("a page's events are its releases and the settings its calls wrote, not its plugins or versions", () => {

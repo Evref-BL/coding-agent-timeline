@@ -599,11 +599,16 @@
               }
             ],
             "description": "what it would cost at API list prices, in US dollars; null when its model has no known price"
+          },
+          {
+            "type": "integer",
+            "minimum": -1,
+            "description": "the turn whose figures hold it: an index into prompts, or -1 for none"
           }
         ],
         "items": false,
-        "minItems": 8,
-        "maxItems": 8
+        "minItems": 9,
+        "maxItems": 9
       },
       "description": "the subagents' model requests, in time order"
     },
