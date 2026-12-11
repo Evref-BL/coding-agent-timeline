@@ -257,9 +257,10 @@ ${option(
   --project-env V  mcp only: look from the folder in the variable V, such as
                    CLAUDE_PROJECT_DIR, not the folder it runs in`;
 
-/** A command's answer to a mistake in its arguments: status 2. */
-function usageError(synopsis: string, command: string, message: string): number {
-  process.stderr.write(`${synopsis}\n${command}: ${message}; --help says more\n`);
+/** A command's answer to a mistake in its arguments: what is wrong, in one
+ * line, and status 2. --help gives the usage. */
+function usageError(command: string, message: string): number {
+  process.stderr.write(`${command}: ${message}; --help says more\n`);
   return 2;
 }
 
@@ -304,7 +305,7 @@ export async function main(argv: string[]): Promise<number> {
       tokens: true,
     }));
   } catch (e) {
-    return usageError(timelineSynopsis(), TIMELINE, (e as Error).message);
+    return usageError(TIMELINE, (e as Error).message);
   }
   const first = tokens.find((t) => t.kind === "positional");
   if (first?.value === "report") {
@@ -327,7 +328,6 @@ export async function main(argv: string[]): Promise<number> {
     const option = unknownOption(e);
     const name = option?.replace(/^-+/, "");
     return usageError(
-      timelineSynopsis(),
       TIMELINE,
       name && Object.hasOwn(REPORT_OPTIONS, name)
         ? `${option} is not an option of the timeline; report takes it`
@@ -338,8 +338,7 @@ export async function main(argv: string[]): Promise<number> {
     process.stdout.write(timelineHelp() + "\n");
     return 0;
   }
-  if (positionals.length)
-    return usageError(timelineSynopsis(), TIMELINE, `no command ${JSON.stringify(positionals[0])}`);
+  if (positionals.length) return usageError(TIMELINE, `no command ${JSON.stringify(positionals[0])}`);
   return running(async () => {
     const page = await build({
       since: args.since,
@@ -363,7 +362,7 @@ async function mcp(argv: string[]): Promise<number> {
       options: { "project-env": { type: "string" }, help: { type: "boolean", short: "h" } },
     }));
   } catch (e) {
-    return usageError(synopsis, `${TIMELINE} mcp`, (e as Error).message);
+    return usageError(`${TIMELINE} mcp`, (e as Error).message);
   }
   if (args.help) {
     process.stdout.write(`${synopsis}\n\n${MCP_HELP}\n`);
@@ -386,7 +385,7 @@ names, such as CLAUDE_PROJECT_DIR.",
 
 /** The open command: `argv` its arguments, after its name. */
 function open(argv: string[]): number | Promise<number> {
-  const fail = (message: string) => usageError(timelineSynopsis(), TIMELINE, message);
+  const fail = (message: string) => usageError(TIMELINE, message);
   let args, positionals;
   try {
     ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: OPEN_OPTIONS }));
@@ -413,7 +412,7 @@ function open(argv: string[]): number | Promise<number> {
  * JSON says why; 2 for a mistake in its arguments.
  */
 function ask(name: CommandName, argv: string[]): number | Promise<number> {
-  const fail = (message: string) => usageError(timelineSynopsis(), TIMELINE, message);
+  const fail = (message: string) => usageError(TIMELINE, message);
   let args: Given, positionals: string[];
   try {
     const parsed = parseArgs({ args: argv, allowPositionals: true, options: askOptions(name) });
@@ -508,7 +507,7 @@ export async function report(
   // Another tool's report reads no config.json, which may be that tool's.
   plugins = plugins == null ? (own ? null : []) : [plugins].flat();
   const synopsis = own ? timelineSynopsis() : `usage: ${reportSynopsis(command, synopsisIndent ?? 7)}`;
-  const fail = (message: string) => usageError(synopsis, own ? TIMELINE : command, message);
+  const fail = (message: string) => usageError(own ? TIMELINE : command, message);
   let args, positionals;
   try {
     ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: REPORT_OPTIONS }));
