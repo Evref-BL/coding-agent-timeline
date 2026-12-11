@@ -481,6 +481,14 @@ function nestedCall(item: Dict): { name: string; input: unknown; cwd: string | n
   }
 }
 
+/** What a command the exec tool ran printed, after its exit code where it
+ * is not 0, as Claude Code writes a shell's. */
+function commandOutput(item: Dict): unknown {
+  const out = item.aggregated_output;
+  if (item.type !== "CommandExecution" || typeof item.exit_code !== "number" || item.exit_code === 0) return out;
+  return `Exit code ${item.exit_code}` + (typeof out === "string" && out ? "\n" + out : "");
+}
+
 // The kinds of line read, and of event; the others are counted as unread
 // where known, else as unknown.
 const KNOWN_LINES: ReadonlySet<string> = new Set([
@@ -1206,7 +1214,7 @@ function read(
                 call: id,
                 tool: call.name,
                 outcome: call.failed ? "error" : "ok",
-                content: item.result ?? item.error ?? item.aggregated_output ?? null,
+                content: item.result ?? item.error ?? commandOutput(item) ?? null,
                 turn: inTurn,
                 subagent: null,
                 run: null,

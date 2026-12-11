@@ -23,10 +23,10 @@ const FAIL_BASE: [cls: string, pattern: string, flags: string][] = [
   [
     "declined",
     String.raw`user doesn't want to proceed|user (?:rejected|declined|denied)|denied by the user|` +
-      String.raw`request interrupted by user|tool use was rejected|tool call interrupted`,
+      String.raw`request interrupted by user|tool use was rejected|tool call interrupted|aborted by (?:the )?user`,
     "i",
   ],
-  ["exit code", String.raw`^Exit code \d+`, ""],
+  ["exit code", String.raw`^Exit code -?\d+`, ""],
   [
     "input schema",
     String.raw`InputValidationError|invalid (?:method )?param|invalid arguments?\b|input schema|` +
@@ -92,9 +92,30 @@ export function textOf(content: unknown): string {
   return "";
 }
 
+// The lines Codex writes before a tool's output: its chunk, the time, the
+// exit code, the tokens, or a script's outcome; then `Output:`.
+const CODEX_HEAD = new Pattern(
+  String.raw`^(?:(?:(?:Chunk ID|Wall time|Process exited with code|Process running with session ID|` +
+    String.raw`Original token count|Script (?:failed|completed))\b|Exit code:)[^\n]*\n){1,6}Output:(?:\n|$)` +
+    String.raw`(?:Total output lines: \d+\n)?`,
+);
+const CODEX_EXIT = new Pattern(String.raw`(?:Process exited with code|Exit code:?) (-?\d+)`);
+const SCRIPT_ERROR = new Pattern(String.raw`^\s*Script error\n`);
+const SCRIPT_FAILED = new Pattern(String.raw`^Script failed\n`);
+
+/** A Codex tool's output without the lines Codex writes before it, and
+ * the exit code they give, or null where they give none. */
+function codexOutput(text: string): [output: string, exit: string | null] {
+  const head = CODEX_HEAD.match(text);
+  if (!head) return [SCRIPT_FAILED.sub("", text), null];
+  const exit = CODEX_EXIT.search(head[0]);
+  const output = text.slice(head[0].length);
+  return [SCRIPT_ERROR.sub("", output), exit && exit[1] !== "0" ? exit[1] : null];
+}
+
 const TAG = new Pattern(String.raw`</?tool_use_error>`);
 const JSON_FIELD = new Pattern(String.raw`"(?:summary|message|error)"\s*:\s*"((?:[^"\\]|\\.){1,400})"`);
-const EXIT_CODE = new Pattern(String.raw`Exit code \d+`);
+const EXIT_CODE = new Pattern(String.raw`Exit code -?\d+`);
 const USER_SAID = new Pattern(String.raw`(the user said:).*`, "is");
 const SPACES = new Pattern(String.raw`\s+`);
 
@@ -103,11 +124,33 @@ const SPACES = new Pattern(String.raw`\s+`);
  * printed first. */
 export function failMessage(content: unknown): string {
   let text = textOf(content);
-  if (!text && Array.isArray(content)) text = cut(dumps(content), 2000);
+  // A part that holds no text, or an error as a dict: read as JSON.
+  if (
+    !text &&
+    (Array.isArray(content) ||
+      (isDict(content) && (content.error != null || content.message != null || content.summary != null)))
+  )
+    text = cut(dumps(content), 2000);
   let raw = strip(text);
   const host = raw.startsWith("<tool_use_error>");
   raw = strip(TAG.sub("", raw));
-  if (raw.startsWith("{")) {
+  const [output, code] = codexOutput(raw);
+  let exit = code;
+  if (output !== raw) {
+    raw = strip(output);
+    // An MCP tool's answer under Codex's lines: its content, as JSON. A
+    // shell's output is read as Claude Code's is, by its first line.
+    if (exit === null && (raw.startsWith("[") || raw.startsWith("{"))) {
+      let inner = "";
+      try {
+        inner = textOf(JSON.parse(raw));
+      } catch {
+        // Not JSON: the output is the message.
+      }
+      if (inner) raw = strip(inner);
+    }
+  }
+  if (exit === null && raw.startsWith("{")) {
     let j: unknown,
       parsed = true;
     try {
@@ -117,7 +160,12 @@ export function failMessage(content: unknown): string {
     }
     if (parsed) {
       let got: unknown = raw;
-      if (isDict(j)) {
+      if (isDict(j) && typeof j.output === "string" && isDict(j.metadata) && j.error == null && j.summary == null) {
+        // A Codex tool's output with its exit code, as JSON.
+        got = j.output;
+        const code = j.metadata.exit_code;
+        if (typeof code === "number" && code !== 0) exit = String(code);
+      } else if (isDict(j)) {
         const err = j.error ?? null;
         got = or(j.summary, isDict(err) ? err.message : err, j.message, raw);
       }
@@ -128,6 +176,7 @@ export function failMessage(content: unknown): string {
     }
   }
   const lines = splitLines(raw).map(strip).filter(Boolean);
+  if (exit !== null) lines.unshift(`Exit code ${exit}`);
   if (!lines.length) return (host ? "<tool_use_error>" : "") + "(no message)";
   let msg = lines[0];
   if (EXIT_CODE.fullmatch(msg) && lines.length > 1) msg += " · " + lines[1];

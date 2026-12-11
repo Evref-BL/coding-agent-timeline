@@ -8,6 +8,7 @@ import type { Scope } from "./access.ts";
 import { ArgumentError } from "./errors.ts";
 import { fieldNames } from "./filter.ts";
 import { dayNumber, timeOf } from "./time.ts";
+import { shippedPlugins } from "./build.ts";
 import { page } from "./page.ts";
 import { cost } from "./spend.ts";
 import { calls, events, prs } from "./work.ts";
@@ -91,13 +92,16 @@ export const COMMANDS = {
     args: { page: PAGE },
   },
   calls: {
-    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first: each one's reference, tool, arguments in short, seconds until its result, and whether it failed; or counts of them.",
+    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first: each one's reference, tool, arguments in short, seconds until its result, and whether it failed, with its failure class and message; or counts of them, by pattern each with its newest call.",
     args: {
       tool: TOOL,
       args: ARGS,
       who: { type: "string", help: "agent (the session's own calls) or subagent" },
       failed: { type: "boolean", help: "only the calls that failed" },
-      by: { type: "list", help: "count by tool, day, week, hour, session or project instead; two, as day then tool" },
+      by: {
+        type: "list",
+        help: "count by tool, day, week, hour, session, project, failure (its class) or pattern instead; two, as day then tool",
+      },
       split: { type: "time", help: "count each side of this time apart, with its sessions and turns" },
       ...WHERE,
       session: SESSION,
@@ -283,8 +287,8 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         throw new ArgumentError('search takes the words to look for, such as price list or "a phrase"');
       return search({ ...scope, query, who: list("who"), kinds: list("kind"), limit });
     }
-    case "calls":
-      return calls({
+    case "calls": {
+      const o = {
         ...scope,
         tools: list("tool"),
         args: list("args"),
@@ -293,7 +297,11 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         by: list("by"),
         split: time("split"),
         limit,
-      });
+      };
+      // Every plugin's failure rules: they read its tools' messages wherever
+      // they appear.
+      return shippedPlugins().then((plugins) => calls({ ...o, plugins }));
+    }
     case "cost":
       return cost({
         ...scope,

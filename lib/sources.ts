@@ -220,6 +220,8 @@ export interface ResultRecord extends RecordBase {
   /** The workflow run the call started, by its id, where the host names it:
    * its agents are the subagents whose source has that run. */
   run: string | null;
+  /** Read from a page: the class the page gave its failure. */
+  failure?: string;
 }
 
 /** What a usage record's counts are of: one model response whole, one so far,
