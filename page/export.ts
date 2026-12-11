@@ -296,6 +296,13 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
     }
     return gMap[g] + 1;
   });
+  // And those whose requests in range are of the sessions kept, which may
+  // have made no call in it.
+  for (const [t, g] of AREQ) {
+    if (t < A || t > B || gMap[g] >= 0 || sMap[AG[g][0]] < 0) continue;
+    gMap[g] = agents.length;
+    agents.push([sMap[AG[g][0]], AG[g][1] >= 0 ? cMap[AG[g][1]] : -1, ...(AG[g][2] ? [AG[g][2]] : [])]);
+  }
   // Their prompts in range, the texts as kept.
   const apMap = new Int32Array(AP.length).fill(-1),
     agentPrompts = [];
@@ -322,11 +329,22 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
       cx: p.cx,
     });
   });
-  // The requests in range of the sessions and subagents kept.
+  // The requests in range of the sessions and subagents kept; a subagent's
+  // with the turn whose figures hold it.
   const requestsOf = (list, laneMap, turnMap) =>
     list
       .filter(([t, lane]) => t >= A && t <= B && laneMap[lane] >= 0)
-      .map(([t, lane, turn, ...rest]) => [T(t), laneMap[lane], turn >= 0 ? turnMap[turn] : -1, ...rest]);
+      .map(([t, lane, turn, i, o, cr, cw, c, held]) => [
+        T(t),
+        laneMap[lane],
+        turn >= 0 ? turnMap[turn] : -1,
+        i,
+        o,
+        cr,
+        cw,
+        c,
+        ...(held === undefined ? [] : [held >= 0 ? (pMap[held] ?? -1) : -1]),
+      ]);
   const repos = [],
     rIdx = new Map(),
     commits = [],

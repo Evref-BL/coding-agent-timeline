@@ -170,8 +170,8 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
 
   /** A model request: when, whose, the turn it is part of, its tokens of
    * each kind and its cost. */
-  const request = (whose: string, who: string, turns: string, turn: string) =>
-    z.tuple([
+  const requestFields = (whose: string, who: string, turns: string, turn: string) =>
+    [
       time("when it was made"),
       index(whose, who),
       ref(turns, turn),
@@ -184,7 +184,13 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .min(0)
         .nullable()
         .describe("what it would cost at API list prices, in US dollars; null when its model has no known price"),
-    ]);
+    ] as const;
+  const request = z.tuple(requestFields("sessions", "its session", "prompts", "its turn"));
+  /** A subagent's, with the turn of its session whose figures hold it. */
+  const agentRequest = z.tuple([
+    ...requestFields("agents", "its subagent", "agentPrompts", "the prompt it worked for"),
+    ref("prompts", "the turn whose figures hold it"),
+  ]);
 
   const agentPrompt = z
     .object({
@@ -430,14 +436,8 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .describe("by call, the agent that made it: 0 the main agent, k + 1 the k-th of agents")
         .optional(),
       agentPrompts: z.array(agentPrompt).describe("the prompts to subagents, in time order").optional(),
-      requests: z
-        .array(request("sessions", "its session", "prompts", "its turn"))
-        .describe("the main agents' model requests, in time order")
-        .optional(),
-      agentRequests: z
-        .array(request("agents", "its subagent", "agentPrompts", "the prompt it worked for"))
-        .describe("the subagents' model requests, in time order")
-        .optional(),
+      requests: z.array(request).describe("the main agents' model requests, in time order").optional(),
+      agentRequests: z.array(agentRequest).describe("the subagents' model requests, in time order").optional(),
       failClasses: strings("the classes of failure, which fails name by index"),
       fails: z
         .array(z.int().min(0))
@@ -566,6 +566,7 @@ export type Session = z.output<typeof strict.session>;
 export type Prompt = z.output<typeof strict.prompt>;
 export type AgentPrompt = z.output<typeof strict.agentPrompt>;
 export type Request = NonNullable<PageData["requests"]>[number];
+export type AgentRequest = NonNullable<PageData["agentRequests"]>[number];
 export type Commit = z.output<typeof strict.commit>;
 export type PullRequest = z.output<typeof strict.pr>;
 export type Release = z.output<typeof strict.release>;
@@ -669,6 +670,7 @@ function crossCheck(d: PageData, bad: Bad): void {
   d.agentRequests?.forEach((r, i) => {
     into(["agentRequests", i, 1], r[1], G, "agents");
     into(["agentRequests", i, 2], r[2], d.agentPrompts?.length ?? 0, "agentPrompts", true);
+    into(["agentRequests", i, 8], r[8], P, "prompts", true);
   });
 
   const f = d.fails;

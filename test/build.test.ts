@@ -411,6 +411,18 @@ test("a subagent still at work when the next prompt comes counts in the turn tha
       [10, 1, false],
     ],
   );
+  // It made no call, and is a subagent all the same: its prompt, and its
+  // request in the turn whose figures hold it.
+  assert.deepEqual(data.agents, [[0, 0, "agent-long"]]);
+  assert.deepEqual(data.callAgents, [0]);
+  assert.deepEqual(
+    data.agentPrompts.map((p) => [p.g, p.x]),
+    [[0, "Look long"]],
+  );
+  assert.deepEqual(
+    data.agentRequests!.map(([, g, j, , o, , , , k]) => [g, j, o, k]),
+    [[0, 0, 1000, 0]],
+  );
 });
 
 test("when GitLab does not answer, its last answer is taken again", { skip: scripts }, () => {
@@ -1258,7 +1270,7 @@ test("a subagent's request is in the prompt sent before it, to the fraction of a
   const { agentRequests } = requestsOf(
     read as never,
     { sidx: new Map([[sid, 0]]), t0, inWin: () => true } as never,
-    { shownAt: () => -1 } as never,
+    { shownAt: () => -1, heldBy: () => -1 } as never,
     { agents: [[0, "a"]], aidx: new Map([[`${sid}\0a`, 0]]) } as never,
     [
       { g: 0, t: 0, x: "first", n: 1 },

@@ -16,7 +16,7 @@ import type { Missing, ResolveAnswer, SearchAnswer, SessionsAnswer, TurnAnswer }
 import type { CallsAnswer } from "../lib/work.ts";
 import { codex } from "../lib/hosts/codex.ts";
 import type { CallRecord, MessageRecord, ResultRecord, SourceRecord, UsageRecord } from "../lib/sources.ts";
-import { CODEX, makeCodex, makeCountsOnly, meta, write } from "./fixture/codex.ts";
+import { CODEX, Rollout, makeCodex, makeCountsOnly, meta, write } from "./fixture/codex.ts";
 
 process.env.TZ = "Europe/Paris";
 const M = CODEX.main,
@@ -632,6 +632,58 @@ test("a subagent is the call's that spawned it, whatever copy of that call is re
     const own = of([M]);
     assert.ok(own);
     assert.equal(of([M, COPY]), own);
+  } finally {
+    if (was === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = was;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("subagents whose messages Codex wrote on the same line of their threads keep each its own", () => {
+  // Codex writes no id on a message: its line in its thread names it, and
+  // each subagent's thread is a file of its own.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "timeline-codex-lines-")),
+    home = path.join(root, "codex"),
+    was = process.env.CODEX_HOME;
+  const P = "019a0000-0000-7000-8000-0000000001a1",
+    A = "019a0000-0000-7000-8000-0000000001a2",
+    B = "019a0000-0000-7000-8000-0000000001a3";
+  const at = (s: number) => `2026-11-05T10:00:0${s}.000Z`;
+  try {
+    write(
+      home,
+      P,
+      at(0),
+      new Rollout(P).add(at(0), "session_meta", meta(P, at(0), root)).user(at(1), "Ask two").lines,
+      false,
+    );
+    for (const [id, s, task, said] of [
+      [A, 2, "Read the menu", "Soup."],
+      [B, 4, "Read the prices", "Cheap."],
+    ] as const) {
+      const spawn = { source: { subagent: { thread_spawn: { parent_thread_id: P, depth: 1 } } } };
+      const r = new Rollout(id)
+        .add(at(s), "session_meta", meta(id, at(s), root, spawn))
+        .user(at(s), task)
+        .agent(at(s + 1), said);
+      write(home, id, at(s), r.lines, false);
+    }
+    process.env.CODEX_HOME = home;
+    const read = readTranscripts(codex.discover(), { detailOf: () => "", pluginFields: () => null });
+    assert.deepEqual(
+      new Map([...read.subPrompts.values()].map((p) => [p.agent, p.text])),
+      new Map([
+        [A, "Read the menu"],
+        [B, "Read the prices"],
+      ]),
+    );
+    assert.deepEqual(
+      new Map([...read.subTexts.values()].map(([, agent, , , text]) => [agent, text])),
+      new Map([
+        [A, "Soup."],
+        [B, "Cheap."],
+      ]),
+    );
   } finally {
     if (was === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = was;

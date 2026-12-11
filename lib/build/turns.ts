@@ -13,6 +13,7 @@ import type {
   PluginData as OutPlugin,
   Prompt as OutPrompt,
   Request as OutRequest,
+  AgentRequest as OutAgentRequest,
 } from "../data.ts";
 import { BuildError } from "../errors.ts";
 import { FAIL_CLASSES } from "../failures.ts";
@@ -47,13 +48,15 @@ const PERSON: ReadonlySet<PromptKind> = new Set(["human", "command", "shell"]);
  * time, and the turn a session was in at a time, as an index into them;
  * the page's prompts, those whose turn is in the window, and the page's
  * prompt a session was in at a time, -1 for none or one the window leaves
- * out; what each turn cost, and the models no price is known of, with how
+ * out, and the page's prompt whose turn's figures hold a request, by its
+ * id in the usage read; what each turn cost, and the models no price is known of, with how
  * many requests each made. */
 export interface Turns {
   plist: Prompt[];
   promptAt: (sid: string, t: number) => number;
   prompts: OutPrompt[];
   shownAt: (sid: string, t: number) => number;
+  heldBy: (mid: string) => number;
   costs: number[];
   unpriced: Map<string, number>;
 }
@@ -107,6 +110,8 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
   // from the cache or written to it.
   const context = plist.map(() => 0);
   const unpriced = new Map<string, number>();
+  // The turn whose figures hold each request.
+  const holder = new Map<string, number>();
   for (const [mid, [sid, t, i, o, cr, cw, cw1h, web, model, fast, reasoning]] of read.usage) {
     if (model && !model.startsWith("<") && !priced(model)) unpriced.set(model, (unpriced.get(model) ?? 0) + 1);
     if (sidx.has(sid)) sessions[sidx.get(sid)!].cost += costOf(model, i, o, cr, cw, cw1h, web, fast);
@@ -120,6 +125,7 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
     // continued from another may, leaves the request to the prompt before it.
     const from = started !== undefined && started <= t ? promptAt(sid, started) : -1;
     const k = from >= 0 ? from : promptAt(sid, t);
+    holder.set(mid, k);
     if (k >= 0) {
       const tk = tokens[k];
       tk[0] += i;
@@ -232,7 +238,11 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
     });
   }
   for (const o of sessions) o.cost = roundTo(o.cost, 2);
-  return { plist, promptAt, prompts, shownAt, costs, unpriced };
+  const heldBy = (mid: string) => {
+    const k = holder.get(mid) ?? -1;
+    return k >= 0 ? pmap[k] : -1;
+  };
+  return { plist, promptAt, prompts, shownAt, heldBy, costs, unpriced };
 }
 
 /** What placing the calls takes beside the turns: the plugins, how calls
@@ -383,6 +393,17 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
       inDepth.answers.push(read.answers.has(cid) ? clipEnds(read.answers.get(cid)!) : null);
     }
   }
+  // A subagent that made requests in the window and no call is among the
+  // agents too, with no call to draw.
+  for (const [mid, [sid, at]] of read.usage) {
+    const agent = read.usageAgent.get(mid);
+    if (!agent || !sidx.has(sid) || !inWin(at, at)) continue;
+    const key = `${sid}\0${agent}`;
+    if (aidx.has(key)) continue;
+    aidx.set(key, agents.length);
+    agents.push([sidx.get(sid)!, agent]);
+    agentSeqs.push([]);
+  }
   return {
     tools,
     details,
@@ -505,15 +526,15 @@ export function subagentTurns(read: Transcripts, placed: Placed, calls: Calls): 
 /** The model requests in the window, each on its own lane: a main agent's
  * with its turn, by the rule its turn's totals follow; a subagent's with the
  * prompt it worked for, the one before it, or its first, by the rule its
- * prompts' context follows. A request whose model has no known price costs
- * null. */
+ * prompts' context follows, and the turn whose totals hold it. A request
+ * whose model has no known price costs null. */
 export function requestsOf(
   read: Transcripts,
   placed: Placed,
   turns: Turns,
   calls: Calls,
   agentPrompts: OutAgentPrompt[],
-): { requests: OutRequest[]; agentRequests: OutRequest[] } {
+): { requests: OutRequest[]; agentRequests: OutAgentRequest[] } {
   const { sidx, t0, inWin } = placed;
   // Each subagent's prompts, when they were sent, as subagentTurns reads
   // them; and where each is in agentPrompts, by subagent and number.
@@ -522,7 +543,7 @@ export function requestsOf(
   for (const ts of times) ts.sort((a, b) => a - b);
   const shown = new Map(agentPrompts.map((p, j) => [`${p.g}\0${p.n}`, j]));
   const requests: OutRequest[] = [],
-    agentRequests: OutRequest[] = [];
+    agentRequests: OutAgentRequest[] = [];
   for (const [mid, [sid, at, i, o, cr, cw, cw1h, web, model, fast]] of read.usage) {
     if (!sidx.has(sid) || !inWin(at, at)) continue;
     const t = Math.trunc(at - t0),
@@ -535,8 +556,8 @@ export function requestsOf(
     const g = calls.aidx.get(`${sid}\0${agent}`);
     if (g === undefined) continue;
     const n = Math.max(1, bisect(times[g], at, true));
-    agentRequests.push([t, g, shown.get(`${g}\0${n}`) ?? -1, i, o, cr, cw, c]);
+    agentRequests.push([t, g, shown.get(`${g}\0${n}`) ?? -1, i, o, cr, cw, c, turns.heldBy(mid)]);
   }
-  const byTime = (a: OutRequest, b: OutRequest) => a[0] - b[0] || a[1] - b[1];
+  const byTime = (a: OutRequest | OutAgentRequest, b: OutRequest | OutAgentRequest) => a[0] - b[0] || a[1] - b[1];
   return { requests: requests.sort(byTime), agentRequests: agentRequests.sort(byTime) };
 }

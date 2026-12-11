@@ -165,7 +165,7 @@ export const promptTurn = (data: PageData, k: number) => data.prompts[k].id ?? `
 
 /** Each subagent's id, by its index in the data: the one its transcript gave
  * it, else one by its place. */
-const agentIdsOf = (data: PageData) => (data.agents ?? []).map(([, , id], k) => id ?? `agent-${k + 1}`);
+export const agentIdsOf = (data: PageData) => (data.agents ?? []).map(([, , id], k) => id ?? `agent-${k + 1}`);
 
 /** The page's locators among `locators` whose records hold one of `ids`, as
  * a record's own or its call's. */

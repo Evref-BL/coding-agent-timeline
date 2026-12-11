@@ -99,15 +99,17 @@ test("the group and lane headers' buttons collapse and expand each group a step,
   await page.click("#expBtn");
   const [data] = await saveExport("subagents.html");
   assert.deepEqual([data.init.subs, data.agents.length, data.callAgents.filter(Boolean).length], [["aaaa1111"], 1, 1]);
-  // And its context, and the requests in range, each on its lane and in its turn.
+  // And its context, and the requests in range, each on its lane and in its
+  // turn, with the turn of its session whose figures hold it.
   assert.equal(data.agentPrompts[0].cx, 2100);
   assert.deepEqual(
     data.agentRequests!.map(([, ...rest]) => rest),
     [
-      [0, 0, 2000, 50, 0, 0, 0.0022],
-      [0, 0, 2100, 30, 0, 0, 0.0022],
+      [0, 0, 2000, 50, 0, 0, 0.0022, 1],
+      [0, 0, 2100, 30, 0, 0, 0.0022, 1],
     ],
   );
+  assert.equal(data.prompts[1].s, data.agents[0][0]);
   assert.ok(data.requests!.length > 0);
   for (const [t, s, k] of data.requests!) {
     assert.equal(data.prompts[k].s, s);

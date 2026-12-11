@@ -158,18 +158,22 @@ refused.
   `evaluate`, as here.
 - `sessions` adds a report's `evidence`: its sections, each with its facts
   and its text, a long text cut in its middle, blanked as all answers are.
-- `cost` counts each turn's figures, which is what a page holds of the
-  requests: by `turn` by default, never by `who`, `agent`, `model` or
-  `request`, nor with `--who`. A turn counts whole at its prompt's time, for
-  `--since`, `--until`, `--split` and the times it is counted by: its
-  `window` says `turns`, and `--basis requests` is refused. `--of` takes a
-  session's or a turn's reference. A page's turn opens at a prompt; on this
-  machine, a turn is the one the host records, and Claude Code also opens
-  one where it gives the agent context itself, as after a compaction. There,
-  `--basis turns` on this machine and on a page count the requests in
-  different turns. A cache write for an
-  hour counts in `cacheWrite`; `webSearch` is what a turn cost beyond its
-  tokens; a page holds no mean context, nor `agents` and `fresh`.
+- `cost` counts by `turn` by default, from each turn's figures. A turn
+  counts whole at its prompt's time, for `--since`, `--until`, `--split` and
+  the times it is counted by: its `window` says `turns`. `webSearch` is what
+  a turn cost beyond its tokens.
+- `cost` counts the page's requests one by one for `--by who`, `agent` or
+  `request`, `--who`, `--basis requests`, and `--of` a subagent. A page holds
+  each request's tokens and cost, its session or subagent, and its turn, but
+  not its model nor what it read before: `--by model` and `--by trigger` are
+  refused, and these answers have no `costs` by kind, `model`, `trigger`,
+  `reasoning` or `fresh`. An older page holds no request: build
+  it again.
+- On a page, a cache write for an hour counts in `cacheWrite`. A page's turn
+  opens at a prompt; on this machine, a turn is the one the host records,
+  and Claude Code also opens one where it gives the agent context itself, as
+  after a compaction. There, `--basis turns` on this machine and on a page
+  count the requests in different turns.
 - `events` answers the page's releases and the settings and guidance its
   calls wrote, as far as what they acted on names the file: without
   `depth`, a call holds only the file's name, which tells `CLAUDE.md`,
