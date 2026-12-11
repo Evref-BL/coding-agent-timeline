@@ -170,6 +170,10 @@ export function readTranscripts(
     usage = new Map<string, Usage>();
   const answers = new Map<string, string>();
   const usageAgent = new Map<string, string>(),
+    // The turn each request is in, by its id; and when each turn started, by
+    // its session and id, the session's own record of it first.
+    usageTurn = new Map<string, string | null>(),
+    turnStarts = new Map<string, { t: number; own: boolean }>(),
     commitLinks = new Map<string, string>(),
     prFromCalls = new Map<string, string[]>();
   // The calls that open a pull request or a merge request: the folder each
@@ -244,6 +248,14 @@ export function readTranscripts(
   const onRecord = (r: SourceRecord) => {
     seq += 1;
     switch (r.type) {
+      case "turn": {
+        const k = `${r.session}\0${r.id}`,
+          old = turnStarts.get(k),
+          own = r.agent === "";
+        if (r.t !== null && (!old || (own && !old.own) || (own === old.own && r.t < old.t)))
+          turnStarts.set(k, { t: r.t, own });
+        return;
+      }
       case "message":
         return message(r);
       case "link":
@@ -278,6 +290,7 @@ export function readTranscripts(
         } else {
           usage.set(mid, [r.session, r.t!, ...got, r.model ?? "", r.fast, r.reasoning] as Usage);
           usageAgent.set(mid, r.agent);
+          usageTurn.set(mid, r.turn);
         }
         return;
       }
@@ -368,6 +381,8 @@ export function readTranscripts(
     results,
     usage,
     usageAgent,
+    usageTurn,
+    turnStarts,
     prlinks,
     commitLinks,
     prFromCalls,

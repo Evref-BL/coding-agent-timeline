@@ -378,6 +378,40 @@ test("records holding what the transcripts never write are read as empty, and th
   );
 });
 
+test("a subagent still at work when the next prompt comes counts in the turn that started it", () => {
+  const config = path.join(tmp, "parallel"),
+    cwd = path.join(machine.HOME, "work", "lab"),
+    sid = "0dd00000-0000-4000-8000-00000000000b";
+  const usage = (o: number) => ({ usage: { input_tokens: 0, output_tokens: o } });
+  const s = session(sid, cwd)
+    .prompt("2026-11-05T10:00:00.000Z", "Look long")
+    .say(
+      "2026-11-05T10:00:04.000Z",
+      [{ type: "tool_use", id: "toolu_p01", name: "Agent", input: { description: "Long" } }],
+      usage(100),
+    )
+    .result("2026-11-05T10:00:05.000Z", "toolu_p01", [text("Started.")], false, {
+      toolUseResult: { status: "async_launched", agentId: "long" },
+    })
+    .prompt("2026-11-05T10:10:00.000Z", "Something else")
+    .say("2026-11-05T10:10:04.000Z", [text("Sure.")], usage(10));
+  const sub = session(sid, cwd, { tag: "s" })
+    .prompt("2026-11-05T10:00:06.000Z", "Look long", { isSidechain: true })
+    .say("2026-11-05T10:12:00.000Z", [text("Found.")], { ...usage(1000), sidechain: true });
+  write(path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`), s.lines);
+  write(path.join(config, "projects", "-x-work-lab", sid, "subagents", "agent-long.jsonl"), sub.lines);
+  const r = run([], { env: alone(config) });
+  assert.equal(r.status, 0, r.log);
+  const data = parse(r.data);
+  assert.deepEqual(
+    data.prompts.map((p) => [p.tk[1], p.tk[4], (p.sc ?? 0) > 0]),
+    [
+      [1100, 2, true],
+      [10, 1, false],
+    ],
+  );
+});
+
 test("when GitLab does not answer, its last answer is taken again", { skip: scripts }, () => {
   const first = run([], { config: FORGES });
   const again = run([], { config: FORGES, dir: first.dir, env: { FIXTURE_GITLAB: "down" } });

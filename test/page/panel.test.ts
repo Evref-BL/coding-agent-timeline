@@ -212,6 +212,36 @@ test("a turn's boxes that scroll start at their top on another turn", async () =
   }
 });
 
+test("the Cost panel counts requests on a model with no price, and their tokens", async () => {
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as PageData;
+  data.built = "2026-11-05T12:00:00+00:00";
+  // Every request on a model the page has no price of.
+  for (const p of data.prompts) {
+    if (p.tk[4]) p.mr = { "mystery-1": p.tk[4] };
+    Object.assign(p, { m: p.tk[4] ? "mystery-1" : "", c: 0 });
+    delete p.ck;
+    delete p.sc;
+  }
+  const file = path.join(tmp, "unpriced.html");
+  writePage(tmp, JSON.stringify(data), file);
+  const main = page;
+  usePage(await open(file));
+  try {
+    await press("All");
+    const cost = page.locator("#panel [data-sec='cost'] .body");
+    const text = (await cost.textContent())!.replace(/\s+/g, " ");
+    assert.doesNotMatch(text, /None in view|At API prices/);
+    assert.match(text, /No price known ?([\d,]+) of \1 requests/);
+    assert.match(text, /Output ?[\d,]+ tokens/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    usePage(main);
+  }
+});
+
 test("a turn's pull request shares its line between its forge path and its title, each cut where it is long", async () => {
   const path86 = "example-organisation/a-very-long-group-name/another-subgroup/and-the-repository-name-x",
     title = "Add the price list, with the taxes of every country we sell in, and the currencies they pay with";

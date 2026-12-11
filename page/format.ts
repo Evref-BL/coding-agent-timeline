@@ -45,6 +45,11 @@ export const fmtUsd = (c) => "$" + ((c = +c || 0) >= 100 ? Math.round(c).toLocal
 // and where they come from.
 export const WORK_TIP = "less the time the agent waited for your answers, summed over the sessions";
 export const COST_TIP = "would cost at API list prices (subagents included), estimated from their token counts";
+/** Whether the page knows no price for a model: a model's name its prices
+ * do not match, not a host's mark such as <synthetic>; none on a page that
+ * holds no prices. */
+export const noPrice = (model: string) =>
+  !!D.prices && !!model && !model.startsWith("<") && !priceRowOf(D.prices.rows, model);
 export function priceTip(models) {
   const ms = [...models],
     all = D.prices?.rows || [],

@@ -33,6 +33,21 @@ export function timeOf(s: unknown): number | null {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** The local time's offset from UTC at a time in seconds: +01:00. */
+export function offsetOf(seconds: number): string {
+  const off = -new Date(Math.floor(seconds) * 1000).getTimezoneOffset();
+  return `${off < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
+}
+
+/** The local hour of a time in seconds, with its offset, which tells apart
+ * the hour a clock change repeats: 2026-12-03T09+01:00. */
+export function localHour(seconds: number): string {
+  return `${localDay(seconds)}T${pad(new Date(seconds * 1000).getHours())}${offsetOf(seconds)}`;
+}
+
+/** The local time zone, as IANA names it: Europe/Paris. */
+export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 /** The local day of a time in seconds: 2026-12-03. */
 export function localDay(seconds: number): string {
   const d = new Date(seconds * 1000);

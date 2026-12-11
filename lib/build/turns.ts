@@ -63,7 +63,8 @@ export interface Turns {
 export function placeTurns(read: Transcripts, placed: Placed): Turns {
   const { sidx, t0, win, clamp, inWin, out: sessions } = placed;
   // Prompts, by session and time; every call and token count belongs to the
-  // last prompt of its session before it.
+  // last prompt of its session before it, but a subagent's requests, which
+  // belong to the prompt before their turn started.
   const plist = [...read.prompts.values()]
     .filter((p) => sidx.has(p.sid))
     .sort((a, b) => sidx.get(a.sid)! - sidx.get(b.sid)! || a.t - b.t);
@@ -108,7 +109,16 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
   for (const [mid, [sid, t, i, o, cr, cw, cw1h, web, model, fast, reasoning]] of read.usage) {
     if (model && !model.startsWith("<") && !priced(model)) unpriced.set(model, (unpriced.get(model) ?? 0) + 1);
     if (sidx.has(sid)) sessions[sidx.get(sid)!].cost += costOf(model, i, o, cr, cw, cw1h, web, fast);
-    const k = promptAt(sid, t);
+    // A subagent's request is in the turn its reader gives it, which may
+    // have started before the prompt before the request: one that still
+    // works when the next prompt comes works for the turn that started it.
+    const agent = read.usageAgent.get(mid),
+      turn = agent ? read.usageTurn.get(mid) : null,
+      started = turn ? read.turnStarts.get(`${sid}\0${turn}`)?.t : undefined;
+    // A turn that started before the session's first prompt, as a session
+    // continued from another may, leaves the request to the prompt before it.
+    const from = started !== undefined && started <= t ? promptAt(sid, started) : -1;
+    const k = from >= 0 ? from : promptAt(sid, t);
     if (k >= 0) {
       const tk = tokens[k];
       tk[0] += i;
@@ -127,9 +137,9 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
         ck[2] += parts.cacheRead;
         ck[3] += parts.output;
       }
-      if (read.usageAgent.get(mid)) subCosts[k] += c;
+      if (agent) subCosts[k] += c;
       if (model && !model.startsWith("<")) models[k].set(model, (models[k].get(model) ?? 0) + 1);
-      if (!read.usageAgent.get(mid)) context[k] = Math.max(context[k], i + cr + cw);
+      if (!agent) context[k] = Math.max(context[k], i + cr + cw);
     }
   }
 

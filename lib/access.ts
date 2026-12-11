@@ -60,7 +60,7 @@ import { authorPattern } from "./git.ts";
 import { githubUser } from "./forges.ts";
 import { FilterError, facetsOf, fieldsOf, knownData, needsNoTranscript, parseFilter, passes } from "./filter.ts";
 import type { Facets } from "./filter.ts";
-import { localDay } from "./time.ts";
+import { localDay, offsetOf } from "./time.ts";
 import type { Plugin } from "./types.ts";
 
 export type { Missing } from "./discovery.ts";
@@ -393,9 +393,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 /** A time in seconds, as local ISO 8601 with its offset. */
 export function stamp(t: number): string {
-  const d = new Date(Math.floor(t) * 1000);
-  const off = -d.getTimezoneOffset();
-  return `${clock(t, "")}` + `${off < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
+  return clock(t, "") + offsetOf(t);
 }
 
 /** A time in seconds, local: its hour alone on the day `day`, else its day

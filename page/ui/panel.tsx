@@ -59,6 +59,7 @@ import {
   fmtUsd,
   fmtWork,
   lowerBound,
+  noPrice,
   prNum,
   priceTip,
   webUrl,
@@ -327,10 +328,13 @@ const COST_KINDS: [label: string, tk: number][] = [
 ];
 
 /** What the turns started in view would cost, by kind of token, and what
- * their subagents' requests cost of it. */
+ * their subagents' requests cost of it; and how many of their requests were
+ * on a model with no price, whose tokens count and whose cost is unknown. */
 function Cost({ a, b, shown, models }: { a: number; b: number; shown: boolean[]; models: Iterable<string> }) {
   let cost = 0,
-    sub = 0;
+    sub = 0,
+    requests = 0,
+    unpriced = 0;
   const costs = [0, 0, 0, 0],
     tokens = [0, 0, 0, 0];
   // Of the output, the reasoning, where the hosts say.
@@ -339,6 +343,8 @@ function Cost({ a, b, shown, models }: { a: number; b: number; shown: boolean[];
     if (p.t >= a && p.t <= b && shown[p.s]) {
       cost += p.c || 0;
       sub += p.sc || 0;
+      requests += p.tk?.[4] ?? 0;
+      for (const [m, n] of Object.entries(p.mr ?? {})) if (noPrice(m)) unpriced += n;
       reasoning += p.tk?.[5] ?? 0;
       COST_KINDS.forEach(([, j], k) => {
         costs[k] += p.ck ? (p.ck as readonly number[])[k] : 0;
@@ -355,13 +361,16 @@ function Cost({ a, b, shown, models }: { a: number; b: number; shown: boolean[];
   );
   return (
     <Section id="cost" title="Cost" tip={"What the turns started in view " + COST_TIP + priceTip(models)}>
-      {cost ? (
+      {requests ? (
         <ul class="list">
-          {row("At API prices", fmtUsd(cost))}
+          {cost ? row("At API prices", fmtUsd(cost)) : null}
           {COST_KINDS.map(([label], k) =>
-            tokens[k] ? row(label, `${fmtUsd(costs[k])} · ${fmtN(tokens[k])} tokens`) : null,
+            tokens[k]
+              ? row(label, cost ? `${fmtUsd(costs[k])} · ${fmtN(tokens[k])} tokens` : `${fmtN(tokens[k])} tokens`)
+              : null,
           )}
           {reasoning ? row("Of the output, reasoning", `${fmtN(reasoning)} tokens`) : null}
+          {unpriced ? row("No price known", `${fmtN(unpriced)} of ${fmtN(requests)} requests`) : null}
           {sub ? row("By subagents", `${fmtUsd(sub)} · ${Math.round((100 * sub) / cost)}%`) : null}
         </ul>
       ) : (

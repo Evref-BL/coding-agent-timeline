@@ -106,12 +106,24 @@ export const COMMANDS = {
     },
   },
   cost: {
-    help: "What the model requests of the coding agent sessions on this machine, or on a page, would cost at API list prices, to tell why some work cost what it did: their tokens of each kind (input, written to the cache, read from it, output) and what each kind cost, the mean and largest context sent, and the agents that made them with what their first requests cost; counted by who made them, the sessions' own agents or their subagents, or as asked.",
+    help: "What the model requests of the coding agent sessions on this machine, or on a page, would cost at API list prices, to tell why some work cost what it did: their tokens of each kind (input, written to the cache, read from it, output) and what each kind cost, the mean and largest context sent, and the agents that made them with what their first requests cost; counted by who made them, the sessions' own agents or their subagents, or as asked, or one by one with a reference to each.",
     args: {
       who: { type: "string", help: "agent (the sessions' own requests) or subagent" },
+      basis: {
+        type: "string",
+        help: "which requests --since and --until hold: requests (the default), those made in that time; or turns, all the requests of the turns started in it, their subagents' included; turns on a page, which holds each turn's figures",
+      },
       by: {
         type: "list",
-        help: "count by who (the default), agent, session, turn, model, project, day, week or hour; two, as session then who; on a page, by turn (the default), session, project, day, week or hour",
+        help: "count by who (the default), agent, session, turn, model, project, day, week or hour; two, as session then who; or request alone, each request a row; on a page, by turn (the default), session, project, day, week or hour",
+      },
+      order: {
+        type: "string",
+        help: "rank the rows by cost (the default), time, requests, tokens, input, cacheRead, cacheWrite, cacheWrite1h, output or context; times counted by stay in order",
+      },
+      of: {
+        type: "string",
+        help: "only the requests of this session, subagent or turn, by its reference or its prompt's",
       },
       split: { type: "time", help: "count each side of this time apart" },
       ...WHERE,
@@ -283,7 +295,16 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         limit,
       });
     case "cost":
-      return cost({ ...scope, who: str("who"), by: list("by"), split: time("split"), limit });
+      return cost({
+        ...scope,
+        who: str("who"),
+        basis: str("basis"),
+        by: list("by"),
+        order: str("order"),
+        of: str("of"),
+        split: time("split"),
+        limit,
+      });
     case "events":
       return events({ kinds: list("kind"), since: scope.since, until: scope.until, page: scope.page, limit });
     case "prs":
