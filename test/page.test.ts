@@ -95,8 +95,8 @@ test("a report's calls are the machine's, their tools named as the page shows th
   const page = found<CallsAnswer>(calls({ page: report, limit: 50 }));
   const here = machineSays<CallsAnswer>("calls", "--session", "cccc", "--limit", "50");
   assert.deepEqual(
-    page.calls!.map((c) => [c.ref, c.t, toolPart(c.tool), c.args, c.secs, c.error]),
-    here.calls!.map((c) => [c.ref, c.t, toolPart(c.tool), c.args, c.secs, c.error]),
+    page.calls!.map((c) => [c.ref, c.t, toolPart(c.tool), c.args, c.secs, c.error, c.failure]),
+    here.calls!.map((c) => [c.ref, c.t, toolPart(c.tool), c.args, c.secs, c.error, c.failure]),
   );
   assert.ok(page.calls!.some((c) => c.tool === "pharo · evaluate"));
   assert.deepEqual(page.total, here.total);

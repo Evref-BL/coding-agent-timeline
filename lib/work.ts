@@ -26,7 +26,7 @@ import { NotFound, discover, discoverAll, readAll, readerOf, refOf } from "./dis
 import type { Missing } from "./discovery.ts";
 import { shellOf, waitsForUser } from "./calls.ts";
 import { ArgumentError } from "./errors.ts";
-import { textOf } from "./failures.ts";
+import { failMessage, failures, textOf } from "./failures.ts";
 import { FRESH, readPart, writePart } from "./forge-cache.ts";
 import { ALREADY_OPEN, LISTS, askGithub, couldOpen, openedWhileRan, ownerName } from "./forges.ts";
 import { answering, checkoutsOf, folderCheck, git, leftOut, repoAt, repoName, sameRepo } from "./git.ts";
@@ -44,6 +44,7 @@ import type {
   SourceReader,
   SourceRecord,
 } from "./sources.ts";
+import type { Plugin } from "./types.ts";
 import { MIN_UNITS, interval, median, timeTo } from "./stats.ts";
 import type { Observed } from "./stats.ts";
 import { roundTo } from "./text.ts";
@@ -129,10 +130,12 @@ export interface CallsOptions extends Scope {
   by?: readonly string[];
   split?: number;
   limit?: number;
+  /** The plugins whose failure rules add to the base's. */
+  plugins?: readonly Plugin[];
 }
 
 /** What calls are counted by. */
-export const DIMS = ["tool", "day", "week", "hour", "session", "project"] as const;
+export const DIMS = ["tool", "day", "week", "hour", "session", "project", "failure", "pattern"] as const;
 export type Dim = (typeof DIMS)[number];
 const TIMES = new Set<Dim>(["day", "week", "hour"]);
 
@@ -146,13 +149,16 @@ export interface CallLine {
   args: string;
   secs?: number;
   error?: true;
+  failure?: string;
+  message?: string;
   waits?: true;
   subagent?: string;
 }
 
 /** The calls of one value of each dimension counted by: how many, how many
- * failed, and their seconds, each call's from it to its result. */
-export type CallRow = { [d in Dim]?: string } & { calls: number; failed: number; secs: number };
+ * failed, and their seconds, each call's from it to its result; counted by
+ * a pattern, its newest call. */
+export type CallRow = { [d in Dim]?: string } & { calls: number; failed: number; secs: number; example?: string };
 
 /** What a span holds: its sessions, its turns, the calls asked for, the
  * failed among them and their seconds. */
@@ -200,7 +206,25 @@ interface Call {
   input?: unknown;
   end: number | null;
   error: boolean;
+  /** Where it failed: its message, secrets redacted, and the class a page
+   * gave it where a page is read. */
+  message?: string;
+  given?: string;
   waits: boolean;
+}
+
+/** A failed call's class and pattern, a call that did not fail's `ok`. */
+interface Why {
+  failure(c: Call): string;
+  pattern(c: Call): string;
+}
+
+function whyOf(plugins: readonly Plugin[]): Why {
+  const { failClass, failPattern } = failures([...plugins]);
+  return {
+    failure: (c) => (!c.error ? "ok" : (c.given ?? failClass(c.message ?? ""))),
+    pattern: (c) => (!c.error ? "ok" : failPattern(c.message ?? "")),
+  };
 }
 
 export const pad = (n: number) => String(n).padStart(2, "0");
@@ -239,7 +263,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   const by = (o.by ?? [])
     .flatMap((b) => b.split(","))
     .map((b) => b.trim().toLowerCase())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((b) => (b === "class" ? "failure" : b));
   for (const b of by)
     if (!(DIMS as readonly string[]).includes(b))
       throw new ArgumentError(`takes ${DIMS.join(", ")}, not ${JSON.stringify(b)}`, "by");
@@ -269,6 +294,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   const seenTurns = new Set<string>();
   const seenCalls = new Set<string>();
   const asking = currentTurn(o);
+  const redact = secretsRedactor();
   const onRecord = (r: SourceRecord) => {
     const holder = original(r);
     if (holder === null) return;
@@ -308,6 +334,10 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       if (!c || c.end !== null) return;
       c.end = r.t;
       c.error = r.outcome === "error";
+      if (c.error) {
+        c.message = redact(failMessage(r.content));
+        if (r.failure) c.given = r.failure;
+      }
     }
   };
   try {
@@ -322,6 +352,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       ...(unreadable && { unreadable }),
     };
     const project = (sid: string) => got.known.get(sid)?.project ?? "";
+    const why = whyOf(o.plugins ?? []);
     if (o.split !== undefined) {
       const at = o.split;
       const side = (before: boolean): Side =>
@@ -331,24 +362,24 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
           dims,
           limit,
           project,
+          why,
         );
       return { ...base, split: stamp(at), before: side(true), after: side(false) };
     }
     const total = totalsOf(kept, keptTurns);
     if (dims.length) {
-      const { rows, more } = rowsOf(kept, dims, limit, project);
+      const { rows, more } = rowsOf(kept, dims, limit, project, why);
       return { ...base, total, rows, ...(more && { more }) };
     }
     const newest = kept.sort((a, b) => b.t - a.t).slice(0, limit);
     inputsOf(newest, found);
-    const redact = secretsRedactor();
     const lines = newest.map((c): CallLine => ({
       ref: refOf(c.host, c.session, c.agent, partOf(c.id)),
       t: stamp(c.t),
       tool: c.tool,
       args: c.input == null ? "" : argsOf(redact, c.tool, c.input),
       ...(c.end !== null && { secs: secs(c.end - c.t) }),
-      ...(c.error && { error: true as const }),
+      ...(c.error && { error: true as const, failure: why.failure(c), message: c.message ?? "" }),
       ...(c.waits && { waits: true as const }),
       ...(c.agent && { subagent: c.agent }),
     }));
@@ -397,6 +428,7 @@ function rowsOf(
   dims: Dim[],
   limit: number,
   project: (sid: string) => string,
+  why: Why,
 ): { rows: CallRow[]; more: number } {
   const keyOf = (d: Dim, c: Call): string => {
     switch (d) {
@@ -412,8 +444,14 @@ function rowsOf(
         return refOf(c.host, c.holder);
       case "project":
         return project(c.holder);
+      case "failure":
+        return why.failure(c);
+      case "pattern":
+        return why.pattern(c);
     }
   };
+  const byPattern = dims.includes("pattern");
+  const newest = new Map<CallRow, Call>();
   const rows = new Map<string, CallRow>();
   const sizes = dims.map(() => new Map<string, number>());
   for (const c of list) {
@@ -427,6 +465,7 @@ function rowsOf(
     }
     row.calls += 1;
     if (c.error) row.failed += 1;
+    if (byPattern && c.error && c.t >= (newest.get(row)?.t ?? -Infinity)) newest.set(row, c);
     if (c.end !== null) row.secs += c.end - c.t;
     keys.forEach((key, i) => sizes[i].set(key, (sizes[i].get(key) ?? 0) + 1));
   }
@@ -441,6 +480,7 @@ function rowsOf(
     return 0;
   });
   for (const r of order) r.secs = secs(r.secs);
+  for (const [r, c] of newest) r.example = refOf(c.host, c.session, c.agent, partOf(c.id));
   return { rows: order.slice(0, limit), more: Math.max(0, order.length - limit) };
 }
 
@@ -458,8 +498,9 @@ function sideOf(
   dims: Dim[],
   limit: number,
   project: (sid: string) => string,
+  why: Why,
 ): Side {
-  const { rows, more } = rowsOf(list, dims, limit, project);
+  const { rows, more } = rowsOf(list, dims, limit, project, why);
   return { ...totalsOf(list, turns), rows, ...(more && { more }) };
 }
 

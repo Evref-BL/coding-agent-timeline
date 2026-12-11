@@ -208,15 +208,16 @@ ${option(
   resolve REF      what a reference names, and where, or why it cannot be found
   calls            the calls, newest first: each one's reference, tool,
                    arguments in short, seconds until its result, and whether
-                   it failed
+                   it failed and why
   --tool NAME      calls of this tool only, in any case, * for any end, such
                    as LSP or mcp__pharo*; may be given again
   --args WORDS     calls whose arguments hold every word, matched as search
                    matches them; given again, those holding either
   --who WHO        calls and cost: agent (the session's own) or subagent
   --failed         only the calls that failed
-  --by DIM         count the calls by tool, day, week, hour, session or
-                   project instead; may be given twice, as day then tool
+  --by DIM         count the calls by tool, day, week, hour, session,
+                   project, failure (its class) or pattern instead; may be
+                   given twice, as day then tool
   --split TIME     count each side of a time apart, with its sessions and
                    turns, by tool unless --by says otherwise
   cost             what the model requests would cost at API list prices:
@@ -477,7 +478,7 @@ function ask(name: CommandName, argv: string[]): number | Promise<number> {
   } catch (e) {
     return refused(e);
   }
-  return got instanceof Promise ? got.then(print, unwritten) : print(got);
+  return got instanceof Promise ? got.then(print, name === "page" ? unwritten : refused) : print(got);
 }
 
 /** What report takes beside its arguments: see report. */

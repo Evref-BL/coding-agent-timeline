@@ -137,6 +137,21 @@ export async function loadPlugins(names: unknown[], where = "config.json"): Prom
   return plugins;
 }
 
+let shipped: Promise<Plugin[]> | null = null;
+
+/** Every plugin in this package's plugins/ folder, loaded once. */
+export function shippedPlugins(): Promise<Plugin[]> {
+  shipped ??= loadPlugins(
+    fs
+      .readdirSync(new URL("../plugins/", import.meta.url))
+      .filter((f) => f.endsWith(MODULE_EXT) && !f.endsWith(".d.ts"))
+      .map((f) => f.slice(0, -MODULE_EXT.length))
+      .sort(),
+    "plugins/",
+  );
+  return shipped;
+}
+
 /** A resource type's key keys its group, lanes, sort and search scope in the
  * page: one of its own, unique, and no `/`; its items unique by project and
  * name, which key their lanes. */
@@ -253,7 +268,9 @@ async function written({
   // git's author, else anyone's commits.
   const me = session ? null : authorPattern(config, dir, !!page);
   const reader = callReader(plugins);
-  const { failClass, failPattern } = failures(plugins);
+  // Every plugin's failure rules, whichever add their lanes: a message gets
+  // the same class on a page, in a report and in the agent commands.
+  const { failClass, failPattern } = failures(await shippedPlugins());
   // A report blanks what identifies the machine and its user.
   const redact = session ? redactor(who ?? identity()) : null;
 

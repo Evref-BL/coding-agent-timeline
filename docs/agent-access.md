@@ -316,7 +316,15 @@ coding-agent-timeline calls --tool bash --args grep --all --since 2026-11-01
 The calls, newest first, each with its reference, which `show` and `resolve`
 take, its tool, its arguments in short, the seconds until its result, and
 `error`, `waits` (it waited for the person's answer, as a question does) and
-`subagent` where they hold. `total` counts the sessions and turns in the
+`subagent` where they hold. A failed call also has `failure`, its class, and
+`message`, what it answered on one line, as the page shows them:
+
+```json
+{"ref":"codex:019a…/call_sh2","t":"2026-11-03T10:00:09+01:00","tool":"exec_command","args":"git push",
+ "secs":1.2,"error":true,"failure":"exit code","message":"Exit code 1 · rejected"}
+```
+
+`total` counts the sessions and turns in the
 time asked for, and the calls kept, their failures and seconds. The current
 turn of the session asking, the question itself, is left out, here and in
 `prs`. A call's
@@ -331,9 +339,14 @@ where a session's report merges them.
 - `--who agent` keeps the session's own agent's calls; `--who subagent`, its
   subagents'.
 - `--failed` keeps the calls that failed.
+- On a page, a call's class is the one its page gave; its pattern is made
+  from its message.
 - `--by DIM` counts them instead, by `tool`, `day`, `week`, `hour`,
-  `session` or `project`; given twice, by both, as `--by day --by tool`.
-  Times come in order, the rest the most calls first:
+  `session`, `project`, `failure` (the class) or `pattern` (the message
+  without its names and numbers); given twice, by both, as `--by day --by
+tool`. A call that did not fail counts under `ok`. A row by pattern has
+  `example`, its newest call's reference, which `show` opens. Times come in
+  order, the rest the most calls first:
 
   ```json
   {"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5},

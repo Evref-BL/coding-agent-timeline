@@ -239,6 +239,31 @@ describe("calls", () => {
     assert.throws(() => calls({ by: ["day", "tool", "week"] }), BuildError);
   });
 
+  test("says why each call failed, and counts by failure class and pattern, each pattern with its newest call", () => {
+    assert.deepEqual(
+      got({ failed: true }).calls!.map((c) => [c.failure, c.message]),
+      [
+        ["domain", "String to replace not found"],
+        ["domain", "File does not exist"],
+      ],
+    );
+    assert.deepEqual(
+      got({ by: ["failure"] }).rows!.map((r) => [r.failure, r.calls, r.failed]),
+      [
+        ["ok", 9, 0],
+        ["domain", 2, 2],
+      ],
+    );
+    assert.deepEqual(
+      got({ by: ["class", "pattern"] }).rows!.map((r) => [r.failure, r.pattern, r.calls, r.example]),
+      [
+        ["ok", "ok", 9, undefined],
+        ["domain", "File does not exist", 1, ref(A, "toolu_a3")],
+        ["domain", "String to replace not found", 1, ref(A, "toolu_a7")],
+      ],
+    );
+  });
+
   test("answers each side of a time apart, with its sessions and turns", () => {
     const a = got({ tools: ["lsp", "bash"], split: at(10, 30) });
     assert.equal(a.split, stamp(at(10, 30)));

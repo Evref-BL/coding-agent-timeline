@@ -39,9 +39,9 @@ export interface PageRead {
   parts: Map<string, Part>;
   records: Map<number, SourceRecord[]>;
   /** By session, the indexes of its prompts, its subagents' prompts and its
-   * calls; and each failed call's message, by call. */
+   * calls; and each failed call's message and class, by call. */
   bySession: { prompts: number[]; agentPrompts: number[]; calls: number[] }[];
-  failures: Map<number, string>;
+  failures: Map<number, { message: string; cls: string }>;
   /** What the file was when read: its size and last change. */
   stamp: string;
 }
@@ -121,8 +121,12 @@ export function readPage(file: string): PageRead {
   (data.agentPrompts ?? []).forEach((p, k) => bySession[data.agents![p.g][0]].agentPrompts.push(k));
   for (let j = 0; j < data.calls.length / CALL.size; j++)
     bySession[data.calls[j * CALL.size + CALL.session]].calls.push(j);
-  const failures = new Map<number, string>();
-  for (let j = 0; j < data.fails.length; j += 4) failures.set(data.fails[j], data.failMsgs[data.fails[j + 3]]);
+  const failures = new Map<number, { message: string; cls: string }>();
+  for (let j = 0; j < data.fails.length; j += 4)
+    failures.set(data.fails[j], {
+      message: data.failMsgs[data.fails[j + 3]],
+      cls: data.failClasses[data.fails[j + 1]],
+    });
   const read: PageRead = {
     file: at,
     data,
@@ -318,7 +322,8 @@ function recordsOf(page: PageRead, i: number): SourceRecord[] {
       call: id,
       tool: name,
       outcome: failed ? "error" : "ok",
-      content: d.depth?.answers[j] ?? (failed ? (page.failures.get(j) ?? null) : null),
+      content: d.depth?.answers[j] ?? (failed ? (page.failures.get(j)?.message ?? null) : null),
+      ...(failed && page.failures.has(j) && { failure: page.failures.get(j)!.cls }),
       turn,
       subagent: started.get(j) ?? null,
       run: null,

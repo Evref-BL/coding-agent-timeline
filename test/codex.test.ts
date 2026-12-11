@@ -424,7 +424,7 @@ describe("the agent commands, on Codex's threads", () => {
       [
         ["call_exec1", "done"],
         [NESTED(1), "price ^ 4"],
-        [NESTED(2), "fatal: not a git repository"],
+        [NESTED(2), "Exit code 128\nfatal: not a git repository"],
       ],
     );
     assert.equal(found<ResolveAnswer>(resolve(`codex:${M}/msg_late1`)).turn, `codex:${M}/turn-3`);
@@ -458,6 +458,23 @@ describe("the agent commands, on Codex's threads", () => {
         NESTED(2),
         "call_patch1",
         "call_mcp1",
+      ],
+    );
+    // Why each failed, as the output under Codex's own lines says.
+    assert.deepEqual(
+      failed.calls!.map((c) => [c.failure, c.message]),
+      [
+        ["declined", "aborted by user"],
+        ["other", "Quince is referenced"],
+        ["exception", "Error: Quince is referenced"],
+        ["domain", "apply_patch verification failed: no such file"],
+        ["exit code", "Exit code 1 · rejected"],
+        ["domain", "write_stdin failed: Unknown process id 9"],
+        ["exit code", "Exit code 2 · no"],
+        ["exit code", "Exit code 1 · rejected"],
+        ["exit code", "Exit code 128 · fatal: not a git repository"],
+        ["exit code", "Exit code 1 · patch rejected"],
+        ["domain", "no class Jam"],
       ],
     );
   });

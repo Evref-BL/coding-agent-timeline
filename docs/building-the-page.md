@@ -63,6 +63,7 @@ calls create, run and send work to, each drawn in a group of its own. The page
 has no plugin code: it draws what the data says.
 
 - **pharo**: the calls to Pharo's tools as a kind, and the Pharo images they
-  made and ran. It also adds Smalltalk's exceptions to the failure classes.
+  made and ran. Its failure rules, Smalltalk's exceptions among them, class
+  the failures whether it is named or not.
 
 `plugins/pharo.ts` says what a plugin can bring.
