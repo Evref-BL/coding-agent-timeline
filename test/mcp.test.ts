@@ -397,7 +397,10 @@ describe("the retrospective prompt", () => {
   });
 
   test("the docs give the steps as commands, in their order", () => {
-    const docs = fs.readFileSync(path.join(import.meta.dirname, "..", "docs", "agent-access.md"), "utf8");
+    // A checkout on Windows may end its lines with \r\n.
+    const docs = fs
+      .readFileSync(path.join(import.meta.dirname, "..", "docs", "agent-access.md"), "utf8")
+      .replace(/\r\n/g, "\n");
     const block = /## A retrospective\n[\s\S]*?```sh\n([\s\S]*?)```/.exec(docs)![1];
     assert.deepEqual(block.trim().split("\n"), STEPS.map(commandLine));
   });
