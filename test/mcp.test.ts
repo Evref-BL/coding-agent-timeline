@@ -9,6 +9,8 @@ import { after, before, describe, test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { COMMANDS } from "../lib/ask.ts";
+import { SCOPE, STEPS, callsOf, readScope, retrospective, scopeHelp } from "../lib/retrospective.ts";
+import type { Step } from "../lib/retrospective.ts";
 import { makeFixture } from "./fixture/make.ts";
 
 const BIN = path.join(import.meta.dirname, "..", "bin", "coding-agent-timeline.ts");
@@ -300,5 +302,106 @@ describe("the MCP server", () => {
     } finally {
       await other.close();
     }
+  });
+});
+
+/** A step of the retrospective as a command line. */
+function commandLine(s: Step): string {
+  const words = ["coding-agent-timeline", s.tool];
+  for (const [k, v] of Object.entries(s.args))
+    if (v === true) words.push(`--${k}`);
+    else for (const one of Array.isArray(v) ? v : [v]) words.push(`--${k}`, String(one));
+  return words.join(" ");
+}
+
+describe("the retrospective prompt", () => {
+  test("is listed with the arguments that say which sessions, none required", async () => {
+    const { prompts } = await client.listPrompts();
+    assert.deepEqual(
+      prompts.map((p) => [p.name, p.title, p.arguments?.map((a) => [a.name, a.required ?? false, a.description])]),
+      [["retrospective", "Run a Retrospective", SCOPE.map((k) => [k, false, scopeHelp(k)])]],
+    );
+    assert.deepEqual(SCOPE, ["since", "project", "session", "until"]);
+    assert.match(scopeHelp("project"), /; all for every project's$/);
+  });
+
+  test("reads each word by its form, whatever argument holds it", () => {
+    const S = `claude:${A}`;
+    assert.deepEqual(readScope({}), {});
+    assert.deepEqual(readScope({ since: " ", until: "" }), {});
+    assert.deepEqual(readScope({ since: "2026-12-01" }), { since: "2026-12-01" });
+    assert.deepEqual(readScope({ until: "2026-12-05" }), { until: "2026-12-05" });
+    // Words in order, as Claude Code passes them.
+    assert.deepEqual(readScope({ since: "shop" }), { project: "shop" });
+    assert.deepEqual(readScope({ since: "shop", project: "2026-12-01" }), { project: "shop", since: "2026-12-01" });
+    assert.deepEqual(readScope({ since: "2026-12-01", project: "2026-12-05T10:00" }), {
+      since: "2026-12-01",
+      until: "2026-12-05T10:00",
+    });
+    assert.deepEqual(readScope({ since: S }), { session: S });
+    assert.deepEqual(readScope({ since: A }), { session: A });
+    assert.deepEqual(readScope({ since: "aaaa1111" }), { session: "aaaa1111" });
+    assert.deepEqual(readScope({ since: "codex:019a0000" }), { session: "codex:019a0000" });
+    assert.deepEqual(readScope({ project: `\`${S}\`` }), { session: S });
+    assert.deepEqual(readScope({ since: "2026-12-01", project: "shop", session: "2026-12-05" }), {
+      since: "2026-12-01",
+      project: "shop",
+      until: "2026-12-05",
+    });
+    // A word given as session is one, as a short id a report lists.
+    assert.deepEqual(readScope({ session: "aaaa1111" }), { session: "aaaa1111" });
+    assert.deepEqual(readScope({ session: "x1" }), { session: "x1" });
+    // A word that is no time, given as since, names a project.
+    assert.deepEqual(readScope({ since: "yesterday" }), { project: "yesterday" });
+    assert.deepEqual(readScope({ since: "ALL" }), { all: true });
+    // A session holds its project, and a project is not every project.
+    assert.deepEqual(readScope({ project: "shop", session: S }), { session: S });
+    assert.deepEqual(readScope({ since: "all", project: "shop" }), { project: "shop" });
+  });
+
+  test("gives each call the sessions it was given, and asks before acting and filing", async () => {
+    const r = await client.getPrompt({
+      name: "retrospective",
+      arguments: { since: "2026-01-01", project: " shop ", until: "" },
+    });
+    assert.equal(r.messages.length, 1);
+    assert.equal(r.messages[0].role, "user");
+    const { text } = r.messages[0].content as { text: string };
+    assert.equal(text, retrospective({ since: "2026-01-01", project: "shop" }));
+    assert.match(text, /^Look back at the sessions of the project shop, since 2026-01-01\./);
+    for (const c of callsOf({ project: "shop", since: "2026-01-01" }))
+      assert.ok(text.includes(`${c.tool} ${JSON.stringify(c.args)}: ${c.tells}.`));
+    assert.match(text, /File nothing and change nothing without their yes\./);
+    assert.match(text, /never a prompt, a path, a project's name or a session's reference/);
+  });
+
+  test("looks in the working folder's sessions when given none, and in every project's for all", async () => {
+    const text = async (args: Record<string, string>) =>
+      ((await client.getPrompt({ name: "retrospective", arguments: args })).messages[0].content as { text: string })
+        .text;
+    assert.match(await text({}), /^Look back at the sessions started in the working folder or under it\./);
+    assert.ok((await text({})).includes(`1. calls {"by":["tool"]}:`));
+    assert.match(await text({ since: "all" }), /^Look back at the sessions of every project\./);
+    assert.ok((await text({ since: "all" })).includes(`1. calls {"by":["tool"],"all":true}:`));
+  });
+
+  test("each call answers on the fixture's sessions, whatever sessions it was given", async () => {
+    const scopes = [{}, { since: "2026-01-01" }, { until: "2099-01-01" }, { project: "shop" }, { all: true }];
+    const sessions = [readScope({ project: "shop", session: `claude:${A}` }), readScope({ session: A.slice(0, 8) })];
+    for (const scope of [...scopes, ...sessions])
+      for (const c of callsOf(scope)) {
+        const { text, error } = await call(client, c.tool, c.args);
+        assert.equal(error, false, `${c.tool} ${JSON.stringify(c.args)}: ${text}`);
+        assert.ok((JSON.parse(text) as { rows: unknown[] }).rows.length > 0, `${c.tool} ${JSON.stringify(c.args)}`);
+      }
+  });
+
+  test("the docs give the steps as commands, in their order", () => {
+    // A checkout on Windows may end its lines with \r\n.
+    const docs = fs
+      .readFileSync(path.join(import.meta.dirname, "..", "docs", "agent-access.md"), "utf8")
+      .replace(/\r\n/g, "\n");
+    const block = /## A retrospective\n[\s\S]*?```sh\n([\s\S]*?)```/.exec(docs)![1];
+    assert.deepEqual(block.trim().split("\n"), STEPS.map(commandLine));
   });
 });

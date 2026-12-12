@@ -52,6 +52,10 @@ For other agents, add it to their MCP settings:
 { "mcpServers": { "timeline": { "command": "npx", "args": ["-y", "@evref-bl/coding-agent-timeline", "mcp"] } } }
 ```
 
+The server also offers a `retrospective` prompt. It looks back at a period,
+a project or a session, finds which tools failed and what cost the most, and
+proposes fixes.
+
 [Agent access](docs/agent-access.md) describes every command and its answer.
 
 ## See it on a page

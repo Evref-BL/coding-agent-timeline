@@ -11,6 +11,7 @@ import * as z from "zod";
 import { ArgumentError, COMMANDS, answer, isMissing, wordsOf } from "./ask.ts";
 import type { Arg, Command, CommandName, Context, Given } from "./ask.ts";
 import { BuildError } from "./errors.ts";
+import { SCOPE, readScope, retrospective, scopeHelp } from "./retrospective.ts";
 
 /** Each tool's title: its name read verb first. */
 const TITLES: Record<CommandName, string> = {
@@ -113,7 +114,7 @@ function version(): string {
 export function timelineServer(context: Context): McpServer {
   const server = new McpServer(
     { name: "coding-agent-timeline", version: version() },
-    { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
+    { capabilities: { tools: {}, prompts: {} }, instructions: INSTRUCTIONS },
   );
   for (const name of Object.keys(COMMANDS) as CommandName[])
     server.registerTool(
@@ -130,6 +131,18 @@ export function timelineServer(context: Context): McpServer {
       },
       (args) => toolResult(name, args as Given, context),
     );
+  server.registerPrompt(
+    "retrospective",
+    {
+      title: "Run a Retrospective",
+      description:
+        "Look back at a period, a project or a session: which tools failed and how, what the requests cost and why; then propose fixes to the tools, and ask before filing anything.",
+      argsSchema: z.object(Object.fromEntries(SCOPE.map((k) => [k, z.string().optional().describe(scopeHelp(k))]))),
+    },
+    (given) => ({
+      messages: [{ role: "user", content: { type: "text", text: retrospective(readScope(given)) } }],
+    }),
+  );
   return server;
 }
 

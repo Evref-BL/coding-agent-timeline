@@ -23,6 +23,7 @@ coding-agent-timeline calls --page report-6f0c1a2b.html  # the calls of a report
 The status is 0 for an answer, 1 for a reference that cannot be found, with
 its reason in the JSON, and 2 for a mistake in the arguments, said on stderr.
 The same nine are an MCP server's tools: see [The MCP server](#the-mcp-server).
+Its prompt runs [a retrospective](#a-retrospective) with them.
 
 The functions behind them return the same objects: `sessions`, `search`,
 `show`, `resolve`, and `isMissing` to tell an answer from what cannot be
@@ -728,6 +729,34 @@ variable, such as `CLAUDE_PROJECT_DIR`, which Claude Code gives the servers
 it starts, with `CLAUDE_CODE_SESSION_ID`, the session asking. Where that
 variable is not set, the server says so in the host's log and looks from the
 folder it runs in.
+
+## A retrospective
+
+The MCP server also offers a prompt, `retrospective`. Hosts that show MCP
+prompts, such as Claude Code, list it as a command for the person to run. Its
+arguments say which sessions to look back at, all optional: `since`,
+`project` (`all` for every project's), `session` and `until`. Without them,
+it looks at the sessions started in the working folder or under it. A host
+may pass the words typed after the command in order, so a word that does
+not fit its argument is read by its form: a day or a time is `since`, then
+`until`; a session's reference or id is `session`; another word is
+`project`.
+
+It asks the tools these questions, in this order:
+
+```sh
+coding-agent-timeline calls --by tool
+coding-agent-timeline calls --failed --by pattern --by tool
+coding-agent-timeline calls --failed --by failure
+coding-agent-timeline cost --by trigger
+coding-agent-timeline cost --by request --limit 10
+```
+
+Then the agent opens some of the calls and requests that the answers point
+to, and reports each finding: what happened, its likely cause, a fix, and
+what the fix would save. It asks the person before it files or changes
+anything, and it keeps prompts and names out of an issue. An agent without
+the server can run the same commands.
 
 ## References
 
