@@ -326,6 +326,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
         end: null,
         error: false,
         waits: waitsForUser(r.name, r.input),
+        // Its arguments where no id finds them again.
+        ...(r.id === null && { input: r.input }),
       };
       all.push(c);
       if (r.id !== null) byId.set(`${r.session}\0${r.agent}\0${r.id}`, c);
@@ -341,7 +343,11 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     }
   };
   try {
-    const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? wanted : () => false), found);
+    const got = scoped(
+      o,
+      (sources, want) => readAll(sources, onRecord, want ? wanted : () => false, { kept: true }),
+      found,
+    );
     const ids = new Set(got.sessions.map((s) => s.id));
     const kept = all.filter((c) => ids.has(c.holder) && (!o.failed || c.error) && !asking.asks(c.holder, c.t));
     const keptTurns = turns.filter((t) => ids.has(t.holder) && !asking.asks(t.holder, t.t));
@@ -392,22 +398,30 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
 
 /** Reads again the arguments of the calls listed, which the first read does
  * not keep, as calls are many and some arguments long: of their sessions'
- * transcripts, only the lines that hold their ids. */
+ * transcripts, the lines that hold their ids, then all the lines of calls
+ * where some hold no id, as a host may number its calls itself. */
 function inputsOf(list: Call[], found: SessionSource[]) {
   const want = new Map<string, Call>();
-  for (const c of list) if (c.id !== null) want.set(`${c.session}\0${c.agent}\0${c.id}`, c);
-  if (!want.size) return;
-  const holders = new Set(list.map((c) => c.holder));
-  const needles = [...new Set(list.map((c) => c.id).filter((id) => id !== null))].map((id) => Buffer.from(`"${id}"`));
-  readAll(
-    found.filter((s) => holders.has(s.id)),
-    (r) => {
-      if (r.type !== "call" || r.id === null) return;
-      const c = want.get(`${r.session}\0${r.agent}\0${r.id}`);
-      if (c && c.input === undefined) c.input = r.input;
-    },
-    () => (line, holds) => holds === "response" && needles.some((n) => line.includes(n)),
-  );
+  for (const c of list) if (c.id !== null && !("input" in c)) want.set(`${c.session}\0${c.agent}\0${c.id}`, c);
+  const read = (select: (line: Buffer, holds: LineHolds) => boolean) => {
+    if (!want.size) return;
+    const holders = new Set([...want.values()].map((c) => c.holder));
+    readAll(
+      found.filter((s) => holders.has(s.id)),
+      (r) => {
+        if (r.type !== "call" || r.id === null) return;
+        const key = `${r.session}\0${r.agent}\0${r.id}`,
+          c = want.get(key);
+        if (!c) return;
+        c.input = r.input;
+        want.delete(key);
+      },
+      () => select,
+    );
+  };
+  const needles = [...want.values()].map((c) => Buffer.from(`"${c.id}"`));
+  read((line, holds) => holds === "response" && needles.some((n) => line.includes(n)));
+  read((_, holds) => holds === "response");
 }
 
 /** A span's totals: its sessions and turns, and the calls'. */

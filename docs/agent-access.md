@@ -730,6 +730,15 @@ it starts, with `CLAUDE_CODE_SESSION_ID`, the session asking. Where that
 variable is not set, the server says so in the host's log and looks from the
 folder it runs in.
 
+The server keeps what `calls` and `cost` read of each session while it runs.
+So questions asked one after another, or together, read each transcript
+once. When a transcript changes, the server reads again its session and the
+sessions that started after it, as their records may be copies of its
+records. It also looks through the sessions that started before it, for the
+records it copied from them. What it keeps has a bound, and is dropped after some time without
+such a question. A question over more transcripts than the server may keep
+reads them each time, as the command line does.
+
 ## A retrospective
 
 The MCP server also offers a prompt, `retrospective`. Hosts that show MCP

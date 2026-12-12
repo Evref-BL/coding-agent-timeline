@@ -11,6 +11,7 @@ import * as z from "zod";
 import { ArgumentError, COMMANDS, answer, isMissing, wordsOf } from "./ask.ts";
 import type { Arg, Command, CommandName, Context, Given } from "./ask.ts";
 import { BuildError } from "./errors.ts";
+import { keepReads } from "./kept.ts";
 import { SCOPE, readScope, retrospective, scopeHelp } from "./retrospective.ts";
 
 /** Each tool's title: its name read verb first. */
@@ -146,7 +147,9 @@ export function timelineServer(context: Context): McpServer {
   return server;
 }
 
-/** Serves the agent's commands over stdio until the host closes it. */
+/** Serves the agent's commands over stdio until the host closes it, keeping
+ * what it reads of each session for the questions that follow. */
 export function serve(context: Context): void {
+  keepReads();
   serveStdio(() => timelineServer(context));
 }
