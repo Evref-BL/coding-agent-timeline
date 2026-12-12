@@ -732,24 +732,30 @@ folder it runs in.
 
 ## A retrospective
 
-The MCP server also offers a prompt, `retrospective`: a host lists it as a
-command for the person to run. It looks back at the sessions that
-`since`, `until`, `project` or `session` name, all optional, to find what got
-in the agents' way. It asks the tools these questions, in this order:
+The MCP server also offers a prompt, `retrospective`. Hosts that show MCP
+prompts, such as Claude Code, list it as a command for the person to run. Its
+arguments say which sessions to look back at, all optional: `since`,
+`project` (`all` for every project's), `session` and `until`. Without them,
+it looks at the sessions started in the working folder or under it. A host
+may pass the words typed after the command in order, so each word is read by
+its form: a day or a time is `since`, then `until`; a reference is
+`session`; another word is `project`.
+
+It asks the tools these questions, in this order:
 
 ```sh
 coding-agent-timeline calls --by tool
-coding-agent-timeline calls --failed --by tool --by pattern
+coding-agent-timeline calls --failed --by pattern --by tool
 coding-agent-timeline calls --failed --by failure
 coding-agent-timeline cost --by trigger
 coding-agent-timeline cost --by request --limit 10
 ```
 
-Then the agent opens the calls and requests the answers point to, keeps
-what a tool or its guidance did wrong more than once, and reports by tool:
-what happened, its likely cause, a fix and what the fix would save. It asks
-the person before it files or changes anything. An agent without the server
-can run the same commands.
+Then the agent opens some of the calls and requests that the answers point
+to, and reports each finding: what happened, its likely cause, a fix, and
+what the fix would save. It asks the person before it files or changes
+anything, and it keeps prompts and names out of an issue. An agent without
+the server can run the same commands.
 
 ## References
 

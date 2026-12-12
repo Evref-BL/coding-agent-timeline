@@ -11,7 +11,7 @@ import * as z from "zod";
 import { ArgumentError, COMMANDS, answer, isMissing, wordsOf } from "./ask.ts";
 import type { Arg, Command, CommandName, Context, Given } from "./ask.ts";
 import { BuildError } from "./errors.ts";
-import { SCOPE, retrospective, scopeHelp } from "./retrospective.ts";
+import { SCOPE, readScope, retrospective, scopeHelp } from "./retrospective.ts";
 
 /** Each tool's title: its name read verb first. */
 const TITLES: Record<CommandName, string> = {
@@ -137,20 +137,10 @@ export function timelineServer(context: Context): McpServer {
       title: "Run a Retrospective",
       description:
         "Look back at a period, a project or a session: which tools failed and how, what the requests cost and why; then propose fixes to the tools, and ask before filing anything.",
-      // A host may send an argument left empty as "".
-      argsSchema: z.object(
-        Object.fromEntries(
-          SCOPE.map((k) => [
-            k,
-            z
-              .preprocess((v) => (typeof v === "string" && v.trim() ? v.trim() : undefined), z.string().optional())
-              .describe(scopeHelp(k)),
-          ]),
-        ),
-      ),
+      argsSchema: z.object(Object.fromEntries(SCOPE.map((k) => [k, z.string().optional().describe(scopeHelp(k))]))),
     },
-    (scope) => ({
-      messages: [{ role: "user", content: { type: "text", text: retrospective(scope as Record<string, string>) } }],
+    (given) => ({
+      messages: [{ role: "user", content: { type: "text", text: retrospective(readScope(given)) } }],
     }),
   );
   return server;

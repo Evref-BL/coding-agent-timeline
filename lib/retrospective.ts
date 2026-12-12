@@ -1,7 +1,8 @@
 // The retrospective an agent runs with the tools: which questions to ask,
 // in what order, what to keep from the answers, and to ask before acting.
-import { COMMANDS } from "./ask.ts";
+import { ArgumentError, COMMANDS, timeArg } from "./ask.ts";
 import type { CommandName, Given } from "./ask.ts";
+import { READERS } from "./hosts/index.ts";
 
 /** A question of the retrospective: a tool, its arguments, and what its
  * answer tells. */
@@ -16,30 +17,87 @@ export const STEPS: readonly Step[] = [
   { tool: "calls", args: { by: ["tool"] }, tells: "each tool's calls, failures and seconds" },
   {
     tool: "calls",
-    args: { failed: true, by: ["tool", "pattern"] },
-    tells: "how each tool failed: one row for each kind of message, with its newest call",
+    args: { failed: true, by: ["pattern", "tool"] },
+    tells: "the failures by the form of their message, the most frequent first, each with its tool and its newest call",
   },
   {
     tool: "calls",
     args: { failed: true, by: ["failure"] },
-    tells: "the failures by class: an exception, a wrong input, a timeout, a call the host refused",
+    tells: "the failures by class, such as exception, input schema, timeout or refused by the host",
   },
   {
     tool: "cost",
     args: { by: ["trigger"] },
-    tells: "what the requests read before them: a prompt, a tool's result, a compaction",
+    tells: "the requests by what they read before them, such as a prompt, a tool's result or a compaction",
   },
-  { tool: "cost", args: { by: ["request"], limit: 10 }, tells: "the ten costliest requests, each with its reference" },
+  {
+    tool: "cost",
+    args: { by: ["request"], limit: 10 },
+    tells: "the ten costliest requests, each with its reference and, as after, what it read before it",
+  },
 ];
 
-/** The arguments that say which sessions the retrospective looks at, in the
- * order a host asks for them. */
-export const SCOPE = ["since", "until", "project", "session"] as const;
-export type Scope = Partial<Record<(typeof SCOPE)[number], string>>;
+/** The prompt's arguments, in the order a host that passes words in order
+ * fills them. */
+export const SCOPE = ["since", "project", "session", "until"] as const;
+type ScopeName = (typeof SCOPE)[number];
 
-/** What each scope argument holds, as the tools say it. */
-export function scopeHelp(name: (typeof SCOPE)[number]): string {
-  return COMMANDS.calls.args[name].help;
+/** The sessions to look back at. */
+export interface Scope {
+  since?: string;
+  until?: string;
+  project?: string;
+  session?: string;
+  all?: boolean;
+}
+
+/** What each argument holds, as the tools say it. */
+export function scopeHelp(name: ScopeName): string {
+  const help = COMMANDS.calls.args[name].help;
+  return name === "project" ? `${help}; all for every project's` : help;
+}
+
+const isTime = (v: string) => {
+  try {
+    timeArg("since", v);
+    return true;
+  } catch (e) {
+    if (e instanceof ArgumentError) return false;
+    throw e;
+  }
+};
+const SESSION = new RegExp(`^(?:(?:${Object.keys(READERS).join("|")}):|[0-9a-f]{8}-[0-9a-f]{4}-)`, "i");
+
+/** The sessions the prompt's arguments name. Each value is read by its
+ * form, whatever argument holds it, as a host that passes words in order
+ * fills since first: a day or a time is since, or until where that argument
+ * holds it or since is taken; a reference is a session; all is every
+ * project; another word is a project. A session holds its project. */
+export function readScope(given: Partial<Record<ScopeName, unknown>>): Scope {
+  const scope: Scope = {};
+  for (const k of SCOPE) {
+    const v = typeof given[k] === "string" ? given[k].trim() : "";
+    if (!v) continue;
+    if (isTime(v)) {
+      const as = k === "until" || (k !== "since" && scope.since) ? "until" : "since";
+      scope[as] ??= v;
+    } else if (SESSION.test(v)) scope.session ??= v;
+    else if (/^all$/i.test(v)) scope.all = true;
+    else scope.project ??= v;
+  }
+  if (scope.session) {
+    delete scope.project;
+    delete scope.all;
+  } else if (scope.project) delete scope.all;
+  return scope;
+}
+
+/** The calls the retrospective makes for the sessions `scope` names. */
+export function callsOf(scope: Scope): Step[] {
+  const given: Given = {};
+  for (const k of ["all", "project", "session", "since", "until"] as const)
+    if (scope[k] !== undefined) given[k] = scope[k];
+  return STEPS.map((s) => ({ ...s, args: { ...s.args, ...given } }));
 }
 
 /** The sessions `scope` names, in words. */
@@ -48,36 +106,41 @@ function scopeWords(scope: Scope): string {
     ? `the session ${scope.session} and its subagents`
     : scope.project
       ? `the sessions of the project ${scope.project}`
-      : "the sessions started in the working folder or under it";
+      : scope.all
+        ? "the sessions of every project"
+        : "the sessions started in the working folder or under it";
   const when = [scope.since && `since ${scope.since}`, scope.until && `until ${scope.until}`].filter(Boolean);
   return [which, ...when].join(", ");
 }
 
 /** The retrospective's text for the sessions `scope` names. */
 export function retrospective(scope: Scope): string {
-  const given = Object.fromEntries(SCOPE.flatMap((k) => (scope[k] ? [[k, scope[k]]] : [])));
-  const steps = STEPS.map((s, i) => `${i + 1}. ${s.tool} ${JSON.stringify({ ...s.args, ...given })}: ${s.tells}.`);
+  const calls = callsOf(scope).map((c, i) => `${i + 1}. ${c.tool} ${JSON.stringify(c.args)}: ${c.tells}.`);
   return [
-    `Look back at ${scopeWords(scope)}: how the tools served the coding agents, to fix what got in their way.`,
+    `Look back at ${scopeWords(scope)}. Find where the tools failed the coding agents or cost them much, and propose fixes.`,
     "",
     "Call these tools of the coding-agent-timeline MCP server, in this order, with these arguments:",
     "",
-    ...steps,
+    ...calls,
     "",
-    "Then open with show what the answers point to: the newest call of each failure pattern that came more than once, and the costliest requests.",
+    "If the first answer counts no calls, tell the person which sessions you looked at, and stop.",
     "",
-    "Keep what a tool, its description, its errors or its guidance did wrong:",
+    "Then open some of the references in the answers with show. Open each turn only once:",
     "",
-    "- a call failed in the same way more than once;",
-    "- a call failed on its input, and the tool's description or its error did not say what to give;",
-    "- a step took several calls, or the same call was made again;",
-    "- a tool was slow, or its answer was too large to use;",
-    "- a request cost much for what it read: a large context, a compaction, a long result.",
+    "- the newest call of the five most frequent failures;",
+    "- the after reference of the five costliest requests: what each request read.",
     "",
-    "Leave out what happened once, the agent's own slips that a clear error caught, bugs in the project worked on, and passing trouble such as a network outage.",
+    "Keep these findings:",
     "",
-    "Report by tool, the largest first: what happened, with counts and references; its likely cause; a fix, in the tool or in its guidance; and what the fix would save. Say what you could not see.",
+    "- a failure that came more than once in the same form;",
+    "- a failure on the input, where the tool's description or its error did not say what to give;",
+    "- a tool whose calls take many seconds;",
+    "- a request that cost much because of what it read: a large context, a compaction, a long result.",
     "",
-    "Then ask the person which findings to act on. File nothing and change nothing without their yes. Before you propose an issue, look for the same problem among the tool's issues, open and closed.",
+    "A failure of class exit code is a command that ran and failed, and declined is the person's no. Keep them only when the same one comes back and guidance could prevent it. Leave out a failure that came once with a clear error, bugs in the project the agent worked on, and network outages.",
+    "",
+    "Report each finding, the largest first, under the tool it concerns, or under cost: what happened, with counts and references; its likely cause; a fix, in the tool or in its guidance; and the failures, seconds or cost that the fix would save. Say what you could not see.",
+    "",
+    "Then ask the person which findings to act on. File nothing and change nothing without their yes. Before you propose an issue, look for the same problem among the tool's issues, open and closed. An issue is public: write in it only what the tool did and how to reproduce it, never a prompt, a path, a project's name or a session's reference. Show the person each issue in full before you file it.",
   ].join("\n");
 }
