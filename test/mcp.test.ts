@@ -9,6 +9,8 @@ import { after, before, describe, test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { COMMANDS } from "../lib/ask.ts";
+import { STEPS, retrospective } from "../lib/retrospective.ts";
+import type { Step } from "../lib/retrospective.ts";
 import { makeFixture } from "./fixture/make.ts";
 
 const BIN = path.join(import.meta.dirname, "..", "bin", "coding-agent-timeline.ts");
@@ -300,5 +302,70 @@ describe("the MCP server", () => {
     } finally {
       await other.close();
     }
+  });
+});
+
+/** A step of the retrospective as a command line. */
+function commandLine(s: Step): string {
+  const words = ["coding-agent-timeline", s.tool];
+  for (const [k, v] of Object.entries(s.args))
+    if (v === true) words.push(`--${k}`);
+    else for (const one of Array.isArray(v) ? v : [v]) words.push(`--${k}`, String(one));
+  return words.join(" ");
+}
+
+describe("the retrospective prompt", () => {
+  test("is listed with the arguments that say which sessions, none required", async () => {
+    const { prompts } = await client.listPrompts();
+    assert.deepEqual(
+      prompts.map((p) => [p.name, p.title, p.arguments?.map((a) => [a.name, a.required ?? false])]),
+      [
+        [
+          "retrospective",
+          "Run a Retrospective",
+          [
+            ["since", false],
+            ["until", false],
+            ["project", false],
+            ["session", false],
+          ],
+        ],
+      ],
+    );
+  });
+
+  test("gives each step the sessions it was given, an empty one left out, and asks before acting", async () => {
+    const r = await client.getPrompt({
+      name: "retrospective",
+      arguments: { since: "2026-01-01", project: " shop ", until: "" },
+    });
+    assert.equal(r.messages.length, 1);
+    assert.equal(r.messages[0].role, "user");
+    const { text } = r.messages[0].content as { text: string };
+    assert.equal(text, retrospective({ since: "2026-01-01", project: "shop" }));
+    assert.match(text, /^Look back at the sessions of the project shop, since 2026-01-01:/);
+    for (const s of STEPS)
+      assert.ok(text.includes(`${s.tool} ${JSON.stringify({ ...s.args, since: "2026-01-01", project: "shop" })}`));
+    assert.match(text, /File nothing and change nothing without their yes\./);
+  });
+
+  test("looks in the working folder's sessions when given none", async () => {
+    const r = await client.getPrompt({ name: "retrospective", arguments: {} });
+    const { text } = r.messages[0].content as { text: string };
+    assert.match(text, /^Look back at the sessions started in the working folder or under it:/);
+    assert.ok(text.includes(`calls {"by":["tool"]}`));
+  });
+
+  test("each step answers on the fixture's sessions", async () => {
+    for (const s of STEPS) {
+      const { text, error } = await call(client, s.tool, s.args);
+      assert.equal(error, false, text);
+      assert.ok((JSON.parse(text) as { rows: unknown[] }).rows.length > 0, commandLine(s));
+    }
+  });
+
+  test("the docs give each step as a command", () => {
+    const docs = fs.readFileSync(path.join(import.meta.dirname, "..", "docs", "agent-access.md"), "utf8");
+    for (const s of STEPS) assert.ok(docs.includes(commandLine(s)), commandLine(s));
   });
 });
