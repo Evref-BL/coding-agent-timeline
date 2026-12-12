@@ -66,22 +66,25 @@ const isTime = (v: string) => {
     throw e;
   }
 };
-const SESSION = new RegExp(`^(?:(?:${Object.keys(READERS).join("|")}):|[0-9a-f]{8}-[0-9a-f]{4}-)`, "i");
+/** A session's reference, or its id or the id's first part. */
+const SESSION = new RegExp(`^(?:(?:${Object.keys(READERS).join("|")}):|[0-9a-f]{8}(?:-|$))`, "i");
 
-/** The sessions the prompt's arguments name. Each value is read by its
- * form, whatever argument holds it, as a host that passes words in order
- * fills since first: a day or a time is since, or until where that argument
- * holds it or since is taken; a reference is a session; all is every
- * project; another word is a project. A session holds its project. */
+/** The sessions the prompt's arguments name. A host that passes the words
+ * typed after the command in order fills since first, so a word that does
+ * not fit its argument is read by its form: a day or a time is since, or
+ * until where since is taken; a session's reference or id is a session;
+ * all is every project; another word is a project. Any word given as
+ * session is one. A session holds its project. */
 export function readScope(given: Partial<Record<ScopeName, unknown>>): Scope {
   const scope: Scope = {};
   for (const k of SCOPE) {
-    const v = typeof given[k] === "string" ? given[k].trim() : "";
+    // A reference copied from an answer may keep its quotes.
+    const v = typeof given[k] === "string" ? given[k].trim().replace(/^[`'"]+|[`'"]+$/g, "") : "";
     if (!v) continue;
     if (isTime(v)) {
       const as = k === "until" || (k !== "since" && scope.since) ? "until" : "since";
       scope[as] ??= v;
-    } else if (SESSION.test(v)) scope.session ??= v;
+    } else if (k === "session" || SESSION.test(v)) scope.session ??= v;
     else if (/^all$/i.test(v)) scope.all = true;
     else scope.project ??= v;
   }
@@ -123,18 +126,18 @@ export function retrospective(scope: Scope): string {
     "",
     ...calls,
     "",
-    "If the first answer counts no calls, tell the person which sessions you looked at, and stop.",
+    "If the first answer counts no calls or is an error, tell the person which sessions you looked at, and stop. Say what the arguments take: a day such as 2026-12-01 or a time such as 2026-12-01T14:05, a project's name or all, a session's reference.",
     "",
     "Then open some of the references in the answers with show. Open each turn only once:",
     "",
     "- the newest call of the five most frequent failures;",
-    "- the after reference of the five costliest requests: what each request read.",
+    "- what the five costliest requests read: their after reference, or the request itself where after is null.",
     "",
     "Keep these findings:",
     "",
     "- a failure that came more than once in the same form;",
     "- a failure on the input, where the tool's description or its error did not say what to give;",
-    "- a tool whose calls take many seconds;",
+    "- a tool whose calls take many seconds, but not a call that runs a subagent or waits for the person;",
     "- a request that cost much because of what it read: a large context, a compaction, a long result.",
     "",
     "A failure of class exit code is a command that ran and failed, and declined is the person's no. Keep them only when the same one comes back and guidance could prevent it. Leave out a failure that came once with a clear error, bugs in the project the agent worked on, and network outages.",

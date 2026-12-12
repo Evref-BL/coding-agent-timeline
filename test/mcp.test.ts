@@ -340,6 +340,19 @@ describe("the retrospective prompt", () => {
     });
     assert.deepEqual(readScope({ since: S }), { session: S });
     assert.deepEqual(readScope({ since: A }), { session: A });
+    assert.deepEqual(readScope({ since: "aaaa1111" }), { session: "aaaa1111" });
+    assert.deepEqual(readScope({ since: "codex:019a0000" }), { session: "codex:019a0000" });
+    assert.deepEqual(readScope({ project: `\`${S}\`` }), { session: S });
+    assert.deepEqual(readScope({ since: "2026-12-01", project: "shop", session: "2026-12-05" }), {
+      since: "2026-12-01",
+      project: "shop",
+      until: "2026-12-05",
+    });
+    // A word given as session is one, as a short id a report lists.
+    assert.deepEqual(readScope({ session: "aaaa1111" }), { session: "aaaa1111" });
+    assert.deepEqual(readScope({ session: "x1" }), { session: "x1" });
+    // A word that is no time, given as since, names a project.
+    assert.deepEqual(readScope({ since: "yesterday" }), { project: "yesterday" });
     assert.deepEqual(readScope({ since: "ALL" }), { all: true });
     // A session holds its project, and a project is not every project.
     assert.deepEqual(readScope({ project: "shop", session: S }), { session: S });
@@ -374,7 +387,8 @@ describe("the retrospective prompt", () => {
 
   test("each call answers on the fixture's sessions, whatever sessions it was given", async () => {
     const scopes = [{}, { since: "2026-01-01" }, { until: "2099-01-01" }, { project: "shop" }, { all: true }];
-    for (const scope of [...scopes, readScope({ project: "shop", session: `claude:${A}` })])
+    const sessions = [readScope({ project: "shop", session: `claude:${A}` }), readScope({ session: A.slice(0, 8) })];
+    for (const scope of [...scopes, ...sessions])
       for (const c of callsOf(scope)) {
         const { text, error } = await call(client, c.tool, c.args);
         assert.equal(error, false, `${c.tool} ${JSON.stringify(c.args)}: ${text}`);

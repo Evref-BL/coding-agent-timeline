@@ -737,9 +737,10 @@ prompts, such as Claude Code, list it as a command for the person to run. Its
 arguments say which sessions to look back at, all optional: `since`,
 `project` (`all` for every project's), `session` and `until`. Without them,
 it looks at the sessions started in the working folder or under it. A host
-may pass the words typed after the command in order, so each word is read by
-its form: a day or a time is `since`, then `until`; a reference is
-`session`; another word is `project`.
+may pass the words typed after the command in order, so a word that does
+not fit its argument is read by its form: a day or a time is `since`, then
+`until`; a session's reference or id is `session`; another word is
+`project`.
 
 It asks the tools these questions, in this order:
 
