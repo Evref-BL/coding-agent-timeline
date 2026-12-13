@@ -314,15 +314,23 @@ export interface Coverage {
  * may have copied, so that its records are those it gives read with the
  * others of its folder; not exact, only the sessions given are read, faster,
  * and a fork's copies of records whose session is not read are its own, as
- * a list of the sessions' times and titles can have them. */
+ * a list of the sessions' times and titles can have them. `with`, sessions
+ * an exact read also reads for the given ones' sake, as it reads those they
+ * may have copied, without handing on their records: the given ones then
+ * give the records they give when read with those, in their order. */
 export interface ReadOptions {
   exact?: boolean;
+  with?: SessionSource[];
 }
 
 /** What a read answers, beside the records it handed on. */
 export interface ReadResult {
   sessions: Map<string, Session>;
   coverage: Coverage[];
+  /** The files of sessions not given that the given ones' records depend
+   * on: those it read for their sake, as those they copied, and those it
+   * could not read that they may have copied. */
+  besides?: string[];
 }
 
 /** What a line a read can do without holds: an agent's response, with its
@@ -338,8 +346,9 @@ export type LineHolds = "response" | "result" | "attachment";
  * lines that hold its words, of the records it looks in. What a read says of
  * a session, such as when it ended, is what the lines parsed say; a result
  * still names its call's tool, read from the call's bytes, and a subagent is
- * still tied to the call that started it. A turn whose first records the
- * read leaves, such as a tool's result, opens at the first record it parses.
+ * still tied to the call that started it. A turn opens at its first record
+ * whatever the selection: a line that may open one is parsed though the
+ * selection leaves it.
  */
 export type LineSelection = (locator: string) => boolean | ((line: Buffer, holds: LineHolds) => boolean);
 
@@ -397,8 +406,13 @@ export interface SourceReader {
    * only, as far as the first `head` bytes of its file, where given.
    * Without it, a transcript's bytes are its file's. */
   bytes?(locator: string, head?: number): Buffer;
+  /** The sessions given, in the order a read of them hands them on. */
+  order(sources: SessionSource[]): SessionSource[];
+  /** The files a session's records are read from, its subagents' included:
+   * the locators its records and its coverage name. */
+  files(source: SessionSource): string[];
   /** Reads the sessions' records, handing each on as it is read, in an order
-   * the host's format needs: a session is read with those whose records it
+   * the host's format needs, `order`'s: a session is read with those whose records it
    * may have copied, as a fork with its parent, which are read whether given
    * or not, so that a session gives the same records read alone as with the
    * others of its folder. Only the records of the sessions given are handed

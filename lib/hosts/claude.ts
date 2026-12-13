@@ -308,6 +308,8 @@ const QUEUED = Buffer.from("queued_command"),
   QUEUED_TYPE = Buffer.from('"type":"queued_command"');
 // The call a result answers, which Claude Code writes before the message.
 const CALL_KEY = Buffer.from('"tool_use_id":');
+// The prompt a line is in, which Claude Code writes among its first keys.
+const PROMPT_KEY = Buffer.from('"promptId":');
 /** The tools whose calls start a subagent, with the task they give it. */
 const SPAWNS: ReadonlySet<unknown> = new Set(["Agent", "Task"]);
 /** The tools whose results name what their calls started: a subagent, or a
@@ -547,6 +549,17 @@ function uuidAt(line: Buffer): [number, number] | null | "each" {
   return v !== null && line.compare(TIMED, 0, TIMED.length, v[1], v[1] + TIMED.length) === 0 ? v : "each";
 }
 
+/** The prompt a line is in, where it names one among its first or last
+ * bytes. */
+function promptOf(line: Buffer): string | null {
+  for (const part of [line.subarray(0, HEAD), line.subarray(Math.max(HEAD, line.length - HEAD))]) {
+    const k = part.indexOf(PROMPT_KEY),
+      v = k < 0 ? null : valueAt(part, PROMPT_KEY, k);
+    if (v !== null) return part.toString("latin1", ...v);
+  }
+  return null;
+}
+
 /** The string a key has at `at` in a line, by its first and last index;
  * null where it has none. */
 function valueAt(line: Buffer, key: Buffer, at: number): [number, number] | null {
@@ -617,7 +630,7 @@ function mayCopy(line: Buffer, held: Set<string>, owner: (u: string) => string |
 
 /** The sessions a read of `sources` needs besides them: those in the same
  * folder whose records it copied, and their parents. */
-function needed(sources: SessionSource[]): SessionSource[] {
+function needed(sources: SessionSource[], unreadable?: Set<string>): SessionSource[] {
   const wanted = new Set(sources.map((s) => s.locator));
   const out = new Map<string, SessionSource>();
   const others = new Map<string, SessionSource[]>();
@@ -644,7 +657,9 @@ function needed(sources: SessionSource[]): SessionSource[] {
           if (typeof head?.uuid === "string")
             candidates.set(head.uuid, [...(candidates.get(head.uuid) ?? []), sibling]);
         } catch {
-          // The transcript read below reports an unreadable sibling in its coverage.
+          // The transcript read below reports an unreadable sibling in its
+          // coverage; it may have been copied.
+          unreadable?.add(sibling.locator);
         }
       }
       candidatesByDir.set(dir, candidates);
@@ -660,18 +675,11 @@ function needed(sources: SessionSource[]): SessionSource[] {
   return [...out.values()];
 }
 
-/** Reads the sessions' transcripts, each session's own and then its
- * subagents', with a named parent before its fork, even when their files were
- * created in another order. */
-function read(
-  sources: SessionSource[],
-  onRecord: (record: SourceRecord) => void,
-  select: LineSelection = () => true,
-  { exact = true }: ReadOptions = {},
-): ReadResult {
-  const wanted = new Set(sources.map((s) => s.locator));
-  const others = exact ? needed(sources) : [];
-  const creationOrder = [...sources, ...others].sort(byCreation);
+/** The order sessions are read and handed on in: by creation, with a named
+ * parent before its fork, even when their files were created in another
+ * order. */
+function order(sources: SessionSource[]): SessionSource[] {
+  const creationOrder = [...sources].sort(byCreation);
   const bySourceId = new Map(creationOrder.map((source) => [source.id, source]));
   const parentOf = new Map<string, SessionSource[]>();
   for (const source of creationOrder) {
@@ -696,6 +704,25 @@ function read(
     ordered.push(source);
   };
   for (const source of creationOrder) add(source);
+  return ordered;
+}
+
+/** Reads the sessions' transcripts, each session's own and then its
+ * subagents', in their order. */
+function read(
+  sources: SessionSource[],
+  onRecord: (record: SourceRecord) => void,
+  select: LineSelection = () => true,
+  { exact = true, with: also = [] }: ReadOptions = {},
+): ReadResult {
+  const wanted = new Set(sources.map((s) => s.locator));
+  // The sessions that may have been copied whose transcripts could not be
+  // read: once they can, the given ones' records may change.
+  const unreadable = new Set<string>();
+  const found = exact ? needed([...sources, ...also], unreadable) : [];
+  const seen = new Set(wanted);
+  const others = exact ? [...found, ...also].filter((s) => !seen.has(s.locator) && seen.add(s.locator)) : [];
+  const ordered = order([...sources, ...others]);
   const byId = new Map(ordered.map((s) => [s.id, s]));
   const sessions = new Map<string, Session>();
   const coverage: Coverage[] = [];
@@ -829,6 +856,13 @@ function read(
           uuid === null ? undefined : uuidOwner.get(uuid),
           from >= 0 && createdText !== null && bytes.toString("latin1", from, bytes.indexOf(34, from)) < createdText,
         );
+      };
+      /** Whether a tool's result left unparsed may open a turn: it is in a
+       * prompt the session did not open, and is no copy. A turn opens at its
+       * first record, whatever the selection. */
+      const opens = (bytes: Buffer) => {
+        const pid = promptOf(bytes);
+        return pid !== null && !opened.get(fileSid)?.has(pid) && !copiedLine(bytes);
       };
       // Whether the response left unparsed calls a tool that starts a subagent.
       let spawning = false;
@@ -1224,14 +1258,28 @@ function read(
         message(o, rsid, agent, t, copied, turn, "user", kind, said);
       };
       try {
-        eachLine(locator, readLine, given ? { wants: select(locator), called, left } : { only: forOthers });
+        const wants = select(locator);
+        eachLine(
+          locator,
+          readLine,
+          given
+            ? {
+                wants:
+                  typeof wants === "function"
+                    ? (line, holds) => wants(line, holds) || (holds === "result" && opens(line))
+                    : wants,
+                called,
+                left,
+              }
+            : { only: forOthers },
+        );
       } catch (e) {
         cov.error = (e as NodeJS.ErrnoException).code ?? (e as Error).message;
       }
     }
   }
   for (const s of sessions.values()) if (s.folder !== null) s.project = projectName(s.folder, s.cwd ?? "");
-  return { sessions, coverage };
+  return { sessions, coverage, besides: [...others.flatMap(filesOf), ...unreadable] };
 }
 
 /** The plugins installed and updated, from the host's registry, which keeps
@@ -1260,6 +1308,9 @@ function changes(): HostChange[] {
   return out;
 }
 
+/** The files a session's records are read from, its subagents' included. */
+const filesOf = (source: SessionSource): string[] => [source.locator, ...source.subagents.map((p) => p.locator)];
+
 export const claude: SourceReader = {
   host: "claude",
   label: "Claude Code",
@@ -1269,6 +1320,8 @@ export const claude: SourceReader = {
   mayBelongTo,
   projectOf,
   current,
+  order,
+  files: filesOf,
   read,
   lineCalls,
   changes,

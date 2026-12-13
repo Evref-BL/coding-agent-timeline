@@ -95,6 +95,15 @@ is the package's own: `lib/index.ts` does not export it.
 command find sessions: every host's, a page's, the one a reference names,
 and the sources a set of sessions needs read, a fork with what it copied.
 No other module of `lib/` calls a reader's `discover`; a reader's own tests do.
+A reader also says the order its read hands sessions on, `order`, and the
+files a session's records are read from, `files`; and its read says the
+other files the given sessions' records depend on, `besides`, and reads for
+their sake the sessions `with` names. `lib/kept.ts` keeps, in the MCP server, each
+session's records that `calls` and `cost` read, while its files, the
+sessions read before it and those `besides` files stay as they were. From
+the first session that changed, it reads the sessions again, with those
+before it read for their sake. A read that takes kept records reads no
+content of a result that succeeded.
 
 The build, `lib/build.ts`, runs as steps, in `lib/build/` but for the read:
 the sources it reads (`scope.ts`), the read (`readTranscripts`, in

@@ -519,7 +519,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
     });
   };
   try {
-    const got = scoped(o, (sources, want) => readAll(sources, onRecord, () => want), found);
+    const got = scoped(o, (sources, want) => readAll(sources, onRecord, () => want, { kept: true }), found);
     const ids = new Set(got.sessions.map((s) => s.id));
     for (const q of reqs.values()) {
       if (q.response !== null) q.msg = firstMessage.get(`${q.host}\0${q.response}`) ?? null;

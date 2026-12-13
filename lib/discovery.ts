@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { READERS } from "./hosts/index.ts";
+import { discovered, keeps, readKept } from "./kept.ts";
 import { isPageSource, pageReader, readPage } from "./page-source.ts";
 import type {
   HostName,
@@ -42,10 +43,13 @@ export class NotFound extends Error {
 }
 
 /** Each host's sessions on this machine, the last changed first. */
-export const discoverAll = (): SessionSource[] =>
-  Object.values(READERS)
+export function discoverAll(): SessionSource[] {
+  const found = Object.values(READERS)
     .flatMap((r) => r.discover(r.home()))
     .sort((a, b) => b.updated - a.updated);
+  discovered(found);
+  return found;
+}
 
 /** The sessions a scope reads: its page's, else this machine's. */
 export const discover = (o: { page?: string }): SessionSource[] => (o.page ? readPage(o.page).sources : discoverAll());
@@ -60,13 +64,30 @@ export interface Read {
   failed: Map<string, string>;
 }
 
-/** Reads sources of any host, handing on each record. */
-export function readAll(sources: SessionSource[], onRecord: (r: SourceRecord) => void, select?: LineSelection): Read {
+/** Reads sources of any host, handing on each record. A read that takes
+ * `kept` records reads no content of a result that succeeded: in a process
+ * that keeps reads, as the MCP server, it gets each session's records from
+ * what is kept while its files stay as they were, which `readKept` says,
+ * unless the read is too large to keep. */
+export function readAll(
+  sources: SessionSource[],
+  onRecord: (r: SourceRecord) => void,
+  select?: LineSelection,
+  { kept = false }: { kept?: boolean } = {},
+): Read {
   const sessions = new Map<string, Session>();
   const failed = new Map<string, string>();
   const byReader = new Map<SourceReader, SessionSource[]>();
   for (const s of sources) byReader.set(readerOf(s), [...(byReader.get(readerOf(s)) ?? []), s]);
   for (const [reader, list] of byReader) {
+    if (kept && keeps() && reader !== pageReader) {
+      const got = readKept(reader, list, onRecord, select);
+      if (got) {
+        for (const [id, s] of got.sessions) sessions.set(id, s);
+        for (const [loc, e] of got.failed) failed.set(loc, e);
+        continue;
+      }
+    }
     const got = reader.read(list, onRecord, select);
     for (const [id, s] of got.sessions) sessions.set(id, s);
     for (const c of got.coverage) if (c.error !== null) failed.set(c.locator, c.error);

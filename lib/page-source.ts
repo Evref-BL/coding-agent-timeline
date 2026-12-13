@@ -385,6 +385,8 @@ export const pageReader: SourceReader = {
   projectOf: (source) => projectOfSource(source),
   current: () => null,
   lineCalls: () => ({ calls: [], results: [] }),
+  order: (sources) => sources,
+  files: (source) => [source.locator, ...source.subagents.map((p) => p.locator)],
   read(sources, onRecord, select) {
     const sessions = new Map<string, Session>();
     for (const src of sources) {

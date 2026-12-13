@@ -431,6 +431,14 @@ describe("the agent commands, on Codex's threads", () => {
     assert.equal((resolve(`codex:${M}/call_none`) as Missing).error, "no-record");
   });
 
+  test("list their web searches with what they searched, though Codex numbers them itself", () => {
+    const searches = found<CallsAnswer>(calls({ all: true, tools: ["web_search"] }));
+    assert.deepEqual(
+      searches.calls!.map((c) => c.args),
+      ["https://example.org/quince", "quince season"],
+    );
+  });
+
   test("count their calls, the exec tool's own among them, and their failures", () => {
     const pharo = found<CallsAnswer>(calls({ all: true, tools: ["mcp__pharo*"] }));
     // The fork's copies of the first turn are not counted again.

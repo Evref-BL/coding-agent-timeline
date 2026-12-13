@@ -191,6 +191,14 @@ const FORMAT_NAME = "codex-rollout-jsonl";
  * its parent's subagent where its parent is found, and a session of its own
  * where not. */
 function discover(root = home()): SessionSource[] {
+  // What an earlier discovery found under it, which may be gone.
+  for (const [locator, thread] of threads)
+    if (thread.root === root) {
+      threads.delete(locator);
+      copiesFound.delete(locator);
+      marksKept.delete(locator);
+      if (threadIds.get(thread.meta.id) === locator) threadIds.delete(thread.meta.id);
+    }
   // A rollout whose first line cannot be read is its thread's still, by its
   // name, for its read to say so.
   const pagesOf = new Map<string, { file: string; meta: Meta | null }[]>();
@@ -242,7 +250,6 @@ function discover(root = home()): SessionSource[] {
       root,
     });
     threadIds.set(meta.id, locator);
-    if (meta.forkedFrom) forkParents.add(meta.forkedFrom);
     if (session) {
       const list = subagentsOf.get(session) ?? [];
       list.push({ id: meta.id, locator, run: null });
@@ -268,6 +275,8 @@ function discover(root = home()): SessionSource[] {
     s.subagents = list;
     s.updated = Math.max(s.updated, ...list.flatMap((p) => threads.get(p.locator)!.pages.map(mtime)));
   }
+  forkParents.clear();
+  for (const t of threads.values()) if (t.meta.forkedFrom) forkParents.add(t.meta.forkedFrom);
   return [...sources.values()].sort((a, b) => b.updated - a.updated || compareStrings(a.id, b.id));
 }
 
@@ -895,6 +904,11 @@ function firstWritten(copies: Copies, ordinal: number, depth = 0): number | null
 /** Why a file could not be read: its error's code, else its message. */
 const reasonOf = (e: unknown) => (e as NodeJS.ErrnoException).code ?? (e as Error).message;
 
+/** The order threads are read and handed on in: by creation, a fork after
+ * the thread it was forked from. */
+const order = (sources: SessionSource[]): SessionSource[] =>
+  [...sources].sort((a, b) => (a.created ?? a.updated) - (b.created ?? b.updated));
+
 /** Reads the threads given, each with its subagents' after it. The lines a
  * fork copied from the thread it was forked from are that thread's records,
  * copies, which a read that selects lines leaves out, the originals being
@@ -908,7 +922,9 @@ function read(
   const sessions = new Map<string, Session>();
   const coverage: Coverage[] = [];
   const names = new Map<string, Map<string, string>>();
-  for (const src of [...sources].sort((a, b) => (a.created ?? a.updated) - (b.created ?? b.updated))) {
+  // The rollouts of the threads the forks given copied, read for their sake.
+  const besides = new Set<string>();
+  for (const src of order(sources)) {
     const own = threadOf(src);
     const root = own?.root ?? home();
     if (!names.has(root)) names.set(root, titles(root));
@@ -945,6 +961,7 @@ function read(
       // read where no read found it before; and its lines' marks, kept for
       // its forks.
       const parent = thread ? parentOf(thread) : null;
+      for (const page of parent?.pages ?? []) besides.add(page);
       const copies = parent ? (copiesFound.get(thread!.pages[0]) ?? new Copies(parent)) : null;
       const marks = thread && forkParents.has(thread.meta.id) ? newMarks(thread) : null;
       if (agent && thread) {
@@ -1347,7 +1364,7 @@ function read(
       }
     }
   }
-  return { sessions, coverage };
+  return { sessions, coverage, besides: [...besides] };
 }
 
 /** Codex names to the tools it runs no thread of theirs known here. */
@@ -1362,6 +1379,9 @@ export const codex: SourceReader = {
   mayBelongTo,
   projectOf,
   current,
+  order,
+  // A thread written in several files is read from each.
+  files: (source) => [source, ...source.subagents].flatMap((p) => threadOf(p)?.pages ?? [p.locator]),
   read,
   lineCalls,
   bytes,
