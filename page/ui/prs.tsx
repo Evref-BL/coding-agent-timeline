@@ -194,7 +194,7 @@ function List() {
             <tr>
               <th
                 colSpan={6}
-                title="Requests before it were not read: from 30 days before the first pull request opened, or from the page's start"
+                title="Requests before it were not read: from the page's window, or from 30 days before the first day the build was given"
               >
                 Requests read from {dfDay.format(dateOf(from))}
               </th>

@@ -40,6 +40,7 @@ import type {
   LineCalls,
   LineHolds,
   LineSelection,
+  Session,
   SessionSource,
   SourceReader,
   SourceRecord,
@@ -943,6 +944,8 @@ interface ForgePr {
   /** The repository its branch is in, as a fork; null where it was
    * deleted, none where kept by a version that did not ask. */
   head?: string | null;
+  /** When it last changed; none where kept by a version that did not ask. */
+  updatedAt?: string;
 }
 /** A pull request's checks on its last commit, and its reviews. */
 interface Details {
@@ -976,6 +979,16 @@ interface Kept {
   facts: Record<string, { at: number; final: boolean } & Facts>;
 }
 
+// A here-document a command may write to a file: cat redirected on its
+// line, before or after it, or tee.
+const WRITES_DOC = /\bcat\b[^\n]*>|>[^\n]*\bcat\b|\btee\b/;
+// What a command says that may move a folder to another branch.
+const MOVES = /\b(worktree|checkout|switch)\b/;
+// The words of a command that may name a file, a name that is one word,
+// and a file's name in one.
+const WORDS = /[^\s"'`;&|()<>]+/g;
+const ONE_WORD = /^[^\s"'`;&|()<>]+$/;
+const fileName = (w: string) => w.slice(Math.max(w.lastIndexOf("/"), w.lastIndexOf("\\")) + 1);
 const PR_LINK = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
 const PULL = Buffer.from("/pull/");
 // The branches a pull request is not made from in its own repository.
@@ -1160,6 +1173,7 @@ function forgePrs(
           closedAt: text(n.closedAt) || null,
           headRefName: text(n.headRefName),
           head: text((n.headRepository as { nameWithOwner?: unknown } | null)?.nameWithOwner) || null,
+          ...(text(n.updatedAt) && { updatedAt: text(n.updatedAt) }),
         });
       }
       const last = timeOrNull(text(prs.nodes.at(-1)?.updatedAt));
@@ -1244,9 +1258,15 @@ const REFS = 50;
 /** The size, files and references of the pull requests `keys`,
  * owner/name#number, asked DETAILS at a time where not kept: for good once
  * closed, or merged FOLLOW_UP ago, when no follow-up can refer to it any
- * more; else for FRESH. And those GitHub did not answer, of which nothing
+ * more; else for FRESH, or for as long as nothing that may change them
+ * happened, by `changed`. And those GitHub did not answer, of which nothing
  * was kept. */
-function forgeFacts(keys: string[], kept: Kept, refresh: boolean): { facts: Map<string, Facts>; unsized: string[] } {
+export function forgeFacts(
+  keys: string[],
+  kept: Kept,
+  refresh: boolean,
+  changed: (key: string) => number | null = () => null,
+): { facts: Map<string, Facts>; unsized: string[] } {
   const now = Date.now() / 1000;
   const out = new Map<string, Facts>();
   const unsized: string[] = [];
@@ -1257,11 +1277,22 @@ function forgeFacts(keys: string[], kept: Kept, refresh: boolean): { facts: Map<
     files,
     refs: refs ?? [],
   });
+  // What was kept holds while nothing that may change it happened since.
+  const holds = (key: string, at: number) => {
+    const c = changed(key);
+    return now - at < FRESH || (c !== null && at >= c);
+  };
   const ask = keys.filter((key) => {
     const had = Object.hasOwn(kept.facts, key) ? kept.facts[key] : undefined;
-    if (had && Array.isArray(had.refs) && (had.final || (!refresh && now - had.at < FRESH))) out.set(key, keep(had));
+    if (had && Array.isArray(had.refs) && (had.final || (!refresh && holds(key, had.at)))) out.set(key, keep(had));
     return !out.has(key);
   });
+  // Not answered: what was kept, else nothing.
+  const old = (key: string) => {
+    const had = Object.hasOwn(kept.facts, key) ? kept.facts[key] : undefined;
+    if (had) out.set(key, keep(had));
+    else unsized.push(key);
+  };
   for (let from = 0; from < ask.length; from += DETAILS) {
     const batch = ask.slice(from, from + DETAILS);
     const got = askGithub(
@@ -1272,12 +1303,16 @@ function forgeFacts(keys: string[], kept: Kept, refresh: boolean): { facts: Map<
         })
         .join(" ")}}`,
     );
+    // GitHub that answers nothing, as when gh is not signed in, answers
+    // none of the rest either: they are not asked.
+    if (!got) {
+      ask.slice(from).forEach(old);
+      break;
+    }
     batch.forEach((key, i) => {
-      const pr = (got?.[`f${i}`] as { pullRequest?: Record<string, any> } | null)?.pullRequest;
+      const pr = (got[`f${i}`] as { pullRequest?: Record<string, any> } | null)?.pullRequest;
       if (!pr) {
-        const had = Object.hasOwn(kept.facts, key) ? kept.facts[key] : undefined;
-        if (had) out.set(key, keep(had));
-        else unsized.push(key);
+        old(key);
         return;
       }
       const nodes: { path?: unknown }[] = Array.isArray(pr.files?.nodes) ? pr.files.nodes : [];
@@ -1816,10 +1851,7 @@ export interface PrFigures {
  * says it, by owner/name#number in lower case, and what the requests in
  * scope cost on pull requests and on none; null where the scope names what
  * cannot be found. Asks the forge as prs does, and keeps its answers. */
-export function prFigures(
-  o: PrsOptions,
-  answer: Answer = answering,
-): { figures: Map<string, PrFigures>; spend: NonNullable<PrsAnswer["spend"]> } | null {
+export function prFigures(o: PrsOptions, answer: Answer = answering, sized?: (key: string) => boolean): Figures | null {
   let work: PrWork;
   try {
     work = prWork(o, answer, true);
@@ -1827,7 +1859,55 @@ export function prFigures(
     if (e instanceof NotFound) return null;
     throw e;
   }
-  const { spend } = effortLines(work, o.refresh === true);
+  return figuresOf(work, o, sized);
+}
+
+/** What prFigures answers. */
+export interface Figures {
+  figures: Map<string, PrFigures>;
+  spend: NonNullable<PrsAnswer["spend"]>;
+}
+
+/** prFigures read from another read of the transcripts, as it goes: that
+ * read gives `onRecord` each record of `found`, then `figures` the sessions
+ * it read, and which pull requests to ask the size and what followed of. A
+ * transcript last changed before the time asked for holds nothing of it,
+ * and is left out, as prs's own read leaves it out. */
+export function prsFeed(o: PrsOptions, found: SessionSource[], answer: Answer = answering) {
+  const steps = prWorkSteps(o, answer, true, found);
+  const reading = steps.next();
+  if (reading.done) throw new Error("prs read nothing");
+  const { onRecord } = reading.value;
+  const recent = found.filter((s) => o.since === undefined || s.updated >= o.since);
+  // A record names the file it came from: a Codex thread's later rollouts
+  // too, which its reader lists.
+  const locators = new Set(
+    recent.flatMap((s) => [s.locator, ...s.subagents.map((a) => a.locator), ...readerOf(s).files(s)]),
+  );
+  const ids = new Set(recent.map((s) => s.id));
+  return {
+    onRecord: (r: SourceRecord) => {
+      if (locators.has(r.locator)) onRecord(r);
+    },
+    figures: (sessions: Map<string, Session>, sized?: (key: string) => boolean): Figures & { since?: number } => {
+      const done = steps.next({
+        scope: { all: true },
+        known: sessions,
+        sessions: [...sessions.values()].filter(
+          (s): s is Found => s.source !== null && s.start !== null && ids.has(s.id),
+        ),
+        failed: [],
+      });
+      if (!done.done) throw new Error("prs read twice");
+      return { ...figuresOf(done.value, o, sized), ...(o.since !== undefined && { since: o.since }) };
+    },
+  };
+}
+
+/** The figures of `work`, asked with effort; with `sized`, the size and
+ * what followed are asked only of the pull requests it keeps. */
+function figuresOf(work: PrWork, o: PrsOptions, sized?: (key: string) => boolean): Figures {
+  const { spend } = effortLines(work, o.refresh === true, sized);
   writeKept(work.kept);
   const figures = new Map(
     work.lines.map(({ line, work: ws }): [string, PrFigures] => {
@@ -1850,7 +1930,11 @@ export function prFigures(
  * agent's and the person's time on it, its size and, once merged, whether
  * it lasted; answers what the requests in scope cost on the lines and on
  * none, and how many pull requests the forge gave no size. */
-function effortLines(work: PrWork, refresh: boolean): { spend: NonNullable<PrsAnswer["spend"]>; unsized: number } {
+function effortLines(
+  work: PrWork,
+  refresh: boolean,
+  wanted: (key: string) => boolean = () => true,
+): { spend: NonNullable<PrsAnswer["spend"]>; unsized: number } {
   const { lines, forge, kept } = work;
   const secsOf = (x: number) => roundTo(x, 1);
   for (const { line, effort } of lines) {
@@ -1879,11 +1963,38 @@ function effortLines(work: PrWork, refresh: boolean): { spend: NonNullable<PrsAn
       return p.number !== n && m !== null && opened !== null && opened >= merged && m - merged <= FOLLOW_UP;
     });
   };
-  const merged = lines.map((l) => l.line).filter((l) => l.state === "merged" && l.merged);
+  // A repository whose list GitHub did not give whole, now: what followed
+  // its pull requests may be missing.
+  const whole = (repo: string) =>
+    !forge.cached.includes(repo) && !forge.unasked.includes(repo) && !forge.partial.some((p) => p.repo === repo);
+  // When anything that may change a pull request's facts last happened, as
+  // its repository's list says it now: its last change and, once merged,
+  // the merge of a later pull request that may follow it up. Null where the
+  // list does not say.
+  const changed = (key: string): number | null => {
+    const repo = repoOf(key),
+      n = Number(key.slice(key.lastIndexOf("#") + 1)),
+      list = repoPrs.get(repo) ?? [];
+    const p = whole(repo) ? list.find((x) => x.number === n) : undefined,
+      up = timeOrNull(p?.updatedAt ?? null);
+    if (!p || up === null) return null;
+    const m = timeOrNull(p.mergedAt);
+    let last = up;
+    if (m !== null)
+      for (const c of list) {
+        const cm = timeOrNull(c.mergedAt),
+          opened = timeOrNull(c.createdAt);
+        if (c.number !== n && cm !== null && opened !== null && opened >= m && cm - m <= FOLLOW_UP)
+          last = Math.max(last, cm);
+      }
+    return last;
+  };
+  const merged = lines.map((l) => l.line).filter((l) => l.state === "merged" && l.merged && wanted(l.pr.toLowerCase()));
   const { facts, unsized } = forgeFacts(
-    lines.filter((l) => l.line.state).map((l) => l.line.pr),
+    lines.filter((l) => l.line.state && wanted(l.line.pr.toLowerCase())).map((l) => l.line.pr),
     kept,
     refresh,
+    changed,
   );
   // Those that may follow them up: the pull requests that refer to them.
   const referring = (l: PrLine) => {
@@ -1896,6 +2007,7 @@ function effortLines(work: PrWork, refresh: boolean): { spend: NonNullable<PrsAn
     [...more].filter((k) => !facts.has(k)),
     kept,
     refresh,
+    changed,
   );
   for (const [k, f] of them.facts) facts.set(k, f);
   for (const { line } of lines) {
@@ -1911,12 +2023,6 @@ function effortLines(work: PrWork, refresh: boolean): { spend: NonNullable<PrsAn
       const target = revertTarget(r, list);
       if (target && !revertedBy.has(`${repo}#${target.number}`)) revertedBy.set(`${repo}#${target.number}`, r);
     }
-  // A repository whose list GitHub did not give whole, now: what followed
-  // its pull requests may be missing.
-  const whole = (repo: string) =>
-    !work.forge.cached.includes(repo) &&
-    !work.forge.unasked.includes(repo) &&
-    !work.forge.partial.some((p) => p.repo === repo);
   for (const l of merged) {
     const n = Number(l.pr.slice(l.pr.lastIndexOf("#") + 1)),
       repo = repoOf(l.pr),
@@ -1958,6 +2064,32 @@ const FRESH_START = new Set<string>(["human", "command", "shell", "peer", "notif
  * result it reads, in its agent's records; a turn's time goes, piece by
  * piece, to what the agent's requests and calls in it were on. */
 function prWork(o: PrsOptions, answer: Answer = answering, effort = false): PrWork {
+  const found = discoverAll();
+  const steps = prWorkSteps(o, answer, effort, found);
+  const reading = steps.next();
+  if (reading.done) return reading.value;
+  const { onRecord, wanted } = reading.value;
+  const done = steps.next(scoped(o, (sources, want) => readAll(sources, onRecord, want ? wanted : () => false), found));
+  if (!done.done) throw new Error("prs read twice");
+  return done.value;
+}
+
+/** What prs reads each record with, and which lines of a transcript it
+ * reads. */
+interface Reading {
+  onRecord: (r: SourceRecord) => void;
+  wanted: ReturnType<typeof byCalls>;
+}
+
+/** prWork in two steps, about a read of `found`: the first gives what to
+ * read each record with; the second, given what was read, what each pull
+ * request took. */
+function* prWorkSteps(
+  o: PrsOptions,
+  answer: Answer,
+  effort: boolean,
+  found: SessionSource[],
+): Generator<Reading, PrWork, InScope> {
   const match = toolMatcher(o.tools);
   const queries = (o.args ?? []).map(parseQuery).filter((q) => q.length);
   const counted = (name: string, input: unknown) =>
@@ -1971,7 +2103,6 @@ function prWork(o: PrsOptions, answer: Answer = answering, effort = false): PrWo
   const inTime = (t: number | null): t is number =>
     t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
 
-  const found = discoverAll();
   const present = new Set(found.map((s) => s.id));
   const hostOf = new Map(found.map((s) => [s.id, s.host]));
   const original = originals(present, holders(found));
@@ -2057,6 +2188,25 @@ function prWork(o: PrsOptions, answer: Answer = answering, effort = false): PrWo
   const gitRan = new Set<string>();
   // The scripts the calls wrote with a here-document, by their files.
   const scripts = new Map<string, string>();
+  // Their files' names, and how many of them have each; those that are
+  // not one word, as "my script.sh", apart, looked for whole.
+  const scriptNames = new Map<string, number>();
+  const longNames = new Set<string>();
+  const namesScript = (command: string) => {
+    if (scriptNames.size) for (const w of command.match(WORDS) ?? []) if (scriptNames.has(fileName(w))) return true;
+    for (const n of longNames) if (command.includes(n)) return true;
+    return false;
+  };
+  const countName = (file: string, by: 1 | -1) => {
+    const name = fileName(file),
+      n = (scriptNames.get(name) ?? 0) + by;
+    if (n) scriptNames.set(name, n);
+    else scriptNames.delete(name);
+    if (!ONE_WORD.test(name)) {
+      if (n) longNames.add(name);
+      else longNames.delete(name);
+    }
+  };
   const asking = currentTurn(o);
   // With effort: the requests, each with the call it goes with, by the
   // call's session, agent and id; null for none. Each agent's records, as
@@ -2113,15 +2263,22 @@ function prWork(o: PrsOptions, answer: Answer = answering, effort = false): PrWo
     if (effort) follow(r, holder);
     if (r.type === "call") {
       const command = shellOf(r.name, r.input) ?? "";
-      if (r.cwd !== null && r.t !== null && /\b(worktree|checkout|switch)\b/.test(command))
-        moving.push({ command, cwd: r.cwd, t: r.t });
+      if (r.cwd !== null && r.t !== null && MOVES.test(command)) moving.push({ command, cwd: r.cwd, t: r.t });
       // A script a call writes moves folders when a call, this one or a
-      // later one, runs it, from the folder it runs in.
-      if (r.cwd !== null && r.t !== null && (command.includes("<<") || (scripts.size && /[/.]/.test(command))))
+      // later one, runs it, from the folder it runs in. A call writes one
+      // with a here-document to cat > or tee, and runs one, or writes over
+      // it, by its file's name: any other is not looked into.
+      if (
+        r.cwd !== null &&
+        r.t !== null &&
+        ((command.includes("<<") && WRITES_DOC.test(command) && MOVES.test(command)) || namesScript(command))
+      )
         for (const e of scriptEvents(command, r.cwd))
           if ("write" in e) {
-            if (/\b(worktree|checkout|switch)\b/.test(e.text)) scripts.set(e.write, e.text);
-            else scripts.delete(e.write);
+            if (MOVES.test(e.text)) {
+              if (!scripts.has(e.write)) countName(e.write, 1);
+              scripts.set(e.write, e.text);
+            } else if (scripts.delete(e.write)) countName(e.write, -1);
           } else if (scripts.has(e.run)) moving.push({ command: scripts.get(e.run)!, cwd: e.at, t: r.t });
       if (r.cwd !== null && /\bgit\b/.test(command)) for (const g of gitPlaces(command, r.cwd)) gitRan.add(g);
       if (r.name === null || !inTime(r.t)) return;
@@ -2199,7 +2356,7 @@ function prWork(o: PrsOptions, answer: Answer = answering, effort = false): PrWo
         }
     }
   };
-  const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? wanted : () => false), found);
+  const got = yield { onRecord, wanted };
   for (const x of streams.values()) settle(x);
   const ids = new Set(got.sessions.map((s) => s.id));
   // Every place looked into below, asked first, all at once: where the

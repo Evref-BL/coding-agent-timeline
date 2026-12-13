@@ -325,9 +325,18 @@ function clean(raw: string[]): string[] {
  * it sets for itself, and the wrappers that run it, as env or timeout; and
  * the folder it runs in, from `cwd`, cd and pushd followed, a subshell's
  * own left where it ends. */
-export function commandParts(command: string, cwd: string): { words: string[]; at: string }[] {
-  return partsOf(scan(command).code, cwd).map((p) => ({ words: clean(p.words), at: p.at }));
+export function commandParts(command: string, cwd: string): readonly { words: string[]; at: string }[] {
+  // The same command is often asked again at once, of where it runs git
+  // and of where it acts.
+  if (lastParts?.command !== command || lastParts.cwd !== cwd)
+    lastParts = {
+      command,
+      cwd,
+      parts: partsOf(scan(command).code, cwd).map((p) => ({ words: clean(p.words), at: p.at })),
+    };
+  return lastParts.parts;
 }
+let lastParts: { command: string; cwd: string; parts: readonly { words: string[]; at: string }[] } | null = null;
 
 /** The commands that run another, each with its options that take a
  * value, as env's -u NAME. */
@@ -507,6 +516,9 @@ export function placeOf(name: string, input: unknown, cwd: string): string {
   if (at) return path.resolve(cwd, homed(at));
   const command = shellOf(name, input);
   if (command === null) return cwd;
+  // A command that spells no cd, pushd or -C, even across quotes, and
+  // escapes nothing, goes nowhere.
+  if (!command.includes("\\") && !/cd|pushd|-C/.test(command.replace(/["']/g, ""))) return cwd;
   let base = cwd;
   for (const { words, at } of commandParts(command, cwd)) {
     if (!words.length) continue;

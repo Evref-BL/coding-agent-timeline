@@ -33,7 +33,8 @@ import { coverageLine, readTranscripts } from "./transcripts.ts";
 import type { Plugin } from "./types.ts";
 import { checkEvidence, evidenceItems, reportEvidence } from "./build/evidence.ts";
 import type { EvidenceGiven } from "./build/evidence.ts";
-import { addEffort } from "./build/effort.ts";
+import { addEffort, fed, ofPage, prsScope } from "./build/effort.ts";
+import { prsFeed } from "./work.ts";
 import { joinForges } from "./build/forges.ts";
 import { sourcesFor } from "./build/scope.ts";
 import type { PageScope } from "./build/scope.ts";
@@ -275,8 +276,15 @@ async function written({
   // A report blanks what identifies the machine and its user.
   const redact = session ? redactor(who ?? identity()) : null;
 
-  const read = readTranscripts(sourcesFor(session, page), reader, {
+  // What each pull request took is read, in a build of every session, from
+  // the same records as they are read: prs reads no transcript again, and
+  // keeps none. A page reads only its own sessions: prs reads its window.
+  const sources = sourcesFor(session, page);
+  const effort = !session && github && !!(page ? page.github : config.github?.user);
+  const feed = effort && !page ? prsFeed({ all: true, ...prsScope(since), refresh }, sources) : null;
+  const read = readTranscripts(sources, reader, {
     keepArgs: spans,
+    ...(feed && { also: feed.onRecord }),
     ...(session && {
       deep: (s: string) => s === session.id,
       redact,
@@ -362,11 +370,9 @@ async function written({
   });
 
   // What each pull request took, from GitHub as prs reads it.
-  const prSpend =
-    !session && github && (page ? page.github : config.github?.user)
-      ? addEffort(forges.prs, placed, page, refresh)
-      : null;
-
+  const prSpend = effort
+    ? addEffort(forges.prs, placed, feed ? fed(feed, read.sessions) : ofPage(placed, refresh))
+    : null;
   const agentPrompts = subagentTurns(read, placed, calls);
   const { requests, agentRequests } = requestsOf(read, placed, turns, calls, agentPrompts);
   const data: PageData = {

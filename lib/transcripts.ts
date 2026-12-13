@@ -128,12 +128,13 @@ const PROMPTS: ReadonlySet<string> = new Set<PromptKind>(["human", "command", "s
 /** What readTranscripts reads besides the sessions: `keepArgs` keeps each
  * call's arguments, `deep` takes the sessions to keep in depth, and
  * `redact` blanks those as they are read; `exact` false reads the sessions
- * given alone, as the reader's ReadOptions say. */
+ * given alone, as the reader's ReadOptions say; `also` takes each record. */
 export interface ReadOptions {
   keepArgs?: boolean;
   deep?: (sid: string) => boolean;
   redact?: Redactor | null;
   exact?: boolean;
+  also?: (r: SourceRecord) => void;
 }
 
 /** What subagents were told: their session, agent, time and text. */
@@ -152,7 +153,7 @@ export interface SubPrompt {
 export function readTranscripts(
   sources: SessionSource[],
   { detailOf, pluginFields }: Pick<CallReader, "detailOf" | "pluginFields">,
-  { keepArgs = false, deep = () => false, redact = null, exact = true }: ReadOptions = {},
+  { keepArgs = false, deep = () => false, redact = null, exact = true, also }: ReadOptions = {},
 ) {
   // A deep session's calls and answers are redacted as they are read, before
   // anything clips them: a path cut in two would no longer read as one.
@@ -249,6 +250,7 @@ export function readTranscripts(
   };
 
   const onRecord = (r: SourceRecord) => {
+    also?.(r);
     seq += 1;
     switch (r.type) {
       case "turn": {

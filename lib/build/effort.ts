@@ -3,43 +3,69 @@
 // so that the page's views read the same figures as the agent commands.
 import type { PullRequest as OutPr } from "../data.ts";
 import { log } from "../log.ts";
+import type { Session } from "../sources.ts";
 import { prFigures } from "../work.ts";
-import type { PageScope } from "./scope.ts";
+import type { Figures, prsFeed } from "../work.ts";
 import type { Placed } from "./sessions.ts";
 
-/** How long before the first pull request on a page opened its work is
- * read: a branch is seldom worked on longer before its pull request. */
+/** How long before a build's first day its requests are read: a branch is
+ * seldom worked on longer before its pull request. */
 const BEFORE = 30 * 86400;
+
+/** The time prs reads the requests of in a build of every session, known
+ * before the read: from BEFORE its first day, else all of them. */
+export const prsScope = (since: string | undefined): { since?: number } =>
+  since ? { since: Date.parse(`${since}T00:00`) / 1000 - BEFORE } : {};
+
+/** What prs answers, and from when it read, asked the size and what
+ * followed of the pull requests `sized` keeps. */
+type Asked = (sized: (key: string) => boolean) => (Figures & { since?: number }) | null;
+
+/** What prs answers for a build of every session: from `feed`, which took
+ * the build's own read of `sessions`. */
+export const fed =
+  (feed: ReturnType<typeof prsFeed>, sessions: Map<string, Session>): Asked =>
+  (sized) =>
+    feed.figures(sessions, sized);
+
+/** What prs answers for a page, from its own read of every session in the
+ * page's window: the page reads only its own sessions, and a pull request
+ * may have been worked on from others too. */
+export const ofPage =
+  (placed: Placed, refresh: boolean): Asked =>
+  (sized) => {
+    const [since, until] = placed.pageWin;
+    const f = prFigures({ all: true, since, until, refresh }, undefined, sized);
+    return f && { ...f, since };
+  };
 
 /** Gives the page's pull requests `prs` what prs says each took: the
  * requests placed on it and their cost by kind, the agent's time and the
  * person's, the files it changes, what followed it after its merge, the
- * sessions whose calls ran on it and when. The requests read are those in
- * the page's window, or from BEFORE the first pull request on the page
- * opened. Answers what they cost on the pull requests the page does not
- * hold and on none, and from when, in the page's time. */
+ * sessions whose calls ran on it and when, from what `feed` read of the
+ * build's own read of `sessions`. Answers what the requests in its scope
+ * cost on the pull requests the page does not hold and on none, and from
+ * when, in the page's time. */
 export function addEffort(
   prs: OutPr[],
   placed: Placed,
-  page: PageScope | null,
-  refresh: boolean,
+  asked: Asked,
 ): [others: number, unplaced: number, from: number] | null {
   if (!prs.length) return null;
-  const { t0, sidx, pageWin } = placed;
-  const scope = page
-    ? { since: pageWin[0], until: pageWin[1] }
-    : { since: Math.max(t0, t0 + Math.min(...prs.map((p) => p.a)) - BEFORE) };
-  const asked = prFigures({ all: true, ...scope, refresh });
-  if (!asked) return null;
-  const { figures, spend } = asked;
+  const { t0, sidx } = placed;
+  // The size and what followed are asked of the page's pull requests alone.
+  const on = new Set(prs.filter((p) => !p.gl).map((p) => `${p.r}#${p.n}`.toLowerCase()));
+  const got = asked((k) => on.has(k));
+  if (!got) return null;
+  const { figures, spend, since } = got;
   let joined = 0;
-  const on = new Set<string>();
+  const joinedKeys = new Set<string>();
   const rel = (t: number) => Math.trunc(t - t0);
   for (const p of prs) {
     if (p.gl) continue;
     const f = figures.get(`${p.r}#${p.n}`.toLowerCase());
     if (!f) continue;
-    on.add(`${p.r}#${p.n}`.toLowerCase());
+    joinedKeys.add(`${p.r}#${p.n}`.toLowerCase());
     const l = f.line;
     const ws = f.sessions.flatMap((s) => (sidx.has(s) ? [sidx.get(s)!] : [])).sort((a, b) => a - b);
     const c = l.costs ?? {};
@@ -69,6 +95,6 @@ export function addEffort(
   log(`pull requests' work: ${joined} of ${prs.length} with figures`);
   // The others', as the sum of each one's cost, as the page sums its own.
   let others = 0;
-  for (const [k, f] of figures) if (!on.has(k)) others += f.line.cost ?? 0;
-  return [Math.round(others * 100) / 100, spend.unplaced.cost, Math.max(0, rel(scope.since))];
+  for (const [k, f] of figures) if (!joinedKeys.has(k)) others += f.line.cost ?? 0;
+  return [Math.round(others * 100) / 100, spend.unplaced.cost, Math.max(0, rel(since ?? t0))];
 }

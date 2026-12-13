@@ -721,8 +721,11 @@ A merged pull request then says whether it lasted:
 
 Files are read up to 100 a pull request, and the pull requests that refer
 to it up to 50. GitHub is asked once for those of a pull request closed,
-or merged 14 days ago; the others are kept for fifteen minutes. `unsized`
-counts the pull requests listed of which GitHub answered none of these.
+or merged 14 days ago. The others are asked again once the pull request
+changed, or a later pull request of its repository merged that may follow
+it up, as the repository's list tells; where the list does not tell, after
+fifteen minutes. `unsized` counts the pull requests listed of which GitHub
+answered none of these.
 
 `spend` is of every request in scope: `placed`, on the pull requests kept,
 listed or not; `unplaced`, on none of them, as work on a trunk, outside a

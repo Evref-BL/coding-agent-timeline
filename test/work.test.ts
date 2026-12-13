@@ -12,7 +12,21 @@ import path from "node:path";
 import { isMissing, stamp } from "../lib/access.ts";
 import { BuildError } from "../lib/errors.ts";
 import { opener, placeOf, scriptEvents } from "../lib/shell.ts";
-import { branchMoves, calls, changeKind, events, prs, revertTarget, toolMatcher } from "../lib/work.ts";
+import {
+  branchMoves,
+  calls,
+  changeKind,
+  events,
+  forgeFacts,
+  prFigures,
+  prs,
+  prsFeed,
+  revertTarget,
+  toolMatcher,
+} from "../lib/work.ts";
+import { discoverAll, readAll } from "../lib/discovery.ts";
+import { readTranscripts } from "../lib/transcripts.ts";
+import { callReader } from "../lib/calls.ts";
 import type { CallsAnswer, CallsOptions, EventsAnswer, PrsAnswer } from "../lib/work.ts";
 import { ALREADY_OPEN, couldOpen, openedWhileRan } from "../lib/forges.ts";
 import { cost } from "../lib/spend.ts";
@@ -609,6 +623,39 @@ describe("prs", () => {
     );
   });
 
+  test("follows a script a call wrote, redirected before cat, to a file named in two words", (t) => {
+    if (process.platform === "win32") return t.skip("nothing is asked on Windows");
+    const S3 = "bbbb0003-0000-4000-8000-000000000003";
+    const other = path.join(tmp, "prs-script"),
+      wt = path.join(other, "wt-s"),
+      file = path.join(other, "my s.sh");
+    const s = session(S3, other)
+      .prompt(T(11, 0), "A script")
+      .call(T(11, 1), "toolu_s1", "Bash", {
+        command: `> "${file}" cat <<'EOF'\ngit -C ${shop} worktree add -b feat-s ${wt}\nEOF`,
+      })
+      .result(T(11, 1, 1), "toolu_s1", "")
+      .call(T(11, 2), "toolu_s2", "Bash", { command: `bash "${file}"` })
+      .result(T(11, 2, 1), "toolu_s2", "");
+    put(path.join(other, ".claude", "projects", folderOf(other), `${S3}.jsonl`), s.lines);
+    process.env.CLAUDE_CONFIG_DIR = path.join(other, ".claude");
+    process.env.PATH = path.join(root, "nowhere");
+    const batches: string[][] = [];
+    try {
+      prs({ all: true }, (dirs) => {
+        batches.push(dirs);
+        return new Map(dirs.map((d) => [d, true]));
+      });
+    } finally {
+      process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
+    }
+    // The script, once run, adds a worktree from the checkout: it is asked.
+    assert.ok(
+      batches.some((b) => b.includes(shop)),
+      JSON.stringify(batches),
+    );
+  });
+
   test("says which repositories the forge could not be asked about", () => {
     process.env.PATH = path.join(root, "nowhere");
     process.env.XDG_CACHE_HOME = path.join(root, "cache-empty");
@@ -650,6 +697,9 @@ describe("prs", () => {
     assert.equal(placeOf("Bash", { command: "cd sources/a && npm test" }, cwd), path.join(cwd, "sources", "a"));
     assert.equal(placeOf("Bash", { command: "git -C ../b status" }, cwd), path.resolve(cwd, "../b"));
     assert.equal(placeOf("Bash", { command: "npm test; cd elsewhere" }, cwd), cwd);
+    // However it spells cd, pushd or -C, quoted in parts or escaped.
+    for (const command of [`c""d /x && ls`, `pu'sh'd /x; ls`, `git -""C /x status`, String.raw`c\d /x && ls`])
+      assert.equal(placeOf("Bash", { command }, cwd), path.resolve("/x"), command);
     assert.equal(placeOf("mcp__pharo__evaluate", { code: "1" }, cwd), cwd);
     assert.equal(placeOf("LSP", { operation: "hover", filePath: "lib/y.ts" }, cwd), path.join(cwd, "lib", "y.ts"));
     assert.equal(placeOf("Bash", { command: "pushd sources/b && make" }, cwd), path.join(cwd, "sources", "b"));
@@ -1042,6 +1092,22 @@ describe("prs, what each pull request took and whether it lasted", () => {
     assert.throws(() => prs({ all: true, order: "price" }), /takes active, cost, worktime, size/);
   });
 
+  test("reads the same from another read, as it goes, as from its own read", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    const found = discoverAll();
+    // All the sessions, and all but the one changed first.
+    const second = found.map((s) => s.updated).sort((a, b) => a - b)[1];
+    for (const o of [{ all: true }, { all: true, since: second }]) {
+      const feed = prsFeed(o, found);
+      const read = readAll(found, feed.onRecord);
+      const own = prFigures(o)!,
+        fed = feed.figures(read.sessions);
+      assert.ok(own.figures.size > 0);
+      assert.deepEqual([[...fed.figures], fed.spend], [[...own.figures], own.spend]);
+    }
+  });
+
   test("says its size, and whether it was reverted or followed up", (t) => {
     if (process.platform === "win32") return t.skip("the fake gh is a script");
     process.env.PATH = bin + path.delimiter + was.path;
@@ -1181,6 +1247,50 @@ describe("prs, the model's time before a call, and a window's edge", () => {
       [a.spend.placed.requests + a.spend.unplaced.requests, a.spend.placed.cost + a.spend.unplaced.cost],
       [c.total!.requests, c.total!.cost],
     );
+  });
+
+  test("the build's read gives prs a Codex thread's later rollouts too", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    // A thread in two rollouts, a request in each.
+    const Y = "019a0000-0000-7000-8000-0000000000bb",
+      mill = path.join(tmp, "prs-before-a-call", "mill");
+    const P = (m: number, sec = 0) =>
+      `2026-11-10T11:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}.000Z`;
+    const used = (r: Rollout, at: string, id: string, turn: string) =>
+      r.add(at, "token_usage_record", {
+        response_id: id,
+        turn_id: turn,
+        model: "gpt-5.5",
+        usage: { input_tokens: 1000, cached_input_tokens: 0, output_tokens: 100, reasoning_output_tokens: 0 },
+      });
+    const a = new Rollout(Y).add(P(0), "session_meta", meta(Y, P(0), mill));
+    a.add(P(0), "turn_context", { turn_id: "turn-1", cwd: mill, model: "gpt-5.5" })
+      .event(P(0), { type: "task_started", turn_id: "turn-1" })
+      .user(P(0, 1), "One");
+    used(a, P(0, 5), "resp_y1", "turn-1");
+    a.agent(P(0, 6), "One done.").event(P(0, 7), { type: "task_complete", turn_id: "turn-1" });
+    write(process.env.CODEX_HOME!, Y, P(0), a.lines, false);
+    const last = a.lines.at(-1)!;
+    const b = new Rollout(Y, (last.ordinal as number) + 2);
+    b.add(P(5), "turn_context", { turn_id: "turn-2", cwd: mill, model: "gpt-5.5" })
+      .event(P(5), { type: "task_started", turn_id: "turn-2" })
+      .user(P(5, 1), "Two");
+    used(b, P(5, 5), "resp_y2", "turn-2");
+    b.agent(P(5, 6), "Two done.").event(P(5, 7), { type: "task_complete", turn_id: "turn-2" });
+    const first = {
+      timestamp: P(5),
+      ordinal: (last.ordinal as number) - 1,
+      type: "session_meta",
+      payload: meta(Y, P(0), mill),
+    };
+    write(process.env.CODEX_HOME!, Y, P(5), [first, last, ...b.lines], false);
+    const found = discoverAll();
+    const feed = prsFeed({ all: true }, found);
+    const read = readTranscripts(found, callReader([]), { also: feed.onRecord });
+    const own = prFigures({ all: true })!,
+      fed = feed.figures(read.sessions);
+    assert.deepEqual(fed.spend, own.spend);
   });
 });
 
@@ -1850,4 +1960,124 @@ test("a revert reverts one pull request: the last merged of its title, else the 
   // Merged after the revert, or no revert.
   assert.equal(target([pr(4, "Later", 9), pr(3, 'Revert "Later"', 2)]), null);
   assert.equal(target([pr(1, "Fix A", 1), pr(2, "Fix B", 2)]), null);
+});
+
+describe("prs asks GitHub again only what may have changed", () => {
+  const F = "eeee0003-0000-4000-8000-000000000003";
+  const was = { config: "", path: "", cache: undefined as string | undefined };
+  const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
+  let root: string, bin: string, forge: string, log: string;
+  const pr = (number: number, branch: string, created: string, merged: string, extra = {}) => ({
+    number,
+    title: `Fix ${number}`,
+    url: `https://github.com/example/mill/pull/${number}`,
+    state: "MERGED",
+    createdAt: created,
+    mergedAt: merged,
+    closedAt: merged,
+    headRefName: branch,
+    files: ["a.ts"],
+    ...extra,
+  });
+  // Ages what is kept by an hour, as if asked an hour ago.
+  const age = () => {
+    const file = path.join(root, "cache", "coding-agent-timeline", "forges.json");
+    const all = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      prs: { repos: Record<string, { at: number }>; facts: Record<string, { at: number }> };
+    };
+    for (const x of [...Object.values(all.prs.repos), ...Object.values(all.prs.facts)]) x.at -= 3600;
+    fs.writeFileSync(file, JSON.stringify(all));
+  };
+  // How many times GitHub was asked the facts of pull request n.
+  const askedOf = (n: number) =>
+    fs
+      .readFileSync(log, "utf8")
+      .split("\n")
+      .filter((q) => q.includes(`pullRequest(number:${n})`) && q.includes("timelineItems")).length;
+
+  before(() => {
+    was.config = process.env.CLAUDE_CONFIG_DIR!;
+    was.path = process.env.PATH!;
+    was.cache = process.env.XDG_CACHE_HOME;
+    root = path.join(tmp, "prs-asks-again");
+    process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
+    process.env.XDG_CACHE_HOME = path.join(root, "cache");
+    const mill = path.join(root, "mill");
+    fs.mkdirSync(mill, { recursive: true });
+    const g = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: mill });
+    g("init", "-q", "-b", "main");
+    g("remote", "add", "origin", "https://github.com/example/mill.git");
+    g("commit", "-q", "--allow-empty", "-m", "one");
+    const z = "0".repeat(40);
+    fs.writeFileSync(
+      path.join(mill, ".git", "logs", "HEAD"),
+      `${z} ${z} T <t@example.com> ${Math.round(Date.now() / 1000) - 80 * 3600} +0000\tcheckout: moving from main to fix-a\n`,
+    );
+    const s = session(F, mill)
+      .prompt(ago(72), "Fix A")
+      .call(ago(71.9), "toolu_g1", "Edit", { file_path: path.join(mill, "a.ts"), old_string: "a", new_string: "b" })
+      .result(ago(71.8), "toolu_g1", "ok");
+    put(path.join(root, ".claude", "projects", folderOf(mill), `${F}.jsonl`), s.lines);
+    bin = path.join(root, "bin");
+    forge = path.join(root, "forge.json");
+    log = path.join(root, "gh.log");
+    // Merged two days ago: what follows it may still come.
+    fs.writeFileSync(forge, JSON.stringify({ "example/mill": [pr(1, "fix-a", ago(70), ago(48))] }));
+    fakeGh(bin, forge, log);
+  });
+
+  after(() => {
+    process.env.CLAUDE_CONFIG_DIR = was.config;
+    process.env.PATH = was.path;
+    if (was.cache === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = was.cache;
+  });
+
+  test("a merged pull request's facts are asked again once a pull request that may follow it up merged", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    const one = () => (prs({ all: true }) as PrsAnswer).prs.find((p) => p.pr === "example/mill#1")!;
+    assert.equal(one().followedUp, undefined);
+    assert.equal(askedOf(1), 1);
+    // An hour later, nothing changed: GitHub is not asked again.
+    age();
+    one();
+    assert.equal(askedOf(1), 1);
+    // A pull request that refers to it merged since: it is.
+    fs.writeFileSync(
+      forge,
+      JSON.stringify({
+        "example/mill": [
+          pr(1, "fix-a", ago(70), ago(48), { refs: ["example/mill#2"] }),
+          pr(2, "fix-b", ago(40), ago(0.5)),
+        ],
+      }),
+    );
+    age();
+    assert.deepEqual(one().followedUp, ["example/mill#2"]);
+    assert.equal(askedOf(1), 2);
+  });
+});
+
+test("asks GitHub no more once a batch of facts got no answer", (t) => {
+  if (process.platform === "win32") return t.skip("the fake gh is a script");
+  const dir = path.join(tmp, "facts-unanswered"),
+    log = path.join(dir, "gh.log");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "gh"), `#!/bin/sh\necho asked >> ${JSON.stringify(log)}\nexit 1\n`);
+  fs.chmodSync(path.join(dir, "gh"), 0o755);
+  const was = process.env.PATH;
+  process.env.PATH = dir + path.delimiter + was;
+  try {
+    // Two batches: the first is asked, then once more, and the second not.
+    const keys = Array.from({ length: 51 }, (_, i) => `example/mill#${i + 1}`);
+    const got = forgeFacts(keys, { repos: {}, details: {}, facts: {} }, false);
+    assert.deepEqual(
+      [got.facts.size, got.unsized.length, fs.readFileSync(log, "utf8").split("\n").length - 1],
+      [0, 51, 2],
+    );
+  } finally {
+    process.env.PATH = was;
+  }
 });
