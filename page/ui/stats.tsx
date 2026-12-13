@@ -8,6 +8,8 @@ import { COST_TIP, WORK_TIP, fmtN, fmtUsd, fmtWork, lowerBound, priceTip } from 
 import { $ } from "../dom.ts";
 import { settled } from "../state.ts";
 import { shownRepo, shownSession } from "../lanes.ts";
+import { WORKED } from "../prs-data.ts";
+import { openPrs } from "./prs.tsx";
 
 function Stats() {
   const { a, b } = settled.value;
@@ -57,15 +59,34 @@ function Stats() {
     [merged, noun(merged, "PR merged", "PRs merged")],
     [rel, noun(rel, "release")],
   ];
+  const prsAt = stats.length - 2;
   return (
     <>
       {/* The counts never change order: their place is their key. */}
-      {stats.map(([v, l, tip], i) => (
-        <div class="stat" key={i} title={tip}>
-          <b>{typeof v === "number" ? v.toLocaleString() : v}</b>
-          <span>{l}</span>
-        </div>
-      ))}
+      {stats.map(([v, l, tip], i) => {
+        const inner = (
+          <>
+            <b>{typeof v === "number" ? v.toLocaleString() : v}</b>
+            <span>{l}</span>
+          </>
+        );
+        // The pull requests merged open what each pull request took.
+        return i === prsAt && WORKED.length ? (
+          <button
+            type="button"
+            class="stat"
+            key={i}
+            title="What each pull request took, and whether it lasted"
+            onClick={(e) => openPrs(e.currentTarget)}
+          >
+            {inner}
+          </button>
+        ) : (
+          <div class="stat" key={i} title={tip}>
+            {inner}
+          </div>
+        );
+      })}
     </>
   );
 }

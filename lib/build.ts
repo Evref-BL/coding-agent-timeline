@@ -33,6 +33,7 @@ import { coverageLine, readTranscripts } from "./transcripts.ts";
 import type { Plugin } from "./types.ts";
 import { checkEvidence, evidenceItems, reportEvidence } from "./build/evidence.ts";
 import type { EvidenceGiven } from "./build/evidence.ts";
+import { addEffort } from "./build/effort.ts";
 import { joinForges } from "./build/forges.ts";
 import { sourcesFor } from "./build/scope.ts";
 import type { PageScope } from "./build/scope.ts";
@@ -360,6 +361,12 @@ async function written({
     dir,
   });
 
+  // What each pull request took, from GitHub as prs reads it.
+  const prSpend =
+    !session && github && (page ? page.github : config.github?.user)
+      ? addEffort(forges.prs, placed, page, refresh)
+      : null;
+
   const agentPrompts = subagentTurns(read, placed, calls);
   const { requests, agentRequests } = requestsOf(read, placed, turns, calls, agentPrompts);
   const data: PageData = {
@@ -389,6 +396,7 @@ async function written({
     commitUrls: forges.commitUrls,
     commits: forges.commits,
     prs: forges.prs,
+    ...(prSpend && { prSpend }),
     releases: forges.releases,
     plugins: outPlugins,
     // The models of the sessions it holds: a report's or a page's folder

@@ -773,7 +773,7 @@ test("when GitLab refuses the connection, merge requests are skipped quickly", {
   const data = parse(r.data);
   assert.deepEqual(
     data.prs.map((p) => `${p.r}#${p.n}`),
-    ["example/shop#8", "example/shop#7", "example/tea#3"],
+    ["example/shop#11", "example/shop#12", "example/shop#10", "example/shop#8", "example/shop#7", "example/tea#3"],
   );
   assert.deepEqual(
     data.releases.map((x) => x.g),
@@ -1844,15 +1844,18 @@ test("page --repo holds the sessions that worked on its pull requests, and its o
   const { answer, data } = pageOf(["--repo", "shop", "--all"]);
   assert.deepEqual(
     data.sessions.map((s) => s.uid),
-    [SESSION_A],
+    [SESSION_A, "bbbb2222-0000-4000-8000-000000000002", "ffff6666-0000-4000-8000-000000000006"],
   );
-  // The session created the pull request: the page opens a minute before
-  // that call started.
-  assert.deepEqual([answer.from, answer.prs], ["2026-11-02T09:59:30+01:00", 1]);
+  // The session worked on the pull request's branch from its first call:
+  // the page opens a minute before that call started.
+  assert.deepEqual([answer.from, answer.prs], ["2026-11-02T09:59:04+01:00", 2]);
   assert.deepEqual(data.repos, ["example/shop"]);
   assert.deepEqual(
     data.prs.map((p) => [p.r, p.n]),
-    [["example/shop", 7]],
+    [
+      ["example/shop", 8],
+      ["example/shop", 7],
+    ],
   );
 });
 
@@ -1869,9 +1872,14 @@ test("a page reads the pull requests opened before its window and open in it", {
   process.env.PATH = STUBS + path.delimiter + was;
   try {
     const urls = (opened: boolean) => readGithub("2026-11-03", [], "tester", opened)[0].map((p) => p.url);
-    assert.deepEqual(urls(false), ["https://github.com/example/tea/pull/3"]);
+    const since = [11, 12, 10].map((n) => `https://github.com/example/shop/pull/${n}`);
+    assert.deepEqual(urls(false), [...since, "https://github.com/example/tea/pull/3"]);
     // Opened on 11-02: #8 is still open, #7 merged that day.
-    assert.deepEqual(urls(true), ["https://github.com/example/tea/pull/3", "https://github.com/example/shop/pull/8"]);
+    assert.deepEqual(urls(true), [
+      ...since,
+      "https://github.com/example/tea/pull/3",
+      "https://github.com/example/shop/pull/8",
+    ]);
   } finally {
     process.env.PATH = was;
   }

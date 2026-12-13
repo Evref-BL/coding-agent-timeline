@@ -593,6 +593,6 @@ test("the panel's Lanes lists the lanes in view, busiest first, with their S and
   await page.waitForFunction(() => document.querySelector<HTMLElement>("#stats")!.innerText.includes("10TOOL CALLS"));
   assert.equal(await page.locator("[data-sec=mixer] .mix.off").count(), 8, "the others are not dimmed");
   await page.locator("[data-sec=mixer] [data-mg=sessions]").nth(1).click();
-  await page.waitForFunction(() => document.querySelector<HTMLElement>("#stats")!.innerText.includes("48TOOL CALLS"));
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("#stats")!.innerText.includes("49TOOL CALLS"));
   assert.deepEqual(errors, []);
 });

@@ -1619,3 +1619,176 @@ a {
     width: auto;
   }
 }
+/* The sheet of pull requests: a sheet as the keys' is, its views one under
+   the other's buttons. */
+button.stat {
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+}
+button.stat:hover b,
+button.stat:focus-visible b {
+  color: var(--accent);
+  text-decoration: underline;
+}
+dialog.prs {
+  width: min(90vw, 64rem);
+}
+dialog.prs .meta {
+  color: var(--ink-2);
+  font-size: 12px;
+  margin: 0 0 10px;
+}
+dialog.prs h3 {
+  margin: 14px 0 2px;
+}
+.pr-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.pr-tools .seg {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.pr-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.pr-legend .sw {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.pr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.pr-table th,
+.pr-table td {
+  text-align: left;
+  padding: 3px 8px 3px 0;
+  border-bottom: 1px solid var(--grid);
+  vertical-align: baseline;
+}
+.pr-table thead th,
+.pr-table tfoot th {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.pr-table .pr-repo th {
+  padding-top: 10px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.pr-table .num {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pr-table .sub {
+  color: var(--ink-3);
+}
+.pr-go {
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+  color: var(--ink);
+}
+.pr-go:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+/* A cost's bar: a segment by kind of token, a gap of the surface between
+   them, on one scale for all rows. */
+.pr-bar {
+  display: inline-flex;
+  gap: 2px;
+  width: 90px;
+  height: 8px;
+  margin-right: 8px;
+  vertical-align: 0;
+}
+.pr-bar i {
+  display: block;
+  min-width: 1px;
+  height: 100%;
+}
+.pr-bar i:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.pr-bar i:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.pr-bar i:only-child {
+  border-radius: 4px;
+}
+.pr-chart {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  font-size: 11px;
+}
+.pr-chart .grid line {
+  stroke: var(--grid);
+}
+.pr-chart text {
+  fill: var(--ink-2);
+}
+.pr-chart .hit {
+  fill: transparent;
+}
+.pr-chart g:hover > .hit {
+  fill: var(--hover);
+}
+.pr-chart .iv {
+  stroke: var(--k0);
+  stroke-width: 2;
+}
+.pr-chart rect.iv {
+  stroke: none;
+  fill: var(--band);
+}
+.pr-chart .mid {
+  fill: var(--k0);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.pr-chart .mid.few {
+  fill: var(--surface);
+  stroke: var(--k0);
+}
+.pr-chart .lasted {
+  fill: var(--k0);
+}
+.pr-chart .dot {
+  stroke: var(--surface);
+  stroke-width: 2;
+  fill-opacity: 0.75;
+}
+.pr-chart .g0 .dot {
+  fill: var(--k0);
+}
+.pr-chart .g1 .dot {
+  fill: var(--k1);
+}
+.pr-chart .med {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.pr-chart .name {
+  fill: var(--ink);
+}

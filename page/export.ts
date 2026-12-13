@@ -47,6 +47,7 @@ import {
   repoProj,
 } from "./data.ts";
 import { lowerBound } from "./format.ts";
+import { FOLLOW_UP } from "./prs-data.ts";
 import { SCOPES, state, view } from "./state.ts";
 import { laneScale } from "./layout.ts";
 import { markers, targetOf } from "./markers.ts";
@@ -374,10 +375,17 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
     // export holds it.
     const m = p.m != null && p.m <= B ? T(p.m) : null,
       c = p.c != null && p.c <= B ? T(p.c) : null;
-    const { by, ...rest } = p;
+    const { by, lt, rv, fu, ws, w, ...rest } = p;
+    const kept = ws?.flatMap((s) => (sMap[s] >= 0 ? [sMap[s]] : [])),
+      // What followed its merge, once the 14 days to follow it up had run
+      // by the range's end.
+      settled = m != null && p.m! + FOLLOW_UP <= B;
     prs.push({
       ...rest,
       ...(by && p.s >= 0 && sMap[p.s] >= 0 && { by }),
+      ...(settled && { lt, rv, fu }),
+      ...(kept?.length && { ws: kept }),
+      ...(w && { w: [T(w[0]), T(w[1])] }),
       x: keep.subjects ? p.x : "",
       a: T(p.a),
       m,

@@ -69,6 +69,15 @@ function byCalls(
   };
 }
 
+/** The time a line's record gives itself, in seconds, read from its
+ * bytes without reading the record; null where it gives none there. */
+function stampOf(line: Buffer): number | null {
+  const at = line.indexOf('"timestamp":"');
+  if (at < 0) return null;
+  const t = Date.parse(line.toString("latin1", at + 13, line.indexOf('"', at + 13)));
+  return Number.isNaN(t) ? null : t / 1000;
+}
+
 /** Tool names as given, matching a call's in any case, `*` matching any
  * end; null for none given, which matches every call. */
 export function toolMatcher(given: readonly string[] = []): ((name: string) => boolean) | null {
@@ -1772,6 +1781,50 @@ export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Miss
   };
 }
 
+/** What a page holds of the work on a pull request: its line, as prs gives
+ * it, every session whose calls ran on it or created it, by id, and when
+ * the first of those calls started and the last ended, in seconds. */
+export interface PrFigures {
+  line: PrLine;
+  sessions: string[];
+  first: number | null;
+  last: number | null;
+}
+
+/** What each pull request the sessions in scope worked on took, as prs
+ * says it, by owner/name#number in lower case, and what the requests in
+ * scope cost on pull requests and on none; null where the scope names what
+ * cannot be found. Asks the forge as prs does, and keeps its answers. */
+export function prFigures(
+  o: PrsOptions,
+  answer: Answer = answering,
+): { figures: Map<string, PrFigures>; spend: NonNullable<PrsAnswer["spend"]> } | null {
+  let work: PrWork;
+  try {
+    work = prWork(o, answer, true);
+  } catch (e) {
+    if (e instanceof NotFound) return null;
+    throw e;
+  }
+  const { spend } = effortLines(work, o.refresh === true);
+  writeKept(work.kept);
+  const figures = new Map(
+    work.lines.map(({ line, work: ws }): [string, PrFigures] => {
+      const ends = ws.map((w) => w.end ?? w.t);
+      return [
+        line.pr.toLowerCase(),
+        {
+          line,
+          sessions: [...new Set(ws.map((w) => w.holder))],
+          first: ws.length ? Math.min(...ws.map((w) => w.t)) : null,
+          last: ends.length ? Math.max(...ends) : null,
+        },
+      ];
+    }),
+  );
+  return { figures, spend };
+}
+
 /** Gives each line of `work`, asked with effort, its requests' cost, the
  * agent's and the person's time on it, its size and, once merged, whether
  * it lasted; answers what the requests in scope cost on the lines and on
@@ -1885,8 +1938,9 @@ function prWork(o: PrsOptions, answer: Answer = answering, effort = false): PrWo
   const original = originals(present, holders(found));
   const wantedCalls = new Set<string>();
   const wanted = byCalls(found, (c, line, holds) => {
-    // Every response holds its request's usage.
-    if (holds === "response") return effort || c.calls.length > 0 || line.includes(PULL);
+    // Every response holds its request's usage: those in time count.
+    if (holds === "response")
+      return c.calls.length > 0 || line.includes(PULL) || (effort && inTime(stampOf(line) ?? o.since ?? 0));
     return holds === "result" && (c.results.some((id) => wantedCalls.has(id)) || line.includes(PULL));
   });
   interface Work {

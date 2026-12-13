@@ -78,9 +78,13 @@ function Markers() {
           return (
             <li key={key} data-mk={i}>
               <span class="num">{i + 1}</span>
+              {/* What is typed stays through a render, as the view settles,
+                  until Enter or leaving the field names it: the field is
+                  made again when the name changes. */}
               <input
+                key={m.n}
                 class="name"
-                value={m.n}
+                defaultValue={m.n}
                 aria-label={`Marker ${i + 1}'s name`}
                 onChange={(e) => renameMarker(key, e.currentTarget.value)}
               />
@@ -143,8 +147,9 @@ function Views() {
           <li key={key} data-vw={i}>
             <span class="num view">{i < 9 ? i + 1 : ""}</span>
             <input
+              key={v.n}
               class="name"
-              value={v.n}
+              defaultValue={v.n}
               aria-label={`View ${i + 1}'s name`}
               onChange={(e) => renameView(key, e.currentTarget.value)}
             />

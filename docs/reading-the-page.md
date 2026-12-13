@@ -309,6 +309,29 @@ cannot read is marked, with why beside it, and every session shows until it
 is fixed. A saved view keeps the filter. The commands take the same query
 with `--filter`.
 
+## What each pull request took
+
+The count of pull requests merged, over the timeline, opens a sheet of the
+page's pull requests: what each took, from the requests that ran on its
+branch, and what followed its merge. It has three views:
+
+- **Pull requests** lists them by repository: the cost at API prices, as a
+  bar split by kind of token; the agent's time; the person's time, waiting
+  for the person's answer and then replying; what followed the merge; the
+  size. A row opens that pull request's work on the timeline. The last rows
+  say what the requests cost on these pull requests, on others and on none.
+- **Over time** gives, for each week, the median cost of a merged pull
+  request, with its 95% interval, beside the share that lasted.
+- **Two groups** splits the merged pull requests by the filter: those that a
+  session it keeps worked on, and the others.
+
+**Table** shows the last two views as tables. A pull request lasted when, 14
+days after its merge, no pull request had reverted it or followed it up. A
+follow-up is a later pull request of its repository that refers to it and
+changes one of its files. The panel of a pull request gives the same
+figures. [What a pull request took](agent-access.md#what-a-pull-request-took)
+says how the requests are placed.
+
 ## Search
 
 The search looks in everything, or in the kinds chosen beside it: sessions
