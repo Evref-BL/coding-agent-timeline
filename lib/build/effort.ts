@@ -16,14 +16,14 @@ const BEFORE = 30 * 86400;
  * person's, the files it changes, what followed it after its merge, the
  * sessions whose calls ran on it and when. The requests read are those in
  * the page's window, or from BEFORE the first pull request on the page
- * opened. Answers what they cost on pull requests, the page's or others,
- * and on none, and from when, in the page's time. */
+ * opened. Answers what they cost on the pull requests the page does not
+ * hold and on none, and from when, in the page's time. */
 export function addEffort(
   prs: OutPr[],
   placed: Placed,
   page: PageScope | null,
   refresh: boolean,
-): [placed: number, unplaced: number, from: number] | null {
+): [others: number, unplaced: number, from: number] | null {
   if (!prs.length) return null;
   const { t0, sidx, pageWin } = placed;
   const scope = page
@@ -33,11 +33,13 @@ export function addEffort(
   if (!asked) return null;
   const { figures, spend } = asked;
   let joined = 0;
+  const on = new Set<string>();
   const rel = (t: number) => Math.trunc(t - t0);
   for (const p of prs) {
     if (p.gl) continue;
     const f = figures.get(`${p.r}#${p.n}`.toLowerCase());
     if (!f) continue;
+    on.add(`${p.r}#${p.n}`.toLowerCase());
     const l = f.line;
     const ws = f.sessions.flatMap((s) => (sidx.has(s) ? [sidx.get(s)!] : [])).sort((a, b) => a - b);
     const c = l.costs ?? {};
@@ -45,7 +47,13 @@ export function addEffort(
       ...(l.requests && {
         rq: l.requests,
         co: l.cost ?? 0,
-        ck: [c.input ?? 0, (c.cacheWrite ?? 0) + (c.cacheWrite1h ?? 0), c.cacheRead ?? 0, c.output ?? 0],
+        ck: [
+          c.input ?? 0,
+          (c.cacheWrite ?? 0) + (c.cacheWrite1h ?? 0),
+          c.cacheRead ?? 0,
+          c.output ?? 0,
+          ...(c.webSearch ? [c.webSearch] : []),
+        ],
         aw: l.worktime ?? 0,
         pw: [l.person?.waits ?? 0, l.person?.replies ?? 0],
       }),
@@ -59,5 +67,8 @@ export function addEffort(
     joined++;
   }
   log(`pull requests' work: ${joined} of ${prs.length} with figures`);
-  return [spend.placed.cost, spend.unplaced.cost, Math.max(0, rel(scope.since))];
+  // The others', as the sum of each one's cost, as the page sums its own.
+  let others = 0;
+  for (const [k, f] of figures) if (!on.has(k)) others += f.line.cost ?? 0;
+  return [Math.round(others * 100) / 100, spend.unplaced.cost, Math.max(0, rel(scope.since))];
 }

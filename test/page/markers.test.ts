@@ -221,9 +221,18 @@ test("a marker whose element is not on the page marks its time only, keeps its a
   assert.match(await page.locator("#panel h2").first().innerText(), /^In view/);
   await page.locator("#locBtn").click();
   assert.match(await page.locator("#locPop [data-mk]").innerText(), /is not on this page/);
-  await page.locator("#locPop [data-mk] input").fill("Still gone");
-  await page.locator("#locPop [data-mk] input").press("Enter");
+  const name = page.locator("#locPop [data-mk] input");
+  await name.fill("Still gone");
+  await name.press("Enter");
   assert.deepEqual(await stored(), [{ ...gone, n: "Still gone" }]);
+  // Named, the field keeps the keyboard; emptied, it shows the default name.
+  assert.equal(await name.evaluate((el) => el === document.activeElement), true);
+  await name.fill("");
+  await name.press("Enter");
+  assert.deepEqual([await name.inputValue(), (await stored())[0].n], ["Marker 1", "Marker 1"]);
+  await name.fill("");
+  await name.press("Enter");
+  assert.equal(await name.inputValue(), "Marker 1");
   assert.deepEqual(errors, []);
 });
 

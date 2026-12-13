@@ -1619,7 +1619,7 @@ a {
     width: auto;
   }
 }
-/* The sheet of pull requests: a sheet as the keys' is, its views one under
+/* The pull request sheet: a sheet as the keys' is, its views one under
    the other's buttons. */
 button.stat {
   border: 0;

@@ -255,8 +255,9 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
           z.number().min(0).describe("written to the cache"),
           z.number().min(0).describe("read from the cache"),
           z.number().min(0).describe("output"),
+          z.number().min(0).describe("web searches").optional(),
         ])
-        .describe("what their tokens of each kind would cost of it, in US dollars")
+        .describe("what their tokens of each kind, and their web searches, would cost of it, in US dollars")
         .optional(),
       aw: z.number().min(0).describe("the agent's time on it, in seconds, as prs gives it").optional(),
       pw: z
@@ -510,8 +511,8 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       prs: z.array(pr).describe("the pull and merge requests"),
       prSpend: z
         .tuple([
-          z.number().min(0).describe("placed: on a pull request, the page's or another"),
-          z.number().min(0).describe("unplaced: on none"),
+          z.number().min(0).describe("on the pull requests the page does not hold"),
+          z.number().min(0).describe("on none"),
           time("from when: the requests before it were not read"),
         ])
         .describe(

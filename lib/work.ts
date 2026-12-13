@@ -58,16 +58,18 @@ import { localDay, when } from "./time.ts";
  * its host's reader says of its calls, from its bytes. */
 function byCalls(
   found: SessionSource[],
-  wanted: (calls: LineCalls, line: Buffer, holds: LineHolds) => boolean,
+  wanted: (calls: LineCalls, line: Buffer, holds: LineHolds, host: HostName) => boolean,
 ): LineSelection {
-  const readers = new Map<string, SourceReader>();
+  const readers = new Map<string, [SourceReader, HostName]>();
   for (const s of found)
-    for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) readers.set(loc, readerOf(s));
+    for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) readers.set(loc, [readerOf(s), s.host]);
   return (loc) => {
-    const reader = readers.get(loc) ?? READERS.claude;
-    return (line, holds) => wanted(reader.lineCalls(line, holds), line, holds);
+    const [reader, host] = readers.get(loc) ?? [READERS.claude, "claude"];
+    return (line, holds) => wanted(reader.lineCalls(line, holds), line, holds, host);
   };
 }
+
+const HOUR = 3600;
 
 /** The time a line's record gives itself, in seconds, read from its
  * bytes without reading the record; null where it gives none there. */
@@ -1315,9 +1317,24 @@ export function revertOf(title: string): string | null {
   return /^Revert "(.+)"(?: \(#\d+\))?$/.exec(title.trim())?.[1] ?? null;
 }
 
-/** Whether a revert's title names the pull request `n` of title `title`. */
-export function reverts(revert: string, title: string, n: number): boolean {
-  return revert === title.trim() || revert.endsWith(`(#${n})`);
+/** The pull request of `list` that the merged revert `r` reverts: among
+ * those merged before it, the last whose title its title names, else the
+ * one its `(#N)` names with that title; null when it is no revert. */
+export function revertTarget<P extends { number: number; title: string; mergedAt?: string | null }>(
+  r: P,
+  list: readonly P[],
+): P | null {
+  const inner = revertOf(r.title),
+    at = timeOrNull(r.mergedAt ?? null);
+  if (inner === null || at === null) return null;
+  const before = list
+    .filter((p) => p !== r && (timeOrNull(p.mergedAt ?? null) ?? Infinity) <= at)
+    .sort((a, b) => timeOrNull(b.mergedAt ?? null)! - timeOrNull(a.mergedAt ?? null)!);
+  return (
+    before.find((p) => p.title.trim() === inner) ??
+    before.find((p) => inner === `${p.title.trim()} (#${p.number})`) ??
+    null
+  );
 }
 
 /** A checkout: the GitHub repository it is of, owner/name, or null; and
@@ -1598,7 +1615,7 @@ export interface PrsSummary {
   };
   work?: { n: number; calls: Figure; turns: Figure; failed: Figure; secs: Figure };
   effort?: { n: number; cost: Figure; worktime: Figure; waits: Figure; replies: Figure };
-  outcome?: { n: number; lasted: number; reverted: number; followedUp: number; waiting: number };
+  outcome?: { n: number; lasted: number; reverted: number; followedUp: number; waiting: number; unknown: number };
   checks?: { n: number; failed: number };
 }
 
@@ -1697,13 +1714,17 @@ export function summaryOf(lines: readonly PrLine[], endOf: (l: PrLine) => number
     };
   }
   const merged = lines.filter((l) => l.state === "merged");
+  // Whether its days to be followed up have run.
+  const settled = (l: PrLine) =>
+    l.merged !== undefined && l.merged !== null && Date.now() / 1000 - when(l.merged) >= FOLLOW_UP;
   if (merged.length)
     out.outcome = {
       n: merged.length,
       lasted: merged.filter((l) => l.lasted).length,
       reverted: merged.filter((l) => l.reverted).length,
       followedUp: merged.filter((l) => !l.reverted && l.followedUp).length,
-      waiting: merged.filter((l) => l.lasted === undefined).length,
+      waiting: merged.filter((l) => l.lasted === undefined && !settled(l)).length,
+      unknown: merged.filter((l) => l.lasted === undefined && settled(l)).length,
     };
   const checked = lines.filter((l) => l.checks && l.checks.runs > 0);
   if (checked.length) out.checks = { n: checked.length, failed: checked.filter((l) => l.checks!.failed > 0).length };
@@ -1882,23 +1903,41 @@ function effortLines(work: PrWork, refresh: boolean): { spend: NonNullable<PrsAn
     if (f) Object.assign(line, { additions: f.additions, deletions: f.deletions, files: f.changed });
   }
   const now = Date.now() / 1000;
+  // Each pull request a merged revert reverts, by number in its repository:
+  // the first revert of it.
+  const revertedBy = new Map<string, ForgePr>();
+  for (const [repo, list] of repoPrs)
+    for (const r of list.toSorted((a, b) => (timeOrNull(a.mergedAt) ?? 0) - (timeOrNull(b.mergedAt) ?? 0))) {
+      const target = revertTarget(r, list);
+      if (target && !revertedBy.has(`${repo}#${target.number}`)) revertedBy.set(`${repo}#${target.number}`, r);
+    }
+  // A repository whose list GitHub did not give whole, now: what followed
+  // its pull requests may be missing.
+  const whole = (repo: string) =>
+    !work.forge.cached.includes(repo) &&
+    !work.forge.unasked.includes(repo) &&
+    !work.forge.partial.some((p) => p.repo === repo);
   for (const l of merged) {
     const n = Number(l.pr.slice(l.pr.lastIndexOf("#") + 1)),
       repo = repoOf(l.pr),
       at = when(l.merged!);
-    const revert = (repoPrs.get(repo) ?? []).find((p) => {
-      const r = revertOf(p.title),
-        m = timeOrNull(p.mergedAt);
-      return r !== null && m !== null && m >= at && reverts(r, l.title ?? "", n);
-    });
+    const revert = revertedBy.get(`${repo}#${n}`),
+      undone = revert && timeOrNull(revert.mergedAt)! - at <= FOLLOW_UP ? revert : undefined;
     const files = new Set(facts.get(l.pr)?.files ?? []);
-    const followed = referring(l)
-      .filter((p) => p !== revert && (facts.get(`${repo}#${p.number}`)?.files ?? []).some((f) => files.has(f)))
+    const candidates = referring(l).filter((p) => p !== revert);
+    const followed = candidates
+      .filter((p) => (facts.get(`${repo}#${p.number}`)?.files ?? []).some((f) => files.has(f)))
       .map((p) => `${repo}#${p.number}`);
-    if (revert) l.reverted = `${repo}#${revert.number}`;
+    if (undone) l.reverted = `${repo}#${undone.number}`;
     if (followed.length) l.followedUp = followed;
-    if (revert || followed.length) l.lasted = false;
-    else if (now - at >= FOLLOW_UP && facts.has(l.pr)) l.lasted = true;
+    if (undone || followed.length) l.lasted = false;
+    else if (
+      now - at >= FOLLOW_UP &&
+      facts.has(l.pr) &&
+      whole(repo) &&
+      candidates.every((p) => facts.has(`${repo}#${p.number}`))
+    )
+      l.lasted = true;
   }
   const placed = lines.flatMap((l) => l.effort?.reqs ?? []);
   return {
@@ -1937,10 +1976,17 @@ function prWork(o: PrsOptions, answer: Answer = answering, effort = false): PrWo
   const hostOf = new Map(found.map((s) => [s.id, s.host]));
   const original = originals(present, holders(found));
   const wantedCalls = new Set<string>();
-  const wanted = byCalls(found, (c, line, holds) => {
+  // Claude Code writes each request's usage on its response's lines, which
+  // read alone: those an hour or more out of time hold no request in it.
+  // Codex may give a request as a change in a running total, which needs
+  // every line before it.
+  const near = (host: HostName, line: Buffer) => {
+    const t = host === "claude" ? stampOf(line) : null;
+    return t === null || ((o.since ?? -Infinity) - HOUR <= t && t < (o.until ?? Infinity) + HOUR);
+  };
+  const wanted = byCalls(found, (c, line, holds, host) => {
     // Every response holds its request's usage: those in time count.
-    if (holds === "response")
-      return c.calls.length > 0 || line.includes(PULL) || (effort && inTime(stampOf(line) ?? o.since ?? 0));
+    if (holds === "response") return c.calls.length > 0 || line.includes(PULL) || (effort && near(host, line));
     return holds === "result" && (c.results.some((id) => wantedCalls.has(id)) || line.includes(PULL));
   });
   interface Work {
@@ -2499,7 +2545,8 @@ function prWork(o: PrsOptions, answer: Answer = answering, effort = false): PrWo
       const key = call ? byId.get(call)?.pr : null;
       return key && of.has(key) ? key : null;
     };
-    const inScope = (holder: string, t: number) => ids.has(holder) && inTime(t) && !asking.asks(holder, t);
+    const inScope = (holder: string, t: number, start = t) =>
+      ids.has(holder) && inTime(t) && !asking.asks(holder, start);
     const none: Req[] = [];
     // The main agents' turns, by session and id: their requests and calls.
     type Step = { t: number; end: number; call: boolean; waits: boolean; on: string | null };
@@ -2511,7 +2558,9 @@ function prWork(o: PrsOptions, answer: Answer = answering, effort = false): PrWo
       return x;
     };
     for (const q of reqs.values()) {
-      if (!inScope(q.holder, q.t)) continue;
+      // A request is in the asking session's current turn by when its turn
+      // started, as cost says.
+      if (!inScope(q.holder, q.t, (q.turn !== null && turnStarts.get(`${q.session}\0${q.turn}`)) || q.t)) continue;
       const on = placeOf(reqCall.get(q));
       if (on) of.get(on)!.reqs.push(q);
       else none.push(q);
@@ -2557,12 +2606,16 @@ function prWork(o: PrsOptions, answer: Answer = answering, effort = false): PrWo
             current = s.on;
             for (const w of waiting.splice(0)) of.get(s.on)!.waits += w.secs;
           }
+          // The time since the step before is this step's: the model's
+          // up to a request, the model writing a call then the call running.
           const end = Math.min(s.call ? s.end : s.t, stop);
           if (s.waits) {
-            const secs = Math.max(0, end - s.t);
-            if (s.on ?? current) of.get((s.on ?? current)!)!.waits += secs;
-            else waiting.push({ secs });
-          } else if (s.on) of.get(s.on)!.worktime += Math.max(0, end - Math.max(covered, s.call ? s.t : covered));
+            const secs = Math.max(0, end - Math.max(covered, s.t));
+            if (s.on ?? current) {
+              of.get((s.on ?? current)!)!.waits += secs;
+              of.get((s.on ?? current)!)!.worktime += Math.max(0, Math.min(s.t, stop) - covered);
+            } else waiting.push({ secs });
+          } else if (s.on) of.get(s.on)!.worktime += Math.max(0, end - covered);
           covered = Math.max(covered, end);
         }
         // The person came back to the same pull request.

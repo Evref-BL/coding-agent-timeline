@@ -1,4 +1,4 @@
-// What the sheet of pull requests reads: what each pull request on the page
+// What the pull request sheet reads: what each pull request on the page
 // took, as `prs` gives it, the cost of a merged one by week, and two groups
 // the session filter makes. The page's whole data, whatever its view.
 
@@ -21,7 +21,7 @@ export function spend(): { these: number; others: number | null; none: number | 
   let these = 0;
   for (const i of WORKED) these += D.prs[i].co ?? 0;
   const s = D.prSpend;
-  return { these, others: s ? Math.max(0, s[0] - these) : null, none: s ? s[1] : null, from: s ? s[2] : 0 };
+  return { these, others: s ? s[0] : null, none: s ? s[1] : null, from: s ? s[2] : 0 };
 }
 
 /** The person's time on a pull request: its waits and replies. */
@@ -33,7 +33,20 @@ export function outcome(p: PullRequest): string {
   if (p.rv != null) return "Reverted";
   if (p.fu?.length) return "Followed up";
   if (p.lt === 1) return "Lasted";
-  return "Waiting";
+  // Its days have run, but what came after it is not all known.
+  return BUILT !== null && BUILT - p.m >= FOLLOW_UP ? "Not known" : "Waiting";
+}
+
+/** When the page was built, in its time; null for an export. */
+const BUILT = D.built ? Date.parse(D.built) / 1000 - D.t0 : null;
+
+/** What followed a merged pull request: who reverted it, who followed it
+ * up, both where both came. */
+export function after(p: PullRequest): [what: string, by: number[]][] {
+  return [
+    ["Reverted", p.rv != null ? [p.rv] : []],
+    ["followed up", p.fu ?? []],
+  ].filter(([, by]) => by.length) as [string, number[]][];
 }
 
 /** A median and its 95% interval, the interval null for fewer than
@@ -57,7 +70,7 @@ function lasting(list: number[]): Lasting {
     const p = D.prs[i];
     if (p.lt === 1) lasted++;
     if (p.lt != null) settled++;
-    else waiting++;
+    else if (outcome(p) === "Waiting") waiting++;
   }
   return { settled, lasted, waiting };
 }

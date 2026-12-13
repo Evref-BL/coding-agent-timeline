@@ -12,12 +12,13 @@ import path from "node:path";
 import { isMissing, stamp } from "../lib/access.ts";
 import { BuildError } from "../lib/errors.ts";
 import { opener, placeOf, scriptEvents } from "../lib/shell.ts";
-import { branchMoves, calls, changeKind, events, prs, toolMatcher } from "../lib/work.ts";
+import { branchMoves, calls, changeKind, events, prs, revertTarget, toolMatcher } from "../lib/work.ts";
 import type { CallsAnswer, CallsOptions, EventsAnswer, PrsAnswer } from "../lib/work.ts";
 import { ALREADY_OPEN, couldOpen, openedWhileRan } from "../lib/forges.ts";
 import { cost } from "../lib/spend.ts";
 import type { CostAnswer } from "../lib/spend.ts";
 import { session, text } from "./fixture/make.ts";
+import { Rollout, meta, write } from "./fixture/codex.ts";
 import { silentAt, touching } from "./fixture/touching.ts";
 
 const A = "aaaa0001-0000-4000-8000-000000000001",
@@ -984,6 +985,10 @@ describe("prs, what each pull request took and whether it lasted", () => {
           pr(4, "Docs", "docs", N(11, 40), N(12, 10), { files: ["docs.md"] }),
           // Changes a file of #1, but opened before it merged.
           pr(6, "Parallel", "par", N(10, 30), N(11, 45), { files: ["a.ts"] }),
+          // Reverts #5 a month after its merge: #5 had lasted.
+          pr(7, 'Revert "Make B"', "revert-b", "2026-12-10T09:00:00.000Z", "2026-12-10T10:00:00.000Z", {
+            files: ["b.ts"],
+          }),
         ],
       }),
     );
@@ -1048,8 +1053,134 @@ describe("prs, what each pull request took and whether it lasted", () => {
         ["example/mill#5", 3, 1, 1, null, null, true],
       ],
     );
-    assert.deepEqual(a.summary?.outcome, { n: 2, lasted: 1, reverted: 1, followedUp: 0, waiting: 0 });
+    assert.deepEqual(a.summary?.outcome, { n: 2, lasted: 1, reverted: 1, followedUp: 0, waiting: 0, unknown: 0 });
     assert.equal(a.summary?.effort?.n, 2);
+  });
+});
+
+describe("prs, the model's time before a call, and a window's edge", () => {
+  const N = (m: number, sec = 0) => `2026-11-10T10:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}.000Z`;
+  const C = "eeee0002-0000-4000-8000-000000000002",
+    X = "019a0000-0000-7000-8000-0000000000aa";
+  const was = { config: "", codex: "", path: "", cache: undefined as string | undefined };
+  let bin: string;
+
+  before(async () => {
+    Object.assign(was, {
+      config: process.env.CLAUDE_CONFIG_DIR!,
+      codex: process.env.CODEX_HOME!,
+      path: process.env.PATH!,
+      cache: process.env.XDG_CACHE_HOME,
+    });
+    const root = path.join(tmp, "prs-before-a-call");
+    process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
+    process.env.CODEX_HOME = path.join(root, ".codex");
+    process.env.XDG_CACHE_HOME = path.join(root, "cache");
+    const mill = path.join(root, "mill");
+    fs.mkdirSync(mill, { recursive: true });
+    const g = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: mill });
+    g("init", "-q", "-b", "main");
+    g("remote", "add", "origin", "https://github.com/example/mill.git");
+    g("commit", "-q", "--allow-empty", "-m", "one");
+    // On fix-a from 9:00, fix-c from 10:03.
+    const z = "0".repeat(40);
+    const move = (t: string, from: string, to: string) =>
+      `${z} ${z} T <t@example.com> ${Date.parse(t) / 1000} +0000\tcheckout: moving from ${from} to ${to}\n`;
+    fs.writeFileSync(
+      path.join(mill, ".git", "logs", "HEAD"),
+      move("2026-11-10T09:00:00Z", "main", "fix-a") + move(N(3), "fix-a", "fix-c"),
+    );
+    // Claude Code writes one response a line per block: it thinks for 5 s,
+    // writes a file for 55 s, then answers.
+    const usage = (input: number, output: number, id: string) => ({
+      id,
+      usage: { input_tokens: input, output_tokens: output },
+    });
+    const c = session(C, mill)
+      .prompt(N(0), "Write A")
+      .say(N(0, 5), [{ type: "thinking", thinking: "plan", signature: "x" }], usage(1000, 800, "R1"))
+      .say(
+        N(1),
+        [
+          {
+            type: "tool_use",
+            id: "toolu_w",
+            name: "Write",
+            input: { file_path: path.join(mill, "a.ts"), content: "x" },
+          },
+        ],
+        usage(1000, 800, "R1"),
+      )
+      .result(N(1, 0).replace(".000Z", ".500Z"), "toolu_w", "File created")
+      .say(N(1, 10), [text("Written.")], usage(1200, 20, "R2"));
+    put(path.join(root, ".claude", "projects", folderOf(mill), `${C}.jsonl`), c.lines);
+    // Codex writes a request's usage after its call: 20 s to the call, 5 s
+    // in it, 15 s to the answer.
+    const r = new Rollout(X).add(N(5), "session_meta", meta(X, N(5), mill));
+    const used = (t: string, id: string) =>
+      r.add(t, "token_usage_record", {
+        response_id: id,
+        turn_id: "turn-1",
+        model: "gpt-5.5",
+        usage: { input_tokens: 1000, cached_input_tokens: 0, output_tokens: 100, reasoning_output_tokens: 0 },
+      });
+    r.add(N(5), "turn_context", { turn_id: "turn-1", cwd: mill, model: "gpt-5.5" })
+      .event(N(5), { type: "task_started", turn_id: "turn-1" })
+      .user(N(5, 1), "Fix C")
+      .call(N(5, 20), "call_1", "exec_command", { cmd: "npm test", workdir: mill });
+    used(N(5, 20).replace(".000Z", ".100Z"), "resp_1");
+    r.output(N(5, 25), "call_1", "ok").agent(N(5, 40), "Done.");
+    used(N(5, 40).replace(".000Z", ".100Z"), "resp_2");
+    r.event(N(5, 41), { type: "task_complete", turn_id: "turn-1" });
+    write(process.env.CODEX_HOME, X, N(5), r.lines, false);
+    bin = path.join(root, "bin");
+    const forge = path.join(root, "forge.json");
+    const pr = (number: number, branch: string) => ({
+      number,
+      title: `Fix ${number}`,
+      url: `https://github.com/example/mill/pull/${number}`,
+      state: "OPEN",
+      createdAt: N(10),
+      mergedAt: null,
+      closedAt: null,
+      headRefName: branch,
+    });
+    fs.writeFileSync(forge, JSON.stringify({ "example/mill": [pr(1, "fix-a"), pr(2, "fix-c")] }));
+    fakeGh(bin, forge, path.join(root, "gh.log"));
+  });
+
+  after(() => {
+    process.env.CLAUDE_CONFIG_DIR = was.config;
+    process.env.CODEX_HOME = was.codex;
+    process.env.PATH = was.path;
+    if (was.cache === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = was.cache;
+  });
+
+  test("the time the model takes to write a call is the call's pull request's, in either host", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    const a = prs({ all: true }) as PrsAnswer;
+    assert.ok(!isMissing(a), JSON.stringify(a));
+    assert.deepEqual(
+      ["example/mill#1", "example/mill#2"].map((k) => a.prs.find((p) => p.pr === k)?.worktime),
+      [70, 40.1],
+    );
+  });
+
+  test("a response cut by the window's start counts as cost counts it", (t) => {
+    if (process.platform === "win32") return t.skip("the fake gh is a script");
+    process.env.PATH = bin + path.delimiter + was.path;
+    // Between the response's thinking and its call.
+    const since = Date.parse(N(0, 30)) / 1000;
+    const a = prs({ all: true, since }) as PrsAnswer,
+      c = cost({ all: true, since }) as CostAnswer;
+    assert.ok(a.spend);
+    assert.deepEqual(
+      [a.spend.placed.requests + a.spend.unplaced.requests, a.spend.placed.cost + a.spend.unplaced.cost],
+      [c.total!.requests, c.total!.cost],
+    );
   });
 });
 
@@ -1702,4 +1833,21 @@ describe("prs, in harder cases", () => {
       [["wrote C:\\Users\\x\\.claude\\projects\\-w\\memory\\fact.md", ref(F, "toolu_fw")]],
     );
   });
+});
+
+test("a revert reverts one pull request: the last merged of its title, else the one its number names", () => {
+  const pr = (number: number, title: string, day: number) => ({
+    number,
+    title,
+    mergedAt: `2026-11-${String(day).padStart(2, "0")}T12:00:00Z`,
+  });
+  const target = (list: ReturnType<typeof pr>[]) => revertTarget(list.at(-1)!, list)?.number ?? null;
+  // The same title twice: the later.
+  assert.equal(target([pr(3, "Update README", 1), pr(9, "Update README", 5), pr(10, 'Revert "Update README"', 6)]), 9);
+  // A title that ends in a number itself, and a squashed revert's.
+  assert.equal(target([pr(5, "Port fix", 1), pr(20, "Port fix (#5)", 3), pr(21, 'Revert "Port fix (#5)"', 4)]), 20);
+  assert.equal(target([pr(1, "Fix A", 1), pr(3, 'Revert "Fix A (#1)" (#3)', 2)]), 1);
+  // Merged after the revert, or no revert.
+  assert.equal(target([pr(4, "Later", 9), pr(3, 'Revert "Later"', 2)]), null);
+  assert.equal(target([pr(1, "Fix A", 1), pr(2, "Fix B", 2)]), null);
 });

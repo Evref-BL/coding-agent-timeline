@@ -943,12 +943,17 @@
                 "type": "number",
                 "minimum": 0,
                 "description": "output"
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "web searches"
               }
             ],
             "items": false,
             "minItems": 4,
-            "maxItems": 4,
-            "description": "what their tokens of each kind would cost of it, in US dollars"
+            "maxItems": 5,
+            "description": "what their tokens of each kind, and their web searches, would cost of it, in US dollars"
           },
           "aw": {
             "type": "number",
@@ -1057,12 +1062,12 @@
         {
           "type": "number",
           "minimum": 0,
-          "description": "placed: on a pull request, the page's or another"
+          "description": "on the pull requests the page does not hold"
         },
         {
           "type": "number",
           "minimum": 0,
-          "description": "unplaced: on none"
+          "description": "on none"
         },
         {
           "type": "integer",

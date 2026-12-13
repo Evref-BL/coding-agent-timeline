@@ -52,7 +52,7 @@ import {
   work,
 } from "../data.ts";
 import { dateOf, dfDay, dfFull, dfFullSec, fmt, fmtDur, fmtIn, fmtUsd, fmtWork, prNum, webUrl } from "../format.ts";
-import { FOLLOW_UP, outcome } from "../prs-data.ts";
+import { FOLLOW_UP, after, outcome } from "../prs-data.ts";
 import { sessionName } from "../search.ts";
 import { itemKey, repoKey } from "../lanes.ts";
 import { releaseOf, releaseParts } from "../draw.ts";
@@ -242,18 +242,23 @@ function commitShown(q: Picked, turn: number): Shown {
  * or followed it up, each opening its view when the page holds it. */
 function AfterMerge({ i }: { i: number }) {
   const p = D.prs[i],
-    ns = p.rv != null ? [p.rv] : (p.fu ?? []);
+    parts = after(p);
   const of = (n: number) => {
     const j = D.prs.findIndex((x) => x.r === p.r && x.n === n && !x.gl);
     return j >= 0 ? <Go what={`pr:${j}`}>#{n}</Go> : <>#{n}</>;
   };
   return (
     <Fact label="After merge">
-      {outcome(p)}
-      {ns.map((n, j) => (
-        <Fragment key={n}>
-          {j ? ", " : " by "}
-          {of(n)}
+      {!parts.length && outcome(p)}
+      {parts.map(([how, by], k) => (
+        <Fragment key={how}>
+          {k ? `; ${how} by ` : `${how} by `}
+          {by.map((n, j) => (
+            <Fragment key={n}>
+              {j ? ", " : ""}
+              {of(n)}
+            </Fragment>
+          ))}
         </Fragment>
       ))}
       {outcome(p) === "Waiting" && ` for ${FOLLOW_UP / 86400} days to run`}

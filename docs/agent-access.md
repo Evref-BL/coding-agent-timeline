@@ -530,7 +530,7 @@ turns and other changes in each side say how far the counts can tell.
                     "failed":{"median":2,"interval":[0,5]},"secs":{"median":63.4,"interval":[30.2,180]}},
             "effort":{"n":12,"cost":{"median":2.9,"interval":[1.4,6.2]},"worktime":{"median":194,"interval":[90,310]},
                       "waits":{"median":0,"interval":[0,0]},"replies":{"median":0,"interval":[0,120]}},
-            "outcome":{"n":10,"lasted":6,"reverted":0,"followedUp":1,"waiting":3},
+            "outcome":{"n":10,"lasted":6,"reverted":0,"followedUp":1,"waiting":3,"unknown":0},
             "checks":{"n":9,"failed":2}},
  "prs":[{"pr":"example/shop#7","url":"https://github.com/example/shop/pull/7","title":"Feature X",
          "state":"merged","opened":"2026-12-01T11:40:00+01:00","merged":"2026-12-01T13:00:00+01:00",
@@ -682,7 +682,9 @@ default), `cost`, `worktime` or `size`, the most first.
 Each pull request with work on it gives what that work took:
 
 - `requests`: the model requests placed on it, its subagents' included.
-  A request goes with the call it makes. A request that makes no call goes
+  A request goes with the call it makes: the first, where it makes several;
+  the last in Codex, which writes a request after its calls. A request
+  that makes no call goes
   with the call whose result it read: the last call of its agent before
   it, since the last prompt. An answer to a prompt that reads no result
   goes with none.
@@ -690,8 +692,9 @@ Each pull request with work on it gives what that work took:
   in all and by kind, as [cost](#cost) counts them.
 - `worktime`: the agent's time on it, in seconds. Each turn of a session's
   own agent is cut at its requests and calls. The time up to a request
-  goes where the request goes; a call's time goes where the call goes. The
-  time a call waits for the person is not the agent's.
+  goes where the request goes; the time up to a call and the call's own
+  time, where the call goes. The time a call waits for the person is not
+  the agent's.
 - `person`: the person's time on it, in seconds, in two parts. `waits`:
   the calls that waited for their answer, as a question or a plan's
   approval. A call that acts in no checkout, as a question asked from the
@@ -703,15 +706,18 @@ Each pull request with work on it gives what that work took:
 
 A merged pull request then says whether it lasted:
 
-- `reverted`: the later pull request of its repository that reverted it,
-  titled `Revert "TITLE"` as GitHub titles one, or `Revert "TITLE (#N)"` as
-  git titles the revert of a squashed one.
+- `reverted`: the later pull request of its repository that reverted it
+  within 14 days, titled `Revert "TITLE"` as GitHub titles one, or
+  `Revert "TITLE (#N)"` as git titles the revert of a squashed one. Where
+  several merged pull requests have that title, it reverts the last merged
+  before it.
 - `followedUp`: the pull requests of its repository that followed it up:
   each refers to it, as GitHub's cross-references tell, was opened after it
   merged and merged within 14 days of it, and changes one of its files. A
   follow-up is no defect: it may add to the work.
 - `lasted`: true once 14 days passed with neither, false where either
-  came. It is absent while the 14 days run.
+  came. It is absent while the 14 days run, and where GitHub did not
+  answer all that may have followed it.
 
 Files are read up to 100 a pull request, and the pull requests that refer
 to it up to 50. GitHub is asked once for those of a pull request closed,
@@ -725,8 +731,9 @@ up to what `cost` answers for the same scope.
 
 In the summary, `effort` gives the median cost, worktime, waits and replies
 of the `n` pull requests with requests; `outcome`, of the `n` merged, how
-many lasted, were reverted, followed up but not reverted, or are still
-`waiting` out their 14 days.
+many lasted, were reverted, followed up but not reverted, are still
+`waiting` out their 14 days, or are `unknown`: GitHub did not answer all
+that may have followed them.
 
 ## page
 

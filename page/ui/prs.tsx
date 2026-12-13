@@ -1,9 +1,9 @@
-// The sheet of pull requests: what each took, and whether it lasted, in
-// three views of the page's whole data. Pull requests lists them by
-// repository; Over time gives the cost of a merged one by week beside the
+// The pull request sheet: what each pull request took, and whether it
+// lasted, in three views of the page's whole data. Pull requests lists them
+// by repository; Over time gives the cost of a merged one by week beside the
 // share that lasted; Two groups splits them by the session filter. The
-// count of pull requests merged, over the timeline, opens it; Esc, or a
-// click beside it, closes it.
+// count of pull requests merged, in the counts, opens it; Esc, or a click
+// beside it, closes it.
 
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
@@ -11,12 +11,13 @@ import { signal } from "@preact/signals";
 import { render } from "./render.ts";
 import { $ } from "../dom.ts";
 import { env } from "../environment.ts";
-import { D, noun } from "../data.ts";
+import { D, cap, noun } from "../data.ts";
 import { dfDay, dateOf, fmtUsd, fmtWork, prNum } from "../format.ts";
 import { filterCount, keptByFilter } from "../filter.ts";
 import { pick, showLaneOf } from "../picks.ts";
 import { setView } from "../pointer.ts";
 import {
+  after,
   FOLLOW_UP,
   WORKED,
   byWeek,
@@ -46,8 +47,8 @@ env.onLeave(() => {
 
 // The kinds of token a request's cost splits into, in the page's first
 // colours, in their fixed order.
-const KINDS = ["Input", "Written to the cache", "Read from the cache", "Output"];
-const KIND_COLOR = ["var(--k0)", "var(--k1)", "var(--k2)", "var(--k3)"];
+const KINDS = ["Input", "Written to the cache", "Read from the cache", "Output", "Web searches"];
+const KIND_COLOR = ["var(--k0)", "var(--k1)", "var(--k2)", "var(--k3)", "var(--ink-3)"];
 const DAYS = FOLLOW_UP / 86400;
 
 /** The pull request on the timeline: picked, its work and its life in
@@ -80,6 +81,9 @@ const fmtLasting = (x: { settled: number; lasted: number; waiting: number }) =>
   (x.settled ? `${x.lasted} of ${x.settled}` : "none settled") + (x.waiting ? `, ${x.waiting} waiting` : "");
 
 // ---- Pull requests --------------------------------------------------------
+
+/** Whether any pull request's requests searched the web. */
+const WEB = WORKED.some((i) => (D.prs[i].ck?.[4] ?? 0) > 0);
 
 function Bar({ ck, max }: { ck: readonly number[]; max: number }) {
   return (
@@ -123,7 +127,7 @@ function List() {
           ]}
         />
         <span class="pr-legend" aria-label="The cost's kinds of token">
-          {KINDS.map((k, j) => (
+          {KINDS.slice(0, WEB ? 5 : 4).map((k, j) => (
             <span key={k}>
               <i class="sw" style={{ background: KIND_COLOR[j] }} /> {k}
             </span>
@@ -168,9 +172,13 @@ function List() {
                       {fmtWork(personTime(p))}
                     </td>
                     <td>
-                      {what}
-                      {p.rv != null && ` by #${p.rv}`}
-                      {p.fu?.length ? ` by ${p.fu.map((n) => "#" + n).join(", ")}` : ""}
+                      {after(p).length
+                        ? cap(
+                            after(p)
+                              .map(([how, by]) => `${how.toLowerCase()} by ${by.map((n) => "#" + n).join(", ")}`)
+                              .join("; "),
+                          )
+                        : what}
                     </td>
                     <td class="num">
                       +{p.ad.toLocaleString()} −{p.de.toLocaleString()}
@@ -184,7 +192,12 @@ function List() {
         <tfoot>
           {from > 0 && others != null && (
             <tr>
-              <th colSpan={6}>Requests from {dfDay.format(dateOf(from))}, 30 days before the first pull request</th>
+              <th
+                colSpan={6}
+                title="Requests before it were not read: from 30 days before the first pull request opened, or from the page's start"
+              >
+                Requests read from {dfDay.format(dateOf(from))}
+              </th>
             </tr>
           )}
           {(

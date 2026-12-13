@@ -258,14 +258,16 @@ export function markRef(ref: string): boolean {
   if (!markersOn(t).length) renameMarker(markTarget(t), targetName(t).replace(/^the /, ""));
   return true;
 }
-export function renameMarker(key: number, name: string) {
+/** Names a marker; answers the name kept, the default for none. */
+export function renameMarker(key: number, name: string): string {
   const list = markers.value,
     i = list.findIndex((m) => keyOf(m) === key);
-  if (i < 0) return;
+  if (i < 0) return name;
   const n = name.trim() || `Marker ${i + 1}`,
     next = { ...list[i], n };
   if (targets.has(list[i])) targets.set(next, targets.get(list[i]));
   keepMarkers(list.map((m, j) => (j === i ? inPlaceOf(m, next) : m)));
+  return n;
 }
 const deleted = signal<Marker | null>(null);
 export const deletedMarker: ReadonlySignal<Marker | null> = deleted;
@@ -318,12 +320,14 @@ export function saveView() {
   keepViews([...list, captureView(`View ${list.length + 1}`)]);
 }
 /** Names a view; a name left empty is its number's. */
-export function renameView(key: number, name: string) {
+/** Names a saved view; answers the name kept, the default for none. */
+export function renameView(key: number, name: string): string {
   const list = views.value,
     i = list.findIndex((v) => keyOf(v) === key);
-  if (i < 0) return;
+  if (i < 0) return name;
   const n = name.trim() || `View ${i + 1}`;
   keepViews(list.map((v, j) => (j === i ? inPlaceOf(v, { ...v, n }) : v)));
+  return n;
 }
 /** Keeps the view as it is now under a saved view's name, in its place. */
 export function updateView(key: number) {
