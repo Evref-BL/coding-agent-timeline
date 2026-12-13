@@ -18,12 +18,15 @@ import {
   open,
   view,
   expectView,
-  tooltips,
   press,
   saveExport,
   exported,
   context,
   ROOT,
+  tooltips,
+  tooltip,
+  starts,
+  holds,
 } from "./helpers.ts";
 
 /** A report's data: a page's, with its evidence and what it holds in depth. */
@@ -178,7 +181,7 @@ test("the lanes' order has its choices", async () => {
 
 test("a prompt opens its turn, with the agent's answer", async () => {
   await press("All");
-  const at = (await tooltips()).find((h) => h.t.startsWith("Prompt") && h.t.includes("Add the price list 💶"));
+  const at = await tooltip(/^Prompt[^]*Add the price list 💶/u);
   assert.ok(at, "no prompt's tooltip names Add the price list");
   await page.mouse.click(at.x, at.y);
   const panel = await page.locator("#panel").innerText();
@@ -345,7 +348,7 @@ test("the worktime ends a turn at the main agent's work, never past the next pro
     await page.fill("#from", "2026-11-03T15:10");
     await page.fill("#to", "2026-11-03T15:14");
     await page.locator("#to").press("Enter");
-    const at = (await tooltips()).find((h) => h.t.startsWith("Context compacted"));
+    const at = await tooltip(starts("Context compacted"));
     assert.ok(at, "no tooltip says Context compacted");
     await page.mouse.click(at.x, at.y);
     const panel = await page.locator("#panel").innerText();
@@ -365,7 +368,7 @@ test("an export is a page of its own, holding only what its view shows", async (
   await press("All");
   await page.selectOption("#project", { label: "shop" });
   // A turn open in the panel, for the export to open on.
-  const turn = (await tooltips()).find((h) => h.t.startsWith("Prompt") && h.t.includes("Add the price list 💶"))!;
+  const turn = (await tooltip(/^Prompt[^]*Add the price list 💶/u))!;
   await page.mouse.click(turn.x, turn.y);
   // Where the browser has no save dialog, the export downloads.
   await page.evaluate(() => {
@@ -564,7 +567,7 @@ test("markup in a page's data shows as text, wherever the page puts it", async (
       "the panel offers a command with the sent id",
     );
     assert.equal(await page.locator("#panel [data-copy]").count(), 0);
-    const tip = (await tooltips()).find((t) => t.t.includes(`+${MARK}`));
+    const tip = await tooltip(holds(`+${MARK}`));
     assert.ok(tip, "no pull request tooltip shows its additions as text");
     await page.click("#expBtn");
     assert.match(await page.locator("#expPop").innerText(), /Tom's & Jerry's images/);
@@ -599,7 +602,7 @@ test("a report opens on its session, and its call shows its arguments and answer
     );
     assert.match(opened.panel, /Compactions\n1 · asked for\nAPI errors\n1 · ECONNRESET\n/i);
     assert.match(opened.stats, /\n28 min\s*agent worktime\n/i);
-    const at = (await tooltips()).find((h) => h.t.includes("method_compile"));
+    const at = await tooltip(holds("method_compile"));
     assert.ok(at, "no call's tooltip names method_compile");
     await page.mouse.click(at.x, at.y);
     const panel = await page.locator("#panel").innerText();

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "@playwright/test";
-import { setUp, page, errors, view, tooltips } from "./helpers.ts";
+import { setUp, page, errors, view, tooltip } from "./helpers.ts";
 
 setUp();
 
@@ -234,7 +234,7 @@ test("the time axis adds a marker, and arrows move the view only without a selec
     "shift-right did not reverse the move",
   );
 
-  const prompt = (await tooltips()).find((tip) => /^Prompt \d+ ·/.test(tip.t));
+  const prompt = await tooltip(/^Prompt \d+ ·/);
   assert.ok(prompt, "no prompt is available to select");
   await page.mouse.click(prompt.x, prompt.y);
   const selected = await page.locator("#panel").innerText();

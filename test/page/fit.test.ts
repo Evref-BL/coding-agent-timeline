@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
-import { setUp, page, errors, open, view, tooltips, usePage, tmp, ROOT } from "./helpers.ts";
+import { setUp, page, errors, open, view, usePage, tmp, ROOT, tooltips, tooltip, starts, holds } from "./helpers.ts";
 
 setUp();
 
@@ -60,7 +60,7 @@ test("Fit session puts a session and its 33 subagents on one screen, compact, an
   assert.equal(await page.locator("#fitNote").textContent(), "Compact on: its rows by kind do not fit");
   assert.equal(await shown(), AGENTS);
   // Each subagent's band shows the failed call over the other, and names it.
-  const band = (await tooltips({ dx: 4, dy: 2 })).find((h) => h.t.startsWith("Read · Files · subagent"));
+  const band = await tooltip(starts("Read · Files · subagent"), { dx: 4, dy: 2 });
   assert.ok(band, "no call in a subagent's band");
   assert.match(band.t, /✕[^]*1 other call here: Bash/);
   // Restore: rows by kind, the subagents' rows shut, the same range.
@@ -77,7 +77,7 @@ test("while compact, a lane's ☰ gives it its rows by kind, the others keeping 
   await openFanOut(1000);
   await page.locator("#fitS").click();
   const headers = () => tooltips({ width: 200, dx: 4, dy: 4, changes: true });
-  const byKind = (await headers()).find((h) => h.t.startsWith("Its calls by kind"));
+  const byKind = await tooltip(starts("Its calls by kind"), { width: 200, dx: 4, dy: 4, changes: true });
   assert.ok(byKind, "no ☰ on a lane header");
   await page.mouse.click(byKind.x, byKind.y);
   const after = await headers(),
@@ -104,10 +104,10 @@ test("in Compact, a session's subagents button is clear of its header's buttons"
 
 test("Fit session gives a session of the sessions' one lane a lane of its own, and Restore joins them again", async () => {
   await openFanOut(1000);
-  const headers = () => tooltips({ width: 420, dx: 4, changes: true });
-  const one = async () => (await headers()).some((h) => h.t.includes("All sessions"));
+  const HEAD = { width: 420, dx: 4, changes: true };
+  const one = async () => !!(await tooltip(holds("All sessions"), HEAD));
   const tap = async (said: string) => {
-    const at = (await headers()).find((h) => h.t.includes(said));
+    const at = await tooltip(holds(said), HEAD);
     assert.ok(at, `no header's tooltip says ${said}`);
     await page.mouse.click(at.x, at.y);
   };

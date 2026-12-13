@@ -10,7 +10,6 @@ import {
   page,
   errors,
   view,
-  tooltips,
   press,
   saveExport,
   open,
@@ -18,31 +17,41 @@ import {
   tmp,
   ROOT,
   type Tip,
+  tooltips,
+  tooltip,
+  starts,
+  holds,
 } from "./helpers.ts";
 
 setUp();
 
-test("the group and lane headers' buttons collapse and expand each group a step, and open a session's subagents", async () => {
-  // Session A's first hour, its subagent's call among its own.
+// The tooltips on the lane and group headers, where the buttons are: all of
+// them, whether one says `said`, and a click on the first that does.
+const HEAD = { width: 420, dx: 4, changes: true };
+const headers = () => tooltips(HEAD);
+const says = async (said: string) => !!(await tooltip(holds(said), HEAD));
+const tap = async (said: string) => {
+  const at = await tooltip(holds(said), HEAD);
+  assert.ok(at, `no header's tooltip says ${said}`);
+  await page.mouse.click(at.x, at.y);
+};
+// Session A's first hour, its subagent's call among its own.
+const firstHour = async () => {
   await page.fill("#from", "2026-11-02T09:58");
   await page.fill("#to", "2026-11-02T10:30");
   await page.locator("#to").press("Enter");
-  // The tooltips on the lane and group headers, where the buttons are.
-  const headers = () => tooltips({ width: 420, dx: 4, changes: true });
-  const says = async (said: string) => (await headers()).some((h) => h.t.includes(said));
-  const tap = async (said: string) => {
-    const at = (await headers()).find((h) => h.t.includes(said));
-    assert.ok(at, `no header's tooltip says ${said}`);
-    await page.mouse.click(at.x, at.y);
-  };
+};
+
+test("a lane header's button opens a session's subagents in rows of their own, which the exports keep", async () => {
+  await firstHour();
   await tap("Open its subagents' rows");
   assert.ok(await says("Look around · subagent of Price list"), "no row for the subagent");
   // Its calls meter against the busiest subagent's, and Context gives it a
   // row of its own context, on the page's scale.
-  const row = (await headers()).find((h) => h.t.includes("Look around · subagent of Price list"))!;
+  const row = (await tooltip(holds("Look around · subagent of Price list"), HEAD))!;
   assert.match(row.t, /1 call in view, the busiest of its group/);
   await page.locator('[data-mark="+context"]').click();
-  const context = (await tooltips()).find((h) => h.t.startsWith("2,100 tokens of context · "));
+  const context = await tooltip(starts("2,100 tokens of context · "));
   assert.ok(context, "no context row for the subagent");
   assert.match(context.t, /This subagent's largest request until its next prompt/);
   // One measure at a time: Input turns Context off, and draws each request,
@@ -72,12 +81,9 @@ test("the group and lane headers' buttons collapse and expand each group a step,
   await page.mouse.click(own.x, own.y);
   assert.match(await page.locator("#panel").innerText(), /^(?!In view)[^]*Add the price list/);
   await page.locator('[data-mark="+input"]').click();
-  assert.ok(
-    (await tooltips()).some((h) => h.t.startsWith("Grep · Files · subagent")),
-    "the subagent's call is not in view",
-  );
+  assert.ok(!!(await tooltip(starts("Grep · Files · subagent"))), "the subagent's call is not in view");
   // What it was told, marked in its row, opens its turn.
-  const told = (await tooltips()).find((h) => h.t.startsWith("Subagent prompt"));
+  const told = await tooltip(starts("Subagent prompt"));
   assert.ok(told, "no subagent prompt in its row");
   assert.match(told.t, /Look around[^]*Find the totals[^]*The totals are in prices\.md\./);
   await page.mouse.click(told.x, told.y);
@@ -115,8 +121,12 @@ test("the group and lane headers' buttons collapse and expand each group a step,
     assert.equal(data.prompts[k].s, s);
     assert.ok(t >= 0 && t <= data.span![1]);
   }
-  await page.keyboard.press("Escape");
-  if (await page.locator("#expPop").isVisible()) await page.click("#expBtn");
+  assert.deepEqual(errors, []);
+});
+
+test("the sessions' group header's buttons step it from their subagents' rows to only the header, and back", async () => {
+  await firstHour();
+  await tap("Open its subagents' rows");
   // Sessions: their subagents' rows, a lane each, one lane for all, the
   // group header only, and back.
   await tap("Collapse · the sessions without their subagents' rows");
@@ -131,10 +141,7 @@ test("the group and lane headers' buttons collapse and expand each group a step,
   await page.locator('[data-mark="+context"]').click();
   assert.equal(await tall(), h);
   await page.locator('[data-mark="+context"]').click();
-  assert.ok(
-    (await tooltips()).some((h) => h.t.startsWith("Grep · Files · subagent")),
-    "the joined lane holds no call",
-  );
+  assert.ok(!!(await tooltip(starts("Grep · Files · subagent"))), "the joined lane holds no call");
   await tap("Collapse · no lane for the sessions, only this group header");
   assert.equal(await says("All sessions"), false);
   assert.ok(await says("Fully collapsed"));
@@ -146,11 +153,15 @@ test("the group and lane headers' buttons collapse and expand each group a step,
   assert.ok(await says("Look around · subagent of Price list"));
   assert.ok(await says("Fully expanded"));
   await tap("Collapse · the sessions without their subagents' rows");
+  assert.deepEqual(errors, []);
+});
+
+test("the repositories' and the images' group headers' buttons step each group, and a double click zooms nothing", async () => {
   // The repositories and the images: one lane for all, a lane each. A
   // double click on a button is two clicks, and zooms nothing.
   await press("All");
   const range = (await view()).range,
-    plus = (await headers()).find((h) => h.t.includes("Expand · a lane for each repository"))!;
+    plus = (await tooltip(holds("Expand · a lane for each repository"), HEAD))!;
   await page.mouse.dblclick(plus.x, plus.y);
   assert.deepEqual((await view()).range, range);
   await tap("Collapse · one lane for all the repositories");
@@ -230,7 +241,7 @@ test("a tooltip stays hidden when the pointer leaves after a lane button click",
   await page.fill("#from", "2026-11-02T09:58");
   await page.fill("#to", "2026-11-02T10:30");
   await page.locator("#to").press("Enter");
-  const at = (await tooltips({ width: 200 })).find((h) => h.t.includes("Open its subagents' rows"));
+  const at = await tooltip(holds("Open its subagents' rows"), { width: 200 });
   assert.ok(at, "no session has a subagents button in view");
   await page.evaluate(({ x, y }) => {
     const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
@@ -317,9 +328,9 @@ test("a lane's row with nothing shown leaves: how many images ran, once the lege
   await page.fill("#from", "2026-11-03T14:55");
   await page.fill("#to", "2026-11-03T16:45");
   await page.locator("#to").press("Enter");
-  const join = (await tooltips()).find((h) => /^(Collapse|Expand) · one lane for all the images/.test(h.t));
+  const join = await tooltip(/^(Collapse|Expand) · one lane for all the images/);
   if (join) await page.mouse.click(join.x, join.y);
-  const running = async () => (await tooltips()).some((h) => /^\d+ (image|images) running/.test(h.t));
+  const running = async () => !!(await tooltip(/^\d+ (image|images) running/));
   assert.ok(await running(), "no lane says how many images ran");
   const mark = page.locator("#legend [data-mark]", { hasText: /^Running$/ });
   await mark.click();
@@ -359,7 +370,7 @@ test("Context adds a row of each session's context; a lane header meters its cal
   assert.equal(await page.evaluate(() => document.querySelector<HTMLElement>("#spacer")!.offsetHeight), h0);
   // Solo safe: ⌥-click on S, and the tooltip says it.
   await page.locator("[data-span=all]").click();
-  const solo = (await tooltips()).find((h) => h.t.startsWith("Solo · only this session"))!;
+  const solo = (await tooltip(starts("Solo · only this session")))!;
   await page.keyboard.down("Alt");
   await page.mouse.click(solo.x, solo.y);
   await page.keyboard.up("Alt");
@@ -369,7 +380,7 @@ test("Context adds a row of each session's context; a lane header meters its cal
   await page.mouse.click(solo.x, solo.y);
   await page.keyboard.up("Alt");
   assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.soloSafe")), "[]");
-  const header2 = (await tooltips()).find((h) => h.t.startsWith("Price list\n"))!;
+  const header2 = (await tooltip(starts("Price list\n")))!;
   await page.mouse.click(header2.x, header2.y, { button: "right" });
   await page.locator('#colorPop [data-c=""]').click();
   assert.equal(await page.evaluate(() => localStorage.getItem("usage-timeline.colors")), "{}");
@@ -379,7 +390,7 @@ test("Context adds a row of each session's context; a lane header meters its cal
 
 test("a lane header's colours are a dialog: the focus moves into it and back, Esc closes it, and it is the one popover open", async () => {
   await page.locator("[data-span=all]").click();
-  const header = (await tooltips({ width: 220, dx: 20 })).find((h) => h.t.startsWith("Price list\n"))!;
+  const header = (await tooltip(starts("Price list\n"), { width: 220, dx: 20 }))!;
   const pop = page.locator("#colorPop"),
     focus = () =>
       page.evaluate(() => {
@@ -431,7 +442,7 @@ test("the colours keep to the palette's: a lane's other colour is none, from the
     onNone = () => page.evaluate(() => document.activeElement === document.querySelector('#colorPop [data-c=""]'));
   const header = async () => {
     await press("All");
-    return (await tooltips({ width: 220, dx: 20 })).find((h) => h.t.startsWith("Price list\n"))!;
+    return (await tooltip(starts("Price list\n"), { width: 220, dx: 20 }))!;
   };
   await page.evaluate(() =>
     localStorage.setItem(
@@ -469,7 +480,7 @@ test("the colours keep to the palette's: a lane's other colour is none, from the
 
 test("the colours close as the focus leaves them, and give it back to a toolbar popover's button they closed", async () => {
   await press("All");
-  const header = (await tooltips({ width: 220, dx: 20 })).find((h) => h.t.startsWith("Price list\n"))!;
+  const header = (await tooltip(starts("Price list\n"), { width: 220, dx: 20 }))!;
   const pop = page.locator("#colorPop"),
     focus = () =>
       page.evaluate(() => {

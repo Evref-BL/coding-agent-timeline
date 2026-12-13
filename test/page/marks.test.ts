@@ -2,21 +2,30 @@
 // releases, costs and a call's panel.
 import assert from "node:assert/strict";
 import { test } from "@playwright/test";
-import { setUp, page, errors, context, view, tooltips, accentNear } from "./helpers.ts";
+import { setUp, page, errors, context, view, accentNear, tooltips, tooltip, starts } from "./helpers.ts";
 
 setUp();
 
-test("the legend hides a mark on the timeline, or a group's, and shows it again", async () => {
+// Whether a tooltip on the timeline matches `re`; a mark in the legend.
+const has = async (re: RegExp) => !!(await tooltip(re));
+const mark = (name: string) => page.locator(`#legend [data-mark]`, { hasText: new RegExp(`^${name}$`) });
+// The marks off: Notification and the measures alone, until clicked.
+const off = () => page.locator("#legend .off").evaluateAll((ms) => ms.map((m) => m.dataset.mark));
+const OFF = ["+notification", "+context", "+cost", "+input", "+output"];
+// Three minutes of session A, a Shell call and a prompt in them.
+const minutes = async () => {
   await page.fill("#from", "2026-11-02T09:59");
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
+};
+
+test("the legend hides a mark on the timeline, or a group's, and shows it again", async () => {
+  await minutes();
   const { stats } = await view();
-  const has = async (re: RegExp) => (await tooltips()).some((h) => re.test(h.t));
   assert.ok(
     (await has(/^Bash · Shell/)) && (await has(/^Prompt \d+ ·/)),
     "the view has no Shell call or prompt to hide",
   );
-  const mark = (name: string) => page.locator(`#legend [data-mark]`, { hasText: new RegExp(`^${name}$`) });
   // A Files call's row, in points that answer for it: taller once Shell's
   // row is given to the others.
   // Every pixel down: a row grows by a pixel or two.
@@ -39,15 +48,17 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
   assert.ok(await has(/^Prompt \d+ ·/), "the prompts went with the calls");
   await calls.click();
   assert.ok((await has(/^Bash · Shell/)) && (await has(/^Read · Files/)), "the calls did not come back");
-  // The joined repositories' lane counts only the pull requests shown.
+  assert.deepEqual(await off(), OFF);
+  assert.deepEqual(errors, []);
+});
+
+test("the joined repositories' lane counts only the pull requests the legend shows", async () => {
   await page.fill("#from", "2026-11-02T09:58");
   await page.fill("#to", "2026-11-02T18:30");
   await page.locator("#to").press("Enter");
   // To the joined lane, from whichever level the tests before left.
   for (let n = 0; n < 3 && !(await has(/pull requests? open/)); n++) {
-    const step = (await tooltips()).find((h) =>
-      /^(Expand this group|(Collapse|Expand) · one lane for all the repositories)/.test(h.t),
-    );
+    const step = await tooltip(/^(Expand this group|(Collapse|Expand) · one lane for all the repositories)/);
     if (!step) break;
     await page.mouse.click(step.x, step.y);
   }
@@ -61,20 +72,18 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
   await mark("Closed").click();
   assert.ok(!(await has(/pull requests? open/)), "the lane still counts hidden PRs");
   for (const name of ["PR", "Open", "Closed"]) await mark(name).click();
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  assert.ok(await has(/^2 pull requests open/), "the lane does not count the pull requests shown again");
+  assert.deepEqual(await off(), OFF);
+  assert.deepEqual(errors, []);
+});
+
+test("the legend hides the prompts, and only Notification and the measures are off until clicked", async () => {
+  await minutes();
   await mark("Prompt").click();
   assert.ok(!(await has(/^Prompt \d+ ·/)), "a prompt still answers the pointer");
   await mark("Prompt").click();
   // Notification and the measures alone are off until clicked.
-  assert.deepEqual(await page.locator("#legend .off").evaluateAll((ms) => ms.map((m) => m.dataset.mark)), [
-    "+notification",
-    "+context",
-    "+cost",
-    "+input",
-    "+output",
-  ]);
+  assert.deepEqual(await off(), OFF);
   assert.deepEqual(errors, []);
 });
 
@@ -120,7 +129,7 @@ test("a release lights the commits and merges it holds, and they name their rele
   await page.fill("#to", "2026-11-02T18:30");
   await page.locator("#to").press("Enter");
   // A lane for each repository, where its PRs are bars.
-  const each = (await tooltips()).find((h) => h.t.startsWith("Expand · a lane for each repository"));
+  const each = await tooltip(starts("Expand · a lane for each repository"));
   assert.ok(each, "no group header expands the repositories");
   await page.mouse.click(each.x, each.y);
   const tips = await tooltips(),
@@ -182,7 +191,7 @@ test("the panel's messages, answer and subagents select what they name", async (
   await page.fill("#from", "2026-11-02T10:04");
   await page.fill("#to", "2026-11-02T10:07");
   await page.locator("#to").press("Enter");
-  const command = (await tooltips()).find((h) => h.t.startsWith("Prompt 2 · Command"))!;
+  const command = (await tooltip(starts("Prompt 2 · Command")))!;
   await page.mouse.click(command.x, command.y);
   const subs = page.locator('#panel [data-pk^="aprompt:"]');
   assert.match(await subs.first().innerText(), /↳ Look around/);
@@ -219,7 +228,7 @@ test("a turn steps to every turn of its session, or to your prompts only", async
   await page.fill("#from", "2026-11-02T10:14");
   await page.fill("#to", "2026-11-02T10:23");
   await page.locator("#to").press("Enter");
-  const coffee = (await tooltips()).find((h) => h.t.startsWith("Prompt") && h.t.includes("and the coffee"));
+  const coffee = await tooltip(/^Prompt[^]*and the coffee/);
   assert.ok(coffee, "no prompt's tooltip names and the coffee");
   await page.mouse.click(coffee.x, coffee.y);
   const panel = () => page.locator("#panel").innerText();
@@ -262,7 +271,7 @@ test("a call's panel says the page keeps its summary only, and a session's lane 
   await page.fill("#from", "2026-11-02T09:59");
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
-  const bash = (await tooltips()).find((h) => h.t.startsWith("Bash · Shell"))!;
+  const bash = (await tooltip(starts("Bash · Shell")))!;
   await page.mouse.click(bash.x, bash.y);
   const text = await page.locator("#panel").innerText();
   assert.match(

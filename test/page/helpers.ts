@@ -112,27 +112,46 @@ export async function expectView(name: string, got?: unknown) {
   assert.deepEqual(errors, []);
 }
 
+/** Where to look for tooltips on the timeline (see tooltips). */
+export interface Look {
+  width?: number | null;
+  dx?: number;
+  dy?: number;
+  changes?: boolean;
+}
+
 /** The tooltips the timeline shows, by where the pointer was: the pointer
  * moved over it in small steps, in the page. `width` keeps to the timeline's
  * left part, `dx` and `dy` are the steps across and down, and `changes` keeps a tooltip only
  * where it changes. A tooltip's text is read only when it changes: reading
  * it lays the page out. */
-export const tooltips = ({
-  width = null,
-  dx = 6,
-  dy = 3,
-  changes = false,
-}: { width?: number | null; dx?: number; dy?: number; changes?: boolean } = {}) =>
+export const tooltips = (look: Look = {}) => scan(look, null);
+
+/** The first of the tooltips that `tooltips(look)` gives whose text `match`
+ * matches, or null: the pointer stops there. */
+export const tooltip = async (match: RegExp, look: Look = {}): Promise<Tip | null> =>
+  (await scan(look, { source: match.source, flags: match.flags.replace(/[gy]/g, "") }))[0] ?? null;
+
+/** A pattern of text that starts with `text`, or that holds it. */
+export const starts = (text: string) => new RegExp("^" + escaped(text));
+export const holds = (text: string) => new RegExp(escaped(text));
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const scan = (
+  { width = null, dx = 6, dy = 3, changes = false }: Look,
+  match: { source: string; flags: string } | null,
+) =>
   page.evaluate(
-    ({ width, dx, dy, changes }) => {
+    ({ width, dx, dy, changes, match }) => {
       const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
         tip = document.querySelector<HTMLElement>("#tip")!;
       const box = tl.getBoundingClientRect(),
         right = width ? Math.min(box.right, box.left + width) : box.right,
+        wanted = match && new RegExp(match.source, match.flags),
         found: Tip[] = [];
       let html: string | null = null,
         text = "";
-      for (let y = box.top + 2; y < box.bottom; y += dy) {
+      scan: for (let y = box.top + 2; y < box.bottom; y += dy) {
         for (let x = box.left + 2; x < right; x += dx) {
           tl.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
           if (tip.hidden) continue;
@@ -140,13 +159,18 @@ export const tooltips = ({
             html = tip.innerHTML;
             text = tip.innerText;
           }
-          if (text && !(changes && found.at(-1)?.t === text)) found.push({ x, y, t: text });
+          if (!text || (changes && found.at(-1)?.t === text)) continue;
+          if (!wanted) found.push({ x, y, t: text });
+          else if (wanted.test(text)) {
+            found.push({ x, y, t: text });
+            break scan;
+          }
         }
       }
       tl.dispatchEvent(new PointerEvent("pointerleave"));
       return found;
     },
-    { width, dx, dy, changes },
+    { width, dx, dy, changes, match },
   );
 
 export const press = (name: string) => page.locator(`#presets button:text-is("${name}")`).click();
