@@ -47,6 +47,8 @@ import type {
 import type { Plugin } from "./types.ts";
 import { MIN_UNITS, interval, median, timeTo } from "./stats.ts";
 import type { Observed } from "./stats.ts";
+import { USAGE_AFTER, costPart, takeUsage } from "./spend.ts";
+import type { CostPart, Req } from "./spend.ts";
 import { roundTo } from "./text.ts";
 import { localDay, when } from "./time.ts";
 
@@ -810,8 +812,17 @@ export interface PrsOptions extends Scope {
   tools?: readonly string[];
   args?: readonly string[];
   refresh?: boolean;
+  order?: string;
   limit?: number;
 }
+
+/** What prs ranks the pull requests by: the last active first, the
+ * costliest, the longest the agent worked on, or the largest change. */
+export const PR_ORDERS = ["active", "cost", "worktime", "size"] as const;
+
+/** How long after a pull request merged another that changes one of its
+ * files follows it up, in seconds. */
+export const FOLLOW_UP = 14 * 86400;
 
 /** What says a call's branch: the reflog of the checkout it acted in; a
  * command of the sessions that put its folder on the branch; the host's
@@ -857,6 +868,29 @@ export interface PrLine {
   createdBy?: "address" | "time";
   checks?: { runs: number; failed: number };
   reviews?: number;
+  /** The model requests placed on it, subagents' included, and what they
+   * would cost at API list prices, in US dollars, in all and by kind. */
+  requests?: number;
+  cost?: number;
+  costs?: CostPart["costs"];
+  /** The agent's time on it, in seconds: the parts of its turns spent on
+   * its requests and calls, waits for the person left out. */
+  worktime?: number;
+  /** The person's time on it, in seconds: `waits`, the calls on it that
+   * waited for their answer; `replies`, from the agent's answer to their
+   * next prompt, where that next turn worked on it too. */
+  person?: { waits: number; replies: number };
+  /** Its size, from the forge: the lines it adds and deletes, and the
+   * files it changes. */
+  additions?: number;
+  deletions?: number;
+  files?: number;
+  /** After it merged: the pull request of its repository that reverted it;
+   * those that changed one of its files within FOLLOW_UP; and whether it
+   * lasted, neither reverted nor followed up once FOLLOW_UP passed. */
+  reverted?: string;
+  followedUp?: string[];
+  lasted?: boolean;
 }
 
 /** What prs answers: where it looked, the pull requests, the last active
@@ -877,6 +911,12 @@ export interface PrsAnswer {
   unreadable?: number;
   unplaced?: number;
   unanswered?: string[];
+  /** What the requests in scope cost: `placed` on the pull requests kept,
+   * listed or not, `unplaced` on none of them; the two add up to what cost
+   * answers for the same scope. */
+  spend?: { placed: CostPart; unplaced: CostPart };
+  /** The pull requests whose size and files the forge did not answer. */
+  unsized?: number;
 }
 
 /** A pull request as kept from the forge. */
@@ -910,9 +950,19 @@ interface KeptList {
   capped?: boolean;
   newest?: number;
 }
+/** A pull request's size, the files it changes, the first FILES, and the
+ * pull requests that refer to it, owner/name#number, the first REFS. */
+interface Facts {
+  additions: number;
+  deletions: number;
+  changed: number;
+  files: string[];
+  refs: string[];
+}
 interface Kept {
   repos: Record<string, KeptList>;
   details: Record<string, { at: number; final: boolean } & Details>;
+  facts: Record<string, { at: number; final: boolean } & Facts>;
 }
 
 const PR_LINK = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
@@ -926,7 +976,7 @@ const FAILED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_RE
  * for FRESH. */
 function readKept(): Kept {
   const v = readPart<Partial<Kept>>("prs");
-  return { repos: v?.repos ?? {}, details: v?.details ?? {} };
+  return { repos: v?.repos ?? {}, details: v?.details ?? {}, facts: v?.facts ?? {} };
 }
 const writeKept = (kept: Kept) => writePart("prs", kept);
 
@@ -1175,6 +1225,92 @@ function forgeDetails(
   }
 }
 
+// How many files of a pull request are asked, and how many pull requests
+// that refer to it: a follow-up refers to it and changes a file of it.
+const FILES = 100;
+const REFS = 50;
+
+/** The size, files and references of the pull requests `keys`,
+ * owner/name#number, asked DETAILS at a time where not kept: for good once
+ * closed, or merged FOLLOW_UP ago, when no follow-up can refer to it any
+ * more; else for FRESH. And those GitHub did not answer, of which nothing
+ * was kept. */
+function forgeFacts(keys: string[], kept: Kept, refresh: boolean): { facts: Map<string, Facts>; unsized: string[] } {
+  const now = Date.now() / 1000;
+  const out = new Map<string, Facts>();
+  const unsized: string[] = [];
+  const keep = ({ additions, deletions, changed, files, refs }: Facts): Facts => ({
+    additions,
+    deletions,
+    changed,
+    files,
+    refs: refs ?? [],
+  });
+  const ask = keys.filter((key) => {
+    const had = Object.hasOwn(kept.facts, key) ? kept.facts[key] : undefined;
+    if (had && Array.isArray(had.refs) && (had.final || (!refresh && now - had.at < FRESH))) out.set(key, keep(had));
+    return !out.has(key);
+  });
+  for (let from = 0; from < ask.length; from += DETAILS) {
+    const batch = ask.slice(from, from + DETAILS);
+    const got = askGithub(
+      `{${batch
+        .map((key, i) => {
+          const [repo, n] = key.split("#");
+          return `f${i}:repository(${ownerName(repo)}){pullRequest(number:${Number(n)}){state mergedAt additions deletions changedFiles files(first:${FILES}){nodes{path}} timelineItems(itemTypes:[CROSS_REFERENCED_EVENT],first:${REFS}){nodes{...on CrossReferencedEvent{source{...on PullRequest{number repository{nameWithOwner}}}}}}}}`;
+        })
+        .join(" ")}}`,
+    );
+    batch.forEach((key, i) => {
+      const pr = (got?.[`f${i}`] as { pullRequest?: Record<string, any> } | null)?.pullRequest;
+      if (!pr) {
+        const had = Object.hasOwn(kept.facts, key) ? kept.facts[key] : undefined;
+        if (had) out.set(key, keep(had));
+        else unsized.push(key);
+        return;
+      }
+      const nodes: { path?: unknown }[] = Array.isArray(pr.files?.nodes) ? pr.files.nodes : [];
+      const items: { source?: { number?: unknown; repository?: { nameWithOwner?: unknown } } }[] = Array.isArray(
+        pr.timelineItems?.nodes,
+      )
+        ? pr.timelineItems.nodes
+        : [];
+      const f: Facts = {
+        additions: Number(pr.additions ?? 0),
+        deletions: Number(pr.deletions ?? 0),
+        changed: Number(pr.changedFiles ?? nodes.length),
+        files: nodes.flatMap((x) => (typeof x.path === "string" ? [x.path] : [])),
+        refs: [
+          ...new Set(
+            items.flatMap(({ source: x }) =>
+              typeof x?.number === "number" && typeof x.repository?.nameWithOwner === "string"
+                ? [`${x.repository.nameWithOwner}#${x.number}`]
+                : [],
+            ),
+          ),
+        ],
+      };
+      const merged = timeOrNull(typeof pr.mergedAt === "string" ? pr.mergedAt : null);
+      const final = pr.state === "CLOSED" || (merged !== null && now - merged > FOLLOW_UP);
+      kept.facts[key] = { at: now, final, ...f };
+      out.set(key, f);
+    });
+  }
+  return { facts: out, unsized };
+}
+
+/** The title a revert gives the change it reverts: GitHub's `Revert
+ * "TITLE"`, or git's of a squashed pull request, `Revert "TITLE (#N)"`,
+ * itself squashed as `Revert "…" (#M)`; null for any other. */
+export function revertOf(title: string): string | null {
+  return /^Revert "(.+)"(?: \(#\d+\))?$/.exec(title.trim())?.[1] ?? null;
+}
+
+/** Whether a revert's title names the pull request `n` of title `title`. */
+export function reverts(revert: string, title: string, n: number): boolean {
+  return revert === title.trim() || revert.endsWith(`(#${n})`);
+}
+
 /** A checkout: the GitHub repository it is of, owner/name, or null; and
  * the branch it was on at a time, from its reflog's moves between branches,
  * else the one it is on. */
@@ -1351,7 +1487,12 @@ interface PrWork {
     weak: Set<string>;
     /** When the forge answered its state, null where it was not asked. */
     answered: number | null;
+    /** Where asked, the requests placed on it, the agent's seconds on it
+     * and the person's. */
+    effort?: { reqs: Req[]; worktime: number; waits: number; replies: number };
   }[];
+  /** Where asked, the requests in scope placed on none of the lines. */
+  unplacedReqs?: Req[];
   forge: ReturnType<typeof forgePrs>;
   kept: Kept;
   unplaced: number;
@@ -1447,6 +1588,8 @@ export interface PrsSummary {
     hours?: { q1?: number; median?: number; q3?: number; interval?: Figure["interval"] };
   };
   work?: { n: number; calls: Figure; turns: Figure; failed: Figure; secs: Figure };
+  effort?: { n: number; cost: Figure; worktime: Figure; waits: Figure; replies: Figure };
+  outcome?: { n: number; lasted: number; reverted: number; followedUp: number; waiting: number };
   checks?: { n: number; failed: number };
 }
 
@@ -1462,6 +1605,21 @@ function intervalOf(
 ): Figure["interval"] | undefined {
   return low === null ? undefined : [round(low), high === null ? null : round(high)];
 }
+
+/** A figure over the pull requests `of` lines: its median, rounded by
+ * `round`, with its interval from MIN_UNITS on. */
+const figureOf =
+  (units: readonly PrLine[], round: (x: number) => number) =>
+  (of: (l: PrLine) => number): Figure => {
+    const iv =
+      units.length >= MIN_UNITS
+        ? intervalOf(
+            interval(units, (w) => median(w.map(of))),
+            round,
+          )
+        : undefined;
+    return { median: round(median(units.map(of))), ...(iv && { interval: iv }) };
+  };
 
 /** The summary of the pull requests' lines, each as of `endOf` it, in
  * seconds since the epoch: what was not merged then is still open. */
@@ -1509,17 +1667,7 @@ export function summaryOf(lines: readonly PrLine[], endOf: (l: PrLine) => number
   }
   const worked = lines.filter((l) => l.calls > 0);
   if (worked.length) {
-    const round = (x: number) => roundTo(x, 1);
-    const figure = (of: (l: PrLine) => number): Figure => {
-      const iv =
-        worked.length >= MIN_UNITS
-          ? intervalOf(
-              interval(worked, (w) => median(w.map(of))),
-              round,
-            )
-          : undefined;
-      return { median: round(median(worked.map(of))), ...(iv && { interval: iv }) };
-    };
+    const figure = figureOf(worked, (x) => roundTo(x, 1));
     out.work = {
       n: worked.length,
       calls: figure((l) => l.calls),
@@ -1528,6 +1676,26 @@ export function summaryOf(lines: readonly PrLine[], endOf: (l: PrLine) => number
       secs: figure((l) => l.secs),
     };
   }
+  const spent = lines.filter((l) => l.requests);
+  if (spent.length) {
+    const secs = figureOf(spent, (x) => roundTo(x, 1));
+    out.effort = {
+      n: spent.length,
+      cost: figureOf(spent, (x) => roundTo(x, 2))((l) => l.cost ?? 0),
+      worktime: secs((l) => l.worktime ?? 0),
+      waits: secs((l) => l.person?.waits ?? 0),
+      replies: secs((l) => l.person?.replies ?? 0),
+    };
+  }
+  const merged = lines.filter((l) => l.state === "merged");
+  if (merged.length)
+    out.outcome = {
+      n: merged.length,
+      lasted: merged.filter((l) => l.lasted).length,
+      reverted: merged.filter((l) => l.reverted).length,
+      followedUp: merged.filter((l) => !l.reverted && l.followedUp).length,
+      waiting: merged.filter((l) => l.lasted === undefined).length,
+    };
   const checked = lines.filter((l) => l.checks && l.checks.runs > 0);
   if (checked.length) out.checks = { n: checked.length, failed: checked.filter((l) => l.checks!.failed > 0).length };
   return out;
@@ -1548,15 +1716,27 @@ export function summaryOf(lines: readonly PrLine[], endOf: (l: PrLine) => number
  */
 export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Missing {
   const limit = o.limit ?? 10;
+  const order = o.order === undefined ? "active" : o.order.trim().toLowerCase();
+  if (!(PR_ORDERS as readonly string[]).includes(order))
+    throw new ArgumentError(`takes ${PR_ORDERS.join(", ")}, not ${JSON.stringify(o.order)}`, "order");
   let work: PrWork;
   try {
-    work = prWork(o, answer);
+    work = prWork(o, answer, true);
   } catch (e) {
     if (e instanceof NotFound) return e.missing;
     throw e;
   }
   const { got, lines, forge, kept, unplaced, unanswered } = work;
-  lines.sort((a, b) => b.active - a.active || (a.line.pr < b.line.pr ? -1 : 1));
+  const { spend, unsized } = effortLines(work, o.refresh === true);
+  const measure = (l: PrLine) =>
+    order === "cost"
+      ? (l.cost ?? 0)
+      : order === "worktime"
+        ? (l.worktime ?? 0)
+        : order === "size"
+          ? (l.additions ?? 0) + (l.deletions ?? 0)
+          : 0;
+  lines.sort((a, b) => measure(b.line) - measure(a.line) || b.active - a.active || (a.line.pr < b.line.pr ? -1 : 1));
   const shown = lines.slice(0, limit).map((l) => l.line);
   const { details, unchecked } = forgeDetails(
     shown.filter((l) => l.state).map((l) => l.pr),
@@ -1580,17 +1760,112 @@ export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Miss
     }),
     prs: shown,
     ...(lines.length > shown.length && { more: lines.length - shown.length }),
+    spend,
     ...(forge.cached.length && { cached: forge.cached }),
     ...(forge.unasked.length && { unasked: forge.unasked }),
     ...(forge.partial.length && { partial: forge.partial }),
     ...(unchecked.length && { unchecked: unchecked.length }),
+    ...(unsized && { unsized }),
     ...(unreadable && { unreadable }),
     ...(unplaced && { unplaced }),
     ...(unanswered.length && { unanswered }),
   };
 }
 
-function prWork(o: PrsOptions, answer: Answer = answering): PrWork {
+/** Gives each line of `work`, asked with effort, its requests' cost, the
+ * agent's and the person's time on it, its size and, once merged, whether
+ * it lasted; answers what the requests in scope cost on the lines and on
+ * none, and how many pull requests the forge gave no size. */
+function effortLines(work: PrWork, refresh: boolean): { spend: NonNullable<PrsAnswer["spend"]>; unsized: number } {
+  const { lines, forge, kept } = work;
+  const secsOf = (x: number) => roundTo(x, 1);
+  for (const { line, effort } of lines) {
+    if (!effort || !effort.reqs.length) continue;
+    const c = costPart(effort.reqs);
+    Object.assign(line, {
+      requests: c.requests,
+      cost: c.cost,
+      ...(c.costs && { costs: c.costs }),
+      worktime: secsOf(effort.worktime),
+      person: { waits: secsOf(effort.waits), replies: secsOf(effort.replies) },
+    });
+  }
+  // Each repository's pull requests as the forge gave them, and the merged
+  // ones that may follow up those listed: opened after one merged, merged
+  // within FOLLOW_UP of it.
+  const repoPrs = new Map<string, ForgePr[]>();
+  for (const [repo, list] of forge.prs) repoPrs.set(repo, list);
+  const repoOf = (key: string) => key.slice(0, key.lastIndexOf("#"));
+  const after = (l: PrLine) => {
+    const merged = when(l.merged!),
+      n = Number(l.pr.slice(l.pr.lastIndexOf("#") + 1));
+    return (repoPrs.get(repoOf(l.pr)) ?? []).filter((p) => {
+      const m = timeOrNull(p.mergedAt),
+        opened = timeOrNull(p.createdAt);
+      return p.number !== n && m !== null && opened !== null && opened >= merged && m - merged <= FOLLOW_UP;
+    });
+  };
+  const merged = lines.map((l) => l.line).filter((l) => l.state === "merged" && l.merged);
+  const { facts, unsized } = forgeFacts(
+    lines.filter((l) => l.line.state).map((l) => l.line.pr),
+    kept,
+    refresh,
+  );
+  // Those that may follow them up: the pull requests that refer to them.
+  const referring = (l: PrLine) => {
+    const refs = new Set((facts.get(l.pr)?.refs ?? []).map((k) => k.toLowerCase()));
+    return after(l).filter((p) => refs.has(`${repoOf(l.pr)}#${p.number}`.toLowerCase()));
+  };
+  const more = new Set<string>();
+  for (const l of merged) for (const p of referring(l)) more.add(`${repoOf(l.pr)}#${p.number}`);
+  const them = forgeFacts(
+    [...more].filter((k) => !facts.has(k)),
+    kept,
+    refresh,
+  );
+  for (const [k, f] of them.facts) facts.set(k, f);
+  for (const { line } of lines) {
+    const f = facts.get(line.pr);
+    if (f) Object.assign(line, { additions: f.additions, deletions: f.deletions, files: f.changed });
+  }
+  const now = Date.now() / 1000;
+  for (const l of merged) {
+    const n = Number(l.pr.slice(l.pr.lastIndexOf("#") + 1)),
+      repo = repoOf(l.pr),
+      at = when(l.merged!);
+    const revert = (repoPrs.get(repo) ?? []).find((p) => {
+      const r = revertOf(p.title),
+        m = timeOrNull(p.mergedAt);
+      return r !== null && m !== null && m >= at && reverts(r, l.title ?? "", n);
+    });
+    const files = new Set(facts.get(l.pr)?.files ?? []);
+    const followed = referring(l)
+      .filter((p) => p !== revert && (facts.get(`${repo}#${p.number}`)?.files ?? []).some((f) => files.has(f)))
+      .map((p) => `${repo}#${p.number}`);
+    if (revert) l.reverted = `${repo}#${revert.number}`;
+    if (followed.length) l.followedUp = followed;
+    if (revert || followed.length) l.lasted = false;
+    else if (now - at >= FOLLOW_UP && facts.has(l.pr)) l.lasted = true;
+  }
+  const placed = lines.flatMap((l) => l.effort?.reqs ?? []);
+  return {
+    spend: { placed: costPart(placed), unplaced: costPart(work.unplacedReqs ?? []) },
+    unsized: unsized.filter((k) => lines.some((l) => l.line.pr === k)).length,
+  };
+}
+
+/** The kinds of prompt a person sends, which their reply to the agent
+ * opens a turn with. */
+const PERSON = new Set<string>(["human", "command", "shell"]);
+/** The kinds of message that start what an agent reads afresh: no call's
+ * result is what its next request reads. */
+const FRESH_START = new Set<string>(["human", "command", "shell", "peer", "notification", "task"]);
+
+/** The work on the pull requests prs lists, and with `effort` what it took:
+ * each model request goes with the call it makes, else with the call whose
+ * result it reads, in its agent's records; a turn's time goes, piece by
+ * piece, to what the agent's requests and calls in it were on. */
+function prWork(o: PrsOptions, answer: Answer = answering, effort = false): PrWork {
   const match = toolMatcher(o.tools);
   const queries = (o.args ?? []).map(parseQuery).filter((q) => q.length);
   const counted = (name: string, input: unknown) =>
@@ -1610,7 +1885,8 @@ function prWork(o: PrsOptions, answer: Answer = answering): PrWork {
   const original = originals(present, holders(found));
   const wantedCalls = new Set<string>();
   const wanted = byCalls(found, (c, line, holds) => {
-    if (holds === "response") return c.calls.length > 0 || line.includes(PULL);
+    // Every response holds its request's usage.
+    if (holds === "response") return effort || c.calls.length > 0 || line.includes(PULL);
     return holds === "result" && (c.results.some((id) => wantedCalls.has(id)) || line.includes(PULL));
   });
   interface Work {
@@ -1634,6 +1910,10 @@ function prWork(o: PrsOptions, answer: Answer = answering): PrWork {
     named: boolean;
     end: number | null;
     error: boolean;
+    /** Whether it waits for the person's answer. */
+    waits: boolean;
+    /** The pull request it is on, once placed. */
+    pr: string | null;
   }
   const work: Work[] = [];
   const byId = new Map<string, Work>();
@@ -1678,10 +1958,59 @@ function prWork(o: PrsOptions, answer: Answer = answering): PrWork {
   // The scripts the calls wrote with a here-document, by their files.
   const scripts = new Map<string, string>();
   const asking = currentTurn(o);
+  // With effort: the requests, each with the call it goes with, by the
+  // call's session, agent and id; null for none. Each agent's records, as
+  // read: the last call, and a request whose calls come after it, as Claude
+  // Code writes them, with the call before it.
+  const reqs = new Map<string, Req>();
+  const reqCall = new Map<Req, string | null>();
+  const streams = new Map<string, { last: string | null; pending: { q: Req; before: string | null } | null }>();
+  const streamOf = (r: SourceRecord) => {
+    const k = `${r.session}\0${r.agent}`;
+    let x = streams.get(k);
+    if (!x) streams.set(k, (x = { last: null, pending: null }));
+    return x;
+  };
+  const settle = (x: { pending: { q: Req; before: string | null } | null }, call?: string | null) => {
+    if (x.pending) reqCall.set(x.pending.q, call === undefined ? x.pending.before : call);
+    x.pending = null;
+  };
+  // The main agents' turns: when each started, by its session and id, and
+  // those a person's prompt opened.
+  const turnStarts = new Map<string, number>();
+  const personTurns = new Set<string>();
+  const follow = (r: SourceRecord, holder: string) => {
+    const host = hostOf.get(holder) ?? "claude";
+    if (r.type === "usage") {
+      if (r.t === null) return;
+      const q = takeUsage(reqs, { ...r, t: r.t }, host, holder);
+      if (!q) return;
+      const x = streamOf(r);
+      if (USAGE_AFTER.has(host)) reqCall.set(q, x.last);
+      else {
+        settle(x);
+        x.pending = { q, before: x.last };
+      }
+    } else if (r.type === "call") {
+      const x = streamOf(r);
+      const key = r.id === null ? null : `${r.session}\0${r.agent}\0${r.id}`;
+      if (x.pending) settle(x, key);
+      x.last = key;
+    } else if (r.type === "message" && r.role === "user" && FRESH_START.has(r.kind) && !r.queued) {
+      const x = streamOf(r);
+      settle(x);
+      x.last = null;
+      if (r.agent === "" && r.turn !== null && PERSON.has(r.kind)) personTurns.add(`${r.session}\0${r.turn}`);
+    } else if (r.type === "turn" && r.agent === "" && r.t !== null) {
+      const k = `${r.session}\0${r.id}`;
+      if (!turnStarts.has(k) || r.t < turnStarts.get(k)!) turnStarts.set(k, r.t);
+    }
+  };
   const onRecord = (r: SourceRecord) => {
     const holder = original(r);
     if (holder === null) return;
     asking.see(r);
+    if (effort) follow(r, holder);
     if (r.type === "call") {
       const command = shellOf(r.name, r.input) ?? "";
       if (r.cwd !== null && r.t !== null && /\b(worktree|checkout|switch)\b/.test(command))
@@ -1724,6 +2053,8 @@ function prWork(o: PrsOptions, answer: Answer = answering): PrWork {
         named: false,
         end: null,
         error: false,
+        waits: waitsForUser(r.name, r.input),
+        pr: null,
       };
       work.push(w);
       if (r.id !== null) byId.set(`${r.session}\0${r.agent}\0${r.id}`, w);
@@ -1769,6 +2100,7 @@ function prWork(o: PrsOptions, answer: Answer = answering): PrWork {
     }
   };
   const got = scoped(o, (sources, want) => readAll(sources, onRecord, want ? wanted : () => false), found);
+  for (const x of streams.values()) settle(x);
   const ids = new Set(got.sessions.map((s) => s.id));
   // Every place looked into below, asked first, all at once: where the
   // calls acted and ran, the folders commands put on a branch and added
@@ -1957,6 +2289,7 @@ function prWork(o: PrsOptions, answer: Answer = answering): PrWork {
     if (!hit) continue;
     w.named = named;
     const key = `${hit.repo}#${hit.pr.number}`;
+    w.pr = key;
     onIt.set(key, [...(onIt.get(key) ?? []), w]);
   }
   const forgeOf = new Map<string, ForgePr>();
@@ -2093,5 +2426,97 @@ function prWork(o: PrsOptions, answer: Answer = answering): PrWork {
       },
     });
   }
-  return { got, lines, forge, kept, unplaced, unanswered: leftOut(check) };
+  return {
+    got,
+    lines,
+    ...(effort && { unplacedReqs: effortOf(lines) }),
+    forge,
+    kept,
+    unplaced,
+    unanswered: leftOut(check),
+  };
+
+  /** Gives each line the requests placed on it and the agent's and the
+   * person's time on it; answers the requests in scope on none of them. */
+  function effortOf(list: PrWork["lines"]): Req[] {
+    const of = new Map<string, NonNullable<PrWork["lines"][number]["effort"]>>();
+    for (const l of list) of.set(l.line.pr, (l.effort = { reqs: [], worktime: 0, waits: 0, replies: 0 }));
+    const placeOf = (call: string | null | undefined) => {
+      const key = call ? byId.get(call)?.pr : null;
+      return key && of.has(key) ? key : null;
+    };
+    const inScope = (holder: string, t: number) => ids.has(holder) && inTime(t) && !asking.asks(holder, t);
+    const none: Req[] = [];
+    // The main agents' turns, by session and id: their requests and calls.
+    type Step = { t: number; end: number; call: boolean; waits: boolean; on: string | null };
+    const turns = new Map<string, { session: string; holder: string; steps: Step[] }>();
+    const turnOf = (holder: string, session: string, turn: string) => {
+      const k = `${session}\0${turn}`;
+      let x = turns.get(k);
+      if (!x) turns.set(k, (x = { session, holder, steps: [] }));
+      return x;
+    };
+    for (const q of reqs.values()) {
+      if (!inScope(q.holder, q.t)) continue;
+      const on = placeOf(reqCall.get(q));
+      if (on) of.get(on)!.reqs.push(q);
+      else none.push(q);
+      if (q.agent === "" && q.turn !== null)
+        turnOf(q.holder, q.session, q.turn).steps.push({ t: q.t, end: q.t, call: false, waits: false, on });
+    }
+    for (const w of work)
+      if (w.agent === "" && w.turn !== null && inScope(w.holder, w.t))
+        turnOf(w.holder, w.session, w.turn).steps.push({
+          t: w.t,
+          end: w.end ?? w.t,
+          call: true,
+          waits: w.waits,
+          on: w.pr && of.has(w.pr) ? w.pr : null,
+        });
+    // Each session's turns in time order: each from its start, its time
+    // goes to what its steps were on, up to the next turn's start.
+    const bySession = new Map<string, { key: string; start: number; steps: Step[] }[]>();
+    for (const [key, x] of turns) {
+      const first = Math.min(...x.steps.map((s) => s.t));
+      const start = Math.max(turnStarts.get(key) ?? first, o.since ?? -Infinity);
+      bySession.set(x.session, [...(bySession.get(x.session) ?? []), { key, start, steps: x.steps }]);
+    }
+    for (const list of bySession.values()) {
+      list.sort((a, b) => a.start - b.start);
+      let before: { end: number; on: Set<string> } | null = null;
+      for (const [i, turn] of list.entries()) {
+        const stop = list[i + 1]?.start ?? Infinity;
+        // A request before the calls it makes, written at the same time.
+        turn.steps.sort((a, b) => a.t - b.t || Number(a.call) - Number(b.call));
+        let covered = turn.start;
+        const on = new Set<string>();
+        let firstOn: string | null = null;
+        // A call that waits for the person, as a question asked from a
+        // folder in no checkout, is on what the turn was on before it,
+        // else on what it goes on to.
+        let current: string | null = null;
+        const waiting: { secs: number }[] = [];
+        for (const s of turn.steps) {
+          if (s.on) {
+            on.add(s.on);
+            firstOn ??= s.on;
+            current = s.on;
+            for (const w of waiting.splice(0)) of.get(s.on)!.waits += w.secs;
+          }
+          const end = Math.min(s.call ? s.end : s.t, stop);
+          if (s.waits) {
+            const secs = Math.max(0, end - s.t);
+            if (s.on ?? current) of.get((s.on ?? current)!)!.waits += secs;
+            else waiting.push({ secs });
+          } else if (s.on) of.get(s.on)!.worktime += Math.max(0, end - Math.max(covered, s.call ? s.t : covered));
+          covered = Math.max(covered, end);
+        }
+        // The person came back to the same pull request.
+        if (before && firstOn && before.on.has(firstOn) && personTurns.has(turn.key))
+          of.get(firstOn)!.replies += Math.max(0, turn.start - before.end);
+        before = { end: covered, on };
+      }
+    }
+    return none;
+  }
 }
