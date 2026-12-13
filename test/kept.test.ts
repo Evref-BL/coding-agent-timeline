@@ -79,7 +79,14 @@ function cli(args: string[]): string {
   const r = spawnSync(process.execPath, ["--conditions=timeline-source", BIN, ...args], {
     cwd: shop,
     encoding: "utf8",
-    env: { ...env, PATH: process.env.PATH ?? "", CLAUDE_CODE_SESSION_ID: "" },
+    // The fixture's machine, with the options Node runs with, such as those
+    // that read TypeScript.
+    env: {
+      ...env,
+      PATH: process.env.PATH ?? "",
+      NODE_OPTIONS: process.env.NODE_OPTIONS ?? "",
+      CLAUDE_CODE_SESSION_ID: "",
+    },
   });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
