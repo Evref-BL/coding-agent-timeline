@@ -455,6 +455,8 @@ export const stepAt = (steps, t) => {
 export const callTop = (L) => (L.type === "agent" && !AP.length ? 4 : PROW + 3);
 export let W = 0,
   H = 0,
+  // The timeline's frame: its left and top borders' widths.
+  edge = { left: 0, top: 0 },
   dpr = 1,
   lanes = [],
   sessionLane = new Int32Array(S.length),
@@ -668,6 +670,7 @@ function resize() {
   dpr = env.window.devicePixelRatio || 1;
   W = wrap.clientWidth;
   H = wrap.clientHeight;
+  edge = { left: wrap.clientLeft, top: wrap.clientTop };
   GUTTER = W < 600 ? 128 : 210;
   tl.width = Math.round(W * dpr);
   tl.height = Math.round(H * dpr);

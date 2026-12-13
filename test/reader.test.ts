@@ -212,6 +212,7 @@ test("a fork's copies of its parent's records stay the parent's", () => {
       [true, true],
       [false, false],
       [false, false],
+      [false, false],
     ],
   );
   assert.deepEqual(read.sessions.get(F)!.fork?.session, A);

@@ -10,7 +10,6 @@ import {
   setUp,
   page,
   errors,
-  tooltips,
   ROOT,
   exported,
   open,
@@ -19,6 +18,9 @@ import {
   tmp,
   usePage,
   view,
+  tooltips,
+  tooltip,
+  starts,
 } from "./helpers.ts";
 
 setUp();
@@ -269,7 +271,7 @@ test("the panel folds away, its button on the timeline naming what is open, and 
   assert.equal(await home(), "tl-box", "the fold is not on the timeline");
   // The timeline takes the panel's room a frame later, and the call moves with it.
   await size();
-  const bash = (await tooltips()).find((t) => t.t.startsWith("Bash · Shell"))!;
+  const bash = (await tooltip(starts("Bash · Shell")))!;
   await page.mouse.click(bash.x, bash.y);
   assert.ok(await page.locator("#panel").isHidden());
   assert.equal(await page.locator("#foldPanel").getAttribute("title"), "Unfold the panel, open on “Bash”");
@@ -324,7 +326,7 @@ test("the search finds sessions and repositories, and shows only or hides the la
   await page.locator("#hidBtn").click();
   await page.locator("#showAll").click();
   await page.keyboard.press("Escape");
-  const groupSolo = (await tooltips()).find((h) => h.t.startsWith("Show all the sessions again"))!;
+  const groupSolo = (await tooltip(starts("Show all the sessions again")))!;
   await page.mouse.click(groupSolo.x, groupSolo.y);
   await page.locator("[data-span=all]").click();
   await prompts(18);
@@ -338,7 +340,7 @@ test("the search finds sessions and repositories, and shows only or hides the la
   await prompts(14);
   // Each group header's S shows its lanes again, the layout moving after each.
   for (const many of ["repositories", "sessions"]) {
-    const t = (await tooltips()).find((h) => h.t.startsWith(`Show all the ${many} again`))!;
+    const t = (await tooltip(starts(`Show all the ${many} again`)))!;
     await page.mouse.click(t.x, t.y);
   }
   await page.fill("#q", "");
@@ -398,7 +400,7 @@ test("M drops a marker where the pointer is; Locations names it, and saves views
   await page.mouse.move(box.x + box.width * 0.6, box.y + 200);
   await page.keyboard.press("m");
   assert.equal(await page.locator("#locBtn").innerText(), "Locations · 1");
-  const flag = (await tooltips()).find((h) => h.t.startsWith("Marker 1 · marker 1\n"));
+  const flag = await tooltip(starts("Marker 1 · marker 1\n"));
   assert.ok(flag, "no marker's flag on the axis");
   await page.locator("#locBtn").click();
   await page.locator("#locPop [data-mk] input").fill("Lunch");
@@ -409,16 +411,13 @@ test("M drops a marker where the pointer is; Locations names it, and saves views
   await page.locator("#locBtn").click();
   const kept = await range();
   await page.locator("[data-span=all]").click();
-  const hide = (await tooltips()).find((h) => h.t.startsWith("Hide this lane"))!;
+  const hide = (await tooltip(starts("Hide this lane")))!;
   await page.mouse.click(hide.x, hide.y);
   await page.locator("#tl").focus();
   await page.keyboard.press("1");
   assert.deepEqual(await range(), kept);
   assert.ok(await page.locator("#hid").isHidden(), "the view did not bring the hidden lane back");
-  assert.ok(
-    (await tooltips()).some((h) => h.t.startsWith("Lunch · marker 1\n")),
-    "the marker kept its old name",
-  );
+  assert.ok(!!(await tooltip(starts("Lunch · marker 1\n"))), "the marker kept its old name");
   // Deleted, they leave the page.
   await page.locator("#locBtn").click();
   await page.locator("#locPop [data-mk] [data-del]").click();
@@ -438,7 +437,7 @@ test("a click on a marker's flag centres the view on it, keeping its width, and 
   await page.keyboard.press("m");
   // The range is kept in the zoom history once it rests.
   await page.waitForTimeout(600);
-  const flag = (await tooltips()).find((h) => h.t.startsWith("Marker 1 · marker 1\n"))!;
+  const flag = (await tooltip(starts("Marker 1 · marker 1\n")))!;
   await page.mouse.click(flag.x, flag.y);
   const [from, to] = await range();
   assert.equal(Date.parse(to) - Date.parse(from), 2 * 3600e3, "the view's width changed");
@@ -449,7 +448,7 @@ test("a click on a marker's flag centres the view on it, keeping its width, and 
         r = tl.getBoundingClientRect();
       return r.x + 210 + (tl.clientWidth - 210 - 10) / 2;
     }),
-    moved = (await tooltips()).find((h) => h.t.startsWith("Marker 1 · marker 1\n"))!;
+    moved = (await tooltip(starts("Marker 1 · marker 1\n")))!;
   assert.ok(Math.abs(moved.x - middle) < 8, `the flag is at ${moved.x}, the middle at ${middle}`);
   await page.waitForTimeout(600);
   await page.locator("#zback").click();
@@ -784,7 +783,7 @@ test("Hidden lists the lanes hidden and shows them again, and goes once none is;
   assert.ok(await place.isHidden());
   assert.equal(await place.innerHTML(), "");
   assert.equal(await focused(), "locBtn");
-  const hide = (await tooltips({ width: 220 })).find((h) => h.t.startsWith("Hide this lane"))!;
+  const hide = (await tooltip(starts("Hide this lane"), { width: 220 }))!;
   await page.mouse.click(hide.x, hide.y);
   assert.equal(await button.innerText(), "Hidden · 1");
   assert.equal(await button.getAttribute("aria-expanded"), "false");

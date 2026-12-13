@@ -528,6 +528,9 @@ turns and other changes in each side say how far the counts can tell.
             "merge":{"n":13,"merged":10,"open":3,"hours":{"q1":0.8,"median":2.5,"q3":20.1,"interval":[1.2,null]}},
             "work":{"n":12,"calls":{"median":41,"interval":[18,96]},"turns":{"median":4,"interval":[2,7]},
                     "failed":{"median":2,"interval":[0,5]},"secs":{"median":63.4,"interval":[30.2,180]}},
+            "effort":{"n":12,"cost":{"median":2.9,"interval":[1.4,6.2]},"worktime":{"median":194,"interval":[90,310]},
+                      "waits":{"median":0,"interval":[0,0]},"replies":{"median":0,"interval":[0,120]}},
+            "outcome":{"n":10,"lasted":6,"reverted":0,"followedUp":1,"waiting":3,"unknown":0},
             "checks":{"n":9,"failed":2}},
  "prs":[{"pr":"example/shop#7","url":"https://github.com/example/shop/pull/7","title":"Feature X",
          "state":"merged","opened":"2026-12-01T11:40:00+01:00","merged":"2026-12-01T13:00:00+01:00",
@@ -535,15 +538,21 @@ turns and other changes in each side say how far the counts can tell.
          "calls":3,"evidence":{"reflog":3},"failed":1,"secs":7,
          "first":"2026-12-01T11:31:00+01:00","last":"2026-12-01T12:00:05+01:00",
          "created":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_p3","createdBy":"address",
+         "requests":14,"cost":3.12,"costs":{"input":0.01,"cacheWrite":0.84,"cacheRead":1.6,"output":0.67},
+         "worktime":220,"person":{"waits":120,"replies":240},
+         "additions":10,"deletions":2,"files":2,"followedUp":["example/shop#9"],"lasted":false,
          "checks":{"runs":2,"failed":1},"reviews":1}, …],
- "more":4,"unplaced":12}
+ "more":4,
+ "spend":{"placed":{"requests":160,"cost":41.5,"costs":{…}},"unplaced":{"requests":230,"cost":62.3,"costs":{…}}},
+ "unplaced":12}
 ```
 
 The pull requests the sessions in scope worked on, the last active first:
 for each, the sessions, turns and calls on its branch, what places those
 calls, the calls that failed, their seconds until their results, the first
 and last of them, the call that created it, and from GitHub its title, state,
-dates, checks on its last commit and reviews.
+dates, checks on its last commit and reviews. Then what it took, and whether
+it lasted: see [What a pull request took](#what-a-pull-request-took).
 
 A call acts in a checkout: that of the file it read or wrote, of the folder
 it searched, or of the folder its shell command went to with `cd`, `pushd`
@@ -665,7 +674,69 @@ cause of it.
 `--repo NAME`, owner/name or name, and `--state open|merged|closed` narrow the
 pull requests; `--tool` and `--args`, as `calls` takes them, the calls
 counted; the scope, `--since`, `--until` and `--limit N` (default 10) as
-elsewhere.
+elsewhere. `--order` ranks them: `active`, the last active first (the
+default), `cost`, `worktime` or `size`, the most first.
+
+### What a pull request took
+
+Each pull request with work on it gives what that work took:
+
+- `requests`: the model requests placed on it, its subagents' included.
+  A request goes with the call it makes: the first, where it makes several;
+  the last in Codex, which writes a request after its calls. A request
+  that makes no call goes
+  with the call whose result it read: the last call of its agent before
+  it, since the last prompt. An answer to a prompt that reads no result
+  goes with none.
+- `cost` and `costs`: what those requests would cost at API list prices,
+  in all and by kind, as [cost](#cost) counts them.
+- `worktime`: the agent's time on it, in seconds. Each turn of a session's
+  own agent is cut at its requests and calls. The time up to a request
+  goes where the request goes; the time up to a call and the call's own
+  time, where the call goes. The time a call waits for the person is not
+  the agent's.
+- `person`: the person's time on it, in seconds, in two parts. `waits`:
+  the calls that waited for their answer, as a question or a plan's
+  approval. A call that acts in no checkout, as a question asked from the
+  workspace, goes with what the turn worked on before it, else after it.
+  `replies`: from the end of a turn to the person's next prompt, where both
+  turns worked on it: the next turn's first request or call is on it. A
+  reply says when the person came back, not how long they worked on it.
+- `additions`, `deletions` and `files`: its size, from GitHub.
+
+A merged pull request then says whether it lasted:
+
+- `reverted`: the later pull request of its repository that reverted it
+  within 14 days, titled `Revert "TITLE"` as GitHub titles one, or
+  `Revert "TITLE (#N)"` as git titles the revert of a squashed one. Where
+  several merged pull requests have that title, it reverts the last merged
+  before it.
+- `followedUp`: the pull requests of its repository that followed it up:
+  each refers to it, as GitHub's cross-references tell, was opened after it
+  merged and merged within 14 days of it, and changes one of its files. A
+  follow-up is no defect: it may add to the work.
+- `lasted`: true once 14 days passed with neither, false where either
+  came. It is absent while the 14 days run, and where GitHub did not
+  answer all that may have followed it.
+
+Files are read up to 100 a pull request, and the pull requests that refer
+to it up to 50. GitHub is asked once for those of a pull request closed,
+or merged 14 days ago. The others are asked again once the pull request
+changed, or a later pull request of its repository merged that may follow
+it up, as the repository's list tells; where the list does not tell, after
+fifteen minutes. `unsized` counts the pull requests listed of which GitHub
+answered none of these.
+
+`spend` is of every request in scope: `placed`, on the pull requests kept,
+listed or not; `unplaced`, on none of them, as work on a trunk, outside a
+checkout, or on a pull request `--repo` or `--state` leaves out. The two add
+up to what `cost` answers for the same scope.
+
+In the summary, `effort` gives the median cost, worktime, waits and replies
+of the `n` pull requests with requests; `outcome`, of the `n` merged, how
+many lasted, were reverted, followed up but not reverted, are still
+`waiting` out their 14 days, or are `unknown`: GitHub did not answer all
+that may have followed them.
 
 ## page
 

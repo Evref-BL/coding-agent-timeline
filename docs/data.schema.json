@@ -910,6 +910,131 @@
               "time"
             ],
             "description": "what ties it to its session: address, its address in the answer of the call that opened it; host, the host's own record of its address, which names no turn; time, a call that opens one ran when it was opened"
+          },
+          "rq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "the model requests placed on it, its subagents' included, as prs places them"
+          },
+          "co": {
+            "type": "number",
+            "minimum": 0,
+            "description": "what those requests would cost at API list prices, in US dollars"
+          },
+          "ck": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "input"
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "written to the cache"
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "read from the cache"
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "output"
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "web searches"
+              }
+            ],
+            "items": false,
+            "minItems": 4,
+            "maxItems": 5,
+            "description": "what their tokens of each kind, and their web searches, would cost of it, in US dollars"
+          },
+          "aw": {
+            "type": "number",
+            "minimum": 0,
+            "description": "the agent's time on it, in seconds, as prs gives it"
+          },
+          "pw": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "waits: the calls on it that waited for the person's answer"
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "replies: from the agent's answer to the person's next prompt on it"
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "the person's time on it, in seconds"
+          },
+          "nf": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "how many files it changes"
+          },
+          "lt": {
+            "type": "number",
+            "enum": [
+              0,
+              1
+            ],
+            "description": "after its merge: 1 when it lasted, neither reverted nor followed up within 14 days; 0 when either came; absent while the 14 days run"
+          },
+          "rv": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "the pull request of its repository that reverted it, by its number"
+          },
+          "fu": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "a pull request of its repository, by its number"
+            },
+            "description": "the pull requests that followed it up within 14 days of its merge"
+          },
+          "ws": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "an index into sessions"
+            },
+            "description": "the sessions whose calls ran on it or opened it"
+          },
+          "w": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": -100000000000,
+                "maximum": 100000000000,
+                "description": "start"
+              },
+              {
+                "type": "integer",
+                "minimum": -100000000000,
+                "maximum": 100000000000,
+                "description": "end"
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "when the first call on it started and the last ended"
           }
         },
         "required": [
@@ -930,6 +1055,31 @@
         "description": "a pull request, or a GitLab merge request"
       },
       "description": "the pull and merge requests"
+    },
+    "prSpend": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "description": "on the pull requests the page does not hold"
+        },
+        {
+          "type": "number",
+          "minimum": 0,
+          "description": "on none"
+        },
+        {
+          "type": "integer",
+          "minimum": -100000000000,
+          "maximum": 100000000000,
+          "description": "from when: the requests before it were not read"
+        }
+      ],
+      "items": false,
+      "minItems": 3,
+      "maxItems": 3,
+      "description": "what the requests prs read for the page's pull requests would cost at API list prices, in US dollars, and from when"
     },
     "releases": {
       "type": "array",

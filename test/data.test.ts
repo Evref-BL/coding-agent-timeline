@@ -75,8 +75,8 @@ test("what breaks the contract is named by its path, with what was expected", as
     ],
     [
       "a pick out of its list",
-      (d) => (d.init = { pick: { k: "pr", i: 7 } }),
-      `init.pick.i: expected an index into prs (0 to ${expected("forges").prs.length - 1}), got 7`,
+      (d) => (d.init = { pick: { k: "pr", i: d.prs.length } }),
+      `init.pick.i: expected an index into prs (0 to ${expected("forges").prs.length - 1}), got ${expected("forges").prs.length}`,
     ],
     ["no data", (d) => Object.assign(d, { sessions: undefined }), "sessions: Invalid input: expected array"],
     [

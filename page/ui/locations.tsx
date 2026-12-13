@@ -2,6 +2,7 @@
 // name, comment on, copy, go to, update and delete. M marks what the pointer
 // is on, and 1 to 9 bring a view back.
 
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { render } from "./render.ts";
 import { T0 } from "../data.ts";
 import { dateOf, dfDay, dfFull } from "../format.ts";
@@ -78,12 +79,7 @@ function Markers() {
           return (
             <li key={key} data-mk={i}>
               <span class="num">{i + 1}</span>
-              <input
-                class="name"
-                value={m.n}
-                aria-label={`Marker ${i + 1}'s name`}
-                onChange={(e) => renameMarker(key, e.currentTarget.value)}
-              />
+              <NameField name={m.n} label={`Marker ${i + 1}'s name`} rename={(n) => renameMarker(key, n)} />
               <span class="at">{dfFull.format(dateOf(m.t - T0))}</span>
               <button
                 class="btn"
@@ -142,12 +138,7 @@ function Views() {
         return (
           <li key={key} data-vw={i}>
             <span class="num view">{i < 9 ? i + 1 : ""}</span>
-            <input
-              class="name"
-              value={v.n}
-              aria-label={`View ${i + 1}'s name`}
-              onChange={(e) => renameView(key, e.currentTarget.value)}
-            />
+            <NameField name={v.n} label={`View ${i + 1}'s name`} rename={(n) => renameView(key, n)} />
             <button
               class="btn"
               data-go=""
@@ -197,4 +188,27 @@ function Locations() {
 /** Puts Locations, closed, in its place in the toolbar. */
 export function mountLocations() {
   render(<Locations />, $("loc"));
+}
+
+/** A marker's or a view's name, to change. What is typed stays through a
+ * render, as the view settles, until Enter or leaving the field names it;
+ * then the field shows the name kept, which may be the default. */
+function NameField({ name, label, rename }: { name: string; label: string; rename: (name: string) => string }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && document.activeElement !== el) el.value = name;
+  }, [name]);
+  return (
+    <input
+      ref={ref}
+      class="name"
+      defaultValue={name}
+      aria-label={label}
+      onChange={(e) => {
+        const el = e.currentTarget;
+        el.value = rename(el.value);
+      }}
+    />
+  );
 }

@@ -18,8 +18,9 @@ import {
   saveExport,
   setUp,
   tmp,
-  tooltips,
   usePage,
+  tooltip,
+  starts,
 } from "./helpers.ts";
 
 setUp();
@@ -407,7 +408,7 @@ test("a message clicked on the timeline scrolls into view in the panel, once", a
   await page.fill("#from", "2026-11-02T09:59");
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
-  const said = (await tooltips()).find((h) => h.t.startsWith("Agent message"))!;
+  const said = (await tooltip(starts("Agent message")))!;
   await page.mouse.click(said.x, said.y);
   const shown = () =>
     page.evaluate(() => {

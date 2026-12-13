@@ -13,7 +13,7 @@ import { agentIdsOf, promptTurn, readPage } from "./page-source.ts";
 import type { PageRead } from "./page-source.ts";
 import type { AgentRequest, Request } from "./data.ts";
 import { COUNTED } from "./sources.ts";
-import type { HostName, MessageKind, SourceRecord } from "./sources.ts";
+import type { HostName, MessageKind, SourceRecord, UsageRecord } from "./sources.ts";
 import { roundTo } from "./text.ts";
 import { localDay, localHour, localZone } from "./time.ts";
 import { byName, currentTurn, holders, isoWeek, originals } from "./work.ts";
@@ -100,7 +100,7 @@ const ABOUT_SUBAGENTS = new Set([
 /** The hosts that write a request's usage after its response, as Codex
  * does: a call's result written before it is part of that response, as a
  * web search the model ran. */
-const USAGE_AFTER: ReadonlySet<HostName> = new Set(["codex"]);
+export const USAGE_AFTER: ReadonlySet<HostName> = new Set(["codex"]);
 export type CostDim = (typeof COST_DIMS)[number];
 const TIMES = new Set<CostDim>(["day", "week", "hour"]);
 
@@ -238,7 +238,7 @@ export interface CostAnswer<R = CostRow> {
  * page's request has no model, nor trigger: what it cost is the page's,
  * null where its model had no price, and its message is the record its
  * reference opens. */
-interface Req {
+export interface Req {
   host: HostName;
   session: string;
   holder: string;
@@ -480,43 +480,9 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
       }
       return;
     }
-    if (r.type !== "usage") return;
-    // A response written in parts counts the largest of each.
-    if (r.t === null) return;
-    const id = `${host}\0${r.response ?? `${r.locator}:${r.line}`}`;
-    const old = reqs.get(id);
-    if (old) {
-      old.i = Math.max(old.i, r.input);
-      old.o = Math.max(old.o, r.output);
-      old.cr = Math.max(old.cr, r.cacheRead);
-      old.cw = Math.max(old.cw, r.cacheWrite);
-      old.cw1h = Math.max(old.cw1h, r.cacheWrite1h);
-      old.web = Math.max(old.web, r.webSearches);
-      old.re = Math.max(old.re, r.reasoning);
-      old.fast ||= r.fast;
-      return;
-    }
-    reqs.set(id, {
-      host,
-      session: r.session,
-      holder,
-      agent: r.agent,
-      turn: r.turn,
-      t: r.t,
-      model: r.model ?? "",
-      i: r.input,
-      o: r.output,
-      cr: r.cacheRead,
-      cw: r.cacheWrite,
-      cw1h: r.cacheWrite1h,
-      web: r.webSearches,
-      re: r.reasoning,
-      fast: r.fast,
-      response: r.response,
-      msg: null,
-      start: null,
-      ...take({ ...r, t: r.t }, holder),
-    });
+    if (r.type !== "usage" || r.t === null) return;
+    const q = takeUsage(reqs, { ...r, t: r.t }, host, holder);
+    if (q) Object.assign(q, take({ ...r, t: r.t }, holder));
   };
   try {
     const got = scoped(o, (sources, want) => readAll(sources, onRecord, () => want, { kept: true }), found);
@@ -572,6 +538,77 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
 }
 
 const cents = (x: number) => Math.round(x * 100) / 100;
+
+/** A usage record taken into `reqs`, the requests by their host and
+ * response: the request it starts, or null where it is a part of one
+ * already there, which keeps the largest of each count. */
+export function takeUsage(
+  reqs: Map<string, Req>,
+  r: UsageRecord & { t: number },
+  host: HostName,
+  holder: string,
+): Req | null {
+  const id = `${host}\0${r.response ?? `${r.locator}:${r.line}`}`;
+  const old = reqs.get(id);
+  if (old) {
+    old.i = Math.max(old.i, r.input);
+    old.o = Math.max(old.o, r.output);
+    old.cr = Math.max(old.cr, r.cacheRead);
+    old.cw = Math.max(old.cw, r.cacheWrite);
+    old.cw1h = Math.max(old.cw1h, r.cacheWrite1h);
+    old.web = Math.max(old.web, r.webSearches);
+    old.re = Math.max(old.re, r.reasoning);
+    old.fast ||= r.fast;
+    return null;
+  }
+  const q: Req = {
+    host,
+    session: r.session,
+    holder,
+    agent: r.agent,
+    turn: r.turn,
+    t: r.t,
+    model: r.model ?? "",
+    i: r.input,
+    o: r.output,
+    cr: r.cacheRead,
+    cw: r.cacheWrite,
+    cw1h: r.cacheWrite1h,
+    web: r.webSearches,
+    re: r.reasoning,
+    fast: r.fast,
+    response: r.response,
+    msg: null,
+    start: null,
+    trigger: null,
+    after: null,
+    gap: null,
+    retries: 0,
+  };
+  reqs.set(id, q);
+  return q;
+}
+
+/** What some requests cost at API list prices: how many, their cost in
+ * US dollars, and each kind's, as cost gives them; and how many were made
+ * on a model with no price, whose cost is not known. */
+export interface CostPart {
+  requests: number;
+  cost: number;
+  costs?: Partial<Record<Kind | "webSearch", number>>;
+  noPrice?: number;
+}
+
+/** What the requests `list` cost, as cost counts them. */
+export function costPart(list: Req[]): CostPart {
+  const t = totalsOf(list, () => false, true);
+  return {
+    requests: t.requests,
+    cost: t.cost,
+    ...(t.costs && Object.keys(t.costs).length && { costs: t.costs }),
+    ...(t.noPrice && { noPrice: t.noPrice }),
+  };
+}
 
 /** A request's agent, by the reference `show` takes. */
 const agentRef = (q: Req) => refOf(q.host, q.session, q.agent);

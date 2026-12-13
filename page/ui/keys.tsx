@@ -149,6 +149,7 @@ function sections(): [title: string, rows: Row[]][] {
       "Page",
       [
         [k("?"), "This sheet"],
+        ["PRs merged, in the counts", "What each pull request took, and whether it lasted"],
         ["» on the time axis", "Fold the panel"],
         ["⌃ beside the title", "Fold the header"],
       ],

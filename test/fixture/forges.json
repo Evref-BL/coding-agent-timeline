@@ -15,7 +15,11 @@
         "additions": 3,
         "deletions": 0,
         "headRefName": "prices",
-        "repository": { "nameWithOwner": "example/shop" }
+        "repository": {
+          "nameWithOwner": "example/shop"
+        },
+        "files": ["prices.md"],
+        "refs": ["example/shop#11"]
       },
       {
         "id": "PR_kwDOshop008",
@@ -30,7 +34,65 @@
         "additions": 10,
         "deletions": 2,
         "headRefName": "layout",
-        "repository": { "nameWithOwner": "example/shop" }
+        "repository": {
+          "nameWithOwner": "example/shop"
+        },
+        "files": ["layout.md"]
+      },
+      {
+        "id": "PR_kwDOshop011",
+        "number": 11,
+        "title": "Correct a cost",
+        "url": "https://github.com/example/shop/pull/11",
+        "createdAt": "2026-11-04T11:00:00Z",
+        "mergedAt": "2026-11-04T12:00:00Z",
+        "closedAt": "2026-11-04T12:00:00Z",
+        "state": "MERGED",
+        "isDraft": false,
+        "additions": 1,
+        "deletions": 1,
+        "headRefName": "fix-prices",
+        "repository": {
+          "nameWithOwner": "example/shop"
+        },
+        "files": ["prices.md"]
+      },
+      {
+        "id": "PR_kwDOshop010",
+        "number": 10,
+        "title": "Show the list as a table",
+        "url": "https://github.com/example/shop/pull/10",
+        "createdAt": "2026-11-04T09:00:00Z",
+        "mergedAt": "2026-11-04T09:30:00Z",
+        "closedAt": "2026-11-04T09:30:00Z",
+        "state": "MERGED",
+        "isDraft": false,
+        "additions": 2,
+        "deletions": 1,
+        "headRefName": "table",
+        "repository": {
+          "nameWithOwner": "example/shop"
+        },
+        "files": ["prices.md"],
+        "refs": ["example/shop#12"]
+      },
+      {
+        "id": "PR_kwDOshop012",
+        "number": 12,
+        "title": "Revert \"Show the list as a table (#10)\"",
+        "url": "https://github.com/example/shop/pull/12",
+        "createdAt": "2026-11-04T10:00:00Z",
+        "mergedAt": "2026-11-04T10:10:00Z",
+        "closedAt": "2026-11-04T10:10:00Z",
+        "state": "MERGED",
+        "isDraft": false,
+        "additions": 1,
+        "deletions": 2,
+        "headRefName": "revert-10",
+        "repository": {
+          "nameWithOwner": "example/shop"
+        },
+        "files": ["prices.md"]
       },
       {
         "id": "PR_kwDOtea003",
@@ -45,7 +107,9 @@
         "additions": 1,
         "deletions": 1,
         "headRefName": "coffee",
-        "repository": { "nameWithOwner": "example/tea" }
+        "repository": {
+          "nameWithOwner": "example/tea"
+        }
       }
     ],
     "releases": {
@@ -54,13 +118,17 @@
           "tag_name": "v1.0",
           "published_at": "2026-11-02T16:00:00Z",
           "html_url": "https://github.com/example/shop/releases/tag/v1.0",
-          "author": { "login": "tester" }
+          "author": {
+            "login": "tester"
+          }
         },
         {
           "tag_name": "v0.9",
           "published_at": "2026-10-01T00:00:00Z",
           "html_url": "https://github.com/example/shop/releases/tag/v0.9",
-          "author": { "login": "tester" }
+          "author": {
+            "login": "tester"
+          }
         },
         {
           "tag_name": "next",
@@ -101,7 +169,9 @@
           "tag_name": "v0.1",
           "released_at": "2026-11-03T19:00:00Z",
           "created_at": "2026-11-03T18:59:00Z",
-          "author": { "username": "tester" }
+          "author": {
+            "username": "tester"
+          }
         }
       ]
     }

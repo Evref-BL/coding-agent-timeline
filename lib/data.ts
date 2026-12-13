@@ -247,6 +247,43 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
           "what ties it to its session: address, its address in the answer of the call that opened it; host, the host's own record of its address, which names no turn; time, a call that opens one ran when it was opened",
         )
         .optional(),
+      rq: count("the model requests placed on it, its subagents' included, as prs places them").optional(),
+      co: z.number().min(0).describe("what those requests would cost at API list prices, in US dollars").optional(),
+      ck: z
+        .tuple([
+          z.number().min(0).describe("input"),
+          z.number().min(0).describe("written to the cache"),
+          z.number().min(0).describe("read from the cache"),
+          z.number().min(0).describe("output"),
+          z.number().min(0).describe("web searches").optional(),
+        ])
+        .describe("what their tokens of each kind, and their web searches, would cost of it, in US dollars")
+        .optional(),
+      aw: z.number().min(0).describe("the agent's time on it, in seconds, as prs gives it").optional(),
+      pw: z
+        .tuple([
+          z.number().min(0).describe("waits: the calls on it that waited for the person's answer"),
+          z.number().min(0).describe("replies: from the agent's answer to the person's next prompt on it"),
+        ])
+        .describe("the person's time on it, in seconds")
+        .optional(),
+      nf: count("how many files it changes").optional(),
+      lt: z
+        .literal([0, 1])
+        .describe(
+          "after its merge: 1 when it lasted, neither reverted nor followed up within 14 days; 0 when either came; absent while the 14 days run",
+        )
+        .optional(),
+      rv: count("the pull request of its repository that reverted it, by its number").optional(),
+      fu: z
+        .array(count("a pull request of its repository, by its number"))
+        .describe("the pull requests that followed it up within 14 days of its merge")
+        .optional(),
+      ws: z.array(index("sessions")).describe("the sessions whose calls ran on it or opened it").optional(),
+      w: z
+        .tuple([time("start"), time("end")])
+        .describe("when the first call on it started and the last ended")
+        .optional(),
     })
     .describe("a pull request, or a GitLab merge request");
 
@@ -472,6 +509,16 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       commitUrls: z.record(z.string(), url("where its commits are, before the hash")).describe("by repository name"),
       commits: z.array(commit).describe("the commits"),
       prs: z.array(pr).describe("the pull and merge requests"),
+      prSpend: z
+        .tuple([
+          z.number().min(0).describe("on the pull requests the page does not hold"),
+          z.number().min(0).describe("on none"),
+          time("from when: the requests before it were not read"),
+        ])
+        .describe(
+          "what the requests prs read for the page's pull requests would cost at API list prices, in US dollars, and from when",
+        )
+        .optional(),
       releases: z.array(release).describe("the releases"),
       plugins: z.record(z.string(), plugin).describe("what each plugin adds, by its name"),
       prices: z
@@ -696,6 +743,7 @@ function crossCheck(d: PageData, bad: Bad): void {
   d.prs.forEach((p, i) => {
     into(["prs", i, "s"], p.s, S, "sessions", true);
     into(["prs", i, "k"], p.k, P, "prompts", true);
+    p.ws?.forEach((s, j) => into(["prs", i, "ws", j], s, S, "sessions"));
   });
 
   // Plugins: their kinds' calls, and their resources, whose keys are each

@@ -75,7 +75,7 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}      [--limit N] [--page FILE]
        ${TIMELINE} events [--kind KIND]... [--since TIME] [--until TIME] [--limit N] [--page FILE]
-       ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh]
+       ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh] [--order ORDER]
        ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}     [--limit N]
        ${TIMELINE} page [--repo NAME] [--mark REF]... [--plugin NAME]... [--out FILE]
@@ -234,7 +234,8 @@ ${option(
                    reference
   --order ORDER    cost: rank the rows by cost (the default), time,
                    requests, tokens, input, cacheRead, cacheWrite,
-                   cacheWrite1h, output or context
+                   cacheWrite1h, output or context; prs: by active (the
+                   default), cost, worktime or size
   --of REF         cost: only the requests of this session, subagent or turn
   --split TIME     cost: count each side of a time apart
   events           what changed on this machine, newest first: plugins
@@ -245,10 +246,13 @@ ${option(
   prs              the pull requests the sessions worked on, the last active
                    first: the sessions whose calls ran on each one's branch,
                    their turns, calls, failures and seconds, what places the
-                   calls and how many rest on one weak clue, and from GitHub
-                   its title, state, dates, checks and reviews; and a summary
-                   of all those kept, time to merge and median work, and of
-                   those listed, failed checks
+                   calls and how many rest on one weak clue; the requests on
+                   it, their cost, the agent's time and the person's; and
+                   from GitHub its title, state, dates, size, checks and
+                   reviews, and after a merge whether it lasted; and a
+                   summary of all those kept, time to merge, median work,
+                   cost and time, how many lasted, and of those listed,
+                   failed checks
   --repo NAME      prs and page: of this repository, owner/name or name
   --state STATE    prs only: open, merged or closed
   --refresh        prs only: ask GitHub everything again, not only what

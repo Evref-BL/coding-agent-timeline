@@ -147,13 +147,17 @@ export const COMMANDS = {
     },
   },
   prs: {
-    help: "The pull requests the sessions worked on, the last active first: the sessions whose calls ran on each one's branch, their turns, calls, failures and seconds, what places the calls and how many rest on one weak clue, and from GitHub its title, state, dates, checks and reviews; and a summary of all those kept, listed or not: how many by state, the time to merge and the median work on one, and of those listed how many failed a check, each with how many it rests on.",
+    help: "The pull requests the sessions worked on, the last active first: the sessions whose calls ran on each one's branch, their turns, calls, failures and seconds, what places the calls and how many rest on one weak clue; the model requests placed on it and their cost at API list prices, by kind; the agent's time on it and the person's, their waits and replies; and from GitHub its title, state, dates, size, checks and reviews, and after a merge whether it was reverted or followed up within 14 days. A summary of all those kept, listed or not: how many by state, the time to merge, the median work, cost and time on one, how many lasted, and of those listed how many failed a check, each with how many it rests on; and what the requests in scope cost on the pull requests and on none.",
     args: {
       repo: { type: "string", help: "of this repository, owner/name or name" },
       state: { type: "string", help: "open, merged or closed" },
       tool: TOOL,
       args: ARGS,
       refresh: { type: "boolean", help: "ask GitHub everything again, not only what changed since it answered" },
+      order: {
+        type: "string",
+        help: "rank them by active (the default, the last active first), cost, worktime or size",
+      },
       ...WHERE,
       session: SESSION,
       limit: { type: "count", help: "at most this many pull requests (default 10)" },
@@ -323,6 +327,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         tools: list("tool"),
         args: list("args"),
         refresh: flag("refresh"),
+        order: str("order"),
         limit,
       });
     case "page":

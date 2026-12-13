@@ -142,6 +142,21 @@ function repositories(work: string, env: Record<string, string>): { prices: stri
 
   const tools = repo("tools", null); // no remote: named after its folder
   commit(tools, "run.sh", "echo run\n", "Add the runner", { at: "2026-11-04T10:00:01+01:00" });
+  // The branches shop was on while the sessions worked in it, which place
+  // their work on its pull requests: prices for #7, layout for #8, table
+  // for #10.
+  const z = "0".repeat(40);
+  const move = (at: string, from: string, to: string) =>
+    `${z} ${z} T <t@example.com> ${Date.parse(at) / 1000} +0000\tcheckout: moving from ${from} to ${to}\n`;
+  fs.writeFileSync(
+    path.join(shop, ".git", "logs", "HEAD"),
+    move("2026-11-02T08:59:00Z", "main", "prices") +
+      move("2026-11-02T09:00:35Z", "prices", "main") +
+      move("2026-11-02T10:29:00Z", "main", "layout") +
+      move("2026-11-02T11:41:00Z", "layout", "main") +
+      move("2026-11-02T11:59:00Z", "main", "table") +
+      move("2026-11-02T12:01:00Z", "table", "main"),
+  );
   return { prices, parser, quince };
 }
 
@@ -481,6 +496,14 @@ function transcripts(config: string, work: string, home: string, sha: { prices: 
   const f = session(SID.f, shop)
     .raw(...copied.map((l) => ({ ...l, sessionId: SID.f })))
     .prompt("2026-11-02T12:00:00.000Z", "Another way to list the prices")
+    .call(
+      "2026-11-02T12:00:02.000Z",
+      "toolu_f01",
+      "Edit",
+      { file_path: "prices.md", old_string: "- tea: 3", new_string: "| tea | 3 |" },
+      opus(300, 40),
+    )
+    .result("2026-11-02T12:00:03.000Z", "toolu_f01", "The file prices.md has been updated.")
     .say("2026-11-02T12:00:05.000Z", [text("A table, then.")], opus(200, 20));
   write(path.join(projects, dirOf(shop), `${SID.f}.jsonl`), f.lines);
 

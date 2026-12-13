@@ -51,7 +51,8 @@ import {
   times,
   work,
 } from "../data.ts";
-import { dateOf, dfDay, dfFull, dfFullSec, fmt, fmtDur, fmtIn, fmtUsd, prNum, webUrl } from "../format.ts";
+import { dateOf, dfDay, dfFull, dfFullSec, fmt, fmtDur, fmtIn, fmtUsd, fmtWork, prNum, webUrl } from "../format.ts";
+import { FOLLOW_UP, after, outcome } from "../prs-data.ts";
 import { sessionName } from "../search.ts";
 import { itemKey, repoKey } from "../lanes.ts";
 import { releaseOf, releaseParts } from "../draw.ts";
@@ -237,6 +238,34 @@ function commitShown(q: Picked, turn: number): Shown {
   };
 }
 
+/** What followed a pull request's merge: the pull requests that reverted
+ * or followed it up, each opening its view when the page holds it. */
+function AfterMerge({ i }: { i: number }) {
+  const p = D.prs[i],
+    parts = after(p);
+  const of = (n: number) => {
+    const j = D.prs.findIndex((x) => x.r === p.r && x.n === n && !x.gl);
+    return j >= 0 ? <Go what={`pr:${j}`}>#{n}</Go> : <>#{n}</>;
+  };
+  return (
+    <Fact label="After merge">
+      {!parts.length && outcome(p)}
+      {parts.map(([how, by], k) => (
+        <Fragment key={how}>
+          {k ? `; ${how} by ` : `${how} by `}
+          {by.map((n, j) => (
+            <Fragment key={n}>
+              {j ? ", " : ""}
+              {of(n)}
+            </Fragment>
+          ))}
+        </Fragment>
+      ))}
+      {outcome(p) === "Waiting" && ` for ${FOLLOW_UP / 86400} days to run`}
+    </Fact>
+  );
+}
+
 function prShown(q: Picked, turn: number): Shown {
   const p = D.prs[q.i],
     end = p.m ?? p.c;
@@ -252,6 +281,14 @@ function prShown(q: Picked, turn: number): Shown {
         </Fact>
         <Fact label={end != null ? "Open for" : "Open so far"}>{fmtDur((end ?? nowRel) - p.a)}</Fact>
         {!p.gl && <Fact label="Lines">{`+${p.ad.toLocaleString()} −${p.de.toLocaleString()}`}</Fact>}
+        {p.rq != null && (
+          <>
+            <Fact label="At API prices">{`${fmtUsd(p.co ?? 0)} · ${p.rq.toLocaleString()} requests on its branch`}</Fact>
+            <Fact label="Agent's time">{fmtWork(p.aw ?? 0)}</Fact>
+            <Fact label="Person's time">{`waits ${fmtWork(p.pw?.[0] ?? 0)} · replies ${fmtWork(p.pw?.[1] ?? 0)}`}</Fact>
+          </>
+        )}
+        {p.m != null && !p.gl && <AfterMerge i={q.i} />}
         <Fact label="Session">{p.s >= 0 ? <GoSession s={p.s} /> : "none found"}</Fact>
         {p.s >= 0 && <FoundBy by={p.by} what="opens one" />}
         {p.m != null && <Released q={q} />}

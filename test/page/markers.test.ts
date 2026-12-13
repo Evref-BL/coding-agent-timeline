@@ -7,7 +7,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
-import { setUp, page, context, errors, tooltips, ROOT, open, press, saveExport, tmp, usePage } from "./helpers.ts";
+import {
+  setUp,
+  page,
+  context,
+  errors,
+  ROOT,
+  open,
+  press,
+  saveExport,
+  tmp,
+  usePage,
+  tooltips,
+  tooltip,
+  starts,
+} from "./helpers.ts";
 
 setUp();
 
@@ -95,7 +109,7 @@ const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
 test("a marker an older page kept, its time and name only, is a time marker; Copy markers copies those in view", async () => {
   await keep([{ t: 1793613600, n: "Old" }]);
   await press("All");
-  const flag = (await tooltips()).find((h) => h.t.startsWith("Old · marker 1\n"));
+  const flag = await tooltip(starts("Old · marker 1\n"));
   assert.ok(flag, "no flag for the marker an older page kept");
   assert.ok(!/On the|not on this page/.test(flag.t), `its tooltip names an element: ${flag.t}`);
   await page.locator("#locBtn").click();
@@ -125,7 +139,7 @@ test("Mark anchors a marker to the turn open; a page built again in another orde
   usePage(await open(writePage(tmp, JSON.stringify(sessionFirst(fixture())), path.join(tmp, "again.html"))));
   // Its flag opens the turn.
   await press("All");
-  const flag = (await tooltips({ dy: 40 })).find((h) => h.t.startsWith("Marker 1 · marker 1\n"))!;
+  const flag = (await tooltip(starts("Marker 1 · marker 1\n"), { dy: 40 }))!;
   assert.match(flag.t, /\nOn the turn “Write the catalogue/);
   await page.mouse.click(flag.x, flag.y);
   assert.equal(await ref(), `claude:${UID0}/aaaa1111-u031`);
@@ -144,7 +158,7 @@ test("Shift-click deletes only the hit marker and Undo restores its full saved r
   const marker = { t: 1793610900, n: "Annotated", at: { s: UID0, p: "aaaa1111-u031" }, c: "Keep this note" },
     overlap = { t: marker.t, n: "Time mark" };
   await keep([overlap, marker]);
-  const flag = (await tooltips()).find((h) => h.t.startsWith("Annotated · marker 2\n"));
+  const flag = await tooltip(starts("Annotated · marker 2\n"));
   assert.ok(flag, "the overlapping anchored marker has no flag");
   const before = await page.locator("#from").inputValue();
   await page.mouse.move(flag.x, flag.y);
@@ -161,7 +175,7 @@ test("Shift-click deletes only the hit marker and Undo restores its full saved r
   assert.deepEqual(await stored(), [overlap, marker], "Undo did not persist the restored markers");
 
   await press("All");
-  const anchored = (await tooltips()).find((h) => h.t.startsWith("Annotated · marker 2\n"));
+  const anchored = await tooltip(starts("Annotated · marker 2\n"));
   assert.ok(anchored, "the anchored marker has no flag");
   await page.mouse.move(anchored.x, anchored.y);
   await page.keyboard.down("Shift");
@@ -177,7 +191,7 @@ test("M anchors a marker to what the pointer is on, else drops a time marker whe
   await page.fill("#from", "2026-11-02T10:00");
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
-  const bash = (await tooltips()).find((h) => h.t.startsWith("Bash · Shell"))!;
+  const bash = (await tooltip(starts("Bash · Shell")))!;
   await page.mouse.move(bash.x, bash.y);
   await page.keyboard.press("m");
   const [m] = await stored();
@@ -210,7 +224,7 @@ test("a marker whose element is not on the page marks its time only, keeps its a
     at: { s: "99999999-0000-4000-8000-000000000009", p: "99999999-u001" },
   };
   await keep([gone]);
-  const flag = (await tooltips()).find((h) => h.t.startsWith("Gone · marker 1\n"))!;
+  const flag = (await tooltip(starts("Gone · marker 1\n")))!;
   assert.ok(flag, "no flag for the marker");
   assert.match(
     flag.t,
@@ -221,9 +235,18 @@ test("a marker whose element is not on the page marks its time only, keeps its a
   assert.match(await page.locator("#panel h2").first().innerText(), /^In view/);
   await page.locator("#locBtn").click();
   assert.match(await page.locator("#locPop [data-mk]").innerText(), /is not on this page/);
-  await page.locator("#locPop [data-mk] input").fill("Still gone");
-  await page.locator("#locPop [data-mk] input").press("Enter");
+  const name = page.locator("#locPop [data-mk] input");
+  await name.fill("Still gone");
+  await name.press("Enter");
   assert.deepEqual(await stored(), [{ ...gone, n: "Still gone" }]);
+  // Named, the field keeps the keyboard; emptied, it shows the default name.
+  assert.equal(await name.evaluate((el) => el === document.activeElement), true);
+  await name.fill("");
+  await name.press("Enter");
+  assert.deepEqual([await name.inputValue(), (await stored())[0].n], ["Marker 1", "Marker 1"]);
+  await name.fill("");
+  await name.press("Enter");
+  assert.equal(await name.inputValue(), "Marker 1");
   assert.deepEqual(errors, []);
 });
 
@@ -568,7 +591,7 @@ test("a marker anchored to a Codex thread keeps its host, and its element, as th
   const marker = { t: 1793700000, n: "Jams", at: { s: thread, host: "codex", p: "msg_u1" } };
   await keep([marker]);
   assert.deepEqual(await stored(), [marker]);
-  const flag = (await tooltips()).find((h) => h.t.startsWith("Jams · marker 1\n"));
+  const flag = await tooltip(starts("Jams · marker 1\n"));
   assert.ok(flag, "no flag for the marker");
   assert.doesNotMatch(flag.t, /is not on this page/);
   await press("All");

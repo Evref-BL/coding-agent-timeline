@@ -70,6 +70,26 @@ if (args[0] === "auth" && args[1] === "token") {
       },
     };
   }
+  // A pull request's size, files and the pull requests that refer to it.
+  for (const m of q.matchAll(/(f\d+):repository\(owner:"([^"]+)",name:"([^"]+)"\)\{pullRequest\(number:(\d+)\)/g)) {
+    const pr = of(m[2], m[3]).find((p) => p.number === Number(m[4]));
+    const files = pr?.files ?? [];
+    data[m[1]] = pr && {
+      pullRequest: {
+        state: pr.state,
+        mergedAt: pr.mergedAt,
+        additions: pr.additions,
+        deletions: pr.deletions,
+        changedFiles: files.length,
+        files: { nodes: files.map((path) => ({ path })) },
+        timelineItems: {
+          nodes: (pr.refs ?? []).map((r) => ({
+            source: { number: Number(r.split("#")[1]), repository: { nameWithOwner: r.split("#")[0] } },
+          })),
+        },
+      },
+    };
+  }
   process.stdout.write(JSON.stringify({ data }));
 } else if (args[0] === "api" && args[1] === "graphql") {
   // A week's pull requests, those created before a day and open or closed
