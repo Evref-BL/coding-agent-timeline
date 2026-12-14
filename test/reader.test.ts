@@ -324,6 +324,9 @@ test("records it does not read, or cannot place, are counted, and a transcript g
     .say("2026-11-05T10:00:01.000Z", [text("No response requested.")], { model: "<synthetic>" })
     .raw(
       { type: "a-record-to-come", sessionId: sid },
+      // Two that hold the state of the interface, which it knows and leaves.
+      { type: "bridge-session", sessionId: sid, bridgeSessionId: "b", lastSequenceNum: 3 },
+      { type: "denial-counts", sessionId: sid, consecutive: 0, total: 2 },
       {
         type: "system",
         subtype: "stop_hook_summary",
@@ -344,10 +347,10 @@ test("records it does not read, or cannot place, are counted, and a transcript g
   const got: SourceRecord[] = [];
   const r = claude.read(found, (x) => got.push(x));
   const cov = r.coverage.find((c) => c.session === sid)!;
-  assert.deepEqual(cov.unread, { "system:stop_hook_summary": 1 });
+  assert.deepEqual(cov.unread, { "bridge-session": 1, "denial-counts": 1, "system:stop_hook_summary": 1 });
   assert.deepEqual(cov.unknown, { "a-record-to-come": 1 });
   assert.equal(cov.untimed, 1);
-  assert.deepEqual(cov.malformed, { count: 1, lines: [6] });
+  assert.deepEqual(cov.malformed, { count: 1, lines: [8] });
   assert.equal(r.coverage.find((c) => c.session === gone)!.error, "ENOENT");
   // Only what the reader did not expect is said: not the records it leaves.
   assert.equal(
