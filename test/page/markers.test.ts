@@ -21,6 +21,7 @@ import {
   tooltips,
   tooltip,
   starts,
+  NOW,
 } from "./helpers.ts";
 
 setUp();
@@ -169,7 +170,7 @@ test("Shift-click deletes only the hit marker and Undo restores its full saved r
   assert.deepEqual(await stored(), [overlap]);
   assert.equal(await page.locator("#from").inputValue(), before, "deleting moved the view");
   assert.equal(await page.locator("#panel [data-ref]").count(), 0, "deleting opened the anchored element");
-  await page.locator("#markerUndo button").click();
+  await page.getByRole("button", { name: "Undo" }).click();
   assert.deepEqual(await stored(), [overlap, marker]);
   await page.reload();
   assert.deepEqual(await stored(), [overlap, marker], "Undo did not persist the restored markers");
@@ -519,6 +520,49 @@ test("Mark opens the shut Markers section at its comment, and what is typed stay
   );
   assert.equal(await page.locator("#panel [data-sec=t-markers].shut").count(), 0);
   assert.equal(await page.inputValue("#from"), from);
+  assert.deepEqual(errors, []);
+});
+
+test("the deleted marker's Undo closes on its ×, and goes by itself while the pointer is elsewhere", async () => {
+  await page.clock.install({ time: NOW });
+  const marker = { t: 1793610900, n: "Gone" };
+  await keep([marker]);
+  const undo = page.locator("#markerUndo [role=status]");
+  async function remove() {
+    const flag = (await tooltip(starts("Gone · marker 1\n")))!;
+    await page.keyboard.down("Shift");
+    await page.mouse.click(flag.x, flag.y);
+    await page.keyboard.up("Shift");
+    assert.match(await undo.innerText(), /^Marker deleted\./);
+  }
+  await remove();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  assert.equal(await undo.innerText(), "");
+  assert.deepEqual(await stored(), [], "closing brought the marker back");
+
+  await keep([marker]);
+  await remove();
+  // Held while the pointer is on it.
+  await undo.hover();
+  await page.clock.runFor(20_000);
+  assert.match(await undo.innerText(), /^Marker deleted\./);
+  await page.mouse.move(5, 5);
+  await page.clock.runFor(9_000);
+  assert.match(await undo.innerText(), /^Marker deleted\./);
+  await page.clock.runFor(2_000);
+  assert.equal(await undo.innerText(), "");
+
+  // Held while the focus is on it, whatever the pointer does.
+  await keep([marker]);
+  await remove();
+  await page.getByRole("button", { name: "Undo" }).focus();
+  await undo.hover();
+  await page.mouse.move(5, 5);
+  await page.clock.runFor(20_000);
+  assert.match(await undo.innerText(), /^Marker deleted\./, "the pointer leaving let go of a focused Undo");
+  await page.locator("#q").focus();
+  await page.clock.runFor(11_000);
+  assert.equal(await undo.innerText(), "");
   assert.deepEqual(errors, []);
 });
 

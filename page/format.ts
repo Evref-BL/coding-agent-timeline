@@ -11,6 +11,15 @@ export const dfFull = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
   minute: "2-digit",
 });
+// The cursor's and the axis's: where the page is in time, its year too.
+export const dfFullYear = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 export const dfFullSec = new Intl.DateTimeFormat(undefined, {
   weekday: "short",
   day: "numeric",
@@ -20,6 +29,12 @@ export const dfFullSec = new Intl.DateTimeFormat(undefined, {
   second: "2-digit",
 });
 export const dfDay = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+export const dfDayYear = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
 export const dfTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 export const dfSec = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 export const dateOf = (t) => new Date((T0 + t) * 1000);
@@ -78,11 +93,21 @@ export function priceTip(models) {
   );
 }
 export const fmtN = (n) =>
-  (n = +n || 0) >= 1e6
-    ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M"
-    : n >= 1e4
-      ? Math.round(n / 1e3) + "k"
-      : n.toLocaleString();
+  (n = +n || 0) >= 1e9
+    ? (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + "B"
+    : n >= 1e6
+      ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M"
+      : n >= 1e4
+        ? Math.round(n / 1e3) + "k"
+        : n.toLocaleString();
+/** An amount on a ruler, as precise as `step`: in k, M or B where `short`,
+ * without the zeros it needs not; three digits without a step. */
+export const fmtAmount = (n, step = 0, short = true) => {
+  const [d, u] = !short ? [1, ""] : n >= 1e9 ? [1e9, "B"] : n >= 1e6 ? [1e6, "M"] : n >= 1e3 ? [1e3, "k"] : [1, ""];
+  if (!step) return +(n / d).toPrecision(3) + u;
+  const digits = Math.min(6, Math.max(0, Math.ceil(-Math.log10(step / d) - 1e-9)));
+  return (+(n / d).toFixed(digits)).toLocaleString(undefined, { maximumFractionDigits: digits }) + u;
+};
 // An API error's reason: its HTTP status, or the connection's error code.
 export const apiReason = (r) => (/^\d{3}$/.test(r) ? "HTTP " + r : r === "error" ? "no reason given" : r);
 // A link from the data opens only a web page.

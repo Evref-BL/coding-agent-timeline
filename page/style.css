@@ -20,6 +20,9 @@
   --accent: #257de0;
   --marker: #c2410c;
   --band: rgba(37, 125, 224, 0.1);
+  /* Align's every other group of related rows, and its rows' span there. */
+  --group: #e9ecf0;
+  --group-span: #d9dee5;
   --pr: #c9cdd3;
   color-scheme: light;
 }
@@ -53,6 +56,8 @@
     --accent: #89b4fa;
     --marker: #fab387;
     --band: rgba(137, 180, 250, 0.16);
+    --group: #262637;
+    --group-span: #3a3b50;
     --pr: #585b70;
     color-scheme: dark;
   }
@@ -79,6 +84,8 @@
   --accent: #89b4fa;
   --marker: #fab387;
   --band: rgba(137, 180, 250, 0.16);
+  --group: #262637;
+  --group-span: #3a3b50;
   --pr: #585b70;
   color-scheme: dark;
 }
@@ -248,7 +255,10 @@ input[type="search"] {
   width: 300px;
   font-size: 12px;
 }
-#ordBtn[aria-pressed="true"] {
+/* Bold where the lanes differ from what the page shows by default: in an
+   order of their own, or some hidden, which is when Hidden shows. */
+#ordBtn[aria-pressed="true"],
+#hidBtn {
   color: var(--ink);
   font-weight: 600;
 }

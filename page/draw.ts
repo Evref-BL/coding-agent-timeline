@@ -51,7 +51,7 @@ import {
   wEnd,
 } from "./data.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
-import { dateOf, dfDay, dfTime, fmtDur, lowerBound, prNum } from "./format.ts";
+import { dateOf, dfDay, dfDayYear, dfTime, fmtDur, lowerBound, prNum } from "./format.ts";
 import { colors, failMatch, init, markOn, state, toggled, view } from "./state.ts";
 import { search, sessionName } from "./search.ts";
 import { $, ctx, wrap } from "./dom.ts";
@@ -59,17 +59,18 @@ import { clearSearch } from "./controls.ts";
 import {
   AXIS,
   CROW,
-  CTXH,
   FOLD_W,
   GUTTER,
   H,
-  MEASURE,
   PRH,
   PROW,
   RH,
   VK,
   W,
-  agentHasMeasure,
+  SHOWN,
+  agentMeasures,
+  agentMeasureH,
+  measureRows,
   agentLane,
   callTop,
   dpr,
@@ -91,7 +92,7 @@ import { laneKey, soloPick, soloed } from "./lanes.ts";
 import { drawOverview } from "./overview.ts";
 import { drawLaneDrag } from "./pointer.ts";
 import { renderPanel } from "./panel.ts";
-import { REPORTS, picked, reportCommand } from "./picks.ts";
+import { picked } from "./picks.ts";
 import { updateStats } from "./stats.ts";
 import { folds } from "./history.ts";
 import { filterCount } from "./filter.ts";
@@ -276,7 +277,7 @@ export function draw() {
   drawMarked(top);
   drawDimmed(top);
   drawSoloButtons(top);
-  drawReportButton(top);
+  drawCopyButton(top);
   drawHideButton(top);
   drawKindsButton(top);
   drawLaneDrag(top);
@@ -331,7 +332,11 @@ export function draw() {
       midnight = d.getHours() === 0 && d.getMinutes() === 0;
     ctx.fillStyle = midnight ? colors.ink : colors["ink-2"];
     ctx.font = (midnight ? "600 " : "") + "11px system-ui, -apple-system, sans-serif";
-    const label = step >= 86400 || midnight ? dfDay.format(d) : dfTime.format(d),
+    // A year's first day says the year.
+    const label =
+        step >= 86400 || midnight
+          ? (d.getMonth() === 0 && d.getDate() === 1 ? dfDayYear : dfDay).format(d)
+          : dfTime.format(d),
       width = ctx.measureText(label).width;
     let at = x + 4;
     for (const f of flags) if (at < f.x + f.w && at + width > f.x) at = f.x + f.w + 3;
@@ -343,10 +348,7 @@ export function draw() {
   ctx.fillStyle = colors["ink-2"];
   ctx.font = "11px system-ui, -apple-system, sans-serif";
   ctx.fillText(
-    ellipsize(
-      `${dfDay.format(dateOf(drawn.a))} – ${dfDay.format(dateOf(drawn.b))} · ${fmtDur(drawn.b - drawn.a)}`,
-      GUTTER - 16,
-    ),
+    ellipsize(`${dfDayYear.formatRange(dateOf(drawn.a), dateOf(drawn.b))} · ${fmtDur(drawn.b - drawn.a)}`, GUTTER - 16),
     10,
     AXIS / 2,
   );
@@ -393,11 +395,8 @@ function drawSoloButtons(top) {
       ctx.fillStyle = colors.surface;
       ctx.fillRect(x - 6, by - 1, GUTTER - x + 5, HIDE + 2);
     }
-    ctx.fillStyle = lit ? colors.accent : on ? colors.hover : colors.surface;
+    buttonFace(x + 0.5, by + 0.5, HIDE, HIDE, !lit && on, lit ? colors.accent : colors.surface);
     ctx.strokeStyle = lit || safe ? colors.accent : colors.border;
-    ctx.beginPath();
-    ctx.roundRect(x + 0.5, by + 0.5, HIDE, HIDE, 4);
-    ctx.fill();
     if (safe && !lit) ctx.setLineDash([2, 2]);
     ctx.stroke();
     ctx.setLineDash([]);
@@ -481,10 +480,9 @@ function drawContextSteps(ks, at, endOf, top, h) {
 // than the row reaches its top, capped in ink. Input stems in three parts,
 // bottom to top: read from the cache, written to it, new. A request whose
 // cost is unknown is a dotted stem as tall as the row.
-function drawRequests(js, list, top, h) {
+function drawRequests(js, list, top, h, m) {
   if (!js.length || h < 4) return;
-  const m = MEASURE,
-    max = REQ_TOP[m];
+  const max = REQ_TOP[m];
   const tallest = new Map(),
     unknown = new Set<number>();
   for (let q = lowerBound(js, drawn.a, (j) => list[j][0]); q < js.length && list[js[q]][0] <= drawn.b; q++) {
@@ -635,7 +633,7 @@ export const groupNames = (g) =>
     : g === "sessions"
       ? ["session", "sessions"]
       : ((t) => [t.one, t.many])(RT.find((t) => t.key === g));
-export const reportBtnBox = (L, y) => [GUTTER - 3 * HIDE - 14, btnY(L, y)];
+export const copyBtnBox = (L, y) => [GUTTER - 3 * HIDE - 14, btnY(L, y)];
 // While the page is compact, a session's or a subagent's lane header gives
 // it a row per kind, or its band again: left of a session's other buttons.
 export const kindsBox = (L, y) => [L.type === "agent" ? GUTTER - HIDE - 6 : GUTTER - 4 * HIDE - 18, btnY(L, y)];
@@ -657,18 +655,26 @@ function drawKindsButton(top) {
   if (L.one) for (let r = 0; r < 3; r++) ctx.fillRect(x + 4, y + 4.5 + r * 3, HIDE - 7, 1.5);
   else ctx.fillRect(x + 4, y + 6, HIDE - 7, 5);
 }
-function drawReportButton(top) {
+/** A button's face, opaque over what the lane header shows beneath: its
+ * fill, darker while the pointer is on it; its path left for its border. */
+function buttonFace(x, y, w, h, on, fill = colors.surface) {
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 4);
+  ctx.fill();
+  if (!on) return;
+  ctx.fillStyle = colors.hover;
+  ctx.fill();
+}
+function drawCopyButton(top) {
   const L = lanes[state.gut];
-  if (!REPORTS || !L || L.type !== "session" || !reportCommand(L.s)) return;
-  const [x, y] = reportBtnBox(L, L.y - top + AXIS),
-    on = state.hover && state.hover.kind === "report";
+  if (!L || L.type !== "session") return;
+  const [x, y] = copyBtnBox(L, L.y - top + AXIS),
+    on = state.hover && state.hover.kind === "copyRef";
   ctx.fillStyle = colors.surface;
   ctx.fillRect(x - 6, y - 1, 6, HIDE + 2);
-  ctx.fillStyle = on ? colors.hover : colors.surface;
+  buttonFace(x + 0.5, y + 0.5, HIDE, HIDE, on);
   ctx.strokeStyle = colors.border;
-  ctx.beginPath();
-  ctx.roundRect(x + 0.5, y + 0.5, HIDE, HIDE, 4);
-  ctx.fill();
   ctx.stroke();
   // Two sheets, one over the other: copy.
   ctx.strokeStyle = on ? colors.ink : colors["ink-2"];
@@ -689,11 +695,8 @@ function drawHideButton(top) {
   if (!L) return;
   const [x, y] = hideBox(L, L.y - top + AXIS),
     on = state.hover && state.hover.kind === "hide";
-  ctx.fillStyle = on ? colors.hover : colors.surface;
+  buttonFace(x + 0.5, y + 0.5, HIDE, HIDE, on);
   ctx.strokeStyle = colors.border;
-  ctx.beginPath();
-  ctx.roundRect(x + 0.5, y + 0.5, HIDE, HIDE, 4);
-  ctx.fill();
   ctx.stroke();
   ctx.strokeStyle = on ? colors.ink : colors["ink-2"];
   ctx.lineWidth = 1.3;
@@ -729,11 +732,8 @@ function drawGroup(L, y) {
       h = state.hover;
     const on = can && h && h.kind === "step" && h.key === L.key && h.d === d;
     ctx.globalAlpha = can ? 1 : 0.4;
-    ctx.fillStyle = on ? colors.hover : colors.surface;
+    buttonFace(x + 0.5, by + 0.5, STEP, STEP, on);
     ctx.strokeStyle = colors.border;
-    ctx.beginPath();
-    ctx.roundRect(x + 0.5, by + 0.5, STEP, STEP, 4);
-    ctx.fill();
     ctx.stroke();
     ctx.strokeStyle = on ? colors.ink : colors["ink-2"];
     ctx.lineWidth = 1.4;
@@ -1120,6 +1120,16 @@ function drawUsedItem(L, y) {
 // A fork sits under its parent, indented one step per generation; its
 // subagents' rows one step more.
 const indOf = (s) => (S[s].d ? Math.min(S[s].d - 1, 3) * (GUTTER > 150 ? 10 : 4) : 0);
+// A lane's measure rows, named at the right of its header where it has
+// room, as its call rows are.
+const measureName = (m, top, h) => {
+  if (GUTTER <= 150 || h < 12) return;
+  ctx.font = "10px system-ui, -apple-system, sans-serif";
+  ctx.fillStyle = colors["ink-3"];
+  ctx.textAlign = "right";
+  ctx.fillText(m[0].toUpperCase() + m.slice(1), GUTTER - 8, top + h / 2);
+  ctx.textAlign = "left";
+};
 const kindNames = (top, rh = RH) => {
   if (rh < 10) return;
   ctx.font = "10px system-ui, -apple-system, sans-serif";
@@ -1220,9 +1230,12 @@ function drawCalls(top) {
         callh = rhOf(L) * rowsOf(L);
       ctx.fillStyle = colors["surface-2"];
       if (callh) ctx.fillRect(a, y + callTop(L) - 1, Math.max(1, b - a), callh + 2);
-      if (CTXH && agentHasMeasure(g))
-        if (MEASURE === "context") drawAgentContext(g, y + L.h - CTXH, CTXH - 3);
-        else drawRequests(agentReqs[g], AREQ, y + L.h - CTXH, CTXH - 3);
+      const ams = agentMeasures(g);
+      for (const [m, top, h] of measureRows(ams, y + L.h - agentMeasureH(g))) {
+        if (m === "context") drawAgentContext(g, top, h - 3);
+        else drawRequests(agentReqs[g], AREQ, top, h - 3, m);
+        if (!L.one && (named || top + h / 2 >= y + 34)) measureName(m, top, h - 3);
+      }
       hline(y + L.h);
       // The selected turn, where it holds the subagent's calls.
       if (state.sel >= 0 && P[state.sel].s === L.s && cs.some((i) => cP[i] === state.sel)) {
@@ -1265,9 +1278,12 @@ function drawCalls(top) {
       b = Math.min(W, xOf(s.b));
     ctx.fillStyle = colors["surface-2"];
     if (callh) ctx.fillRect(a, y + PROW + 2, Math.max(1, b - a), callh + 2);
-    if (CTXH)
-      if (MEASURE === "context") drawContext(L.s, y + PROW + 3 + callh + 2, CTXH - 3);
-      else drawRequests(sessReqs[L.s], REQ, y + PROW + 3 + callh + 2, CTXH - 3);
+    for (const [m, top, h] of measureRows(SHOWN, y + PROW + 3 + callh + 2)) {
+      if (m === "context") drawContext(L.s, top, h - 3);
+      else drawRequests(sessReqs[L.s], REQ, top, h - 3, m);
+      // Clear of the header's two lines and its subagents' button.
+      if (!L.one && (named || top + h / 2 >= y + 34)) measureName(m, top, h - 3);
+    }
     hline(y + L.h);
     // Where it forked from its parent.
     if (s.f != null && s.ft >= drawn.a && s.ft <= drawn.b && markOn("branch")) {

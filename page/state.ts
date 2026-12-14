@@ -240,6 +240,8 @@ export function readColors() {
     "accent",
     "marker",
     "band",
+    "group",
+    "group-span",
     "hover",
     ...KINDS.map((k) => k.c),
     ...RT.map((t) => t.color),

@@ -249,7 +249,7 @@ env.listen(tl, "pointerdown", (e) => {
   }
   const got = laneAt(e.offsetY),
     h = hit(e);
-  if (!got || (h && ["hide", "solo", "report", "kinds"].includes(h.kind))) return;
+  if (!got || (h && ["hide", "solo", "copyRef", "kinds"].includes(h.kind))) return;
   const k = lanes.indexOf(got.L),
     sibs = siblingsOf(k);
   if (sibs) {

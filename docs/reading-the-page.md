@@ -159,7 +159,8 @@ mark to hide it on the timeline, a group's name to hide all of its marks, and
 again to show them; the counts stay as they are. **Notification** shows the
 notifications the agent got as prompts.
 
-**Measure** adds a row under each lane's calls, one measure at a time:
+**Measure** adds a row under each lane's calls for each measure shown, in
+this order, each on its own scale:
 
 - **Context**: the size of the context turn by turn, a subagent's prompt by
   prompt, on one scale: the page's largest.
@@ -263,9 +264,10 @@ its arguments and its answer.
 
 The page of all sessions keeps a summary of each call: a command's first line,
 a file's name, with … where it is cut. A call's panel and a session's give the
-command that makes the session's report, with a **Copy** button, and so does
-the button beside the **S** on a session's lane header. Run it in the page's
-folder: it writes the report and opens it.
+command that makes the session's report, with a **Copy** button. Run it in the
+page's folder: it writes the report and opens it. The button beside the **S**
+on a session's lane header copies the session's
+[reference](#references).
 
 ## Filter
 
@@ -382,7 +384,8 @@ says so in its tooltip. A flag centres the view on its marker; **,** and
 **Locations**, at the top, lists the markers: rename one, write its comment,
 **Open** its element, or **Go** to a marker of a time only, **Copy** it, or
 delete it. **Shift-click** a flag to delete that marker on the timeline;
-**Undo** restores the last deleted marker, including its comment and anchor.
+**Undo** restores the last deleted marker, including its comment and anchor,
+for ten seconds after the pointer leaves it; its **×** closes it.
 **Copy markers** copies every marker
 in view as text, to paste into a prompt, an issue or a chat: each marker's
 number, name and time, its element's reference, and its comment. The panel
@@ -476,6 +479,16 @@ keeps the subject's start as the anchor, so related events can be before it;
 hidden lanes stay hidden, and the tooltip names a folded group or activity
 outside the visible time range. These rows do not change counts or exports.
 **Align** or Esc leaves.
+
+**Along tokens** or **Along cost** lays sessions and turns along their model
+requests instead of their time: each row starts at 0, and a mark sits where
+the row's requests made before it add up to. Between two requests the place
+does not move, so a call is only as wide as the requests made while it ran.
+A session counts its subagents' requests, and a turn the requests of the
+subagents it started; pointing at a row's name gives their part. A request
+with no known price counts $0 along cost, and the row says how many there
+are. The order then puts the most tokens or the costliest first. It compares
+what like work consumed, and what each had done after the same amount.
 
 ## Order
 

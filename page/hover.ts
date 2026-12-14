@@ -10,7 +10,8 @@ import { draw, drawAll, frames, stepGroup, stepOk, toggleGroup } from "./draw.ts
 import { setView, siblingsOf } from "./pointer.ts";
 import { headerEnd, hit, laneAt } from "./hit.ts";
 import { renderPanel } from "./panel.ts";
-import { copyText, pick, reportCommand, showLaneOf } from "./picks.ts";
+import { copyText, pick, showLaneOf } from "./picks.ts";
+import { refOf } from "./refs.ts";
 import { setHidden } from "./stats.ts";
 import { centreOnMarker, deleteMarker, keyOf, markers, targetOf } from "./markers.ts";
 import { targetOfHit, type Target } from "./refs.ts";
@@ -46,10 +47,10 @@ export function hover(e) {
   }
   draw();
   hoverWas = { key, frame: frames };
-  if (!(h && h.kind === "report")) state.copied = -1;
+  if (!(h && h.kind === "copyRef")) state.copied = -1;
   const grab =
     state.gut >= 0 &&
-    !(h && ["hide", "solo", "report", "step", "subs", "edge", "kinds"].includes(h.kind)) &&
+    !(h && ["hide", "solo", "copyRef", "step", "subs", "edge", "kinds"].includes(h.kind)) &&
     siblingsOf(state.gut);
   if (!h) {
     hideTip();
@@ -89,9 +90,9 @@ export function click(e, shifted = e.shiftKey) {
     soloClick(h, e);
     return;
   }
-  if (h.kind === "report") {
+  if (h.kind === "copyRef") {
     state.copied = h.s;
-    void copyText(reportCommand(h.s)).then((ok) => {
+    void copyText(refOf({ k: "session", i: h.s })!.ref).then((ok) => {
       if (!ok) {
         state.copied = -1;
         pick("session", h.s);
