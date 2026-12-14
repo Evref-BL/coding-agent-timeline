@@ -68,11 +68,11 @@ test("over time and in two groups, as charts and as tables", async () => {
   // Both were followed up or reverted within days, but their 14 days have
   // not run: the share counts neither yet.
   assert.equal(await sheet().locator("path.lasted").count(), 0);
-  assert.match(await sheet().innerText(), /2 merged pull requests are less than 14 days past their merge/);
+  assert.match(await sheet().innerText(), /leaves out the merged pull requests less than 14 days old: 2\./);
   // The week's whole spend, by pull request merged in it, needs 5 merges.
   await sheet().getByRole("button", { name: "All spend" }).click();
   assert.equal(await sheet().locator("circle.mid").count(), 0);
-  assert.match(await sheet().innerText(), /merged in it, for 5 or more/);
+  assert.match(await sheet().innerText(), /merged in it, for 5 or more/i);
   await sheet().getByLabel("Table").check();
   assert.deepEqual(await rows(), [["Mon 2 Nov", "2", "$0.04", "$1.17", "too few", "none settled, 2 waiting"]]);
   // Two groups takes its filter in the sheet, as the controls do.
@@ -117,7 +117,7 @@ test("once their days have run, the share counts what was followed up or reverte
   assert.equal(await lastedCell(), "0 of 2");
   await sheet().getByLabel("Table").uncheck();
   // Neither lasted: no bar, so no word of a hollow one.
-  assert.doesNotMatch(await sheet().innerText(), /less than 14 days|hollow bar/);
+  assert.doesNotMatch(await sheet().innerText(), /days old|hollow bar/);
   assert.deepEqual(errors, []);
 });
 

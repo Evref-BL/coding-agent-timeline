@@ -88,10 +88,10 @@ try {
     if (!fs.existsSync(path.join(installed, file))) throw new Error(`the package has no ${file}`);
   // The page's code, not minified, with what it bundles, liqe's parser for
   // the filter among them.
-  assert(
-    fs.statSync(path.join(installed, "dist/viewer.js")).size <= 850 * 1024,
-    "the viewer exceeds its browser payload budget",
-  );
+  // Its size depends on the zlib of the Node that builds it: CI's is the
+  // one that counts.
+  const size = fs.statSync(path.join(installed, "dist/viewer.js")).size;
+  assert(size <= 850 * 1024, `the viewer is ${size} bytes, over its browser payload budget of ${850 * 1024}`);
   for (const file of fs
     .readdirSync(path.join(installed, "dist"), { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".js"))) {

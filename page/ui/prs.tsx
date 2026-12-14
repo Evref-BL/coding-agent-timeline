@@ -285,11 +285,16 @@ function Grid({ max, h, f }: { max: number; h: number; f: (v: number) => string 
   );
 }
 
-const PER_100 = "Per 100 changed lines";
+const PER_100 = "Per 100 changed lines",
+  MEDIAN = "Median cost (95% interval)",
+  BY: ["cost" | "size", string][] = [
+    ["cost", "Per pull request"],
+    ["size", PER_100],
+  ];
 const TITLES = {
   cost: "Cost of a merged pull request: median, with its 95% interval",
   size: "Cost per 100 changed lines: median, with its 95% interval",
-  all: "All spend in the week, per pull request merged in it",
+  all: `All the week's spend, on a branch or not, per pull request merged in it, for ${MIN_UNITS} or more`,
 };
 
 function Weeks() {
@@ -321,7 +326,7 @@ function Weeks() {
   if (asTable.value)
     return (
       <Figures
-        head={["Week of", "Merged", "Median cost (95% interval)", PER_100, "All spend per merge", "Lasted"]}
+        head={["Week of", "Merged", MEDIAN, PER_100, "All spend per merge", "Lasted"]}
         rows={weeks.map((w) => [
           w.at,
           [
@@ -338,22 +343,9 @@ function Weeks() {
   return (
     <>
       <div class="pr-tools">
-        <Seg
-          value={m}
-          set={(v) => (measure.value = v)}
-          options={[
-            ["cost", "Per pull request"],
-            ["size", PER_100],
-            ["all", "All spend"],
-          ]}
-        />
+        <Seg value={m} set={(v) => (measure.value = v)} options={[...BY, ["all", "All spend"]]} />
       </div>
       <h3>{TITLES[m]}</h3>
-      {m === "all" && (
-        <p class="meta">
-          All the week's requests, on a branch or not, by pull request merged in it, for {MIN_UNITS} or more.
-        </p>
-      )}
       <svg class="pr-chart" viewBox={`0 0 ${W} ${H + 20}`} role="img" aria-label={TITLES[m]}>
         <Grid max={max} h={H} f={fmtUsd} />
         {weeks.map((w, j) => {
@@ -402,8 +394,7 @@ function Weeks() {
       {(waiting > 0 || few) && (
         <p class="meta">
           {waiting > 0 &&
-            `${counted(waiting, "merged pull request")} ${waiting === 1 ? "is" : "are"} less than ${DAYS} days past ` +
-              `${waiting === 1 ? "its" : "their"} merge: each week's share counts only the others. `}
+            `Each week's share leaves out the merged pull requests less than ${DAYS} days old: ${waiting}. `}
           {few && `A hollow bar counts fewer than ${MIN_UNITS}.`}
         </p>
       )}
@@ -463,21 +454,20 @@ function Strip({
               <text class="name" x={0} y={cy + 4}>
                 {g.name}
               </text>
-              {m?.enough && m.low != null && (
-                <rect
-                  class="iv"
-                  x={x(m.low)}
-                  y={cy - 7}
-                  width={Math.max(2, x(m.high ?? 10 ** hi) - x(m.low))}
-                  height={14}
-                >
-                  <title>{`${g.name}: median ${fmtMiddle(m, f)}`}</title>
-                </rect>
-              )}
               {m && (
-                <line class="med" x1={x(m.mid)} x2={x(m.mid)} y1={cy - 9} y2={cy + 9}>
+                <g>
                   <title>{`${g.name}: median ${fmtMiddle(m, f)}`}</title>
-                </line>
+                  {m.enough && m.low != null && (
+                    <rect
+                      class="iv"
+                      x={x(m.low)}
+                      y={cy - 7}
+                      width={Math.max(2, x(m.high ?? 10 ** hi) - x(m.low))}
+                      height={14}
+                    />
+                  )}
+                  <line class="med" x1={x(m.mid)} x2={x(m.mid)} y1={cy - 9} y2={cy + 9} />
+                </g>
               )}
               {g.merged.map((i) => (
                 <circle key={i} class="dot" cx={x(of(i))} cy={cy} r={4}>
@@ -498,16 +488,7 @@ const GroupFilter = () => (
     <label class="pr-filter">
       Filter <FilterInput placeholder="host:codex" />
     </label>
-    {filterCount.value && (
-      <Seg
-        value={groupMeasure.value}
-        set={(v) => (groupMeasure.value = v)}
-        options={[
-          ["cost", "Per pull request"],
-          ["size", PER_100],
-        ]}
-      />
-    )}
+    {filterCount.value && <Seg value={groupMeasure.value} set={(v) => (groupMeasure.value = v)} options={BY} />}
   </div>
 );
 
@@ -521,12 +502,11 @@ function Groups() {
       <GroupFilter />
       {!both ? (
         <p class="meta">
-          {problem ||
-            "A filter splits the merged pull requests in two: those a session it keeps worked on, and the others."}
+          {problem || "A filter splits the merged pull requests: those its sessions worked on, and the others."}
         </p>
       ) : asTable.value ? (
         <Figures
-          head={["Group", "Merged", "Median cost (95% interval)", PER_100, "Agent's time", "Person's time", "Lasted"]}
+          head={["Group", "Merged", MEDIAN, PER_100, "Agent's time", "Person's time", "Lasted"]}
           rows={both.map((g) => [
             g.name,
             [

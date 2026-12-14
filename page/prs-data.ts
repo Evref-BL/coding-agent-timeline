@@ -12,6 +12,7 @@ export const FOLLOW_UP = 14 * 86400;
 
 /** The pull requests that hold placed work: requests ran on them. */
 export const WORKED = D.prs.flatMap((p, i) => (p.rq ? [i] : []));
+const merged = WORKED.filter((i) => D.prs[i].m != null);
 
 /** What the requests prs read for the page cost: on its pull requests, on
  * others, and on none, which add up to prs' total, and from when it read
@@ -68,6 +69,13 @@ export function middle(xs: number[], seed = 1): Middle | null {
     [low, high] = enough ? interval(xs, median, seed) : [null, null];
   return { n: xs.length, mid: median(xs), low, high, enough };
 }
+/** The middle of a figure of the pull requests listed. */
+const midOf = (list: number[], f: (p: PullRequest) => number, seed: number) =>
+    middle(
+      list.map((i) => f(D.prs[i])),
+      seed,
+    ),
+  cost = (p: PullRequest) => p.co ?? 0;
 
 /** The share of merged pull requests that lasted, among those whose 14
  * days have run; and how many are still in their days. A follow-up can come
@@ -125,7 +133,6 @@ export type Week = {
 /** Each week from the first merge on the page to the last, with the
  * pull requests merged in it, their cost and how many lasted. */
 export function byWeek(): Week[] {
-  const merged = WORKED.filter((i) => D.prs[i].m != null);
   if (!merged.length) return [];
   const at = merged.map((i) => weekOf(D.prs[i].m!)),
     first = Math.min(...at),
@@ -138,14 +145,8 @@ export function byWeek(): Week[] {
     weeks.push({
       at: w,
       merged: list,
-      cost: middle(
-        list.map((i) => D.prs[i].co ?? 0),
-        w,
-      ),
-      size: middle(
-        list.map((i) => perSize(D.prs[i])),
-        w + 1,
-      ),
+      cost: midOf(list, cost, w),
+      size: midOf(list, perSize, w + 1),
       all: list.length < MIN_UNITS ? null : (spentByWeek().get(w) ?? 0) / list.length,
       ...lasting(list),
     });
@@ -164,28 +165,15 @@ export type Group = {
 /** The merged pull requests in two groups: those a session the filter
  * keeps worked on, and the others. */
 export function groups(kept: (s: number) => boolean): [Group, Group] {
-  const merged = WORKED.filter((i) => D.prs[i].m != null);
   const inKept = merged.filter((i) => (D.prs[i].ws ?? []).some(kept)),
     others = merged.filter((i) => !(D.prs[i].ws ?? []).some(kept));
   const group = (name: string, list: number[], seed: number): Group => ({
     name,
     merged: list,
-    cost: middle(
-      list.map((i) => D.prs[i].co ?? 0),
-      seed,
-    ),
-    size: middle(
-      list.map((i) => perSize(D.prs[i])),
-      seed + 3,
-    ),
-    agent: middle(
-      list.map((i) => D.prs[i].aw ?? 0),
-      seed + 1,
-    ),
-    person: middle(
-      list.map((i) => personTime(D.prs[i])),
-      seed + 2,
-    ),
+    cost: midOf(list, cost, seed),
+    size: midOf(list, perSize, seed + 3),
+    agent: midOf(list, (p) => p.aw ?? 0, seed + 1),
+    person: midOf(list, personTime, seed + 2),
     ...lasting(list),
   });
   return [group("Kept by the filter", inKept, 1), group("The others", others, 5)];
