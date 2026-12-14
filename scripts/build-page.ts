@@ -18,6 +18,10 @@ const BROWSER = path.join(ROOT, "browser");
 export const TEMPLATE = path.join(ROOT, "dist", "template.html");
 const DEV = path.join(ROOT, "dist", "dev");
 
+/** A source file's text, its lines ended as on Linux: a Windows checkout
+ * ends them in CRLF, and the page would differ by a byte a line. */
+const source = (file: string) => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+
 /** Packages admitted to all browser bundles: their notices and audit share
  * this list, and every build layer rejects an unlisted package. */
 export const BUNDLED = ["preact", "@preact/signals", "@preact/signals-core", "zod", "liqe", "nearley"];
@@ -29,7 +33,7 @@ function notice(): string {
     // A package's licence, named LICENSE, or LICENSE.txt as nearley's.
     const dir = path.join(ROOT, "node_modules", name),
       file = ["LICENSE", "LICENSE.txt"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f)) ?? "LICENSE";
-    const text = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+    const text = source(file);
     return { name, lines: text.match(copyright) ?? [], terms: text.replace(copyright, "").replace(/\n{3,}/g, "\n\n") };
   });
   if (read.some((l) => !l.lines.length)) throw new Error("each bundled package's LICENSE is to name its copyright");
@@ -86,8 +90,8 @@ const options: esbuild.BuildOptions = {
 
 /** The template: the shell with the style and the script put in. */
 function template(script: string): string {
-  const shell = fs.readFileSync(path.join(PAGE, "index.html"), "utf8");
-  const style = fs.readFileSync(path.join(PAGE, "style.css"), "utf8");
+  const shell = source(path.join(PAGE, "index.html"));
+  const style = source(path.join(PAGE, "style.css"));
   const once = (text: string, part: string) => text.split(part).length === 2;
   if (!once(shell, "<style></style>")) throw new Error("page/index.html is to hold one empty <style></style>");
   if (!once(shell, '<script type="module"></script>'))
@@ -144,10 +148,10 @@ function generated(after = ""): esbuild.Plugin {
         return { contents: built.source, loader: "js", watchFiles: built.files };
       });
       build.onLoad({ filter: /^cat:shell$/, namespace: "cat" }, () => {
-        const html = fs.readFileSync(path.join(PAGE, "index.html"), "utf8");
+        const html = source(path.join(PAGE, "index.html"));
         const shell = /<body>([\s\S]*?)<script type="text\/plain"/.exec(html)?.[1];
         if (!shell || /<script\b/i.test(shell)) throw new Error("the viewer shell must be static markup");
-        const style = fs.readFileSync(path.join(PAGE, "style.css"), "utf8");
+        const style = source(path.join(PAGE, "style.css"));
         return {
           contents: `export const shell=${JSON.stringify(shell)}; export const style=${JSON.stringify(style)};`,
           loader: "js",
