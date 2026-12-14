@@ -479,6 +479,16 @@ hidden lanes stay hidden, and the tooltip names a folded group or activity
 outside the visible time range. These rows do not change counts or exports.
 **Align** or Esc leaves.
 
+**Along tokens** or **Along cost** lays sessions and turns along their model
+requests instead of their time: each row starts at 0, and a mark sits where
+the row's requests made before it add up to. Between two requests the place
+does not move, so a call is only as wide as the requests made while it ran.
+A session counts its subagents' requests, and a turn the requests of the
+subagents it started; pointing at a row's name gives their part. A request
+with no known price counts $0 along cost, and the row says how many there
+are. The order then puts the most tokens or the costliest first. It compares
+what like work consumed, and what each had done after the same amount.
+
 ## Order
 
 **Order** sorts each group's lanes:

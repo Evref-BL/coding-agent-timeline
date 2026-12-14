@@ -93,11 +93,19 @@ export function priceTip(models) {
   );
 }
 export const fmtN = (n) =>
-  (n = +n || 0) >= 1e6
-    ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M"
-    : n >= 1e4
-      ? Math.round(n / 1e3) + "k"
-      : n.toLocaleString();
+  (n = +n || 0) >= 1e9
+    ? (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + "B"
+    : n >= 1e6
+      ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M"
+      : n >= 1e4
+        ? Math.round(n / 1e3) + "k"
+        : n.toLocaleString();
+/** An amount on a ruler: a token count in k, M or B, without the zeros
+ * a round step needs not. */
+export const fmtAmount = (n) => {
+  const [d, u] = n >= 1e9 ? [1e9, "B"] : n >= 1e6 ? [1e6, "M"] : n >= 1e3 ? [1e3, "k"] : [1, ""];
+  return +(n / d).toPrecision(3) + u;
+};
 // An API error's reason: its HTTP status, or the connection's error code.
 export const apiReason = (r) => (/^\d{3}$/.test(r) ? "HTTP " + r : r === "error" ? "no reason given" : r);
 // A link from the data opens only a web page.

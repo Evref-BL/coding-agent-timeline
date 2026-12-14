@@ -11,7 +11,21 @@ import { D, P, cD, cDe, cF, cS, cT, turnName } from "../data.ts";
 import { fmt, fmtDur } from "../format.ts";
 import { $ } from "../dom.ts";
 import { settled } from "../state.ts";
-import { align, alignBy, alignOpen, alignUnits, along, relayAlign, showRelated, sortAlign } from "../align.ts";
+import {
+  align,
+  alignAlong,
+  alignBy,
+  alignOpen,
+  alignUnits,
+  along,
+  alongText,
+  relayAlign,
+  showRelated,
+  sortAlign,
+  usageLine,
+  usageUnit,
+  type Along,
+} from "../align.ts";
 
 /** Nothing while Align is closed: its place goes, empty. */
 function AlignBar() {
@@ -35,6 +49,22 @@ function AlignBar() {
         ))}
       </select>
       <select
+        id="alignAlong"
+        aria-label="Along"
+        title={
+          usageUnit(at.by)
+            ? "Lay each row along its time, or along its model requests' tokens or cost, subagents included"
+            : "Only sessions and turns have model requests to lay along"
+        }
+        disabled={!usageUnit(at.by)}
+        value={at.along}
+        onChange={(e) => alignAlong(e.currentTarget.value as Along)}
+      >
+        <option value="time">Along time</option>
+        <option value="tokens">Along tokens</option>
+        <option value="cost">Along cost</option>
+      </select>
+      <select
         id="alignSort"
         aria-label="Order"
         title="In what order"
@@ -42,7 +72,9 @@ function AlignBar() {
         onChange={(e) => sortAlign(e.currentTarget.value)}
       >
         <option value="start">By start</option>
-        <option value="length">Longest first</option>
+        <option value="length">
+          {at.along === "tokens" ? "Most tokens first" : at.along === "cost" ? "Costliest first" : "Longest first"}
+        </option>
       </select>
       <button
         id="alignRelated"
@@ -67,7 +99,10 @@ export function mountAlign() {
  * the pointer is. */
 export function alignTip(h): ComponentChildren {
   const R = h.R,
-    from = (t: number) => <div class="k">{`+${fmtDur(t - R.a)} from its start · ${fmt(t)}`}</div>;
+    usage = align.along !== "time",
+    // Along usage, where it is along the row, and its time all the same.
+    place = (t: number) => (usage ? `${alongText(R.at(t))} · ` : ""),
+    from = (t: number) => <div class="k">{`${place(t)}+${fmtDur(t - R.a)} from its start · ${fmt(t)}`}</div>;
   if (R.related) {
     const at =
         h.kind === "call"
@@ -84,9 +119,13 @@ export function alignTip(h): ComponentChildren {
       <>
         <b>{R.name}</b>
         <div class="k">{R.reason}</div>
-        <div class="k">Aligned to {R.subject}'s start; original times are kept.</div>
+        <div class="k">
+          {usage
+            ? `Placed by ${R.subject}'s ${align.along === "cost" ? "cost" : "tokens"} at each time; original times are kept.`
+            : `Aligned to ${R.subject}'s start; original times are kept.`}
+        </div>
         {at != null ? (
-          <div class="k">{`Linked ${activity} · ${at < R.a ? "−" : "+"}${fmtDur(Math.abs(at - R.a))} · ${fmt(at)}`}</div>
+          <div class="k">{`Linked ${activity} · ${place(at)}${at < R.a ? "−" : "+"}${fmtDur(Math.abs(at - R.a))} · ${fmt(at)}`}</div>
         ) : null}
         {R.groupFolded ? <div class="k">Shown here from the folded {R.U.name.toLowerCase()} group.</div> : null}
         {R.outside ? <div class="k">Includes linked activity outside the visible time range.</div> : null}
@@ -108,7 +147,7 @@ export function alignTip(h): ComponentChildren {
         <>
           <b>{D.tools[cT[i]]}</b> <span class="k">{`· ${fmtDur(cD[i])}`}</span>
           {D.details[cDe[i]] ? <div class="mono">{D.details[cDe[i]].slice(0, 100)}</div> : null}
-          <div class="k">{`+${fmtDur(cS[i] - R.a)} from its start${cF[i] & 2 ? " · failed" : ""}`}</div>
+          <div class="k">{`${place(cS[i])}+${fmtDur(cS[i] - R.a)} from its start${cF[i] & 2 ? " · failed" : ""}`}</div>
         </>
       );
     }
@@ -158,7 +197,8 @@ export function alignTip(h): ComponentChildren {
           {line}
         </div>
       ))}
-      {at ? <div class="k">{`+${at} from its start`}</div> : null}
+      {usage ? <div class="k">{usageLine(R)}</div> : null}
+      {at ? <div class="k">{`${at} from its start`}</div> : null}
     </>
   );
 }

@@ -21,6 +21,7 @@ import {
   tooltips,
   tooltip,
   starts,
+  press,
 } from "./helpers.ts";
 
 setUp();
@@ -1223,6 +1224,112 @@ test("Align's view stops at its rows' start and end, however far it is dragged o
   await page.mouse.up();
   assert.equal(await at(left), start, "a drag went before the rows' start");
   assert.deepEqual(errors, []);
+});
+
+test("Align along tokens or cost lays each session along its requests, its subagents' included, the most first", async () => {
+  const d = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+    ) as Record<string, any>,
+    tokens = (r: number[]) => r[3] + r[4] + r[5] + r[6],
+    totals = d.sessions.map((_: unknown, s: number) => {
+      const main = d.requests.filter((r: number[]) => r[1] === s),
+        sub = d.agentRequests.filter((r: number[]) => d.agents[r[1]][0] === s);
+      return {
+        s,
+        n: main.length + sub.length,
+        sub: sub.length,
+        tokens: [...main, ...sub].reduce((t, r) => t + tokens(r), 0),
+      };
+    }),
+    top = totals.toSorted((x: any, y: any) => y.tokens - x.tokens)[0];
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await press("All");
+  await page.locator("#alignBtn").click();
+  await page.locator("#alignSort").selectOption("length");
+  assert.equal(await page.locator("#alignSort option:checked").innerText(), "Longest first");
+  await page.locator("#alignAlong").selectOption("tokens");
+  assert.equal(await page.locator("#alignSort option:checked").innerText(), "Most tokens first");
+  const box = (await page.locator("#align").boundingBox())!,
+    tip = page.locator("#tip");
+  // The first row, by its name: the session with the most tokens.
+  await page.mouse.move(box.x + 60, box.y + 28 + 12);
+  const lines = (await tip.innerText()).split("\n");
+  assert.equal(
+    lines.at(-1),
+    `${fmt(top.tokens)} tokens in ${top.n} requests${top.sub ? ` · ${fmt(totals[top.s].tokens - mainOf(top.s))} tokens of it by subagents, in ${top.sub} requests` : ""}`,
+  );
+  // The ruler and the cursor count tokens from 0, never below.
+  await page.mouse.move(box.x + 214, box.y + 28 + 12);
+  assert.equal(await page.locator("#cursorAt").innerText(), "0 tokens");
+  await page.mouse.move(box.x + box.width * 0.6, box.y + 28 + 12);
+  assert.match(await page.locator("#cursorAt").innerText(), /^[\d.]+k? tokens$/);
+  // A session with no request says so, and goes last.
+  assert.equal(totals.filter((x: any) => !x.n).length, 1);
+  await page.mouse.move(box.x + 60, box.y + 28 + 12);
+  for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 400);
+  await page.mouse.move(box.x + 60, box.y + box.height - 20);
+  assert.equal((await tip.innerText()).split("\n").at(-1), "No model requests recorded");
+  await page.mouse.move(box.x + 60, box.y + 28 + 12);
+  for (let i = 0; i < 10; i++) await page.mouse.wheel(0, -400);
+
+  await page.locator("#alignAlong").selectOption("cost");
+  assert.equal(await page.locator("#alignSort option:checked").innerText(), "Costliest first");
+  await page.mouse.move(box.x + 60, box.y + 28 + 12);
+  assert.match((await tip.innerText()).split("\n").at(-1)!, /^\$[\d.]+ in \d+ requests/);
+  // A turn holds the requests of the subagents it started.
+  await page.locator("#alignAlong").selectOption("tokens");
+  await page.locator("#alignBy").selectOption("turns");
+  const turns = d.prompts
+      .map((p: any, k: number) => {
+        const main = d.requests.filter((r: number[]) => r[2] === k),
+          sub = d.agentRequests.filter((r: number[]) => r[8] === k);
+        return {
+          k,
+          kind: p.k,
+          n: main.length + sub.length,
+          sub,
+          tokens: [...main, ...sub].reduce((t, r) => t + tokens(r), 0),
+        };
+      })
+      .filter((x: any) => x.kind !== 4),
+    topTurn = turns.toSorted((x: any, y: any) => y.tokens - x.tokens)[0];
+  // The third, a turn that started a subagent: its requests are counted
+  // in it, and given apart. A turn's row is 30 px and 4 a kind high.
+  const third = turns.toSorted((x: any, y: any) => y.tokens - x.tokens)[2],
+    subTokens = third.sub.reduce((t: number, r: number[]) => t + tokens(r), 0);
+  assert.ok(third.sub.length, "the fixture's third turn started no subagent with requests");
+  await page.mouse.move(box.x + 60, box.y + 28 + 2 * (30 + 6 * 4) + 12);
+  assert.equal(
+    (await tip.innerText()).split("\n").at(-1),
+    `${fmt(third.tokens)} tokens in ${third.n} requests · ${fmt(subTokens)} tokens of it by subagents, in ${third.sub.length} requests`,
+  );
+  await page.mouse.move(box.x + 60, box.y + 28 + 12);
+  assert.match(
+    (await tip.innerText()).split("\n").at(-1)!,
+    new RegExp(`^${fmt(topTurn.tokens)} tokens in ${topTurn.n} requests`),
+  );
+  await page.locator("#alignBy").selectOption("sessions");
+  // Along time again, as it was.
+  await page.locator("#alignAlong").selectOption("time");
+  assert.equal(await page.locator("#alignSort option:checked").innerText(), "Longest first");
+  // Repositories have no requests: time only.
+  await page.locator("#alignBy").selectOption("repos");
+  assert.equal(await page.locator("#alignAlong").isDisabled(), true);
+  assert.equal(await page.locator("#alignAlong").inputValue(), "time");
+  assert.deepEqual(errors, []);
+
+  function mainOf(s: number) {
+    return d.requests.filter((r: number[]) => r[1] === s).reduce((t: number, r: number[]) => t + tokens(r), 0);
+  }
+  function fmt(n: number) {
+    return n >= 1e9
+      ? (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + "B"
+      : n >= 1e6
+        ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M"
+        : n >= 1e4
+          ? Math.round(n / 1e3) + "k"
+          : n.toLocaleString();
+  }
 });
 
 test("Align's inspection cursor shows signed elapsed time and follows its changing view", async () => {

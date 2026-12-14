@@ -3,8 +3,11 @@ import { env } from "./environment.ts";
 
 import {
   D,
+  AG,
+  AREQ,
   P,
   PROMPT_KINDS,
+  REQ,
   turnName,
   RT,
   S,
@@ -22,6 +25,7 @@ import {
   pCommits,
   pPrs,
   prRepo,
+  sessReqs,
   pEnd,
   prsBy,
   relBy,
@@ -32,7 +36,7 @@ import {
   wEnd,
 } from "./data.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
-import { dateOf, dfDay, fmt, fmtDur, fmtWork } from "./format.ts";
+import { dateOf, dfDay, fmt, fmtAmount, fmtDur, fmtN, fmtUsd, fmtWork } from "./format.ts";
 import { colors, markOn, settleView, state, view, type Range } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $, actx, alignC, tip } from "./dom.ts";
@@ -84,14 +88,15 @@ const AH_STEPS = [
   30 * 86400,
 ];
 const prEnd = (p) => p.m ?? p.c ?? nowRel;
-// Calls as a thin row per kind, from t0, between rows y0 and y0 + 4 * kinds.
-function alignCalls(c, list, t0, y0, w) {
+// Calls as a thin row per kind, along the row R, between rows y0 and
+// y0 + 4 * kinds.
+function alignCalls(c, list, R, y0, w) {
   for (const i of list) {
     if (cF[i] & 1 && !markOn("subagent")) continue;
     const r = kRow[cK[i]];
     if (r < 0) continue;
-    const x1 = Math.max(GUTTER, axOf(cS[i] - t0)),
-      x2 = axOf(cS[i] + cD[i] - t0);
+    const x1 = Math.max(GUTTER, axOf(R.at(cS[i]))),
+      x2 = axOf(R.at(cS[i] + cD[i]));
     if (x2 < GUTTER || x1 > w) continue;
     c.fillStyle = colors.kinds[cK[i]];
     c.globalAlpha = cF[i] & 1 ? 0.45 : 1;
@@ -103,10 +108,10 @@ function alignCalls(c, list, t0, y0, w) {
   }
   c.globalAlpha = 1;
 }
-function callAt(list, t0, el, tol, kr) {
+function callAt(list, R, el, tol, kr) {
   for (const i of list) {
     if (kRow[cK[i]] !== kr || (cF[i] & 1 && !markOn("subagent"))) continue;
-    if (cS[i] - t0 - tol <= el && cS[i] + cD[i] - t0 + tol >= el) return i;
+    if (R.at(cS[i]) - tol <= el && R.at(cS[i] + cD[i]) + tol >= el) return i;
   }
   return -1;
 }
@@ -143,16 +148,16 @@ const ALIGN_UNITS = {
     draw(c, R, y, w) {
       c.fillStyle = colors["ink-3"];
       for (const k of R.prompts || sessPrompts[R.s]) {
-        const x1 = axOf(P[k].t - R.a),
-          x2 = axOf(wEnd[k] - R.a);
+        const x1 = axOf(R.at(P[k].t)),
+          x2 = axOf(R.at(wEnd[k]));
         if (x2 >= GUTTER && x1 <= w)
           c.fillRect(Math.max(GUTTER, x1), y + 12, Math.max(1, Math.min(w, x2) - Math.max(GUTTER, x1)), 2);
       }
-      alignCalls(c, R.calls || sessCalls[R.s], R.a, y + 16, w);
+      alignCalls(c, R.calls || sessCalls[R.s], R, y + 16, w);
       c.fillStyle = colors.ink;
       for (const k of R.prompts || sessPrompts[R.s]) {
         if (P[k].k === 4 && !markOn("+notification")) continue;
-        const xx = axOf(P[k].t - R.a);
+        const xx = axOf(R.at(P[k].t));
         if (xx > GUTTER - 4 && xx < w + 4) triangle(c, xx, y + 3);
       }
     },
@@ -161,7 +166,7 @@ const ALIGN_UNITS = {
         let best = -1,
           d0 = tol;
         for (const k of R.prompts || sessPrompts[R.s]) {
-          const d = Math.abs(P[k].t - R.a - el);
+          const d = Math.abs(R.at(P[k].t) - el);
           if (d <= d0) {
             d0 = d;
             best = k;
@@ -169,7 +174,7 @@ const ALIGN_UNITS = {
         }
         if (best >= 0) return { kind: "prompt", k: best };
       }
-      const i = callAt(R.calls || sessCalls[R.s], R.a, el, tol, Math.floor((dy - 16) / 4));
+      const i = callAt(R.calls || sessCalls[R.s], R, el, tol, Math.floor((dy - 16) / 4));
       return i >= 0 ? { kind: "call", i } : null;
     },
     tip: (R) => [
@@ -198,27 +203,27 @@ const ALIGN_UNITS = {
     },
     draw(c, R, y, w) {
       const k = R.k,
-        x1 = Math.max(GUTTER, axOf(0)),
-        x2 = axOf(wEnd[k] - R.a);
+        x1 = Math.max(GUTTER, axOf(R.at(R.a))),
+        x2 = axOf(R.at(wEnd[k]));
       c.fillStyle = colors["ink-3"];
       if (x2 > x1) c.fillRect(x1, y + 12, Math.min(w, x2) - x1, 2);
-      alignCalls(c, pCalls[k], R.a, y + 16, w);
+      alignCalls(c, pCalls[k], R, y + 16, w);
       c.fillStyle = colors.ink;
-      const xx = axOf(0);
+      const xx = axOf(R.at(R.a));
       if (xx > GUTTER - 4) triangle(c, xx, y + 3);
       // The agent's messages, ticks along the top.
       c.fillStyle = colors["ink-2"];
       for (const off of P[k].am || []) {
-        const mx = axOf(off);
+        const mx = axOf(R.at(R.a + off));
         if (mx >= GUTTER && mx <= w) c.fillRect(mx, y + 4, 1, 5);
       }
       for (const off of P[k].aa || []) {
-        const mx = axOf(off);
+        const mx = axOf(R.at(R.a + off));
         if (mx >= GUTTER && mx <= w) c.fillRect(mx - 0.5, y + 1, 2, 9);
       }
     },
     hit(R, el, dy, tol) {
-      const i = callAt(pCalls[R.k], R.a, el, tol, Math.floor((dy - 16) / 4));
+      const i = callAt(pCalls[R.k], R, el, tol, Math.floor((dy - 16) / 4));
       return i >= 0 ? { kind: "call", i } : null;
     },
     tip: (R) => [
@@ -250,8 +255,8 @@ const ALIGN_UNITS = {
       const r = R.r;
       (R.prs || prsBy[r] || []).forEach((i, n) => {
         const p = D.prs[i],
-          x1 = Math.max(GUTTER, axOf(p.a - R.a)),
-          x2 = Math.min(w, axOf(prEnd(p) - R.a));
+          x1 = Math.max(GUTTER, axOf(R.at(p.a))),
+          x2 = Math.min(w, axOf(R.at(prEnd(p))));
         if (x2 < GUTTER || x1 > w) return;
         c.fillStyle = p.m != null ? colors.pr : colors.surface;
         c.strokeStyle = colors.pr;
@@ -260,11 +265,11 @@ const ALIGN_UNITS = {
       });
       c.fillStyle = colors.ink;
       for (const i of R.commits || commitsBy[r] || []) {
-        const x = axOf(D.commits[i][0] - R.a);
+        const x = axOf(R.at(D.commits[i][0]));
         if (x >= GUTTER && x <= w) c.fillRect(x - 0.5, y + 6, 1.5, 11);
       }
       for (const i of (R.related ? [] : relBy[r]) || []) {
-        const x = axOf(D.releases[i].t - R.a);
+        const x = axOf(R.at(D.releases[i].t));
         if (x < GUTTER || x > w) continue;
         c.beginPath();
         c.moveTo(x, y + 4);
@@ -281,7 +286,7 @@ const ALIGN_UNITS = {
           let best = -1,
             d0 = tol;
           for (const i of list) {
-            const d = Math.abs(at(i) - R.a - el);
+            const d = Math.abs(R.at(at(i)) - el);
             if (d <= d0) {
               d0 = d;
               best = i;
@@ -300,8 +305,8 @@ const ALIGN_UNITS = {
         (i, n) =>
           dy >= 19 + (n % 2) * 5 &&
           dy < 25 + (n % 2) * 5 &&
-          D.prs[i].a - R.a - tol <= el &&
-          prEnd(D.prs[i]) - R.a + tol >= el,
+          R.at(D.prs[i].a) - tol <= el &&
+          R.at(prEnd(D.prs[i])) + tol >= el,
       );
       return pr != null ? { kind: "pr", i: pr } : null;
     },
@@ -337,20 +342,20 @@ RT.forEach((t, rt) => {
     },
     draw(c, R, y, w) {
       const it = t.items[R.i],
-        x1 = Math.max(GUTTER, axOf(0)),
-        x2 = Math.min(w, axOf(R.b - R.a));
+        x1 = Math.max(GUTTER, axOf(R.at(R.a))),
+        x2 = Math.min(w, axOf(R.at(R.b)));
       c.fillStyle = colors["ink-3"];
       if (!R.related && x2 > x1) c.fillRect(x1, y + 10, x2 - x1, 1);
       c.fillStyle = t.color || colors.accent;
       c.globalAlpha = 0.55;
       for (const r of R.related ? [] : it.r) {
-        const a = Math.max(GUTTER, axOf(r[0] - R.a)),
-          b = Math.min(w, axOf(r[1] - R.a));
+        const a = Math.max(GUTTER, axOf(R.at(r[0]))),
+          b = Math.min(w, axOf(R.at(r[1])));
         if (b > a || (b >= GUTTER && a <= w)) c.fillRect(a, y + 6, Math.max(1, b - a), 9);
       }
       c.globalAlpha = 1;
       for (const i of R.calls || t.itemCalls[R.i]) {
-        const x = axOf(cS[i] - R.a);
+        const x = axOf(R.at(cS[i]));
         if (x < GUTTER || x > w) continue;
         c.fillStyle = cF[i] & 2 ? colors.critical : colors.kinds[cK[i]];
         c.fillRect(x - 0.5, y + 19, 1.5, 9);
@@ -361,7 +366,7 @@ RT.forEach((t, rt) => {
         let best = -1,
           d0 = tol;
         for (const i of R.calls || t.itemCalls[R.i]) {
-          const d = Math.abs(cS[i] - R.a - el);
+          const d = Math.abs(R.at(cS[i]) - el);
           if (d <= d0) {
             d0 = d;
             best = i;
@@ -369,7 +374,7 @@ RT.forEach((t, rt) => {
         }
         return best >= 0 ? { kind: "call", i: best } : null;
       }
-      const r = R.related ? null : t.items[R.i].r.find((r) => r[0] - R.a - tol <= el && r[1] - R.a + tol >= el);
+      const r = R.related ? null : t.items[R.i].r.find((r) => R.at(r[0]) - tol <= el && R.at(r[1]) + tol >= el);
       return r ? { kind: "run", r } : null;
     },
     tip: (R) => [
@@ -379,9 +384,106 @@ RT.forEach((t, rt) => {
     open: (R) => pick("item", R.i, false, rt),
   };
 });
-/** Align while it is open: what it aligns, and in what order. */
+// ---- Along time or usage ------------------------------------------------------
+// What the rows are laid along: the time from each row's start, or the
+// tokens or the cost of its model requests, from 0. A row's place for a time
+// is the sum of its requests made by then: between two requests it does not
+// move. A session's sum holds its subagents' requests, and a turn's the
+// requests of the subagents it started.
+export type Along = "time" | "tokens" | "cost";
+const AXES: Record<Along, { least: number; min: number; max: number }> = {
+  time: { least: 60, min: 5, max: 90 * 86400 },
+  tokens: { least: 1000, min: 100, max: 1e13 },
+  cost: { least: 0.01, min: 0.001, max: 1e7 },
+};
+const HAS_REQUESTS = REQ.length + AREQ.length > 0;
+/** Whether the unit `by` has rows of model requests to lay along. */
+export const usageUnit = (by: string) => HAS_REQUESTS && (by === "sessions" || by === "turns");
+const alongOf = (by: string): Along =>
+  usageUnit(by) && (alignPref.along === "tokens" || alignPref.along === "cost") ? alignPref.along : "time";
+// Each session's subagents' requests, and each turn's own and its
+// subagents'.
+const sessAgentReqs = S.map(() => []),
+  turnReqs = P.map(() => []),
+  turnAgentReqs = P.map(() => []);
+AREQ.forEach((r, j) => {
+  sessAgentReqs[AG[r[1]][0]]?.push(j);
+  if (r[8] >= 0) turnAgentReqs[r[8]]?.push(j);
+});
+REQ.forEach((r, j) => {
+  if (r[2] >= 0) turnReqs[r[2]].push(j);
+});
+const reqAmount = (r, along: Along) => (along === "cost" ? r[7] || 0 : r[3] + r[4] + r[5] + r[6]);
+/** A row's usage along `along`: its requests' times and running sums, its
+ * total, the subagents' part of it, how many requests and how many have no
+ * known price. */
+function usageOf(main: number[], sub: number[], along: Along) {
+  const list = [...main.map((j) => [REQ[j], 0] as const), ...sub.map((j) => [AREQ[j], 1] as const)].sort(
+      (x, y) => x[0][0] - y[0][0],
+    ),
+    ts = new Float64Array(list.length),
+    sums = new Float64Array(list.length);
+  let total = 0,
+    bySubagents = 0,
+    unpriced = 0;
+  list.forEach(([r, subagent], n) => {
+    const v = reqAmount(r, along);
+    total += v;
+    if (subagent) bySubagents += v;
+    if (r[7] == null) unpriced++;
+    ts[n] = r[0];
+    sums[n] = total;
+  });
+  return { along, ts, sums, total, bySubagents, n: list.length, subagents: sub.length, unpriced };
+}
+/** The axis of the row R: from a time to its place along it. */
+function axisOf(R, along: Along) {
+  if (along === "time") return (t: number) => t - R.a;
+  const use = usageOf(
+    R.s != null ? sessReqs[R.s] : turnReqs[R.k],
+    R.s != null ? sessAgentReqs[R.s] : turnAgentReqs[R.k],
+    along,
+  );
+  R.use = use;
+  if (use.n) R.b = Math.max(R.b, use.ts[use.n - 1]);
+  const { ts, sums } = use;
+  return (t: number) => {
+    if (t <= R.a) return 0;
+    let lo = 0,
+      hi = ts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (ts[mid] <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo ? sums[lo - 1] : 0;
+  };
+}
+/** A place along the axis, as the ruler and the cursor write it. */
+export function alongText(v: number, along: Along = align?.along ?? "time") {
+  if (along === "time") return v ? `${v < 0 ? "−" : "+"}${fmtDur(Math.abs(v))}` : "start";
+  if (v <= 0) return along === "cost" ? "$0" : "0 tokens";
+  return along === "cost" ? `$${+v.toPrecision(3)}` : `${fmtAmount(v)} tokens`;
+}
+/** An amount of usage, as a row's line writes it. */
+const amountText = (v: number, along: Along) => (along === "cost" ? fmtUsd(v) : `${fmtN(v)} tokens`);
+/** A row's usage, in a line: its total, its subagents' part, and its
+ * requests. */
+export function usageLine(R) {
+  const u = R.use;
+  if (!u?.n) return "No model requests recorded";
+  return [
+    `${amountText(u.total, u.along)} in ${counted(u.n, "request")}`,
+    u.subagents && `${amountText(u.bySubagents, u.along)} of it by subagents, in ${counted(u.subagents, "request")}`,
+    u.along === "cost" && u.unpriced && `${counted(u.unpriced, "request")} without a known price, counted $0`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+/** Align while it is open: what it aligns, along what, and in what order. */
 interface Aligned {
   by: string;
+  along: Along;
   sort: "start" | "length";
   related: boolean;
 }
@@ -393,10 +495,16 @@ export const alignOpen: ReadonlySignal<Readonly<Aligned> | null> = aligned;
  * `r`. */
 export const alignUnits = (r: Range) =>
   Object.entries(ALIGN_UNITS).map(([k, u]) => [k, u.name, u.rows(r).length] as const);
-// The rows of the unit `by` in view, in their order.
+// The rows of the unit `by` in view, along their axis, in their order.
 function rowsOf(by) {
-  const rows = ALIGN_UNITS[by].rows(view);
-  rows.sort(alignPref.sort === "length" ? (x, y) => y.b - y.a - (x.b - x.a) : (x, y) => x.lane - y.lane || x.a - y.a);
+  const along = alongOf(by),
+    rows = ALIGN_UNITS[by].rows(view).map((R) => {
+      R.at = axisOf(R, along);
+      if (R.use) R.meta = `${R.use.n ? amountText(R.use.total, along) : "No requests"} · ${R.meta}`;
+      return R;
+    }),
+    len = (R) => R.at(R.b) - R.at(R.a);
+  rows.sort(alignPref.sort === "length" ? (x, y) => len(y) - len(x) : (x, y) => x.lane - y.lane || x.a - y.a);
   const subjects = rows.map((R) => ({ ...R, U: ALIGN_UNITS[by] }));
   return alignPref.related ? relatedRows(by, subjects) : subjects;
 }
@@ -420,6 +528,8 @@ function relatedRows(by, subjects) {
     }
     row.related = true;
     row.anchor = subject.a;
+    row.at = subject.at;
+    row.use = subject.use;
     row.a = subject.a;
     row.b = last;
     row.min = first;
@@ -618,11 +728,12 @@ function relatedRows(by, subjects) {
 // Lays `rows` out from their start, the longest in the width.
 function layAlign(by, rows) {
   // A little room before the start, for what happens at once.
+  const along = alongOf(by);
   let first = 0,
-    last = 60;
+    last = AXES[along].least;
   for (const R of rows) {
-    first = Math.min(first, (R.min ?? R.a) - R.a);
-    last = Math.max(last, R.b - R.a);
+    first = Math.min(first, R.at(R.min ?? R.a));
+    last = Math.max(last, R.at(R.b));
   }
   // A little room after the end too: the two make 4% of the width.
   const span = (last - first) / 0.96;
@@ -634,6 +745,7 @@ function layAlign(by, rows) {
   });
   align = {
     by,
+    along,
     U: ALIGN_UNITS[by],
     rows,
     tops,
@@ -658,6 +770,7 @@ function keepInRows() {
 const rowHeight = (R) => (R.related ? 28 : R.U.h());
 function openAlign(by = alignPref.by) {
   if (!align) hideAlignCursor();
+  hideTip();
   if (!ALIGN_UNITS[by]) by = "sessions";
   alignPref.by = by;
   try {
@@ -669,6 +782,7 @@ function openAlign(by = alignPref.by) {
   settleView();
   aligned.value = Object.freeze({
     by,
+    along: alongOf(by),
     sort: alignPref.sort === "length" ? "length" : "start",
     related: !!alignPref.related,
   });
@@ -697,6 +811,11 @@ export function closeAlign() {
 /** Aligns the unit `by`: sessions, turns, repositories or a kind of
  * resource. */
 export const alignBy = (by: string) => openAlign(by);
+/** Lays the rows along `along`: time, or their requests' tokens or cost. */
+export function alignAlong(along: Along) {
+  alignPref.along = along;
+  openAlign(align.by);
+}
 /** Aligns them in the order `sort`: by start, or the longest first. */
 export function sortAlign(sort: string) {
   alignPref.sort = sort;
@@ -745,12 +864,12 @@ function placeAlignCursor(clientX: number, clientY: number) {
   c.classList.toggle("aligning", !!alignCursor);
   c.hidden = !alignCursor;
   if (!alignCursor || !align) return;
-  const elapsed = aeOf(x);
+  const at = aeOf(x);
   c.style.left = x + "px";
   c.style.top = AXIS + "px";
   c.style.height = aH() - AXIS + "px";
   c.classList.toggle("flip", x > aW() - 130);
-  $("cursorAt").textContent = `${elapsed < 0 ? "−" : "+"}${fmtDur(Math.abs(elapsed))}`;
+  $("cursorAt").textContent = alongText(at);
 }
 function hideAlignCursor() {
   alignCursor = null;
@@ -767,7 +886,7 @@ function drawAlign() {
   c.fillStyle = colors.surface;
   c.fillRect(0, 0, w, h);
   const px = w - GUTTER - 10,
-    step = AH_STEPS.find((s) => (px * s) / align.span >= 80) || 60 * 86400;
+    step = rulerStep(align.span, px);
   c.textBaseline = "middle";
   if (!align.rows.length) {
     c.fillStyle = colors["ink-3"];
@@ -800,11 +919,18 @@ function drawAlign() {
     c.beginPath();
     c.rect(GUTTER, y, w - GUTTER, h0);
     c.clip();
-    const a0 = Math.max(GUTTER, axOf(0)),
-      b0 = Math.min(w, axOf(R.b - R.a));
-    c.fillStyle = colors["surface-2"];
-    if (b0 > a0) c.fillRect(a0, y + 2, b0 - a0, h0 - 5);
-    R.U.draw(c, R, y, w);
+    if (align.along !== "time" && !R.use?.n) {
+      // Nothing to lay along usage: no place for its marks.
+      c.fillStyle = colors["ink-3"];
+      c.font = "11px system-ui, -apple-system, sans-serif";
+      c.fillText("No model requests recorded", Math.max(GUTTER, axOf(0)) + 6, y + h0 / 2);
+    } else {
+      const a0 = Math.max(GUTTER, axOf(R.at(R.a))),
+        b0 = Math.min(w, axOf(R.at(R.b)));
+      c.fillStyle = colors["surface-2"];
+      if (b0 > a0) c.fillRect(a0, y + 2, b0 - a0, h0 - 5);
+      R.U.draw(c, R, y, w);
+    }
     c.restore();
     c.fillStyle = colors.grid;
     c.fillRect(0, y + h0 - 1, w, 1);
@@ -816,14 +942,23 @@ function drawAlign() {
   c.fillRect(0, AXIS - 1, w, 1);
   c.textAlign = "left";
   c.font = "11px system-ui, -apple-system, sans-serif";
-  for (let t = Math.ceil(align.x0 / step) * step; t <= align.x0 + align.span; t += step) {
-    const x = axOf(t);
-    if (x < GUTTER) continue;
+  for (let n = Math.ceil(align.x0 / step); n * step <= align.x0 + align.span; n++) {
+    const t = n * step,
+      x = axOf(t);
+    if (x < GUTTER || (t < 0 && align.along !== "time")) continue;
     c.fillStyle = colors.grid;
     c.fillRect(Math.round(x), AXIS, 1, h - AXIS);
     c.fillStyle = colors["ink-2"];
-    c.fillText(t ? `${t < 0 ? "−" : "+"}${fmtDur(Math.abs(t))}` : "start", x + 4, AXIS / 2);
+    c.fillText(alongText(t).replace(" tokens", ""), x + 4, AXIS / 2);
   }
+}
+/** The ruler's step over `px` pixels: a step of time, else 1, 2 or 5 of a
+ * power of ten, each 80 pixels at least. */
+function rulerStep(span: number, px: number) {
+  if (align.along === "time") return AH_STEPS.find((s) => (px * s) / span >= 80) || 60 * 86400;
+  const least = (span * 80) / px,
+    p = 10 ** Math.floor(Math.log10(least));
+  return [1, 2, 5, 10].map((m) => m * p).find((s) => s >= least);
 }
 // What the pointer is on: a row, and in it what the unit says.
 function alignHit(e) {
@@ -839,7 +974,7 @@ function alignHit(e) {
 // How far into its row the pointer is, which the tooltip says on the row
 // where it is in it.
 export const along = (h) =>
-  h.kind === "row" && h.el != null && h.el >= 0 && h.el <= h.R.b - h.R.a ? fmtDur(h.el) : "";
+  h.kind === "row" && h.el != null && h.el > 0 && h.el <= h.R.at(h.R.b) ? alongText(h.el) : "";
 // What the tooltip was last rendered for: a move that stays on the same
 // thing, at the same place along its row, only moves it.
 let tipWas = null;
@@ -909,7 +1044,7 @@ env.listen(
     if (e.ctrlKey || e.metaKey) {
       const at = aeOf(e.offsetX),
         f = Math.exp(e.deltaY * 0.01);
-      align.span = Math.max(5, Math.min(90 * 86400, align.span * f));
+      align.span = Math.max(AXES[align.along].min, Math.min(AXES[align.along].max, align.span * f));
       align.x0 = at - ((e.offsetX - GUTTER) / (aW() - GUTTER - 10)) * align.span;
       keepInRows();
     } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
