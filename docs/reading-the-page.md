@@ -351,8 +351,10 @@ ran on its branch, and what followed its merge. It has three views:
   a follow-up can come the next day, but a pull request lasts only after its
   days.
 - **Two groups** splits the merged pull requests by the filter, which it
-  takes in its own field: those that a session it keeps worked on, and the
-  others. Their cost is by pull request or by 100 changed lines.
+  takes in its own field: those that a session it keeps worked on, and
+  those that another session worked on; one both worked on is in both.
+  Their cost is by pull request or by 100 changed lines, left out where
+  their models have no price.
 
 **Table** shows the last two views as tables. A pull request lasted when, 14
 days after its merge, no pull request had reverted it or followed it up.

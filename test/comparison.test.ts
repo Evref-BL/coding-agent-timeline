@@ -58,7 +58,7 @@ describe("a person's turns", () => {
     assert.equal(first.requests, 3);
     assert.equal(first.context, 95);
     assert.equal(first.cached, 80 / 96);
-    assert.equal(first.subagents, 0.25);
+    assert.equal(first.subagents, true);
     assert.equal(first.failed, 1);
   });
 
@@ -72,6 +72,31 @@ describe("a person's turns", () => {
     assert.equal(last.reply, 70);
     assert.equal(last.agent, 15);
   });
+});
+
+test("a turn's cost is unknown where a model it used has no price, and subagents tell by their calls", () => {
+  const d = data({
+    prompts: [
+      prompt(0, 0, 0, 10, { tk: [1, 1, 0, 0, 2], c: 0.5, mr: { "claude-opus-5-5": 1, "local-model": 1 } }),
+      prompt(0, 20, 0, 30, { tk: [1, 1, 0, 0, 1], c: 0.5, m: "<synthetic>" }),
+    ],
+    // A subagent's call, on a model so cheap its cost rounds to nothing.
+    calls: call(22, 1, 0, 1, 1),
+  });
+  const [first, second] = personTurns(d, (m) => m.startsWith("claude-"));
+  assert.equal(first.cost, null);
+  assert.equal(second.cost, 0.5);
+  assert.deepEqual([first.subagents, second.subagents], [false, true]);
+  // A turn still running is left out.
+  const c = compare(
+    d,
+    () => true,
+    () => false,
+    0,
+    () => true,
+    (s, t) => t >= 20,
+  );
+  assert.equal(c.groups[0].turns, 1);
 });
 
 describe("two groups compared", () => {

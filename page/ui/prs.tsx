@@ -502,7 +502,8 @@ function Groups() {
       <GroupFilter />
       {!both ? (
         <p class="meta">
-          {problem || "A filter splits the merged pull requests: those its sessions worked on, and the others."}
+          {problem ||
+            "A filter splits the merged pull requests: those its sessions worked on, and those other sessions worked on."}
         </p>
       ) : asTable.value ? (
         <Figures

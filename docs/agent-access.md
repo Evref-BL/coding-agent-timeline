@@ -743,7 +743,8 @@ checkout, or on a pull request `--repo` or `--state` leaves out. The two add
 up to what `cost` answers for the same scope.
 
 In the summary, `effort` gives the median cost, worktime, waits and replies
-of the `n` pull requests with requests; `outcome`, of the `n` merged, how
+of the `n` pull requests with requests, the cost of those whose models have
+a price; `outcome`, of the `n` merged, how
 many lasted, were reverted, followed up but not reverted, are still
 `waiting` out their 14 days, or are `unknown`: GitHub did not answer all
 that may have followed them.
@@ -766,9 +767,12 @@ coding-agent-timeline compare --all --split 2026-12-01
 
 There are two units. A person's turn runs from their prompt to their next,
 with the notifications between and its subagents' work; a turn that made no
-model request, such as `/clear`, counts for nothing. A merged pull request is
-a group's when one of its sessions worked on it, so one may be in both; with
-`--split`, its merge says its side.
+model request, such as `/clear`, counts for nothing, and the asking
+session's current turn is left out. A turn is in the time asked for, or on a
+side of `--split`, by its start, and counts whole. A merged pull request is
+a group's when one of its sessions worked on it, so one may be in both; its
+merge says its time. A group's query reads each session's fields over its
+whole time.
 
 `groups` says, for each group, what keeps it, its `sessions` with a turn, its
 `turns` and `prs`, the hosts, models and projects of its turns with their
@@ -777,12 +781,13 @@ measure gives `a` and `b`: the units counted, `n`, and their `median`, or
 for a share of turns its `share`, with a 95% `interval` from six units on.
 `apart` marks the measures whose two intervals do not overlap.
 
-- `turn`: its `cost` at API list prices, `tokens`, model `requests`, largest
-  `context`, the share of its input `cached`, the `agent`'s time in seconds
-  without the person's answers, and the person's `reply` before it, from the
-  end of the turn before. Then the share of turns that ran `subagents`,
-  `asked` the person, or had a `failed` call: most turns have none, so their
-  median would say nothing.
+- `turn`: its `cost` at API list prices, left out where a model it used has
+  no price; `tokens`, model `requests`, largest `context`, the share of its
+  input `cached`, the `agent`'s time in seconds without the person's
+  answers, and the person's `reply` before it, from the end of the turn
+  before. Then the share of turns that ran `subagents`, `asked` the person,
+  or had a `failed` call: most turns have none, so their median would say
+  nothing.
 - `pr`: its `cost`, its cost per 100 changed lines, `size`, and the `agent`'s
   time and the `person`'s, as `prs` gives them; absent where neither group
   merged one.

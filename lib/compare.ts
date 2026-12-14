@@ -2,10 +2,12 @@
 // took. The groups are the sessions two filters keep, or the work either
 // side of a time; the units, a person's turns and the merged pull requests.
 // See comparison.ts, which the page runs too.
-import { inWindow, scopeAnswer, scoped, stamp } from "./access.ts";
+import { currentOf, inWindow, scopeAnswer, scoped, stamp } from "./access.ts";
 import type { Scope, ScopeAnswer } from "./access.ts";
 import { sessionsData } from "./build/sessions-data.ts";
 import { TURN_SHARES, compare as compareData } from "./comparison.ts";
+import { priced } from "./cost.ts";
+import { priceRowOf } from "./data-rules.ts";
 import type { Both, Comparison, GroupFacts, Keeps, Lasting, Middle } from "./comparison.ts";
 import type { PageData } from "./data.ts";
 import { NotFound, readAll } from "./discovery.ts";
@@ -106,19 +108,27 @@ export function compare(o: CompareOptions): CompareAnswer | Missing {
     fb = o.against !== undefined ? groupFilter(o.against, "against") : null;
   let got;
   try {
-    got = scoped(o, (sources) =>
-      readAll(
-        sources,
-        () => {},
-        () => false,
-      ),
+    got = scoped(
+      o,
+      (sources) =>
+        readAll(
+          sources,
+          () => {},
+          () => false,
+        ),
+      undefined,
+      o.plugins,
     );
   } catch (e) {
     if (e instanceof NotFound) return e.missing;
     throw e;
   }
   const active = got.sessions.filter((s) => inWindow(s, o));
-  const window = [o.since ?? null, o.until ?? null] as const;
+  // The sessions whole, so that a turn across an end of the time asked for
+  // keeps all it took, and up to now, so that a pull request opened after
+  // them is theirs too: the time asked for keeps turns by their start, and
+  // pull requests by their merge, so none merged before it is read.
+  const window = [null, Date.now() / 1000] as const;
   const dir = o.cwd ?? process.cwd();
   const data: FilterData & Partial<Pick<PageData, "built" | "span">> =
     o.page !== undefined
@@ -141,6 +151,7 @@ export function compare(o: CompareOptions): CompareAnswer | Missing {
               github: true,
               refresh: false,
               dir,
+              window: [o.since ?? null, null],
             },
             true,
           );
@@ -162,6 +173,11 @@ export function compare(o: CompareOptions): CompareAnswer | Missing {
   const lo = o.since === undefined ? -Infinity : o.since - data.t0,
     hi = o.until === undefined ? Infinity : o.until - data.t0;
   const inScope = (s: number, t: number) => inSessions[s] && t >= lo && t < hi;
+  // The asking session's current turn has not ended: from its last prompt
+  // that a person sent.
+  const asking = currentOf(o, got.sessions),
+    asker = asking ? data.sessions.findIndex((s) => s.id === asking.id || s.uid === asking.id) : -1,
+    askedAt = Math.max(-Infinity, ...data.prompts.filter((p) => p.s === asker && p.k <= 2).map((p) => p.t));
   const facets = facetsOf(data);
   let a: Keeps, b: Keeps;
   if (fa) {
@@ -173,11 +189,15 @@ export function compare(o: CompareOptions): CompareAnswer | Missing {
     a = (_: number, t: number) => t < at;
     b = (_: number, t: number) => t >= at;
   }
+  const prices = "prices" in data ? (data as PageData).prices : undefined;
   const c: Comparison = compareData(
     data,
     (s, t) => inScope(s, t) && a(s, t),
     (s, t) => inScope(s, t) && b(s, t),
     now,
+    // A page's costs rest on the prices it was built with.
+    prices ? (m) => !!priceRowOf(prices.rows, m) : priced,
+    (s, t) => s === asker && t >= askedAt,
   );
   const named = (g: GroupFacts, keeps: string): Group => ({
     keeps,

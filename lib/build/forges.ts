@@ -46,6 +46,9 @@ export interface ForgesTaken {
   /** Whether to ask the forges again, not what they answered before. */
   refresh: boolean;
   dir: string;
+  /** The time whose commits and pull requests are wanted, where it is not
+   * the page's: an end that is null is the page's. */
+  window?: readonly [number | null, number | null];
 }
 
 /** The repositories, their projects, commits, pull requests and releases,
@@ -59,10 +62,18 @@ export interface Forges {
   releases: PageData["releases"];
 }
 
+/** The time whose commits and pull requests are joined: the page's, or
+ * the one asked for. */
+export const forgeWindow = (placed: Placed, o: Pick<ForgesTaken, "window">): [number, number] => [
+  o.window?.[0] ?? placed.pageWin[0],
+  o.window?.[1] ?? placed.pageWin[1],
+];
+
 /** Git and the forges, joined to the sessions placed. */
 export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: ForgesTaken): Forges {
   const { calls, results, commitLinks, prlinks, prFromCalls } = read;
-  const { info, sids, sidx, t0, pageWin, out: sessions } = placed;
+  const { info, sids, sidx, t0, out: sessions } = placed;
+  const pageWin = forgeWindow(placed, o);
   const { shownAt } = turns;
   const { page, since } = o;
   const cwds = new Set<string>();

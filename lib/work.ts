@@ -1650,7 +1650,7 @@ export interface PrsSummary {
     hours?: { q1?: number; median?: number; q3?: number; interval?: Figure["interval"] };
   };
   work?: { n: number; calls: Figure; turns: Figure; failed: Figure; secs: Figure };
-  effort?: { n: number; cost: Figure; worktime: Figure; waits: Figure; replies: Figure };
+  effort?: { n: number; cost?: Figure; worktime: Figure; waits: Figure; replies: Figure };
   outcome?: { n: number; lasted: number; reverted: number; followedUp: number; waiting: number; unknown: number };
   checks?: { n: number; failed: number };
 }
@@ -1739,9 +1739,11 @@ export function summaryOf(lines: readonly PrLine[], endOf: (l: PrLine) => number
   const spent = lines.filter((l) => l.requests);
   if (spent.length) {
     const secs = figureOf(spent, (x) => roundTo(x, 1));
+    // A cost of nothing for requests made is of models with no price: unknown.
+    const priced = spent.filter((l) => l.cost);
     out.effort = {
       n: spent.length,
-      cost: figureOf(spent, (x) => roundTo(x, 2))((l) => l.cost ?? 0),
+      ...(priced.length && { cost: figureOf(priced, (x) => roundTo(x, 2))((l) => l.cost!) }),
       worktime: secs((l) => l.worktime ?? 0),
       waits: secs((l) => l.person?.waits ?? 0),
       replies: secs((l) => l.person?.replies ?? 0),

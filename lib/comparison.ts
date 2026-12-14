@@ -34,6 +34,10 @@ export const FOLLOW_UP = 14 * 86400;
 /** A pull request's cost per 100 lines it changes. */
 export const perSize = (p: PullRequest) => (100 * (p.co ?? 0)) / Math.max(1, p.ad + p.de);
 
+/** A pull request's cost, unknown where its requests cost nothing: their
+ * models have no price. */
+const costOfPr = (p: PullRequest) => (p.rq && !p.co ? null : (p.co ?? 0));
+
 /** The person's time on a pull request: its waits and replies. */
 export const personTime = (p: PullRequest) => (p.pw ? p.pw[0] + p.pw[1] : 0);
 
@@ -77,19 +81,20 @@ const SUBAGENT = 1,
 /** A person's turn: their prompt and all the agent did up to their next
  * one, the notifications and other sessions' messages between included,
  * with its subagents' work. Its session, its prompts, and what it took:
- * cost, tokens, requests, its largest context, of its input tokens the
- * share read from the cache, what its subagents' requests cost, the agent's
- * time, the person's waits for the agent's questions, the person's reply
- * before it where a turn came before it, and its failed calls. */
+ * cost, unknown where a model it used has no price; tokens, requests, its
+ * largest context, of its input tokens the share read from the cache,
+ * whether subagents worked in it, the agent's time, the person's waits for
+ * the agent's questions, the person's reply before it where a turn came
+ * before it, and its failed calls. */
 export interface Turn {
   s: number;
   prompts: number[];
-  cost: number;
+  cost: number | null;
   tokens: number;
   requests: number;
   context: number;
   cached: number | null;
-  subagents: number;
+  subagents: boolean;
   agent: number;
   waits: number;
   reply: number | null;
@@ -101,8 +106,10 @@ const byPerson = (k: number) => k <= 2;
 
 /** Each session's person's turns that made a model request, in order. A
  * turn that made none, as a command that only clears, took nothing to
- * compare. */
-export function personTurns(d: CompareData): Turn[] {
+ * compare. `priced` tells the models whose prices the costs rest on. */
+export function personTurns(d: CompareData, priced: (model: string) => boolean = () => true): Turn[] {
+  // A model named by its host's mark, such as <synthetic>, costs nothing.
+  const known = (m: string) => m.startsWith("<") || priced(m);
   const bySession = new Map<number, number[]>();
   d.prompts.forEach((p, i) => {
     const l = bySession.get(p.s);
@@ -112,7 +119,8 @@ export function personTurns(d: CompareData): Turn[] {
   // Each prompt's calls' last end, and the time they waited for the person.
   const callEnd = new Map<number, number>(),
     asked = new Map<number, number>(),
-    failed = new Map<number, number>();
+    failed = new Map<number, number>(),
+    delegated = new Set<number>();
   const c = d.calls;
   for (let i = 0; i < c.length; i += CALL_SIZE) {
     const k = c[i + CALL_PROMPT];
@@ -120,7 +128,10 @@ export function personTurns(d: CompareData): Turn[] {
     const end = c[i + CALL_START] + c[i + CALL_TENTHS] / 10,
       flags = c[i + CALL_FLAGS];
     if (flags & FAILED) failed.set(k, (failed.get(k) ?? 0) + 1);
-    if (flags & SUBAGENT) continue;
+    if (flags & SUBAGENT) {
+      delegated.add(k);
+      continue;
+    }
     callEnd.set(k, Math.max(callEnd.get(k) ?? 0, end));
     if (flags & ASKS && c[i + CALL_SESSION] === d.prompts[k].s)
       asked.set(k, (asked.get(k) ?? 0) + Math.max(0, end - Math.max(c[i + CALL_START], d.prompts[k].t)));
@@ -135,13 +146,13 @@ export function personTurns(d: CompareData): Turn[] {
       while (k < list.length && !byPerson(d.prompts[list[k]].k)) k++;
       const prompts = list.slice(j, k);
       const next = k < list.length ? d.prompts[list[k]].t : Infinity;
-      let cost = 0,
+      let cost: number | null = 0,
+        subagents = false,
         tokens = 0,
         input = 0,
         read = 0,
         requests = 0,
         context = 0,
-        sub = 0,
         agent = 0,
         waits = 0,
         fails = 0,
@@ -149,8 +160,9 @@ export function personTurns(d: CompareData): Turn[] {
       prompts.forEach((i, at) => {
         const p = d.prompts[i],
           tk = p.tk;
-        cost += p.c ?? 0;
-        sub += p.sc ?? 0;
+        const models = p.mr ? Object.keys(p.mr) : p.m ? [p.m] : [];
+        cost = cost !== null && models.every(known) ? cost + (p.c ?? 0) : null;
+        subagents ||= !!p.sc || delegated.has(i);
         if (tk) {
           tokens += tk[0] + tk[1] + tk[2] + tk[3];
           input += tk[0] + tk[2] + tk[3];
@@ -176,7 +188,7 @@ export function personTurns(d: CompareData): Turn[] {
           requests,
           context,
           cached: input ? read / input : null,
-          subagents: sub,
+          subagents,
           agent,
           waits,
           reply: before === null ? null : Math.max(0, d.prompts[first].t - before),
@@ -202,7 +214,7 @@ export const TURN_MEDIANS = {
   reply: (t: Turn) => t.reply,
 } as const;
 export const TURN_SHARES = {
-  subagents: (t: Turn) => t.subagents > 0,
+  subagents: (t: Turn) => t.subagents,
   asked: (t: Turn) => t.waits > 0,
   failed: (t: Turn) => t.failed > 0,
 } as const;
@@ -210,8 +222,8 @@ export type TurnMeasure = keyof typeof TURN_MEDIANS | keyof typeof TURN_SHARES;
 
 /** The measures of a merged pull request, by name. */
 export const PR_MEASURES = {
-  cost: (p: PullRequest) => p.co ?? 0,
-  size: perSize,
+  cost: costOfPr,
+  size: (p: PullRequest) => (costOfPr(p) === null ? null : perSize(p)),
   agent: (p: PullRequest) => p.aw ?? 0,
   person: personTime,
 } as const;
@@ -276,10 +288,19 @@ function modelOf(d: CompareData, t: Turn): string {
  * turns, each kept by its session and its start, and the merged pull
  * requests, each kept when one of the sessions that worked on it is at its
  * merge, so one may be in both. `now` is when the data's figures were
- * taken, in its time, which tells the pull requests whose 14 days have run.
+ * taken, in its time, which tells the pull requests whose 14 days have run;
+ * `priced`, the models whose prices the costs rest on; `unfinished`, a
+ * turn still running, by its session and start, which is left out.
  */
-export function compare(d: CompareData, inA: Keeps, inB: Keeps, now: number): Comparison {
-  const turns = personTurns(d);
+export function compare(
+  d: CompareData,
+  inA: Keeps,
+  inB: Keeps,
+  now: number,
+  priced: (model: string) => boolean = () => true,
+  unfinished: (s: number, t: number) => boolean = () => false,
+): Comparison {
+  const turns = personTurns(d, priced).filter((t) => !unfinished(t.s, d.prompts[t.prompts[0]].t));
   const merged = (d.prs ?? []).filter((p) => p.m != null && p.rq);
   const side = (keeps: Keeps) => {
     const ts = turns.filter((t) => keeps(t.s, d.prompts[t.prompts[0]].t)),

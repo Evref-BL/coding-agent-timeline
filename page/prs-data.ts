@@ -3,7 +3,7 @@
 // the session filter makes. The page's whole data, whatever its view.
 
 import { MIN_UNITS } from "../lib/stats.ts";
-import { FOLLOW_UP, lasting as lastingOf, middle, perSize, personTime } from "../lib/comparison.ts";
+import { FOLLOW_UP, PR_MEASURES, lasting as lastingOf, middle, perSize, personTime } from "../lib/comparison.ts";
 import type { Lasting, Middle } from "../lib/comparison.ts";
 import { D, T0, nowRel } from "./data.ts";
 import { dateOf } from "./format.ts";
@@ -54,8 +54,9 @@ export function after(p: PullRequest): [what: string, by: number[]][] {
 }
 
 /** The middle of a figure of the pull requests listed. */
-const midOf = (list: number[], f: (p: PullRequest) => number) => middle(list.map((i) => f(D.prs[i]))),
-  cost = (p: PullRequest) => p.co ?? 0;
+const midOf = (list: number[], f: (p: PullRequest) => number | null) =>
+    middle(list.map((i) => f(D.prs[i])).filter((v): v is number => v !== null)),
+  { cost, size } = PR_MEASURES;
 
 /** Of the pull requests listed, how many lasted, as of the page's figures. */
 const lasting = (list: number[]): Lasting =>
@@ -112,7 +113,7 @@ export function byWeek(): Week[] {
       at: w,
       merged: list,
       cost: midOf(list, cost),
-      size: midOf(list, perSize),
+      size: midOf(list, size),
       all: list.length < MIN_UNITS ? null : (spentByWeek().get(w) ?? 0) / list.length,
       ...lasting(list),
     });
@@ -128,16 +129,17 @@ export type Group = {
   agent: Middle | null;
   person: Middle | null;
 } & Lasting;
-/** The merged pull requests in two groups: those a session the filter
- * keeps worked on, and the others. */
+/** The merged pull requests in two groups, as compare makes them: those a
+ * session the filter keeps worked on, and those another session worked on.
+ * One both worked on is in both. */
 export function groups(kept: (s: number) => boolean): [Group, Group] {
   const inKept = merged.filter((i) => (D.prs[i].ws ?? []).some(kept)),
-    others = merged.filter((i) => !(D.prs[i].ws ?? []).some(kept));
+    others = merged.filter((i) => (D.prs[i].ws ?? []).some((s) => !kept(s)));
   const group = (name: string, list: number[]): Group => ({
     name,
     merged: list,
     cost: midOf(list, cost),
-    size: midOf(list, perSize),
+    size: midOf(list, size),
     agent: midOf(list, (p) => p.aw ?? 0),
     person: midOf(list, personTime),
     ...lasting(list),

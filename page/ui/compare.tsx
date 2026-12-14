@@ -9,7 +9,7 @@ import { render } from "./render.ts";
 import { $ } from "../dom.ts";
 import { env } from "../environment.ts";
 import { D } from "../data.ts";
-import { fmtN, fmtUsd, fmtWork } from "../format.ts";
+import { fmtN, fmtUsd, fmtWork, noPrice } from "../format.ts";
 import { filterCount, filterProblem, keptByFilter } from "../filter.ts";
 import { NOW } from "../prs-data.ts";
 import { FilterInput } from "./filter.tsx";
@@ -147,6 +147,7 @@ function Sheet() {
             (s) => keptByFilter(s),
             (s) => !keptByFilter(s),
             NOW,
+            (m) => !noPrice(m),
           )
         : null,
     [n],

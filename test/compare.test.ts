@@ -45,10 +45,12 @@ describe("compare", { skip: scripts }, () => {
     assert.deepEqual(codex.hosts, { codex: 1 });
     assert.ok(!("codex" in others.hosts));
     assert.ok(codex.turns > 0 && others.turns > codex.turns);
-    // Each measure counts the turns of its group that have it.
-    assert.equal(a.turn.cost.a?.n, codex.turns);
-    assert.equal(a.turn.cost.b?.n, others.turns);
-    // Five turns or more have an interval, around their median.
+    // Each measure counts the turns of its group that have it: a cost, all
+    // but the one on a model with no price.
+    assert.equal(a.turn.tokens.a?.n, codex.turns);
+    assert.equal(a.turn.tokens.b?.n, others.turns);
+    assert.equal(a.turn.cost.b?.n, others.turns - 1);
+    // Six turns or more have an interval, around their median.
     const b = a.turn.cost.b as { median: number; interval?: [number, number] };
     assert.ok(b.interval && b.interval[0] <= b.median && b.median <= b.interval[1]);
     // A share of the turns where most have none.
@@ -75,6 +77,31 @@ describe("compare", { skip: scripts }, () => {
     // In a window, only the turns that started in it.
     const since = answer({ all: true, group: "host:codex", since: at });
     assert.equal(since.groups[0].turns + since.groups[1].turns, split.groups[1].turns);
+  });
+
+  test("keeps a turn by its start, whole, across an end of the time asked for", () => {
+    // A turn of the fixture runs from 14:00 to 14:32 UTC.
+    const at = Date.parse("2026-11-03T14:10:00Z") / 1000;
+    const count = (o: CompareOptions) => answer({ all: true, group: "host:codex", ...o }).groups.map((g) => g.turns);
+    const total = (xs: number[]) => xs[0] + xs[1];
+    const split = answer({ all: true, split: at }).groups.map((g) => g.turns);
+    assert.equal(total(count({ since: at })), split[1]);
+    assert.equal(total(count({ until: at })), split[0]);
+    // The turn that ran across the time keeps all it cost and took.
+    const whole = answer({ all: true, group: "host:claude" }).turn,
+      before = answer({ all: true, group: "host:claude", until: at }).turn;
+    const most = (t: typeof whole) => (t.agent.a as { median: number; n: number }).n;
+    assert.ok(most(before) < most(whole));
+  });
+
+  test("counts the pull requests its sessions worked on, opened after them too", async () => {
+    // The shop's sessions end before one of the pull requests they worked
+    // on opens; a page of every session holds it.
+    const written = (await page({ all: true, out: path.join(tmp, "every.html") })) as PageAnswer;
+    const mine = answer({ project: "shop", group: "host:claude" }),
+      paged = answer({ page: written.page, project: "shop", group: "host:claude" });
+    assert.equal(mine.groups[0].prs, 2);
+    assert.equal(paged.groups[0].prs, 2);
   });
 
   test("answers of a page as of this machine", async () => {

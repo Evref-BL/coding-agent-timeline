@@ -7,7 +7,7 @@ import { failures } from "../failures.ts";
 import type { FilterData } from "../filter.ts";
 import { localDay } from "../time.ts";
 import { addEffort, ofPage } from "./effort.ts";
-import { joinForges } from "./forges.ts";
+import { forgeWindow, joinForges } from "./forges.ts";
 import type { ForgesTaken } from "./forges.ts";
 import { readTranscripts } from "../transcripts.ts";
 import type { Plugin } from "../types.ts";
@@ -57,7 +57,11 @@ export function sessionsData(
     apiErrors: eventsOf(placed, read.apiErrors),
   };
   if (forges) {
-    const joined = joinForges(read, placed, turns, { ...forges, page, since: localDay(placed.pageWin[0]) });
+    const joined = joinForges(read, placed, turns, {
+      ...forges,
+      page,
+      since: localDay(forgeWindow(placed, forges)[0]),
+    });
     data.repos = joined.repos;
     data.commits = joined.commits;
     data.prs = joined.prs;

@@ -47,9 +47,11 @@ test("the filter's count opens the sessions kept against the others", async () =
       "Person's time",
     ],
   );
-  // Nine turns have an interval; four do not.
-  assert.deepEqual(all[0].slice(1, 3), ["$0.015 ($0.004 to $0.20)", "$0.010"]);
-  assert.equal(all[0][4], "9 · 4");
+  // Eight turns have an interval, the ninth on a model with no price left
+  // out; four do not.
+  assert.deepEqual(all[0].slice(1, 3), ["$0.016 ($0.004 to $1.08)", "$0.010"]);
+  assert.equal(all[0][4], "8 · 4");
+  assert.equal(all[1][4], "9 · 4");
   // The others worked on no merged pull request.
   assert.deepEqual(all[10].slice(1, 3), ["$0.035", "none"]);
   // A dashed tick where too few make no interval: the others' turns, but
