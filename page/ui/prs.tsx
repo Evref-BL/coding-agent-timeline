@@ -13,7 +13,8 @@ import { $ } from "../dom.ts";
 import { env } from "../environment.ts";
 import { D, cap, noun } from "../data.ts";
 import { dfDay, dateOf, fmtUsd, fmtWork, prNum } from "../format.ts";
-import { filterCount, keptByFilter } from "../filter.ts";
+import { filterCount, filterProblem, keptByFilter } from "../filter.ts";
+import { FilterInput } from "./filter.tsx";
 import { pick, showLaneOf } from "../picks.ts";
 import { setView } from "../pointer.ts";
 import {
@@ -23,6 +24,7 @@ import {
   byWeek,
   groups,
   outcome,
+  perSize,
   personTime,
   spend,
   type Group,
@@ -34,7 +36,11 @@ import { MIN_UNITS } from "../../lib/stats.ts";
 const open = signal(false),
   view = signal<"list" | "weeks" | "groups">("list"),
   order = signal<"cost" | "time" | "date">("cost"),
-  asTable = signal(false);
+  asTable = signal(false),
+  // What Over time draws: a pull request's cost, its cost by size, or the
+  // week's whole spend by pull request; Two groups the first two.
+  measure = signal<"cost" | "size" | "all">("cost"),
+  groupMeasure = signal<"cost" | "size">("cost");
 export function openPrs(from: Element | null = env.active()) {
   env.adopt($("prsSheet"), from);
   open.value = true;
@@ -233,6 +239,30 @@ function List() {
 
 const counted = (n: number, one: string) => `${n.toLocaleString()} ${noun(n, one)}`;
 
+/** A table of figures: its head, and rows whose first cell names them. */
+const Figures = ({ head, rows }: { head: string[]; rows: [key: number | string, cells: ComponentChildren[]][] }) => (
+  <table class="pr-table">
+    <thead>
+      <tr>
+        {head.map((h) => (
+          <th key={h}>{h}</th>
+        ))}
+      </tr>
+    </thead>
+    <tbody>
+      {rows.map(([k, cells]) => (
+        <tr key={k}>
+          {cells.map((c, j) => (
+            <td key={j} class={j ? "num" : undefined}>
+              {c}
+            </td>
+          ))}
+        </tr>
+      ))}
+    </tbody>
+  </table>
+);
+
 // ---- Over time ------------------------------------------------------------
 
 const W = 640,
@@ -255,61 +285,83 @@ function Grid({ max, h, f }: { max: number; h: number; f: (v: number) => string 
   );
 }
 
+const PER_100 = "Per 100 changed lines",
+  MEDIAN = "Median cost (95% interval)",
+  BY: ["cost" | "size", string][] = [
+    ["cost", "Per pull request"],
+    ["size", PER_100],
+  ];
+const TITLES = {
+  cost: "Cost of a merged pull request: median, with its 95% interval",
+  size: "Cost per 100 changed lines: median, with its 95% interval",
+  all: `All the week's spend, on a branch or not, per pull request merged in it, for ${MIN_UNITS} or more`,
+};
+
 function Weeks() {
   const weeks = byWeek();
   if (!weeks.length) return <p class="meta">No merged pull request on the page holds placed work.</p>;
+  const m = measure.value;
   const band = (W - LEFT - RIGHT) / weeks.length,
     x = (j: number) => LEFT + band * (j + 0.5),
     H = 150,
     H2 = 90,
     half = Math.min(14, band / 3);
-  const max = Math.max(...weeks.map((w) => w.cost?.high ?? w.cost?.mid ?? 0), 0.01),
+  const mid = (w: Week) => (m === "size" ? w.size : m === "cost" ? w.cost : null),
+    value = (w: Week) => (m === "all" ? w.all : (mid(w)?.mid ?? null));
+  const max = Math.max(...weeks.map((w) => mid(w)?.high ?? value(w) ?? 0), 0.01),
     y = (v: number) => H - (v / max) * (H - 10);
   const label = (w: Week) => dfDay.format(dateOf(w.at));
   const every = Math.ceil(weeks.length / 8);
-  const tip = (w: Week) =>
-    `Week of ${label(w)}: ${counted(w.merged.length, "pull request")} merged, median ${fmtMiddle(w.cost, fmtUsd)}` +
-    (w.cost && !w.cost.enough ? `, too few for an interval (${MIN_UNITS} needed)` : "");
+  const tip = (w: Week) => {
+    const head = `Week of ${label(w)}: ${counted(w.merged.length, "pull request")} merged`;
+    if (m === "all") return `${head}, ${fmtUsd(w.all ?? 0)} of all the week's spend for each`;
+    const md = mid(w)!;
+    return (
+      `${head}, median ${fmtMiddle(md, fmtUsd)}${m === "size" ? " per 100 changed lines" : ""}` +
+      (!md.enough ? `, too few for an interval (${MIN_UNITS} needed)` : "")
+    );
+  };
+  const waiting = weeks.reduce((n, w) => n + w.waiting, 0),
+    few = weeks.some((w) => w.lasted > 0 && w.settled < MIN_UNITS);
   if (asTable.value)
     return (
-      <table class="pr-table">
-        <thead>
-          <tr>
-            <th>Week of</th>
-            <th>Merged</th>
-            <th>Median cost (95% interval)</th>
-            <th>Lasted</th>
-          </tr>
-        </thead>
-        <tbody>
-          {weeks.map((w) => (
-            <tr key={w.at}>
-              <td>{label(w)}</td>
-              <td class="num">{w.merged.length}</td>
-              <td class="num">{fmtMiddle(w.cost, fmtUsd)}</td>
-              <td class="num">{fmtLasting(w)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <Figures
+        head={["Week of", "Merged", MEDIAN, PER_100, "All spend per merge", "Lasted"]}
+        rows={weeks.map((w) => [
+          w.at,
+          [
+            label(w),
+            w.merged.length,
+            fmtMiddle(w.cost, fmtUsd),
+            fmtMiddle(w.size, fmtUsd),
+            w.all == null ? "too few" : fmtUsd(w.all),
+            fmtLasting(w),
+          ],
+        ])}
+      />
     );
   return (
     <>
-      <h3>Cost of a merged pull request: median, with its 95% interval</h3>
-      <svg class="pr-chart" viewBox={`0 0 ${W} ${H + 20}`} role="img" aria-label="Median cost by week">
+      <div class="pr-tools">
+        <Seg value={m} set={(v) => (measure.value = v)} options={[...BY, ["all", "All spend"]]} />
+      </div>
+      <h3>{TITLES[m]}</h3>
+      <svg class="pr-chart" viewBox={`0 0 ${W} ${H + 20}`} role="img" aria-label={TITLES[m]}>
         <Grid max={max} h={H} f={fmtUsd} />
-        {weeks.map((w, j) =>
-          w.cost ? (
+        {weeks.map((w, j) => {
+          const v = value(w),
+            md = mid(w);
+          return v == null ? null : (
             <g key={w.at}>
               <title>{tip(w)}</title>
               <rect class="hit" x={x(j) - band / 2} y={0} width={band} height={H} />
-              {w.cost.enough && w.cost.low != null && (
-                <line class="iv" x1={x(j)} x2={x(j)} y1={y(w.cost.low)} y2={y(w.cost.high ?? max)} />
+              {md?.enough && md.low != null && (
+                <line class="iv" x1={x(j)} x2={x(j)} y1={y(md.low)} y2={y(md.high ?? max)} />
               )}
-              <circle class={w.cost.enough ? "mid" : "mid few"} cx={x(j)} cy={y(w.cost.mid)} r={4} />
+              <circle class={md && !md.enough ? "mid few" : "mid"} cx={x(j)} cy={y(v)} r={4} />
             </g>
-          ) : null,
-        )}
+          );
+        })}
         {weeks.map((w, j) =>
           j % every ? null : (
             <text key={w.at} class="tick" x={x(j)} y={H + 16} text-anchor="middle">
@@ -319,31 +371,33 @@ function Weeks() {
         )}
       </svg>
       <h3>Share that lasted {DAYS} days after their merge, neither reverted nor followed up</h3>
-      <svg class="pr-chart" viewBox={`0 0 ${W} ${H2 + 20}`} role="img" aria-label="Share that lasted by week">
+      <svg class="pr-chart" viewBox={`0 0 ${W} ${H2 + 6}`} role="img" aria-label="Share that lasted by week">
         <Grid max={1} h={H2} f={(v) => Math.round(v * 100) + "%"} />
         {weeks.map((w, j) => {
           const share = w.settled ? w.lasted / w.settled : 0,
             top = H2 - share * (H2 - 10);
           return (
             <g key={w.at}>
-              <title>{`Week of ${label(w)}: ${fmtLasting(w)} lasted`}</title>
+              <title>{`Week of ${label(w)}, lasted: ${fmtLasting(w)}`}</title>
               <rect class="hit" x={x(j) - band / 2} y={0} width={band} height={H2} />
               {w.settled > 0 && share === 0 && <line class="iv" x1={x(j) - half} x2={x(j) + half} y1={H2} y2={H2} />}
               {share > 0 && (
                 <path
-                  class="lasted"
+                  class={w.settled < MIN_UNITS ? "lasted few" : "lasted"}
                   d={`M${x(j) - half},${H2}V${Math.min(H2, top + 4)}q0,-4 4,-4H${x(j) + half - 4}q4,0 4,4V${H2}Z`}
                 />
               )}
-              {w.waiting ? (
-                <text class="tick" x={x(j)} y={H2 + 16} text-anchor="middle">
-                  {w.waiting} waiting
-                </text>
-              ) : null}
             </g>
           );
         })}
       </svg>
+      {(waiting > 0 || few) && (
+        <p class="meta">
+          {waiting > 0 &&
+            `Each week's share leaves out the merged pull requests less than ${DAYS} days old: ${waiting}. `}
+          {few && `A hollow bar counts fewer than ${MIN_UNITS}.`}
+        </p>
+      )}
     </>
   );
 }
@@ -400,21 +454,20 @@ function Strip({
               <text class="name" x={0} y={cy + 4}>
                 {g.name}
               </text>
-              {m?.enough && m.low != null && (
-                <rect
-                  class="iv"
-                  x={x(m.low)}
-                  y={cy - 7}
-                  width={Math.max(2, x(m.high ?? 10 ** hi) - x(m.low))}
-                  height={14}
-                >
-                  <title>{`${g.name}: median ${fmtMiddle(m, f)}`}</title>
-                </rect>
-              )}
               {m && (
-                <line class="med" x1={x(m.mid)} x2={x(m.mid)} y1={cy - 9} y2={cy + 9}>
+                <g>
                   <title>{`${g.name}: median ${fmtMiddle(m, f)}`}</title>
-                </line>
+                  {m.enough && m.low != null && (
+                    <rect
+                      class="iv"
+                      x={x(m.low)}
+                      y={cy - 7}
+                      width={Math.max(2, x(m.high ?? 10 ** hi) - x(m.low))}
+                      height={14}
+                    />
+                  )}
+                  <line class="med" x1={x(m.mid)} x2={x(m.mid)} y1={cy - 9} y2={cy + 9} />
+                </g>
               )}
               {g.merged.map((i) => (
                 <circle key={i} class="dot" cx={x(of(i))} cy={cy} r={4}>
@@ -429,54 +482,63 @@ function Strip({
   );
 }
 
+/** The filter field, as the controls hold it: the sheet covers them. */
+const GroupFilter = () => (
+  <div class="pr-tools">
+    <label class="pr-filter">
+      Filter <FilterInput placeholder="host:codex" />
+    </label>
+    {filterCount.value && <Seg value={groupMeasure.value} set={(v) => (groupMeasure.value = v)} options={BY} />}
+  </div>
+);
+
 function Groups() {
-  const count = filterCount.value;
-  if (!count)
-    return (
-      <p class="meta">
-        Give a filter over the timeline: it splits the merged pull requests in two, those a session it keeps worked on
-        and the others.
-      </p>
-    );
-  const both = groups(keptByFilter);
-  if (asTable.value)
-    return (
-      <table class="pr-table">
-        <thead>
-          <tr>
-            <th>Group</th>
-            <th>Merged</th>
-            <th>Median cost (95% interval)</th>
-            <th>Agent's time</th>
-            <th>Person's time</th>
-            <th>Lasted</th>
-          </tr>
-        </thead>
-        <tbody>
-          {both.map((g) => (
-            <tr key={g.name}>
-              <td>{g.name}</td>
-              <td class="num">{g.merged.length}</td>
-              <td class="num">{fmtMiddle(g.cost, fmtUsd)}</td>
-              <td class="num">{fmtMiddle(g.agent, fmtWork)}</td>
-              <td class="num">{fmtMiddle(g.person, fmtWork)}</td>
-              <td class="num">{fmtLasting(g)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    );
+  const count = filterCount.value,
+    problem = filterProblem.value;
+  const both = count && groups(keptByFilter),
+    size = groupMeasure.value === "size";
   return (
     <>
-      <p class="meta">
-        {both
-          .map((g) => `${g.name}: ${counted(g.merged.length, "merged pull request")}, ${fmtLasting(g)} lasted.`)
-          .join(" ")}{" "}
-        A bar is a median's 95% interval, for {MIN_UNITS} pull requests or more.
-      </p>
-      <Strip title="At API prices" both={both} of={(i) => D.prs[i].co ?? 0} mid={(g) => g.cost} f={fmtUsd} />
-      <Strip title="Agent's time" both={both} of={(i) => D.prs[i].aw ?? 0} mid={(g) => g.agent} f={fmtWork} />
-      <Strip title="Person's time" both={both} of={(i) => personTime(D.prs[i])} mid={(g) => g.person} f={fmtWork} />
+      <GroupFilter />
+      {!both ? (
+        <p class="meta">
+          {problem || "A filter splits the merged pull requests: those its sessions worked on, and the others."}
+        </p>
+      ) : asTable.value ? (
+        <Figures
+          head={["Group", "Merged", MEDIAN, PER_100, "Agent's time", "Person's time", "Lasted"]}
+          rows={both.map((g) => [
+            g.name,
+            [
+              g.name,
+              g.merged.length,
+              fmtMiddle(g.cost, fmtUsd),
+              fmtMiddle(g.size, fmtUsd),
+              fmtMiddle(g.agent, fmtWork),
+              fmtMiddle(g.person, fmtWork),
+              fmtLasting(g),
+            ],
+          ])}
+        />
+      ) : (
+        <>
+          <p class="meta">
+            {both
+              .map((g) => `${g.name}: ${counted(g.merged.length, "merged pull request")}, lasted: ${fmtLasting(g)}.`)
+              .join(" ")}{" "}
+            A bar is a median's 95% interval, for {MIN_UNITS} pull requests or more.
+          </p>
+          <Strip
+            title={size ? `${PER_100}, at API prices` : "At API prices"}
+            both={both}
+            of={(i) => (size ? perSize(D.prs[i]) : (D.prs[i].co ?? 0))}
+            mid={(g) => (size ? g.size : g.cost)}
+            f={fmtUsd}
+          />
+          <Strip title="Agent's time" both={both} of={(i) => D.prs[i].aw ?? 0} mid={(g) => g.agent} f={fmtWork} />
+          <Strip title="Person's time" both={both} of={(i) => personTime(D.prs[i])} mid={(g) => g.person} f={fmtWork} />
+        </>
+      )}
     </>
   );
 }
@@ -539,6 +601,14 @@ function PrsSheet() {
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) open.value = false;
+      }}
+      // Esc in its filter field closes it too, instead of emptying the field
+      // and with it the page's filter.
+      onKeyDownCapture={(e) => {
+        if (e.key === "Escape" && e.target instanceof HTMLInputElement) {
+          e.preventDefault();
+          open.value = false;
+        }
       }}
     >
       {shown && <Sheet />}

@@ -3,7 +3,7 @@
 // the session filter makes. The page's whole data, whatever its view.
 
 import { MIN_UNITS, interval, median } from "../lib/stats.ts";
-import { D, T0 } from "./data.ts";
+import { D, T0, nowRel } from "./data.ts";
 import { dateOf } from "./format.ts";
 import type { PullRequest } from "../lib/data.ts";
 
@@ -12,6 +12,7 @@ export const FOLLOW_UP = 14 * 86400;
 
 /** The pull requests that hold placed work: requests ran on them. */
 export const WORKED = D.prs.flatMap((p, i) => (p.rq ? [i] : []));
+const merged = WORKED.filter((i) => D.prs[i].m != null);
 
 /** What the requests prs read for the page cost: on its pull requests, on
  * others, and on none, which add up to prs' total, and from when it read
@@ -40,6 +41,16 @@ export function outcome(p: PullRequest): string {
 /** When the page was built, in its time; null for an export. */
 const BUILT = D.built ? Date.parse(D.built) / 1000 - D.t0 : null;
 
+/** When the page's figures were taken: its build, or for an export, which
+ * keeps no build time, the end of its span, by which it says what lasted. */
+const NOW = BUILT ?? nowRel;
+
+/** Whether a merged pull request's days for a follow-up have run. */
+const ran = (p: PullRequest) => p.lt === 1 || (p.m != null && NOW - p.m >= FOLLOW_UP);
+
+/** A pull request's cost per 100 lines it changes. */
+export const perSize = (p: PullRequest) => (100 * (p.co ?? 0)) / Math.max(1, p.ad + p.de);
+
 /** What followed a merged pull request: who reverted it, who followed it
  * up, both where both came. */
 export function after(p: PullRequest): [what: string, by: number[]][] {
@@ -58,9 +69,19 @@ export function middle(xs: number[], seed = 1): Middle | null {
     [low, high] = enough ? interval(xs, median, seed) : [null, null];
   return { n: xs.length, mid: median(xs), low, high, enough };
 }
+/** The middle of a figure of the pull requests listed. */
+const midOf = (list: number[], f: (p: PullRequest) => number, seed: number) =>
+    middle(
+      list.map((i) => f(D.prs[i])),
+      seed,
+    ),
+  cost = (p: PullRequest) => p.co ?? 0;
 
 /** The share of merged pull requests that lasted, among those whose 14
- * days have run; and how many still wait. */
+ * days have run; and how many are still in their days. A follow-up can come
+ * the day after a merge, but a pull request lasts only once its days have
+ * run: counting those still in their days would count the followed up
+ * first. */
 export type Lasting = { settled: number; lasted: number; waiting: number };
 function lasting(list: number[]): Lasting {
   let settled = 0,
@@ -68,9 +89,11 @@ function lasting(list: number[]): Lasting {
     waiting = 0;
   for (const i of list) {
     const p = D.prs[i];
-    if (p.lt === 1) lasted++;
-    if (p.lt != null) settled++;
-    else if (outcome(p) === "Waiting") waiting++;
+    if (!ran(p)) waiting++;
+    else if (p.lt != null) {
+      settled++;
+      if (p.lt === 1) lasted++;
+    }
   }
   return { settled, lasted, waiting };
 }
@@ -84,11 +107,32 @@ function weekOf(t: number): number {
   return d.getTime() / 1000 - T0;
 }
 
-export type Week = { at: number; merged: number[]; cost: Middle | null } & Lasting;
+/** What every request of the page cost, by week: on a pull request's
+ * branch or not, the subagents' included. Read once. */
+let spent: Map<number, number> | null = null;
+function spentByWeek(): Map<number, number> {
+  if (spent) return spent;
+  spent = new Map();
+  for (const r of [...(D.requests ?? []), ...(D.agentRequests ?? [])]) {
+    if (r[7] == null) continue;
+    const w = weekOf(r[0]);
+    spent.set(w, (spent.get(w) ?? 0) + r[7]);
+  }
+  return spent;
+}
+
+export type Week = {
+  at: number;
+  merged: number[];
+  cost: Middle | null;
+  size: Middle | null;
+  /** What every request of the week cost, by pull request merged in it;
+   * null for fewer than MIN_UNITS, which one costly week would swamp. */
+  all: number | null;
+} & Lasting;
 /** Each week from the first merge on the page to the last, with the
  * pull requests merged in it, their cost and how many lasted. */
 export function byWeek(): Week[] {
-  const merged = WORKED.filter((i) => D.prs[i].m != null);
   if (!merged.length) return [];
   const at = merged.map((i) => weekOf(D.prs[i].m!)),
     first = Math.min(...at),
@@ -101,10 +145,9 @@ export function byWeek(): Week[] {
     weeks.push({
       at: w,
       merged: list,
-      cost: middle(
-        list.map((i) => D.prs[i].co ?? 0),
-        w,
-      ),
+      cost: midOf(list, cost, w),
+      size: midOf(list, perSize, w + 1),
+      all: list.length < MIN_UNITS ? null : (spentByWeek().get(w) ?? 0) / list.length,
       ...lasting(list),
     });
   }
@@ -115,31 +158,23 @@ export type Group = {
   name: string;
   merged: number[];
   cost: Middle | null;
+  size: Middle | null;
   agent: Middle | null;
   person: Middle | null;
 } & Lasting;
 /** The merged pull requests in two groups: those a session the filter
  * keeps worked on, and the others. */
 export function groups(kept: (s: number) => boolean): [Group, Group] {
-  const merged = WORKED.filter((i) => D.prs[i].m != null);
   const inKept = merged.filter((i) => (D.prs[i].ws ?? []).some(kept)),
     others = merged.filter((i) => !(D.prs[i].ws ?? []).some(kept));
   const group = (name: string, list: number[], seed: number): Group => ({
     name,
     merged: list,
-    cost: middle(
-      list.map((i) => D.prs[i].co ?? 0),
-      seed,
-    ),
-    agent: middle(
-      list.map((i) => D.prs[i].aw ?? 0),
-      seed + 1,
-    ),
-    person: middle(
-      list.map((i) => personTime(D.prs[i])),
-      seed + 2,
-    ),
+    cost: midOf(list, cost, seed),
+    size: midOf(list, perSize, seed + 3),
+    agent: midOf(list, (p) => p.aw ?? 0, seed + 1),
+    person: midOf(list, personTime, seed + 2),
     ...lasting(list),
   });
-  return [group("Kept by the filter", inKept, 1), group("The others", others, 4)];
+  return [group("Kept by the filter", inKept, 1), group("The others", others, 5)];
 }
