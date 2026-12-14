@@ -3,7 +3,7 @@
 // the session filter makes. The page's whole data, whatever its view.
 
 import { MIN_UNITS, interval, median } from "../lib/stats.ts";
-import { D, T0 } from "./data.ts";
+import { D, T0, nowRel } from "./data.ts";
 import { dateOf } from "./format.ts";
 import type { PullRequest } from "../lib/data.ts";
 
@@ -41,9 +41,8 @@ export function outcome(p: PullRequest): string {
 const BUILT = D.built ? Date.parse(D.built) / 1000 - D.t0 : null;
 
 /** When the page's figures were taken: its build, or for an export, which
- * keeps no build time, the last time a pull request it holds was opened,
- * merged or closed. */
-const NOW = BUILT ?? Math.max(0, ...D.prs.map((p) => p.m ?? p.c ?? p.a));
+ * keeps no build time, the end of its span, by which it says what lasted. */
+const NOW = BUILT ?? nowRel;
 
 /** Whether a merged pull request's days for a follow-up have run. */
 const ran = (p: PullRequest) => p.lt === 1 || (p.m != null && NOW - p.m >= FOLLOW_UP);
@@ -119,8 +118,8 @@ export type Week = {
   merged: number[];
   cost: Middle | null;
   size: Middle | null;
-  /** What every request of the week cost, by pull request merged in it
-   * that the page's sessions worked on or opened; null for too few. */
+  /** What every request of the week cost, by pull request merged in it;
+   * null for fewer than MIN_UNITS, which one costly week would swamp. */
   all: number | null;
 } & Lasting;
 /** Each week from the first merge on the page to the last, with the
@@ -128,7 +127,6 @@ export type Week = {
 export function byWeek(): Week[] {
   const merged = WORKED.filter((i) => D.prs[i].m != null);
   if (!merged.length) return [];
-  const ours = D.prs.filter((p) => p.m != null && p.ws?.length).map((p) => weekOf(p.m!));
   const at = merged.map((i) => weekOf(D.prs[i].m!)),
     first = Math.min(...at),
     last = Math.max(...at);
@@ -148,18 +146,11 @@ export function byWeek(): Week[] {
         list.map((i) => perSize(D.prs[i])),
         w + 1,
       ),
-      all: madeIn(w, ours),
+      all: list.length < MIN_UNITS ? null : (spentByWeek().get(w) ?? 0) / list.length,
       ...lasting(list),
     });
   }
   return weeks;
-}
-
-/** The week's spend by pull request merged in it, among `ours`' weeks;
- * null for fewer than MIN_UNITS, which one costly week would swamp. */
-function madeIn(w: number, ours: number[]): number | null {
-  const n = ours.filter((at) => at === w).length;
-  return n >= MIN_UNITS ? (spentByWeek().get(w) ?? 0) / n : null;
 }
 
 export type Group = {

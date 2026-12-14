@@ -94,19 +94,49 @@ test("over time and in two groups, as charts and as tables", async () => {
   assert.deepEqual(errors, []);
 });
 
-test("once their days have run, the share counts what was followed up or reverted", async () => {
-  const later = path.join(tmp, "later");
-  fs.mkdirSync(later, { recursive: true });
+/** Opens the fixture's page as `change` makes it, in a folder of its own. */
+async function openAs(name: string, change: (data: Record<string, unknown>) => void) {
+  const dir = path.join(tmp, name);
+  fs.mkdirSync(dir, { recursive: true });
   const data = JSON.parse(
     fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  );
-  data.built = "2026-12-01T12:00:00+00:00";
-  writePage(later, JSON.stringify(data));
-  usePage(await open(path.join(later, "timeline.html")));
+  ) as Record<string, unknown>;
+  change(data);
+  writePage(dir, JSON.stringify(data));
+  usePage(await open(path.join(dir, "timeline.html")));
+}
+const lastedCell = async () => {
   await openSheet();
   await sheet().getByRole("button", { name: "Over time" }).click();
   await sheet().getByLabel("Table").check();
-  assert.equal((await rows())[0][5], "0 of 2");
-  assert.doesNotMatch(await sheet().innerText(), /less than 14 days/);
+  return (await rows())[0][5];
+};
+
+test("once their days have run, the share counts what was followed up or reverted", async () => {
+  await openAs("later", (data) => (data.built = "2026-12-01T12:00:00+00:00"));
+  assert.equal(await lastedCell(), "0 of 2");
+  await sheet().getByLabel("Table").uncheck();
+  // Neither lasted: no bar, so no word of a hollow one.
+  assert.doesNotMatch(await sheet().innerText(), /less than 14 days|hollow bar/);
+  assert.deepEqual(errors, []);
+});
+
+test("an export, which keeps no build time, counts the days to the end of its range", async () => {
+  await openAs("export", (data) => {
+    delete data.built;
+    data.span = [0, Date.parse("2026-12-01T12:00:00Z") / 1000 - (data.t0 as number)];
+  });
+  assert.equal(await lastedCell(), "0 of 2");
+  assert.deepEqual(errors, []);
+});
+
+test("Esc in the sheet's filter field closes the sheet and keeps the filter", async () => {
+  await openSheet();
+  await sheet().getByRole("button", { name: "Two groups" }).click();
+  await sheet().getByRole("searchbox").fill("prompts:>1");
+  await sheet().getByRole("searchbox").press("Enter");
+  await sheet().getByRole("searchbox").press("Escape");
+  assert.equal(await sheet().evaluate((d: HTMLDialogElement) => d.open), false);
+  assert.equal(await page.inputValue("#filter"), "prompts:>1");
   assert.deepEqual(errors, []);
 });

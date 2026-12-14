@@ -317,7 +317,7 @@ function Weeks() {
     );
   };
   const waiting = weeks.reduce((n, w) => n + w.waiting, 0),
-    few = weeks.some((w) => w.settled > 0 && w.settled < MIN_UNITS);
+    few = weeks.some((w) => w.lasted > 0 && w.settled < MIN_UNITS);
   if (asTable.value)
     return (
       <Figures
@@ -351,8 +351,7 @@ function Weeks() {
       <h3>{TITLES[m]}</h3>
       {m === "all" && (
         <p class="meta">
-          All the week's requests, on a branch or not, by pull request the page's sessions merged in it, for {MIN_UNITS}{" "}
-          or more.
+          All the week's requests, on a branch or not, by pull request merged in it, for {MIN_UNITS} or more.
         </p>
       )}
       <svg class="pr-chart" viewBox={`0 0 ${W} ${H + 20}`} role="img" aria-label={TITLES[m]}>
@@ -545,7 +544,7 @@ function Groups() {
         <>
           <p class="meta">
             {both
-              .map((g) => `${g.name}: ${counted(g.merged.length, "merged pull request")}, ${fmtLasting(g)} lasted.`)
+              .map((g) => `${g.name}: ${counted(g.merged.length, "merged pull request")}, lasted: ${fmtLasting(g)}.`)
               .join(" ")}{" "}
             A bar is a median's 95% interval, for {MIN_UNITS} pull requests or more.
           </p>
@@ -622,6 +621,14 @@ function PrsSheet() {
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) open.value = false;
+      }}
+      // Esc in its filter field closes it too, instead of emptying the field
+      // and with it the page's filter.
+      onKeyDownCapture={(e) => {
+        if (e.key === "Escape" && e.target instanceof HTMLInputElement) {
+          e.preventDefault();
+          open.value = false;
+        }
       }}
     >
       {shown && <Sheet />}
