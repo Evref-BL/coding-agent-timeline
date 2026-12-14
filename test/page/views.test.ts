@@ -5,10 +5,11 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import zlib from "node:zlib";
 import { test } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
 import type { PageData } from "../../lib/data.ts";
+import { packData } from "../../lib/page-file.ts";
+import { probeTemplate } from "../../scripts/build-page.ts";
 import {
   setUp,
   page,
@@ -440,7 +441,8 @@ test("the page runs its own script, and nothing its data brings", async () => {
 test("no module reads another's value before that module has run", async () => {
   // esbuild makes the modules' top-level lets vars: read before its module
   // has run, such a value is undefined, silently. As a let, the read throws.
-  const built = fs.readFileSync(path.join(ROOT, "dist", "template.html"), "utf8");
+  // The template's modules, not minified: one var a line.
+  const built = await probeTemplate("", false);
   const strict = built.replace(/^var /gm, "let ");
   assert.notEqual(strict, built, "the template has no top-level var to make a let");
   const data = JSON.parse(
@@ -464,10 +466,7 @@ test("a page whose data is of another version says so, instead of drawing it", a
     file = path.join(tmp, "v3.html");
   fs.writeFileSync(
     file,
-    html.replace(
-      /(<script type="text\/plain" id="data">)[^<]*/,
-      (_, el: string) => el + zlib.gzipSync('{"v":3}').toString("base64"),
-    ),
+    html.replace(/(<script type="text\/plain" id="data">)[^<]*/, (_, el: string) => el + packData('{"v":3}')),
   );
   const other = await context.newPage();
   try {

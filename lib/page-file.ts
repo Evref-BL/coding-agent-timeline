@@ -7,11 +7,25 @@ import { VERSION } from "./data-rules.ts";
 import { readData } from "./data.ts";
 import type { PageData } from "./data.ts";
 import { BuildError } from "./errors.ts";
+import { fromText, toText } from "./packing.ts";
 import { isDict } from "./text.ts";
 
 // The largest data a received page may unpack to: a whole machine's timeline
 // is tens of MB.
 const MAX_DATA = 512 * 2 ** 20;
+
+/** The page's data, JSON, packed as the build writes it: gzip, which every
+ * browser unpacks itself, in seven-bit text. */
+export function packData(json: string): string {
+  return toText(zlib.gzipSync(Buffer.from(json, "utf8"), { level: 9 }));
+}
+
+/** The JSON a page's data element holds: gzip in seven-bit text, or in
+ * base64, as pages before 0.9 hold it. */
+export function unpackData(text: string): string {
+  const bytes = /^[A-Za-z0-9+/=\s]*$/.test(text) ? Buffer.from(text, "base64") : fromText(text);
+  return zlib.gunzipSync(bytes, { maxOutputLength: MAX_DATA }).toString("utf8");
+}
 
 /** A report's range: from `from` to `to`, each the session's start or end,
  * with a margin, where it is null. */
@@ -56,13 +70,11 @@ export function readPageFile(file: string, refused = "is not read"): { data: Pag
     const err = e as NodeJS.ErrnoException;
     throw new BuildError(`${file}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
   }
-  const held = [...html.matchAll(/<script type="text\/plain" id="data">([A-Za-z0-9+/=\s]+)<\/script>/g)];
+  const held = [...html.matchAll(/<script type="text\/plain" id="data">([^<]+)<\/script>/g)];
   let data: unknown;
   try {
     if (held.length !== 1) throw new Error("not one data element");
-    data = JSON.parse(
-      zlib.gunzipSync(Buffer.from(held[0][1], "base64"), { maxOutputLength: MAX_DATA }).toString("utf8"),
-    );
+    data = JSON.parse(unpackData(held[0][1]));
   } catch {
     throw new BuildError(`${file} is not a page of the timeline`);
   }

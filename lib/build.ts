@@ -10,7 +10,6 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import zlib from "node:zlib";
 import { KINDS, callReader } from "./calls.ts";
 import { pricesFor } from "./cost.ts";
 import { PAGE_KEYS, RESOURCE_KEY, VERSION } from "./data-rules.ts";
@@ -20,7 +19,7 @@ import { BuildError } from "./errors.ts";
 import { FAIL_CLASSES, failures } from "./failures.ts";
 import { authorPattern } from "./git.ts";
 import { log, quietly } from "./log.ts";
-import { readPageFile, reportSpan, withProblems } from "./page-file.ts";
+import { packData, readPageFile, reportSpan, withProblems } from "./page-file.ts";
 import { identity, redactor } from "./redact.ts";
 import type { Redactor, Who } from "./redact.ts";
 import { shortId, type SessionSource } from "./sources.ts";
@@ -590,9 +589,9 @@ export function writePage(dir: string, blob: string, out = path.join(dir, "timel
   if (held.length !== 2) throw new Error("the template is to hold /*POLICY*/ once");
   const parts = held.join(pagePolicy(template)).split("/*DATA*/");
   if (parts.length !== 2) throw new Error("the template is to hold /*DATA*/ once");
-  // The data packed: gzip, in base64, which the page unpacks as it opens. It
-  // is about a third of its JSON, and no text in it can close its element.
-  const packed = zlib.gzipSync(Buffer.from(blob, "utf8"), { level: 9 }).toString("base64");
+  // The data packed, which the page unpacks as it opens: under a third of its
+  // JSON, and no text in it can close its element.
+  const packed = packData(blob);
   try {
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, parts[0] + packed + parts[1]);

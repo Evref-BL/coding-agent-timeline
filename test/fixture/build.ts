@@ -7,9 +7,9 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, before } from "node:test";
-import zlib from "node:zlib";
 import type { PageData } from "../../lib/data.ts";
 import { makeFixture } from "./make.ts";
+import { unpackData } from "../../lib/page-file.ts";
 
 export const ROOT = path.resolve(import.meta.dirname, "..", "..");
 export const BIN = path.join(ROOT, "bin", "coding-agent-timeline.ts");
@@ -143,7 +143,7 @@ export function unpack(page: string): [data: string, rest: string, policy: strin
   const end = rest.indexOf("</script>");
   const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(head)![1];
   return [
-    zlib.gunzipSync(Buffer.from(rest.slice(0, end), "base64")).toString("utf8"),
+    unpackData(rest.slice(0, end)),
     `${head.replace(policy, "/*POLICY*/")}<script type="text/plain" id="data">/*DATA*/${rest.slice(end)}`,
     policy,
   ];

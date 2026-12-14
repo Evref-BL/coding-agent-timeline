@@ -78,8 +78,8 @@ const options: esbuild.BuildOptions = {
   platform: "browser",
   target: "esnext",
   charset: "utf8",
-  minify: false,
-  treeShaking: false,
+  minify: true,
+  treeShaking: true,
   write: false,
   metafile: true,
   logLevel: "warning",
@@ -116,9 +116,10 @@ function write(result: esbuild.BuildResult): string {
 }
 
 /** Bundle the existing module graph inside one statically scoped instance. */
-async function core(after = ""): Promise<{ source: string; files: string[] }> {
+async function core(after = "", minify = true): Promise<{ source: string; files: string[] }> {
   const result = await esbuild.build({
     ...options,
+    minify,
     format: "iife",
     globalName: "CATCore",
     stdin: { contents: `export * from "./entry.ts";\n${after}`, resolveDir: PAGE, sourcefile: "core.ts", loader: "ts" },
@@ -138,13 +139,13 @@ async function core(after = ""): Promise<{ source: string; files: string[] }> {
   };
 }
 
-function generated(after = ""): esbuild.Plugin {
+function generated(after = "", minify = true): esbuild.Plugin {
   return {
     name: "cat-viewer",
     setup(build) {
       build.onResolve({ filter: /^cat:/ }, (args) => ({ path: args.path, namespace: "cat" }));
       build.onLoad({ filter: /^cat:core$/, namespace: "cat" }, async () => {
-        const built = await core(after);
+        const built = await core(after, minify);
         return { contents: built.source, loader: "js", watchFiles: built.files };
       });
       build.onLoad({ filter: /^cat:shell$/, namespace: "cat" }, () => {
@@ -160,7 +161,9 @@ function generated(after = ""): esbuild.Plugin {
       build.onLoad({ filter: /^cat:template$/, namespace: "cat" }, () => {
         const text = fs.readFileSync(TEMPLATE, "utf8");
         return {
-          contents: `export const packedTemplate=${JSON.stringify(gzipSync(text).toString("base64"))}; export const policy=${JSON.stringify(pagePolicy(text))};`,
+          // In base64: as a string of the script, seven-bit text would be
+          // escaped.
+          contents: `export const packedTemplate=${JSON.stringify(gzipSync(text, { level: 9 }).toString("base64"))}; export const policy=${JSON.stringify(pagePolicy(text))};`,
           loader: "js",
         };
       });
@@ -168,11 +171,12 @@ function generated(after = ""): esbuild.Plugin {
   };
 }
 
-function standalone(after = ""): esbuild.BuildOptions {
+function standalone(after = "", minify = true): esbuild.BuildOptions {
   return {
     ...options,
+    minify,
     entryPoints: [path.join(BROWSER, "standalone.ts")],
-    plugins: [generated(after)],
+    plugins: [generated(after, minify)],
     banner: { js: notice() },
   };
 }
@@ -194,6 +198,22 @@ async function browserAssets(): Promise<void> {
             setup(build) {
               if (entry === "index.ts")
                 build.onResolve({ filter: /^\.\/data\.ts$/ }, () => ({ path: "./browser/data.js", external: true }));
+            },
+          },
+          {
+            // Zod's messages in English only: its other locales would be
+            // two thirds of the validator.
+            name: "zod-english",
+            setup(build) {
+              build.onResolve({ filter: /^\.\.\/locales\/index\.js$/ }, (args) =>
+                /[\\/]zod[\\/]v4[\\/](?:classic|core)[\\/]/.test(args.importer)
+                  ? { path: path.resolve(path.dirname(args.importer), "../locales/en.js"), namespace: "zod-english" }
+                  : undefined,
+              );
+              build.onLoad({ filter: /.*/, namespace: "zod-english" }, (args) => ({
+                contents: `export { default as en } from ${JSON.stringify(args.path)};`,
+                resolveDir: path.dirname(args.path),
+              }));
             },
           },
         ],
@@ -222,8 +242,8 @@ export async function buildPage(): Promise<void> {
 }
 
 /** A probe runs its private module inside the same instance as the page. */
-export async function probeTemplate(after: string): Promise<string> {
-  const result = await esbuild.build(standalone(after));
+export async function probeTemplate(after: string, minify = true): Promise<string> {
+  const result = await esbuild.build(standalone(after, minify));
   return template(checked(result).outputFiles![0].text);
 }
 

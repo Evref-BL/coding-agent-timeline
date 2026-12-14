@@ -86,12 +86,10 @@ try {
     "docs/data.schema.json",
   ])
     if (!fs.existsSync(path.join(installed, file))) throw new Error(`the package has no ${file}`);
-  // The page's code, not minified, with what it bundles, liqe's parser for
-  // the filter among them.
-  // Its size depends on the zlib of the Node that builds it: CI's is the
-  // one that counts.
-  const size = fs.statSync(path.join(installed, "dist/viewer.js")).size;
-  assert(size <= 850 * 1024, `the viewer is ${size} bytes, over its browser payload budget of ${850 * 1024}`);
+  // The page's code, minified, with what it bundles and the page's template.
+  const size = fs.statSync(path.join(installed, "dist/viewer.js")).size,
+    budget = 560 * 1024;
+  assert(size <= budget, `the viewer is ${size} bytes, over its browser payload budget of ${budget}`);
   for (const file of fs
     .readdirSync(path.join(installed, "dist"), { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".js"))) {
