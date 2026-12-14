@@ -60,7 +60,7 @@ import { apiReason, dateOf, dfFullSec, fmt, fmtDur, fmtIn, fmtN, fmtUsd, prNum }
 import { state } from "../state.ts";
 import { sessionName } from "../search.ts";
 import { MAC, tip } from "../dom.ts";
-import { MEASURE, agentLane, lanes, markedPrs, sessionLane, stepAt } from "../layout.ts";
+import { agentLane, lanes, markedPrs, sessionLane, stepAt } from "../layout.ts";
 import { markers, targetOf } from "../markers.ts";
 import { anchorText, refOf, targetName } from "../refs.ts";
 import { soloed } from "../lanes.ts";
@@ -303,7 +303,7 @@ export function timelineTip(h): ComponentChildren {
     case "req":
     case "areq": {
       const r = (h.kind === "req" ? REQ : AREQ)[h.j],
-        m = MEASURE,
+        m = h.m,
         n = (x) => x.toLocaleString();
       const said = {
         cost: r[7] === null ? "Cost unknown: its model has no known price" : `${usd(r[7])} at API list prices`,

@@ -6,7 +6,7 @@ import { signal, type ReadonlySignal } from "@preact/signals";
 import { dataStart, nowRel } from "./data.ts";
 import { MARKS_KEY, SCOPES, SCOPE_KEY, setMark, state, view } from "./state.ts";
 import { $ } from "./dom.ts";
-import { MEASURES, buildPrSteps, fitLanes, fitted, relayout, restoreLayout, setCompact, vzoom } from "./layout.ts";
+import { buildPrSteps, fitLanes, fitted, relayout, restoreLayout, setCompact, vzoom } from "./layout.ts";
 import { buildRunning } from "./lanes.ts";
 import { drawAll, plusLocalDays } from "./draw.ts";
 import { buildOverview } from "./overview.ts";
@@ -155,14 +155,8 @@ $("zout").onclick = () => zoomAt((view.a + view.b) / 2, 2);
 // The legend's marks, in ui/legend.tsx, hide what they stand for on the
 // timeline, or show it again.
 /** Shows the marks `keys` on the timeline, or hides them, and keeps the
- * marks hidden. One measure shows at a time: the first of `keys` turns the
- * others off. */
+ * marks hidden. */
 export function setMarks(keys: string[], on: boolean) {
-  const measure = on ? keys.find((k) => MEASURES.includes(k.slice(1))) : undefined;
-  if (measure) {
-    for (const m of MEASURES) setMark("+" + m, false);
-    keys = keys.filter((k) => k === measure || !MEASURES.includes(k.slice(1)));
-  }
   for (const k of keys) setMark(k, on);
   try {
     env.storage.setItem(MARKS_KEY, JSON.stringify([...state.hiddenMarks]));

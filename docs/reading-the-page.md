@@ -159,7 +159,8 @@ mark to hide it on the timeline, a group's name to hide all of its marks, and
 again to show them; the counts stay as they are. **Notification** shows the
 notifications the agent got as prompts.
 
-**Measure** adds a row under each lane's calls, one measure at a time:
+**Measure** adds a row under each lane's calls for each measure shown, in
+this order, each on its own scale:
 
 - **Context**: the size of the context turn by turn, a subagent's prompt by
   prompt, on one scale: the page's largest.

@@ -141,25 +141,39 @@ function applySizes() {
   CROW = Math.round(Math.min(28, Math.max(16, 18 * v)));
   ITEM = Math.max(12, Math.round(16 * v));
   RUN = Math.max(28, Math.round(34 * v));
-  MEASURE = measureShown();
+  SHOWN = MEASURES.filter((m) => markOn("+" + m) && measureHeld(m));
   // A request's stem needs more room than a turn's step.
-  CTXH = !MEASURE ? 0 : MEASURE === "context" ? Math.max(12, Math.round(14 * v)) : Math.max(16, Math.round(22 * v));
+  MH = Object.fromEntries(
+    SHOWN.map((m) => [m, m === "context" ? Math.max(12, Math.round(14 * v)) : Math.max(16, Math.round(22 * v))]),
+  );
+  CTXH = SHOWN.reduce((h, m) => h + MH[m], 0);
 }
-// The measure each lane's measure row draws, null with no row; and the
-// row's height.
-export let MEASURE: string | null = null;
-// The measures a lane's measure row draws, one at a time, by their marks'
-// keys; the page offers those it holds.
+// The measures each lane's measure rows draw, a row each, in the order of
+// MEASURES; and each row's height.
+export let SHOWN: string[] = [],
+  MH: Record<string, number> = {};
+// The measures a lane's measure rows draw, by their marks' keys; the page
+// offers those it holds.
 export const MEASURES = ["context", "cost", "input", "output"];
 export const measureHeld = (m) => (m === "context" ? CTX_MAX > 0 : REQ.length + AREQ.length > 0);
-/** The measure the rows draw: the one whose mark is on, if the page holds
- * it; else null. */
-const measureShown = () => MEASURES.find((m) => markOn("+" + m) && measureHeld(m)) ?? null;
-/** Whether subagent `g` has a measure row: data for the measure shown. */
-export const agentHasMeasure = (g) => (MEASURE === "context" ? agentHasContext[g] : agentReqs[g].length > 0);
+/** The measures shown that subagent `g` has data for: its measure rows. */
+export const agentMeasures = (g) =>
+  SHOWN.filter((m) => (m === "context" ? agentHasContext[g] : agentReqs[g].length > 0));
+/** The height of subagent `g`'s measure rows. */
+export const agentMeasureH = (g) => agentMeasures(g).reduce((h, m) => h + MH[m], 0);
+/** The measure rows `ms` from `top` down: each measure, its row's top and
+ * its height. */
+export function measureRows(ms: string[], top: number): [m: string, top: number, h: number][] {
+  let y = top;
+  return ms.map((m) => {
+    const row: [string, number, number] = [m, y, MH[m]];
+    y += MH[m];
+    return row;
+  });
+}
 // A session lane's call rows can have a height of their own, by its key,
 // as a factor of the others'; its lane takes the room they need and its
-// measure row.
+// measure rows.
 export let CTXH = 0;
 const HEIGHTS_KEY = D.span
   ? "usage-timeline.export.heights." + (D.id || `${D.span[0]}-${D.span[1]}`)
@@ -631,7 +645,7 @@ function layOut() {
           agents.forEach((g) => {
             agentLane[g] = lanes.length;
             const one = state.compact && VK.length > 0 && !byKind.has(`a:${S[i].id}/${AG[g][2]}`);
-            const ctx = agentHasMeasure(g) ? CTXH : 0;
+            const ctx = agentMeasureH(g);
             if (!one) return add("agent", AGENT + ctx, { a: g, s: i, dim });
             add("agent", (AP.length ? Math.max(14, PROW + BAND + 4) : Math.max(12, BAND + 8)) + ctx, {
               a: g,

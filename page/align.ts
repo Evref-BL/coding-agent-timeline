@@ -737,10 +737,15 @@ function layAlign(by, rows) {
   }
   // A little room after the end too: the two make 4% of the width.
   const span = (last - first) / 0.96;
-  let total = 0;
+  let total = 0,
+    group = -1;
   const tops = rows.map((R) => {
     const y = total;
     total += rowHeight(R);
+    // With related lanes, a subject and the rows under it share a band,
+    // every other one shaded.
+    if (!R.related) group++;
+    R.shaded = alignPref.related && group % 2 === 1;
     return y;
   });
   align = {
@@ -899,6 +904,10 @@ function drawAlign() {
       h0 = rowHeight(R),
       y = AXIS + align.tops[r] - align.top;
     if (y > h) break;
+    if (R.shaded) {
+      c.fillStyle = colors.group;
+      c.fillRect(0, y, w, h0);
+    }
     if (align.hover && align.hover.r === r) {
       c.fillStyle = colors.hover;
       c.fillRect(0, y, w, h0);
@@ -927,7 +936,7 @@ function drawAlign() {
     } else {
       const a0 = Math.max(GUTTER, axOf(R.at(R.a))),
         b0 = Math.min(w, axOf(R.at(R.b)));
-      c.fillStyle = colors["surface-2"];
+      c.fillStyle = R.shaded ? colors["group-span"] : colors["surface-2"];
       if (b0 > a0) c.fillRect(a0, y + 2, b0 - a0, h0 - 5);
       R.U.draw(c, R, y, w);
     }

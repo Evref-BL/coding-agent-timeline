@@ -1470,8 +1470,25 @@ test("Align shows linked lanes under each subject at that subject's start", asyn
   await page.selectOption("#alignBy", "repos");
   const related = page.locator("#alignRelated");
   assert.equal(await related.getAttribute("aria-pressed"), "false");
+  // The colours down the right edge of Align's rows: every other subject
+  // and the rows under it share a shaded band.
+  const shades = () =>
+    page.locator("#align").evaluate((c: HTMLCanvasElement) => {
+      const g = c.getContext("2d")!,
+        k = c.width / c.clientWidth,
+        hex = ([r, gg, b]: Uint8ClampedArray) => "#" + [r, gg, b].map((v) => v.toString(16).padStart(2, "0")).join(""),
+        out = new Set<string>();
+      for (let y = 40; y < c.clientHeight - 2; y += 3)
+        out.add(hex(g.getImageData((c.clientWidth - 3) * k, y * k, 1, 1).data));
+      return [...out];
+    });
+  const group = await page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue("--group").trim(),
+  );
+  assert.ok(!(await shades()).includes(group), "Align shades rows without related lanes");
   await related.click();
   assert.equal(await related.getAttribute("aria-pressed"), "true");
+  assert.ok((await shades()).includes(group), "no group of related rows is shaded");
   const box = (await page.locator("#align").boundingBox())!;
   let linkedRow = -1;
   for (let y = box.y + 34; y < box.y + box.height - 4; y += 7) {

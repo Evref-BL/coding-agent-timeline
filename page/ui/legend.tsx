@@ -212,7 +212,7 @@ function marks(): [group: string, marks: Mark[], tip?: string][] {
     ],
     ...(measures.length
       ? [
-          ["Measure", measures, "A row under each lane, one measure at a time, on one scale"] as [
+          ["Measure", measures, "A row under each lane for each measure shown, each on its own scale"] as [
             string,
             Mark[],
             string,

@@ -54,15 +54,16 @@ test("a lane header's button opens a session's subagents in rows of their own, w
   const context = await tooltip(starts("151,900 tokens of context · "));
   assert.ok(context, "no context row for the subagent");
   assert.match(context.t, /This subagent's largest request until its next prompt/);
-  // One measure at a time: Input turns Context off, and draws each request,
-  // the subagent's in its own row.
+  // Input adds a row under Context's, each request in it, the subagent's in
+  // its own lane; both stay.
   await page.locator('[data-mark="+input"]').click();
   assert.deepEqual(
     await page
       .locator('#legend [data-mark^="+"][aria-pressed="true"]')
       .evaluateAll((ms) => ms.map((m) => m.dataset.mark)),
-    ["+input"],
+    ["+context", "+input"],
   );
+  assert.ok(await tooltip(starts("151,900 tokens of context · ")), "Input took the subagent's context row away");
   const tips = await tooltips();
   const sub = tips.find((h) =>
     h.t.startsWith("2,100 tokens of input: 0 read from the cache, 0 written to it, 2,100 new"),

@@ -59,17 +59,18 @@ import { clearSearch } from "./controls.ts";
 import {
   AXIS,
   CROW,
-  CTXH,
   FOLD_W,
   GUTTER,
   H,
-  MEASURE,
   PRH,
   PROW,
   RH,
   VK,
   W,
-  agentHasMeasure,
+  SHOWN,
+  agentMeasures,
+  agentMeasureH,
+  measureRows,
   agentLane,
   callTop,
   dpr,
@@ -479,10 +480,9 @@ function drawContextSteps(ks, at, endOf, top, h) {
 // than the row reaches its top, capped in ink. Input stems in three parts,
 // bottom to top: read from the cache, written to it, new. A request whose
 // cost is unknown is a dotted stem as tall as the row.
-function drawRequests(js, list, top, h) {
+function drawRequests(js, list, top, h, m) {
   if (!js.length || h < 4) return;
-  const m = MEASURE,
-    max = REQ_TOP[m];
+  const max = REQ_TOP[m];
   const tallest = new Map(),
     unknown = new Set<number>();
   for (let q = lowerBound(js, drawn.a, (j) => list[j][0]); q < js.length && list[js[q]][0] <= drawn.b; q++) {
@@ -1120,6 +1120,16 @@ function drawUsedItem(L, y) {
 // A fork sits under its parent, indented one step per generation; its
 // subagents' rows one step more.
 const indOf = (s) => (S[s].d ? Math.min(S[s].d - 1, 3) * (GUTTER > 150 ? 10 : 4) : 0);
+// A lane's measure rows, named at the right of its header where it has
+// room, as its call rows are.
+const measureName = (m, top, h) => {
+  if (GUTTER <= 150 || h < 12) return;
+  ctx.font = "10px system-ui, -apple-system, sans-serif";
+  ctx.fillStyle = colors["ink-3"];
+  ctx.textAlign = "right";
+  ctx.fillText(m[0].toUpperCase() + m.slice(1), GUTTER - 8, top + h / 2);
+  ctx.textAlign = "left";
+};
 const kindNames = (top, rh = RH) => {
   if (rh < 10) return;
   ctx.font = "10px system-ui, -apple-system, sans-serif";
@@ -1220,9 +1230,12 @@ function drawCalls(top) {
         callh = rhOf(L) * rowsOf(L);
       ctx.fillStyle = colors["surface-2"];
       if (callh) ctx.fillRect(a, y + callTop(L) - 1, Math.max(1, b - a), callh + 2);
-      if (CTXH && agentHasMeasure(g))
-        if (MEASURE === "context") drawAgentContext(g, y + L.h - CTXH, CTXH - 3);
-        else drawRequests(agentReqs[g], AREQ, y + L.h - CTXH, CTXH - 3);
+      const ams = agentMeasures(g);
+      for (const [m, top, h] of measureRows(ams, y + L.h - agentMeasureH(g))) {
+        if (m === "context") drawAgentContext(g, top, h - 3);
+        else drawRequests(agentReqs[g], AREQ, top, h - 3, m);
+        if (!L.one && (named || top + h / 2 >= y + 34)) measureName(m, top, h - 3);
+      }
       hline(y + L.h);
       // The selected turn, where it holds the subagent's calls.
       if (state.sel >= 0 && P[state.sel].s === L.s && cs.some((i) => cP[i] === state.sel)) {
@@ -1265,9 +1278,12 @@ function drawCalls(top) {
       b = Math.min(W, xOf(s.b));
     ctx.fillStyle = colors["surface-2"];
     if (callh) ctx.fillRect(a, y + PROW + 2, Math.max(1, b - a), callh + 2);
-    if (CTXH)
-      if (MEASURE === "context") drawContext(L.s, y + PROW + 3 + callh + 2, CTXH - 3);
-      else drawRequests(sessReqs[L.s], REQ, y + PROW + 3 + callh + 2, CTXH - 3);
+    for (const [m, top, h] of measureRows(SHOWN, y + PROW + 3 + callh + 2)) {
+      if (m === "context") drawContext(L.s, top, h - 3);
+      else drawRequests(sessReqs[L.s], REQ, top, h - 3, m);
+      // Clear of the header's two lines and its subagents' button.
+      if (!L.one && (named || top + h / 2 >= y + 34)) measureName(m, top, h - 3);
+    }
     hline(y + L.h);
     // Where it forked from its parent.
     if (s.f != null && s.ft >= drawn.a && s.ft <= drawn.b && markOn("branch")) {

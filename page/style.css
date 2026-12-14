@@ -20,6 +20,9 @@
   --accent: #257de0;
   --marker: #c2410c;
   --band: rgba(37, 125, 224, 0.1);
+  /* Align's every other group of related rows, and its rows' span there. */
+  --group: #f4f5f7;
+  --group-span: #e5e7eb;
   --pr: #c9cdd3;
   color-scheme: light;
 }
@@ -53,6 +56,8 @@
     --accent: #89b4fa;
     --marker: #fab387;
     --band: rgba(137, 180, 250, 0.16);
+    --group: #262637;
+    --group-span: #3a3b50;
     --pr: #585b70;
     color-scheme: dark;
   }
@@ -79,6 +84,8 @@
   --accent: #89b4fa;
   --marker: #fab387;
   --band: rgba(137, 180, 250, 0.16);
+  --group: #262637;
+  --group-span: #3a3b50;
   --pr: #585b70;
   color-scheme: dark;
 }

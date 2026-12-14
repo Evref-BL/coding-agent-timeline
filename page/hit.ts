@@ -36,12 +36,14 @@ import {
   CROW,
   CTXH,
   GUTTER,
-  MEASURE,
   PRH,
   PROW,
   VK,
   W,
-  agentHasMeasure,
+  SHOWN,
+  agentMeasures,
+  agentMeasureH,
+  measureRows,
   agentLane,
   callTop,
   kRow,
@@ -183,10 +185,12 @@ export function hit(e) {
   }
   if (L.type === "agent") {
     // Its measure row, at its foot.
-    if (CTXH && agentHasMeasure(L.a) && dy >= L.h - CTXH) {
-      if (MEASURE !== "context") {
-        const j = requestAt(agentReqs[L.a], AREQ, t, tol);
-        return j >= 0 ? { kind: "areq", j } : null;
+    const ah = agentMeasureH(L.a);
+    if (ah && dy >= L.h - ah) {
+      const [m] = measureRows(agentMeasures(L.a), L.h - ah).find(([, top, h]) => dy < top + h) ?? [];
+      if (m !== "context") {
+        const j = requestAt(agentReqs[L.a], AREQ, t, tol, m);
+        return j >= 0 ? { kind: "areq", j, m } : null;
       }
       const j = agentContextAt(L.a, t);
       return j >= 0 ? { kind: "actx", j } : null;
@@ -274,9 +278,10 @@ export function hit(e) {
     const rh = rhOf(L),
       ctxTop = PROW + 3 + rh * rowsOf(L) + 2;
     if (CTXH && L.type === "session" && dy >= ctxTop && dy < ctxTop + CTXH) {
-      if (MEASURE !== "context") {
-        const j = requestAt(sessReqs[L.s], REQ, t, tol);
-        return j >= 0 ? { kind: "req", j } : null;
+      const [m] = measureRows(SHOWN, ctxTop).find(([, top, h]) => dy < top + h) ?? [];
+      if (m !== "context") {
+        const j = requestAt(sessReqs[L.s], REQ, t, tol, m);
+        return j >= 0 ? { kind: "req", j, m } : null;
       }
       const k = contextAt(L.s, t);
       return k >= 0 ? { kind: "ctx", k } : null;
@@ -366,7 +371,7 @@ export function hit(e) {
 /** The request of `js`, into `list`, drawn in the column of pixels nearest
  * `t`, within 3 of it, `tol` being 5: the column's tallest, as the measure
  * row draws it; or -1. */
-function requestAt(js, list, t, tol) {
+function requestAt(js, list, t, tol, m) {
   const px = tol / 5,
     col = (u) => Math.round((u - view.a) / px),
     from = lowerBound(js, t - 3 * px, (j) => list[j][0]),
@@ -378,7 +383,6 @@ function requestAt(js, list, t, tol) {
   }
   let best = -1;
   for (let q = from; near(q); q++)
-    if (col(list[js[q]][0]) === c && (best < 0 || reqValue(list[js[q]], MEASURE) > reqValue(list[best], MEASURE)))
-      best = js[q];
+    if (col(list[js[q]][0]) === c && (best < 0 || reqValue(list[js[q]], m) > reqValue(list[best], m))) best = js[q];
   return best;
 }
