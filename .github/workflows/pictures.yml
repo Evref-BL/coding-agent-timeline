@@ -2,7 +2,8 @@ name: Draw documentation pictures
 
 # Draws the docs' pictures again on a pull request that may change what they
 # show, and commits them to its branch when they changed. Only CI draws them,
-# always on the same runner, so they do not differ by the machine's fonts.
+# always on the same runner, so they do not differ by the machine's fonts. The
+# runner is Linux: macOS runners are slow to come and often never do.
 # The commit is the automation app's, as the run of a pull request from a
 # fork, or Dependabot's, cannot read its key: those are left as they are.
 
@@ -29,7 +30,7 @@ permissions:
 jobs:
   pictures:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
@@ -52,11 +53,24 @@ jobs:
           cache: npm
 
       - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --only-shell chromium
-      - name: Set the picture locale
+      - run: npx playwright install --with-deps --only-shell chromium
+      # The page's font is the system's; Linux has none with its weights, so
+      # Inter stands in, close to the macOS font the page is made on.
+      - name: Make Inter the system font
         run: |
-          defaults write -g AppleLocale en_GB
-          defaults write -g AppleLanguages -array en-GB
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-inter
+          mkdir -p ~/.config/fontconfig
+          cat > ~/.config/fontconfig/fonts.conf <<'XML'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <alias binding="strong"><family>system-ui</family><prefer><family>Inter</family></prefer></alias>
+            <alias binding="strong"><family>sans-serif</family><prefer><family>Inter</family></prefer></alias>
+          </fontconfig>
+          XML
+          fc-cache -f
+          fc-match system-ui
       - run: npm run docs:screenshots
 
       - name: Commit changed pictures
