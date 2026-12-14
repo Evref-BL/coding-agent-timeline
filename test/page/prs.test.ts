@@ -2,8 +2,11 @@
 // row opens that pull request's work on the timeline, and its other views
 // draw the same figures, in charts and in tables.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "@playwright/test";
-import { setUp, page, errors, press, view } from "./helpers.ts";
+import { writePage } from "../../lib/build.ts";
+import { ROOT, setUp, page, errors, open, press, tmp, usePage, view } from "./helpers.ts";
 
 setUp();
 
@@ -62,22 +65,48 @@ test("over time and in two groups, as charts and as tables", async () => {
   await sheet().getByRole("button", { name: "Over time" }).click();
   // One week, with too few pull requests for an interval: its median alone.
   assert.equal(await sheet().locator("circle.mid.few").count(), 1);
-  assert.equal(await sheet().locator("line.iv").count(), 1);
+  // Both were followed up or reverted within days, but their 14 days have
+  // not run: the share counts neither yet.
+  assert.equal(await sheet().locator("path.lasted").count(), 0);
+  assert.match(await sheet().innerText(), /2 merged pull requests are less than 14 days past their merge/);
+  // The week's whole spend, by pull request merged in it, needs 5 merges.
+  await sheet().getByRole("button", { name: "All spend" }).click();
+  assert.equal(await sheet().locator("circle.mid").count(), 0);
+  assert.match(await sheet().innerText(), /merged in it, for 5 or more/);
   await sheet().getByLabel("Table").check();
-  assert.deepEqual(await rows(), [["Mon 2 Nov", "2", "$0.04", "0 of 2"]]);
+  assert.deepEqual(await rows(), [["Mon 2 Nov", "2", "$0.04", "$1.17", "too few", "none settled, 2 waiting"]]);
+  // Two groups takes its filter in the sheet, as the controls do.
   await sheet().getByRole("button", { name: "Two groups" }).click();
-  assert.match(await sheet().innerText(), /Give a filter over the timeline/);
-  await page.keyboard.press("Escape");
-  await page.fill("#filter", "prompts:>1");
-  await page.keyboard.press("Enter");
-  await openSheet();
+  assert.match(await sheet().innerText(), /A filter splits the merged/);
+  await sheet().getByRole("searchbox").fill("prompts:>1");
+  await sheet().getByRole("searchbox").press("Enter");
+  assert.equal(await page.inputValue("#filter"), "prompts:>1");
   assert.deepEqual(await rows(), [
-    ["Kept by the filter", "1", "$0.05", "33 s", "0 s", "0 of 1"],
-    ["The others", "1", "$0.02", "5 s", "0 s", "0 of 1"],
+    ["Kept by the filter", "1", "$0.05", "$1.67", "33 s", "0 s", "none settled, 1 waiting"],
+    ["The others", "1", "$0.02", "$0.67", "5 s", "0 s", "none settled, 1 waiting"],
   ]);
   await sheet().getByLabel("Table").uncheck();
   // A dot for each pull request, in each of the measures some hold.
   assert.equal(await sheet().locator("circle.dot").count(), 4);
   assert.match(await sheet().innerText(), /PERSON'S TIME\s+None on these pull requests\./i);
+  await sheet().getByRole("button", { name: "Per 100 changed lines" }).click();
+  assert.match(await sheet().innerText(), /PER 100 CHANGED LINES, AT API PRICES/i);
+  assert.deepEqual(errors, []);
+});
+
+test("once their days have run, the share counts what was followed up or reverted", async () => {
+  const later = path.join(tmp, "later");
+  fs.mkdirSync(later, { recursive: true });
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  );
+  data.built = "2026-12-01T12:00:00+00:00";
+  writePage(later, JSON.stringify(data));
+  usePage(await open(path.join(later, "timeline.html")));
+  await openSheet();
+  await sheet().getByRole("button", { name: "Over time" }).click();
+  await sheet().getByLabel("Table").check();
+  assert.equal((await rows())[0][5], "0 of 2");
+  assert.doesNotMatch(await sheet().innerText(), /less than 14 days/);
   assert.deepEqual(errors, []);
 });

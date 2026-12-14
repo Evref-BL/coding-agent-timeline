@@ -323,9 +323,15 @@ ran on its branch, and what followed its merge. It has three views:
   size. A row opens that pull request's work on the timeline. The last rows
   say what the requests cost on these pull requests, on others and on none.
 - **Over time** gives, for each week, the median cost of a merged pull
-  request, with its 95% interval, beside the share that lasted.
-- **Two groups** splits the merged pull requests by the filter: those that a
-  session it keeps worked on, and the others.
+  request, with its 95% interval, beside the share that lasted. It can also
+  give the median cost per 100 changed lines, or all the week's spend, on a
+  branch or not, by pull request merged that week, for weeks of 5 merges or
+  more. A week's share counts only the pull requests whose 14 days have run:
+  a follow-up can come the next day, but a pull request lasts only after its
+  days.
+- **Two groups** splits the merged pull requests by the filter, which it
+  takes in its own field: those that a session it keeps worked on, and the
+  others. Their cost is by pull request or by 100 changed lines.
 
 **Table** shows the last two views as tables. A pull request lasted when, 14
 days after its merge, no pull request had reverted it or followed it up.
