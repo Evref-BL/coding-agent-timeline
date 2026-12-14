@@ -1,9 +1,10 @@
 # The page's data
 
-A page of the timeline holds its data as JSON, packed (gzip, then base64) in
-its `<script type="text/plain" id="data">` element. The build writes it, the
-page reads it, an export writes it again for its own range, and `open` reads
-it from a page someone sent.
+A page of the timeline holds its data as JSON, packed in its
+`<script type="text/plain" id="data">` element: gzip, seven bits a
+character. The build writes it, the page reads it, an export writes it again
+for its own range, and `open` reads it from a page someone sent, older
+pages' gzip in base64 too.
 
 ## The contract
 

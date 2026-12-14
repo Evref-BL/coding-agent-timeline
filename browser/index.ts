@@ -2,7 +2,7 @@ import { createCore } from "cat:core";
 import { shell, style } from "cat:shell";
 import { packedTemplate, policy } from "cat:template";
 import { environment, memory, type Environment, type StoragePort } from "./environment.ts";
-import { pack, unpack } from "./packing.ts";
+import { fromBase64, inflate, pack } from "./packing.ts";
 import { readData, type PageData } from "./data.ts";
 import { Regions, SURFACES, shadow, type Mount } from "./surfaces.ts";
 import {
@@ -158,7 +158,7 @@ export function createTimeline(options: TimelineOptions): Timeline {
       },
       async exportPage(given) {
         const packed = await pack(JSON.stringify(given));
-        const template = await (exportTemplate ??= unpack(packedTemplate));
+        const template = await (exportTemplate ??= inflate(fromBase64(packedTemplate)));
         return template.replace("/*POLICY*/", () => policy).replace("/*DATA*/", () => packed);
       },
     });

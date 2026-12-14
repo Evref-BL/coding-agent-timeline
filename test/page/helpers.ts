@@ -7,11 +7,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import zlib from "node:zlib";
 import { test, type BrowserContext, type Page } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
 import { pageData, readData } from "../../lib/data.ts";
 import type { PageData } from "../../lib/data.ts";
+import { unpackData } from "../../lib/page-file.ts";
 
 export const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const EXPECTED = path.join(ROOT, "test", "fixture", "expected", "page.json");
@@ -180,9 +180,7 @@ export const press = (name: string) => page.locator(`#presets button:text-is("${
 export function exported(file: string): Exported {
   const html = fs.readFileSync(file, "utf8"),
     start = html.indexOf('<script type="text/plain" id="data">') + 36;
-  const data = JSON.parse(
-    zlib.gunzipSync(Buffer.from(html.slice(start, html.indexOf("</script>", start)), "base64")).toString("utf8"),
-  ) as Exported;
+  const data = JSON.parse(unpackData(html.slice(start, html.indexOf("</script>", start)))) as Exported;
   assert.deepEqual(Object.keys(readData(data)), ["data"]);
   assert.deepEqual(pageData.parse(data), data);
   return data;

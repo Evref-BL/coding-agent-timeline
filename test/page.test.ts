@@ -8,7 +8,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import zlib from "node:zlib";
 import { isMissing, resolve, search, sessions, show, toolPart } from "../lib/access.ts";
 import { answer } from "../lib/ask.ts";
 import type { Missing, ResolveAnswer, SearchAnswer, SessionsAnswer } from "../lib/access.ts";
@@ -18,6 +17,7 @@ import type { CostAnswer, CostRow, RequestRow } from "../lib/spend.ts";
 import { calls, events } from "../lib/work.ts";
 import type { CallsAnswer } from "../lib/work.ts";
 import { makeFixture } from "./fixture/make.ts";
+import { packData, unpackData } from "../lib/page-file.ts";
 
 // The machine's answers come from the CLI, run in the fixture's zone; the
 // page's are read here, so this process takes the same zone.
@@ -68,12 +68,12 @@ const machineSays = <T>(...args: string[]): T => JSON.parse(run(args)) as T;
 /** A copy of `file` whose data `change` changed, in a new file. */
 function changed(file: string, change: (data: Record<string, unknown>) => void): string {
   const html = fs.readFileSync(file, "utf8");
-  const element = /(<script type="text\/plain" id="data">)([A-Za-z0-9+/=\s]+)(<\/script>)/;
+  const element = /(<script type="text\/plain" id="data">)([^<]+)(<\/script>)/;
   const [, , packed] = html.match(element)!;
-  const data = JSON.parse(zlib.gunzipSync(Buffer.from(packed, "base64")).toString("utf8"));
+  const data = JSON.parse(unpackData(packed));
   change(data);
   const out = path.join(tmp, `changed-${crypto.randomUUID()}.html`);
-  const repacked = zlib.gzipSync(JSON.stringify(data)).toString("base64");
+  const repacked = packData(JSON.stringify(data));
   fs.writeFileSync(
     out,
     html.replace(element, (_, open: string, __: string, close: string) => open + repacked + close),

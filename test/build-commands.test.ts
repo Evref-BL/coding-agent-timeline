@@ -31,6 +31,7 @@ import {
   machine,
 } from "./fixture/build.ts";
 import type { Data, RunResult } from "./fixture/build.ts";
+import { packData } from "../lib/page-file.ts";
 
 setUpBuild();
 
@@ -738,8 +739,7 @@ test("open writes a page someone sent into this version's, reading only its data
 });
 
 test("what open says of a file that is not a page of the timeline", async (t) => {
-  const page = (blob: string) =>
-    `<script type="text/plain" id="data">${zlib.gzipSync(blob).toString("base64")}</script>`;
+  const page = (blob: string) => `<script type="text/plain" id="data">${packData(blob)}</script>`;
   const files = {
     notes: "<p>notes</p>",
     older: page('{"v":1}'),
@@ -830,7 +830,7 @@ test("open writes what it read, and only that: no field the contract does not na
     .replace('"plugins":{', '"plugins":{"__proto__":{"label":"x","kinds":[{"n":"x"}],"resources":"none"},')
     .replace('"sessions":[{', '"sessions":[{"extra":1,');
   const file = path.join(tmp, "proto.html");
-  fs.writeFileSync(file, `<script type="text/plain" id="data">${zlib.gzipSync(blob).toString("base64")}</script>`);
+  fs.writeFileSync(file, `<script type="text/plain" id="data">${packData(blob)}</script>`);
   const r = run(["open", file, "--out", "seen.html"], { config: null });
   assert.equal(r.status, 0, r.log);
   assert.equal(
