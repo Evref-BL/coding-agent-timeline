@@ -551,6 +551,18 @@ test("the deleted marker's Undo closes on its ×, and goes by itself while the p
   assert.match(await undo.innerText(), /^Marker deleted\./);
   await page.clock.runFor(2_000);
   assert.equal(await undo.innerText(), "");
+
+  // Held while the focus is on it, whatever the pointer does.
+  await keep([marker]);
+  await remove();
+  await page.getByRole("button", { name: "Undo" }).focus();
+  await undo.hover();
+  await page.mouse.move(5, 5);
+  await page.clock.runFor(20_000);
+  assert.match(await undo.innerText(), /^Marker deleted\./, "the pointer leaving let go of a focused Undo");
+  await page.locator("#q").focus();
+  await page.clock.runFor(11_000);
+  assert.equal(await undo.innerText(), "");
   assert.deepEqual(errors, []);
 });
 

@@ -396,7 +396,7 @@ const AXES: Record<Along, { least: number; min: number; max: number }> = {
   tokens: { least: 1000, min: 100, max: 1e13 },
   cost: { least: 0.01, min: 0.001, max: 1e7 },
 };
-const HAS_REQUESTS = REQ.length + AREQ.length > 0;
+export const HAS_REQUESTS = REQ.length + AREQ.length > 0;
 /** Whether the unit `by` has rows of model requests to lay along. */
 export const usageUnit = (by: string) => HAS_REQUESTS && (by === "sessions" || by === "turns");
 const alongOf = (by: string): Along =>
@@ -445,7 +445,8 @@ function axisOf(R, along: Along) {
     along,
   );
   R.use = use;
-  if (use.n) R.b = Math.max(R.b, use.ts[use.n - 1]);
+  // Its axis ends at its last request, a subagent's maybe after its end.
+  if (use.n) R.z = Math.max(R.b, use.ts[use.n - 1]);
   const { ts, sums } = use;
   return (t: number) => {
     if (t <= R.a) return 0;
@@ -459,11 +460,14 @@ function axisOf(R, along: Along) {
     return lo ? sums[lo - 1] : 0;
   };
 }
-/** A place along the axis, as the ruler and the cursor write it. */
-export function alongText(v: number, along: Along = align?.along ?? "time") {
+/** Where the row R's axis ends: its last request, or its own end. */
+const endAt = (R) => R.at(R.z ?? R.b);
+/** A place along the axis, as the ruler, the cursor and the tooltips write
+ * it: as precise as `step`, a tenth of the ruler's by default. */
+export function alongText(v: number, along: Along = align?.along ?? "time", step = (align?.step ?? 0) / 10) {
   if (along === "time") return v ? `${v < 0 ? "−" : "+"}${fmtDur(Math.abs(v))}` : "start";
   if (v <= 0) return along === "cost" ? "$0" : "0 tokens";
-  return along === "cost" ? `$${+v.toPrecision(3)}` : `${fmtAmount(v)} tokens`;
+  return along === "cost" ? "$" + fmtAmount(v, step, false) : `${fmtAmount(v, step)} tokens`;
 }
 /** An amount of usage, as a row's line writes it. */
 const amountText = (v: number, along: Along) => (along === "cost" ? fmtUsd(v) : `${fmtN(v)} tokens`);
@@ -503,7 +507,7 @@ function rowsOf(by) {
       if (R.use) R.meta = `${R.use.n ? amountText(R.use.total, along) : "No requests"} · ${R.meta}`;
       return R;
     }),
-    len = (R) => R.at(R.b) - R.at(R.a);
+    len = (R) => endAt(R) - R.at(R.a);
   rows.sort(alignPref.sort === "length" ? (x, y) => len(y) - len(x) : (x, y) => x.lane - y.lane || x.a - y.a);
   const subjects = rows.map((R) => ({ ...R, U: ALIGN_UNITS[by] }));
   return alignPref.related ? relatedRows(by, subjects) : subjects;
@@ -733,7 +737,7 @@ function layAlign(by, rows) {
     last = AXES[along].least;
   for (const R of rows) {
     first = Math.min(first, R.at(R.min ?? R.a));
-    last = Math.max(last, R.at(R.b));
+    last = Math.max(last, endAt(R));
   }
   // A little room after the end too: the two make 4% of the width.
   const span = (last - first) / 0.96;
@@ -891,7 +895,7 @@ function drawAlign() {
   c.fillStyle = colors.surface;
   c.fillRect(0, 0, w, h);
   const px = w - GUTTER - 10,
-    step = rulerStep(align.span, px);
+    step = (align.step = rulerStep(align.span, px));
   c.textBaseline = "middle";
   if (!align.rows.length) {
     c.fillStyle = colors["ink-3"];
@@ -935,7 +939,7 @@ function drawAlign() {
       c.fillText("No model requests recorded", Math.max(GUTTER, axOf(0)) + 6, y + h0 / 2);
     } else {
       const a0 = Math.max(GUTTER, axOf(R.at(R.a))),
-        b0 = Math.min(w, axOf(R.at(R.b)));
+        b0 = Math.min(w, axOf(endAt(R)));
       c.fillStyle = R.shaded ? colors["group-span"] : colors["surface-2"];
       if (b0 > a0) c.fillRect(a0, y + 2, b0 - a0, h0 - 5);
       R.U.draw(c, R, y, w);
@@ -958,7 +962,7 @@ function drawAlign() {
     c.fillStyle = colors.grid;
     c.fillRect(Math.round(x), AXIS, 1, h - AXIS);
     c.fillStyle = colors["ink-2"];
-    c.fillText(alongText(t).replace(" tokens", ""), x + 4, AXIS / 2);
+    c.fillText(alongText(t, align.along, step).replace(" tokens", ""), x + 4, AXIS / 2);
   }
 }
 /** The ruler's step over `px` pixels: a step of time, else 1, 2 or 5 of a
@@ -975,15 +979,14 @@ function alignHit(e) {
   if (e.offsetY < AXIS || r < 0 || r >= align.rows.length) return null;
   const R = align.rows[r],
     dy = e.offsetY - AXIS + align.top - align.tops[r];
-  if (e.offsetX < GUTTER) return { r, R, kind: "row" };
+  if (e.offsetX < GUTTER || (align.along !== "time" && !R.use?.n)) return { r, R, kind: "row" };
   const el = aeOf(e.offsetX),
     tol = (4 / (aW() - GUTTER - 10)) * align.span;
   return { r, R, el, kind: "row", ...R.U.hit(R, el, dy, tol) };
 }
 // How far into its row the pointer is, which the tooltip says on the row
 // where it is in it.
-export const along = (h) =>
-  h.kind === "row" && h.el != null && h.el > 0 && h.el <= h.R.at(h.R.b) ? alongText(h.el) : "";
+export const along = (h) => (h.kind === "row" && h.el != null && h.el > 0 && h.el <= endAt(h.R) ? alongText(h.el) : "");
 // What the tooltip was last rendered for: a move that stays on the same
 // thing, at the same place along its row, only moves it.
 let tipWas = null;

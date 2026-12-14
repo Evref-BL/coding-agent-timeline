@@ -100,11 +100,13 @@ export const fmtN = (n) =>
       : n >= 1e4
         ? Math.round(n / 1e3) + "k"
         : n.toLocaleString();
-/** An amount on a ruler: a token count in k, M or B, without the zeros
- * a round step needs not. */
-export const fmtAmount = (n) => {
-  const [d, u] = n >= 1e9 ? [1e9, "B"] : n >= 1e6 ? [1e6, "M"] : n >= 1e3 ? [1e3, "k"] : [1, ""];
-  return +(n / d).toPrecision(3) + u;
+/** An amount on a ruler, as precise as `step`: in k, M or B where `short`,
+ * without the zeros it needs not; three digits without a step. */
+export const fmtAmount = (n, step = 0, short = true) => {
+  const [d, u] = !short ? [1, ""] : n >= 1e9 ? [1e9, "B"] : n >= 1e6 ? [1e6, "M"] : n >= 1e3 ? [1e3, "k"] : [1, ""];
+  if (!step) return +(n / d).toPrecision(3) + u;
+  const digits = Math.min(6, Math.max(0, Math.ceil(-Math.log10(step / d) - 1e-9)));
+  return (+(n / d).toFixed(digits)).toLocaleString(undefined, { maximumFractionDigits: digits }) + u;
 };
 // An API error's reason: its HTTP status, or the connection's error code.
 export const apiReason = (r) => (/^\d{3}$/.test(r) ? "HTTP " + r : r === "error" ? "no reason given" : r);

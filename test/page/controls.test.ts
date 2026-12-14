@@ -1269,6 +1269,12 @@ test("Align along tokens or cost lays each session along its requests, its subag
   for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 400);
   await page.mouse.move(box.x + 60, box.y + box.height - 20);
   assert.equal((await tip.innerText()).split("\n").at(-1), "No model requests recorded");
+  // Its marks are not drawn, so nothing of it is there to point at: not its
+  // first prompt, at 0.
+  for (let x = box.x + 212; x < box.x + 260; x += 2) {
+    await page.mouse.move(x, box.y + box.height - 48);
+    assert.equal((await tip.innerText()).split("\n").at(-1), "No model requests recorded");
+  }
   await page.mouse.move(box.x + 60, box.y + 28 + 12);
   for (let i = 0; i < 10; i++) await page.mouse.wheel(0, -400);
 

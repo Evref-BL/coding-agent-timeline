@@ -275,11 +275,13 @@ export const deletedMarker: ReadonlySignal<Marker | null> = deleted;
 // focus are elsewhere.
 const UNDO_FOR = 10_000;
 let undoLater: ReturnType<typeof setTimeout> | undefined;
-/** Holds the undo while `held`, the pointer or the focus on it; else lets it
- * go after a while. */
-export function holdUndo(held: boolean) {
+const holding = { pointer: false, focus: false };
+/** Holds the undo while the pointer or the focus is on it, `by` saying which
+ * came or went; once neither is, lets it go after a while. */
+export function holdUndo(by: "pointer" | "focus", held: boolean) {
+  holding[by] = held;
   env.clearTimeout(undoLater);
-  if (!held && deleted.value) undoLater = env.setTimeout(dropUndo, UNDO_FOR);
+  if (!holding.pointer && !holding.focus && deleted.value) undoLater = env.setTimeout(dropUndo, UNDO_FOR);
 }
 /** Lets the marker deleted go: it can no longer be brought back. */
 export function dropUndo() {
@@ -290,7 +292,7 @@ export function deleteMarker(key: number) {
   const m = markers.value.find((m) => keyOf(m) === key);
   if (!m) return;
   deleted.value = m;
-  holdUndo(false);
+  holdUndo("pointer", holding.pointer);
   keepMarkers(markers.value.filter((m) => keyOf(m) !== key));
 }
 export function undoMarker() {

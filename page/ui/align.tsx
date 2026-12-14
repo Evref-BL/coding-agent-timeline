@@ -19,6 +19,7 @@ import {
   alignUnits,
   along,
   alongText,
+  HAS_REQUESTS,
   relayAlign,
   showRelated,
   sortAlign,
@@ -54,7 +55,9 @@ function AlignBar() {
         title={
           usageUnit(at.by)
             ? "Lay each row along its time, or along its model requests' tokens or cost, subagents included"
-            : "Only sessions and turns have model requests to lay along"
+            : HAS_REQUESTS
+              ? "Only sessions and turns have model requests to lay along"
+              : "This page holds no model requests to lay along"
         }
         disabled={!usageUnit(at.by)}
         value={at.along}

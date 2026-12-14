@@ -21,8 +21,8 @@
   --marker: #c2410c;
   --band: rgba(37, 125, 224, 0.1);
   /* Align's every other group of related rows, and its rows' span there. */
-  --group: #f4f5f7;
-  --group-span: #e5e7eb;
+  --group: #e9ecf0;
+  --group-span: #d9dee5;
   --pr: #c9cdd3;
   color-scheme: light;
 }

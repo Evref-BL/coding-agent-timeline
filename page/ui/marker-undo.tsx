@@ -9,10 +9,10 @@ function MarkerUndo() {
   return (
     <div
       role="status"
-      onPointerEnter={() => holdUndo(true)}
-      onPointerLeave={() => holdUndo(false)}
-      onFocusIn={() => holdUndo(true)}
-      onFocusOut={() => holdUndo(false)}
+      onPointerEnter={() => holdUndo("pointer", true)}
+      onPointerLeave={() => holdUndo("pointer", false)}
+      onFocusIn={() => holdUndo("focus", true)}
+      onFocusOut={() => holdUndo("focus", false)}
     >
       {deletedMarker.value && (
         <>
