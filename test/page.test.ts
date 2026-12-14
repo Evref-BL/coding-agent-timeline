@@ -159,6 +159,9 @@ test("a page's cost is by turn by default, which the page holds with its costs b
   const here = machineSays<CostAnswer>("cost", "--session", "cccc");
   assert.equal(a.total!.requests, here.total!.requests);
   assert.equal(a.total!.tokens.output, here.total!.tokens.output);
+  // And what of it the timeline estimated: a compaction's request.
+  assert.ok(here.total!.estimated);
+  assert.deepEqual(a.total!.estimated, here.total!.estimated);
   // A turn with no request is none of its cost's.
   assert.ok(a.rows!.every((r) => r.requests > 0));
   // A page holds no request's model, nor what it read before.

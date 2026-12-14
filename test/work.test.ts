@@ -1001,7 +1001,17 @@ describe("prs, what each pull request took and whether it lasted", () => {
       .result(N(10, 20, 40), "toolu_e5", "https://github.com/example/mill/pull/1")
       // An answer to a prompt reads no call's result: on none.
       .prompt(N(10, 30), "Thanks")
-      .say(N(10, 30, 10), [text("You're welcome.")], opus(100, 10));
+      .say(N(10, 30, 10), [text("You're welcome.")], opus(100, 10))
+      // A compaction, whose request its transcript does not count: on none.
+      .raw({
+        type: "system",
+        subtype: "compact_boundary",
+        uuid: "eeee5555-c1",
+        sessionId: E,
+        timestamp: N(10, 40),
+        compactMetadata: { trigger: "manual", preTokens: 3000, durationMs: 5000 },
+      })
+      .prompt(N(10, 40), "This session is being continued from a previous conversation.", { isCompactSummary: true });
     put(path.join(root, ".claude", "projects", folderOf(root), `${E}.jsonl`), s.lines);
     bin = path.join(root, "bin");
     const forge = path.join(root, "forge.json");
@@ -1074,13 +1084,15 @@ describe("prs, what each pull request took and whether it lasted", () => {
         { waits: 0, replies: 0 },
       ],
     );
-    // Placed and unplaced add up to what cost answers.
+    // Placed and unplaced add up to what cost answers, the compaction's
+    // request too, estimated, on none.
     const c = cost({ all: true }) as CostAnswer;
     assert.ok(a.spend);
     assert.deepEqual(
       [a.spend.placed.requests, a.spend.unplaced.requests, a.spend.placed.requests + a.spend.unplaced.requests],
-      [5, 2, c.total!.requests],
+      [5, 3, c.total!.requests],
     );
+    assert.equal(c.total!.estimated?.requests, 1);
     assert.equal(Math.round((a.spend.placed.cost + a.spend.unplaced.cost) * 100), Math.round(c.total!.cost * 100));
     assert.equal(one.cost! + five.cost!, a.spend.placed.cost);
     assert.deepEqual(Object.keys(five.costs!), ["input", "output"]);

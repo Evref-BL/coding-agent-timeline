@@ -51,7 +51,7 @@ test("a lane header's button opens a session's subagents in rows of their own, w
   const row = (await tooltip(holds("Look around · subagent of Price list"), HEAD))!;
   assert.match(row.t, /1 call in view, the busiest of its group/);
   await page.locator('[data-mark="+context"]').click();
-  const context = await tooltip(starts("2,100 tokens of context · "));
+  const context = await tooltip(starts("151,900 tokens of context · "));
   assert.ok(context, "no context row for the subagent");
   assert.match(context.t, /This subagent's largest request until its next prompt/);
   // One measure at a time: Input turns Context off, and draws each request,
@@ -75,8 +75,9 @@ test("a lane header's button opens a session's subagents in rows of their own, w
     ),
     own = owns[owns.length >> 1];
   assert.ok(own, "no input row for the session");
-  // On a page of 100 requests or fewer, the row's top is the largest.
-  assert.match(own.t, /The row's top is 5,800 tokens, the page's largest request\./);
+  // On a page of 100 requests or fewer, the row's top is the largest: here
+  // a compaction's, estimated.
+  assert.match(own.t, /The row's top is 169,900 tokens, the page's largest request\./);
   // A request opens its turn.
   await page.mouse.click(own.x, own.y);
   assert.match(await page.locator("#panel").innerText(), /^(?!In view)[^]*Add the price list/);
@@ -107,11 +108,13 @@ test("a lane header's button opens a session's subagents in rows of their own, w
   assert.deepEqual([data.init.subs, data.agents.length, data.callAgents.filter(Boolean).length], [["aaaa1111"], 1, 1]);
   // And its context, and the requests in range, each on its lane and in its
   // turn, with the turn of its session whose figures hold it.
-  assert.equal(data.agentPrompts[0].cx, 2100);
+  assert.equal(data.agentPrompts[0].cx, 151_900);
   assert.deepEqual(
     data.agentRequests!.map(([, ...rest]) => rest),
     [
       [0, 0, 2000, 50, 0, 0, 0.0022, 1],
+      // Its compaction's request, estimated: it read no summary.
+      [0, 0, 1900, 0, 2000, 148000, 0.1871, 1, 1],
       [0, 0, 2100, 30, 0, 0, 0.0022, 1],
     ],
   );
@@ -599,7 +602,7 @@ test("the panel's Lanes lists the lanes in view, busiest first, with their S and
   const mixer = page.locator("[data-sec=mixer]");
   const names = await mixer.locator(".nm").allInnerTexts();
   assert.deepEqual(names.slice(0, 2), ["Parser loader", "Price list"]);
-  assert.match(await mixer.innerText(), /28 min · 13 calls · 3 failed · \$0\.14/);
+  assert.match(await mixer.innerText(), /28 min · 13 calls · 3 failed · \$0\.88/);
   await mixer.locator("[data-mg=sessions]").nth(1).click();
   await page.waitForFunction(() => document.querySelector<HTMLElement>("#stats")!.innerText.includes("10TOOL CALLS"));
   assert.equal(await page.locator("[data-sec=mixer] .mix.off").count(), 8, "the others are not dimmed");

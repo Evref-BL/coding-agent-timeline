@@ -186,9 +186,12 @@ export function readTranscripts(
   // the main agent's messages: uuid -> [session, time, order read, text]
   const texts = new Map<string, [sid: string, t: number, seq: number, text: string]>();
   // The main agent's context compactions, uuid -> [session, time, asked for,
-  // tokens before], and the API's errors, uuid -> [session, time, attempt,
-  // retries allowed, reason].
-  const compactions = new Map<string, [sid: string, t: number, manual: 0 | 1, preTokens: number]>();
+  // tokens before, the response id of its request], and the API's errors,
+  // uuid -> [session, time, attempt, retries allowed, reason].
+  const compactions = new Map<
+    string,
+    [sid: string, t: number, manual: 0 | 1, preTokens: number, request: string | null]
+  >();
   const apiErrors = new Map<string, [sid: string, t: number, attempt: number, retries: number, reason: string]>();
   // The call that started each subagent: its id -> call id, from the host's
   // answer to the call, which names the subagent.
@@ -269,7 +272,7 @@ export function readTranscripts(
       case "compaction": {
         const key = keyOf(r.id, r.session, r.t!);
         if (!r.agent && !compactions.has(key))
-          compactions.set(key, [r.session, r.t!, r.manual ? 1 : 0, r.tokensBefore]);
+          compactions.set(key, [r.session, r.t!, r.manual ? 1 : 0, r.tokensBefore, r.request ?? null]);
         return;
       }
       case "api-error": {

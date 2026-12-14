@@ -228,13 +228,22 @@ export interface ResultRecord extends RecordBase {
  * as a response written in parts repeats them, growing, or the session so far. */
 export type UsageScope = "response" | "response-so-far" | "session-so-far";
 
-/** A model request's usage, in tokens: `input` neither read from the cache nor
- * written to it, so that the input sent is input + cacheRead + cacheWrite;
- * cacheWrite1h is the part of cacheWrite kept for an hour. */
 /** What a response id a host made up starts with: for a request its
  * transcript names only by its count of tokens. */
 export const COUNTED = "counted:";
+/** What the id of a request the timeline estimated starts with, then the
+ * id of the record it was estimated from. */
+export const ESTIMATED = "estimated:";
+/** What the id of a request the host's telemetry counts, not its
+ * transcript, starts with, then the API's id of the request. */
+export const TELEMETRY = "telemetry:";
+/** Whether a response id names no response of the host's. */
+export const madeUp = (id: string): boolean =>
+  id.startsWith(COUNTED) || id.startsWith(ESTIMATED) || id.startsWith(TELEMETRY);
 
+/** A model request's usage, in tokens: `input` neither read from the cache nor
+ * written to it, so that the input sent is input + cacheRead + cacheWrite;
+ * cacheWrite1h is the part of cacheWrite kept for an hour. */
 export interface UsageRecord extends RecordBase {
   type: "usage";
   /** The response it counts, by its id; else the request's, else the record's. */
@@ -252,12 +261,18 @@ export interface UsageRecord extends RecordBase {
   /** Whether it ran in fast mode. */
   fast: boolean;
   turn: string | null;
+  /** Whether the timeline estimated it, as a compaction's request that no
+   * record counts. */
+  estimated?: boolean;
 }
 
 /** A compaction of the agent's context. */
 export interface CompactionRecord extends RecordBase {
   type: "compaction";
   id: string | null;
+  /** The response id of the request that made its summary, where a usage
+   * record counts it. */
+  request?: string | null;
   /** Whether it was asked for, or the host did it as the context filled. */
   manual: boolean;
   /** The context's size before it, in tokens; 0 where not recorded. */

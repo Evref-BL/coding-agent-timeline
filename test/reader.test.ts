@@ -5,8 +5,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { after, before, test } from "node:test";
 import { claude } from "../lib/hosts/claude.ts";
+import { requestOf as matchOf, type CountedRequest } from "../lib/telemetry.ts";
 import type {
   CallRecord,
   LineSelection,
@@ -1078,4 +1080,163 @@ test("discovery tells which sessions may be of a project, and the host which ses
     if (was === undefined) delete process.env.CLAUDE_CODE_SESSION_ID;
     else process.env.CLAUDE_CODE_SESSION_ID = was;
   }
+});
+
+test("a compaction hands on its request: telemetry's where it counts it, else estimated", () => {
+  const S = "9c000000-0000-4000-8000-000000000001";
+  const ONE_HOUR = { ephemeral_1h_input_tokens: 10_000, ephemeral_5m_input_tokens: 0 };
+  /** A session that compacts `gap` seconds after its answer, its summary
+   * 4,000 characters long. */
+  const compacting = (gap: number, extra: Record<string, unknown> = {}) =>
+    session(S, "/work/c")
+      .prompt(T(0), "Go")
+      .say(T(10), [text("Done")], {
+        model: "claude-opus-5-5",
+        usage: {
+          input_tokens: 2,
+          cache_read_input_tokens: 30_000,
+          cache_creation_input_tokens: 10_000,
+          cache_creation: ONE_HOUR,
+          output_tokens: 600,
+        },
+      })
+      // A message Claude Code wrote itself made no request.
+      .say(T(11), [text("API Error")], { model: "<synthetic>" })
+      .raw({
+        type: "system",
+        subtype: "compact_boundary",
+        uuid: "9c000000-b",
+        sessionId: S,
+        timestamp: T(10 + gap),
+        compactMetadata: { trigger: "auto", preTokens: 40_602, durationMs: 50_000, ...extra },
+      })
+      .prompt(T(10 + gap), "x".repeat(4000), { isCompactSummary: true, turnOrigin: "host_synthetic" })
+      .say(T(20 + gap), [text("Going on.")], { model: "claude-opus-5-5" }).lines;
+  const requestOf = (c: ReturnType<typeof readCase>) => {
+    const b = c.typed("compaction")[0];
+    const u = c.typed("usage").filter((r) => r.response === b.request);
+    assert.equal(u.length, 1, JSON.stringify(c.typed("usage")));
+    return [b, u[0]] as const;
+  };
+
+  // Within the hour's cache of the last request: read from it, but what
+  // its answer wrote last; then the instruction, and the summary's tokens,
+  // about.
+  const [warmB, warm] = requestOf(readCase({ [`-work-c/${S}.jsonl`]: compacting(60) }));
+  assert.equal(warmB.request, "estimated:9c000000-b");
+  assert.deepEqual(
+    [warm.estimated, warm.model, warm.cacheRead, warm.cacheWrite, warm.input, warm.output, warm.t],
+    [true, "claude-opus-5-5", 40_002, 600, 1_900, 1_000, at(70)],
+  );
+  // Past it: all of the context written to the cache again; a summary
+  // prepared before was made while it was warm.
+  const [, cold] = requestOf(readCase({ [`-work-c/${S}.jsonl`]: compacting(3_700) }));
+  assert.deepEqual([cold.cacheRead, cold.cacheWrite], [0, 40_602]);
+  const [, prepared] = requestOf(readCase({ [`-work-c/${S}.jsonl`]: compacting(3_700, { precomputed: true }) }));
+  assert.deepEqual([prepared.cacheRead, prepared.cacheWrite], [40_002, 600]);
+  // A read that leaves the responses unparsed reads their usage from their
+  // bytes: the same request.
+  const [, skipped] = requestOf(readCase({ [`-work-c/${S}.jsonl`]: compacting(60) }, () => () => false));
+  assert.deepEqual(
+    [skipped.model, skipped.cacheRead, skipped.cacheWrite, skipped.input, skipped.output, skipped.t],
+    [warm.model, warm.cacheRead, warm.cacheWrite, warm.input, warm.output, warm.t],
+  );
+
+  // Telemetry counts it: the compaction request of the session nearest the
+  // record, exactly.
+  const dir = path.join(tmp, "telemetry-1");
+  fs.mkdirSync(dir);
+  const event = (t: number, id: string, input: number, sid = S) => ({
+    attributes: [
+      ...Object.entries({
+        "event.name": "api_request",
+        "event.timestamp": new Date(t * 1000).toISOString(),
+        "session.id": sid,
+        query_source: "compact",
+        request_id: id,
+        model: "claude-opus-5-5",
+      }).map(([key, v]) => ({ key, value: { stringValue: v } })),
+      ...Object.entries({
+        input_tokens: input,
+        output_tokens: 900,
+        cache_read_tokens: 40_000,
+        cache_creation_tokens: 700,
+        cache_creation_1h_tokens: 0,
+      }).map(([key, v]) => ({ key, value: { intValue: String(v) } })),
+    ],
+  });
+  const otlp = (...records: unknown[]) =>
+    JSON.stringify({ resourceLogs: [{ scopeLogs: [{ logRecords: records }] }] }) + "\n";
+  fs.writeFileSync(path.join(dir, "logs.jsonl"), otlp(event(at(30), "req_older", 1), event(at(69), "req_it", 1_890)));
+  // A file packed with zstd holds it again, and another session's.
+  fs.writeFileSync(
+    path.join(dir, "logs-1-size.jsonl.zst"),
+    zlib.zstdCompressSync(otlp(event(at(69), "req_it", 1_890), event(at(69), "req_other", 5, "another-session"))),
+  );
+  process.env.CODING_AGENT_TIMELINE_TELEMETRY = dir;
+  try {
+    const [exactB, exact] = requestOf(readCase({ [`-work-c/${S}.jsonl`]: compacting(60) }));
+    assert.equal(exactB.request, "telemetry:req_it");
+    assert.deepEqual(
+      [exact.estimated, exact.cacheRead, exact.cacheWrite, exact.input, exact.output, exact.t],
+      [undefined, 40_000, 700, 1_890, 900, at(69)],
+    );
+    // So does a read that leaves the responses unparsed.
+    const [skippedB] = requestOf(readCase({ [`-work-c/${S}.jsonl`]: compacting(60) }, () => false));
+    assert.equal(skippedB.request, "telemetry:req_it");
+
+    // A file the exporter still writes is read again where it grew; one it
+    // wrote compressed holds each message in a zstd frame after its length.
+    const live = path.join(tmp, "telemetry-2");
+    fs.mkdirSync(live);
+    // An older request, before this compaction ran.
+    fs.writeFileSync(path.join(live, "logs.jsonl"), otlp(event(at(5), "req_older", 1)));
+    process.env.CODING_AGENT_TIMELINE_TELEMETRY = live;
+    assert.equal(requestOf(readCase({ [`-work-c/${S}.jsonl`]: compacting(60) }))[0].request, "estimated:9c000000-b");
+    fs.appendFileSync(path.join(live, "logs.jsonl"), otlp(event(at(69), "req_late", 1_890)));
+    assert.equal(requestOf(readCase({ [`-work-c/${S}.jsonl`]: compacting(60) }))[0].request, "telemetry:req_late");
+    const framed = path.join(tmp, "telemetry-3");
+    fs.mkdirSync(framed);
+    const frame = (line: string) => {
+      const z = zlib.zstdCompressSync(line),
+        n = Buffer.alloc(4);
+      n.writeUInt32BE(z.length);
+      return Buffer.concat([n, z]);
+    };
+    fs.writeFileSync(
+      path.join(framed, "logs.zst"),
+      Buffer.concat([frame(otlp(event(at(30), "req_older", 1))), frame(otlp(event(at(69), "req_framed", 1_890)))]),
+    );
+    process.env.CODING_AGENT_TIMELINE_TELEMETRY = framed;
+    assert.equal(requestOf(readCase({ [`-work-c/${S}.jsonl`]: compacting(60) }))[0].request, "telemetry:req_framed");
+  } finally {
+    delete process.env.CODING_AGENT_TIMELINE_TELEMETRY;
+  }
+});
+
+test("a compaction's request in telemetry is the nearest its record, made while it ran", () => {
+  const r = (t: number, request: string): CountedRequest => ({
+    t,
+    session: "s",
+    prompt: null,
+    model: null,
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    cacheWrite1h: 0,
+    fast: false,
+    request,
+  });
+  // A subagent's compaction just before: not the one this record's ran.
+  const sub = [r(985, "sub")];
+  assert.equal(matchOf(sub, { t: 1000, took: 4, prepared: false }, new Set()), null);
+  assert.equal(matchOf(sub, { t: 990, took: 4, prepared: false }, new Set())?.request, "sub");
+  // Of two, the nearest; one taken is not taken again.
+  const two = [r(999.99, "main"), r(1001, "sub")];
+  assert.equal(matchOf(two, { t: 1000, took: 4, prepared: false }, new Set())?.request, "main");
+  assert.equal(matchOf(two, { t: 1001.01, took: 4, prepared: false }, new Set(["main"]))?.request, "sub");
+  // A summary prepared ahead was made within the hour before.
+  assert.equal(matchOf([r(-2000, "ahead")], { t: 1000, took: 1, prepared: true }, new Set())?.request, "ahead");
+  assert.equal(matchOf([r(-3000, "ahead")], { t: 1000, took: 1, prepared: true }, new Set()), null);
 });

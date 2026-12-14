@@ -2,7 +2,7 @@ import { env } from "./environment.ts";
 // The page's data: unpacked from its element, then decoded into the tables
 // the page draws from.
 
-import type { LeftOut, PageData, PluginData, Request } from "../lib/data.ts";
+import type { AgentRequest, LeftOut, PageData, PluginData, Request } from "../lib/data.ts";
 import { COLOR_TOKEN, PAGE_KEYS, RESOURCE_KEY } from "../lib/data-rules.ts";
 import { lowerBound } from "./format.ts";
 
@@ -152,7 +152,8 @@ AP.forEach((p, j) => agentPromptsOf[p.g].push(j));
 export const agentHasContext = AG.map(() => false);
 for (const p of AP) if (p.cx) agentHasContext[p.g] = true;
 // The model requests: [time, lane, turn, input, output, read from the
-// cache, written to it, cost or null when unknown]. A main agent's is on its
+// cache, written to it, cost or null when unknown, and 1 when estimated;
+// a subagent's, the turn whose figures hold it before that]. A main agent's is on its
 // session's lane, its turn an index into P; a subagent's on the subagent's
 // lane, its turn an index into AP.
 const apOf = new Int32Array((D.agentPrompts || []).length).fill(-1);
@@ -167,12 +168,15 @@ export const REQ = (D.requests || [])
     .map(([t, s, k, ...rest]): Request => [t, s, k >= 0 && k < P.length ? k : -1, ...rest]),
   AREQ = (D.agentRequests || [])
     .filter((r) => r[1] >= 0 && r[1] < AG.length)
-    .map(([t, g, j, ...rest]): Request => [t, g, j >= 0 ? (apOf[j] ?? -1) : -1, ...rest]);
+    .map(([t, g, j, ...rest]): AgentRequest => [t, g, j >= 0 ? (apOf[j] ?? -1) : -1, ...rest]);
 // Each lane's requests, in time order: by session, and by subagent.
 export const sessReqs = S.map(() => []),
   agentReqs = AG.map(() => []);
 REQ.forEach((r, j) => sessReqs[r[1]].push(j));
 AREQ.forEach((r, j) => agentReqs[r[1]].push(j));
+/** Whether the timeline estimated a request: a main agent's, or a
+ * subagent's, which holds one more. */
+export const estimatedReq = (r: Request | AgentRequest, subagent: boolean) => r[subagent ? 9 : 8] === 1;
 /** What a request measures: its cost, unknown as 0; its input, all of it;
  * or its output. */
 export const reqValue = (r, m) => (m === "cost" ? r[7] || 0 : m === "input" ? r[3] + r[5] + r[6] : r[4]);

@@ -57,7 +57,8 @@ Each session is a lane: ▼ marks a prompt, a tick on its row each message the
 agent wrote, half its height, and its whole height for its answer, and the thin rows below are the tool calls
 it led to, one row per kind, as wide as the call took. A red line
 under a call marks a failure. A dashed line across the lane marks where the
-agent's context was compacted, and a red ring on the prompt row a request to
+agent's context was compacted; point at it for what its summary cost, which
+the timeline may have estimated. A red ring on the prompt row marks a request to
 the model's API that failed and was retried. A session forked or resumed from
 another sits under it, indented. Point at a message's tick to read it, at the
 taller one to read the answer; click either to open its turn.
@@ -172,7 +173,8 @@ or its largest on a page of 100 requests or fewer. A request above it
 reaches the top, marked in black. Where requests are closer
 than a pixel, the tallest shows. Each lane shows its own requests: a
 subagent's are in its own row, not in its session's. Point at a line for the
-request's figures; click it to open its turn. **Subagent**, under Calls, hidden, takes the subagents' calls off
+request's figures, and whether the timeline estimated them; click it to open
+its turn. **Subagent**, under Calls, hidden, takes the subagents' calls off
 the page: their rows, the search and Align. A kind of call hidden gives
 its row to the others, and with none left a session's lane keeps only its
 prompts. The page remembers what you

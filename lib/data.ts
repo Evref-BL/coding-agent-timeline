@@ -163,6 +163,10 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .optional(),
       sc: z.number().min(0).describe("what its subagents' requests would cost of it, in US dollars").optional(),
       mr: z.record(z.string(), z.int().min(0)).describe("its turn's model requests, by model").optional(),
+      es: z
+        .tuple([count("requests"), z.number().min(0).describe("what they would cost of it, in US dollars")])
+        .describe("its turn's requests the timeline estimated: compactions', which their transcripts do not count")
+        .optional(),
       cx: count("the largest context its turn sent, in tokens").optional(),
       ...agentText,
     })
@@ -185,11 +189,17 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .nullable()
         .describe("what it would cost at API list prices, in US dollars; null when its model has no known price"),
     ] as const;
-  const request = z.tuple(requestFields("sessions", "its session", "prompts", "its turn"));
+  const estimated = () =>
+    z
+      .literal(1)
+      .describe("1 when the timeline estimated it: a compaction's request, which its transcript does not count")
+      .optional();
+  const request = z.tuple([...requestFields("sessions", "its session", "prompts", "its turn"), estimated()]);
   /** A subagent's, with the turn of its session whose figures hold it. */
   const agentRequest = z.tuple([
     ...requestFields("agents", "its subagent", "agentPrompts", "the prompt it worked for"),
     ref("prompts", "the turn whose figures hold it"),
+    estimated(),
   ]);
 
   const agentPrompt = z
@@ -488,6 +498,15 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
             index("sessions", "its session"),
             z.literal([0, 1]).describe("1 when it was asked for"),
             count("tokens before it"),
+            z
+              .number()
+              .min(0)
+              .nullable()
+              .describe(
+                "what the request that made its summary would cost at API list prices, in US dollars; null when its model has no known price",
+              )
+              .optional(),
+            estimated(),
           ]),
         )
         .describe("the main agent's context compactions, in time order")

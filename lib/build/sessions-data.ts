@@ -13,7 +13,7 @@ import type { Plugin } from "../types.ts";
 import { sourcesFor } from "./scope.ts";
 import type { PageScope } from "./scope.ts";
 import { placeSessions } from "./sessions.ts";
-import { agentsOf, eventsOf, placeCalls, placeTurns } from "./turns.ts";
+import { agentsOf, compactionsOf, eventsOf, placeCalls, placeTurns } from "./turns.ts";
 
 /** The sessions' part of the data of a page of these sessions, by id, in
  * this window, its tools named by these plugins: what a filter reads of
@@ -50,7 +50,7 @@ export function sessionsData(
     calls: calls.flat,
     agents: agentsOf(read, calls),
     callAgents: calls.callAgents,
-    compactions: eventsOf(placed, read.compactions),
+    compactions: compactionsOf(placed, read),
     apiErrors: eventsOf(placed, read.apiErrors),
   };
   if (forges) {
