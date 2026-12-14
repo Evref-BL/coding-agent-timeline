@@ -266,7 +266,7 @@ test("an agent's message and its answer read on the timeline, and open their tur
   assert.deepEqual(errors, []);
 });
 
-test("a call's panel says the page keeps its summary only, and a session's lane header copies the command for its report", async () => {
+test("a call's panel says the page keeps its summary only, and a session's lane header copies its reference", async () => {
   await page.keyboard.press("Escape");
   await page.fill("#from", "2026-11-02T09:59");
   await page.fill("#to", "2026-11-02T10:02");
@@ -293,21 +293,18 @@ test("a call's panel says the page keeps its summary only, and a session's lane 
     for (let y = box.top + 2; y < box.bottom; y += 2)
       for (let x = box.left + 2; x < box.left + 230; x += 2) {
         tl.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
-        if (!tip.hidden && tip.innerText.startsWith("Copy the command for its report")) return { x, y };
+        if (!tip.hidden && tip.innerText.startsWith("Copy the session's reference")) return { x, y };
       }
   });
-  assert.ok(header, "no session's lane header copies its report's command");
+  assert.ok(header, "no session's lane header copies its reference");
   await page.mouse.move(header.x, header.y);
   await page.mouse.down();
   await page.mouse.up();
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  assert.match(
-    await page.locator("#tip").innerText(),
-    /^Copied\ncoding-agent-timeline report --session aaaa1111 --open/,
-  );
+  assert.match(await page.locator("#tip").innerText(), /^Copied\nclaude:aaaa1111-0000-4000-8000-000000000001\n/);
   assert.equal(
     await page.evaluate(() => navigator.clipboard.readText()),
-    "coding-agent-timeline report --session aaaa1111 --open",
+    "claude:aaaa1111-0000-4000-8000-000000000001",
   );
   await page.keyboard.press("Escape");
   assert.deepEqual(errors, []);

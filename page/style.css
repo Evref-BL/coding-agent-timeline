@@ -248,7 +248,10 @@ input[type="search"] {
   width: 300px;
   font-size: 12px;
 }
-#ordBtn[aria-pressed="true"] {
+/* Bold where the lanes differ from what the page shows by default: in an
+   order of their own, or some hidden, which is when Hidden shows. */
+#ordBtn[aria-pressed="true"],
+#hidBtn {
   color: var(--ink);
   font-weight: 600;
 }

@@ -16,7 +16,7 @@ import { unpackData } from "../../lib/page-file.ts";
 export const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const EXPECTED = path.join(ROOT, "test", "fixture", "expected", "page.json");
 const UPDATE = process.env.UPDATE_EXPECTED === "1";
-const NOW = new Date("2026-11-05T12:00:00Z");
+export const NOW = new Date("2026-11-05T12:00:00Z");
 
 /** What `view` reads off the page. */
 export interface View {

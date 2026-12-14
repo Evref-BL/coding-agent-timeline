@@ -205,11 +205,11 @@ test("the legend keeps each mark with what it belongs to", async () => {
     "Subagent",
     "Message",
     "Answer",
-    "Error",
     "Compaction",
     "Branch",
     "API error",
   ]);
+  assert.deepEqual(groups[1][1].slice(-2), ["Subagent", "Error"]);
   assert.deepEqual(groups[2][1], ["Context", "Cost", "Input", "Output"]);
   assert.deepEqual(groups[3][1], ["Commit", "PR", "Open", "Closed", "Release"]);
   assert.deepEqual([groups[4][0].toLowerCase(), groups[4][1]], ["images", ["Image", "Running"]]);

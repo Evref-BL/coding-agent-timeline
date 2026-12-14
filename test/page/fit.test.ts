@@ -127,7 +127,10 @@ test("where even compact rows cannot fit, Fit says how much room they lack, and 
   await openFanOut(560, 80);
   await page.locator("#fitS").click();
   assert.equal(await page.locator("#compact").isChecked(), true);
-  assert.match((await page.locator("#fitNote").textContent())!, /^Its lanes need \d+ px more, even compact: scroll$/);
+  assert.match(
+    (await page.locator("#fitNote").textContent())!,
+    /^Even in Compact, its lanes are \d+ px taller than the timeline: scroll to see them all$/,
+  );
   const s = await shown();
   assert.ok(s > 0 && s < 80, `${s} subagents shown`);
   await page.locator("#fitBtn").click();

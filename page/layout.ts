@@ -381,7 +381,7 @@ function paintFit(short: number, s: number, turned: boolean) {
   paintFitBtn();
   note(
     short > 0
-      ? `${s >= 0 ? "Its lanes" : "The lanes"} need ${short} px more, even compact: scroll`
+      ? `Even in Compact, ${s >= 0 ? "its" : "the"} lanes are ${short} px taller than the timeline: scroll to see them all`
       : turned
         ? `Compact on: ${s >= 0 ? "its" : "the"} rows by kind do not fit`
         : "",

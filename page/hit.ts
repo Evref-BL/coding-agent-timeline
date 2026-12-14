@@ -61,13 +61,12 @@ import {
   laneGroup,
   repoCommits,
   repoRels,
-  reportBtnBox,
+  copyBtnBox,
   soloBox,
   stepBox,
   subsBox,
   tOf,
 } from "./draw.ts";
-import { REPORTS, reportCommand } from "./picks.ts";
 
 // ---- Hit testing ----------------------------------------------------------
 export function laneAt(y) {
@@ -147,9 +146,9 @@ export function hit(e) {
       yy = dy + L.y + AXIS;
     if (x >= bx - 2 && x <= bx + HIDE + 2 && yy >= by - 2 && yy <= by + HIDE + 2)
       return { kind: "hide", key: laneKey(L) };
-    if (REPORTS && L.type === "session" && reportCommand(L.s)) {
-      const [rx, ry] = reportBtnBox(L, L.y + AXIS);
-      if (x >= rx - 2 && x <= rx + HIDE + 2 && yy >= ry - 2 && yy <= ry + HIDE + 2) return { kind: "report", s: L.s };
+    if (L.type === "session") {
+      const [rx, ry] = copyBtnBox(L, L.y + AXIS);
+      if (x >= rx - 2 && x <= rx + HIDE + 2 && yy >= ry - 2 && yy <= ry + HIDE + 2) return { kind: "copyRef", s: L.s };
     }
     const g = L.type === "group" ? (L.solo ? L.key : null) : laneGroup(L);
     if (g) {

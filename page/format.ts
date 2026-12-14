@@ -11,6 +11,15 @@ export const dfFull = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
   minute: "2-digit",
 });
+// The cursor's and the axis's: where the page is in time, its year too.
+export const dfFullYear = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 export const dfFullSec = new Intl.DateTimeFormat(undefined, {
   weekday: "short",
   day: "numeric",
@@ -20,6 +29,12 @@ export const dfFullSec = new Intl.DateTimeFormat(undefined, {
   second: "2-digit",
 });
 export const dfDay = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+export const dfDayYear = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
 export const dfTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 export const dfSec = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 export const dateOf = (t) => new Date((T0 + t) * 1000);

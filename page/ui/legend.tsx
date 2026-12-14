@@ -182,7 +182,6 @@ function marks(): [group: string, marks: Mark[], tip?: string][] {
           "Answer",
           "What the agent wrote after its last call in the turn: point at it to read it",
         ],
-        ["error", errMark, "Error", "A call that failed"],
         [
           "compaction",
           compactMark,
@@ -208,6 +207,7 @@ function marks(): [group: string, marks: Mark[], tip?: string][] {
           "Subagent",
           "A call made by a subagent: faded in its session's rows, at full strength in its own row",
         ],
+        ["error", errMark, "Error", "A call that failed: a red line under it"],
       ],
     ],
     ...(measures.length

@@ -271,16 +271,32 @@ export function renameMarker(key: number, name: string): string {
 }
 const deleted = signal<Marker | null>(null);
 export const deletedMarker: ReadonlySignal<Marker | null> = deleted;
+// How long the marker deleted can be brought back, while the pointer and the
+// focus are elsewhere.
+const UNDO_FOR = 10_000;
+let undoLater: ReturnType<typeof setTimeout> | undefined;
+/** Holds the undo while `held`, the pointer or the focus on it; else lets it
+ * go after a while. */
+export function holdUndo(held: boolean) {
+  env.clearTimeout(undoLater);
+  if (!held && deleted.value) undoLater = env.setTimeout(dropUndo, UNDO_FOR);
+}
+/** Lets the marker deleted go: it can no longer be brought back. */
+export function dropUndo() {
+  env.clearTimeout(undoLater);
+  deleted.value = null;
+}
 export function deleteMarker(key: number) {
   const m = markers.value.find((m) => keyOf(m) === key);
   if (!m) return;
   deleted.value = m;
+  holdUndo(false);
   keepMarkers(markers.value.filter((m) => keyOf(m) !== key));
 }
 export function undoMarker() {
   const m = deleted.value;
   if (!m) return;
-  deleted.value = null;
+  dropUndo();
   keepMarkers([...markers.value, m]);
 }
 const centreOn = (t) => {

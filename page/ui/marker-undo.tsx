@@ -1,11 +1,19 @@
-// Recovery stays beside the timeline, including while the header is folded.
+// Recovery stays beside the timeline, including while the header is folded,
+// for a while: as long as the pointer or the focus is on it, and ten seconds
+// after.
 import { $ } from "../dom.ts";
-import { deletedMarker, undoMarker } from "../markers.ts";
+import { deletedMarker, dropUndo, holdUndo, undoMarker } from "../markers.ts";
 import { render } from "./render.ts";
 
 function MarkerUndo() {
   return (
-    <div role="status">
+    <div
+      role="status"
+      onPointerEnter={() => holdUndo(true)}
+      onPointerLeave={() => holdUndo(false)}
+      onFocusIn={() => holdUndo(true)}
+      onFocusOut={() => holdUndo(false)}
+    >
       {deletedMarker.value && (
         <>
           <span>Marker deleted.</span>
@@ -17,6 +25,17 @@ function MarkerUndo() {
             }}
           >
             Undo
+          </button>
+          <button
+            class="btn"
+            aria-label="Close"
+            title="Close: the marker stays deleted"
+            onClick={() => {
+              $("markerUndo").focus();
+              dropUndo();
+            }}
+          >
+            ×
           </button>
         </>
       )}

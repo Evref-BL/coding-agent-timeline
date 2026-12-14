@@ -323,6 +323,11 @@ test("the search finds sessions and repositories, and shows only or hides the la
   await sessions.locator("[data-go=s]").last().click();
   await page.locator("#panel [data-act=hide]").click();
   assert.match(await page.locator("#hidBtn").innerText(), /^Hidden · 1/);
+  assert.equal(
+    await page.locator("#hidBtn").evaluate((b) => getComputedStyle(b).fontWeight),
+    "600",
+    "Hidden is not bold while a lane is hidden",
+  );
   await page.locator("#hidBtn").click();
   await page.locator("#showAll").click();
   await page.keyboard.press("Escape");
@@ -1182,6 +1187,41 @@ test("the page's keys wait while the sheet shows, and work again as soon as Esc 
   await Promise.all([page.keyboard.press("Escape"), page.keyboard.press("z")]);
   assert.ok(await sheet.isHidden());
   assert.deepEqual(await range(), ["2026-11-02T09:00", "2026-11-02T12:00"]);
+  assert.deepEqual(errors, []);
+});
+
+test("Align's view stops at its rows' start and end, however far it is dragged or scrolled", async () => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.fill("#from", "2026-11-02T09:59");
+  await page.fill("#to", "2026-11-02T10:02");
+  await page.locator("#to").press("Enter");
+  await page.locator("#alignBtn").click();
+  const box = (await page.locator("#align").boundingBox())!,
+    at = async (x: number) => {
+      await page.mouse.move(x, box.y + 100);
+      return page.locator("#cursorAt").innerText();
+    },
+    left = box.x + 214,
+    right = box.x + box.width - 20,
+    start = await at(left),
+    end = await at(right);
+  const pan = (deltaY: number) =>
+    page.locator("#align").evaluate((canvas, deltaY) => {
+      const r = canvas.getBoundingClientRect();
+      canvas.dispatchEvent(
+        new WheelEvent("wheel", { deltaY, shiftKey: true, clientX: r.left + 300, clientY: r.top + 100, bubbles: true }),
+      );
+    }, deltaY);
+  for (let i = 0; i < 20; i++) await pan(-2000);
+  assert.equal(await at(left), start, "scrolling left went before the rows' start");
+  for (let i = 0; i < 20; i++) await pan(2000);
+  assert.equal(await at(right), end, "scrolling right went past the rows' end");
+  // A drag stops there too.
+  await page.mouse.move(box.x + 400, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 1200, box.y + 100, { steps: 4 });
+  await page.mouse.up();
+  assert.equal(await at(left), start, "a drag went before the rows' start");
   assert.deepEqual(errors, []);
 });
 

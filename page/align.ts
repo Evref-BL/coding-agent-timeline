@@ -624,15 +624,36 @@ function layAlign(by, rows) {
     first = Math.min(first, (R.min ?? R.a) - R.a);
     last = Math.max(last, R.b - R.a);
   }
-  const span = (last - first) * 1.04;
+  // A little room after the end too: the two make 4% of the width.
+  const span = (last - first) / 0.96;
   let total = 0;
   const tops = rows.map((R) => {
     const y = total;
     total += rowHeight(R);
     return y;
   });
-  align = { by, U: ALIGN_UNITS[by], rows, tops, total, span, x0: first - span * 0.015, top: 0, hover: null };
+  align = {
+    by,
+    U: ALIGN_UNITS[by],
+    rows,
+    tops,
+    total,
+    span,
+    first,
+    last,
+    x0: first - span * 0.015,
+    top: 0,
+    hover: null,
+  };
+  keepInRows();
   sizeAlign();
+}
+/** Keeps the view on the rows: from a little before the earliest thing they
+ * show to a little after the last, or at their start while all of it fits. */
+function keepInRows() {
+  const pad = align.span * 0.015,
+    end = align.last + align.span * 0.025 - align.span;
+  align.x0 = Math.max(align.first - pad, Math.min(end, align.x0));
 }
 const rowHeight = (R) => (R.related ? 28 : R.U.h());
 function openAlign(by = alignPref.by) {
@@ -843,6 +864,7 @@ env.listen(alignC, "pointermove", (e) => {
     if (Math.abs(dx) + Math.abs(dy) > 3) aDrag.moved = true;
     if (aDrag.moved) {
       align.x0 = aDrag.x0 - (dx / (aW() - GUTTER - 10)) * align.span;
+      keepInRows();
       align.top = Math.max(0, Math.min(aMaxTop(), aDrag.top - dy));
       hideTip();
       drawAlign();
@@ -889,9 +911,11 @@ env.listen(
         f = Math.exp(e.deltaY * 0.01);
       align.span = Math.max(5, Math.min(90 * 86400, align.span * f));
       align.x0 = at - ((e.offsetX - GUTTER) / (aW() - GUTTER - 10)) * align.span;
-    } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))
+      keepInRows();
+    } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
       align.x0 += ((e.deltaX || e.deltaY) / (aW() - GUTTER - 10)) * align.span;
-    else align.top = Math.max(0, Math.min(aMaxTop(), align.top + e.deltaY));
+      keepInRows();
+    } else align.top = Math.max(0, Math.min(aMaxTop(), align.top + e.deltaY));
     hideTip();
     drawAlign();
     placeAlignCursor(e.clientX, e.clientY);

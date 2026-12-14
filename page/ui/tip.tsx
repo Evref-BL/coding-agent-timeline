@@ -62,10 +62,9 @@ import { sessionName } from "../search.ts";
 import { MAC, tip } from "../dom.ts";
 import { MEASURE, agentLane, lanes, markedPrs, sessionLane, stepAt } from "../layout.ts";
 import { markers, targetOf } from "../markers.ts";
-import { anchorText, targetName } from "../refs.ts";
+import { anchorText, refOf, targetName } from "../refs.ts";
 import { soloed } from "../lanes.ts";
 import { groupNames } from "../draw.ts";
-import { reportCommand } from "../picks.ts";
 import { flushRenders } from "./flush.ts";
 
 /** What the tooltip is on, what says what it is, and the count of the
@@ -535,17 +534,17 @@ export function timelineTip(h): ComponentChildren {
     }
     case "solo":
       return solo(h);
-    case "report":
+    case "copyRef":
       return state.copied === h.s ? (
         <>
           <b>Copied</b>
-          <div class="mono">{reportCommand(h.s)}</div>
-          <div class="k">Run it in this page's folder: it makes the session's report and opens it.</div>
+          <div class="mono">{refOf({ k: "session", i: h.s })!.ref}</div>
+          <div class="k">An agent opens the session by it, with the timeline's tools.</div>
         </>
       ) : (
         <>
-          <b>Copy the command for its report</b>
-          <div class="k">The session with each call's arguments and answer, which this page leaves out.</div>
+          <b>Copy the session's reference</b>
+          <div class="k">Paste it to an agent, or in the search box to open it here.</div>
         </>
       );
     case "hide":

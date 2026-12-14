@@ -1,6 +1,6 @@
 // The cursor line.
 
-import { dateOf, dfFull, dfSec } from "./format.ts";
+import { dateOf, dfFullYear, dfSec } from "./format.ts";
 import { view } from "./state.ts";
 import { $, alignC } from "./dom.ts";
 import { GUTTER, H, W, edge } from "./layout.ts";
@@ -21,6 +21,6 @@ export function placeCursor() {
   c.style.left = edge.left + cursorX + "px";
   c.style.top = edge.top + "px";
   c.style.height = H + "px";
-  c.classList.toggle("flip", cursorX > W - 130);
-  $("cursorAt").textContent = (span <= 6 * 3600 ? dfSec : dfFull).format(d);
+  c.classList.toggle("flip", cursorX > W - 160);
+  $("cursorAt").textContent = (span <= 6 * 3600 ? dfSec : dfFullYear).format(d);
 }

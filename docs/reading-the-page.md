@@ -263,9 +263,10 @@ its arguments and its answer.
 
 The page of all sessions keeps a summary of each call: a command's first line,
 a file's name, with … where it is cut. A call's panel and a session's give the
-command that makes the session's report, with a **Copy** button, and so does
-the button beside the **S** on a session's lane header. Run it in the page's
-folder: it writes the report and opens it.
+command that makes the session's report, with a **Copy** button. Run it in the
+page's folder: it writes the report and opens it. The button beside the **S**
+on a session's lane header copies the session's
+[reference](#references).
 
 ## Filter
 
@@ -382,7 +383,8 @@ says so in its tooltip. A flag centres the view on its marker; **,** and
 **Locations**, at the top, lists the markers: rename one, write its comment,
 **Open** its element, or **Go** to a marker of a time only, **Copy** it, or
 delete it. **Shift-click** a flag to delete that marker on the timeline;
-**Undo** restores the last deleted marker, including its comment and anchor.
+**Undo** restores the last deleted marker, including its comment and anchor,
+for ten seconds after the pointer leaves it; its **×** closes it.
 **Copy markers** copies every marker
 in view as text, to paste into a prompt, an issue or a chat: each marker's
 number, name and time, its element's reference, and its comment. The panel
