@@ -92,6 +92,20 @@
   price. A page cut to a time range holds the requests in it, and a
   subagent's only when the subagent has a lane. A turn's totals count all
   its requests.
+- **A compaction's request:** Claude Code compacts with a request of its
+  own, which its transcript does not count. The timeline reads it in Claude
+  Code's telemetry, where the files that `CODING_AGENT_TIMELINE_TELEMETRY`
+  names hold it. Name files or folders, separated as in `PATH`. The files
+  hold OTLP JSON, as the OpenTelemetry Collector's file exporter writes it,
+  compressed or not, or such a file compressed whole with zstd. In a folder,
+  the timeline reads the files named `.json`, `.jsonl` or `.zst`. Claude
+  Code exports the events when
+  [its telemetry](https://code.claude.com/docs/en/monitoring-usage) is on.
+  Else the timeline estimates the request, and says so: the context before
+  the compaction, read from the cache if it was still there and written to
+  it if not, plus 1,900 tokens of instruction; and the summary's characters
+  divided by four, as output. The model is the agent's previous request's;
+  a compaction with no request before it in its file is not estimated.
 - **Compactions and API errors:** Claude Code's `compact_boundary` records of
   the main agent, their time, whether asked for and the tokens before; and its
   `api_error` records, their time, attempt, retries allowed and reason, the

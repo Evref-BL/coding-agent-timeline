@@ -93,7 +93,7 @@ test("a turn's cost says what its subagents' requests cost of it", async () => {
   await at("#ref=" + encodeURIComponent(`claude:${UID0}/aaaa1111-u023`));
   const fact = page.locator("#panel .facts > div", { hasText: "At API prices" });
   await fact.waitFor();
-  assert.equal((await fact.textContent())!.replace(/\s+/g, " ").trim(), "At API prices$0.02 ($0.00 by subagents)");
+  assert.equal((await fact.textContent())!.replace(/\s+/g, " ").trim(), "At API prices$0.20 ($0.19 by subagents)");
   assert.deepEqual(errors, []);
 });
 

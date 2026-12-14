@@ -342,9 +342,11 @@ test("the main agent's compactions and the API's errors keep their numbers and c
   const data = parse(r.data);
   // A's compaction, not its subagent's; C's, asked for; the Codex thread's,
   // which says no size. A's errors, its subagent's among them, and C's.
+  // Claude Code's, with what their summaries' requests would cost,
+  // estimated: their transcripts do not count them.
   assert.deepEqual(data.compactions, [
-    [901, 0, 0, 168000],
-    [105090, 5, 1, 120000],
+    [901, 0, 0, 168000, 1.0599, 1],
+    [105090, 5, 1, 120000, 0.7302, 1],
     [169206, 3, 0, 0],
   ]);
   assert.deepEqual(data.apiErrors, [
@@ -358,7 +360,10 @@ test("the main agent's compactions and the API's errors keep their numbers and c
   const w = run(["report", "--session", "cccc", "--from", "15:11", "--to", "15:21"], { config: null });
   assert.equal(w.status, 0, w.log);
   const report = reportData(w, "report-cccc3333.html");
-  assert.deepEqual([report.compactions, report.apiErrors], [[[690, 0, 1, 120000]], [[1230, 0, 1, 10, "ECONNRESET"]]]);
+  assert.deepEqual(
+    [report.compactions, report.apiErrors],
+    [[[690, 0, 1, 120000, 0.7302, 1]], [[1230, 0, 1, 10, "ECONNRESET"]]],
+  );
 });
 
 test("each call says which subagent made it, and each subagent the call that started it", () => {

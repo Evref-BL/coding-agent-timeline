@@ -427,30 +427,37 @@ test("keeps a session's, a subagent's or a turn's requests alone", () => {
 test("tells what each request read before it, each in one trigger", () => {
   const rows = under("triggers", () => got<RequestRow>({ by: ["request"], order: "time" })).rows!;
   assert.deepEqual(
-    rows.map((r) => [r.agent ? "subagent" : "agent", r.trigger, r.gap ?? null, r.retries ?? 0]),
+    rows.map((r) => [r.agent ? "subagent" : "agent", r.trigger, r.gap ?? null, r.retries ?? 0, r.estimated ?? false]),
     [
-      ["agent", "prompt", null, 0],
-      ["subagent", "task", null, 0],
-      ["subagent", "follow-up", 34, 0],
-      ["subagent", "none", 10, 0],
-      ["agent", "subagent", 61, 0],
-      ["agent", "notification", 1140, 1],
-      ["agent", "compaction", 600, 0],
-      ["agent", "notification", 600, 0],
+      ["agent", "prompt", null, 0, false],
+      ["subagent", "task", null, 0, false],
+      ["subagent", "follow-up", 34, 0, false],
+      ["subagent", "none", 10, 0, false],
+      ["agent", "subagent", 61, 0, false],
+      ["agent", "notification", 1140, 1, false],
+      // The compaction's own request, which the transcript does not count,
+      // and the request that reads its summary.
+      ["agent", "compaction", 595, 0, true],
+      ["agent", "compaction", 5, 0, false],
+      ["agent", "notification", 600, 0, false],
     ],
   );
-  // What each read last of its trigger opens, but nothing.
+  // What each read last of its trigger opens, but nothing; the request that
+  // made a summary, estimated, reads no record of the transcript.
   for (const r of rows) {
-    if (r.trigger === "none") assert.equal(r.after, undefined);
+    if (r.trigger === "none" || r.estimated) assert.equal(r.after, undefined);
     else assert.ok(!isMissing(under("triggers", () => resolve(r.after!))), `${r.trigger}: ${r.after}`);
   }
-  // Counted by trigger, the rows add up to the total.
+  // Counted by trigger, the rows add up to the total, which says how much
+  // of it is estimated.
   const by = under("triggers", () => got({ by: ["trigger"] }));
   assert.equal(by.rows!.length, 7);
   assert.equal(
     by.rows!.reduce((n, r) => n + r.requests, 0),
     by.total!.requests,
   );
+  assert.equal(by.total!.estimated?.requests, 1);
+  assert.deepEqual(by.rows!.find((r) => r.trigger === "compaction")!.estimated, by.total!.estimated);
   // A's agent reads its subagent's report; the subagent goes on after its
   // task with nothing new.
   assert.deepEqual(

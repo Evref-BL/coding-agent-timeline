@@ -38,7 +38,16 @@ import { joinForges } from "./build/forges.ts";
 import { sourcesFor } from "./build/scope.ts";
 import type { PageScope } from "./build/scope.ts";
 import { placeSessions } from "./build/sessions.ts";
-import { agentsOf, eventsOf, placeCalls, placeTurns, pluginsOf, requestsOf, subagentTurns } from "./build/turns.ts";
+import {
+  agentsOf,
+  compactionsOf,
+  eventsOf,
+  placeCalls,
+  placeTurns,
+  pluginsOf,
+  requestsOf,
+  subagentTurns,
+} from "./build/turns.ts";
 
 export type { Evidence, EvidenceGiven } from "./build/evidence.ts";
 export { checkEvidence } from "./build/evidence.ts";
@@ -394,7 +403,7 @@ async function written({
     fails: calls.fails,
     failPats: calls.failPats,
     failMsgs: calls.failMsgs,
-    compactions: eventsOf(placed, read.compactions),
+    compactions: compactionsOf(placed, read),
     apiErrors: eventsOf(placed, read.apiErrors),
     repos: forges.repos,
     repoProjects: forges.repoProjects,

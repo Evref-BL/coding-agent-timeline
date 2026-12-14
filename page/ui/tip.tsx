@@ -23,6 +23,7 @@ import {
   P,
   REQ,
   REQ_TOP,
+  estimatedReq,
   REQ_TOP_IS_MAX,
   RT,
   S,
@@ -320,6 +321,9 @@ export function timelineTip(h): ComponentChildren {
                 {said[k]}
               </div>
             ))}
+          {estimatedReq(r, h.kind === "areq") ? (
+            <div class="k">Estimated: a compaction's request, which its transcript does not count.</div>
+          ) : null}
           <div class="k">{`The row's top is ${m === "cost" ? usd(REQ_TOP.cost) : n(REQ_TOP[m]) + " tokens"}${REQ_TOP_IS_MAX[m] ? ", the page's largest request." : `: one request in 100 on the page ${{ cost: "costs", input: "sends", output: "writes" }[m]} more.`}`}</div>
           <div class="k">{h.kind === "req" ? sessionName(r[1]) : agentName(r[1])}</div>
         </>
@@ -372,12 +376,15 @@ export function timelineTip(h): ComponentChildren {
         </>
       );
     case "compaction": {
-      const [t, s, asked, before] = COMPACTIONS[h.i];
+      const [t, s, asked, before, cost, estimated] = COMPACTIONS[h.i];
       return (
         <>
           <b>Context compacted</b>{" "}
           <span class="k">{`· ${asked ? "asked for" : "automatic"} · ${dfFullSec.format(dateOf(t))}`}</span>
           {before ? <div class="k">{`${fmtN(before)} tokens before it`}</div> : null}
+          {cost !== undefined ? (
+            <div class="k">{`Its summary: ${cost === null ? "cost unknown" : `${usd(cost)} at API list prices`}${estimated ? ", estimated" : ""}`}</div>
+          ) : null}
           <div class="k">{sessionName(s)}</div>
         </>
       );

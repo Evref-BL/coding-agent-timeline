@@ -1112,6 +1112,7 @@ function read(
                 id: ownId(p.compaction_response_id),
                 manual: false,
                 tokensBefore: 0,
+                request: str(p.compaction_response_id),
               });
               if (str(p.message))
                 onRecord({

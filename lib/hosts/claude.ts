@@ -27,6 +27,11 @@ import type {
 import { Pattern, compareStrings, isDict, lstrip, or, show, strip, truthy } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
+import { compactionRequests, requestOf } from "../telemetry.ts";
+import type { CountedRequest } from "../telemetry.ts";
+import { ESTIMATED, TELEMETRY } from "../sources.ts";
+import { FIVE_MINUTES, HOUR, estimate } from "./compaction.ts";
+import type { Boundary, Prior } from "./compaction.ts";
 
 const FORMAT: SourceFormat = { name: "claude-code-jsonl", version: null };
 
@@ -319,6 +324,38 @@ const SPAWNS: ReadonlySet<unknown> = new Set(["Agent", "Task"]);
 const STARTS: ReadonlySet<unknown> = new Set([...SPAWNS, "Workflow"]);
 const HEAD = 2048,
   AFTER_TYPE = 1024;
+
+// What a response's line says of its request, read from its bytes: Claude
+// Code writes the message's model in its head, its usage after its content,
+// and the record's time after the message.
+const MODEL_KEY = Buffer.from('"model":"'),
+  USAGE_KEY = Buffer.from('"usage":{'),
+  STAMP_KEY = Buffer.from('"timestamp":"'),
+  SIDECHAIN_KEY = Buffer.from('"isSidechain":true');
+
+/** The time, model and usage of the response a line left unparsed holds;
+ * null where its bytes do not say them. */
+function requestIn(line: Buffer): { t: number; model: string; usage: Dict } | null {
+  const m = line.indexOf(MODEL_KEY),
+    u = line.lastIndexOf(USAGE_KEY),
+    s = line.lastIndexOf(STAMP_KEY);
+  if (m < 0 || u < 0 || s < 0) return null;
+  const model = line.toString("utf8", m + MODEL_KEY.length, line.indexOf(34, m + MODEL_KEY.length));
+  const t = timeOf(line.toString("latin1", s + STAMP_KEY.length, line.indexOf(34, s + STAMP_KEY.length)));
+  // The usage object, to its closing brace; it holds no brace in a string.
+  let depth = 0,
+    end = -1;
+  for (let i = u + USAGE_KEY.length - 1; i < line.length && end < 0; i++)
+    if (line[i] === 123) depth++;
+    else if (line[i] === 125 && --depth === 0) end = i + 1;
+  if (t === null || end < 0) return null;
+  try {
+    const usage: unknown = JSON.parse(line.toString("utf8", u + USAGE_KEY.length - 1, end));
+    return isDict(usage) ? { t, model, usage } : null;
+  } catch {
+    return null;
+  }
+}
 
 /** What the line from a to b holds, where a read can do without it; null
  * where it is to be read. */
@@ -745,6 +782,12 @@ function read(
   const forOthers = (line: Buffer) => mayCopy(line, held, (u) => uuidOwner.get(u), ids);
   // The turns each session opened.
   const opened = new Map<string, Set<string>>();
+  // The compactions' requests telemetry counts, read at the first
+  // compaction; those taken, and the one each compaction took, by its id,
+  // for its copies.
+  let counted: Map<string, CountedRequest[]> | null = null;
+  const taken = new Set<string>(),
+    tookBy = new Map<string, CountedRequest | null>();
   const session = (sid: string) => {
     let s = sessions.get(sid);
     if (s === undefined) {
@@ -832,6 +875,63 @@ function read(
           ? (runs.get(part.run) ?? null)
           : (spawned.get(part.id)?.turn ?? null);
       let copyTurn: string | null = null;
+      // Whether the read is of the file given whole, as a compaction's
+      // request needs: the request before it tells its model and its cache.
+      // A read that leaves responses unparsed still reads their usage.
+      let whole = false;
+      // Each agent's previous request in the file, by its id, whichever
+      // session's record it is: a fork's file goes on from its parent's
+      // copied records; and the compaction whose request waits for its
+      // summary.
+      const priors = new Map<string, Prior>();
+      let waiting: {
+        key: string;
+        boundary: Boundary;
+        base: { session: string; agent: string; t: number; locator: string; line: number; copied: boolean };
+        response: string;
+        turn: string | null;
+      } | null = null;
+      /** Hands on the request of the compaction that waits, its summary
+       * `summary` characters long, unknown where null. */
+      const notePrior = (agent: string, t: number, model: string | null, tok: Dict) => {
+        // A message the host wrote itself, as <synthetic>, made no request.
+        if (model?.startsWith("<")) return;
+        const wrote = count(tok.cache_creation_input_tokens);
+        priors.set(agent, {
+          t,
+          model,
+          sent: count(tok.input_tokens) + count(tok.cache_read_input_tokens) + wrote,
+          output: count(tok.output_tokens),
+          ttl: wrote
+            ? of(tok.cache_creation, "ephemeral_1h_input_tokens")
+              ? HOUR
+              : FIVE_MINUTES
+            : (priors.get(agent)?.ttl ?? FIVE_MINUTES),
+        });
+      };
+      const settle = (summary: number | null) => {
+        if (!waiting) return;
+        const w = waiting;
+        waiting = null;
+        const e = estimate(priors.get(w.key) ?? null, w.boundary, summary);
+        emit({
+          type: "usage",
+          ...w.base,
+          response: w.response,
+          scope: "response",
+          model: e.model,
+          input: e.input,
+          output: e.output,
+          cacheRead: e.cacheRead,
+          cacheWrite: e.cacheWrite,
+          cacheWrite1h: 0,
+          webSearches: 0,
+          reasoning: 0,
+          fast: false,
+          turn: w.turn,
+          estimated: true,
+        });
+      };
       // The tool each call read calls, and the turn it is in, by the call's
       // id, until its result. A response carries no turn of its own: its
       // calls are in the turn the transcript is in.
@@ -884,6 +984,13 @@ function read(
        * a call gives the subagent it starts, and what a result says its call
        * started, which the call's tool tells, by the call its head names. */
       const left = (bytes: Buffer, holds: LineHolds) => {
+        if (whole && holds === "response") {
+          const agent =
+            part.id || (sidechainFile || bytes.subarray(0, HEAD).includes(SIDECHAIN_KEY) ? "sidechain" : "");
+          if (waiting?.key === agent) settle(null);
+          const r = requestIn(bytes);
+          if (r) notePrior(agent, r.t, r.model || null, r.usage);
+        }
         let needed = false;
         if (holds === "response") [needed, spawning] = [spawning, false];
         else if (holds === "result") {
@@ -1084,18 +1191,63 @@ function read(
           if (at === null) return void (cov.untimed += 1);
           if (o.subtype === "compact_boundary") {
             const m: Dict = isDict(o.compactMetadata) ? o.compactMetadata : {};
+            settle(null);
+            // Its request, which the transcript does not count: telemetry's,
+            // where it holds it; else estimated once its summary is read.
+            const base = { session: rsid, agent, t: at, locator, line, copied };
+            const boundary: Boundary = {
+              t: at,
+              before: count(m.preTokens),
+              took: count(m.durationMs) / 1000,
+              prepared: truthy(m.precomputed),
+            };
+            let exact: CountedRequest | null = null;
+            if (whole) {
+              if (id !== null && tookBy.has(id)) exact = tookBy.get(id)!;
+              else {
+                counted ??= compactionRequests();
+                exact = requestOf(counted.get(rsid), boundary, taken);
+                if (exact) taken.add(exact.request);
+                if (id !== null) tookBy.set(id, exact);
+              }
+            }
+            // One with no request before it in its file is not estimated:
+            // nothing tells its model; a copy is where it was written.
+            const request = !whole
+              ? null
+              : exact
+                ? `${TELEMETRY}${exact.request}`
+                : !priors.has(agent)
+                  ? null
+                  : `${ESTIMATED}${id ?? `${path.basename(locator)}#${line}`}`;
+            const turn = copied ? copyTurn : (ownTurn ?? copyTurn);
             emit({
               type: "compaction",
-              session: rsid,
-              agent,
-              t: at,
-              locator,
-              line,
-              copied,
+              ...base,
               id,
               manual: m.trigger === "manual",
-              tokensBefore: count(m.preTokens),
+              tokensBefore: boundary.before,
+              request,
             });
+            if (exact)
+              emit({
+                type: "usage",
+                ...base,
+                t: exact.t,
+                response: request!,
+                scope: "response",
+                model: exact.model,
+                input: exact.input,
+                output: exact.output,
+                cacheRead: exact.cacheRead,
+                cacheWrite: exact.cacheWrite,
+                cacheWrite1h: exact.cacheWrite1h,
+                webSearches: 0,
+                reasoning: 0,
+                fast: exact.fast,
+                turn,
+              });
+            else if (request !== null) waiting = { key: agent, boundary, base, response: request, turn };
           } else if (o.subtype === "api_error") {
             emit({
               type: "api-error",
@@ -1146,10 +1298,12 @@ function read(
           const turn = place(o, rsid, agent, t, copied, false, id);
           const response = idOf(or(m.id, o.requestId, o.uuid));
           const use = m.usage;
+          if (waiting?.key === agent) settle(null);
           if (truthy(use)) {
             // A response is written once per content block, each with the
             // usage so far.
             const tok = use as Dict;
+            notePrior(agent, t, str(m.model), tok);
             emit({
               type: "usage",
               session: rsid,
@@ -1250,17 +1404,21 @@ function read(
           // it after.
           if (!words) return void unread("user:no-text");
           const turn = place(o, rsid, agent, t, copied, false, id);
-          message(o, rsid, agent, t, copied, turn, "user", classifySide(o, words), words);
+          const kind = classifySide(o, words);
+          if (kind === "summary" && waiting?.key === agent) settle(words.length);
+          message(o, rsid, agent, t, copied, turn, "user", kind, words);
           return;
         }
         if (!words && Array.isArray(content) && content.some((x) => isDict(x) && x.type === "image")) words = "[image]";
         if (!words) return void unread("user:no-text");
         const [kind, said] = isContext(o) ? ["context" as const, words] : classify(o, words);
+        if (kind === "summary" && waiting?.key === agent) settle(said.length);
         const turn = place(o, rsid, agent, t, copied, TURN_KINDS.has(kind), id);
         message(o, rsid, agent, t, copied, turn, "user", kind, said);
       };
       try {
         const wants = select(locator);
+        whole = given;
         eachLine(
           locator,
           readLine,
@@ -1278,6 +1436,7 @@ function read(
       } catch (e) {
         cov.error = (e as NodeJS.ErrnoException).code ?? (e as Error).message;
       }
+      settle(null);
     }
   }
   for (const s of sessions.values()) if (s.folder !== null) s.project = projectName(s.folder, s.cwd ?? "");

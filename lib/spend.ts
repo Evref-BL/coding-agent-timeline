@@ -12,7 +12,7 @@ import { ArgumentError, BuildError } from "./errors.ts";
 import { agentIdsOf, promptTurn, readPage } from "./page-source.ts";
 import type { PageRead } from "./page-source.ts";
 import type { AgentRequest, Request } from "./data.ts";
-import { COUNTED } from "./sources.ts";
+import { madeUp } from "./sources.ts";
 import type { HostName, MessageKind, SourceRecord, UsageRecord } from "./sources.ts";
 import { roundTo } from "./text.ts";
 import { localDay, localHour, localZone } from "./time.ts";
@@ -154,6 +154,9 @@ export interface CostTotals {
   fresh?: number;
   subagents?: number;
   noPrice?: number;
+  /** Of them, those the timeline estimated, compactions' requests that their
+   * transcripts do not count, and what those cost. */
+  estimated?: { requests: number; cost: number };
 }
 
 /** The requests of one value of each dimension counted by. */
@@ -164,8 +167,8 @@ export type CostRow = { [d in Exclude<CostDim, "request">]?: string } & CostTota
  * it was made, what it read before, with the reference of the last record
  * of its trigger, the seconds since its agent's previous request and the
  * failed requests between; on what model; what it cost, by kind, its
- * tokens and the context it sent; whether its model has no price, and
- * whether it was its agent's first. */
+ * tokens and the context it sent; whether its model has no price, whether
+ * it was its agent's first, and whether the timeline estimated it. */
 export interface RequestRow {
   request: string;
   response?: string;
@@ -184,6 +187,7 @@ export interface RequestRow {
   context: number;
   noPrice?: true;
   fresh?: true;
+  estimated?: true;
 }
 
 /** What the rows a limit leaves out hold in all: their requests, their
@@ -262,6 +266,8 @@ export interface Req {
   gap: number | null;
   retries: number;
   price?: number | null;
+  /** Whether the timeline estimated it. */
+  estimated?: boolean;
 }
 
 /** What an agent's records held since its previous request: the triggers
@@ -276,6 +282,9 @@ interface Since {
   prev: number | null;
   made: number;
   copied: boolean;
+  /** The response id of the request that makes the last compaction's
+   * summary, until it is made. */
+  compacting?: string | null;
 }
 
 /** What `--of` names, found: a session, and its subagent or its turn, by
@@ -432,6 +441,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
     } else if (r.type === "compaction") {
       // A compaction's record opens in no answer; its summary does.
       trigger = "compaction";
+      sinceOf(r, holder).compacting = r.request ?? null;
     } else if (r.type === "api-error") sinceOf(r, holder).retries += 1;
     if (!trigger) return;
     const x = sinceOf(r, holder);
@@ -445,10 +455,14 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
    * then becomes. */
   const take = (r: SourceRecord & { t: number }, holder: string) => {
     const x = sinceOf(r, holder);
-    const trigger = TRIGGERS.find((k) => x.read.has(k)) ?? "none";
+    // A compaction's own request makes its summary, whatever came before,
+    // as the command that asked for it.
+    const own = r.type === "usage" && r.response !== null && r.response === x.compacting;
+    const trigger = own ? "compaction" : (TRIGGERS.find((k) => x.read.has(k)) ?? "none");
+    if (own) x.compacting = null;
     const got = {
       trigger,
-      after: x.read.get(trigger) ?? null,
+      after: own ? null : (x.read.get(trigger) ?? null),
       gap: x.prev === null ? null : r.t - x.prev,
       retries: x.retries,
     };
@@ -584,6 +598,7 @@ export function takeUsage(
     after: null,
     gap: null,
     retries: 0,
+    ...(r.estimated && { estimated: true }),
   };
   reqs.set(id, q);
   return q;
@@ -744,7 +759,9 @@ function totalsOf(list: Req[], isFirst: (q: Req) => boolean, kinds: boolean): Co
     firsts = 0,
     webs = 0,
     reasoning = 0,
-    noPrice = 0;
+    noPrice = 0,
+    estimated = 0,
+    guessed = 0;
   const agents = new Set<string>();
   for (const q of list) {
     tokens.input += q.i;
@@ -766,6 +783,10 @@ function totalsOf(list: Req[], isFirst: (q: Req) => boolean, kinds: boolean): Co
       firsts++;
       if (c) fresh += c.total;
     }
+    if (q.estimated) {
+      estimated++;
+      guessed += c?.total ?? 0;
+    }
   }
   const total = kinds
     ? KINDS.reduce((n, k) => n + costs[k], costs.webSearch)
@@ -780,6 +801,7 @@ function totalsOf(list: Req[], isFirst: (q: Req) => boolean, kinds: boolean): Co
     agents: agents.size,
     ...(firsts && { fresh: cents(fresh) }),
     ...(noPrice && { noPrice }),
+    ...(estimated && { estimated: { requests: estimated, cost: cents(guessed) } }),
   };
 }
 
@@ -832,7 +854,7 @@ function requestRows(
     const page = q.price !== undefined;
     return {
       request: requestRef(q),
-      ...(q.response !== null && !q.response.startsWith(COUNTED) && { response: q.response }),
+      ...(q.response !== null && !madeUp(q.response) && { response: q.response }),
       turn: turnRef(q),
       ...(q.agent && { agent: refOf(q.host, q.session, q.agent) }),
       t: stamp(q.t),
@@ -848,6 +870,7 @@ function requestRows(
       context: q.i + q.cr + q.cw,
       ...(unpricedReq(q) && { noPrice: true as const }),
       ...(isFirst(q) && { fresh: true as const }),
+      ...(q.estimated && { estimated: true as const }),
     };
   });
   return { rows, more: Math.max(0, ranked.length - limit), left: ranked.slice(limit) };
@@ -925,7 +948,14 @@ function pageRequests(page: PageRead, inScope: Set<string>): Req[] {
   const d = page.data;
   const agentIds = agentIdsOf(d);
   const out: Req[] = [];
-  const add = (s: number, agent: string, k: number, opens: string | null, r: Request | AgentRequest) => {
+  const add = (
+    s: number,
+    agent: string,
+    k: number,
+    opens: string | null,
+    r: Request | AgentRequest,
+    estimated: boolean,
+  ) => {
     const src = page.sources[s];
     if (!src || !inScope.has(src.id)) return;
     const [t, , , i, o, cr, cw, price] = r;
@@ -954,11 +984,12 @@ function pageRequests(page: PageRead, inScope: Set<string>): Req[] {
       gap: null,
       retries: 0,
       price,
+      ...(estimated && { estimated }),
     });
   };
-  for (const r of d.requests ?? []) add(r[1], "", r[2], null, r);
+  for (const r of d.requests ?? []) add(r[1], "", r[2], null, r, r[8] === 1);
   for (const r of d.agentRequests ?? [])
-    add(d.agents?.[r[1]]?.[0] ?? -1, agentIds[r[1]], r[8], d.agentPrompts?.[r[2]]?.id ?? null, r);
+    add(d.agents?.[r[1]]?.[0] ?? -1, agentIds[r[1]], r[8], d.agentPrompts?.[r[2]]?.id ?? null, r, r[9] === 1);
   return out;
 }
 
@@ -1027,6 +1058,8 @@ interface PageTurn {
   context: number;
   /** Its requests on a model with no price, by model. */
   unpriced: [model: string, requests: number][];
+  /** Its requests the timeline estimated, and what they cost. */
+  estimated: [requests: number, cost: number];
 }
 
 /** What a page's turns cost, from each turn's figures, counted by `dims`,
@@ -1074,6 +1107,7 @@ function pageCost(
         tokens: [p.tk[0], p.tk[1], p.tk[2], p.tk[3], p.tk[5] ?? 0],
         context: p.cx ?? 0,
         unpriced: Object.entries(p.mr ?? {}).filter(([m]) => unpricedOnPage(m)),
+        estimated: p.es ?? [0, 0],
       });
     });
     const keyOf = (dim: CostDim, x: PageTurn): string => {
@@ -1114,6 +1148,7 @@ function pageCost(
       const cost = cents(sum((x) => x.cost));
       const reasoning = sum((x) => x.tokens[4]);
       const noPrice = sum((x) => x.unpriced.reduce((n, [, k]) => n + k, 0));
+      const estimated = sum((x) => x.estimated[0]);
       // A turn's cost beyond its tokens' is its web searches'.
       const web = cents(cost - Object.values(costs).reduce((n, c) => n + c, 0));
       if (web > 0) costs.webSearch = web;
@@ -1126,6 +1161,7 @@ function pageCost(
         context: { max: list.reduce((m, x) => Math.max(m, x.context), 0) },
         ...(sub && { subagents: sub }),
         ...(noPrice && { noPrice }),
+        ...(estimated && { estimated: { requests: estimated, cost: cents(sum((x) => x.estimated[1])) } }),
       };
     };
     const sum = (f: (x: PageTurn) => number) => (list: PageTurn[]) => list.reduce((n, x) => n + f(x), 0);

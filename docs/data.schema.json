@@ -275,6 +275,25 @@
             },
             "description": "its turn's model requests, by model"
           },
+          "es": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "description": "requests"
+              },
+              {
+                "type": "number",
+                "minimum": 0,
+                "description": "what they would cost of it, in US dollars"
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "its turn's requests the timeline estimated: compactions', which their transcripts do not count"
+          },
           "cx": {
             "type": "integer",
             "minimum": 0,
@@ -539,11 +558,16 @@
               }
             ],
             "description": "what it would cost at API list prices, in US dollars; null when its model has no known price"
+          },
+          {
+            "type": "number",
+            "const": 1,
+            "description": "1 when the timeline estimated it: a compaction's request, which its transcript does not count"
           }
         ],
         "items": false,
         "minItems": 8,
-        "maxItems": 8
+        "maxItems": 9
       },
       "description": "the main agents' model requests, in time order"
     },
@@ -604,11 +628,16 @@
             "type": "integer",
             "minimum": -1,
             "description": "the turn whose figures hold it: an index into prompts, or -1 for none"
+          },
+          {
+            "type": "number",
+            "const": 1,
+            "description": "1 when the timeline estimated it: a compaction's request, which its transcript does not count"
           }
         ],
         "items": false,
         "minItems": 9,
-        "maxItems": 9
+        "maxItems": 10
       },
       "description": "the subagents' model requests, in time order"
     },
@@ -669,11 +698,28 @@
             "type": "integer",
             "minimum": 0,
             "description": "tokens before it"
+          },
+          {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what the request that made its summary would cost at API list prices, in US dollars; null when its model has no known price"
+          },
+          {
+            "type": "number",
+            "const": 1,
+            "description": "1 when the timeline estimated it: a compaction's request, which its transcript does not count"
           }
         ],
         "items": false,
         "minItems": 4,
-        "maxItems": 4
+        "maxItems": 6
       },
       "description": "the main agent's context compactions, in time order"
     },

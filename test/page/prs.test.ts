@@ -35,7 +35,7 @@ test("the pull requests merged open what each took, and a row its work on the ti
   assert.deepEqual(await sheet().locator("tfoot tr").allInnerTexts(), [
     "On these pull requests\t$0.10\t",
     "On other pull requests\t$0.00\t",
-    "On no pull request\t$0.24\t",
+    "On no pull request\t$2.22\t",
   ]);
   await sheet().getByRole("button", { name: "Agent's time" }).click();
   assert.deepEqual(

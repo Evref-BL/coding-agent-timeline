@@ -412,7 +412,11 @@ tell why some work cost what it did. Each row and the total give:
   cost, where it is among them: the price of starting fresh. An agent whose
   first request is before `--since` has none in the answer;
 - `noPrice`: how many were made on a model with no price. Their tokens
-  count; their cost is not known, and is not in `cost`.
+  count; their cost is not known, and is not in `cost`;
+- `estimated`: how many of them the timeline estimated, and their `cost`:
+  Claude Code's compactions' requests, which its transcripts do not count
+  (see [Where the data comes from](where-the-data-comes-from.md)). A page
+  built before the timeline estimated them holds none.
 
 Prices are those of `lib/cost.ts`, the models' list prices: an estimate of
 what the requests would cost through the API. It is not what was billed,
@@ -446,7 +450,7 @@ started.
   reference of the last record of it; `gap`, the seconds since its agent's
   previous request, and `retries`, the requests that failed between;
   `model`, `cost` and `costs` to the hundredth of a cent, `tokens` and
-  `context`; `fresh` for its agent's first, and `noPrice`.
+  `context`; `fresh` for its agent's first, `noPrice`, and `estimated`.
 - `--order ORDER` ranks the rows by `cost` (the default), `time`, the
   earliest first, `requests`, `tokens` of every kind, `input`, `cacheRead`,
   `cacheWrite`, `cacheWrite1h`, `output` or `context`, the largest. Times
@@ -471,7 +475,8 @@ so that the rows by trigger add up to the total:
   note of a session this one started;
 - `task`: a subagent's first instruction, which started it; `follow-up`, a
   later one;
-- `compaction`: a compaction's summary;
+- `compaction`: a compaction: the request that writes its summary, and the
+  request that reads it;
 - `subagent`: a call's result about a subagent: the call started it, sent it
   a message, waited for it or closed it;
 - `tool`: another call's result;

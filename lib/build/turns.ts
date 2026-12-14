@@ -19,7 +19,8 @@ import { BuildError } from "../errors.ts";
 import { FAIL_CLASSES } from "../failures.ts";
 import { bisect, roundEven, roundTo, sorted } from "../text.ts";
 import type { SubPrompt, Transcripts } from "../transcripts.ts";
-import type { Plugin, PluginCall, Prompt, PromptKind } from "../types.ts";
+import type { Plugin, PluginCall, Prompt, PromptKind, Usage } from "../types.ts";
+import { ESTIMATED } from "../sources.ts";
 import type { Placed } from "./sessions.ts";
 
 /** The model a turn used most, the first of them on a tie. */
@@ -105,6 +106,8 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
     // and what the subagents' requests cost of it.
     kindCosts = plist.map((): [number, number, number, number] => [0, 0, 0, 0]),
     subCosts = plist.map(() => 0),
+    // The requests the timeline estimated, and what they cost.
+    estimates = plist.map((): [number, number] => [0, 0]),
     models = plist.map(() => new Map<string, number>());
   // The largest context the main agent sent in each turn: its input, read
   // from the cache or written to it.
@@ -145,6 +148,7 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
         ck[3] += parts.output;
       }
       if (agent) subCosts[k] += c;
+      if (mid.startsWith(ESTIMATED)) [estimates[k][0], estimates[k][1]] = [estimates[k][0] + 1, estimates[k][1] + c];
       if (model && !model.startsWith("<")) models[k].set(model, (models[k].get(model) ?? 0) + 1);
       if (!agent) context[k] = Math.max(context[k], i + cr + cw);
     }
@@ -213,6 +217,7 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
       ...(subCosts[i] && { sc: roundTo(subCosts[i], 3) }),
     });
     if (models[i].size) out.mr = Object.fromEntries(models[i]);
+    if (estimates[i][0]) out.es = [estimates[i][0], roundTo(estimates[i][1], 3)];
     if (context[i]) out.cx = context[i];
     let [reply, am, aa, msgs] = answer(i);
     // The agent's messages in the window, in seconds after the prompt as it is cut.
@@ -434,6 +439,23 @@ export const agentsOf = (read: Transcripts, calls: Calls): PageData["agents"] =>
     ...(agent !== "sidechain" && RECORD_ID.test(agent) ? [agent] : []),
   ]) as PageData["agents"];
 
+/** What a request would cost at API list prices, in US dollars: null where
+ * its model has no known price; 0 where it names none, as cost counts it. */
+const requestCost = ([, , i, o, cr, cw, cw1h, web, model, fast]: Usage): number | null =>
+  priced(model) ? roundTo(costOf(model, i, o, cr, cw, cw1h, web, fast), 4) : !model || model.startsWith("<") ? 0 : null;
+
+/** The main agent's compactions placed in the window, as eventsOf places
+ * them, each with what its request would cost where a request counts it,
+ * and 1 where the timeline estimated that. */
+export const compactionsOf = (placed: Placed, read: Transcripts): NonNullable<PageData["compactions"]> =>
+  eventsOf(placed, read.compactions).map(([t, s, manual, before, request]) => {
+    const u = request === null ? undefined : read.usage.get(request);
+    if (u === undefined) return [t, s, manual, before];
+    return request!.startsWith(ESTIMATED)
+      ? [t, s, manual, before, requestCost(u), 1]
+      : [t, s, manual, before, requestCost(u)];
+  });
+
 /** Records of the sessions placed in the window, in time order, their time
  * from t0 and their session by index: the main agent's compactions, [time,
  * session, asked for, tokens before], or the API's errors, [time, session,
@@ -545,23 +567,21 @@ export function requestsOf(
   const shown = new Map(agentPrompts.map((p, j) => [`${p.g}\0${p.n}`, j]));
   const requests: OutRequest[] = [],
     agentRequests: OutAgentRequest[] = [];
-  for (const [mid, [sid, at, i, o, cr, cw, cw1h, web, model, fast]] of read.usage) {
+  for (const [mid, u] of read.usage) {
+    const [sid, at, i, o, cr, cw] = u;
     if (!sidx.has(sid) || !inWin(at, at)) continue;
     const t = Math.trunc(at - t0),
-      c = priced(model)
-        ? roundTo(costOf(model, i, o, cr, cw, cw1h, web, fast), 4)
-        : !model || model.startsWith("<")
-          ? 0
-          : null;
+      c = requestCost(u),
+      estimated: [1] | [] = mid.startsWith(ESTIMATED) ? [1] : [];
     const agent = read.usageAgent.get(mid);
     if (!agent) {
-      requests.push([t, sidx.get(sid)!, turns.shownAt(sid, at), i, o, cr, cw, c]);
+      requests.push([t, sidx.get(sid)!, turns.shownAt(sid, at), i, o, cr, cw, c, ...estimated]);
       continue;
     }
     const g = calls.aidx.get(`${sid}\0${agent}`);
     if (g === undefined) continue;
     const n = Math.max(1, bisect(times[g], at, true));
-    agentRequests.push([t, g, shown.get(`${g}\0${n}`) ?? -1, i, o, cr, cw, c, turns.heldBy(mid)]);
+    agentRequests.push([t, g, shown.get(`${g}\0${n}`) ?? -1, i, o, cr, cw, c, turns.heldBy(mid), ...estimated]);
   }
   const byTime = (a: OutRequest | OutAgentRequest, b: OutRequest | OutAgentRequest) => a[0] - b[0] || a[1] - b[1];
   return { requests: requests.sort(byTime), agentRequests: agentRequests.sort(byTime) };

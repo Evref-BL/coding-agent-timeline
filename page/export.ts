@@ -9,6 +9,7 @@ import {
   AP,
   API_ERRORS,
   AREQ,
+  estimatedReq,
   COMPACTIONS,
   D,
   EVIDENCE,
@@ -332,20 +333,24 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
   });
   // The requests in range of the sessions and subagents kept; a subagent's
   // with the turn whose figures hold it.
-  const requestsOf = (list, laneMap, turnMap) =>
+  const requestsOf = (list, laneMap, turnMap, subagent) =>
     list
       .filter(([t, lane]) => t >= A && t <= B && laneMap[lane] >= 0)
-      .map(([t, lane, turn, i, o, cr, cw, c, held]) => [
-        T(t),
-        laneMap[lane],
-        turn >= 0 ? turnMap[turn] : -1,
-        i,
-        o,
-        cr,
-        cw,
-        c,
-        ...(held === undefined ? [] : [held >= 0 ? (pMap[held] ?? -1) : -1]),
-      ]);
+      .map((r) => {
+        const [t, lane, turn, i, o, cr, cw, c, held] = r;
+        return [
+          T(t),
+          laneMap[lane],
+          turn >= 0 ? turnMap[turn] : -1,
+          i,
+          o,
+          cr,
+          cw,
+          c,
+          ...(subagent ? [held >= 0 ? (pMap[held] ?? -1) : -1] : []),
+          ...(estimatedReq(r, subagent) ? [1] : []),
+        ];
+      });
   const repos = [],
     rIdx = new Map(),
     commits = [],
@@ -510,8 +515,8 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
     agents,
     callAgents,
     agentPrompts,
-    requests: requestsOf(REQ, sMap, pMap),
-    agentRequests: requestsOf(AREQ, gMap, apMap),
+    requests: requestsOf(REQ, sMap, pMap, false),
+    agentRequests: requestsOf(AREQ, gMap, apMap, true),
     failClasses: D.failClasses,
     fails,
     failPats: pats,
