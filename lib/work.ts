@@ -46,7 +46,7 @@ import type {
   SourceRecord,
 } from "./sources.ts";
 import type { Plugin } from "./types.ts";
-import { MIN_UNITS, interval, median, timeTo } from "./stats.ts";
+import { MIN_UNITS, interval, median, medianInterval, timeTo } from "./stats.ts";
 import type { Observed } from "./stats.ts";
 import { USAGE_AFTER, costPart, takeUsage } from "./spend.ts";
 import type { CostPart, Req } from "./spend.ts";
@@ -1621,8 +1621,9 @@ export function prPlacements(
 }
 
 /** A figure over some pull requests: its median, and where they are at
- * least MIN_UNITS, a 95% bootstrap interval of it, its high end null where
- * the resamples do not reach it. */
+ * least MIN_UNITS, its 95% interval: from the values ranked, or for a time
+ * to merge from the bootstrap, its high end null where the resamples do
+ * not reach it. */
 export interface Figure {
   median: number;
   interval?: [low: number, high: number | null];
@@ -1672,14 +1673,12 @@ function intervalOf(
 const figureOf =
   (units: readonly PrLine[], round: (x: number) => number) =>
   (of: (l: PrLine) => number): Figure => {
-    const iv =
-      units.length >= MIN_UNITS
-        ? intervalOf(
-            interval(units, (w) => median(w.map(of))),
-            round,
-          )
-        : undefined;
-    return { median: round(median(units.map(of))), ...(iv && { interval: iv }) };
+    const values = units.map(of),
+      iv = medianInterval(values);
+    return {
+      median: round(median(values)),
+      ...(iv && { interval: [round(iv[0]), round(iv[1])] as [number, number] }),
+    };
   };
 
 /** The summary of the pull requests' lines, each as of `endOf` it, in

@@ -78,6 +78,9 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh] [--order ORDER]
        ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}     [--limit N]
+       ${TIMELINE} compare (--group QUERY [--against QUERY] | --split TIME)
+       ${" ".repeat(TIMELINE.length)}         [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
+       ${" ".repeat(TIMELINE.length)}         [--page FILE]
        ${TIMELINE} page [--repo NAME] [--mark REF]... [--plugin NAME]... [--out FILE]
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${TIMELINE} mcp [--project-env NAME]`;
@@ -257,6 +260,16 @@ ${option(
   --state STATE    prs only: open, merged or closed
   --refresh        prs only: ask GitHub everything again, not only what
                    changed since it answered
+  compare          two ways of working, by what a unit of their work took: a
+                   person's turn and a merged pull request; for each group,
+                   what it holds, and for each measure, the median, its 95%
+                   interval and how many units it counts, apart where the
+                   two intervals share no value
+  --group QUERY    compare: the first group, the sessions that pass this
+                   query, as --filter takes
+  --against QUERY  compare: the second group, the sessions that pass this
+                   query; by default, those --group leaves
+  --split TIME     compare: the work before a time against the work from it
   page             the timeline page of the sessions in scope, or with --repo
                    of the work on its pull requests, cut to the window and
                    opening on it, outside the project: its path, the address
@@ -267,7 +280,7 @@ ${option(
                    given again
   --out FILE       page only: write it there, not in this package's cache
                    folder
-  mcp              serve these nine as an MCP server's tools over stdio
+  mcp              serve these commands as an MCP server's tools over stdio
   --project-env V  mcp only: look from the folder in the variable V, such as
                    CLAUDE_PROJECT_DIR, not the folder it runs in`;
 

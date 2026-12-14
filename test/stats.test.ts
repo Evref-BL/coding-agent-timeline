@@ -2,7 +2,7 @@
 // time to merge, medians, and bootstrap intervals that are the same each time.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MIN_UNITS, interval, median, timeTo } from "../lib/stats.ts";
+import { MIN_UNITS, interval, median, medianInterval, shareInterval, timeTo } from "../lib/stats.ts";
 import type { Observed } from "../lib/stats.ts";
 import { summaryOf } from "../lib/work.ts";
 import type { PrLine } from "../lib/work.ts";
@@ -38,6 +38,30 @@ test("Kaplan–Meier counts those still waiting, which a median of those done le
 test("a median is the middle one, or the mean of the middle two", () => {
   assert.equal(median([3, 1, 2]), 2);
   assert.equal(median([4, 1, 3, 2]), 2.5);
+});
+
+test("a median's interval is two ranked values, the binomial tables' ranks, from six on", () => {
+  const ranked = (n: number) => Array.from({ length: n }, (_, i) => n - i);
+  // Under six, no two ranks hold the median 95% of the time.
+  assert.equal(MIN_UNITS, 6);
+  assert.equal(medianInterval(ranked(5)), null);
+  assert.deepEqual(medianInterval(ranked(6)), [1, 6]);
+  // The tables' ranks: 2 and 9 of 10, 6 and 15 of 20, 40 and 61 of 100.
+  assert.deepEqual(medianInterval(ranked(10)), [2, 9]);
+  assert.deepEqual(medianInterval(ranked(20)), [6, 15]);
+  assert.deepEqual(medianInterval(ranked(100)), [40, 61]);
+  // Thousands take a sort.
+  const many = ranked(100_000),
+    [low, high] = medianInterval(many)!;
+  assert.ok(low < median(many) && median(many) < high && high - low < 700, `${low} ${high}`);
+});
+
+test("a share's interval is Wilson's: in 0 to 1, from six on", () => {
+  const round = (iv: [number, number] | null) => iv && iv.map((x) => Math.round(x * 1e4) / 1e4);
+  assert.equal(shareInterval(0, 5), null);
+  assert.deepEqual(round(shareInterval(0, 10)), [0, 0.2775]);
+  assert.deepEqual(round(shareInterval(5, 10)), [0.2366, 0.7634]);
+  assert.deepEqual(round(shareInterval(10, 10)), [0.7225, 1]);
 });
 
 test("a bootstrap interval is the same each time, holds the median, and is open where it is not reached", () => {

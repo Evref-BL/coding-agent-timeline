@@ -36,6 +36,7 @@ coding-agent-timeline show claude:6f0c…/toolu_01X…   # the prompt, answer an
 coding-agent-timeline cost --since 2026-12-05        # what the work cost
 coding-agent-timeline cost --all --filter host:codex # what the Codex threads cost
 coding-agent-timeline prs --state merged             # the merged pull requests, with the work on each
+coding-agent-timeline compare --all --group host:codex  # Codex's turns and pull requests against the others'
 coding-agent-timeline page --repo shop --all         # a page of the work on one repository's pull requests
 ```
 

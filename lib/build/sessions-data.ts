@@ -6,6 +6,7 @@ import { callReader } from "../calls.ts";
 import { failures } from "../failures.ts";
 import type { FilterData } from "../filter.ts";
 import { localDay } from "../time.ts";
+import { addEffort, ofPage } from "./effort.ts";
 import { joinForges } from "./forges.ts";
 import type { ForgesTaken } from "./forges.ts";
 import { readTranscripts } from "../transcripts.ts";
@@ -17,12 +18,14 @@ import { agentsOf, compactionsOf, eventsOf, placeCalls, placeTurns } from "./tur
 
 /** The sessions' part of the data of a page of these sessions, by id, in
  * this window, its tools named by these plugins: what a filter reads of
- * them. */
+ * them. With `forges`, their repositories, commits and pull requests; with
+ * `effort` too, what each pull request took, as prs says. */
 export function sessionsData(
   ids: ReadonlySet<string>,
   window: PageScope["window"] = [null, null],
   plugins: Plugin[] = [],
   forges?: ForgesTaken,
+  effort = false,
 ): FilterData {
   const page: PageScope = { sessions: ids, window, id: "" };
   const reader = callReader(plugins);
@@ -58,6 +61,7 @@ export function sessionsData(
     data.repos = joined.repos;
     data.commits = joined.commits;
     data.prs = joined.prs;
+    if (effort) addEffort(data.prs, placed, ofPage(placed, false));
   }
   return data;
 }
