@@ -467,7 +467,8 @@ so that the rows by trigger add up to the total:
 
 - `prompt`: a person's prompt, command or shell line;
 - `peer`: another session's message;
-- `notification`: background work done, a shell's or a subagent's;
+- `notification`: background work done, a shell's or a subagent's, or the
+  note of a session this one started;
 - `task`: a subagent's first instruction, which started it; `follow-up`, a
   later one;
 - `compaction`: a compaction's summary;

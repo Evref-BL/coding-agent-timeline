@@ -857,6 +857,33 @@ test("the page reads every task a subagent was given, no prompt in the host's wo
   assert.deepEqual([own.title, own.copiedTitle], [null, "Line count"]);
 });
 
+test("the host's words keep the kind they say: a compaction's summary, and another session's note, which opens a turn", () => {
+  const S = "9c700000-0000-4000-8000-000000000001";
+  const host = { turnOrigin: "host_synthetic" };
+  const main = session(S, "/work/n")
+    .prompt(T(0), "Go")
+    .prompt(T(1), "This session is being continued from a previous conversation.", { ...host, isCompactSummary: true })
+    .prompt(
+      T(2),
+      "<system-reminder>\nA session you started finished a turn.\n</system-reminder>\n\n<side-sessions-event>None of the sessions you started is working now.</side-sessions-event>",
+      host,
+    )
+    .prompt(T(3), "Continue from where you left off.", host);
+  const c = readCase({ [`-work-n/${S}.jsonl`]: main.lines });
+  const user = c.typed("message").filter((m) => m.role === "user");
+  assert.deepEqual(
+    user.map((m) => [m.kind, m.text]),
+    [
+      ["human", "Go"],
+      ["summary", "This session is being continued from a previous conversation."],
+      ["notification", "None of the sessions you started is working now."],
+      ["context", "Continue from where you left off."],
+    ],
+  );
+  const opened = c.typed("turn").map((t) => user.find((m) => m.id === t.id)?.kind);
+  assert.deepEqual(opened, ["human", "notification"]);
+});
+
 test("a subagent's prompt copied into another subagent's transcript counts once", () => {
   const S = "9c700000-0000-4000-8000-000000000001";
   const a = session(S, "/work/t", { tag: "a" })
