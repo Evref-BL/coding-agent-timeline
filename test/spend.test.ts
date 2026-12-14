@@ -168,8 +168,17 @@ before(() => {
       content: "Conversation compacted",
       compactMetadata: { trigger: "auto", preTokens: 160_000 },
     })
-    .prompt(T(11, 30, 1), "This session is being continued from a previous conversation.", { isCompactSummary: true })
-    .say(T(11, 30, 5), [text("Going on.")], one);
+    .prompt(T(11, 30, 1), "This session is being continued from a previous conversation.", {
+      isCompactSummary: true,
+      turnOrigin: "host_synthetic",
+    })
+    .say(T(11, 30, 5), [text("Going on.")], one)
+    .prompt(
+      T(11, 40),
+      "<system-reminder>\nA session you started finished a turn.\n</system-reminder>\n\n<side-sessions-event>None of the sessions you started is working now.</side-sessions-event>",
+      { turnOrigin: "host_synthetic" },
+    )
+    .say(T(11, 40, 5), [text("Noted.")], one);
   put(path.join(tmp, "triggers", ".claude", "projects", folderOf(par), `${E}.jsonl`), e.lines);
   const help = session(E, par, { tag: "s" })
     .prompt(T(11, 0, 5), "Help", { isSidechain: true })
@@ -427,6 +436,7 @@ test("tells what each request read before it, each in one trigger", () => {
       ["agent", "subagent", 61, 0],
       ["agent", "notification", 1140, 1],
       ["agent", "compaction", 600, 0],
+      ["agent", "notification", 600, 0],
     ],
   );
   // What each read last of its trigger opens, but nothing.

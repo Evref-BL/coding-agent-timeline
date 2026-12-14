@@ -57,7 +57,7 @@ export function classify(o: Dict, text: string): [MessageKind, string] {
   const turn = typeof o.turnOrigin === "string" ? o.turnOrigin : null;
   let s = lstrip(text);
   for (let m; (m = CONTEXT_BLOCK.match(s));) s = s.slice(m[0].length);
-  if (!s || turn === "host_synthetic") return ["context", text]; // the host's, in the person's place
+  if (!s) return ["context", text];
   if (okind === "coordinator") return ["task", s];
   if (truthy(o.isCompactSummary) || s.startsWith("This session is being continued")) return ["summary", s];
   if (s.startsWith("[Request interrupted by user")) return ["interruption", s];
@@ -66,6 +66,9 @@ export function classify(o: Dict, text: string): [MessageKind, string] {
     return ["notification", m ? m[1] : s];
   }
   if (okind === "peer" || turn === "peer") return ["peer", s];
+  if (s.startsWith("<side-sessions-event")) return ["notification", strip(ANY_TAG.sub(" ", s))];
+  // The host's other words, in the person's place.
+  if (turn === "host_synthetic") return ["context", text];
   if (s.startsWith("<command-name>")) {
     const name = COMMAND_NAME.search(s),
       args = COMMAND_ARGS.search(s);
@@ -75,7 +78,6 @@ export function classify(o: Dict, text: string): [MessageKind, string] {
     const m = BASH_INPUT.search(s);
     return ["shell", m ? m[1] : ""];
   }
-  if (s.startsWith("<side-sessions-event")) return ["notification", strip(ANY_TAG.sub(" ", s))];
   if (s.startsWith("<pasted_content")) return ["human", strip(PASTED.sub("", s))];
   // What a command printed, and the host's other tags; but the person's own
   // words where the host says so.
