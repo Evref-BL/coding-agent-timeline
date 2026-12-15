@@ -204,8 +204,8 @@ describe("a session's id, read from a transcript,", () => {
 describe("a records file another tool wrote", () => {
   test("is the guide's example, read as the guide says", async () => {
     const guide = fs.readFileSync(path.join(ROOT, "docs", "records.md"), "utf8");
-    const example = /```json\n([^]*?)```/.exec(guide)![1];
-    write(example.trimEnd().split("\n"));
+    const example = /```json\r?\n([^]*?)```/.exec(guide)![1];
+    write(example.trimEnd().split(/\r?\n/));
     const s = await ask("sessions");
     assert.deepEqual(
       [s.sessions[0].ref, s.sessions[0].project, s.sessions[0].turns, s.scope.lacks, s.scope.warnings],
@@ -462,6 +462,18 @@ describe("a records file another tool wrote", () => {
       readPage(out).data.sessions.map((x) => x.f),
       [undefined, 0],
     );
+  });
+
+  test("is a chat of its day in a scratch workspace, on Windows too", async () => {
+    for (const cwd of [
+      "/home/x/scratch-workspaces/scratch-2026-12-01-k2",
+      "C:\\x\\scratch-workspaces\\scratch-2026-12-01-k2",
+    ]) {
+      write([head({ cwd }), asks(T, "One")]);
+      const out = path.join(dir, "page.html");
+      await ask("page", { out });
+      assert.deepEqual(readPage(out).data.projects, ["Chat scratch 2026-12-01"], cwd);
+    }
   });
 
   test("may be of any host's name, a property of every object too", async () => {

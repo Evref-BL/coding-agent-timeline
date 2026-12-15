@@ -44,7 +44,7 @@ export function projectLabel({
   const records = source !== null && isRecordsSource(source),
     dirname = records ? "" : (folder ?? ""),
     dir = cwd ?? "";
-  if (dirname.includes("scratch-workspaces") || dir.includes("/scratch-workspaces/")) {
+  if (dirname.includes("scratch-workspaces") || /[\\/]scratch-workspaces[\\/]/.test(dir)) {
     const m = SCRATCH_DAY.search(dirname + dir);
     return "Chat scratch " + (m ? m[1] : "");
   }
