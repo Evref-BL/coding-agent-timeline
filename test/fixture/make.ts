@@ -9,7 +9,7 @@ import { makeCodex } from "./codex.ts";
 
 /** A transcript's record, or a line of it that is not JSON. */
 type Rec = Record<string, unknown>;
-type Line = Rec | string;
+export type Line = Rec | string;
 
 const AUTHOR: [name: string, email: string] = ["Test Author", "author@example.com"];
 

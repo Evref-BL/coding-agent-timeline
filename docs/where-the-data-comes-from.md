@@ -21,6 +21,15 @@
   only its running counts, and a request is each count where the thread's
   total grew. A call the user stopped ends when Codex says it did, not when
   its output was written.
+- **What is kept of both:** what each transcript holds, in
+  `sessions-<version>.db` in the cache folder
+  (`~/.cache/coding-agent-timeline`, `XDG_CACHE_HOME` or `LOCALAPPDATA` where
+  set). The first command reads the transcripts; the next ones read again
+  only those that changed. It holds prompts and calls, so only your user can
+  read it, and its size follows your transcripts'. The transcripts stay the
+  source: delete it at any time, and the next command makes it again.
+  `CODING_AGENT_TIMELINE_CACHE` names another folder for it, or is `off` to
+  keep none.
 - **A report's evidence:** read when the report is built, so it says how the
   machine is then: the system and processor, and the agent's version from the
   transcript. The rest is what the tools that ran give it, which the timeline

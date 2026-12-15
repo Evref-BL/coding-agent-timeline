@@ -2,8 +2,6 @@
 // of its name, its arguments are the command's, and its answer is the
 // command's one line of JSON. A reference that cannot be found, or a
 // mistake in the arguments, is a tool error saying so.
-import fs from "node:fs";
-import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/server";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
@@ -11,8 +9,9 @@ import * as z from "zod";
 import { ArgumentError, COMMANDS, answer, isMissing, wordsOf } from "./ask.ts";
 import type { Arg, Command, CommandName, Context, Given } from "./ask.ts";
 import { BuildError } from "./errors.ts";
-import { keepReads } from "./kept.ts";
+import { packageVersion } from "./package-version.ts";
 import { SCOPE, readScope, retrospective, scopeHelp } from "./retrospective.ts";
+import { keepReads } from "./store.ts";
 
 /** Each tool's title: its name read verb first. */
 const TITLES: Record<CommandName, string> = {
@@ -96,26 +95,10 @@ export async function toolResult(name: CommandName, given: Given, context: Conte
   }
 }
 
-/** This package's version, from its package.json. */
-function version(): string {
-  for (let dir = import.meta.dirname; ; dir = path.dirname(dir)) {
-    try {
-      const p = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as {
-        name?: string;
-        version?: string;
-      };
-      if (p.name === "@evref-bl/coding-agent-timeline" && p.version) return p.version;
-    } catch {
-      // Not here: look above.
-    }
-    if (path.dirname(dir) === dir) return "0.0.0";
-  }
-}
-
 /** A server of the agent's commands, answering from `context`. */
 export function timelineServer(context: Context): McpServer {
   const server = new McpServer(
-    { name: "coding-agent-timeline", version: version() },
+    { name: "coding-agent-timeline", version: packageVersion() },
     { capabilities: { tools: {}, prompts: {} }, instructions: INSTRUCTIONS },
   );
   for (const name of Object.keys(COMMANDS) as CommandName[])

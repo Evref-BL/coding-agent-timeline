@@ -11,7 +11,7 @@ import { firstText } from "../text.ts";
 import { localDay, when } from "../time.ts";
 import { projectLabel } from "../transcripts.ts";
 import type { StartedSession } from "../types.ts";
-import type { PageScope } from "./scope.ts";
+import type { WindowedPage } from "./scope.ts";
 
 /** The sessions a page holds, placed. */
 export interface Placed {
@@ -41,7 +41,7 @@ export interface Placed {
  * page's scope, or neither, for every session read. */
 export interface PlaceScope {
   session: SessionSource | null;
-  page: PageScope | null;
+  page: WindowedPage | null;
   from: string | null;
   to: string | null;
 }
@@ -51,16 +51,8 @@ export interface PlaceScope {
  * session holds a prompt or a call. */
 export function placeSessions(sessions: Map<string, Session>, { session, page, from, to }: PlaceScope): Placed {
   const info = (s: string) => sessions.get(s) as StartedSession;
-  // A page's window: what it was given, else from its sessions' first
-  // record to their last, a minute wider each side, so that what starts or
-  // ends there is not cut. Its sessions are those it names that ran in it.
-  let pageWin: [number, number] = [0, 0];
-  if (page) {
-    const own = [...sessions.keys()].filter((s) => page.sessions.has(s) && sessions.get(s)!.start !== null).map(info);
-    const a = page.window[0] ?? Math.min(...own.map((v) => v.start)) - 60,
-      b = page.window[1] ?? Math.max(...own.map((v) => v.end)) + 60;
-    pageWin = [a, Math.max(b, a + 60)];
-  }
+  // A page's sessions are those it names that ran in its window.
+  const pageWin: [number, number] = page ? [...page.window] : [0, 0];
   const onPage = (s: string) =>
     !page || (page.sessions.has(s) && info(s).start <= pageWin[1] && info(s).end >= pageWin[0]);
   // Sessions in order of their start, each fork right after its parent.

@@ -4,8 +4,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { READERS } from "./hosts/index.ts";
-import { discovered, keeps, readKept } from "./kept.ts";
 import { isPageSource, pageReader, readPage } from "./page-source.ts";
+import { readStored } from "./store.ts";
 import type {
   HostName,
   LineSelection,
@@ -44,11 +44,9 @@ export class NotFound extends Error {
 
 /** Each host's sessions on this machine, the last changed first. */
 export function discoverAll(): SessionSource[] {
-  const found = Object.values(READERS)
+  return Object.values(READERS)
     .flatMap((r) => r.discover(r.home()))
     .sort((a, b) => b.updated - a.updated);
-  discovered(found);
-  return found;
 }
 
 /** The sessions a scope reads: its page's, else this machine's. */
@@ -64,36 +62,55 @@ export interface Read {
   failed: Map<string, string>;
 }
 
-/** Reads sources of any host, handing on each record. A read that takes
- * `kept` records reads no content of a result that succeeded: in a process
- * that keeps reads, as the MCP server, it gets each session's records from
- * what is kept while its files stay as they were, which `readKept` says,
- * unless the read is too large to keep. */
+/** Reads sources of any host, handing on each record; null reads what the
+ * sessions are alone. A read that takes
+ * `lean` records takes each session's from the store, which keeps it between
+ * commands and reads it again only when what it depends on has changed. Its
+ * records leave out the content of a result that succeeded, but where it
+ * names a pull request or a commit; its sessions are read whole, whatever
+ * `select` takes; and a session gives the records a read of every session
+ * gives it, whichever were asked for. */
 export function readAll(
   sources: SessionSource[],
-  onRecord: (r: SourceRecord) => void,
+  onRecord: ((r: SourceRecord) => void) | null,
   select?: LineSelection,
-  { kept = false }: { kept?: boolean } = {},
+  { lean = false }: { lean?: boolean } = {},
 ): Read {
   const sessions = new Map<string, Session>();
   const failed = new Map<string, string>();
   const byReader = new Map<SourceReader, SessionSource[]>();
   for (const s of sources) byReader.set(readerOf(s), [...(byReader.get(readerOf(s)) ?? []), s]);
   for (const [reader, list] of byReader) {
-    if (kept && keeps() && reader !== pageReader) {
-      const got = readKept(reader, list, onRecord, select);
-      if (got) {
-        for (const [id, s] of got.sessions) sessions.set(id, s);
-        for (const [loc, e] of got.failed) failed.set(loc, e);
-        continue;
-      }
-    }
-    const got = reader.read(list, onRecord, select);
+    // Without the store, a read that takes lean records reads its sessions
+    // whole too: what it answers is the same.
+    const got =
+      (lean && stored(reader, list, onRecord)) ||
+      reader.read(list, onRecord ?? (() => {}), lean && reader !== pageReader ? undefined : select);
     for (const [id, s] of got.sessions) sessions.set(id, s);
     for (const c of got.coverage) if (c.error !== null) failed.set(c.locator, c.error);
   }
   return { sessions, failed };
 }
+
+/** What the store gives of a host's sessions, read with every session of
+ * the host; null, having read nothing, for a page's, or where one given is
+ * not among the host's, or there is no store. */
+export function stored(
+  reader: SourceReader,
+  sources: SessionSource[],
+  onRecord: ((r: SourceRecord) => void) | null,
+): ReturnType<typeof readStored> {
+  if (reader === pageReader || !sources.length) return null;
+  const all = reader.discover(reader.home());
+  const found = new Set(all.map((s) => s.locator));
+  if (!sources.every((s) => found.has(s.locator))) return null;
+  return readStored(reader, sources, all, onRecord);
+}
+
+/** The files these sessions' records name: their own, their subagents', and
+ * a Codex thread's later rollouts. */
+export const filesOf = (sources: SessionSource[]): Set<string> =>
+  new Set(sources.flatMap((s) => [s.locator, ...s.subagents.map((a) => a.locator), ...readerOf(s).files(s)]));
 
 /** A session as a reference names it: its host, where given, and its id or
  * the start of it, or a Codex thread's short id, the end of it. */

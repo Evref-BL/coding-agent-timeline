@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import "./no-store.ts";
 
 type Rec = Record<string, unknown>;
 

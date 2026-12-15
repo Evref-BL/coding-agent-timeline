@@ -4,8 +4,8 @@
 import type { PullRequest as OutPr } from "../data.ts";
 import { log } from "../log.ts";
 import type { Session } from "../sources.ts";
-import { prFigures } from "../work.ts";
-import type { Figures, prsFeed } from "../work.ts";
+import type { Figures, PrsOptions, prsFeed } from "../work.ts";
+import type { WindowedPage } from "./scope.ts";
 import type { Placed } from "./sessions.ts";
 
 /** How long before a build's first day its requests are read: a branch is
@@ -21,23 +21,21 @@ export const prsScope = (since: string | undefined): { since?: number } =>
  * followed of the pull requests `sized` keeps. */
 type Asked = (sized: (key: string) => boolean) => (Figures & { since?: number }) | null;
 
-/** What prs answers for a build of every session: from `feed`, which took
- * the build's own read of `sessions`. */
+/** The requests prs reads for a page: those of every session in its window,
+ * as a pull request may have been worked on from others than its own. */
+export const pagePrs = ({ window: [since, until] }: WindowedPage, refresh: boolean): PrsOptions => ({
+  all: true,
+  since,
+  until,
+  refresh,
+});
+
+/** What prs answers for a build, from `feed`, which took the build's own
+ * read of `sessions`. */
 export const fed =
   (feed: ReturnType<typeof prsFeed>, sessions: Map<string, Session>): Asked =>
   (sized) =>
     feed.figures(sessions, sized);
-
-/** What prs answers for a page, from its own read of every session in the
- * page's window: the page reads only its own sessions, and a pull request
- * may have been worked on from others too. */
-export const ofPage =
-  (placed: Placed, refresh: boolean): Asked =>
-  (sized) => {
-    const [since, until] = placed.pageWin;
-    const f = prFigures({ all: true, since, until, refresh }, undefined, sized);
-    return f && { ...f, since };
-  };
 
 /** Gives the page's pull requests `prs` what prs says each took: the
  * requests placed on it and their cost by kind, the agent's time and the

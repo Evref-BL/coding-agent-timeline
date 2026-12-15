@@ -331,12 +331,20 @@ function mayBelongTo(source: SessionSource, project: string): boolean {
   return (projectOf(source) ?? "").toLowerCase() === project.toLowerCase();
 }
 
+// The threads' names last read, each home's while its index has not changed.
+const named = new Map<string, { stamp: string; titles: Map<string, string> }>();
+
 /** The threads' names, as Codex's index of them gives the last. */
 function titles(root = home()): Map<string, string> {
   const out = new Map<string, { name: string; at: number }>();
-  let text: string;
+  const file = path.join(root, "session_index.jsonl");
+  let text: string, stamp: string;
   try {
-    text = fs.readFileSync(path.join(root, "session_index.jsonl"), "utf8");
+    const st = fs.statSync(file);
+    stamp = `${st.size} ${st.mtimeMs} ${st.ino}`;
+    const had = named.get(root);
+    if (had?.stamp === stamp) return had.titles;
+    text = fs.readFileSync(file, "utf8");
   } catch {
     return new Map();
   }
@@ -352,7 +360,9 @@ function titles(root = home()): Map<string, string> {
     const had = out.get(o.id);
     if (!had || at >= had.at) out.set(o.id, { name: o.thread_name, at });
   }
-  return new Map([...out].map(([k, v]) => [k, v.name]));
+  const found = new Map([...out].map(([k, v]) => [k, v.name]));
+  named.set(root, { stamp, titles: found });
+  return found;
 }
 
 // --- Reading -----------------------------------------------------------------
@@ -922,8 +932,6 @@ function read(
   const sessions = new Map<string, Session>();
   const coverage: Coverage[] = [];
   const names = new Map<string, Map<string, string>>();
-  // The rollouts of the threads the forks given copied, read for their sake.
-  const besides = new Set<string>();
   for (const src of order(sources)) {
     const own = threadOf(src);
     const root = own?.root ?? home();
@@ -961,7 +969,6 @@ function read(
       // read where no read found it before; and its lines' marks, kept for
       // its forks.
       const parent = thread ? parentOf(thread) : null;
-      for (const page of parent?.pages ?? []) besides.add(page);
       const copies = parent ? (copiesFound.get(thread!.pages[0]) ?? new Copies(parent)) : null;
       const marks = thread && forkParents.has(thread.meta.id) ? newMarks(thread) : null;
       if (agent && thread) {
@@ -1365,7 +1372,7 @@ function read(
       }
     }
   }
-  return { sessions, coverage, besides: [...besides] };
+  return { sessions, coverage };
 }
 
 /** Codex names to the tools it runs no thread of theirs known here. */
@@ -1383,6 +1390,18 @@ export const codex: SourceReader = {
   order,
   // A thread written in several files is read from each.
   files: (source) => [source, ...source.subagents].flatMap((p) => threadOf(p)?.pages ?? [p.locator]),
+  inputs: (source) => {
+    const own = threadOf(source);
+    // Who wrote the lines a fork copied: the thread it was forked from, or
+    // one that thread was, as far as they are here.
+    const files = new Set<string>();
+    for (const part of [source, ...source.subagents])
+      for (let t = threadOf(part), depth = 0; t && depth <= 16; depth++) {
+        t = parentOf(t);
+        for (const page of t?.pages ?? []) files.add(page);
+      }
+    return { files: [...files], values: [titles(own?.root ?? home()).get(source.id) ?? null] };
+  },
   read,
   lineCalls,
   bytes,

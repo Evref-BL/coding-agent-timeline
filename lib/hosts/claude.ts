@@ -24,6 +24,7 @@ import type {
   SourceRecord,
   SubagentSource,
 } from "../sources.ts";
+import { told } from "../sources.ts";
 import { Pattern, compareStrings, isDict, lstrip, or, show, strip, truthy } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
@@ -425,7 +426,10 @@ function lineCalls(line: Buffer, holds: LineHolds): LineCalls {
  * looks at every line, `wants` at those a read can do without. Of a line
  * `wants` leaves, a response's calls are given to `called`, with the line,
  * and the line, once counted, to `left`, which may read what it needs of it.
- * `size` is the first buffer's, which grows to hold a longer line. */
+ * `size` is the first buffer's, which grows to hold a longer line. Reads
+ * from byte `from`, the start of a line, or only the lines that start at
+ * `lines`, and answers where the last line that ended ends; `starts` takes
+ * where each starts, before it. */
 function eachLine(
   file: string,
   fn: (line: string | null, skipped: number) => void,
@@ -435,15 +439,23 @@ function eachLine(
     wants = true,
     called = () => {},
     left = () => {},
+    from: startAt = 0,
+    lines,
+    starts = () => {},
   }: {
     size?: number;
     only?: ((line: Buffer) => boolean) | null;
     wants?: boolean | ((line: Buffer, holds: LineHolds) => boolean);
     called?: (id: string, name: string, line: Buffer) => void;
     left?: (line: Buffer, holds: LineHolds) => void;
+    from?: number;
+    lines?: readonly number[];
+    starts?: (at: number) => void;
   } = {},
-): void {
+): number {
   const fd = fs.openSync(file, "r");
+  // Where the next bytes are read from.
+  let at = startAt;
   let buf = Buffer.allocUnsafe(size),
     start = 0,
     end = 0,
@@ -481,10 +493,26 @@ function eachLine(
     fn(buf.toString("utf8", a, b), -1);
   };
   try {
+    for (const from of lines ?? []) {
+      end = 0;
+      for (;;) {
+        if (end === buf.length) buf = Buffer.concat([buf, Buffer.allocUnsafe(buf.length)]);
+        const n = fs.readSync(fd, buf, end, Math.min(buf.length - end, 64 << 10), from + end);
+        const nl = n === 0 ? end : buf.subarray(0, end + n).indexOf(10, end);
+        end += n;
+        if (nl < 0) continue;
+        cr = buf.subarray(0, nl).includes(13);
+        starts(from);
+        if (nl > 0 || n > 0) emit(0, nl, n === 0);
+        break;
+      }
+    }
+    if (lines) return 0;
     for (;;) {
       const data = buf.subarray(0, end);
       cr = data.includes(13, start);
       for (let nl = data.indexOf(10, start); nl >= 0; nl = data.indexOf(10, start)) {
+        starts(at - end + start);
         emit(start, nl, false);
         start = nl + 1;
       }
@@ -498,12 +526,16 @@ function eachLine(
         buf.copy(bigger, 0, 0, end);
         buf = bigger;
       }
-      const n = fs.readSync(fd, buf, end, buf.length - end, null);
+      const n = fs.readSync(fd, buf, end, buf.length - end, at);
       if (n === 0) {
-        if (end > 0) emit(0, end, true);
-        return;
+        if (end > 0) {
+          starts(at - end);
+          emit(0, end, true);
+        }
+        return at - end;
       }
       end += n;
+      at += n;
     }
   } finally {
     fs.closeSync(fd);
@@ -587,7 +619,7 @@ function uuidAt(line: Buffer): [number, number] | null | "each" {
   const last = line.lastIndexOf(UUID_KEY);
   if (last < 0) return null;
   const v = valueAt(line, UUID_KEY, last);
-  return v !== null && line.compare(TIMED, 0, TIMED.length, v[1], v[1] + TIMED.length) === 0 ? v : "each";
+  return v !== null && line.subarray(v[1], v[1] + TIMED.length).equals(TIMED) ? v : "each";
 }
 
 /** The prompt a line is in, where it names one among its first or last
@@ -627,6 +659,30 @@ function uuidsIn(file: string, into: Set<string>): void {
     return false;
   };
   eachLine(file, () => {}, { only });
+}
+
+/** What a transcript holds, from byte `from` on, that another may hold too:
+ * each uuid its records may have, and each session they name, as
+ * `mayCopy` looks for them, with the lines that hold each. */
+function keysOf(file: string, from = 0): { keys: Map<string, number[]>; to: number } {
+  const keys = new Map<string, number[]>();
+  let start = 0;
+  const only = (line: Buffer) => {
+    const add = (key: string) => {
+      const had = keys.get(key);
+      if (!had) keys.set(key, [start]);
+      else if (had.at(-1) !== start) had.push(start);
+    };
+    const at = uuidAt(line);
+    if (at === "each") eachValue(line, UUID_KEY, (a, b) => add(line.toString("latin1", a, b)));
+    else if (at !== null) add(line.toString("latin1", ...at));
+    const k = line.lastIndexOf(SESSION_KEY),
+      named = k < 0 ? null : valueAt(line, SESSION_KEY, k);
+    if (named !== null) add(`s:${line.toString("latin1", ...named)}`);
+    return false;
+  };
+  const to = eachLine(file, () => {}, { only, from, starts: (at) => void (start = at) });
+  return { keys, to };
 }
 
 /** The uuid-bearing records shared with siblings and any session they name. */
@@ -671,7 +727,7 @@ function mayCopy(line: Buffer, held: Set<string>, owner: (u: string) => string |
 
 /** The sessions a read of `sources` needs besides them: those in the same
  * folder whose records it copied, and their parents. */
-function needed(sources: SessionSource[], unreadable?: Set<string>): SessionSource[] {
+function needed(sources: SessionSource[]): SessionSource[] {
   const wanted = new Set(sources.map((s) => s.locator));
   const out = new Map<string, SessionSource>();
   const others = new Map<string, SessionSource[]>();
@@ -698,9 +754,7 @@ function needed(sources: SessionSource[], unreadable?: Set<string>): SessionSour
           if (typeof head?.uuid === "string")
             candidates.set(head.uuid, [...(candidates.get(head.uuid) ?? []), sibling]);
         } catch {
-          // The transcript read below reports an unreadable sibling in its
-          // coverage; it may have been copied.
-          unreadable?.add(sibling.locator);
+          // One that cannot be read tells nothing of what it holds.
         }
       }
       candidatesByDir.set(dir, candidates);
@@ -754,18 +808,16 @@ function read(
   sources: SessionSource[],
   onRecord: (record: SourceRecord) => void,
   select: LineSelection = () => true,
-  { exact = true, with: also = [] }: ReadOptions = {},
+  { exact = true, sharing, lines }: ReadOptions = {},
 ): ReadResult {
   const wanted = new Set(sources.map((s) => s.locator));
-  // The sessions that may have been copied whose transcripts could not be
-  // read: once they can, the given ones' records may change.
-  const unreadable = new Set<string>();
-  const found = exact ? needed([...sources, ...also], unreadable) : [];
   const seen = new Set(wanted);
-  const others = exact ? [...found, ...also].filter((s) => !seen.has(s.locator) && seen.add(s.locator)) : [];
+  const others = exact ? (sharing ?? needed(sources)).filter((s) => !seen.has(s.locator) && seen.add(s.locator)) : [];
   const ordered = order([...sources, ...others]);
   const byId = new Map(ordered.map((s) => [s.id, s]));
-  const sessions = new Map<string, Session>();
+  // What the files of each session read say of those they name, apart.
+  let sessions = new Map<string, Session>();
+  const views = new Map<string, Map<string, Session>>();
   const coverage: Coverage[] = [];
   // The session that wrote each uuid first, which owns it.
   const uuidOwner = new Map<unknown, string>();
@@ -820,6 +872,7 @@ function read(
 
   for (const src of ordered) {
     const fileSid = src.id;
+    views.set(src.locator, (sessions = new Map()));
     // A session read for another's sake hands on no record.
     const given = wanted.has(src.locator);
     const emit = given ? onRecord : () => {};
@@ -1282,9 +1335,9 @@ function read(
         s.folder ??= src.folder;
         // A record read again tells nothing of its session that the first
         // read did not, and a copy's folder may be the copier's.
+        s.start = s.start === null ? t : Math.min(s.start, t);
+        s.end = s.end === null ? t : Math.max(s.end, t);
         if (!again) {
-          s.start = s.start === null ? t : Math.min(s.start, t);
-          s.end = s.end === null ? t : Math.max(s.end, t);
           if (typeof o.cwd === "string" && o.cwd && !sidechainFile) {
             s.cwd ??= o.cwd;
             s.cwds.add(o.cwd);
@@ -1433,7 +1486,7 @@ function read(
                 called,
                 left,
               }
-            : { only: forOthers },
+            : { only: forOthers, ...(lines && lines.get(locator) !== null && { lines: lines.get(locator) ?? [] }) },
         );
       } catch (e) {
         cov.error = (e as NodeJS.ErrnoException).code ?? (e as Error).message;
@@ -1441,8 +1494,21 @@ function read(
       settle(null);
     }
   }
-  for (const s of sessions.values()) if (s.folder !== null) s.project = projectName(s.folder, s.cwd ?? "");
-  return { sessions, coverage, besides: [...others.flatMap(filesOf), ...unreadable] };
+  for (const view of views.values())
+    for (const s of view.values()) if (s.folder !== null) s.project = projectName(s.folder, s.cwd ?? "");
+  const failed = new Set(coverage.filter((c) => c.error !== null).map((c) => c.locator));
+  const asked = new Set(sources.map((src) => src.locator));
+  const given = ordered
+    .filter((src) => asked.has(src.locator))
+    .map((src) => ({
+      source: src,
+      says: views.get(src.locator) ?? new Map<string, Session>(),
+      partly: filesOf(src).some((f) => failed.has(f)),
+    }));
+  // Those whose records are copied here under another's id, by their own.
+  const said = told(given);
+  for (const src of others) for (const [id, s] of views.get(src.locator) ?? []) if (!said.has(id)) said.set(id, s);
+  return { sessions: said, coverage, views };
 }
 
 /** The plugins installed and updated, from the host's registry, which keeps
@@ -1485,6 +1551,7 @@ export const claude: SourceReader = {
   current,
   order,
   files: filesOf,
+  keysOf,
   read,
   lineCalls,
   changes,

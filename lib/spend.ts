@@ -499,7 +499,11 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
     if (q) Object.assign(q, take({ ...r, t: r.t }, holder));
   };
   try {
-    const got = scoped(o, (sources, want) => readAll(sources, onRecord, () => want, { kept: true }), found);
+    const got = scoped(
+      o,
+      (sources, want) => readAll(sources, want ? onRecord : null, () => want, { lean: true }),
+      found,
+    );
     const ids = new Set(got.sessions.map((s) => s.id));
     for (const q of reqs.values()) {
       if (q.response !== null) q.msg = firstMessage.get(`${q.host}\0${q.response}`) ?? null;
@@ -1009,13 +1013,7 @@ function pageRequestCost(
 ): CostAnswer<CostRow | RequestRow> | Missing {
   try {
     const page = readPage(o.page!);
-    const got = scoped(o, (sources) =>
-      readAll(
-        sources,
-        () => {},
-        () => false,
-      ),
-    );
+    const got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }));
     const d = page.data;
     const when = (q: Req) => (basis === "turns" ? (q.start ?? q.t) : q.t);
     const kept = pageRequests(page, new Set(got.sessions.map((s) => s.id))).filter(
@@ -1075,13 +1073,7 @@ function pageCost(
 ): CostAnswer | Missing {
   try {
     const page = readPage(o.page!);
-    const got = scoped(o, (sources) =>
-      readAll(
-        sources,
-        () => {},
-        () => false,
-      ),
-    );
+    const got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }));
     const d = page.data;
     const inScope = new Set(got.sessions.map((s) => s.id));
     // The prices the page was built with, which this machine's may have
