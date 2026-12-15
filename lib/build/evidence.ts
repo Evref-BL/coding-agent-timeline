@@ -4,7 +4,7 @@
 import os from "node:os";
 import type { PluginData as OutPlugin, Section } from "../data.ts";
 import { BuildError } from "../errors.ts";
-import { READERS } from "../hosts/index.ts";
+import { labelOf } from "../discovery.ts";
 import { log } from "../log.ts";
 import { isDict } from "../text.ts";
 import type { Dict } from "../text.ts";
@@ -132,7 +132,7 @@ export async function reportEvidence(
       facts: [
         ["System", `${os.platform()} ${os.release()}`],
         ["Processor", os.arch()],
-        ["Agent", `${READERS[v.host].label}${v.version ? " " + v.version : ""}${v.client ? ` (${v.client})` : ""}`],
+        ["Agent", `${labelOf(v.host)}${v.version ? " " + v.version : ""}${v.client ? ` (${v.client})` : ""}`],
       ],
     },
   ];

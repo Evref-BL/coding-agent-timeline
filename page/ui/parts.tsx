@@ -7,7 +7,28 @@ import { Fragment, type ComponentChildren } from "preact";
 import type { AgentPrompt, Prompt } from "../../lib/data.ts";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { signal, type ReadonlySignal } from "@preact/signals";
-import { AP, D, FC, FMSG, KINDS, P, T0, agentName, cDe, cF, cFail, cK, cS, cT, fCls, fMsg, pEnd } from "../data.ts";
+import {
+  AP,
+  D,
+  FC,
+  FMSG,
+  KINDS,
+  P,
+  T0,
+  agentName,
+  cDe,
+  cF,
+  cFail,
+  cK,
+  cS,
+  cT,
+  fCls,
+  fMsg,
+  pEnd,
+  UNTOLD,
+  allUntold,
+  none,
+} from "../data.ts";
 import { apiReason, dateOf, dfFull, dfSec, fmtN, fmtWork } from "../format.ts";
 import { panel } from "../dom.ts";
 import { flushRenders } from "./flush.ts";
@@ -128,10 +149,11 @@ export const Fact = ({ label, tip, children }: { label: string; tip?: string; ch
 /** What `work` in data.ts found, as facts. A turn's, given its length,
  * leave out what its own facts say: its worktime when it is that length,
  * its model when it used one. */
-export function workFacts(w, length: number | null = null) {
+export function workFacts(w, of: (s: number) => boolean, length: number | null = null) {
   const turn = length != null;
   const n = w.compactions.length,
     asked = w.compactions.filter((e) => e[2]).length,
+    alone = w.compactions.filter((e) => e[2] === 0).length,
     reasons = new Map<string, number>();
   w.errors.forEach((e) => {
     const r = apiReason(e[4]);
@@ -162,8 +184,10 @@ export function workFacts(w, length: number | null = null) {
       label="In tool calls"
       tip="The main agent's calls, less those that wait for your answer: calls that ran at once count once, and a subagent's work is in the call that started it"
     >
-      {fmtWork(w.tools) + (w.turns > 0 ? " " : "")}
-      {w.turns > 0 && <span class="meta">{`· ${Math.round(Math.min(1, w.tools / w.turns) * 100)}% of it`}</span>}
+      {allUntold(of, "call", "result") ? UNTOLD : fmtWork(w.tools) + (w.turns > 0 ? " " : "")}
+      {w.turns > 0 && !allUntold(of, "call", "result") && (
+        <span class="meta">{`· ${Math.round(Math.min(1, w.tools / w.turns) * 100)}% of it`}</span>
+      )}
     </Fact>,
     w.asked > 0 && (
       <Fact
@@ -184,7 +208,9 @@ export function workFacts(w, length: number | null = null) {
                 <span class="meta">{`· ${k.toLocaleString()}`}</span>
               </Fragment>
             ))
-          : "—"}
+          : allUntold(of, "usage", "usage.model")
+            ? UNTOLD
+            : "—"}
       </Fact>
     ),
     <Fact
@@ -192,7 +218,7 @@ export function workFacts(w, length: number | null = null) {
       label="Largest context"
       tip="The most the main agent sent the model at once: its input, with what it read from the cache and wrote to it"
     >
-      {w.context ? fmtN(w.context) + " tokens" : "—"}
+      {w.context ? fmtN(w.context) + " tokens" : allUntold(of, "usage", "usage.input") ? UNTOLD : "—"}
     </Fact>,
     <Fact
       key="compactions"
@@ -202,10 +228,12 @@ export function workFacts(w, length: number | null = null) {
       {n ? (
         <>
           {n.toLocaleString() + " "}
-          <span class="meta">{`· ${!asked ? "automatic" : asked === n ? "asked for" : `${n - asked} automatic, ${asked} asked for`}`}</span>
+          {asked + alone > 0 && (
+            <span class="meta">{`· ${asked === n ? "asked for" : alone === n ? "automatic" : [alone && `${alone} automatic`, asked && `${asked} asked for`].filter(Boolean).join(", ")}`}</span>
+          )}
         </>
       ) : (
-        "None"
+        none(of, "compaction")
       )}
     </Fact>,
     <Fact
@@ -222,7 +250,7 @@ export function workFacts(w, length: number | null = null) {
             .join(", ")}`}</span>
         </>
       ) : (
-        "None"
+        none(of, "api-error")
       )}
     </Fact>,
   ].filter(Boolean);

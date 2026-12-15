@@ -11,7 +11,7 @@ import { forgeWindow, joinForges } from "./forges.ts";
 import type { ForgesTaken } from "./forges.ts";
 import { readTranscripts } from "../transcripts.ts";
 import type { Plugin } from "../types.ts";
-import { discoverAll } from "../discovery.ts";
+import { discover } from "../discovery.ts";
 import { prsFeed } from "../work.ts";
 import { sourcesFor, windowed } from "./scope.ts";
 import type { PageScope } from "./scope.ts";
@@ -21,22 +21,24 @@ import { agentsOf, compactionsOf, eventsOf, placeCalls, placeTurns } from "./tur
 /** The sessions' part of the data of a page of these sessions, by id, in
  * this window, its tools named by these plugins: what a filter reads of
  * them. With `forges`, their repositories, commits and pull requests; with
- * `effort` too, what each pull request took, as prs says. */
+ * `effort` too, what each pull request took, as prs says. `records` names
+ * the records files to read, in place of this machine's sessions. */
 export function sessionsData(
   ids: ReadonlySet<string>,
   window: PageScope["window"] = [null, null],
   plugins: Plugin[] = [],
   forges?: ForgesTaken,
   effort = false,
+  records?: string,
 ): FilterData {
   const asked: PageScope = { sessions: ids, window, id: "" };
-  const sources = sourcesFor(null, asked);
+  const sources = sourcesFor(null, asked, records);
   const page = windowed(asked, sources);
   const reader = callReader(plugins);
   const { failClass, failPattern } = failures(plugins);
   // A pull request may have been worked on from other sessions: those of
   // the window are read in the same pass, for what it took alone.
-  const feed = effort && forges ? prsFeed(pagePrs(page, false), discoverAll()) : null;
+  const feed = effort && forges ? prsFeed(pagePrs(page, false), discover({ records })) : null;
   const read = readTranscripts(sources, reader, feed ? { also: feed.onRecord, beside: feed.sources } : {});
   // A session that holds no prompt or call is in no page.
   if (![...read.sessions.values()].some((s) => ids.has(s.id) && s.start !== null))

@@ -9,8 +9,9 @@ import { COMMIT_OUT, GIT_COMMIT } from "./git.ts";
 import { BuildError } from "./errors.ts";
 import { ALREADY_OPEN, MR_URL, OPENING, PR_URL, shortRepo } from "./forges.ts";
 import { opener } from "./shell.ts";
-import { discoverAll, filesOf, matching, refOf, stored } from "./discovery.ts";
+import { discoverAll, filesOf, matching, readerOf, refOf, stored } from "./discovery.ts";
 import { READERS } from "./hosts/index.ts";
+import { isRecordsSource, recordsReader } from "./records.ts";
 import type { Redactor } from "./redact.ts";
 import type { Coverage, HostName, MessageRecord, Session, SessionSource, SourceRecord } from "./sources.ts";
 import { Pattern, cut, cutEnd, firstText, floatText, isDict, or, strip } from "./text.ts";
@@ -32,14 +33,23 @@ const SCRATCH_DAY = new Pattern(String.raw`scratch-(\d{4}-\d{2}-\d{2})`);
 /** A session's project as the page names it: a chat in a scratch workspace
  * by its day, a probe in a temporary folder by the folder it ran in, any
  * other by its project. */
-export function projectLabel({ folder, cwd, project }: Pick<Session, "folder" | "cwd" | "project">): string {
-  const dirname = folder ?? "",
+export function projectLabel({
+  host,
+  source,
+  folder,
+  cwd,
+  project,
+}: Pick<Session, "host" | "source" | "folder" | "cwd" | "project">): string {
+  // A records file is in no folder of its host's: the session's own says it.
+  const records = source !== null && isRecordsSource(source),
+    dirname = records ? "" : (folder ?? ""),
     dir = cwd ?? "";
   if (dirname.includes("scratch-workspaces") || dir.includes("/scratch-workspaces/")) {
     const m = SCRATCH_DAY.search(dirname + dir);
     return "Chat scratch " + (m ? m[1] : "");
   }
-  if (dirname.startsWith("-private-tmp")) return "Probe · " + (dir ? baseName(dir) : cutEnd(dirname, 20));
+  if (records ? host === "claude" && dir.startsWith("/private/tmp/") : dirname.startsWith("-private-tmp"))
+    return "Probe · " + (dir ? baseName(dir) : cutEnd(dirname, 20));
   return project;
 }
 
@@ -194,7 +204,7 @@ export function readTranscripts(
   // uuid -> [session, time, attempt, retries allowed, reason].
   const compactions = new Map<
     string,
-    [sid: string, t: number, manual: 0 | 1, preTokens: number, request: string | null]
+    [sid: string, t: number, manual: 0 | 1 | null, preTokens: number, request: string | null]
   >();
   const apiErrors = new Map<string, [sid: string, t: number, attempt: number, retries: number, reason: string]>();
   // The call that started each subagent: its id -> call id, from the host's
@@ -280,7 +290,13 @@ export function readTranscripts(
       case "compaction": {
         const key = keyOf(r.id, r.session, r.t!);
         if (!r.agent && !compactions.has(key))
-          compactions.set(key, [r.session, r.t!, r.manual ? 1 : 0, r.tokensBefore, r.request ?? null]);
+          compactions.set(key, [
+            r.session,
+            r.t!,
+            r.manual === null ? null : r.manual ? 1 : 0,
+            r.tokensBefore,
+            r.request ?? null,
+          ]);
         return;
       }
       case "api-error": {
@@ -378,17 +394,16 @@ export function readTranscripts(
     }
   };
 
-  // Each host's sessions, read by its reader, the hosts in one order
-  // whatever the sources', so that what is built does not depend on it.
+  // Each reader's sessions, the hosts in one order whatever the sources', so
+  // that what is built does not depend on it.
   const coverage: Coverage[] = [];
   const known = new Map<string, Session>();
-  for (const host of Object.keys(READERS) as HostName[]) {
-    const list = [...sources, ...others].filter((s) => s.host === host);
+  for (const reader of [...Object.values(READERS), recordsReader]) {
+    const list = [...sources, ...others].filter((s) => readerOf(s) === reader);
     if (!list.length) continue;
     // A deep session's answers are read whole; the store keeps them lean.
     const read =
-      (exact && deep === NONE && stored(READERS[host], list, onRecord)) ||
-      READERS[host].read(list, onRecord, undefined, { exact });
+      (exact && deep === NONE && stored(reader, list, onRecord)) || reader.read(list, onRecord, undefined, { exact });
     for (const [sid, s] of read.sessions) {
       known.set(sid, s);
       if (!s.source || !apart.has(s.source.locator)) sessions.set(sid, s);

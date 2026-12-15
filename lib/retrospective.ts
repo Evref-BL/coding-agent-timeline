@@ -2,7 +2,6 @@
 // in what order, what to keep from the answers, and to ask before acting.
 import { ArgumentError, COMMANDS, timeArg } from "./ask.ts";
 import type { CommandName, Given } from "./ask.ts";
-import { READERS } from "./hosts/index.ts";
 
 /** A question of the retrospective: a tool, its arguments, and what its
  * answer tells. */
@@ -66,8 +65,9 @@ const isTime = (v: string) => {
     throw e;
   }
 };
-/** A session's reference, or its id or the id's first part. */
-const SESSION = new RegExp(`^(?:(?:${Object.keys(READERS).join("|")}):|[0-9a-f]{8}(?:-|$))`, "i");
+/** A session's reference, of any host, as a records file's may be, or its id
+ * or the id's first part. */
+const SESSION = /^(?:[a-z][a-z0-9-]{0,39}:[\w-]|[0-9a-f]{8}(?:-|$))/i;
 
 /** The sessions the prompt's arguments name. A host that passes the words
  * typed after the command in order fills since first, so a word that does

@@ -200,6 +200,7 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
       b: T(s.b),
       cost: whole ? s.cost : Math.round(turnCost[i] * 100) / 100,
       ...(s.np != null && { np: s.np }),
+      ...(s.lacks?.length && { lacks: s.lacks }),
     };
     if (s.f != null && sMap[s.f] >= 0) {
       o.f = sMap[s.f];

@@ -15,7 +15,7 @@
 // empty when it is not a string, and everything that keeps the page whole
 // (indexes, ids, URLs, keys, times) is as strict as in the other.
 import { z } from "zod";
-import { COLOR_TOKEN, PAGE_KEYS, RECORD_ID, RESOURCE_KEY, SESSION_ID, VERSION } from "./data-rules.ts";
+import { COLOR_TOKEN, HOST_NAME, PAGE_KEYS, RECORD_ID, RESOURCE_KEY, SESSION_ID, VERSION } from "./data-rules.ts";
 /** What an export may leave out, as its `left` names them. */
 export const LEFT_OUT = [
   "prompts",
@@ -88,7 +88,8 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       ),
       uid: sessionId("its whole id: the UUID its host gave it, which its references spell").optional(),
       host: z
-        .enum(["claude", "codex"])
+        .string()
+        .regex(HOST_NAME, { error: "expected a host's name: lower-case letters, digits and -" })
         .describe("the host it ran in, whose name its references start with: codex for Codex; claude where absent")
         .optional(),
       title: text("its title, as its host names it, or empty"),
@@ -105,6 +106,9 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .min(0)
         .describe("how many prompts a person sent in it, in its whole transcript: those its prompts' n count")
         .optional(),
+      lacks: keys(
+        "what its source does not tell: types of record, such as usage, or api-error of a Codex thread, and a records file's fields, such as usage.cacheRead; unknown, not 0",
+      ).optional(),
     })
     .describe("a session of Claude Code, or a thread of Codex");
 
@@ -377,7 +381,11 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
   const anchor = z
     .object({
       s: sessionId("a session, by its whole id, or the start of it").optional(),
-      host: z.enum(["claude", "codex"]).describe("the session's host: codex for Codex; claude where absent").optional(),
+      host: z
+        .string()
+        .regex(HOST_NAME, { error: "expected a host's name: lower-case letters, digits and -" })
+        .describe("the session's host: codex for Codex; claude where absent")
+        .optional(),
       g: recordId("a subagent of the session, by its id").optional(),
       p: recordId("a turn, or a subagent's prompt, by its prompt's id").optional(),
       c: z
@@ -455,6 +463,10 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .max(2 ** 32)
         .describe("the time every other time counts from, in seconds since 1970"),
       built: text("when the build ran, ISO 8601; an export has none").optional(),
+      records: z
+        .literal(true)
+        .describe("its sessions were read from records files: their transcripts are not where it was built")
+        .optional(),
       kinds: z.array(kind).describe("the base's kinds of call"),
       projects: strings("the projects, by name"),
       sessions: z.array(session).describe("the sessions, a fork after the session it came from"),
@@ -496,7 +508,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
           z.tuple([
             time("when"),
             index("sessions", "its session"),
-            z.literal([0, 1]).describe("1 when it was asked for"),
+            z.literal([0, 1]).nullable().describe("1 when it was asked for; null when not known"),
             count("tokens before it"),
             z
               .number()

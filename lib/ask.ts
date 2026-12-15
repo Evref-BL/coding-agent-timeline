@@ -5,6 +5,9 @@
 import path from "node:path";
 import { filterArg, isMissing, parseRef, resolve, search, sessions, show } from "./access.ts";
 import type { Scope } from "./access.ts";
+import { BuildError } from "./errors.ts";
+import { discover } from "./discovery.ts";
+import type { Place } from "./discovery.ts";
 import { ArgumentError } from "./errors.ts";
 import { fieldNames } from "./filter.ts";
 import { dayNumber, timeOf } from "./time.ts";
@@ -62,7 +65,11 @@ const REF = "a reference, such as claude:<session id>/<record id>, as an answer 
 export const COMMANDS = {
   sessions: {
     help: "The coding agent sessions on this machine, or on a page, the last active first: each one's reference, project, title, start, end and turns.",
-    args: { ...WHERE, page: PAGE, limit: { type: "count", help: "at most this many sessions (default 20)" } },
+    args: {
+      ...WHERE,
+      page: PAGE,
+      limit: { type: "count", help: "at most this many sessions (default 20)" },
+    },
   },
   search: {
     help: "The messages of the coding agent sessions on this machine, or on a page, that hold every word, newest first: each hit's reference, time, who said it and an excerpt. A word matches the start of a word, in any case.",
@@ -205,10 +212,12 @@ export type CommandName = keyof typeof COMMANDS;
 export type Given = Record<string, string | number | boolean | readonly string[] | undefined>;
 
 /** Where the command runs: the folder it looks from, and the session
- * asking, whose current turn is the question itself. */
+ * asking, whose current turn is the question itself; and the records files
+ * whose sessions are read instead of this machine's, a folder or one. */
 export interface Context {
   cwd?: string;
   current?: string;
+  records?: string;
 }
 
 /** A time given as an argument, in seconds: a day starts at its local
@@ -282,12 +291,24 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
     return countArg(k, v);
   };
 
-  // A page is read from the folder the command runs in, and holds no session
-  // asking: the asking session's current turn is in no page.
+  // A page and records files are found from the folder the command runs in,
+  // and hold no session asking: its current turn is in neither.
+  const from = path.resolve(context.cwd ?? process.cwd());
   const pageFile = str("page");
   if (pageFile !== undefined && !pageFile.trim()) throw new ArgumentError("takes a page's file", "page");
+  if (context.records !== undefined && !context.records.trim())
+    throw new BuildError("--records takes a folder of records files, or one file");
+  const place: Place =
+    pageFile !== undefined
+      ? { page: path.resolve(from, pageFile) }
+      : context.records !== undefined
+        ? { records: path.resolve(from, context.records) }
+        : {};
+  // Found first, so that a reference may start with one of their hosts.
+  if (place.records !== undefined) discover(place);
+  const elsewhere = place.page !== undefined || place.records !== undefined;
   const scope: Scope = {
-    ...(pageFile !== undefined && { page: path.resolve(context.cwd ?? process.cwd(), pageFile) }),
+    ...place,
     all: flag("all"),
     project: str("project"),
     session: str("session"),
@@ -295,7 +316,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
     since: time("since"),
     until: time("until", true),
     ...(context.cwd !== undefined && { cwd: context.cwd }),
-    current: pageFile === undefined ? context.current || undefined : undefined,
+    current: elsewhere ? undefined : context.current || undefined,
   };
   const scopes = ["all", "project", "session"].filter((k) => given[k] !== undefined && given[k] !== false);
   if (scopes.length > 1) throw new ArgumentError("each say where to look: give one", scopes[0], scopes[1]);
@@ -336,7 +357,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         limit,
       });
     case "events":
-      return events({ kinds: list("kind"), since: scope.since, until: scope.until, page: scope.page, limit });
+      return events({ kinds: list("kind"), since: scope.since, until: scope.until, ...place, limit });
     case "prs":
       return prs({
         ...scope,
@@ -360,9 +381,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
       if (ref === undefined || !ref.trim())
         throw new ArgumentError(`${name} takes a reference, such as claude:<session id>/<record id>`);
       parseRef(ref);
-      return name === "show"
-        ? show(ref, { size: count("size"), page: scope.page })
-        : resolve(ref, { page: scope.page });
+      return name === "show" ? show(ref, { size: count("size"), ...place }) : resolve(ref, place);
     }
   }
 }

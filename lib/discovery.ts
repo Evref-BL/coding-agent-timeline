@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { READERS } from "./hosts/index.ts";
 import { isPageSource, pageReader, readPage } from "./page-source.ts";
+import { findRecords, isRecordsSource, recordsReader } from "./records.ts";
 import { readStored } from "./store.ts";
 import type {
   HostName,
@@ -49,11 +50,29 @@ export function discoverAll(): SessionSource[] {
     .sort((a, b) => b.updated - a.updated);
 }
 
-/** The sessions a scope reads: its page's, else this machine's. */
-export const discover = (o: { page?: string }): SessionSource[] => (o.page ? readPage(o.page).sources : discoverAll());
+/** Where the sessions read are, where not this machine's hosts: a page of
+ * the timeline, or records files, a folder of them or one. */
+export interface Place {
+  page?: string;
+  records?: string;
+}
 
-/** The reader of a source: its page's, else its host's. */
-export const readerOf = (s: SessionSource): SourceReader => (isPageSource(s) ? pageReader : READERS[s.host]);
+/** The sessions a scope reads: its page's, its records files', else this
+ * machine's. */
+export const discover = (o: Place): SessionSource[] =>
+  o.page !== undefined
+    ? readPage(o.page).sources
+    : o.records !== undefined
+      ? findRecords(o.records).sources
+      : discoverAll();
+
+/** The reader of a source: its page's, its records file's, else its host's. */
+export const readerOf = (s: SessionSource): SourceReader =>
+  isPageSource(s) ? pageReader : isRecordsSource(s) ? recordsReader : READERS[s.host];
+
+/** A host's name, as a person reads it: its own word where it is none whose
+ * transcripts are read here. */
+export const labelOf = (host: HostName): string => (Object.hasOwn(READERS, host) ? READERS[host].label : host);
 
 /** What reading sources says: their sessions, and the transcripts that could
  * not be read, by locator, with why. */
@@ -93,14 +112,14 @@ export function readAll(
 }
 
 /** What the store gives of a host's sessions, read with every session of
- * the host; null, having read nothing, for a page's, or where one given is
- * not among the host's, or there is no store. */
+ * the host; null, having read nothing, for a page's or a records file's, or
+ * where one given is not among the host's, or there is no store. */
 export function stored(
   reader: SourceReader,
   sources: SessionSource[],
   onRecord: ((r: SourceRecord) => void) | null,
 ): ReturnType<typeof readStored> {
-  if (reader === pageReader || !sources.length) return null;
+  if (reader === pageReader || reader === recordsReader || !sources.length) return null;
   const all = reader.discover(reader.home());
   const found = new Set(all.map((s) => s.locator));
   if (!sources.every((s) => found.has(s.locator))) return null;
@@ -160,6 +179,8 @@ const COPIES = 5;
 export function absent(found: SessionSource[], ref: SessionSpec, given: string, copies: SessionSource[]): Missing {
   if (found.length && isPageSource(found[0]))
     return { ref: given, error: "absent", message: `${found[0].folder} holds no session ${ref.session}` };
+  if (found.length && isRecordsSource(found[0]))
+    return { ref: given, error: "absent", message: `the records files hold no session ${ref.session}` };
   const oldest = found.reduce((t, s) => Math.min(t, s.updated), Infinity);
   return {
     ref: given,
@@ -211,9 +232,12 @@ function headHolds(file: string, needle: Buffer, host: HostName): boolean {
 export function forksHolding(found: SessionSource[], ref: SessionSpec): SessionSource[] {
   const id = ref.session.toLowerCase();
   const needle = Buffer.from(ref.session);
-  // A page holds no copies: its sessions are each whole.
+  // A page and records files hold no copies: their sessions are each whole.
   const candidates = found.filter(
-    (s) => (ref.host === undefined || s.host === ref.host) && !isPageSource(s) && headHolds(s.locator, needle, s.host),
+    (s) =>
+      (ref.host === undefined || s.host === ref.host) &&
+      readerOf(s) === READERS[s.host] &&
+      headHolds(s.locator, needle, s.host),
   );
   if (!candidates.length) return [];
   const byLocator = new Map(candidates.map((s) => [s.locator, s]));
@@ -237,8 +261,10 @@ export const narrowed = (src: SessionSource, part: SubagentSource | null): Sessi
 /** The sources to read for the sessions of `ids` among those found: a
  * Claude Code session with the others of its folder, which its forks share
  * and whose records they copied; a Codex thread with the threads it was
- * forked from, up its forks. */
+ * forked from, up its forks; a session of a records file alone, as it holds
+ * no other's records. */
 export function neededFor(found: SessionSource[], ids: ReadonlySet<string>): SessionSource[] {
+  if (found.length && isRecordsSource(found[0])) return found.filter((s) => ids.has(s.id));
   const threads = new Map(found.filter((s) => s.host !== "claude").map((s) => [s.id, s]));
   const chain = new Set<string>();
   for (const id of ids)

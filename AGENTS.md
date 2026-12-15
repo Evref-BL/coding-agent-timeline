@@ -51,6 +51,12 @@ unparsed the lines a question needs not: the agents' responses, the tools'
 results and what the host attached, each given as its bytes before it is
 decoded.
 
+Records files are one more source: `lib/record-format.ts` is their contract, a
+Zod schema that `docs/records.schema.json` is written from, `lib/records.ts`
+their reader, and `lib/export-records.ts` writes a host's sessions as them. A
+field a reader starts handing on is added to the three. A change that is more
+than an optional field, a type of record or a value is a new major version.
+
 - A record keeps the source's own ids: the session's whole, the message's,
   the call's, which its result names. A position in a list is no id: the
   page's numeric indexes are the build's packing. A record the host numbers

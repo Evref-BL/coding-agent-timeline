@@ -22,8 +22,8 @@ import {
   stamp,
 } from "./access.ts";
 import type { Found, InScope, Scope, ScopeAnswer } from "./access.ts";
-import { NotFound, discover, discoverAll, filesOf, readAll, readerOf, refOf } from "./discovery.ts";
-import type { Missing } from "./discovery.ts";
+import { NotFound, discover, filesOf, labelOf, readAll, readerOf, refOf } from "./discovery.ts";
+import type { Missing, Place } from "./discovery.ts";
 import { shellOf, waitsForUser } from "./calls.ts";
 import { ArgumentError } from "./errors.ts";
 import { failMessage, failures, textOf } from "./failures.ts";
@@ -124,7 +124,7 @@ export function currentTurn(o: Scope) {
 }
 
 /** Where each transcript is, by the session it is of. */
-export function holders(found: ReturnType<typeof discoverAll>) {
+export function holders(found: readonly SessionSource[]) {
   const holderOf = new Map<string, string>();
   for (const s of found) for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) holderOf.set(loc, s.id);
   return holderOf;
@@ -567,13 +567,12 @@ export interface EventsAnswer {
 }
 
 /** What events takes: which kinds, the time, how many at most, and a page
- * to read instead of this machine. */
-export interface EventsOptions {
+ * or records files to read instead of this machine. */
+export interface EventsOptions extends Place {
   kinds?: readonly string[];
   since?: number;
   until?: number;
   limit?: number;
-  page?: string;
 }
 
 const WRITES = new Set(["Edit", "Write", "MultiEdit"]);
@@ -641,7 +640,7 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
   // A page holds its sessions' calls and the releases it shows, not what
   // this machine installed or ran.
   const page = o.page ? readPage(o.page) : null;
-  if (wants("plugin") && !page)
+  if (wants("plugin") && !page && !o.records)
     for (const r of Object.values(READERS))
       for (const c of r.changes?.() ?? []) if (inTime(c.t)) out.push({ t: c.t, kind: c.kind, what: c.what });
 
@@ -707,7 +706,13 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
       }
     };
     const got: InScope = scoped(
-      { all: true, since: o.since, until: o.until, ...(page && { page: o.page }) },
+      {
+        all: true,
+        since: o.since,
+        until: o.until,
+        ...(page && { page: o.page }),
+        ...(o.records && { records: o.records }),
+      },
       (sources, want) => readAll(sources, want ? onRecord : null, want ? wanted : () => false, { lean: true }),
       found,
     );
@@ -719,7 +724,11 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
       const all =
         o.since === undefined && o.until === undefined
           ? got.sessions
-          : scoped({ all: true }, (sources) => readAll(sources, null, () => false, { lean: true }), found).sessions;
+          : scoped(
+              { all: true, ...(o.records && { records: o.records }) },
+              (sources) => readAll(sources, null, () => false, { lean: true }),
+              found,
+            ).sessions;
       const first = new Map<string, Found>();
       for (const s of all)
         if (s.version) {
@@ -732,7 +741,7 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
           out.push({
             t: s.start,
             kind: "host",
-            what: `${READERS[s.host].label} ${s.version}${s.client ? ` (${s.client})` : ""}`,
+            what: `${labelOf(s.host)} ${s.version}${s.client ? ` (${s.client})` : ""}`,
             ref: refOf(s.host, s.id),
           });
     }
@@ -769,7 +778,11 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
   }
   out.sort((a, b) => b.t - a.t || a.what.localeCompare(b.what));
   const shown = out.slice(0, limit).map((e) => ({ ...e, t: stamp(e.t) }));
-  const lacks = page ? (["plugin", "host"] as const).filter(wants) : [];
+  const lacks = page
+    ? (["plugin", "host"] as const).filter(wants)
+    : o.records && wants("plugin")
+      ? ["plugin" as const]
+      : [];
   return {
     ...(page && { page: page.file }),
     ...(lacks.length && { lacks }),
@@ -2042,7 +2055,7 @@ const FRESH_START = new Set<string>(["human", "command", "shell", "peer", "notif
  * result it reads, in its agent's records; a turn's time goes, piece by
  * piece, to what the agent's requests and calls in it were on. */
 function prWork(o: PrsOptions, answer: Answer = answering, effort = false): PrWork {
-  const found = discoverAll();
+  const found = discover(o);
   const steps = prWorkSteps(o, answer, effort, found);
   const reading = steps.next();
   if (reading.done) return reading.value;

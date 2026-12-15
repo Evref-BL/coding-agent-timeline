@@ -5,12 +5,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { ParseArgsOptionsConfig } from "node:util";
-import { ArgumentError, COMMANDS, answer, isMissing } from "./ask.ts";
+import { filterArg } from "./access.ts";
+import { ArgumentError, COMMANDS, answer, isMissing, timeArg } from "./ask.ts";
 import type { Arg, Command, CommandName, Given } from "./ask.ts";
 import { REPORT_PARTS, build, checkEvidence, ensureTemplate, openPage } from "./build.ts";
 import type { Evidence, EvidenceGiven } from "./build.ts";
 import type { LeftOut } from "./data.ts";
 import { BuildError } from "./errors.ts";
+import { exportRecords } from "./export-records.ts";
 import { fieldNames } from "./filter.ts";
 import { openFile, opener } from "./terminal.ts";
 import { shortId } from "./sources.ts";
@@ -25,6 +27,7 @@ const TIMELINE_OPTIONS = {
   refresh: { type: "boolean" },
   reuse: { type: "boolean" },
   spans: { type: "boolean" },
+  records: { type: "string" },
   open: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
@@ -39,6 +42,16 @@ const REPORT_OPTIONS = {
   open: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
+const RECORDS_OPTIONS = {
+  out: { type: "string" },
+  all: { type: "boolean" },
+  project: { type: "string" },
+  session: { type: "string" },
+  filter: { type: "string" },
+  since: { type: "string" },
+  until: { type: "string" },
+  help: { type: "boolean", short: "h" },
+} as const satisfies ParseArgsOptionsConfig;
 const OPEN_OPTIONS = {
   out: { type: "string" },
   open: { type: "boolean" },
@@ -46,7 +59,7 @@ const OPEN_OPTIONS = {
 } as const satisfies ParseArgsOptionsConfig;
 /** The command line's options of an agent's command, from its arguments. */
 function askOptions(name: CommandName): ParseArgsOptionsConfig {
-  const options: ParseArgsOptionsConfig = { help: { type: "boolean", short: "h" } };
+  const options: ParseArgsOptionsConfig = { help: { type: "boolean", short: "h" }, records: { type: "string" } };
   for (const [k, a] of Object.entries(COMMANDS[name].args as Record<string, Arg>))
     options[k] =
       a.type === "boolean" ? { type: "boolean" } : { type: "string", ...(a.type === "list" && { multiple: true }) };
@@ -59,6 +72,7 @@ const reportSynopsis = (
 ) => `${command} [--session ID] [--from TIME] [--to TIME] [--keep PARTS]
 ${" ".repeat(indent + command.length + 1)}[--evidence FILE]... [--plugin NAME]... [--out FILE] [--open]`;
 const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [--refresh] [--reuse] [--spans] [--open]
+       ${" ".repeat(TIMELINE.length)} [--records PATH]
        ${reportSynopsis(`${TIMELINE} report`, 7)}
        ${TIMELINE} open FILE [--out FILE] [--open]
        ${TIMELINE} sessions [--all | --project NAME] [--filter QUERY] [--since TIME] [--until TIME] [--limit N]
@@ -83,7 +97,9 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${" ".repeat(TIMELINE.length)}         [--page FILE]
        ${TIMELINE} page [--repo NAME] [--mark REF]... [--plugin NAME]... [--out FILE]
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
-       ${TIMELINE} mcp [--project-env NAME]`;
+       ${TIMELINE} records --out FOLDER [--all | --project NAME | --session REF] [--filter QUERY]
+       ${" ".repeat(TIMELINE.length)}         [--since TIME] [--until TIME]
+       ${TIMELINE} mcp [--project-env NAME] [--records PATH]`;
 
 /** Text cut into lines of `width` at most, at spaces. */
 const wrap = (text: string, width = 78) =>
@@ -159,6 +175,11 @@ options:
   --spans       also write the calls as an agent host's OpenTelemetry spans,
                 in spans/host.jsonl
   --open        open the page once written, in the app that opens .html files
+  --records PATH
+                read the sessions of these records files, a folder's or one
+                file's, instead of this machine's: every command that answers
+                an agent, page and mcp take it too. docs/records.md describes
+                the files, which any tool can write
   -h, --help    show this help
 
 ${reportHelp("report")}
@@ -176,7 +197,8 @@ ${wrap(
   "sessions, search, show, resolve, calls, cost, events and prs answer an agent's questions about this machine's past sessions, or a page's, \
 in one line of JSON. They tell the person's own words from what the host adds to them, name each session, message and call by \
 a reference that show and resolve take back, and blank strings shaped like secrets. docs/agent-access.md says what \
-each answers. page writes the timeline page of what they found, for the person to open.",
+each answers. page writes the timeline page of what they found, for the person to open. records writes the sessions \
+in scope, whole, as records files in the folder --out names.",
 )}
 
   sessions         the sessions, the last active first: each one's reference,
@@ -342,6 +364,7 @@ export async function main(argv: string[]): Promise<number> {
     );
   }
   if (first?.value === "open") return open(argv.filter((_, i) => i !== first.index));
+  if (first?.value === "records") return records(argv.filter((_, i) => i !== first.index));
   if (first?.value === "mcp") return mcp(argv.filter((_, i) => i !== first.index));
   if (first && Object.hasOwn(COMMANDS, first.value))
     return ask(
@@ -366,6 +389,7 @@ export async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (positionals.length) return usageError(TIMELINE, `no command ${JSON.stringify(positionals[0])}`);
+  if (blank(args.records)) return usageError(TIMELINE, NO_RECORDS);
   return running(async () => {
     const page = await build({
       since: args.since,
@@ -373,20 +397,28 @@ export async function main(argv: string[]): Promise<number> {
       refresh: args.refresh,
       reuse: args.reuse,
       spans: args.spans,
+      records: args.records,
     });
     if (args.open) await show(page);
   });
 }
 
+const blank = (given: string | undefined) => given !== undefined && !given.trim();
+const NO_RECORDS = "--records takes a folder of records files, or one file";
+
 /** The mcp command: serves the agent's commands as MCP tools over stdio,
  * from the folder it runs in, or the folder `--project-env NAME` holds. */
 async function mcp(argv: string[]): Promise<number> {
-  const synopsis = `usage: ${TIMELINE} mcp [--project-env NAME]`;
+  const synopsis = `usage: ${TIMELINE} mcp [--project-env NAME] [--records PATH]`;
   let args;
   try {
     ({ values: args } = parseArgs({
       args: argv,
-      options: { "project-env": { type: "string" }, help: { type: "boolean", short: "h" } },
+      options: {
+        "project-env": { type: "string" },
+        records: { type: "string" },
+        help: { type: "boolean", short: "h" },
+      },
     }));
   } catch (e) {
     return usageError(`${TIMELINE} mcp`, (e as Error).message);
@@ -400,7 +432,12 @@ async function mcp(argv: string[]): Promise<number> {
   // A host's log shows what a server writes on stderr.
   if (env && !cwd) process.stderr.write(`${TIMELINE} mcp: ${env} is not set: looking from ${process.cwd()}\n`);
   const { serve } = await import("./mcp.ts");
-  serve({ cwd, current: process.env.CLAUDE_CODE_SESSION_ID });
+  if (blank(args.records)) return usageError(`${TIMELINE} mcp`, NO_RECORDS);
+  serve({
+    cwd,
+    current: process.env.CLAUDE_CODE_SESSION_ID,
+    ...(args.records !== undefined && { records: path.resolve(args.records) }),
+  });
   return 0;
 }
 
@@ -409,6 +446,42 @@ const MCP_HELP = wrap(
 as the command does. They look from the folder the server runs in, or from the folder in the variable --project-env \
 names, such as CLAUDE_PROJECT_DIR.",
 );
+
+/** The records command: writes the sessions in scope as records files in
+ * the folder --out names, and answers in one line of JSON what it wrote. */
+function records(argv: string[]): number {
+  const fail = (message: string) => usageError(`${TIMELINE} records`, message);
+  let args, positionals;
+  try {
+    ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: RECORDS_OPTIONS }));
+  } catch (e) {
+    return fail((e as Error).message);
+  }
+  if (args.help) {
+    process.stdout.write(timelineHelp() + "\n");
+    return 0;
+  }
+  if (positionals.length) return fail(`takes no ${JSON.stringify(positionals[0])}: --out names the folder`);
+  if (!args.out?.trim()) return fail("--out is to name the folder to write in");
+  try {
+    const got = exportRecords({
+      out: path.resolve(args.out),
+      ...(args.all && { all: true }),
+      ...(args.project !== undefined && { project: args.project }),
+      ...(args.session !== undefined && { session: args.session }),
+      ...(args.filter !== undefined && { filter: filterArg(args.filter) }),
+      ...(args.since !== undefined && { since: timeArg("since", args.since) }),
+      ...(args.until !== undefined && { until: timeArg("until", args.until, true) }),
+    });
+    process.stdout.write(JSON.stringify(got) + "\n");
+    return isMissing(got) ? 1 : 0;
+  } catch (e) {
+    if (e instanceof ArgumentError) return fail(e.worded((a) => `--${a}`));
+    if (!(e instanceof BuildError)) throw e;
+    process.stderr.write(e.message + "\n");
+    return 1;
+  }
+}
 
 /** The open command: `argv` its arguments, after its name. */
 function open(argv: string[]): number | Promise<number> {
@@ -454,6 +527,10 @@ function ask(name: CommandName, argv: string[]): number | Promise<number> {
     return 0;
   }
   delete args.help;
+  const from = args.records as string | undefined;
+  delete args.records;
+  if (from !== undefined && args.page !== undefined)
+    return fail("--page and --records each say where the sessions are: give one");
   const takes = (COMMANDS[name] as Command).takes;
   if (!takes && positionals.length) {
     const what = {
@@ -491,7 +568,7 @@ function ask(name: CommandName, argv: string[]): number | Promise<number> {
   };
   let got: object | Promise<object>;
   try {
-    got = answer(name, args, { current: process.env.CLAUDE_CODE_SESSION_ID });
+    got = answer(name, args, { current: process.env.CLAUDE_CODE_SESSION_ID, records: from });
   } catch (e) {
     return refused(e);
   }

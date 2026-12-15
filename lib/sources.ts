@@ -10,13 +10,12 @@
 // never an identity, and the page's numeric indexes stay its own packing.
 // The readers, by host, are in hosts/index.ts.
 
-/** A host whose sessions are read, by the one word that names it. */
-export type HostName = "claude" | "codex";
+/** A host, by the one word that names it: one of those whose transcripts are
+ * read here, in hosts/index.ts, or any other whose sessions records files
+ * hold. */
+export type HostName = string;
 
-/** A session's short id, as the page and the report name it: the first 8
- * characters of its UUID; of a Codex thread's, which start with its time,
- * the last 8. */
-export const shortId = (host: HostName, id: string) => (host === "codex" ? id.slice(-8) : id.slice(0, 8));
+export { shortId } from "./data-rules.ts";
 
 /** A recording format, and its version where the source says it. */
 export interface SourceFormat {
@@ -237,6 +236,11 @@ export const ESTIMATED = "estimated:";
 /** What the id of a request the host's telemetry counts, not its
  * transcript, starts with, then the API's id of the request. */
 export const TELEMETRY = "telemetry:";
+/** A response's id where its source gives ids that another session, or
+ * another agent of the session, may give too: its own, then whose it is. */
+export const responseOf = (id: string, session: string, agent: string) => `${id}\0${session}/${agent}`;
+/** A response's id as its source gives it. */
+export const responseName = (id: string): string => id.split("\0", 1)[0];
 /** Whether a response id names no response of the host's. */
 export const madeUp = (id: string): boolean =>
   id.startsWith(COUNTED) || id.startsWith(ESTIMATED) || id.startsWith(TELEMETRY);
@@ -273,8 +277,9 @@ export interface CompactionRecord extends RecordBase {
   /** The response id of the request that made its summary, where a usage
    * record counts it. */
   request?: string | null;
-  /** Whether it was asked for, or the host did it as the context filled. */
-  manual: boolean;
+  /** Whether it was asked for, or the host did it as the context filled;
+   * null where not known. */
+  manual: boolean | null;
   /** The context's size before it, in tokens; 0 where not recorded. */
   tokensBefore: number;
 }
@@ -283,6 +288,7 @@ export interface CompactionRecord extends RecordBase {
 export interface ApiErrorRecord extends RecordBase {
   type: "api-error";
   id: string | null;
+  /** Which attempt it was; 0 where not known. */
   attempt: number;
   retries: number;
   /** Why, as a code: its HTTP status, or the connection's error code. */
@@ -491,6 +497,9 @@ export interface SourceReader {
    * files, as those of the session it was forked from, where they are here;
    * and what else it takes, as its title from the host's list of them. */
   inputs?(source: SessionSource): { files: string[]; values: (string | null)[] };
+  /** The types of record a session's history can hold: one named here that a
+   * read does not hand on did not happen. */
+  covers(source: SessionSource): readonly SourceRecord["type"][];
   /** The sessions given, in the order a read of them hands them on. */
   order(sources: SessionSource[]): SessionSource[];
   /** The files a session's records are read from, its subagents' included:

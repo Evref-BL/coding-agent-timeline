@@ -144,6 +144,7 @@ export function compare(o: CompareOptions): CompareAnswer | Missing {
               window: [o.since ?? null, null],
             },
             true,
+            o.records,
           );
         });
   // When the figures were taken, in the data's time: what lasted is told

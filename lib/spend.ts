@@ -12,7 +12,7 @@ import { ArgumentError, BuildError } from "./errors.ts";
 import { agentIdsOf, promptTurn, readPage } from "./page-source.ts";
 import type { PageRead } from "./page-source.ts";
 import type { AgentRequest, Request } from "./data.ts";
-import { madeUp } from "./sources.ts";
+import { madeUp, responseName } from "./sources.ts";
 import type { HostName, MessageKind, SourceRecord, UsageRecord } from "./sources.ts";
 import { roundTo } from "./text.ts";
 import { localDay, localHour, localZone } from "./time.ts";
@@ -858,7 +858,7 @@ function requestRows(
     const page = q.price !== undefined;
     return {
       request: requestRef(q),
-      ...(q.response !== null && !madeUp(q.response) && { response: q.response }),
+      ...(q.response !== null && !madeUp(q.response) && { response: responseName(q.response) }),
       turn: turnRef(q),
       ...(q.agent && { agent: refOf(q.host, q.session, q.agent) }),
       t: stamp(q.t),

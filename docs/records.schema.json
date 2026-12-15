@@ -1,0 +1,541 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "a line of a coding-agent-timeline records file, 1.0",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "session"
+        },
+        "contract": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+$",
+          "description": "the version of this contract the file is written in, such as \"1.0\""
+        },
+        "producer": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "its name"
+            },
+            "version": {
+              "type": "string",
+              "description": "its version"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "description": "the tool that wrote the file"
+        },
+        "host": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,39}$",
+          "description": "the agent's host, in a word that its sessions' references start with, such as claude or codex"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[\\w-]+$",
+          "description": "the session's id, which no other session has, whatever its host"
+        },
+        "covers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the types of record the source can tell of, among turn, message, call, result, usage, compaction, api-error, link: one named here and not in the file did not happen; one not named here is not known"
+        },
+        "project": {
+          "type": "string",
+          "description": "its project's name; left out, the name of the folder it started in"
+        },
+        "title": {
+          "type": "string",
+          "description": "its title"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "the folder it started in"
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the folders it worked in; left out, those its own records name, its subagents' aside"
+        },
+        "client": {
+          "type": "string",
+          "description": "the program it ran in, such as cli"
+        },
+        "version": {
+          "type": "string",
+          "description": "the agent's version"
+        },
+        "start": {
+          "type": "number",
+          "minimum": 1577836800,
+          "maximum": 100000000000,
+          "description": "when it started, where before its first record, in seconds since 1970, with their fraction"
+        },
+        "end": {
+          "type": "number",
+          "minimum": 1577836800,
+          "maximum": 100000000000,
+          "description": "when it was last active; left out, the time of its last record that is no link, for which the timeline reads the whole file, in seconds since 1970, with their fraction"
+        },
+        "fork": {
+          "type": "object",
+          "properties": {
+            "session": {
+              "type": "string",
+              "description": "that session's id, of the same host"
+            },
+            "t": {
+              "type": "number",
+              "minimum": 1577836800,
+              "maximum": 100000000000,
+              "description": "when, in seconds since 1970, with their fraction"
+            }
+          },
+          "required": [
+            "session",
+            "t"
+          ],
+          "description": "the session it was forked from, whose records it does not repeat"
+        },
+        "subagents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "its id in the session"
+              },
+              "run": {
+                "type": "string",
+                "description": "the workflow run it is of, which the result of the call that started it names"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "description": "its subagents, each that a record names; left out, the timeline reads the whole file to find them"
+        }
+      },
+      "required": [
+        "type",
+        "contract",
+        "producer",
+        "host",
+        "id",
+        "covers"
+      ],
+      "description": "the first line: the session"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "turn"
+        },
+        "t": {
+          "type": "number",
+          "minimum": 1577836800,
+          "maximum": 100000000000,
+          "description": "when it was written, in seconds since 1970, with their fraction"
+        },
+        "agent": {
+          "type": "string",
+          "description": "the subagent that wrote it, by its id in the session; left out for the session's own agent"
+        },
+        "id": {
+          "type": "string",
+          "description": "its id"
+        },
+        "prompt": {
+          "type": "string",
+          "description": "the id its host gives its prompt, where that is the turn's"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "id"
+      ],
+      "description": "a turn starting: what the person asked, and all the agent did for it until the next; where the source covers none, each prompt of the person's opens one"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "message"
+        },
+        "t": {
+          "type": "number",
+          "minimum": 1577836800,
+          "maximum": 100000000000,
+          "description": "when it was written, in seconds since 1970, with their fraction"
+        },
+        "agent": {
+          "type": "string",
+          "description": "the subagent that wrote it, by its id in the session; left out for the session's own agent"
+        },
+        "id": {
+          "type": "string",
+          "description": "its id"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "user",
+            "agent"
+          ],
+          "description": "user for what the agent was told, agent for what it wrote"
+        },
+        "kind": {
+          "type": "string",
+          "description": "what it is: of a user's, human (the person's own words, the default), command, shell, peer (another session's), notification, task (what a subagent was told), context (what the host added), summary, interruption or output; of an agent's, text (its own words, the default) or host (what the host wrote in its place)"
+        },
+        "text": {
+          "type": "string",
+          "description": "its whole text"
+        },
+        "turn": {
+          "type": "string",
+          "description": "the turn it is in, by the turn's id; left out, the timeline places it by its time, or a subagent's by the call that started it"
+        },
+        "queued": {
+          "type": "boolean",
+          "description": "whether it was sent while the agent worked, and reached it in the turn"
+        },
+        "response": {
+          "type": "string",
+          "description": "the model response it is part of, by its id"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "the folder the agent worked in"
+        },
+        "branch": {
+          "type": "string",
+          "description": "the git branch checked out there"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "role",
+        "text"
+      ],
+      "description": "a message"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "call"
+        },
+        "t": {
+          "type": "number",
+          "minimum": 1577836800,
+          "maximum": 100000000000,
+          "description": "when it was written, in seconds since 1970, with their fraction"
+        },
+        "agent": {
+          "type": "string",
+          "description": "the subagent that wrote it, by its id in the session; left out for the session's own agent"
+        },
+        "id": {
+          "type": "string",
+          "description": "its id, which its result names; left out, or an earlier call's, the timeline names it by its line"
+        },
+        "name": {
+          "type": "string",
+          "description": "the tool's name, as the agent called it"
+        },
+        "input": {
+          "description": "its arguments, as recorded"
+        },
+        "message": {
+          "type": "string",
+          "description": "the agent's message that made it, by its id"
+        },
+        "turn": {
+          "type": "string",
+          "description": "the turn it is in, by the turn's id; left out, the timeline places it by its time, or a subagent's by the call that started it"
+        },
+        "cwd": {
+          "type": "string",
+          "description": "the folder the agent worked in"
+        },
+        "branch": {
+          "type": "string",
+          "description": "the git branch checked out there"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "name"
+      ],
+      "description": "a tool call starting"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "result"
+        },
+        "t": {
+          "type": "number",
+          "minimum": 1577836800,
+          "maximum": 100000000000,
+          "description": "when it was written, in seconds since 1970, with their fraction"
+        },
+        "agent": {
+          "type": "string",
+          "description": "the subagent that wrote it, by its id in the session; left out for the session's own agent"
+        },
+        "call": {
+          "type": "string",
+          "description": "the call it answers, by its id"
+        },
+        "tool": {
+          "type": "string",
+          "description": "the tool's name, where the file does not hold the call"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "error"
+          ],
+          "description": "whether the call failed"
+        },
+        "content": {
+          "description": "what the tool answered, as recorded"
+        },
+        "turn": {
+          "type": "string",
+          "description": "the turn it is in, by the turn's id; left out, the timeline places it by its time, or a subagent's by the call that started it"
+        },
+        "subagent": {
+          "type": "string",
+          "description": "the subagent the call started, by its id"
+        },
+        "run": {
+          "type": "string",
+          "description": "the workflow run the call started, by its id"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "call"
+      ],
+      "description": "a tool call's result, at the time it came"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "usage"
+        },
+        "t": {
+          "type": "number",
+          "minimum": 1577836800,
+          "maximum": 100000000000,
+          "description": "when it was written, in seconds since 1970, with their fraction"
+        },
+        "agent": {
+          "type": "string",
+          "description": "the subagent that wrote it, by its id in the session; left out for the session's own agent"
+        },
+        "response": {
+          "type": "string",
+          "description": "the model response it counts, by its id"
+        },
+        "model": {
+          "type": "string",
+          "description": "the model, by the name its provider's API gives it"
+        },
+        "input": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "the tokens sent that were neither read from the cache nor written to it"
+        },
+        "output": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "the tokens it wrote, its reasoning included"
+        },
+        "cacheRead": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "the tokens read from the cache"
+        },
+        "cacheWrite": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "the tokens written to the cache"
+        },
+        "cacheWrite1h": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "of those, the tokens kept for an hour"
+        },
+        "reasoning": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "of the output, the tokens it reasoned in"
+        },
+        "webSearches": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "the web searches it made"
+        },
+        "fast": {
+          "type": "boolean",
+          "description": "whether it ran in a fast mode billed higher"
+        },
+        "estimated": {
+          "type": "boolean",
+          "description": "whether the counts are an estimate, not the provider's"
+        },
+        "turn": {
+          "type": "string",
+          "description": "the turn it is in, by the turn's id; left out, the timeline places it by its time, or a subagent's by the call that started it"
+        }
+      },
+      "required": [
+        "type",
+        "t"
+      ],
+      "description": "a model request's tokens: one record a response, whole, before the calls the response made"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "compaction"
+        },
+        "t": {
+          "type": "number",
+          "minimum": 1577836800,
+          "maximum": 100000000000,
+          "description": "when it was written, in seconds since 1970, with their fraction"
+        },
+        "agent": {
+          "type": "string",
+          "description": "the subagent that wrote it, by its id in the session; left out for the session's own agent"
+        },
+        "id": {
+          "type": "string",
+          "description": "its id"
+        },
+        "request": {
+          "type": "string",
+          "description": "the model response that wrote its summary, by its id"
+        },
+        "manual": {
+          "type": "boolean",
+          "description": "whether the person asked for it"
+        },
+        "tokensBefore": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "the context's size before it, in tokens"
+        }
+      },
+      "required": [
+        "type",
+        "t"
+      ],
+      "description": "a compaction of the agent's context"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "api-error"
+        },
+        "t": {
+          "type": "number",
+          "minimum": 1577836800,
+          "maximum": 100000000000,
+          "description": "when it was written, in seconds since 1970, with their fraction"
+        },
+        "agent": {
+          "type": "string",
+          "description": "the subagent that wrote it, by its id in the session; left out for the session's own agent"
+        },
+        "id": {
+          "type": "string",
+          "description": "its id"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "which attempt failed, from 1"
+        },
+        "retries": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "how many the host makes at most"
+        },
+        "reason": {
+          "type": "string",
+          "description": "why, as a code: an HTTP status or a connection's error"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "reason"
+      ],
+      "description": "a model request that failed, which the host tries again"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "link"
+        },
+        "t": {
+          "type": "number",
+          "minimum": 1577836800,
+          "maximum": 100000000000,
+          "description": "when it was written, in seconds since 1970, with their fraction"
+        },
+        "agent": {
+          "type": "string",
+          "description": "the subagent that wrote it, by its id in the session; left out for the session's own agent"
+        },
+        "url": {
+          "type": "string",
+          "description": "the pull or merge request's address"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "url"
+      ],
+      "description": "a pull or merge request the host tied to the session"
+    }
+  ]
+}

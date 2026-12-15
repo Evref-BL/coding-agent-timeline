@@ -1387,6 +1387,7 @@ export const codex: SourceReader = {
   mayBelongTo,
   projectOf,
   current,
+  covers: () => ["turn", "message", "call", "result", "usage", "compaction"],
   order,
   // A thread written in several files is read from each.
   files: (source) => [source, ...source.subagents].flatMap((p) => threadOf(p)?.pages ?? [p.locator]),

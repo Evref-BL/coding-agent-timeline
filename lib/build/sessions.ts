@@ -5,6 +5,8 @@ import { SESSION_ID } from "../data-rules.ts";
 import type { Session as OutSession } from "../data.ts";
 import { BuildError } from "../errors.ts";
 import { READERS } from "../hosts/index.ts";
+import { readerOf } from "../discovery.ts";
+import { lacksOf } from "../records.ts";
 import { shortId } from "../sources.ts";
 import type { Session, SessionSource } from "../sources.ts";
 import { firstText } from "../text.ts";
@@ -120,6 +122,8 @@ export function placeSessions(sessions: Map<string, Session>, { session, page, f
       b: Math.trunc((win ? clamp(v.end) : v.end) - t0),
       cost: 0,
     };
+    const lacks = v.source ? lacksOf(v.source, readerOf(v.source).covers(v.source)) : [];
+    if (lacks.length) o.lacks = lacks;
     if (parent.has(s))
       Object.assign(o, { f: sidx.get(parent.get(s)!), ft: Math.trunc(v.fork!.t - t0), d: depth.get(s) });
     out.push(o);

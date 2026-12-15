@@ -1,7 +1,7 @@
 // The build's scope: what it reads, from the one discovery path the agent
 // commands take, for the whole timeline, a session's report or a page of
 // some sessions.
-import { discoverAll, neededFor, readAll } from "../discovery.ts";
+import { discover, neededFor, readAll } from "../discovery.ts";
 import type { SessionSource } from "../sources.ts";
 
 /** A page of some sessions, which `page` writes: the sessions, by their
@@ -37,11 +37,12 @@ export interface PageHolds {
   releases: number;
 }
 
-/** The sources a build reads: every host's sessions; a report's session or
- * a page's sessions with what they need read, so that a record a fork
- * copied is the session's it copied it from. */
-export function sourcesFor(session: SessionSource | null, page: PageScope | null): SessionSource[] {
-  const found = discoverAll();
+/** The sources a build reads, every host's sessions or those of the records
+ * files given: all of them; or a report's session or a page's sessions with
+ * what they need read, so that a record a fork copied is the session's it
+ * copied it from. */
+export function sourcesFor(session: SessionSource | null, page: PageScope | null, records?: string): SessionSource[] {
+  const found = discover({ records });
   if (session) return neededFor(found, new Set([session.id]));
   return page ? neededFor(found, page.sessions) : found;
 }

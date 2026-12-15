@@ -8,6 +8,7 @@
 // The page runs this too: nothing here may need Node.
 import { MIN_UNITS, median, medianInterval, shareInterval } from "./stats.ts";
 import type { PageData, PullRequest } from "./data.ts";
+import { USAGE_COST, USAGE_TOKENS } from "./data-rules.ts";
 
 /** A median and its 95% interval, the interval null for fewer than
  * MIN_UNITS units. */
@@ -85,20 +86,21 @@ const SUBAGENT = 1,
  * largest context, of its input tokens the share read from the cache,
  * whether subagents worked in it, the agent's time, the person's waits for
  * the agent's questions, the person's reply before it where a turn came
- * before it, and its failed calls. */
+ * before it, and its failed calls. What its session's source does not tell
+ * is null. */
 export interface Turn {
   s: number;
   prompts: number[];
   cost: number | null;
-  tokens: number;
-  requests: number;
-  context: number;
+  tokens: number | null;
+  requests: number | null;
+  context: number | null;
   cached: number | null;
-  subagents: boolean;
+  subagents: boolean | null;
   agent: number;
-  waits: number;
+  waits: number | null;
   reply: number | null;
-  failed: number;
+  failed: number | null;
 }
 
 /** The kinds of prompt a person sends: typed, a command, a shell line. */
@@ -106,7 +108,8 @@ const byPerson = (k: number) => k <= 2;
 
 /** Each session's person's turns that made a model request, in order. A
  * turn that made none, as a command that only clears, took nothing to
- * compare. `priced` tells the models whose prices the costs rest on. */
+ * compare; one whose session's source does not tell of requests is kept
+ * where the agent worked in it, what its requests took unknown. `priced` tells the models whose prices the costs rest on. */
 export function personTurns(d: CompareData, priced: (model: string) => boolean = () => true): Turn[] {
   // A model named by its host's mark, such as <synthetic>, costs nothing.
   const known = (m: string) => m.startsWith("<") || priced(m);
@@ -140,6 +143,9 @@ export function personTurns(d: CompareData, priced: (model: string) => boolean =
   for (const [s, list] of bySession) {
     list.sort((a, b) => d.prompts[a].t - d.prompts[b].t);
     let before: number | null = null;
+    const lacks = d.sessions[s].lacks ?? [],
+      tells = (...what: readonly string[]) => !what.some((k) => lacks.includes(k)),
+      told = tells("usage");
     for (let j = 0; j < list.length;) {
       const first = list[j];
       let k = j + 1;
@@ -179,20 +185,20 @@ export function personTurns(d: CompareData, priced: (model: string) => boolean =
         fails += failed.get(i) ?? 0;
         end = Math.max(end, stop);
       });
-      if (requests > 0 && byPerson(d.prompts[first].k))
+      if ((told ? requests > 0 : agent > 0) && byPerson(d.prompts[first].k))
         turns.push({
           s,
           prompts,
-          cost,
-          tokens,
-          requests,
-          context,
-          cached: input ? read / input : null,
-          subagents,
+          cost: tells(...USAGE_COST) ? cost : null,
+          tokens: tells(...USAGE_TOKENS) ? tokens : null,
+          requests: told ? requests : null,
+          context: tells("usage", "usage.input") ? context : null,
+          cached: input && tells("usage.input", "usage.cacheRead") ? read / input : null,
+          subagents: tells("call") || subagents ? subagents : null,
           agent,
-          waits,
+          waits: tells("call", "result") ? waits : null,
           reply: before === null ? null : Math.max(0, d.prompts[first].t - before),
-          failed: fails,
+          failed: tells("call", "result", "result.outcome") ? fails : null,
         });
       before = end;
       j = k;
@@ -215,8 +221,8 @@ export const TURN_MEDIANS = {
 } as const;
 export const TURN_SHARES = {
   subagents: (t: Turn) => t.subagents,
-  asked: (t: Turn) => t.waits > 0,
-  failed: (t: Turn) => t.failed > 0,
+  asked: (t: Turn) => (t.waits === null ? null : t.waits > 0),
+  failed: (t: Turn) => (t.failed === null ? null : t.failed > 0),
 } as const;
 export type TurnMeasure = keyof typeof TURN_MEDIANS | keyof typeof TURN_SHARES;
 
@@ -324,9 +330,10 @@ export function compare(
       mb = middle(values(ub));
     return { a: ma, b: mb, apart: apart(ma, mb) };
   };
-  const ofTurns = (of: (t: Turn) => boolean): Both => {
-    const sa = shareOf(a.ts.map(of)),
-      sb = shareOf(b.ts.map(of));
+  const ofTurns = (of: (t: Turn) => boolean | null): Both => {
+    const share = (ts: Turn[]) => shareOf(ts.map(of).filter((v) => v !== null));
+    const sa = share(a.ts),
+      sb = share(b.ts);
     return { a: sa, b: sb, apart: apart(sa, sb) };
   };
   const turn = Object.fromEntries([

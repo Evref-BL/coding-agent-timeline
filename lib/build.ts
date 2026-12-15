@@ -36,7 +36,8 @@ import { addEffort, fed, pagePrs, prsScope } from "./build/effort.ts";
 import { prsFeed } from "./work.ts";
 import { joinForges } from "./build/forges.ts";
 import { sourcesFor, windowed } from "./build/scope.ts";
-import { discoverAll } from "./discovery.ts";
+import { discover } from "./discovery.ts";
+import { recordsWarnings } from "./records.ts";
 import type { PageScope } from "./build/scope.ts";
 import { placeSessions } from "./build/sessions.ts";
 import {
@@ -205,6 +206,7 @@ export interface BuildOptions {
   who?: Who | null;
   evidence?: EvidenceGiven;
   page?: PageScope | null;
+  records?: string;
 }
 
 /**
@@ -224,8 +226,9 @@ export interface BuildOptions {
  * message in the report.
  * With `page`, the page holds those sessions alone, in its window, and is
  * written to `out`; it reads no config.json, builds in the plugins named
- * alone, keeps no data for --reuse, and says nothing on stderr. Answers the
- * page's path.
+ * alone, keeps no data for --reuse, and says nothing on stderr. `records`
+ * names the records files to read, in place of this machine's sessions.
+ * Answers the page's path.
  */
 export function build(o: BuildOptions = {}): Promise<string> {
   return o.page ? quietly(() => written(o)) : written(o);
@@ -249,6 +252,7 @@ async function written({
   who = null,
   evidence: given = null,
   page: asked = null,
+  records,
 }: BuildOptions = {}): Promise<string> {
   // A report whose plugins are named, or a page, needs nothing of
   // config.json, which may be another tool's in a folder it runs in.
@@ -262,6 +266,8 @@ async function written({
   const cache = path.join(dir, ".data.json");
   if (since && dayNumber(since) === null)
     throw new BuildError(`--since is to be a day such as 2026-10-01, not ${JSON.stringify(since)}`);
+  if (reuse && records !== undefined)
+    throw new BuildError("--reuse rebuilds the page from the last run's data, and reads no records files: give one");
   if (reuse) {
     if (!fs.existsSync(cache)) throw new BuildError("no data to reuse yet: run it without --reuse first");
     const blob = fs.readFileSync(cache, "utf8");
@@ -289,13 +295,13 @@ async function written({
   // read: prs reads no transcript again, and keeps none. One of a page may
   // have been worked on from other sessions: those of the page's window are
   // read in the same pass, for that alone.
-  const sources = sourcesFor(session, asked);
+  const sources = sourcesFor(session, asked, records);
   const page = asked && windowed(asked, sources);
   const effort = !session && github && !!(page ? page.github : config.github?.user);
   const feed = !effort
     ? null
     : page
-      ? prsFeed(pagePrs(page, refresh), discoverAll())
+      ? prsFeed(pagePrs(page, refresh), discover({ records }))
       : prsFeed({ all: true, ...prsScope(since), refresh }, sources);
   const read = readTranscripts(sources, reader, {
     keepArgs: spans,
@@ -313,6 +319,7 @@ async function written({
       `no creation time for ${late} transcripts: ordered by their last change, ` +
         "a fork resumed after its parent may take some of its parent's records",
     );
+  if (records !== undefined) for (const w of recordsWarnings(records, sources)) log(w);
   if (!session)
     log(`transcripts: ${read.sessions.size} sessions, ${read.prompts.size} prompts, ${read.calls.size} tool calls`);
   // What could not be read: the session's own transcripts' for a report.
@@ -393,6 +400,7 @@ async function written({
     v: 2,
     t0,
     built: new Date().toISOString().slice(0, 19) + "+00:00",
+    ...(records !== undefined && { records: true as const }),
     kinds: KINDS,
     projects: placed.projects,
     sessions: placed.out,

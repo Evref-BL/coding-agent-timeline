@@ -55,6 +55,9 @@ import {
   sessPrompts,
   times,
   turnName,
+  tells,
+  UNTOLD,
+  costOf,
 } from "../data.ts";
 import { apiReason, dateOf, dfFullSec, fmt, fmtDur, fmtIn, fmtN, fmtUsd, prNum } from "../format.ts";
 import { state } from "../state.ts";
@@ -379,7 +382,7 @@ export function timelineTip(h): ComponentChildren {
       return (
         <>
           <b>Context compacted</b>{" "}
-          <span class="k">{`· ${asked ? "asked for" : "automatic"} · ${dfFullSec.format(dateOf(t))}`}</span>
+          <span class="k">{`· ${asked === null ? "" : asked ? "asked for · " : "automatic · "}${dfFullSec.format(dateOf(t))}`}</span>
           {before ? <div class="k">{`${fmtN(before)} tokens before it`}</div> : null}
           {cost !== undefined ? (
             <div class="k">{`Its summary: ${cost === null ? "cost unknown" : `${usd(cost)} at API list prices`}${estimated ? ", estimated" : ""}`}</div>
@@ -600,11 +603,17 @@ export function timelineTip(h): ComponentChildren {
       return (
         <>
           <b>{sessionName(h.s)}</b>
-          <div class="k">{`${D.projects[s.p]} · ${s.entry} · ${s.id}`}</div>
+          <div class="k">{`${D.projects[s.p]}${s.entry && " · " + s.entry} · ${s.id}`}</div>
           <div class="k">{`${fmt(s.a)} – ${fmt(s.b)}`}</div>
           {s.f != null ? <div class="k">{`Branched from ${sessionName(s.f)} · ${fmtIn(s.ft)}`}</div> : null}
-          <div class="k">{`${counted(ps.filter((i) => P[i].k < 3).length, "prompt")} · ${counted(sessCalls[h.s].length, "tool call")}`}</div>
-          <div class="k">{`${fmtUsd(ps.reduce((sum, i) => sum + (P[i].c || 0), 0))} at API prices`}</div>
+          <div class="k">{`${counted(ps.filter((i) => P[i].k < 3).length, "prompt")} · ${tells(h.s, "call") ? counted(sessCalls[h.s].length, "tool call") : `tool calls ${UNTOLD}`}`}</div>
+          <div class="k">
+            {"At API prices: " +
+              costOf(
+                h.s,
+                ps.reduce((sum, i) => sum + (P[i].c || 0), 0),
+              )}
+          </div>
           {meter(lanes[sessionLane[h.s]], "call")}
           <div class="k">{`Drag its lower edge, or ${MAC ? "⌥" : "Alt"}-scroll here, for taller rows; right-click for a colour.`}</div>
         </>

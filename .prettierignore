@@ -5,6 +5,7 @@ page/index.html
 test/fixture/expected/
 dist/
 docs/data.schema.json
+docs/records.schema.json
 test-results/
 probe-results/
 package-lock.json

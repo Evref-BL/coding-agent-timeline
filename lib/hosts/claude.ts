@@ -1549,6 +1549,7 @@ export const claude: SourceReader = {
   mayBelongTo,
   projectOf,
   current,
+  covers: () => ["turn", "message", "call", "result", "usage", "compaction", "api-error", "link"],
   order,
   files: filesOf,
   keysOf,

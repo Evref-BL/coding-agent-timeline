@@ -3,8 +3,8 @@ import { env } from "./environment.ts";
 // the page draws from.
 
 import type { AgentRequest, LeftOut, PageData, PluginData, Request } from "../lib/data.ts";
-import { COLOR_TOKEN, PAGE_KEYS, RESOURCE_KEY } from "../lib/data-rules.ts";
-import { lowerBound } from "./format.ts";
+import { COLOR_TOKEN, PAGE_KEYS, RESOURCE_KEY, USAGE_COST } from "../lib/data-rules.ts";
+import { fmtUsd, lowerBound } from "./format.ts";
 
 // The shell reads or validates the data before creating this instance.
 export const D: PageData = env.data!;
@@ -177,6 +177,41 @@ AREQ.forEach((r, j) => agentReqs[r[1]].push(j));
 /** Whether the timeline estimated a request: a main agent's, or a
  * subagent's, which holds one more. */
 export const estimatedReq = (r: Request | AgentRequest, subagent: boolean) => r[subagent ? 9 : 8] === 1;
+/** What the page says in place of a figure no source tells. */
+export const UNTOLD = "not recorded";
+/** Whether a session's source tells of each of `what`, types of record and
+ * their fields: a page built from records files may hold sessions whose
+ * model requests, or results, are unknown. */
+export const tells = (s: number, ...what: string[]): boolean => !what.some((k) => S[s].lacks?.includes(k));
+/** Whether a figure of the sessions shown is unknown: there are some, and the
+ * source of none tells of all of `what`. */
+export function allUntold(shown: (s: number) => boolean, ...what: string[]): boolean {
+  let some = false;
+  for (let s = 0; s < S.length; s++)
+    if (shown(s)) {
+      if (tells(s, ...what)) return false;
+      some = true;
+    }
+  return some;
+}
+/** What the page says where the sessions shown have no record of type `what`:
+ * there was none, as far as their sources tell. */
+export const none = (shown: (s: number) => boolean, what: string): string =>
+  allUntold(shown, what) ? UNTOLD : S.some((_, s) => shown(s) && !tells(s, what)) ? "None recorded" : "None";
+/** How many calls a session made, or that its source does not tell. */
+export const callCount = (s: number, n: number): string => (tells(s, "call") ? counted(n, "call") : `calls ${UNTOLD}`);
+const priced = (s: number) => tells(s, ...USAGE_COST);
+/** The sessions whose cost is unknown, said after a total cost. */
+export const untold = (): string => {
+  const n = S.filter((_, s) => !priced(s)).length;
+  return n ? ` (${UNTOLD} for ${counted(n, "session")})` : "";
+};
+/** A cost, `cost`, of a session or of a part of it, as far as the session's
+ * source lets it be told. */
+export const costOf = (s: number, cost: number): string => {
+  if (!priced(s)) return UNTOLD;
+  return fmtUsd(cost) + (S[s].lacks?.some((k) => k.startsWith("usage.")) ? ", from the counts recorded" : "");
+};
 /** What a request measures: its cost, unknown as 0; its input, all of it;
  * or its output. */
 export const reqValue = (r, m) => (m === "cost" ? r[7] || 0 : m === "input" ? r[3] + r[5] + r[6] : r[4]);

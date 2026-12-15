@@ -2,7 +2,8 @@
 // same terms as the counts of the view, and when and how the page was made.
 
 import { render } from "./render.ts";
-import { D, EXPORT_KEEP, N, P, REPORT, S, counted, noun, work } from "../data.ts";
+import { USAGE_COST } from "../../lib/data-rules.ts";
+import { D, EXPORT_KEEP, N, P, REPORT, S, counted, noun, UNTOLD, allUntold, untold, work } from "../data.ts";
 import { COST_TIP, WORK_TIP, fmtN, fmtUsd, fmtWork, priceTip } from "../format.ts";
 import { $ } from "../dom.ts";
 
@@ -13,6 +14,7 @@ function Totals() {
   const w = work(-Infinity, Infinity, () => true),
     out = P.reduce((sum, p) => sum + (p.tk ? p.tk[1] : 0), 0),
     cost = P.reduce((sum, p) => sum + (p.c || 0), 0);
+  const all = () => true;
   const built = D.built
       ? ` · built ${new Date(D.built).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`
       : "",
@@ -23,9 +25,11 @@ function Totals() {
     <>
       {`${counted(S.length, "session")} · ${counted(P.filter((p) => p.k < 3).length, "prompt")} · `}
       <span title={"The turns, " + WORK_TIP}>{fmtWork(w.turns) + " agent worktime"}</span>
-      {` · ${fmtN(out)} ${noun(out, "output token")} · `}
-      <span title={"What the turns " + COST_TIP + priceTip(w.models.keys())}>{fmtUsd(cost) + " at API prices"}</span>
-      {` · ${counted(N, "tool call")} · ${counted(D.commits.length, "commit")} · ${counted(D.prs.length, "PR")} · ${counted(D.releases.length, "release")}`}
+      {` · ${allUntold(all, "usage", "usage.output") ? `output tokens ${UNTOLD}` : `${fmtN(out)} ${noun(out, "output token")}`} · `}
+      <span title={"What the turns " + COST_TIP + priceTip(w.models.keys())}>
+        {allUntold(all, ...USAGE_COST) ? `cost ${UNTOLD}` : fmtUsd(cost) + " at API prices" + untold()}
+      </span>
+      {` · ${allUntold(all, "call") ? `tool calls ${UNTOLD}` : counted(N, "tool call")} · ${counted(D.commits.length, "commit")} · ${counted(D.prs.length, "PR")} · ${counted(D.releases.length, "release")}`}
       {built + made}
     </>
   );

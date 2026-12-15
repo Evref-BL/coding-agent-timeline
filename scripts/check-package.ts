@@ -84,6 +84,7 @@ try {
     "dist/browser/data.d.ts",
     "config.example.json",
     "docs/data.schema.json",
+    "docs/records.schema.json",
   ])
     if (!fs.existsSync(path.join(installed, file))) throw new Error(`the package has no ${file}`);
   // The page's code, minified, with what it bundles and the page's template.

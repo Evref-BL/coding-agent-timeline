@@ -153,6 +153,12 @@ const pageOf = (locator: string): PageRead | undefined => {
   return undefined;
 };
 
+/** What the source of a page's session did not tell, as the page says. */
+export const lacksOnPage = (s: SessionSource): readonly string[] => {
+  const page = pageOf(s.locator);
+  return page?.data.sessions[page.parts.get(s.locator)!.session].lacks ?? [];
+};
+
 /** Whether a locator is a page's session's or subagent's. */
 export const isPageLocator = (locator: string) => pageOf(locator) !== undefined;
 
@@ -337,7 +343,7 @@ function recordsOf(page: PageRead, i: number): SourceRecord[] {
         agent: "",
         t: t0 + t,
         id: null,
-        manual: manual === 1,
+        manual: manual === null ? null : manual === 1,
         tokensBefore: before,
       });
   for (const [t, s, attempt, retries, reason] of d.apiErrors ?? [])
@@ -385,6 +391,7 @@ export const pageReader: SourceReader = {
   projectOf: (source) => projectOfSource(source),
   current: () => null,
   lineCalls: () => ({ calls: [], results: [] }),
+  covers: () => ["turn", "message", "call", "result", "compaction", "api-error"],
   order: (sources) => sources,
   files: (source) => [source.locator, ...source.subagents.map((p) => p.locator)],
   read(sources, onRecord, select) {

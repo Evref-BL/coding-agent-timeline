@@ -286,7 +286,9 @@ take one:
 - Terms joined by `AND`, `OR`, `NOT` or `-`, and parentheses. Terms side by
   side are joined by `AND`.
 - A number equal to one, such as `calls:3`, compared with `>`, `>=`, `<` and
-  `<=`, or in a range such as `[1 TO 5]`.
+  `<=`, or in a range such as `[1 TO 5]`. A number that a session's source
+  does not tell is unknown, and passes none of them: `errors:0` keeps no
+  thread of Codex's, whose transcripts tell of no API error.
 - A word alone, looked for in every field of text.
 
 For example:
