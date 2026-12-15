@@ -562,7 +562,8 @@ test("a report holds the evidence it is given, its logs only when kept", () => {
 });
 
 test("a tool makes its own report command, its evidence read for the session's range", async () => {
-  assert.deepEqual(Object.keys(await import("@evref-bl/coding-agent-timeline")), ["report"]);
+  const library = await import("@evref-bl/coding-agent-timeline");
+  assert.deepEqual(Object.keys(library).sort(), ["pageData", "report"]);
   const bin = path.join(tmp, "lab-report.mjs");
   fs.writeFileSync(
     bin,
@@ -585,8 +586,26 @@ process.exitCode = await report(process.argv.slice(2), { command: "lab report", 
     bin,
   });
   assert.equal(r.status, 0, r.log);
-  const data = reportData(r, "report-cccc3333.html");
-  assert.deepEqual(Object.keys(data.plugins), ["pharo"]);
+  // The tool reads its report as the page does, in either packing: pages
+  // before 0.9 hold it in base64.
+  const written = path.join(r.dir, "report-cccc3333.html"),
+    data = library.pageData(written);
+  assert.deepEqual(data, reportData(r, "report-cccc3333.html"));
+  const old = path.join(r.dir, "old.html"),
+    [packed] = unpack(fs.readFileSync(written, "utf8"));
+  fs.writeFileSync(
+    old,
+    fs
+      .readFileSync(written, "utf8")
+      .replace(
+        /(<script type="text\/plain" id="data">)[^<]+/,
+        (_, open: string) => open + zlib.gzipSync(Buffer.from(packed, "utf8")).toString("base64"),
+      ),
+  );
+  assert.deepEqual(library.pageData(old), data);
+  fs.writeFileSync(old, "<html></html>");
+  assert.throws(() => library.pageData(old), { message: `${old} is not a page of the timeline` });
+  assert.deepEqual(Object.keys(data.plugins!), ["pharo"]);
   assert.deepEqual(data.evidence.slice(1), [
     {
       source: "lab-tools",

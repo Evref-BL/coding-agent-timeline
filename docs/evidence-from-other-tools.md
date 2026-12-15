@@ -75,3 +75,17 @@ process.exitCode = await report(process.argv.slice(2), {
 - It answers the exit status: 0, 1 when the report could not be built, 2 for
   a mistake in the arguments. It rejects only on an error nobody foresaw,
   which is a bug to report.
+
+To check what a report holds, such as in the tool's tests, `pageData` reads
+the data of a report or page file as the page does. It reads every packing a
+page of the same data version holds, and throws an error that says why a
+file is not read:
+
+```js
+import { pageData } from "@evref-bl/coding-agent-timeline";
+
+const { evidence } = pageData("report-aaaa1111.html");
+```
+
+The data follows [the page's contract](data.md); `evidence` holds the
+report's sections, its own first.
