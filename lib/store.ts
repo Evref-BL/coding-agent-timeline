@@ -36,7 +36,7 @@ import { compactionRequests } from "./telemetry.ts";
 export const CACHE_ENV = "CODING_AGENT_TIMELINE_CACHE";
 
 /** The shape of the store's tables. A store of another is made anew. */
-const FORMAT = 5;
+const FORMAT = 6;
 /** How much of the transcripts is read before what they hold is kept: a
  * first read that is stopped goes on from there, and holds no more. */
 const READ = 2 ** 30;
@@ -201,10 +201,12 @@ function sqlite(): typeof import("node:sqlite") | null {
   }
 }
 
+// A file's number, `ino`, is kept as a real: Windows gives some larger than
+// those SQLite gives back from an integer.
 const TABLES = `
   CREATE TABLE session (id INTEGER PRIMARY KEY, locator TEXT NOT NULL UNIQUE, host TEXT NOT NULL);
   CREATE TABLE file (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, session INTEGER NOT NULL,
-    ino INTEGER NOT NULL, size INTEGER NOT NULL, mtime REAL NOT NULL, upto INTEGER NOT NULL, tail TEXT NOT NULL);
+    ino REAL NOT NULL, size INTEGER NOT NULL, mtime REAL NOT NULL, upto INTEGER NOT NULL, tail TEXT NOT NULL);
   CREATE INDEX file_session ON file (session);
   CREATE TABLE key (key BLOB NOT NULL, file INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (key, file, at)) WITHOUT ROWID;
   CREATE INDEX key_file ON key (file, at);

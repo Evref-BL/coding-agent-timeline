@@ -501,18 +501,26 @@ describe("the store", () => {
       assert.deepEqual(readSince(askAll), []);
     });
 
-  test("makes anew a store that was removed, whether or not it is open", () => {
-    const dir = path.join(tmp, "store");
+  test("makes anew a store that was removed while it is open", (t) => {
+    if (process.platform === "win32") return t.skip("Windows removes no open file");
     askAll();
     // With the files SQLite keeps beside it left, as of a process that runs.
     const other = new DatabaseSync(storeFile()!);
-    other.prepare("SELECT count(*) FROM entry").get();
-    fs.rmSync(storeFile()!);
-    same("removed under an open one");
-    assert.deepEqual(readSince(askAll), []);
-    other.close();
+    try {
+      other.prepare("SELECT count(*) FROM entry").get();
+      fs.rmSync(storeFile()!);
+      same("removed under an open one");
+      assert.deepEqual(readSince(askAll), []);
+    } finally {
+      other.close();
+    }
+  });
+
+  test("makes anew a store that was removed but for its log", () => {
+    const dir = path.join(tmp, "store");
+    askAll();
     closeStore();
-    fs.rmSync(storeFile()!, { force: true });
+    fs.rmSync(storeFile()!);
     for (const beside of ["-wal", "-shm"]) fs.writeFileSync(`${storeFile()!}${beside}`, "left by another");
     same("removed, its log left");
     closeStore();
@@ -520,7 +528,23 @@ describe("the store", () => {
     assert.deepEqual(readSince(askAll), []);
   });
 
-  test("reads on without keeping while another command writes the store", () => {
+  test("keeps files with numbers as large as those Windows gives", () => {
+    const statSync = fs.statSync;
+    const large = mock.method(fs, "statSync", (...args: Parameters<typeof statSync>) => {
+      const st = statSync(...args) as fs.Stats;
+      st.ino += 2 ** 60;
+      return st;
+    });
+    try {
+      same("large numbers");
+      closeStore();
+      assert.deepEqual(readSince(askAll), []);
+    } finally {
+      large.mock.restore();
+    }
+  });
+
+  test("reads on without keeping while another command writes the store", async () => {
     setBounds({ wait: 50 });
     askAll();
     closeStore();
@@ -528,18 +552,16 @@ describe("the store", () => {
     try {
       other.exec("BEGIN IMMEDIATE");
       same("held");
-      return changing(transcript(B), async () => {
+      await changing(transcript(B), async () => {
         grow(B);
         same("held, and one that grew");
         other.exec("ROLLBACK");
-        other.close();
         closeStore();
         same("let go");
         assert.deepEqual(readSince(askAll), []);
       });
-    } catch (e) {
+    } finally {
       other.close();
-      throw e;
     }
   });
 
@@ -1021,7 +1043,8 @@ describe("what the MCP server keeps in memory", () => {
     }
   });
 
-  test("reads again a transcript that could not be read, once it can", async () => {
+  test("reads again a transcript that could not be read, once it can", async (t) => {
+    if (process.platform === "win32") return t.skip("Windows reads a file whatever its mode");
     const file = transcript(F);
     await changing(file, async () => {
       fs.chmodSync(file, 0o000);
