@@ -234,7 +234,11 @@ input[type="search"] {
   color: var(--ink-2);
   font-size: 12px;
   white-space: nowrap;
-  pointer-events: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
 }
 .find {
   display: inline-flex;
@@ -1806,6 +1810,53 @@ dialog.prs h3 {
 .pr-chart .med {
   stroke: var(--ink);
   stroke-width: 2;
+}
+.filter-count:hover,
+.filter-count:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+/* Two medians on their intervals, a row of the comparison. */
+.cmp-pair {
+  width: 200px;
+  height: 24px;
+}
+.cmp-pair .band {
+  fill-opacity: 0.35;
+}
+.cmp-pair .g0 .band {
+  fill: var(--k0);
+}
+.cmp-pair .g1 .band {
+  fill: var(--k1);
+}
+.cmp-pair .tick {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.cmp-pair .tick.few {
+  stroke-dasharray: 2 2;
+}
+.cmp-table td,
+.cmp-table th {
+  vertical-align: middle;
+}
+.cmp-apart {
+  color: var(--accent);
+  font-weight: 600;
+}
+dialog.prs .sw {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+dialog.prs .sw.g0 {
+  background: var(--k0);
+}
+dialog.prs .sw.g1 {
+  background: var(--k1);
 }
 .pr-chart .name {
   fill: var(--ink);

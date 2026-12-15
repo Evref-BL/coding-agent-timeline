@@ -1,11 +1,11 @@
 # Agent access
 
-Eight commands answer an agent's questions about the sessions this machine
+The commands answer an agent's questions about the sessions this machine
 keeps: what was asked, what was said, what was done, and where; and of the
 work itself, the calls counted, what the work cost, what changed around it,
-and the pull requests it went into. Each prints one JSON object on one line.
-A ninth, `page`, writes the timeline page of what they found, for the person
-to open.
+the pull requests it went into, and two ways of working side by side. Each
+prints one JSON object on one line. `page` writes the timeline page of what
+they found, for the person to open.
 
 ```sh
 coding-agent-timeline sessions                       # this folder's sessions, the last active first
@@ -16,19 +16,21 @@ coding-agent-timeline calls --tool LSP --by day      # the calls of a tool, coun
 coding-agent-timeline cost --since 2026-12-05        # what the work cost, the sessions' own agents and their subagents apart
 coding-agent-timeline events --kind plugin           # the plugins installed and updated
 coding-agent-timeline prs --state merged             # the pull requests worked on, with the work on each
+coding-agent-timeline compare --all --group host:codex  # Codex's turns and pull requests against the others'
 coding-agent-timeline page --repo shop --all         # the page of the work on a repository's pull requests
 coding-agent-timeline calls --page report-6f0c1a2b.html  # the calls of a report someone sent
 ```
 
 The status is 0 for an answer, 1 for a reference that cannot be found, with
 its reason in the JSON, and 2 for a mistake in the arguments, said on stderr.
-The same nine are an MCP server's tools: see [The MCP server](#the-mcp-server).
+The same commands are an MCP server's tools: see [The MCP server](#the-mcp-server).
 Its prompt runs [a retrospective](#a-retrospective) with them.
 
 The functions behind them return the same objects: `sessions`, `search`,
 `show`, `resolve`, and `isMissing` to tell an answer from what cannot be
 found, in `lib/access.ts`; `calls`, `events` and `prs` in `lib/work.ts`;
-`cost` in `lib/spend.ts`; `page` in `lib/page.ts`.
+`cost` in `lib/spend.ts`; `compare` in `lib/compare.ts`; `page` in
+`lib/page.ts`.
 
 ## Hosts
 
@@ -667,11 +669,13 @@ with `--repo`, a repository's:
 - `checks`: of the `n` listed whose checks ran on their last commit, how
   many failed one.
 
-Medians, not means: a few heavy pull requests would carry a mean. From five
-pull requests on, each median has a 95% `interval`, by resampling them two
-thousand times, the same resamples each time. Its high end is `null` where
-the resamples do not reach that median, and the interval absent where even
-its low end is not reached. Fewer give the median and `n` only.
+Medians, not means: a few heavy pull requests would carry a mean. From six
+pull requests on, each median has a 95% `interval`: two of the values ranked,
+which hold the median 95% of the time whatever their spread. The time to
+merge's comes from resampling them two thousand times, the same resamples
+each time: its high end is `null` where the resamples do not reach that
+median, and the interval absent where even its low end is not reached. Fewer
+give the median and `n` only.
 `--state` narrows the summary too: the time to merge of `--state merged`
 leaves out those still open, which is the bias the curve corrects. These
 figures say what the work was, not why: tool use beside an outcome is no
@@ -739,10 +743,63 @@ checkout, or on a pull request `--repo` or `--state` leaves out. The two add
 up to what `cost` answers for the same scope.
 
 In the summary, `effort` gives the median cost, worktime, waits and replies
-of the `n` pull requests with requests; `outcome`, of the `n` merged, how
+of the `n` pull requests with requests, the cost of those whose models have
+a price; `outcome`, of the `n` merged, how
 many lasted, were reverted, followed up but not reverted, are still
 `waiting` out their 14 days, or are `unknown`: GitHub did not answer all
 that may have followed them.
+
+## compare
+
+`compare` puts two ways of working side by side, by what one unit of their
+work took. `--group QUERY` keeps the sessions that pass a filter, as
+`--filter` takes one, and `--against QUERY` the second group: by default, the
+sessions the first leaves. `--split TIME` compares instead the work before a
+time with the work from it, such as before and after a change of model or of
+tools. The other options choose the sessions and the time, as for the other
+commands, and `--page` reads a page.
+
+```sh
+coding-agent-timeline compare --all --group host:codex
+coding-agent-timeline compare --all --group "subagents:>0" --against "subagents:0"
+coding-agent-timeline compare --all --split 2026-12-01
+```
+
+There are two units. A person's turn runs from their prompt to their next,
+with the notifications between and its subagents' work; a turn that made no
+model request, such as `/clear`, counts for nothing, and the asking
+session's current turn is left out. A turn is in the time asked for, or on a
+side of `--split`, by its start, and counts whole. A merged pull request is
+a group's when one of its sessions worked on it, so one may be in both; its
+merge says its time. A group's query reads each session's fields over its
+whole time.
+
+`groups` says, for each group, what keeps it, its `sessions` with a turn, its
+`turns` and `prs`, the hosts, models and projects of its turns with their
+shares, and of its pull requests how many `lasted` their 14 days. Each
+measure gives `a` and `b`: the units counted, `n`, and their `median`, or
+for a share of turns its `share`, with a 95% `interval` from six units on.
+`apart` marks the measures whose two intervals do not overlap.
+
+- `turn`: its `cost` at API list prices, left out where a model it used has
+  no price; `tokens`, model `requests`, largest `context`, the share of its
+  input `cached`, the `agent`'s time in seconds without the person's
+  answers, and the person's `reply` before it, from the end of the turn
+  before. Then the share of turns that ran `subagents`, `asked` the person,
+  or had a `failed` call: most turns have none, so their median would say
+  nothing.
+- `pr`: its `cost`, its cost per 100 changed lines, `size`, and the `agent`'s
+  time and the `person`'s, as `prs` gives them; absent where neither group
+  merged one.
+
+```json
+{"cost": {"a": {"n": 412, "median": 0.84, "interval": [0.71, 0.97]}, "b": {"n": 1630, "median": 1.32, "interval": [1.22, 1.41]}, "apart": true}}
+```
+
+A median's interval is two of the values ranked, which hold the median 95%
+of the time whatever their spread; a share's is Wilson's. The groups chose
+themselves: a difference says where to look, not what caused it. Harder
+tasks cost more in any way of working.
 
 ## page
 
@@ -784,7 +841,7 @@ the person's own: see [References](reading-the-page.md#references).
 
 ## The MCP server
 
-`coding-agent-timeline mcp` serves the nine commands as an MCP server's
+`coding-agent-timeline mcp` serves the commands as an MCP server's
 tools, over stdio. `page` is the one that writes: its tool says so to the
 host, which may ask the person first. Each tool has its command's name and
 takes its options as arguments of the same names; `search` takes its words as `words`, and `show`

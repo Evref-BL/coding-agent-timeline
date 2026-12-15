@@ -72,7 +72,7 @@ test("over time and in two groups, as charts and as tables", async () => {
   // The week's whole spend, by pull request merged in it, needs 5 merges.
   await sheet().getByRole("button", { name: "All spend" }).click();
   assert.equal(await sheet().locator("circle.mid").count(), 0);
-  assert.match(await sheet().innerText(), /merged in it, for 5 or more/i);
+  assert.match(await sheet().innerText(), /merged in it, for 6 or more/i);
   await sheet().getByLabel("Table").check();
   assert.deepEqual(await rows(), [["Mon 2 Nov", "2", "$0.04", "$1.17", "too few", "none settled, 2 waiting"]]);
   // Two groups takes its filter in the sheet, as the controls do.

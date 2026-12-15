@@ -315,6 +315,23 @@ cannot read is marked, with why beside it, and every session shows until it
 is fixed. A saved view keeps the filter. The commands take the same query
 with `--filter`.
 
+## Compare two ways of working
+
+The field's count of the sessions kept opens the comparison: the sessions
+the filter keeps against the others, by what a unit of their work took. The
+units are a person's turn, from their prompt to their next with its
+subagents' work, and a merged pull request that the group's sessions worked
+on. A line for each group says what it holds: its turns, sessions and pull
+requests, and the hosts, models and projects of its turns.
+
+Each row is a measure: its median in each group, or the share of turns that
+ran subagents, asked the person or had a failed call, with its 95% interval
+from six units on. Beside them, both groups on one scale from 0: a band for
+the interval and a tick for the median, dashed where too few units make no
+interval. ≠ marks the measures whose two intervals do not overlap. The sheet
+takes the filter in its own field. The groups chose themselves: a difference
+says where to look, not why. `compare` answers the same.
+
 ## What each pull request took
 
 The count of pull requests merged, in the counts, opens the pull request
@@ -329,13 +346,15 @@ ran on its branch, and what followed its merge. It has three views:
 - **Over time** gives, for each week, the median cost of a merged pull
   request, with its 95% interval, beside the share that lasted. It can also
   give the median cost per 100 changed lines, or all the week's spend, on a
-  branch or not, by pull request merged that week, for weeks of 5 merges or
+  branch or not, by pull request merged that week, for weeks of 6 merges or
   more. A week's share counts only the pull requests whose 14 days have run:
   a follow-up can come the next day, but a pull request lasts only after its
   days.
 - **Two groups** splits the merged pull requests by the filter, which it
-  takes in its own field: those that a session it keeps worked on, and the
-  others. Their cost is by pull request or by 100 changed lines.
+  takes in its own field: those that a session it keeps worked on, and
+  those that another session worked on; one both worked on is in both.
+  Their cost is by pull request or by 100 changed lines, left out where
+  their models have no price.
 
 **Table** shows the last two views as tables. A pull request lasted when, 14
 days after its merge, no pull request had reverted it or followed it up.

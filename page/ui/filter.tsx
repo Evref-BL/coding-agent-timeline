@@ -7,6 +7,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { $, keepInView } from "../dom.ts";
 import { typeFilter, typedFilter } from "../controls.ts";
 import { filterCount, filterProblem } from "../filter.ts";
+import { openCompare } from "./compare.tsx";
 import { FIELDS } from "../../lib/filter.ts";
 
 const HOW =
@@ -61,9 +62,16 @@ function Filter() {
         onFocus={place}
       />
       {shown ? (
-        <span class="filter-count" aria-hidden="true">
+        // The count opens the sessions kept against the others.
+        <button
+          type="button"
+          class="filter-count"
+          title="Compare the sessions kept with the others"
+          aria-label={`${shown} sessions kept: compare them with the others`}
+          onClick={(e) => openCompare(e.currentTarget)}
+        >
           {shown}
-        </span>
+        </button>
       ) : null}
       <span class="float-note" id="filterNote" role="status" title={problem} ref={note}>
         {problem}

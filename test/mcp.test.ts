@@ -74,7 +74,7 @@ after(async () => {
 });
 
 describe("the MCP server", () => {
-  test("serves the nine commands as tools of their names, with their arguments, all but page read-only", async () => {
+  test("serves the commands as tools of their names, with their arguments, all but page read-only", async () => {
     const { tools } = await client.listTools();
     assert.deepEqual(
       tools.map((t) => [t.name, t.title, t.annotations?.readOnlyHint, t.annotations?.openWorldHint]),
@@ -87,6 +87,7 @@ describe("the MCP server", () => {
         ["cost", "Break Down Cost", true, false],
         ["events", "List Events", true, false],
         ["prs", "List Pull Requests", true, true],
+        ["compare", "Compare Ways of Working", true, true],
         ["page", "Write Timeline Page", false, true],
       ],
     );

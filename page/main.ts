@@ -33,6 +33,7 @@ import { HIST, applyFolds, folds, ours, restoreSel, setFold, setRestoring } from
 import "./ui/popover.tsx";
 import { mountKeys } from "./ui/keys.tsx";
 import { mountPrs } from "./ui/prs.tsx";
+import { mountCompare } from "./ui/compare.tsx";
 import { mountLocations } from "./ui/locations.tsx";
 import { mountOrder } from "./ui/order.tsx";
 import { mountHidden } from "./ui/hidden.tsx";
@@ -80,6 +81,7 @@ mountProject();
 mountFilter();
 mountKeys();
 mountPrs();
+mountCompare();
 mountLocations();
 mountOrder();
 mountHidden();

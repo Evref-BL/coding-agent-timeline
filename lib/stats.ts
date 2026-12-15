@@ -1,11 +1,14 @@
-// Statistics for few, skewed figures, such as a few tens of pull requests:
-// medians with bootstrap intervals, and Kaplan–Meier for a time some units
-// have not reached yet. An answer is the same each time: the resamples come
-// from a fixed seed.
+// Statistics for skewed figures, such as a few tens of pull requests or
+// thousands of turns: medians with their intervals, and Kaplan–Meier for a
+// time some units have not reached yet. An answer is the same each time: a
+// median's interval comes from the ranked values, and the bootstrap's
+// resamples from a fixed seed.
 
-/** How many resamples an interval takes, and how many units it needs. */
+/** How many units an interval needs: under six, no pair of ranked values
+ * holds the median 95% of the time. And how many resamples the bootstrap
+ * takes. */
+export const MIN_UNITS = 6;
 export const RESAMPLES = 2000;
-export const MIN_UNITS = 5;
 
 /** Numbers in [0, 1) from a seed, the same for the same seed: mulberry32. */
 function seeded(seed: number): () => number {
@@ -34,6 +37,46 @@ export function median(xs: readonly number[]): number {
   const s = [...xs].sort((a, b) => a - b),
     m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+/**
+ * The 95% interval of the median of `xs`, from the values ranked: the k-th
+ * smallest and the k-th largest, k the most for which fewer than k of n
+ * coin tosses come up heads 2.5% of the time or less. The median lies
+ * between them at least 95% of the time, whatever the values' spread, and
+ * it takes a sort, not thousands of resamples. Null under MIN_UNITS.
+ */
+export function medianInterval(xs: readonly number[]): [low: number, high: number] | null {
+  const n = xs.length,
+    all = n * Math.LN2;
+  // The chance of fewer than k heads, and the log of n choose k.
+  let below = 0,
+    logChoose = 0,
+    k = 0;
+  while (k < n / 2) {
+    const exactly = Math.exp(logChoose - all);
+    if (below + exactly > 0.025) break;
+    below += exactly;
+    logChoose += Math.log(n - k) - Math.log(k + 1);
+    k++;
+  }
+  if (k === 0) return null;
+  const sorted = [...xs].sort((a, b) => a - b);
+  return [sorted[k - 1], sorted[n - k]];
+}
+
+/**
+ * The 95% interval of a share, `k` of `n` units: Wilson's, which stays in
+ * 0 to 1 and holds for shares near either end. Null under MIN_UNITS.
+ */
+export function shareInterval(k: number, n: number): [low: number, high: number] | null {
+  if (n < MIN_UNITS) return null;
+  const z = 1.959964,
+    p = k / n,
+    zz = (z * z) / n,
+    mid = (p + zz / 2) / (1 + zz),
+    half = (z * Math.sqrt((p * (1 - p)) / n + zz / (4 * n))) / (1 + zz);
+  return [Math.max(0, mid - half), Math.min(1, mid + half)];
 }
 
 /**

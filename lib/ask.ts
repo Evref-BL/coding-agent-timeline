@@ -10,6 +10,7 @@ import { fieldNames } from "./filter.ts";
 import { dayNumber, timeOf } from "./time.ts";
 import { shippedPlugins } from "./build.ts";
 import { page } from "./page.ts";
+import { compare } from "./compare.ts";
 import { cost } from "./spend.ts";
 import { calls, events, prs } from "./work.ts";
 
@@ -161,6 +162,23 @@ export const COMMANDS = {
       ...WHERE,
       session: SESSION,
       limit: { type: "count", help: "at most this many pull requests (default 10)" },
+    },
+  },
+  compare: {
+    help: "Two ways of working compared, by what one unit of their work took: the sessions a filter keeps against those another keeps, or those it leaves; or the work before a time against the work after it. For each group, its sessions, a person's turns (a prompt and all the agent did up to the next, its subagents' work included) and merged pull requests, with the hosts, models and projects of its turns. For each measure, the median, or the share of units that have it, with its 95% interval from 6 units on and how many units it counts: of a turn, its cost at API list prices, tokens, requests, largest context, share of input read from the cache, the agent's time and the person's reply before it, and the share of turns that ran subagents, asked the person, or had a failed call; of a merged pull request, its cost, cost per 100 changed lines, the agent's time and the person's, and how many lasted 14 days. Costs are in US dollars, times in seconds. `apart` marks the measures whose two intervals share no value. The groups chose themselves: a difference says where to look, not what caused it.",
+    args: {
+      group: {
+        type: "string",
+        help: "the first group: the sessions that pass this filter, as --filter takes, such as host:codex or subagents:>0",
+      },
+      against: {
+        type: "string",
+        help: "the second group: the sessions that pass this filter; by default, those --group leaves",
+      },
+      split: { type: "time", help: "instead of filters, the work before this time against the work from it" },
+      ...WHERE,
+      session: SESSION,
+      page: PAGE,
     },
   },
   page: {
@@ -330,6 +348,10 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         order: str("order"),
         limit,
       });
+    case "compare":
+      return shippedPlugins().then((plugins) =>
+        compare({ ...scope, group: str("group"), against: str("against"), split: time("split"), plugins }),
+      );
     case "page":
       return page({ ...scope, repo: str("repo"), marks: list("mark"), plugins: list("plugin"), out: str("out") });
     case "show":
