@@ -977,7 +977,7 @@ export function sessions(o: Scope & { limit?: number }): SessionsAnswer | Missin
     turns.set(r.session, (turns.get(r.session) ?? 0) + 1);
   };
   try {
-    const got = scoped(o, (sources) => readAll(sources, onRecord, () => false));
+    const got = scoped(o, (sources) => readAll(sources, onRecord, () => false, { lean: true }));
     const inWin = got.sessions.filter((s) => inWindow(s, o));
     const redact = secretsRedactor();
     const lines: { at: number; line: SessionLine | UnreadableLine }[] = inWin.map((s) => ({

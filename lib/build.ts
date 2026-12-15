@@ -32,10 +32,11 @@ import { coverageLine, readTranscripts } from "./transcripts.ts";
 import type { Plugin } from "./types.ts";
 import { checkEvidence, evidenceItems, reportEvidence } from "./build/evidence.ts";
 import type { EvidenceGiven } from "./build/evidence.ts";
-import { addEffort, fed, ofPage, prsScope } from "./build/effort.ts";
+import { addEffort, fed, pagePrs, prsScope } from "./build/effort.ts";
 import { prsFeed } from "./work.ts";
 import { joinForges } from "./build/forges.ts";
-import { sourcesFor } from "./build/scope.ts";
+import { sourcesFor, windowed } from "./build/scope.ts";
+import { discoverAll } from "./discovery.ts";
 import type { PageScope } from "./build/scope.ts";
 import { placeSessions } from "./build/sessions.ts";
 import {
@@ -247,17 +248,17 @@ async function written({
   keep = null,
   who = null,
   evidence: given = null,
-  page = null,
+  page: asked = null,
 }: BuildOptions = {}): Promise<string> {
   // A report whose plugins are named, or a page, needs nothing of
   // config.json, which may be another tool's in a folder it runs in.
-  const config: Config = (session && pluginNames != null) || page ? {} : loadConfig(dir);
+  const config: Config = (session && pluginNames != null) || asked ? {} : loadConfig(dir);
   const plugins = await loadPlugins(
     pluginNames ?? config.plugins ?? [],
     pluginNames != null ? "--plugin" : "config.json",
   );
   for (const item of evidenceItems(given)) if (typeof item !== "function") checkEvidence(item);
-  since = page ? "" : since || config.since;
+  since = asked ? "" : since || config.since;
   const cache = path.join(dir, ".data.json");
   if (since && dayNumber(since) === null)
     throw new BuildError(`--since is to be a day such as 2026-10-01, not ${JSON.stringify(since)}`);
@@ -276,7 +277,7 @@ async function written({
   }
   // Before the long read, so that a missing author stops it; a page takes
   // git's author, else anyone's commits.
-  const me = session ? null : authorPattern(config, dir, !!page);
+  const me = session ? null : authorPattern(config, dir, !!asked);
   const reader = callReader(plugins);
   // Every plugin's failure rules, whichever add their lanes: a message gets
   // the same class on a page, in a report and in the agent commands.
@@ -284,15 +285,22 @@ async function written({
   // A report blanks what identifies the machine and its user.
   const redact = session ? redactor(who ?? identity()) : null;
 
-  // What each pull request took is read, in a build of every session, from
-  // the same records as they are read: prs reads no transcript again, and
-  // keeps none. A page reads only its own sessions: prs reads its window.
-  const sources = sourcesFor(session, page);
+  // What each pull request took is read from the same records as they are
+  // read: prs reads no transcript again, and keeps none. One of a page may
+  // have been worked on from other sessions: those of the page's window are
+  // read in the same pass, for that alone.
+  const sources = sourcesFor(session, asked);
+  const page = asked && windowed(asked, sources);
   const effort = !session && github && !!(page ? page.github : config.github?.user);
-  const feed = effort && !page ? prsFeed({ all: true, ...prsScope(since), refresh }, sources) : null;
+  const feed = !effort
+    ? null
+    : page
+      ? prsFeed(pagePrs(page, refresh), discoverAll())
+      : prsFeed({ all: true, ...prsScope(since), refresh }, sources);
   const read = readTranscripts(sources, reader, {
     keepArgs: spans,
     ...(feed && { also: feed.onRecord }),
+    ...(feed && page && { beside: feed.sources }),
     ...(session && {
       deep: (s: string) => s === session.id,
       redact,
@@ -378,9 +386,7 @@ async function written({
   });
 
   // What each pull request took, from GitHub as prs reads it.
-  const prSpend = effort
-    ? addEffort(forges.prs, placed, feed ? fed(feed, read.sessions) : ofPage(placed, refresh))
-    : null;
+  const prSpend = feed ? addEffort(forges.prs, placed, fed(feed, read.known)) : null;
   const agentPrompts = subagentTurns(read, placed, calls);
   const { requests, agentRequests } = requestsOf(read, placed, turns, calls, agentPrompts);
   const data: PageData = {

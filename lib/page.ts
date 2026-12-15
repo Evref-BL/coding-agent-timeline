@@ -96,12 +96,7 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
     try {
       found = scoped(
         o,
-        (sources) =>
-          readAll(
-            sources,
-            () => {},
-            () => false,
-          ),
+        (sources) => readAll(sources, null, () => false, { lean: true }),
         undefined,
         plugins,
       ).sessions.filter((s) => inWindow(s, o));

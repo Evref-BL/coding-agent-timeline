@@ -6,12 +6,14 @@ import { callReader } from "../calls.ts";
 import { failures } from "../failures.ts";
 import type { FilterData } from "../filter.ts";
 import { localDay } from "../time.ts";
-import { addEffort, ofPage } from "./effort.ts";
+import { addEffort, fed, pagePrs } from "./effort.ts";
 import { forgeWindow, joinForges } from "./forges.ts";
 import type { ForgesTaken } from "./forges.ts";
 import { readTranscripts } from "../transcripts.ts";
 import type { Plugin } from "../types.ts";
-import { sourcesFor } from "./scope.ts";
+import { discoverAll } from "../discovery.ts";
+import { prsFeed } from "../work.ts";
+import { sourcesFor, windowed } from "./scope.ts";
 import type { PageScope } from "./scope.ts";
 import { placeSessions } from "./sessions.ts";
 import { agentsOf, compactionsOf, eventsOf, placeCalls, placeTurns } from "./turns.ts";
@@ -27,10 +29,15 @@ export function sessionsData(
   forges?: ForgesTaken,
   effort = false,
 ): FilterData {
-  const page: PageScope = { sessions: ids, window, id: "" };
+  const asked: PageScope = { sessions: ids, window, id: "" };
+  const sources = sourcesFor(null, asked);
+  const page = windowed(asked, sources);
   const reader = callReader(plugins);
   const { failClass, failPattern } = failures(plugins);
-  const read = readTranscripts(sourcesFor(null, page), reader);
+  // A pull request may have been worked on from other sessions: those of
+  // the window are read in the same pass, for what it took alone.
+  const feed = effort && forges ? prsFeed(pagePrs(page, false), discoverAll()) : null;
+  const read = readTranscripts(sources, reader, feed ? { also: feed.onRecord, beside: feed.sources } : {});
   // A session that holds no prompt or call is in no page.
   if (![...read.sessions.values()].some((s) => ids.has(s.id) && s.start !== null))
     return { t0: 0, projects: [], sessions: [], prompts: [], tools: [], calls: [] };
@@ -65,7 +72,7 @@ export function sessionsData(
     data.repos = joined.repos;
     data.commits = joined.commits;
     data.prs = joined.prs;
-    if (effort) addEffort(data.prs, placed, ofPage(placed, false));
+    if (feed) addEffort(data.prs, placed, fed(feed, read.known));
   }
   return data;
 }

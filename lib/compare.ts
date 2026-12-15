@@ -108,17 +108,7 @@ export function compare(o: CompareOptions): CompareAnswer | Missing {
     fb = o.against !== undefined ? groupFilter(o.against, "against") : null;
   let got;
   try {
-    got = scoped(
-      o,
-      (sources) =>
-        readAll(
-          sources,
-          () => {},
-          () => false,
-        ),
-      undefined,
-      o.plugins,
-    );
+    got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }), undefined, o.plugins);
   } catch (e) {
     if (e instanceof NotFound) return e.missing;
     throw e;

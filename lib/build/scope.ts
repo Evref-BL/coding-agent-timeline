@@ -1,7 +1,7 @@
 // The build's scope: what it reads, from the one discovery path the agent
 // commands take, for the whole timeline, a session's report or a page of
 // some sessions.
-import { discoverAll, neededFor } from "../discovery.ts";
+import { discoverAll, neededFor, readAll } from "../discovery.ts";
 import type { SessionSource } from "../sources.ts";
 
 /** A page of some sessions, which `page` writes: the sessions, by their
@@ -19,6 +19,11 @@ export interface PageScope {
   marks?: readonly string[];
   github?: string | null;
   held?: (holds: PageHolds, window: [number, number]) => void;
+}
+
+/** A page whose window is known. */
+export interface WindowedPage extends PageScope {
+  window: readonly [number, number];
 }
 
 /** What a page holds: its sessions, turns, calls, commits, pull requests
@@ -39,4 +44,19 @@ export function sourcesFor(session: SessionSource | null, page: PageScope | null
   const found = discoverAll();
   if (session) return neededFor(found, new Set([session.id]));
   return page ? neededFor(found, page.sessions) : found;
+}
+
+/** A page with the window it holds: an end not given is its sessions' first
+ * record or their last, a minute wider, so that what starts or ends there is
+ * not cut. */
+export function windowed(page: PageScope, sources: SessionSource[]): WindowedPage {
+  let [from, to] = page.window;
+  if (from === null || to === null) {
+    const own = [...readAll(sources, null, () => false, { lean: true }).sessions.values()].filter(
+      (s) => page.sessions.has(s.id) && s.start !== null,
+    );
+    from ??= own.length ? Math.min(...own.map((s) => s.start!)) - 60 : 0;
+    to ??= own.length ? Math.max(...own.map((s) => s.end!)) + 60 : 0;
+  }
+  return { ...page, window: [from, Math.max(to, from + 60)] };
 }

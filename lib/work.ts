@@ -22,7 +22,7 @@ import {
   stamp,
 } from "./access.ts";
 import type { Found, InScope, Scope, ScopeAnswer } from "./access.ts";
-import { NotFound, discover, discoverAll, readAll, readerOf, refOf } from "./discovery.ts";
+import { NotFound, discover, discoverAll, filesOf, readAll, readerOf, refOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
 import { shellOf, waitsForUser } from "./calls.ts";
 import { ArgumentError } from "./errors.ts";
@@ -359,7 +359,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   try {
     const got = scoped(
       o,
-      (sources, want) => readAll(sources, onRecord, want ? wanted : () => false, { kept: true }),
+      (sources, want) => readAll(sources, want ? onRecord : null, want ? wanted : () => false, { lean: true }),
       found,
     );
     const ids = new Set(got.sessions.map((s) => s.id));
@@ -431,6 +431,7 @@ function inputsOf(list: Call[], found: SessionSource[]) {
         want.delete(key);
       },
       () => select,
+      { lean: true },
     );
   };
   const needles = [...want.values()].map((c) => Buffer.from(`"${c.id}"`));
@@ -707,7 +708,7 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
     };
     const got: InScope = scoped(
       { all: true, since: o.since, until: o.until, ...(page && { page: o.page }) },
-      (sources, want) => readAll(sources, onRecord, want ? wanted : () => false),
+      (sources, want) => readAll(sources, want ? onRecord : null, want ? wanted : () => false, { lean: true }),
       found,
     );
 
@@ -718,16 +719,7 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
       const all =
         o.since === undefined && o.until === undefined
           ? got.sessions
-          : scoped(
-              { all: true },
-              (sources) =>
-                readAll(
-                  sources,
-                  () => {},
-                  () => false,
-                ),
-              found,
-            ).sessions;
+          : scoped({ all: true }, (sources) => readAll(sources, null, () => false, { lean: true }), found).sessions;
       const first = new Map<string, Found>();
       for (const s of all)
         if (s.version) {
@@ -789,9 +781,9 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
 }
 
 /** The tags of the repositories that hold the folders, each repository
- * once, its worktrees with it: when each was made, and its name. A folder
- * is looked into once it answered `check`, which leaves out those that did
- * not. */
+ * once, its worktrees with it: when each was made, and its name. Two clones
+ * of one name give a tag once. A folder is looked into once it answered
+ * `check`, which leaves out those that did not. */
 function tagsIn(cwds: Iterable<string>, check: FolderCheck): { t: number; kind: "release"; what: string }[] {
   const tops = new Map<string, Held>();
   for (const [cwd, held] of checkoutsOf(cwds, check)) if (held && isDir(cwd)) tops.set(held.top, held);
@@ -800,17 +792,18 @@ function tagsIn(cwds: Iterable<string>, check: FolderCheck): { t: number; kind: 
     const at = repoAt(top, tops.get(top)!.gitDir);
     if (at && !commons.has(at[1])) commons.set(at[1], at[0]);
   }
-  const out: { t: number; kind: "release"; what: string }[] = [];
+  const out = new Map<string, { t: number; kind: "release"; what: string }>();
   for (const [common, top] of commons) {
     // A repository is named after its main checkout, which holds its git folder.
     const name = path.basename(path.basename(common) === ".git" ? path.dirname(common) : top);
     const refs = git(["for-each-ref", "--format=%(creatordate:unix)\t%(refname:short)", "refs/tags"], top);
     for (const line of refs.split("\n")) {
       const [t, tag] = line.split("\t");
-      if (tag && Number(t) > 0) out.push({ t: Number(t), kind: "release", what: `tagged ${name} ${tag}` });
+      if (tag && Number(t) > 0)
+        out.set(`${t} ${name} ${tag}`, { t: Number(t), kind: "release", what: `tagged ${name} ${tag}` });
     }
   }
-  return out;
+  return [...out.values()];
 }
 
 // --- prs --------------------------------------------------------------------
@@ -1848,30 +1841,17 @@ export interface PrFigures {
   last: number | null;
 }
 
-/** What each pull request the sessions in scope worked on took, as prs
- * says it, by owner/name#number in lower case, and what the requests in
- * scope cost on pull requests and on none; null where the scope names what
- * cannot be found. Asks the forge as prs does, and keeps its answers. */
-export function prFigures(o: PrsOptions, answer: Answer = answering, sized?: (key: string) => boolean): Figures | null {
-  let work: PrWork;
-  try {
-    work = prWork(o, answer, true);
-  } catch (e) {
-    if (e instanceof NotFound) return null;
-    throw e;
-  }
-  return figuresOf(work, o, sized);
-}
-
-/** What prFigures answers. */
+/** What each pull request took, by owner/name#number in lower case, and what
+ * the requests in scope cost on pull requests and on none. */
 export interface Figures {
   figures: Map<string, PrFigures>;
   spend: NonNullable<PrsAnswer["spend"]>;
 }
 
-/** prFigures read from another read of the transcripts, as it goes: that
- * read gives `onRecord` each record of `found`, then `figures` the sessions
- * it read, and which pull requests to ask the size and what followed of. A
+/** What each pull request the sessions worked on took, as prs says it, taken
+ * from another read of the transcripts, as it goes: that read gives
+ * `onRecord` each record of `sources`, then `figures` the sessions it read,
+ * and which pull requests to ask the size and what followed of. A
  * transcript last changed before the time asked for holds nothing of it,
  * and is left out, as prs's own read leaves it out. */
 export function prsFeed(o: PrsOptions, found: SessionSource[], answer: Answer = answering) {
@@ -1880,13 +1860,10 @@ export function prsFeed(o: PrsOptions, found: SessionSource[], answer: Answer = 
   if (reading.done) throw new Error("prs read nothing");
   const { onRecord } = reading.value;
   const recent = found.filter((s) => o.since === undefined || s.updated >= o.since);
-  // A record names the file it came from: a Codex thread's later rollouts
-  // too, which its reader lists.
-  const locators = new Set(
-    recent.flatMap((s) => [s.locator, ...s.subagents.map((a) => a.locator), ...readerOf(s).files(s)]),
-  );
+  const locators = filesOf(recent);
   const ids = new Set(recent.map((s) => s.id));
   return {
+    sources: recent,
     onRecord: (r: SourceRecord) => {
       if (locators.has(r.locator)) onRecord(r);
     },
@@ -2070,7 +2047,13 @@ function prWork(o: PrsOptions, answer: Answer = answering, effort = false): PrWo
   const reading = steps.next();
   if (reading.done) return reading.value;
   const { onRecord, wanted } = reading.value;
-  const done = steps.next(scoped(o, (sources, want) => readAll(sources, onRecord, want ? wanted : () => false), found));
+  const done = steps.next(
+    scoped(
+      o,
+      (sources, want) => readAll(sources, want ? onRecord : null, want ? wanted : () => false, { lean: true }),
+      found,
+    ),
+  );
   if (!done.done) throw new Error("prs read twice");
   return done.value;
 }

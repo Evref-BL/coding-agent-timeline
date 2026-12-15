@@ -9,7 +9,7 @@ import { COMMIT_OUT, GIT_COMMIT } from "./git.ts";
 import { BuildError } from "./errors.ts";
 import { ALREADY_OPEN, MR_URL, OPENING, PR_URL, shortRepo } from "./forges.ts";
 import { opener } from "./shell.ts";
-import { discoverAll, matching, refOf } from "./discovery.ts";
+import { discoverAll, filesOf, matching, refOf, stored } from "./discovery.ts";
 import { READERS } from "./hosts/index.ts";
 import type { Redactor } from "./redact.ts";
 import type { Coverage, HostName, MessageRecord, Session, SessionSource, SourceRecord } from "./sources.ts";
@@ -128,13 +128,15 @@ const PROMPTS: ReadonlySet<string> = new Set<PromptKind>(["human", "command", "s
 /** What readTranscripts reads besides the sessions: `keepArgs` keeps each
  * call's arguments, `deep` takes the sessions to keep in depth, and
  * `redact` blanks those as they are read; `exact` false reads the sessions
- * given alone, as the reader's ReadOptions say; `also` takes each record. */
+ * given alone, as the reader's ReadOptions say; `also` takes each record,
+ * and those of `beside`, sessions read in the same pass for it alone. */
 export interface ReadOptions {
   keepArgs?: boolean;
   deep?: (sid: string) => boolean;
   redact?: Redactor | null;
   exact?: boolean;
   also?: (r: SourceRecord) => void;
+  beside?: SessionSource[];
 }
 
 /** What subagents were told: their session, agent, time and text. */
@@ -146,6 +148,8 @@ export interface SubPrompt {
   text: string;
 }
 
+const NONE = () => false;
+
 /** Everything the page and the spans take from the sessions given, read
  * with their host's reader. `keepArgs` keeps each call's arguments, long
  * strings cut; `deep` keeps them, and each call's answer, for the sessions it
@@ -153,7 +157,7 @@ export interface SubPrompt {
 export function readTranscripts(
   sources: SessionSource[],
   { detailOf, pluginFields }: Pick<CallReader, "detailOf" | "pluginFields">,
-  { keepArgs = false, deep = () => false, redact = null, exact = true, also }: ReadOptions = {},
+  { keepArgs = false, deep = NONE, redact = null, exact = true, also, beside = [] }: ReadOptions = {},
 ) {
   // A deep session's calls and answers are redacted as they are read, before
   // anything clips them: a path cut in two would no longer read as one.
@@ -252,8 +256,12 @@ export function readTranscripts(
     });
   };
 
+  const asked = new Set(sources.map((s) => s.locator));
+  const others = beside.filter((s) => !asked.has(s.locator));
+  const apart = filesOf(others);
   const onRecord = (r: SourceRecord) => {
     also?.(r);
+    if (apart.has(r.locator)) return;
     seq += 1;
     switch (r.type) {
       case "turn": {
@@ -373,16 +381,25 @@ export function readTranscripts(
   // Each host's sessions, read by its reader, the hosts in one order
   // whatever the sources', so that what is built does not depend on it.
   const coverage: Coverage[] = [];
+  const known = new Map<string, Session>();
   for (const host of Object.keys(READERS) as HostName[]) {
-    const list = sources.filter((s) => s.host === host);
+    const list = [...sources, ...others].filter((s) => s.host === host);
     if (!list.length) continue;
-    const read = READERS[host].read(list, onRecord, undefined, { exact });
-    for (const [sid, s] of read.sessions) sessions.set(sid, s);
-    coverage.push(...read.coverage);
+    // A deep session's answers are read whole; the store keeps them lean.
+    const read =
+      (exact && deep === NONE && stored(READERS[host], list, onRecord)) ||
+      READERS[host].read(list, onRecord, undefined, { exact });
+    for (const [sid, s] of read.sessions) {
+      known.set(sid, s);
+      if (!s.source || !apart.has(s.source.locator)) sessions.set(sid, s);
+    }
+    coverage.push(...read.coverage.filter((c) => !apart.has(c.locator)));
   }
   return {
     coverage,
     sessions,
+    /** Every session the read told of, those read beside included. */
+    known,
     said,
     prompts,
     calls,

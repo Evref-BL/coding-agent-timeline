@@ -325,27 +325,86 @@ export interface Coverage {
   error: string | null;
 }
 
+/** What is said of sessions in several places, together: of each, the
+ * earliest start, the last end, each folder, and what the first that says
+ * it says; but its title and its version, which are the last's. */
+function together(said: Iterable<ReadonlyMap<string, Session>>): Map<string, Session> {
+  const out = new Map<string, Session>();
+  for (const view of said)
+    for (const [id, b] of view) {
+      const a = out.get(id);
+      if (!a) {
+        out.set(id, { ...b, cwds: new Set(b.cwds) });
+        continue;
+      }
+      if (b.start !== null) a.start = Math.min(a.start ?? Infinity, b.start);
+      if (b.end !== null) a.end = Math.max(a.end ?? -Infinity, b.end);
+      if (a.cwd === null && b.cwd !== null) [a.cwd, a.project, a.folder] = [b.cwd, b.project, b.folder];
+      for (const c of b.cwds) a.cwds.add(c);
+      a.source = b.source ?? a.source;
+      a.folder ??= b.folder;
+      a.client ??= b.client;
+      a.fork ??= b.fork;
+      a.version = b.version ?? a.version;
+      a.title = b.title ?? a.title;
+      a.name = b.name ?? a.name;
+      a.copiedTitle = b.copiedTitle ?? a.copiedTitle;
+      a.copiedName = b.copiedName ?? a.copiedName;
+    }
+  return out;
+}
+
+/** What sessions are, from what the files of each one given, in the order
+ * they are read in, say of those they name: one given by its own files, and
+ * by the others' too where its own could not be read whole, `partly`; the
+ * others by those that name them. */
+export function told(
+  given: Iterable<{ source: SessionSource; says: ReadonlyMap<string, Session>; partly: boolean }>,
+): Map<string, Session> {
+  const own: Map<string, Session>[] = [],
+    others: Map<string, Session>[] = [],
+    sources = new Map<string, SessionSource>(),
+    partly = new Set<string>();
+  for (const { source, says, partly: part } of given) {
+    sources.set(source.id, source);
+    if (part) partly.add(source.id);
+    own.push(new Map([...says].filter(([id]) => id === source.id)));
+    others.push(new Map([...says].filter(([id]) => id !== source.id)));
+  }
+  const out = together(others),
+    theirs = together(own);
+  for (const [id, source] of sources) {
+    const says = [theirs, ...(partly.has(id) ? [out] : [])].flatMap((m) => m.get(id) ?? []);
+    out.delete(id);
+    for (const [, s] of together(says.map((x) => new Map([[id, x]])))) out.set(id, { ...s, source });
+  }
+  return out;
+}
+
 /** How a read reads: `exact`, the default, reads each session with those it
  * may have copied, so that its records are those it gives read with the
  * others of its folder; not exact, only the sessions given are read, faster,
  * and a fork's copies of records whose session is not read are its own, as
- * a list of the sessions' times and titles can have them. `with`, sessions
- * an exact read also reads for the given ones' sake, as it reads those they
- * may have copied, without handing on their records: the given ones then
- * give the records they give when read with those, in their order. */
+ * a list of the sessions' times and titles can have them. */
 export interface ReadOptions {
   exact?: boolean;
-  with?: SessionSource[];
+  /** The sessions known to share records with those given, as the keys of
+   * their files tell: read for their sake, without handing on their
+   * records, in place of those an exact read would look for. */
+  sharing?: SessionSource[];
+  /** With `sharing`, the lines of their files that may hold what the
+   * sessions given share, by where each starts: no other is read. Null for
+   * a file any line of which may. */
+  lines?: ReadonlyMap<string, readonly number[] | null>;
 }
 
 /** What a read answers, beside the records it handed on. */
 export interface ReadResult {
   sessions: Map<string, Session>;
   coverage: Coverage[];
-  /** The files of sessions not given that the given ones' records depend
-   * on: those it read for their sake, as those they copied, and those it
-   * could not read that they may have copied. */
-  besides?: string[];
+  /** Of a read given `sharing`, what the files of each session read say of
+   * the sessions they name, by its locator. */
+  views?: ReadonlyMap<string, ReadonlyMap<string, Session>>;
 }
 
 /** What a line a read can do without holds: an agent's response, with its
@@ -421,6 +480,17 @@ export interface SourceReader {
    * only, as far as the first `head` bytes of its file, where given.
    * Without it, a transcript's bytes are its file's. */
   bytes?(locator: string, head?: number): Buffer;
+  /** What a file of a session's, from byte `from` on, holds that another
+   * session's may hold too: the ids of its records and of the sessions they
+   * name, as a read that tells copies apart looks for them, each with the
+   * lines that hold it, by where they start; and the end of the last line
+   * read whole, from which a later call goes on. A host whose sessions say
+   * what they copied has none. */
+  keysOf?: (file: string, from: number) => { keys: Map<string, number[]>; to: number };
+  /** What a read of a session depends on beside its own files: other
+   * files, as those of the session it was forked from, where they are here;
+   * and what else it takes, as its title from the host's list of them. */
+  inputs?(source: SessionSource): { files: string[]; values: (string | null)[] };
   /** The sessions given, in the order a read of them hands them on. */
   order(sources: SessionSource[]): SessionSource[];
   /** The files a session's records are read from, its subagents' included:

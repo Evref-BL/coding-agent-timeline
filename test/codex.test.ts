@@ -15,6 +15,7 @@ import { resolve, search, sessions, show } from "../lib/access.ts";
 import type { Missing, ResolveAnswer, SearchAnswer, SessionsAnswer, TurnAnswer } from "../lib/access.ts";
 import type { CallsAnswer } from "../lib/work.ts";
 import { codex } from "../lib/hosts/codex.ts";
+import { closeStore } from "../lib/store.ts";
 import type { CallRecord, MessageRecord, ResultRecord, SourceRecord, UsageRecord } from "../lib/sources.ts";
 import { CODEX, Rollout, makeCodex, makeCountsOnly, meta, write } from "./fixture/codex.ts";
 
@@ -506,6 +507,8 @@ describe("the agent commands, on Codex's threads", () => {
       const r = resolve(`codex:${M}/msg_u1`) as Missing;
       assert.equal(r.error, "unreadable");
       assert.match(r.message, /rollout-2026-11-04T08-00-00-.*EACCES/);
+      // Not from what was read of it while it could be.
+      closeStore();
       const listed = found<SessionsAnswer>(sessions({ all: true })).sessions.find((x) => x.ref === `codex:${M}`);
       assert.match((listed as { unreadable?: string }).unreadable ?? "", /EACCES/);
     } finally {

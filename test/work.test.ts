@@ -18,7 +18,6 @@ import {
   changeKind,
   events,
   forgeFacts,
-  prFigures,
   prs,
   prsFeed,
   revertTarget,
@@ -27,7 +26,7 @@ import {
 import { discoverAll, readAll } from "../lib/discovery.ts";
 import { readTranscripts } from "../lib/transcripts.ts";
 import { callReader } from "../lib/calls.ts";
-import type { CallsAnswer, CallsOptions, EventsAnswer, PrsAnswer } from "../lib/work.ts";
+import type { CallsAnswer, CallsOptions, EventsAnswer, PrLine, PrsAnswer } from "../lib/work.ts";
 import { ALREADY_OPEN, couldOpen, openedWhileRan } from "../lib/forges.ts";
 import { cost } from "../lib/spend.ts";
 import type { CostAnswer } from "../lib/spend.ts";
@@ -351,6 +350,23 @@ describe("events", () => {
         ["plugin", "installed pharo@x", "", 1],
       ],
     );
+  });
+
+  test("tells a tag once where two clones of one name hold it", () => {
+    const clone = path.join(home, "elsewhere", "repo"),
+      X = "eeee9999-0000-4000-8000-000000000001",
+      file = path.join(projects, folderOf(clone), `${X}.jsonl`);
+    execFileSync("git", ["clone", "-q", repo, clone]);
+    put(file, session(X, clone).prompt(T(15), "Look here").lines);
+    try {
+      assert.deepEqual(
+        (events({ kinds: ["release"] }) as EventsAnswer).events.map((e) => e.what),
+        ["tagged repo v1.0.0"],
+      );
+    } finally {
+      fs.rmSync(path.dirname(file), { recursive: true });
+      fs.rmSync(path.dirname(clone), { recursive: true });
+    }
   });
 
   test("looks into no folder that does not answer, and names it", (t) => {
@@ -1113,10 +1129,14 @@ describe("prs, what each pull request took and whether it lasted", () => {
     for (const o of [{ all: true }, { all: true, since: second }]) {
       const feed = prsFeed(o, found);
       const read = readAll(found, feed.onRecord);
-      const own = prFigures(o)!,
+      const own = prs(o) as PrsAnswer,
         fed = feed.figures(read.sessions);
-      assert.ok(own.figures.size > 0);
-      assert.deepEqual([[...fed.figures], fed.spend], [[...own.figures], own.spend]);
+      assert.ok(own.prs.length > 0);
+      // A page shows neither the checks nor the reviews, which prs asks for.
+      const linesOf = (list: PrLine[]) =>
+        new Map(list.map((l) => [l.pr, { ...l, checks: undefined, reviews: undefined }]));
+      assert.deepEqual(linesOf([...fed.figures.values()].map((f) => f.line)), linesOf(own.prs));
+      assert.deepEqual(fed.spend, own.spend);
     }
   });
 
@@ -1300,9 +1320,7 @@ describe("prs, the model's time before a call, and a window's edge", () => {
     const found = discoverAll();
     const feed = prsFeed({ all: true }, found);
     const read = readTranscripts(found, callReader([]), { also: feed.onRecord });
-    const own = prFigures({ all: true })!,
-      fed = feed.figures(read.sessions);
-    assert.deepEqual(fed.spend, own.spend);
+    assert.deepEqual(feed.figures(read.sessions).spend, (prs({ all: true }) as PrsAnswer).spend);
   });
 });
 
