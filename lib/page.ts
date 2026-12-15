@@ -48,10 +48,11 @@ export interface PageAnswer extends PageHolds {
 function nameOf(o: PageOptions, cwd: string): { id: string; file: string } {
   const scope = {
     repo: o.repo?.trim().toLowerCase(),
+    records: o.records,
     all: o.all || undefined,
     project: o.project,
     session: o.session,
-    cwd: o.all || o.project || o.session ? undefined : cwd,
+    cwd: o.records || o.all || o.project || o.session ? undefined : cwd,
     since: o.since,
     until: o.until,
   };
@@ -118,6 +119,7 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
   const written = await build({
     dir,
     out,
+    ...(o.records && { records: o.records }),
     ...(o.plugins?.length && { plugins: [...o.plugins] }),
     page: {
       sessions: new Set(sessions.map((s) => s.id)),

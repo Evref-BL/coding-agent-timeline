@@ -3,6 +3,7 @@ import { env } from "./environment.ts";
 
 import { signal, type ReadonlySignal } from "@preact/signals";
 import type { Anchor } from "../lib/data.ts";
+import { HOST_NAME } from "../lib/data-rules.ts";
 import { D, T0 } from "./data.ts";
 import { EXPORT_ID, MARKS_KEY, init, state, view } from "./state.ts";
 import { refilter, setFilter } from "./controls.ts";
@@ -82,7 +83,7 @@ function cleanAnchor(a: unknown): Anchor | null {
   const out = Object.fromEntries(
     Object.entries(ANCHOR_FIELDS)
       .filter(([k, type]) => typeof a[k] === type && (type !== "string" || a[k]))
-      .filter(([k]) => k !== "host" || a[k] === "claude" || a[k] === "codex")
+      .filter(([k]) => k !== "host" || HOST_NAME.test(a[k]))
       .map(([k]) => [k, a[k]]),
   );
   return Object.keys(out).length ? out : null;

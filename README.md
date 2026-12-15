@@ -129,6 +129,8 @@ other tools can add to it.
   can add to a report.
 - [The page's data](docs/data.md): what a page contains, its format and its
   JSON Schema.
+- [Records files](docs/records.md): how another tool gives its sessions to
+  the timeline, from all or part of what it knows.
 - [Embedding](docs/embedding.md): how to show the same viewer in another
   application.
 - [Contributing](CONTRIBUTING.md): issues and pull requests.

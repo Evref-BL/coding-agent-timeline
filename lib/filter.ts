@@ -8,6 +8,7 @@
 import { parse, test, type ExpressionToken, type LiqeQuery, type TagToken } from "liqe";
 import type { PageData } from "./data.ts";
 import { sessionWork } from "./session-work.ts";
+import { USAGE_COST, shortId } from "./data-rules.ts";
 import { toolName } from "./tool-names.ts";
 
 /** What the fields are read from: a page's sessions, turns and calls. */
@@ -31,13 +32,16 @@ interface Of {
  * value. Text is compared in lower case, and a name that is written several
  * ways, such as a model's, is made one by `norm`, in the filter as in the
  * data. A field `known` from where a session is found needs none of its
- * transcript read. */
+ * transcript read. One counted from what `from` names, types of record and
+ * their fields, is unknown where the session's source does not tell of one:
+ * no number, which passes no comparison. */
 export interface Field {
   name: string;
   type: "text" | "texts" | "number" | "time" | "duration" | "tokens" | "flag";
   help: string;
   norm?: (s: string) => string;
   known?: true;
+  from?: readonly string[];
   of: (x: Of, s: number) => string | string[] | number | boolean;
 }
 
@@ -55,7 +59,10 @@ export const FIELDS: readonly Field[] = [
     help: "the agent it ran in: claude (Claude Code) or codex (Codex)",
     norm: dashed,
     known: true,
-    of: (x, s) => HOSTS[x.d.sessions[s].host ?? "claude"] ?? x.d.sessions[s].host ?? "",
+    of: (x, s) => {
+      const host = x.d.sessions[s].host ?? "claude";
+      return Object.hasOwn(HOSTS, host) ? HOSTS[host] : host;
+    },
   },
   {
     name: "app",
@@ -94,36 +101,42 @@ export const FIELDS: readonly Field[] = [
   {
     name: "prompts",
     type: "number",
+    from: ["message"],
     help: "how many prompts a person sent in it",
     of: (x, s) => x.d.sessions[s].np ?? x.turns[s].filter((k) => x.d.prompts[k].k <= 2).length,
   },
   {
     name: "calls",
     type: "number",
+    from: ["call"],
     help: "how many tool calls it made, its subagents included",
     of: (x, s) => x.calls[s].length,
   },
   {
     name: "failed",
     type: "number",
+    from: ["call", "result", "result.outcome"],
     help: "how many of its tool calls failed",
     of: (x, s) => x.calls[s].filter((i) => x.d.calls[i * 8 + 4] & 2).length,
   },
   {
     name: "subagents",
     type: "number",
+    from: ["call"],
     help: "how many of its subagents made a tool call",
     of: (x, s) => x.agents[s],
   },
   {
     name: "compactions",
     type: "number",
+    from: ["compaction"],
     help: "how many times its context was compacted",
     of: (x, s) => x.compactions[s],
   },
   {
     name: "cost",
     type: "number",
+    from: USAGE_COST,
     help: "what its model requests would cost at API list prices, in US dollars",
     of: (x, s) => x.d.sessions[s].cost,
   },
@@ -154,6 +167,7 @@ export const FIELDS: readonly Field[] = [
   {
     name: "waiting",
     type: "duration",
+    from: ["call", "result"],
     help: "time it waited for your answers, as waiting:>1h",
     of: (x, s) => x.work[s].waiting,
   },
@@ -182,18 +196,21 @@ export const FIELDS: readonly Field[] = [
   {
     name: "output",
     type: "tokens",
+    from: ["usage", "usage.output"],
     help: "output tokens of its turns, as output:>500k",
     of: (x, s) => x.turns[s].reduce((n, k) => n + (x.d.prompts[k].tk?.[1] ?? 0), 0),
   },
   {
     name: "context",
     type: "tokens",
+    from: ["usage", "usage.input"],
     help: "the largest context its turns sent, as context:>500k",
     of: (x, s) => Math.max(0, ...x.turns[s].map((k) => x.d.prompts[k].cx ?? 0)),
   },
   {
     name: "errors",
     type: "number",
+    from: ["api-error"],
     help: "how many API errors it had",
     of: (x, s) => (x.d.apiErrors ?? []).filter((e) => e[1] === s).length,
   },
@@ -313,7 +330,11 @@ export function facetsOf(d: FilterData): Facets[] {
   const x: Of = { d, turns, calls, agents, compactions, work };
   const written = (f: Field, v: string | string[] | number | boolean) =>
     typeof v === "number" || typeof v === "boolean" ? v : Array.isArray(v) ? distinct(v.map(normOf(f))) : normOf(f)(v);
-  return d.sessions.map((_, s) => Object.fromEntries(FIELDS.map((f) => [f.name, written(f, f.of(x, s))])));
+  return d.sessions.map((_, s) =>
+    Object.fromEntries(
+      FIELDS.map((f) => [f.name, f.from?.some((k) => d.sessions[s].lacks?.includes(k)) ? NaN : written(f, f.of(x, s))]),
+    ),
+  );
 }
 
 /** The data of these sessions that holds only what is known from where
@@ -323,7 +344,7 @@ export const knownData = (sessions: readonly { id: string; host: string }[]): Fi
     t0: 0,
     projects: [""],
     sessions: sessions.map((s) => ({
-      id: s.host === "codex" ? s.id.slice(-8) : s.id.slice(0, 8),
+      id: shortId(s.host, s.id),
       uid: s.id,
       host: s.host,
       title: "",

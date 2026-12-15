@@ -10,6 +10,7 @@ import {
   cD,
   cF,
   cS,
+  callCount,
   cap,
   commitsBy,
   counted,
@@ -97,7 +98,7 @@ function groups(a: number, b: number): [g: string, title: string, rows: Channel[
         level: w.work,
         figs: [
           fmtWork(w.work),
-          counted(n, "call"),
+          callCount(i, n),
           ...(w.failed ? [failed(w.failed)] : []),
           ...(w.cost ? [fmtUsd(w.cost)] : []),
         ],

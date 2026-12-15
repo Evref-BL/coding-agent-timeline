@@ -10,7 +10,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { dumps, roundEven, show } from "./text.ts";
-import { ESTIMATED, madeUp } from "./sources.ts";
+import { ESTIMATED, madeUp, responseName } from "./sources.ts";
 import type { HostName } from "./sources.ts";
 import type { Transcripts } from "./transcripts.ts";
 import type { Prompt } from "./types.ts";
@@ -18,7 +18,7 @@ import type { Prompt } from "./types.ts";
 const SCOPE = "coding-agent-timeline";
 /** Each host, as its own export names it: the service, and the provider of
  * its models. */
-const HOSTS: Record<HostName, { service: string; provider: string }> = {
+const HOSTS: Record<HostName, { service: string; provider: string } | undefined> = {
   claude: { service: "claude-code", provider: "anthropic" },
   codex: { service: "codex", provider: "openai" },
 };
@@ -125,10 +125,10 @@ export function writeSpans(
     const turn = !agent ? promptAt(sid, t) : -1;
     const a = {
       "gen_ai.operation.name": "chat",
-      "gen_ai.provider.name": HOSTS[sessions.get(sid)!.host].provider,
+      "gen_ai.provider.name": HOSTS[sessions.get(sid)!.host]?.provider,
       "gen_ai.request.model": model,
       // Not an id the host made up.
-      ...(!madeUp(mid) && { "gen_ai.response.id": mid }),
+      ...(!madeUp(mid) && { "gen_ai.response.id": responseName(mid) }),
       "gen_ai.usage.input_tokens": i + cr + cw,
       "gen_ai.usage.output_tokens": o,
       "gen_ai.usage.cache_read.input_tokens": cr,
@@ -181,7 +181,7 @@ export function writeSpans(
           });
         });
       const v = sessions.get(sid)!;
-      const resource = { "service.name": HOSTS[v.host].service, "service.version": v.version ?? null };
+      const resource = { "service.name": HOSTS[v.host]?.service ?? v.host, "service.version": v.version ?? null };
       fs.writeSync(
         fd,
         dumps(

@@ -48,6 +48,10 @@ import {
   repoOf,
   turnAP,
   work,
+  UNTOLD,
+  allUntold,
+  tells,
+  costOf,
 } from "../data.ts";
 import {
   COST_TIP,
@@ -374,7 +378,7 @@ function Cost({ a, b, shown, models }: { a: number; b: number; shown: boolean[];
           {sub ? row("By subagents", `${fmtUsd(sub)} · ${Math.round((100 * sub) / cost)}%`) : null}
         </ul>
       ) : (
-        <p class="meta">None in view.</p>
+        <p class="meta">{allUntold((s) => shown[s], "usage") ? "Not recorded." : "None in view."}</p>
       )}
     </Section>
   );
@@ -416,15 +420,17 @@ function InView() {
       <MarkersInView />
       <Section id="work" title="Agent work">
         {w.span || w.turns || w.errors.length ? (
-          <div class="facts">{workFacts(w)}</div>
+          <div class="facts">{workFacts(w, isShown)}</div>
         ) : (
           <p class="meta">None in view.</p>
         )}
       </Section>
       <Cost a={a} b={b} shown={shown} models={w.models.keys()} />
-      <Section id="kinds" title="Tool calls by kind">
-        <KindBars counts={counts} />
-      </Section>
+      {!allUntold(isShown, "call") && (
+        <Section id="kinds" title="Tool calls by kind">
+          <KindBars counts={counts} />
+        </Section>
+      )}
       <Section id="tools" title="Most used tools" tip="Each tool's calls, and the time they took, subagents' included">
         <ul class="list">
           {top.map(([t, n]) => (
@@ -738,7 +744,7 @@ function Turn({ k }: { k: number }) {
         <Fact label="Turn">{fmtDur(pEnd[k] - p.t)}</Fact>
         <div>
           <span>Tool calls</span>
-          <b>{calls.length.toLocaleString()}</b>
+          <b>{tells(p.s, "call") ? calls.length.toLocaleString() : UNTOLD}</b>
           {pSide[k] ? (
             <>
               {" "}
@@ -746,21 +752,27 @@ function Turn({ k }: { k: number }) {
             </>
           ) : null}
         </div>
-        <Fact label="Failed calls">{pErr[k]}</Fact>
+        <Fact label="Failed calls">{tells(p.s, "call", "result", "result.outcome") ? pErr[k] : UNTOLD}</Fact>
         {oneModel && <Fact label="Model requests">{tk[4].toLocaleString()}</Fact>}
         <div>
           <span>Output tokens</span>
-          <b>{fmtN(tk[1])}</b>
+          <b>{tells(p.s, "usage", "usage.output") ? fmtN(tk[1]) : UNTOLD}</b>
           {tk[5] ? <span class="meta">{`of which ${fmtN(tk[5])} reasoning`}</span> : null}
         </div>
         <div>
           <span>Input tokens</span>
-          <b>{fmtN(tk[0] + tk[3])}</b> <span class="meta">{`+ ${fmtN(tk[2])} from cache`}</span>
+          {tells(p.s, "usage", "usage.input") ? (
+            <>
+              <b>{fmtN(tk[0] + tk[3])}</b> <span class="meta">{`+ ${fmtN(tk[2])} from cache`}</span>
+            </>
+          ) : (
+            <b>{UNTOLD}</b>
+          )}
         </div>
         {oneModel && <Fact label="Model">{p.m || "—"}</Fact>}
         <div>
           <span>At API prices</span>
-          <b>{fmtUsd(p.c || 0)}</b>
+          <b>{costOf(p.s, p.c || 0)}</b>
           {p.sc ? (
             <>
               {" "}
@@ -768,11 +780,13 @@ function Turn({ k }: { k: number }) {
             </>
           ) : null}
         </div>
-        {workFacts(w, pEnd[k] - p.t)}
+        {workFacts(w, (s) => s === p.s, pEnd[k] - p.t)}
       </div>
-      <Section id="t-kinds" title="Calls by kind">
-        <KindBars counts={pKinds[k]} />
-      </Section>
+      {tells(p.s, "call") && (
+        <Section id="t-kinds" title="Calls by kind">
+          <KindBars counts={pKinds[k]} />
+        </Section>
+      )}
       {top.length > 0 && (
         <Section id="t-tools" title="Tools">
           <ul class="list">

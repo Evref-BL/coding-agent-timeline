@@ -18,6 +18,11 @@
       "type": "string",
       "description": "when the build ran, ISO 8601; an export has none"
     },
+    "records": {
+      "type": "boolean",
+      "const": true,
+      "description": "its sessions were read from records files: their transcripts are not where it was built"
+    },
     "kinds": {
       "type": "array",
       "items": {
@@ -65,10 +70,7 @@
           },
           "host": {
             "type": "string",
-            "enum": [
-              "claude",
-              "codex"
-            ],
+            "pattern": "^[a-z][a-z0-9-]{0,39}$",
             "description": "the host it ran in, whose name its references start with: codex for Codex; claude where absent"
           },
           "title": {
@@ -121,6 +123,13 @@
             "type": "integer",
             "minimum": 0,
             "description": "how many prompts a person sent in it, in its whole transcript: those its prompts' n count"
+          },
+          "lacks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "what its source does not tell: types of record, such as usage, or api-error of a Codex thread, and a records file's fields, such as usage.cacheRead; unknown, not 0"
           }
         },
         "required": [
@@ -687,12 +696,19 @@
             "description": "its session: an index into sessions"
           },
           {
-            "type": "number",
-            "enum": [
-              0,
-              1
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
-            "description": "1 when it was asked for"
+            "description": "1 when it was asked for; null when not known"
           },
           {
             "type": "integer",
@@ -1744,10 +1760,7 @@
                   },
                   "host": {
                     "type": "string",
-                    "enum": [
-                      "claude",
-                      "codex"
-                    ],
+                    "pattern": "^[a-z][a-z0-9-]{0,39}$",
                     "description": "the session's host: codex for Codex; claude where absent"
                   },
                   "g": {

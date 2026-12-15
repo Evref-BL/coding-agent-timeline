@@ -33,7 +33,6 @@ import {
   cSe,
   cT,
   cap,
-  counted,
   fCls,
   fPat,
   leftOut,
@@ -50,6 +49,10 @@ import {
   spawnOf,
   times,
   work,
+  callCount,
+  costOf,
+  tells,
+  UNTOLD,
 } from "../data.ts";
 import { dateOf, dfDay, dfFull, dfFullSec, fmt, fmtDur, fmtIn, fmtUsd, fmtWork, prNum, webUrl } from "../format.ts";
 import { FOLLOW_UP, after, outcome } from "../prs-data.ts";
@@ -114,7 +117,7 @@ function TurnSection({ k, title = "Its turn" }: { k: number; title?: string }) {
   const p = P[k];
   return (
     <Section id="v-turn" title={title}>
-      <p class="meta">{`${turnName(p)} · ${fmt(p.t)} · ${counted(pCalls[k].length, "call")} · ${fmtDur(pEnd[k] - p.t)}`}</p>
+      <p class="meta">{`${turnName(p)} · ${fmt(p.t)} · ${callCount(p.s, pCalls[k].length)} · ${fmtDur(pEnd[k] - p.t)}`}</p>
       <div
         class="text go"
         data-pk={`turn:${k}`}
@@ -519,7 +522,7 @@ function sessionShown(q: Picked): Shown {
     title: sessionName(q.i),
     meta: (
       <>
-        {`Session · ${D.projects[s.p]} · ${s.entry} · `}
+        {`Session · ${D.projects[s.p]} · ${s.entry && s.entry + " · "}`}
         <span class="mono">{s.id}</span>
       </>
     ),
@@ -528,15 +531,27 @@ function sessionShown(q: Picked): Shown {
         <Fact label="Started">{fmtIn(s.a)}</Fact>
         <Fact label="Last activity">{fmtIn(s.b)}</Fact>
         <Fact label="Prompts">{ps.length.toLocaleString()}</Fact>
-        <Fact label="Tool calls">{cs.length.toLocaleString()}</Fact>
-        <Fact label="Failed calls">{cs.filter((i) => cF[i] & 2).length.toLocaleString()}</Fact>
-        <Fact label="At API prices">{fmtUsd(sessPrompts[q.i].reduce((sum, k) => sum + (P[k].c || 0), 0))}</Fact>
+        <Fact label="Tool calls">{tells(q.i, "call") ? cs.length.toLocaleString() : UNTOLD}</Fact>
+        <Fact label="Failed calls">
+          {tells(q.i, "call", "result", "result.outcome")
+            ? cs.filter((i) => cF[i] & 2).length.toLocaleString()
+            : UNTOLD}
+        </Fact>
+        <Fact label="At API prices">
+          {costOf(
+            q.i,
+            sessPrompts[q.i].reduce((sum, k) => sum + (P[k].c || 0), 0),
+          )}
+        </Fact>
         {s.f != null && (
           <Fact label="Branched from">
             <GoSession s={s.f} /> <span class="meta">{`· ${fmtIn(s.ft)}`}</span>
           </Fact>
         )}
-        {workFacts(work(-Infinity, Infinity, (i) => i === q.i))}
+        {workFacts(
+          work(-Infinity, Infinity, (i) => i === q.i),
+          (i) => i === q.i,
+        )}
       </>
     ),
     body: (
@@ -549,9 +564,11 @@ function sessionShown(q: Picked): Shown {
             <ReportBox s={q.i} />
           </Section>
         )}
-        <Section id="v-kinds" title="Calls by kind">
-          <KindBars counts={counts} />
-        </Section>
+        {tells(q.i, "call") && (
+          <Section id="v-kinds" title="Calls by kind">
+            <KindBars counts={counts} />
+          </Section>
+        )}
         <Subagents
           id="v-ssubs"
           js={sessAgents[q.i].filter((g) => agentPromptsOf[g].length).map((g) => agentPromptsOf[g][0])}

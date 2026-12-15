@@ -279,6 +279,7 @@ describe("the MCP server", () => {
             "plugin",
             "out",
             "project-env",
+            "records",
           ].includes(option),
         `--${option} is no argument of the tools`,
       );
@@ -343,6 +344,7 @@ describe("the retrospective prompt", () => {
     assert.deepEqual(readScope({ since: A }), { session: A });
     assert.deepEqual(readScope({ since: "aaaa1111" }), { session: "aaaa1111" });
     assert.deepEqual(readScope({ since: "codex:019a0000" }), { session: "codex:019a0000" });
+    assert.deepEqual(readScope({ since: "my-agent:s1" }), { session: "my-agent:s1" });
     assert.deepEqual(readScope({ project: `\`${S}\`` }), { session: S });
     assert.deepEqual(readScope({ since: "2026-12-01", project: "shop", session: "2026-12-05" }), {
       since: "2026-12-01",

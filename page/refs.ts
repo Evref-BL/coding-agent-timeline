@@ -3,7 +3,7 @@
 // transcripts and the forges give, never of a place in the data.
 
 import type { Anchor, Picked } from "../lib/data.ts";
-import { RECORD_ID, SESSION_ID } from "../lib/data-rules.ts";
+import { HOST_NAME, RECORD_ID, SESSION_ID } from "../lib/data-rules.ts";
 import {
   AG,
   AP,
@@ -156,7 +156,8 @@ const recordPart = (id: unknown) => (typeof id === "string" && RECORD_ID.test(id
 /** A subagent's id, where the data holds it. */
 const agentPart = (g: number) => recordPart(AG[g]?.[2]);
 /** The host a session ran in, whose name its references start with. */
-const hostOf = (s: number): "claude" | "codex" => (S[s].host === "codex" ? "codex" : "claude");
+const hostOf = (s: number): string =>
+  typeof S[s].host === "string" && HOST_NAME.test(S[s].host) ? S[s].host : "claude";
 const sessionRef = (s: number) => `${hostOf(s)}:${sessionPart(s)}`;
 /** A session in an anchor: its id, and its host where not claude. */
 const sessionAnchor = (s: number) => ({
@@ -263,8 +264,16 @@ export function refOf(t: Target): { ref: string; of?: "turn" | "session" } | nul
 }
 
 // ---- Reading a reference -------------------------------------------------------------
+/** The host a reference starts with, and what follows: null for a text that
+ * starts with the name of no host of the page's sessions, nor of those
+ * whose transcripts the timeline reads. */
+function hostRef(text: string): [host: string, rest: string] | null {
+  const m = /^([a-z][a-z0-9-]*):(\S+)$/i.exec(text),
+    host = m?.[1].toLowerCase() ?? "";
+  return m && (host === "claude" || host === "codex" || S.some((_, s) => hostOf(s) === host)) ? [host, m[2]] : null;
+}
 /** Whether a text is shaped as a reference: a host's, or a link. */
-export const looksLikeRef = (text: string) => /^(?:(?:claude|codex):\S+|https?:\/\/\S+)$/i.test(text.trim());
+export const looksLikeRef = (text: string) => /^https?:\/\/\S+$/i.test(text.trim()) || hostRef(text.trim()) !== null;
 
 /** The session of `host` that `id` names: its whole id, or the start of it
  * where no other session of the host starts the same way, or the end of a
@@ -388,10 +397,10 @@ function atForge(url: string): Target | null {
 export function parseRef(text: string): Target | null {
   const r = text.trim().replace(/\/+$/, "");
   if (/^https?:\/\//i.test(r)) return atForge(r);
-  const m = /^(claude|codex):(.+)$/i.exec(r);
+  const m = hostRef(r);
   if (!m) return null;
-  const [s, ...rest] = m[2].split("/"),
-    i = sessionOf(s, m[1].toLowerCase());
+  const [s, ...rest] = m[1].split("/"),
+    i = sessionOf(s, m[0]);
   return i >= 0 ? inSession(i, rest) : null;
 }
 

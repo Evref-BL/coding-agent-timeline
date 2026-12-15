@@ -37,9 +37,9 @@ import {
   readerOf,
   refOf,
 } from "./discovery.ts";
-import type { Missing, Read } from "./discovery.ts";
-import { isPageLocator, isPageSource, pageHolding, pageReader, readPage } from "./page-source.ts";
-import type { Lacks } from "./page-source.ts";
+import type { Missing, Place, Read } from "./discovery.ts";
+import { isPageLocator, isPageSource, lacksOnPage, pageHolding, readPage } from "./page-source.ts";
+import { lacksCounted, lacksOfAll, recordsFileOf, recordsHolding, recordsHosts, recordsWarnings } from "./records.ts";
 import type {
   CallRecord,
   HostName,
@@ -127,11 +127,10 @@ export function parseRef(text: string): ParsedRef {
   const m = /^([a-z][a-z0-9-]*):/i.exec(s);
   if (m) {
     const name = m[1].toLowerCase();
-    if (!Object.hasOwn(READERS, name))
-      throw new BuildError(
-        `no host ${JSON.stringify(m[1])}: a reference starts with ${Object.keys(READERS).join(", ")}`,
-      );
-    host = name as HostName;
+    const hosts = new Set([...Object.keys(READERS), ...recordsHosts()]);
+    if (!hosts.has(name))
+      throw new BuildError(`no host ${JSON.stringify(m[1])}: a reference starts with ${[...hosts].join(", ")}`);
+    host = name;
     s = s.slice(m[0].length);
   }
   const parts = s.split("/");
@@ -413,11 +412,10 @@ function clock(t: number, day: string): string {
  * `project`'s, by its name; or one `session` by its reference. `filter`
  * keeps those that pass it: see lib/filter.ts. `since` and `until` keep what
  * was written from then on, and before then, in seconds. `current` names
- * the session asking, whose current turn is the question itself. */
-export interface Scope {
-  /** A page of the timeline, whose sessions are read instead of this
-   * machine's. */
-  page?: string;
+ * the session asking, whose current turn is the question itself. A `page`'s
+ * sessions, or those of `records` files, are read instead of this
+ * machine's, whatever the folder. */
+export interface Scope extends Place {
   all?: boolean;
   project?: string;
   session?: string;
@@ -435,20 +433,28 @@ export type ScopeAnswer = ScopeName & {
   sessions: number;
   current?: string;
   note?: string;
-  /** What the page read does not hold. */
-  lacks?: Lacks[];
-  /** The page's text that is not text, read as empty. */
+  /** What the page or the records files read do not hold. */
+  lacks?: string[];
+  /** The page's text that is not text, read as empty; what of the records
+   * files is not read. */
   warnings?: string[];
 };
 
 /** Where a scope looked: a folder, every session, a project's, a session,
- * or a page's, which a project or a session may narrow. */
+ * or a page's or records files', which a project or a session may narrow. */
 export type ScopeName = (
-  { dir: string } | { all: true } | { project: string } | { session: string } | { page: string }
+  { dir: string } | { all: true } | { project: string } | { session: string } | { page: string } | { records: string }
 ) & { project?: string; session?: string; filter?: string };
 
 const under = (cwd: string | null, dir: string) =>
   cwd !== null && (cwd === dir || cwd.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep));
+
+/** What the source of a page's session did not tell, but what its host's
+ * transcripts never do. */
+const pageLacks = (src: SessionSource) => {
+  const known = Object.hasOwn(READERS, src.host) ? READERS[src.host].covers(src) : null;
+  return lacksOnPage(src).filter((k) => !known || k.includes(".") || (known as readonly string[]).includes(k));
+};
 
 /** What a record not found says of a page that holds no call ids. */
 const idsNote = (src: SessionSource) =>
@@ -469,7 +475,7 @@ export type Found = Session & { source: SessionSource; start: number };
  * could not be read, with why. */
 export interface InScope {
   scope: ScopeName;
-  lacks?: Lacks[];
+  lacks?: string[];
   warnings?: string[];
   known: Map<string, Session>;
   sessions: Found[];
@@ -533,6 +539,8 @@ function passing(got: InScope, scope: Scope, text: string, plugins: Plugin[]): I
                   dir,
                 }
               : undefined,
+            false,
+            scope.records,
           );
   const facets = new Map<string, Facets>();
   const facetList = facetsOf(data);
@@ -593,25 +601,28 @@ function unfiltered(scope: Scope, read: ReadInto, found: SessionSource[]): InSco
       failed: list.filter((s) => failed.has(s.locator)).map((s) => ({ source: s, error: failed.get(s.locator)! })),
     };
   };
-  if (scope.page !== undefined) {
-    // A page's sessions are the scope: a project or a session narrows it,
-    // and the folder plays no part, as a page holds none.
-    const page = readPage(scope.page);
+  if (scope.page !== undefined || scope.records !== undefined) {
+    // A page's sessions, or those of records files, are the scope: a project
+    // or a session narrows it, and the folder plays no part, as a page holds
+    // none, and the files' are another machine's.
+    const page = scope.page === undefined ? null : readPage(scope.page);
     const name = scope.project === undefined ? null : strip(scope.project).toLowerCase();
     const list =
       scope.session !== undefined
         ? [findSource(found, parseRef(scope.session), scope.session, false)]
-        : found.filter((s) => name === null || pageReader.mayBelongTo(s, name));
+        : found.filter((s) => name === null || readerOf(s).mayBelongTo(s, name));
     readNew(list, false);
     const named: ScopeName = {
-      page: page.file,
+      ...(page ? { page: page.file } : { records: scope.records! }),
       ...(scope.session !== undefined && { session: refOf(list[0].host, list[0].id) }),
       ...(scope.project !== undefined && { project: scope.project }),
     };
+    const lacks = page ? [...page.lacks, ...lacksCounted(list.map(pageLacks))] : lacksOfAll(list);
+    const warnings = page ? page.warnings : recordsWarnings(scope.records!, list);
     return {
       ...inScope(list, (s) => name === null || s.project.toLowerCase() === name, named),
-      ...(page.lacks.length && { lacks: page.lacks }),
-      ...(page.warnings && { warnings: page.warnings }),
+      ...(lacks.length && { lacks }),
+      ...(warnings?.length && { warnings }),
     };
   }
   if (scope.session !== undefined) {
@@ -1234,6 +1245,7 @@ function promptNumbers(o: Outline): Map<string, number> {
 export function holding(files: string[], needles: string[], host: HostName = "claude"): string[] {
   // A page's are its records, which hold the ids as read.
   if (files.some(isPageLocator)) return pageHolding(files, needles);
+  if (files.some((f) => recordsFileOf(f) !== null)) return recordsHolding(files, needles);
   const bufs = needles.map((n) => Buffer.from(n));
   const reader = READERS[host];
   if (reader.bytes)
@@ -1315,14 +1327,14 @@ interface Located {
 }
 
 /** Finds what a reference names, among this machine's sessions or a
- * `page`'s, and reads the turn it is in where it names a record, or with
+ * place's, and reads the turn it is in where it names a record, or with
  * `firstTurn` a subagent; a NotFound says why it cannot. */
 function locate(
   given: string,
-  { firstTurn = false, depth = 0, page }: { firstTurn?: boolean; depth?: number; page?: string } = {},
+  { firstTurn = false, depth = 0, ...place }: { firstTurn?: boolean; depth?: number } & Place = {},
 ): Located {
   const ref = parseRef(given);
-  const found = discover({ page });
+  const found = discover(place);
   let src: SessionSource;
   try {
     src = findSource(found, ref, given, false);
@@ -1330,7 +1342,7 @@ function locate(
     if (e instanceof NotFound && e.missing.error === "absent") return fromCopies(found, ref, given);
     throw e;
   }
-  if (ref.at) return locate(callNamed(src, ref, given), { depth: depth + 1, page });
+  if (ref.at) return locate(callNamed(src, ref, given), { depth: depth + 1, ...place });
   const [a, b] = ref.rest;
   const agentId = b !== undefined ? a : a !== undefined && isAgent(src, a) ? a : "";
   const id = b ?? (agentId ? "" : (a ?? ""));
@@ -1356,7 +1368,7 @@ function locate(
         }`,
       });
     }
-    return locate(refOf(src.host, src.id, agentId, hit[0]), { firstTurn, depth: depth + 1, page });
+    return locate(refOf(src.host, src.id, agentId, hit[0]), { firstTurn, depth: depth + 1, ...place });
   }
   if (!id && !(agentId && firstTurn))
     return { src, session: undefined, part, agent: agentId, turn: null, firsts, copy: null };
@@ -1405,7 +1417,7 @@ function locate(
     });
   if (t.copied && depth < 4 && found.some((s) => s.host === src.host && s.id === t.session)) {
     // A copy: the record is the session's that wrote it first.
-    return locate(refOf(src.host, t.session, t.agent, recordId(t)), { depth: depth + 1, page });
+    return locate(refOf(src.host, t.session, t.agent, recordId(t)), { depth: depth + 1, ...place });
   }
   return {
     src,
@@ -1611,12 +1623,12 @@ const LEFT = 64;
  * JSON; for a session or a subagent, its turns. */
 export function show(
   given: string,
-  { size = 4000, page }: { size?: number; page?: string } = {},
+  { size = 4000, ...place }: { size?: number } & Place = {},
 ): TurnAnswer | OutlineAnswer | Missing {
   // Less than a turn's prompt, record and final answer take, cut short.
   size = Math.max(size, MIN_SIZE);
   try {
-    const at = locate(given, { firstTurn: true, page });
+    const at = locate(given, { firstTurn: true, ...place });
     if (!at.turn) return outline(at, size);
     return turnAnswer(at, at.turn, size);
   } catch (e) {
@@ -1945,8 +1957,11 @@ export interface ResolveAnswer {
   copy?: string;
 }
 
+/** The file a locator is of: a records file holds its subagents' records. */
+const fileOf = (locator: string) => recordsFileOf(locator) ?? locator;
+
 /** What a reference names, or why it cannot be found. */
-export function resolve(given: string, o: { page?: string } = {}): ResolveAnswer | Missing {
+export function resolve(given: string, o: Place = {}): ResolveAnswer | Missing {
   try {
     const at = locate(given, o);
     const host = at.src.host;
@@ -1961,7 +1976,7 @@ export function resolve(given: string, o: { page?: string } = {}): ResolveAnswer
         project: s?.project ?? "",
         title: at.firsts.title(s, at.src.id, redact),
         turns: o.turns.length,
-        file: at.part ? at.part.locator : at.src.locator,
+        file: fileOf(at.part ? at.part.locator : at.src.locator),
       };
     }
     const t = at.turn.target!;
@@ -1997,7 +2012,7 @@ export function resolve(given: string, o: { page?: string } = {}): ResolveAnswer
       ...(res?.outcome === "error" && { error: true as const }),
       ...(isPart(at.turn.turn) && at.turn.turn !== id && { turn: refOf(host, t.session, t.agent, at.turn.turn) }),
       ...(page && { page }),
-      file: t.locator,
+      file: fileOf(t.locator),
       line: t.line,
       ...(at.copy && { copy: refOf(host, at.copy.id) }),
     };

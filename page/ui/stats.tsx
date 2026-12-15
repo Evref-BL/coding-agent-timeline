@@ -3,7 +3,8 @@
 // does, not at each move of a drag.
 
 import { render } from "./render.ts";
-import { D, KINDS, N, P, PK, S, cF, cK, cS, cSe, noun, prRepo, repoNames, repoOf, work } from "../data.ts";
+import { USAGE_COST } from "../../lib/data-rules.ts";
+import { D, KINDS, N, P, PK, S, cF, cK, cS, cSe, noun, prRepo, repoNames, repoOf, work, allUntold } from "../data.ts";
 import { COST_TIP, WORK_TIP, fmtN, fmtUsd, fmtWork, lowerBound, priceTip } from "../format.ts";
 import { $ } from "../dom.ts";
 import { settled } from "../state.ts";
@@ -45,16 +46,22 @@ function Stats() {
   });
   for (const r of D.releases) if (r.t >= a && r.t <= b && repoShown[repoOf(r.r)]) rel++;
   const w = work(a, b, isShown);
+  // A count no session's source tells.
+  const told = (n: number | string, ...what: string[]) => (allUntold(isShown, ...what) ? "—" : n);
   // In the legend's order: the sessions', their calls', the repositories'.
   // Failed goes with the calls it counts.
   const stats: [value: number | string, label: string, tip?: string][] = [
     [prompts, noun(prompts, "prompt")],
     [fmtWork(w.turns), "agent worktime", "The turns in view, " + WORK_TIP],
-    [fmtN(out), noun(out, "output token")],
-    [fmtUsd(cost), "at API prices", "What the turns started in view " + COST_TIP + priceTip(w.models.keys())],
-    [calls, noun(calls, "tool call")],
+    [told(fmtN(out), "usage", "usage.output"), noun(out, "output token")],
+    [
+      told(fmtUsd(cost), ...USAGE_COST),
+      "at API prices",
+      "What the turns started in view " + COST_TIP + priceTip(w.models.keys()),
+    ],
+    [told(calls, "call"), noun(calls, "tool call")],
     ...KINDS.slice(0, PK).map((k, j): [number, string] => [byKind[j], k.n + " " + noun(byKind[j], "call")]),
-    [errs, "failed"],
+    [told(errs, "call", "result", "result.outcome"), "failed"],
     [commits, noun(commits, "commit")],
     [merged, noun(merged, "PR merged", "PRs merged")],
     [rel, noun(rel, "release")],

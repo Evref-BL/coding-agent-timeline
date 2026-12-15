@@ -172,8 +172,9 @@ export function closePick() {
 }
 // The page of all sessions keeps a summary of each call; its session's
 // report, which the command line makes from the transcripts, holds its
-// arguments and answer. A report or an export has no command to give.
-export const REPORTS = !D.depth && !D.span;
+// arguments and answer. A report or an export has no command to give, nor has
+// a page of records files, whose transcripts are elsewhere.
+export const REPORTS = !D.depth && !D.span && !D.records;
 // A session id goes into a command the user pastes into a shell: only one
 // shaped as the agents write them.
 export const reportCommand = (s) =>

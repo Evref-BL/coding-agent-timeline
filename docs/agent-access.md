@@ -105,6 +105,9 @@ Where no session started in the folder or under it, `scope` says so in
   - The fields are read as a page of the sessions in the time asked for
     would show them: a session with no prompt or call in that time passes
     no filter.
+  - A number that a session's source does not tell is unknown, not 0, and
+    passes no comparison: Codex's transcripts tell of no API error, so
+    `errors:0` keeps none of its threads.
   - A filter of `host` alone reads no transcript. Any other field reads
     the sessions' transcripts as a page does: `--since` makes it read
     fewer.
@@ -187,6 +190,15 @@ refused.
   and `host`, which only this machine holds.
 - The MCP server keeps the two pages it read last, and reads a page again
   when its file changes.
+
+## Records files
+
+`--records PATH` reads the sessions of records files, which another tool may
+have written, instead of this machine's: a folder's, or one file's. The
+commands that answer an agent take it, and `mcp` for all its tools. Those sessions are the scope,
+as a page's are. `scope.lacks` names what their source does not tell, such as
+`usage`, and `scope.warnings` the files and lines that are not read.
+[Records files](records.md) describes them.
 
 ## sessions
 
@@ -748,6 +760,14 @@ a price; `outcome`, of the `n` merged, how
 many lasted, were reverted, followed up but not reverted, are still
 `waiting` out their 14 days, or are `unknown`: GitHub did not answer all
 that may have followed them.
+
+## records
+
+`records --out FOLDER` writes the sessions in scope, whole, as files that
+`--records` reads, on this machine or another. It answers how many sessions
+and records it wrote, how many sessions were `unreadable`, and how many it
+left as `unnamed`: their id could not be a file's name. [Records
+files](records.md) describes them.
 
 ## compare
 
