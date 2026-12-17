@@ -98,7 +98,7 @@ try {
     assert(!/(?:from\s*|import\s*\()\s*["']cat:/.test(text), `${file} ships an unresolved build-only import`);
   }
   // The browser entry must import without reading document or window.
-  const check = `import { pageData, report } from "${NAME}"; import { createTimeline, mountTimeline, timelineSurfaces } from "${NAME}/viewer"; import { readData, dataVersion } from "${NAME}/data"; if (typeof report !== "function" || typeof pageData !== "function" || typeof mountTimeline !== "function" || typeof createTimeline !== "function" || !timelineSurfaces.includes("panel") || typeof readData !== "function" || typeof dataVersion !== "number") process.exit(1);`;
+  const check = `import { pageData, redacted, report } from "${NAME}"; import { createTimeline, mountTimeline, timelineSurfaces } from "${NAME}/viewer"; import { readData, dataVersion } from "${NAME}/data"; if (typeof report !== "function" || typeof pageData !== "function" || typeof redacted !== "function" || typeof mountTimeline !== "function" || typeof createTimeline !== "function" || !timelineSurfaces.includes("panel") || typeof readData !== "function" || typeof dataVersion !== "number") process.exit(1);`;
   run(process.execPath, ["--input-type=module", "-e", check], project, plainEnv);
   fs.writeFileSync(
     path.join(project, "consumer.ts"),
