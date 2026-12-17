@@ -89,3 +89,12 @@ const { evidence } = pageData("report-aaaa1111.html");
 
 The data follows [the page's contract](data.md); `evidence` holds the
 report's sections, its own first.
+
+A page holds its texts as they were written. To show them to someone else,
+blank them first as a report's are, with `redacted`:
+
+```js
+import { pageData, redacted } from "@evref-bl/coding-agent-timeline";
+
+const { prompts } = redacted(pageData("timeline.html"));
+```

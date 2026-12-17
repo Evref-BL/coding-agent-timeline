@@ -1,9 +1,10 @@
 // What a report blanks before anyone sees it: the home folder becomes ~, and
-// the user's name, the machine's name, emails and strings shaped like keys and
-// tokens become "[redacted <what>]". It is a best effort: no pattern catches
-// every secret, and the page says so.
+// the user's name, the machine's name, whose another home folder is, emails and
+// strings shaped like keys and tokens become "[redacted <what>]". It is a best
+// effort: no pattern catches every secret, and the page says so.
 import { execFileSync } from "node:child_process";
 import os from "node:os";
+import { mapTexts, type PageData } from "./data.ts";
 
 /** The marks a blanked string leaves, which the page counts. */
 export const BLANKED = /\[redacted (?:secret|email|user|host)\]/g;
@@ -34,6 +35,13 @@ const TOKENS = [
   /\bATATT3[\w=-]{186}/g, // Atlassian
   /\bey[a-zA-Z0-9]{17,}\.ey[a-zA-Z0-9/\\_-]{17,}\.(?:[a-zA-Z0-9/\\_-]{10,}={0,2})?/g, // JSON web tokens
 ];
+// The start of one where the text was cut, as a call's label: no pattern above
+// knows it, and it may lack little of the whole.
+const CUT_TOKEN =
+  /\b(?:(?:gh[pousr]_|github_pat_|gl(?:pat|ptt|dt|rt|cbt|imt|soat|ffct|agent|oas)-|xox[abeoprs]-|xapp-\d-|sk-(?:ant|proj|svcacct|admin)-|sk-|AIza|(?:sk|rk)_(?:test|live|prod)_|npm_|pypi-|hf_|SG\.|do[por]_v1_|shp(?:at|ca|pa|ss)_|ATATT3)([\w.=-]{8,250})|(?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{8,15}|ey[a-zA-Z0-9]{17,}(?:\.[\w/\\-]{0,2000}){1,2})(?=…?$)/g;
+const CUT_USERINFO = /\b([a-z][\w+.-]{0,30}:\/\/)[^\s:@/]{1,200}:(?!\d+…)[^\s@/]{1,200}(?=…$)/gi;
+// What tells a key from a name, as npm_config: digits, or letters of both cases.
+const MIXED = /\d|[a-z].*[A-Z]|[A-Z].*[a-z]/;
 // An Authorization header's credentials.
 const SCHEME = /\b(Bearer|Basic|ApiKey|Token)(\s+)[\w.~+/-]{16,}=*/gi;
 // A URL's user and password.
@@ -43,9 +51,9 @@ const USERINFO = /\b([a-z][\w+.-]{0,30}:\/\/)[^\s:@/]{1,200}:[^\s@/]{1,200}@/gi;
 const PASSWORD = /passw(?:or)?d|pwd|passphrase/i,
   KEYISH = /key|secret|token|cred|auth/i;
 // Bounded, as the email's parts below, so that a long run of letters takes
-// no more than linear time.
+// no more than linear time. Quotes, and Markdown's marks, may be around each.
 const NAMED =
-  /([\w.-]{0,40}(?:passw(?:or)?d|pwd|passphrase|key|secret|token|cred|auth)[\w.-]{0,40})(["']?[ \t]*(?:=|:=|:|=>)[ \t]*["']?)([\w.~+/=@!%^&*-]{6,300})/gi;
+  /([\w.-]{0,40}(?:passw(?:or)?d|pwd|passphrase|key|secret|token|cred|auth)[\w.-]{0,40})(["'`*]{0,3}[ \t]*(?:=|:=|:|=>)["'`*]{0,3}[ \t]*["'`*]{0,3})([\w.~+/=@!%^&*-]{6,300})/gi;
 const EMAIL = /\b[\w.%+-]{1,64}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,8}\.[a-z]{2,24}\b/gi;
 // Account and machine names that tell nobody apart, and words a log holds
 // anyway, such as Mac in "Mac OS".
@@ -83,7 +91,34 @@ const GENERIC = new Set([
   "fedora",
   "raspberrypi",
   "windows",
+  "shared",
+  "public",
+  "linuxbrew",
+  // The hosts, which the data names too.
+  "claude",
+  "codex",
 ]);
+// Another home folder than the user's, as on a machine the session reached:
+// where a full path starts, which an address's path does not, and up to its
+// name, which no variable, pattern or number is. A web application's own path,
+// as /home/pricing, reads as one.
+const NAME = String.raw`[\p{L}_][^\p{Cc}\\/\s"'\x60:;,)<>|[\]]*`;
+const UNIX_HOME = new RegExp(
+  // After JSON's escaped line break, a terminal's colour, a C compiler's
+  // option, or what else a path may follow.
+  String.raw`((?:(?<![\w.~%/-])|(?<=\\[nrt]|\[[\d;]{0,20}m|file:\/\/|\/@fs|(?:^|\s)-[A-Za-z]))` +
+    String.raw`(?:(?:\/[\w.-]+){0,3}\/(?:Users|home)|(?:\/mnt)?\/[a-z]\/users)\/+)(${NAME})`,
+  "gu",
+);
+// A Windows name may hold spaces, where the path goes on or a quote ends it.
+const WINDOWS_HOME = new RegExp(
+  String.raw`((?:\b[A-Z](?::|%3A)[\\/]+Users|[\\/]{2}wsl(?:\$|\.localhost)[\\/]+[\w.-]+[\\/]+home)([\\/]+))` +
+    String.raw`([\p{L}_][^\\/:*?"'\x60<>|\s[\]&;]*(?: [^\\/:*?"'\x60<>|\s[\]&;]+){1,3}(?=\2|["'])|${NAME})`,
+  "giu",
+);
+// And as Claude Code names a project's folder after its path, where the name
+// ends nowhere that shows: all of it goes.
+const DASHED_HOME = new RegExp(String.raw`(?<=^|[\\/\s"'\x60:;,(=])((?:[A-Za-z]-)?-(?:Users|home)-)(${NAME})`, "gu");
 
 /** What a report blanks: the home folder, the user's names and the machine's. */
 export interface Who {
@@ -97,6 +132,8 @@ export interface Redactor {
   <T>(s: T): T;
   /** How many strings it blanked. */
   count: number;
+  /** The names of the home folders it met, in lower case. */
+  homes: Set<string>;
   /** A value, its strings blanked. */
   deep: <T>(v: T) => T;
   /** A call's arguments, blanked, and a property's value too when its name says it is a secret. */
@@ -146,14 +183,14 @@ export function identity(): Required<Who> {
 
 /** A function blanking secrets only, as the agents' commands print what the
  * sessions hold: a key printed lands in another transcript. */
-export const secretsRedactor = (): Redactor => redactor({}, { emails: false });
+export const secretsRedactor = (): Redactor => redactor({}, { people: false });
 
-/** A function blanking what identifies `home`, `users` and `host`, and
- * secrets and emails, unless `emails` is false, in a string, which counts
- * what it blanked in `redact.count`. */
+/** A function blanking what identifies `home`, `users` and `host`, secrets,
+ * and, unless `people` is false, emails and whose the other home folders are,
+ * in a string, which counts what it blanked in `redact.count`. */
 export function redactor(
   { home = "", users = [], host = "" }: Who = {},
-  { emails = true }: { emails?: boolean } = {},
+  { people: others = true }: { people?: boolean } = {},
 ): Redactor {
   // The home folder as paths write it: with either slash, doubled in JSON,
   // as Git Bash writes a Windows drive, and as Claude Code names a project's
@@ -207,6 +244,8 @@ export function redactor(
       return `[redacted ${what}]`;
     };
     for (const re of TOKENS) s = s.replace(re, blank("secret"));
+    s = s.replace(CUT_TOKEN, (m: string, rest?: string) => (rest && !MIXED.test(rest) ? m : blank("secret")()));
+    s = s.replace(CUT_USERINFO, (_: string, scheme: string) => scheme + blank("secret")());
     s = s.replace(SCHEME, (_: string, scheme: string, space: string) => {
       redact.count++;
       return `${scheme}${space}[redacted secret]`;
@@ -220,13 +259,22 @@ export function redactor(
       redact.count++;
       return `${name}${sep}[redacted secret]`;
     });
-    if (emails) s = s.replace(EMAIL, (m) => (/^(?:no-?reply|git)@/i.test(m) ? m : blank("email")()));
+    if (others) s = s.replace(EMAIL, (m) => (/^(?:no-?reply|git)@/i.test(m) ? m : blank("email")()));
     if (homeRe) s = s.replace(homeRe, "~");
+    if (others)
+      for (const re of [UNIX_HOME, WINDOWS_HOME, DASHED_HOME])
+        s = s.replace(re, (m: string, before: string, ...groups: string[]) => {
+          const name = (re === WINDOWS_HOME ? groups[1] : groups[0]).toLowerCase();
+          if (GENERIC.has(re === DASHED_HOME ? name.split("-")[0] : name)) return m;
+          if (re !== DASHED_HOME) redact.homes.add(name);
+          return before + blank("user")();
+        });
     for (const re of people) s = s.replace(re, blank("user"));
     for (const re of machines) s = s.replace(re, blank("host"));
     return s;
   }) as Redactor;
   redact.count = 0;
+  redact.homes = new Set(home ? [home.split(/[\\/]/).at(-1)!.toLowerCase()] : []);
   redact.deep = <T>(v: T): T =>
     (typeof v === "string"
       ? redact(v)
@@ -249,4 +297,44 @@ export function redactor(
     return v;
   };
   return redact;
+}
+
+/** The data of a page, what it shows blanked by `redact`: its texts, its
+ * addresses, and what a report holds in depth. */
+export function blanked(data: PageData, redact: Redactor): PageData {
+  // Blanked, an address leads nowhere, but the page reads an address there.
+  const address = (u: string) => redact(u).replace(BLANKED, encodeURIComponent);
+  const linked = <T extends { u: string }>(x: T): T => ({ ...x, u: address(x.u) });
+  const keyed = <T>(of: Record<string, T>) => Object.fromEntries(Object.entries(of).map(([k, x]) => [redact(k), x]));
+  const out = mapTexts(data, redact);
+  return {
+    ...out,
+    // A session started in a home folder has its name for its project.
+    projects: out.projects.map((p) => (redact.homes.has(p.toLowerCase()) ? "[redacted user]" : p)),
+    prompts: out.prompts.map((p) => (p.mr ? { ...p, mr: keyed(p.mr) } : p)),
+    prs: out.prs.map(linked),
+    releases: out.releases.map(linked),
+    commitUrls: keyed(Object.fromEntries(Object.entries(out.commitUrls).map(([repo, u]) => [repo, address(u)]))),
+    // A fact's value is a secret when its label says so, as an argument's is.
+    ...(out.evidence && {
+      evidence: out.evidence.map((x) =>
+        x.facts
+          ? { ...x, facts: x.facts.map(([label, v]): [string, string] => [label, redact.args(v, label) as string]) }
+          : x,
+      ),
+    }),
+    ...(out.depth && { depth: { ...out.depth, args: out.depth.args.map((a) => redact.args(a)) } }),
+  };
+}
+
+/**
+ * The data of a page blanked as a report's is, for a tool that shows it to
+ * someone else: what identifies this machine and its user, or `who`, the
+ * emails and what is shaped like a secret. It leaves out how the page was
+ * looked at, which names the lanes. A best effort, as a report's.
+ */
+export function redacted(data: PageData, who: Who = identity()): PageData {
+  const out = blanked(data, redactor(who));
+  delete out.init;
+  return out;
 }

@@ -635,6 +635,12 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
 const strict = contract(() => z.string());
 const lenient = contract(() => z.string().catch(""));
 
+/** The data, each of its texts that are only shown as `text` gives it. What
+ * the page goes by, as ids, addresses and words of its own, stays. */
+export function mapTexts(data: PageData, text: (s: string) => string): PageData {
+  return contract(() => z.string().overwrite(text)).pageData.parse(data);
+}
+
 /** The contract: what the timeline's data holds, as the build writes it. */
 export const pageData = strict.pageData;
 

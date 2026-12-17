@@ -20,7 +20,7 @@ import { FAIL_CLASSES, failures } from "./failures.ts";
 import { authorPattern } from "./git.ts";
 import { log, quietly } from "./log.ts";
 import { packData, readPageFile, reportSpan, withProblems } from "./page-file.ts";
-import { identity, redactor } from "./redact.ts";
+import { blanked, identity, redactor } from "./redact.ts";
 import type { Redactor, Who } from "./redact.ts";
 import { shortId, type SessionSource } from "./sources.ts";
 import { writeSpans } from "./spans.ts";
@@ -499,26 +499,8 @@ export const REPORT_PARTS: LeftOut[] = [
  * without the parts `keep` does not name. Its calls and answers were blanked
  * as they were read; the rest is here. */
 function report(data: PageData, inDepth: InDepth, redact: Redactor, keep: Iterable<string> | null): void {
-  const blanked = [
-    "projects",
-    "sessions",
-    "prompts",
-    "agentPrompts",
-    "tools",
-    "details",
-    "failPats",
-    "failMsgs",
-    "plugins",
-  ] as const;
-  for (const k of blanked) Object.assign(data, { [k]: redact.deep(data[k]) });
-  // A fact's value is a secret when its label says so, as an argument's is.
-  data.evidence = data.evidence!.map(({ facts, ...x }) => ({
-    ...redact.deep(x),
-    ...(facts && {
-      facts: facts.map(([label, value]): [string, string] => [redact(label), redact.args(value, label) as string]),
-    }),
-  }));
-  data.depth = { args: inDepth.args.map((a) => redact.args(a)), answers: inDepth.answers.map(redact) };
+  data.depth = inDepth;
+  Object.assign(data, blanked(data, redact));
   log(
     `blanked: ${count(redact.count)} ${redact.count === 1 ? "string" : "strings"} shaped like a secret, an email or a name; the home folder reads ~`,
   );
@@ -535,8 +517,8 @@ function report(data: PageData, inDepth: InDepth, redact: Redactor, keep: Iterab
   if (!kept.has("details")) data.details = data.details.map(() => "");
   if (!kept.has("fails")) [data.failPats, data.failMsgs] = [data.failPats.map(() => ""), data.failMsgs.map(() => "")];
   if (!kept.has("depth")) delete data.depth;
-  const logs = data.evidence.some((x) => !x.facts);
-  if (!kept.has("logs")) data.evidence = data.evidence.filter((x) => x.facts);
+  const logs = data.evidence!.some((x) => !x.facts);
+  if (!kept.has("logs")) data.evidence = data.evidence!.filter((x) => x.facts);
   // A part the report never had is not said to be left out.
   const left = (data.left = REPORT_PARTS.filter((k) => !kept.has(k) && (k !== "logs" || logs)));
   log(

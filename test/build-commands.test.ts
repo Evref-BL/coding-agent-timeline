@@ -563,7 +563,7 @@ test("a report holds the evidence it is given, its logs only when kept", () => {
 
 test("a tool makes its own report command, its evidence read for the session's range", async () => {
   const library = await import("@evref-bl/coding-agent-timeline");
-  assert.deepEqual(Object.keys(library).sort(), ["pageData", "report"]);
+  assert.deepEqual(Object.keys(library).sort(), ["pageData", "redacted", "report"]);
   const bin = path.join(tmp, "lab-report.mjs");
   fs.writeFileSync(
     bin,
