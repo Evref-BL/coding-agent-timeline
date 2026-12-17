@@ -11,6 +11,7 @@ import {
   type TimelineOptions,
   type TimelineSurface,
   type TimelineTheme,
+  type TimelineView,
   type Core,
 } from "./contracts.ts";
 export type { Timeline, TimelineOptions, TimelineSurface, TimelineTheme, TimelineView } from "./contracts.ts";
@@ -44,6 +45,9 @@ const shellNodes = (doc: Document) => {
   const parsed = new DOMParser().parseFromString(shell, "text/html");
   return Array.from(parsed.body.childNodes, (node) => doc.importNode(node, true));
 };
+
+/** Whether two views have the same range in view. */
+const sameRange = (a: TimelineView, b: { from: number; to: number }) => a.from === b.from && a.to === b.to;
 
 /** Where a core keeps preferences: the instance's, which outlive it. */
 interface Prefs {
@@ -95,9 +99,14 @@ export function createTimeline(options: TimelineOptions): Timeline {
   if (options.theme && options.theme !== "system") prefs.storage.setItem(THEME_KEY, options.theme);
   const mounted = new Map<TimelineSurface, Mount & { release: () => void }>();
   let notify = options.onSelect,
+    notifyView = options.onView,
+    notifyTime = options.onTime,
     alive = true,
     programmatic = 0,
-    ref: string | null = null;
+    ref: string | null = null,
+    // The range the host knows, and the time it shows.
+    known = { from: 0, to: 0 },
+    time: number | null = null;
   let now: Generation | null = null;
 
   const live = (): Generation & { core: Core } => {
@@ -105,11 +114,16 @@ export function createTimeline(options: TimelineOptions): Timeline {
     return now as Generation & { core: Core };
   };
   const apply = <T>(action: () => T): T => {
+    const before = now?.core?.getView();
     programmatic++;
     try {
       return action();
     } finally {
       programmatic--;
+      // A range the host sets is no news to it; one the person set before,
+      // and that this left in view, still is.
+      const after = now?.core?.getView();
+      if (after && !(before && sameRange(before, after))) known = after;
     }
   };
 
@@ -173,6 +187,15 @@ export function createTimeline(options: TimelineOptions): Timeline {
         ref = next;
         if (!programmatic) notify?.(ref ? { ref } : null);
       };
+      env.viewSettled = () => {
+        if (now !== made) return;
+        const view = made.core!.getView();
+        if (sameRange(view, known)) return;
+        known = view;
+        notifyView?.(view);
+      };
+      env.timeAsked = notifyTime ? (at) => notifyTime?.(at) : null;
+      made.core.setTime(time);
       return made;
     } catch (error) {
       try {
@@ -224,7 +247,7 @@ export function createTimeline(options: TimelineOptions): Timeline {
     alive = false;
     const last = now;
     now = null;
-    notify = undefined;
+    notify = notifyView = notifyTime = undefined;
     try {
       if (last) retire(last);
     } finally {
@@ -236,7 +259,7 @@ export function createTimeline(options: TimelineOptions): Timeline {
   try {
     for (const [name, container] of initial) mounted.set(name, open(name, container));
     now = start(first, [...mounted.values()], prefs);
-    ref = now.core!.getView().ref;
+    ref = (known = now.core!.getView()).ref;
   } catch (error) {
     for (const mount of mounted.values()) mount.release();
     mounted.clear();
@@ -270,6 +293,10 @@ export function createTimeline(options: TimelineOptions): Timeline {
     select: (target) => apply(() => live().core.select(target)),
     getView: () => live().core.getView(),
     setView: (view) => apply(() => live().core.setView(view)),
+    setTime(next) {
+      live().core.setTime(next);
+      time = next;
+    },
     setTheme(next) {
       const { core } = live();
       validTheme(next);
@@ -332,6 +359,7 @@ export function createTimeline(options: TimelineOptions): Timeline {
       }
       const shown = core.getView();
       ref = shown.ref;
+      known = shown;
       (old as Generation).core = null;
       try {
         old.env.destroy();

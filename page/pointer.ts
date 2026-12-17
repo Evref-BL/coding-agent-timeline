@@ -2,7 +2,7 @@ import { env } from "./environment.ts";
 // The pointer on the timeline: its cursor line, moving and zooming the
 // view, and dragging lanes.
 
-import { RT, dataStart, nowRel } from "./data.ts";
+import { RT, T0, dataStart, nowRel } from "./data.ts";
 import { colors, placeView, state, view } from "./state.ts";
 import { ctx, ov, tl, wrap } from "./dom.ts";
 import { AXIS, GUTTER, H, RH, VK, W, keepHeights, lanes, relayout, rhOf, setLaneScale, vzoom } from "./layout.ts";
@@ -179,6 +179,8 @@ env.listen(
   { passive: false },
 );
 let drag = null;
+/** Whether a drag is moving the view. */
+export const panning = (): boolean => !!drag?.moved;
 let downShift = false;
 // ---- Rearranging lanes ------------------------------------------------------
 // A lane's label drags it among its siblings: a group among the groups, a
@@ -233,8 +235,46 @@ export function drawLaneDrag(top) {
   ctx.fillRect(0, y - 1, W, 3);
 }
 let sizing = null;
+// ---- The host's time --------------------------------------------------------
+// Where the host takes a time, a press on the time axis gives it the one under
+// the pointer, and each move until the release. The line is the host's: it
+// moves as the host shows the time it was given. This is the press that asks,
+// and the time it asked for last.
+let timing: { id: number; at: number } | null = null;
+const asksTime = (e) =>
+  env.timeAsked !== null &&
+  e.offsetY < AXIS &&
+  e.offsetX >= GUTTER &&
+  e.offsetX < W &&
+  hit({ offsetX: e.offsetX, offsetY: e.offsetY })?.kind !== "marker";
+function askTime(e) {
+  const at = T0 + Math.max(view.a, Math.min(view.b, tOf(e.offsetX)));
+  if (at === timing.at) return;
+  timing.at = at;
+  env.timeAsked?.(at);
+}
+// A finger's drag on the axis is the host's, which the browser would scroll by.
+env.listen(tl, "touchmove", (e) => timing && e.preventDefault(), { passive: false });
+/** Where the pointer is: the cursor line's place, and what M marks. */
+function pointAt(e) {
+  tl.classList.toggle("times", !drag && !laneDrag && asksTime(e));
+  cursorX = laneDrag ? null : e.offsetX;
+  pointerAt = { cx: e.clientX, cy: e.clientY };
+  placeCursor();
+}
 env.listen(tl, "pointerdown", (e) => {
   if (e.button !== 0) return;
+  // A second finger waits for the one that asks for a time.
+  if (timing && !e.isPrimary) return;
+  timing = null;
+  if (asksTime(e)) {
+    timing = { id: e.pointerId, at: NaN };
+    tl.setPointerCapture(e.pointerId);
+    cursorX = null;
+    placeCursor();
+    askTime(e);
+    return;
+  }
   downShift = e.shiftKey;
   const eh = e.offsetX < GUTTER ? hit(e) : null;
   if (eh && eh.kind === "edge") {
@@ -264,9 +304,14 @@ env.listen(tl, "pointermove", (e) => {
     relayout();
     return;
   }
-  cursorX = laneDrag ? null : e.offsetX;
-  pointerAt = { cx: e.clientX, cy: e.clientY };
-  placeCursor();
+  if (timing && e.pointerId !== timing.id) return;
+  // The release went elsewhere where the host moved the timeline meanwhile.
+  if (timing && !(e.buttons & 1)) timing = null;
+  if (timing) {
+    askTime(e);
+    return;
+  }
+  pointAt(e);
   if (laneDrag && (laneDrag.drop || Math.abs(e.clientY - laneDrag.y0) > 4)) {
     if (e.offsetY < AXIS + 24) wrap.scrollTop -= 12;
     else if (e.offsetY > H - 24) wrap.scrollTop += 12;
@@ -297,6 +342,12 @@ env.listen(tl, "pointermove", (e) => {
   hover(e);
 });
 env.listen(tl, "pointerup", (e) => {
+  if (timing) {
+    if (e.pointerId !== timing.id) return;
+    timing = null;
+    pointAt(e);
+    return;
+  }
   const shifted = downShift || e.shiftKey;
   downShift = false;
   if (sizing) {
@@ -336,6 +387,7 @@ env.listen(tl, "pointerup", (e) => {
 // A pointer the browser takes back ends a drag where it is.
 env.listen(tl, "pointercancel", () => {
   downShift = false;
+  timing = null;
   if (laneDrag) {
     laneDrag = null;
     tl.classList.remove("drag");

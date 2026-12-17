@@ -7,6 +7,7 @@ import { colors, view } from "./state.ts";
 import { octx, ov } from "./dom.ts";
 import { shownSession } from "./lanes.ts";
 import { localMidnight } from "./draw.ts";
+import { placeStripTime } from "./cursor.ts";
 
 // ---- Overview -------------------------------------------------------------
 // It spans the data to now, ten years at most, as it counts calls by the hour
@@ -81,4 +82,7 @@ export function drawOverview() {
   octx.strokeStyle = colors.accent;
   octx.lineWidth = 1.5;
   octx.strokeRect(a + 0.75, 0.75, b - a - 1.5, h - 1.5);
+  placeStripTime();
 }
+// A host sizes the strip apart from the lanes.
+new env.ResizeObserver(() => drawOverview()).observe(ov);

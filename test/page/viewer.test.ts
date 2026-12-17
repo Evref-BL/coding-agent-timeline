@@ -5,10 +5,10 @@ import path from "node:path";
 import { createServer, type Server } from "node:http";
 import { pathToFileURL } from "node:url";
 import esbuild from "esbuild";
-import { test, expect, chromium } from "@playwright/test";
+import { test, expect, chromium, type Page } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
 import { diffImages, STEADY } from "../../scripts/probe/browser.ts";
-import type { Timeline, TimelineOptions } from "../../browser/contracts.ts";
+import type { Timeline, TimelineOptions, TimelineView } from "../../browser/contracts.ts";
 import { generate, END } from "../../scripts/probe/generate.ts";
 
 declare global {
@@ -17,6 +17,8 @@ declare global {
     embeddedOne: Timeline;
     embeddedTwo: Timeline;
     embeddedEvents: ({ ref: string } | null)[];
+    told: { views: TimelineView[]; times: number[] };
+    hostMoved: HTMLElement;
     embeddedMount: (id: string, generated?: boolean) => Timeline;
     embeddedRaw: (host: HTMLElement, options: TimelineOptions) => Timeline;
     embeddedCreate: (options: TimelineOptions) => Timeline;
@@ -1013,4 +1015,403 @@ test("a surface given at the start comes out alone, and one given no element is 
     return { placed, emptied, panel, clean: one.childNodes.length === 0 };
   });
   assert.deepEqual(result, { placed: 1, emptied: true, panel: true, clean: true });
+});
+
+/** A timeline and its strip apart, whose host records what it is told. */
+async function placeTold(page: Page, onTime = true) {
+  await page.evaluate((onTime) => {
+    for (const id of ["one", "two"]) document.getElementById(id)!.remove();
+    const place = (id: string, height?: number) => {
+      const element = document.createElement("div");
+      element.id = id;
+      element.style.width = "1000px";
+      if (height) element.style.height = height + "px";
+      document.body.append(element);
+      return element;
+    };
+    window.told = { views: [], times: [] };
+    window.embeddedOne = window.embeddedCreate({
+      data: window.fixtureData,
+      onSelect: (value) => window.embeddedEvents.push(value),
+      onView: (view) => window.told.views.push(view),
+      ...(onTime && { onTime: (time: number) => window.told.times.push(time) }),
+      surfaces: { strip: place("s-strip"), timeline: place("s-timeline", 500) },
+    });
+  }, onTime);
+  const box = (await page.locator("#s-timeline #tl").boundingBox())!;
+  return {
+    box,
+    told: () => page.evaluate(() => window.told),
+    view: () => page.evaluate(() => window.embeddedOne.getView()),
+    /** The x of a time on the lanes, as the timeline draws it. */
+    x: (time: number, view: { from: number; to: number }) =>
+      box.x + 210 + ((time - view.from) / (view.to - view.from)) * (box.width - 220),
+    /** Longer than a range takes to settle. */
+    rest: () => page.waitForTimeout(200),
+  };
+}
+
+test("a host is told the range a person sets, once it rests, and not its own", async ({ page }) => {
+  const { box, told, view, rest } = await placeTold(page);
+  const opened = await view();
+  await page.evaluate((v) => window.embeddedOne.setView({ ...v, from: v.to - 7200 }), opened);
+  await page.evaluate((ref) => window.embeddedOne.select(ref), REF);
+  await page.evaluate(() => window.embeddedOne.setTheme("dark"));
+  await rest();
+  assert.deepEqual((await told()).views, []);
+
+  // A drag is told as it ends, a zoom of several turns of the wheel once.
+  await page.mouse.move(box.x + 600, box.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 500, box.y + 200, { steps: 5 });
+  await page.evaluate(() => window.embeddedOne.setTheme("light"));
+  await rest();
+  assert.deepEqual((await told()).views, []);
+  await page.mouse.up();
+  await expect.poll(async () => (await told()).views.length).toBe(1);
+  assert.deepEqual((await told()).views[0], await view());
+  await page.evaluate(() => {
+    const tl = document.querySelector("#s-timeline cat-viewer")!.shadowRoot!.querySelector("#tl")!,
+      clientX = tl.getBoundingClientRect().x + 600;
+    for (let k = 0; k < 4; k++)
+      tl.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, clientX, ctrlKey: true, cancelable: true }));
+  });
+  await expect.poll(async () => (await told()).views.length).toBe(2);
+  await rest();
+  const { views } = await told();
+  assert.equal(views.length, 2);
+  assert.deepEqual(views[1], await view());
+  assert(views[1].to - views[1].from > 2 * (views[0].to - views[0].from), JSON.stringify(views));
+
+  // Drawn again as it is, it is told no more.
+  await page.evaluate(() => window.embeddedOne.setTheme("dark"));
+  await rest();
+  assert.equal((await told()).views.length, 2);
+
+  // What the person set before the host's call is told where it stays, and
+  // not where the host's own range takes its place.
+  const wheel = (then: string) =>
+    page.evaluate((then) => {
+      const tl = document.querySelector("#s-timeline cat-viewer")!.shadowRoot!.querySelector("#tl")!;
+      tl.dispatchEvent(new WheelEvent("wheel", { deltaX: 30, bubbles: true, cancelable: true }));
+      if (then === "time") window.embeddedOne.setTime(null);
+      else if (then === "same") window.embeddedOne.setView(window.embeddedOne.getView());
+      else window.embeddedOne.setView({ ...window.embeddedOne.getView(), from: window.embeddedOne.getView().to - 600 });
+    }, then);
+  await wheel("time");
+  await expect.poll(async () => (await told()).views.length).toBe(3);
+  await wheel("same");
+  await expect.poll(async () => (await told()).views.length).toBe(4);
+  await wheel("other");
+  await rest();
+  assert.equal((await told()).views.length, 4);
+
+  // New data answers the view it shows, and tells none.
+  await page.evaluate(() => window.embeddedOne.replaceData(window.generatedData));
+  await rest();
+  assert.equal((await told()).views.length, 4);
+  // The core of that data tells in its turn, and none does once destroyed.
+  await page.mouse.wheel(60, 0);
+  await expect.poll(async () => (await told()).views.length).toBe(5);
+  await page.mouse.wheel(60, 0);
+  await page.evaluate(() => window.embeddedOne.destroy());
+  await rest();
+  assert.equal((await told()).views.length, 5);
+});
+
+test("a host's time is a line down the lanes and on the strip, where it is", async ({ page }) => {
+  const { view, x } = await placeTold(page);
+  const line = page.locator("#s-timeline #time"),
+    label = line.locator("#timeAt"),
+    mark = page.locator("#s-strip #stripTime"),
+    centre = async (l: typeof line) => {
+      const b = (await l.boundingBox())!;
+      return b.x + b.width / 2;
+    },
+    show = (t: number | null) => page.evaluate((t) => window.embeddedOne.setTime(t), t),
+    look = (v: TimelineView) => page.evaluate((v) => window.embeddedOne.setView(v), v);
+  await expect(line).toBeHidden();
+  await expect(mark).toBeHidden();
+  const opened = await view(),
+    at = opened.from + (opened.to - opened.from) / 4;
+  await show(at);
+  assert(Math.abs((await centre(line)) - x(at, opened)) <= 1);
+  const onStrip = await centre(mark);
+  await expect(label).not.toBeEmpty();
+
+  // It keeps its time as the range moves, and is on the strip alone once it
+  // is out of view.
+  const nearer = { ...opened, from: at - 600, to: at + 1800 },
+    beyond = { ...opened, from: at + 600, to: at + 1800 };
+  await look(nearer);
+  assert(Math.abs((await centre(line)) - x(at, nearer)) <= 1);
+  await expect(label).toHaveText(
+    await page.evaluate((t) => new Date(Math.floor(t) * 1000).toTimeString().slice(0, 8), at),
+  );
+  await look(beyond);
+  await expect(line).toBeHidden();
+  assert(Math.abs((await centre(mark)) - onStrip) <= 1);
+
+  // On the strip it is where a click brings that time in view, at each width
+  // the host gives the strip, and over each data.
+  const brought = async () => {
+    await look(beyond);
+    const strip = (await page.locator("#s-strip #ov").boundingBox())!;
+    await page.mouse.click(await centre(mark), strip.y + strip.height / 2);
+    const { from, to } = await view();
+    return Math.abs((from + to) / 2 - at);
+  };
+  assert((await brought()) < 1800, "1000 px");
+  await page.evaluate(() => (document.getElementById("s-strip")!.style.width = "500px"));
+  await expect.poll(async () => Math.abs((await centre(mark)) - onStrip)).toBeGreaterThan(50);
+  assert((await brought()) < 3600, "500 px");
+
+  // Neither shows a time before or after the period.
+  for (const years of [-20, 20]) {
+    await show(at + years * 365 * 86400);
+    await expect(line).toBeHidden();
+    await expect(mark).toBeHidden();
+  }
+
+  // New data leaves it, a time that is none is refused, and null takes it away.
+  await show(at);
+  await page.evaluate((v) => {
+    window.embeddedOne.replaceData(window.fixtureData);
+    window.embeddedOne.setView(v);
+  }, nearer);
+  assert(Math.abs((await centre(line)) - x(at, nearer)) <= 1);
+  for (const bad of [NaN, Infinity, 1e15]) await assert.rejects(show(bad), /seconds since 1970/);
+  await expect(line).toBeVisible();
+
+  // A surface mounted later has it too, and Align covers it.
+  await page.evaluate(() => {
+    const strip = document.getElementById("s-strip")!;
+    window.embeddedOne.unmount("strip");
+    window.embeddedOne.mount("strip", strip);
+  });
+  await expect(mark).toBeVisible();
+  await page.evaluate(() => {
+    const header = document.createElement("div");
+    header.id = "s-header";
+    document.body.append(header);
+    window.embeddedOne.mount("header", header);
+  });
+  await page.locator("#s-header #alignBtn").click();
+  const shot = async () => (await page.locator("#s-timeline").screenshot()).toString("base64"),
+    covered = await shot();
+  await show(null);
+  assert.equal(await shot(), covered);
+  await page.locator("#s-header #alignBtn").click();
+  await expect(line).toBeHidden();
+  await expect(mark).toBeHidden();
+  assert.deepEqual(await page.evaluate(() => window.cspErrors), []);
+});
+
+test("a press on the time axis gives the host the time under it", async ({ page }) => {
+  const { box, told, view, x, rest } = await placeTold(page);
+  const opened = await view(),
+    middle = (opened.from + opened.to) / 2,
+    tl = page.locator("#s-timeline #tl"),
+    pointer = () => tl.evaluate((c) => getComputedStyle(c).cursor);
+  await page.mouse.move(x(middle, opened), box.y + 14);
+  assert.equal(await pointer(), "ew-resize");
+  await page.mouse.down();
+  await page.mouse.move(x(middle, opened) + 100, box.y + 60, { steps: 2 });
+  // Moved up or down, it is the same time; past an end of the range, that end.
+  await page.mouse.move(x(middle, opened) + 100, box.y + 90);
+  await page.mouse.move(box.x + box.width + 200, box.y + 14);
+  await page.mouse.move(box.x + 100, box.y + 14);
+  await page.mouse.up();
+  await page.mouse.move(box.x + 500, box.y + 14);
+  await rest();
+  const { times, views } = await told(),
+    pixel = (opened.to - opened.from) / (box.width - 220);
+  assert.equal(times.length, 5);
+  for (const [k, time] of [middle, middle + 50 * pixel, middle + 100 * pixel, opened.to, opened.from].entries())
+    assert(Math.abs(times[k] - time) <= pixel, `${k}: ${times[k]} is not ${time}`);
+  // The host alone moves the line, and the range stays.
+  await expect(page.locator("#s-timeline #time")).toBeHidden();
+  assert.deepEqual(await view(), opened);
+  assert.deepEqual(views, []);
+
+  // The lanes, their headers and a marker's flag keep what a press does there.
+  await page.mouse.move(box.x + 500, box.y + 200);
+  assert.notEqual(await pointer(), "ew-resize");
+  await page.mouse.click(box.x + 60, box.y + 14);
+  await page.mouse.dblclick(box.x + 400, box.y + 14);
+  assert.equal((await told()).times.length, 7);
+  await page.mouse.click(box.x + 404, box.y + 14);
+  await rest();
+  const after = await told();
+  assert.equal(after.times.length, 7);
+  assert.equal(after.views.length, 1, "the marker's flag did not centre the view");
+});
+
+test("the time axis moves the view where the host takes no time", async ({ page }) => {
+  const { box, view } = await placeTold(page, false);
+  const opened = await view();
+  await page.mouse.move(box.x + 600, box.y + 14);
+  assert.notEqual(await page.locator("#s-timeline #tl").evaluate((c) => getComputedStyle(c).cursor), "ew-resize");
+  await page.mouse.down();
+  await page.mouse.move(box.x + 500, box.y + 14, { steps: 3 });
+  await page.mouse.up();
+  assert((await view()).from > opened.from);
+});
+
+test("a press on the time axis ends with its release, wherever that is", async ({ page }) => {
+  const { box, told } = await placeTold(page),
+    y = box.y + 14,
+    count = async () => (await told()).times.length,
+    tl = page.locator("#s-timeline #tl");
+  // M marks the time pressed: its flag takes the next press there.
+  await page.mouse.click(box.x + 400, y);
+  assert.equal(await count(), 1);
+  await page.keyboard.press("m");
+  await page.mouse.click(box.x + 404, y);
+  assert.equal(await count(), 1);
+  // Released over the lanes, the pointer is theirs again.
+  await page.mouse.move(box.x + 800, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 850, box.y + 250);
+  await page.mouse.up();
+  assert.equal(await count(), 3);
+  assert.notEqual(await tl.evaluate((c) => getComputedStyle(c).cursor), "ew-resize");
+  // A drag of the lanes that crosses the axis stays theirs.
+  await page.mouse.down();
+  await page.mouse.move(box.x + 850, y, { steps: 3 });
+  assert.notEqual(await tl.evaluate((c) => getComputedStyle(c).cursor), "ew-resize");
+  await page.mouse.up();
+  assert.equal(await count(), 3);
+  // Taken back by the browser, or released while the host has the timeline
+  // elsewhere, it asks for no more.
+  await page.mouse.move(box.x + 800, y);
+  await page.mouse.down();
+  await tl.dispatchEvent("pointercancel");
+  await page.mouse.move(box.x + 820, y);
+  await page.mouse.up();
+  assert.equal(await count(), 4);
+  await page.mouse.move(box.x + 800, y);
+  await page.mouse.down();
+  await page.evaluate(() => {
+    const host = document.getElementById("s-timeline")!;
+    host.remove();
+    window.hostMoved = host;
+  });
+  await page.mouse.up();
+  await page.evaluate(() => document.body.append(window.hostMoved));
+  await page.mouse.move(box.x + 900, y);
+  await page.mouse.move(box.x + 920, y);
+  assert.equal(await count(), 5);
+});
+
+test("a host follows the time it is given, to the edge of the range", async ({ page }) => {
+  const { box } = await placeTold(page);
+  await page.evaluate(() => {
+    window.embeddedOne.destroy();
+    const [strip, timeline] = ["s-strip", "s-timeline"].map((id) => document.getElementById(id));
+    const followed: Timeline = window.embeddedCreate({
+      data: window.fixtureData,
+      onTime(time) {
+        window.told.times.push(time);
+        followed.setTime(time);
+      },
+      surfaces: { strip, timeline },
+    });
+    window.embeddedOne = followed;
+  });
+  const line = page.locator("#s-timeline #time"),
+    left = async () => (await line.boundingBox())!.x - box.x;
+  for (let k = 0; k < 12; k++) {
+    await page.mouse.move(box.x + 700, box.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 663 - k, box.y + 200, { steps: 2 });
+    await page.mouse.up();
+    await page.mouse.move(box.x + 400, box.y + 14);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 100, box.y + 14);
+    await expect(line).toBeVisible({ timeout: 500 });
+    assert(Math.abs((await left()) - 210) <= 1.5, String(await left()));
+    await page.mouse.up();
+  }
+  // What it does in the callback may be its last.
+  await page.evaluate(() => {
+    window.embeddedOne.destroy();
+    const last: Timeline = window.embeddedCreate({
+      data: window.fixtureData,
+      onTime(time) {
+        last.setTime(time);
+        last.setView(last.getView());
+        last.destroy();
+      },
+      surfaces: { timeline: document.getElementById("s-timeline") },
+    });
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  const last = (await page.locator("#s-timeline #tl").boundingBox())!;
+  await page.mouse.click(last.x + 500, last.y + 14);
+  await expect(page.locator("#s-timeline canvas")).toHaveCount(0);
+  assert.deepEqual(errors, []);
+});
+
+test("a range a host sets keeps the search and the scroll of a reference still selected", async ({ page }) => {
+  await placeTold(page);
+  await page.evaluate(() => {
+    const header = document.createElement("div");
+    document.body.prepend(header);
+    window.embeddedOne.mount("header", header);
+    window.embeddedOne.replaceData(window.generatedData);
+    document.getElementById("s-timeline")!.style.height = "200px";
+  });
+  const search = page.locator("#q"),
+    wrap = page.locator("#s-timeline #wrap"),
+    scrolled = () => wrap.evaluate((w) => w.scrollTop),
+    nudge = (ref?: string | null) =>
+      page.evaluate((ref) => {
+        const v = window.embeddedOne.getView();
+        window.embeddedOne.setView({ from: v.from + 60, to: v.to + 60, ref: ref === undefined ? v.ref : ref });
+      }, ref);
+  const first = await page.evaluate(() => {
+    const { sessions } = window.generatedData as { sessions: { uid: string }[] };
+    return sessions.map((s) => `claude:${s.uid}`).find((ref) => window.embeddedOne.select(ref))!;
+  });
+  // Wide enough for more lanes than fit.
+  await page.evaluate(() => {
+    const v = window.embeddedOne.getView();
+    window.embeddedOne.setView({ ...v, to: v.from + 20 * 86400 });
+  });
+  await search.fill("a");
+  await wrap.evaluate((w) => (w.scrollTop = 90));
+  assert.equal(await scrolled(), 90);
+  await nudge();
+  assert.equal(await search.inputValue(), "a");
+  assert.equal(await scrolled(), 90);
+  assert.equal(await page.evaluate(() => window.embeddedOne.getView().ref), first);
+  await nudge(null);
+  assert.equal(await search.inputValue(), "");
+  assert.equal(await page.evaluate(() => window.embeddedOne.getView().ref), null);
+});
+
+test.describe("with a finger", () => {
+  test.use({ hasTouch: true });
+  test("a drag on the time axis gives each time, and a second finger none", async ({ page }) => {
+    const { box, told, view } = await placeTold(page),
+      opened = await view(),
+      client = await page.context().newCDPSession(page),
+      at = (x: number, id = 1, y = 14) => ({ x: box.x + x, y: box.y + y, id }),
+      touch = (type: "touchStart" | "touchMove" | "touchEnd", touchPoints: { x: number; y: number; id: number }[]) =>
+        client.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await touch("touchStart", [at(400)]);
+    for (let k = 1; k <= 10; k++) await touch("touchMove", [at(400 + 20 * k)]);
+    await expect.poll(async () => (await told()).times.length).toBe(11);
+    await touch("touchStart", [at(600), at(800, 2, 200)]);
+    await touch("touchMove", [at(600), at(850, 2, 200)]);
+    await touch("touchMove", [at(620), at(850, 2, 200)]);
+    await touch("touchEnd", []);
+    await page.waitForTimeout(200);
+    const { times } = await told();
+    assert.equal(times.length, 12);
+    assert(times.every((time, k) => k === 0 || time > times[k - 1]));
+    assert.deepEqual(await view(), opened);
+  });
 });

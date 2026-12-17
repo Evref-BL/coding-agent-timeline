@@ -142,7 +142,42 @@ their dataset identity in each one's callback.
 selected reference, or null. `setView(view)` applies the range and selection.
 The range must be finite and at least one minute; CAT keeps it within its
 navigable bounds. This captures selection/range, not every filter or marker.
+Where `ref` is what is already selected, only the range moves: the lanes stay
+where they were scrolled, and the person's search stays.
+`onView` receives the view once the person has changed its range, as a drag
+or a zoom rests. Like `onSelect`, it is not called for what the host sets.
+
 `theme` and `setTheme` accept `system`, `light` and `dark`. `theme` is the one the timeline starts with; the header's theme button changes it as on CAT's page, and `setTheme` sets it again.
+
+## A time of the host's
+
+A host that shows one moment beside the timeline, as a chart's cursor or a
+recording's position, can show it on the timeline too:
+
+```ts
+const timeline = createTimeline({
+  data: dataset,
+  surfaces: { strip, timeline: main },
+  onTime: (time) => show(time),
+});
+function show(time: number) {
+  drawMoment(time);
+  timeline.setTime(time);
+}
+```
+
+- `setTime(time)`, in seconds since 1970, shows a line down the lanes, with
+  its time on the time axis, and on the range strip. It keeps its time as the
+  view moves and as `replaceData` brings new data. The range does not follow
+  it: where the line leaves the view, `setView` brings it back. Align, whose
+  lanes each start at their own time, covers it. `setTime(null)` takes it
+  away.
+- `onTime` receives the time the person presses on the time axis, then each
+  one they drag to. The line moves only as the host gives it to `setTime`.
+  A double-click there still adds a marker, and gives its time first. No key
+  gives a time, so offer a control of the host's for it, such as buttons.
+  Without `onTime`, a drag on the axis moves the view, as it does on the
+  lanes.
 
 ## Isolation and cleanup
 

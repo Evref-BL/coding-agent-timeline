@@ -42,6 +42,7 @@ function sections(): [title: string, rows: Row[]][] {
       "Timeline",
       [
         ["Drag, or scroll sideways", "Move in time"],
+        ...(env.timeAsked ? [["Press or drag on the time axis", "Show the time there"] satisfies Row] : []),
         [<>{k("⇧")}-scroll</>, "Move in time"],
         [
           <>
