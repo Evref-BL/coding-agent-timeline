@@ -51,9 +51,10 @@ const USERINFO = /\b([a-z][\w+.-]{0,30}:\/\/)[^\s:@/]{1,200}:[^\s@/]{1,200}@/gi;
 const PASSWORD = /passw(?:or)?d|pwd|passphrase/i,
   KEYISH = /key|secret|token|cred|auth/i;
 // Bounded, as the email's parts below, so that a long run of letters takes
-// no more than linear time. Quotes, and Markdown's marks, may be around each.
+// no more than linear time. Quotes, also escaped ones, and Markdown's marks
+// may be around each.
 const NAMED =
-  /([\w.-]{0,40}(?:passw(?:or)?d|pwd|passphrase|key|secret|token|cred|auth)[\w.-]{0,40})(["'`*]{0,3}[ \t]*(?:=|:=|:|=>)["'`*]{0,3}[ \t]*["'`*]{0,3})([\w.~+/=@!%^&*-]{6,300})/gi;
+  /([\w.-]{0,40}(?:passw(?:or)?d|pwd|passphrase|key|secret|token|cred|auth)[\w.-]{0,40})(["'`*\\]{0,4}[ \t]*(?:=|:=|:|=>)["'`*\\]{0,4}[ \t]*["'`*\\]{0,4})([\w.~+/=@!%^&*-]{6,300})/gi;
 const EMAIL = /\b[\w.%+-]{1,64}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,8}\.[a-z]{2,24}\b/gi;
 // Account and machine names that tell nobody apart, and words a log holds
 // anyway, such as Mac in "Mac OS".
@@ -136,7 +137,7 @@ export interface Redactor {
   homes: Set<string>;
   /** A value, its strings blanked. */
   deep: <T>(v: T) => T;
-  /** A call's arguments, blanked, and a property's value too when its name says it is a secret. */
+  /** A call's arguments, blanked, their names too, and a value whose name says it is a secret. */
   args: (v: unknown, key?: string) => unknown;
 }
 
@@ -267,16 +268,23 @@ export function redactor(
           ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redact.deep(x)]))
           : v) as T;
   redact.args = (v: unknown, key = ""): unknown => {
-    if (typeof v === "string") {
-      if (key && !v.startsWith("[redacted") && secretValue(key, v)) {
+    if (typeof v === "string" || typeof v === "number") {
+      const said = String(v);
+      if (key && !said.startsWith("[redacted") && secretValue(key, said)) {
         redact.count++;
         return "[redacted secret]";
       }
       return redact(v);
     }
-    if (Array.isArray(v)) return v.map((x) => redact.args(x));
-    if (v && typeof v === "object")
-      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redact.args(x, k)]));
+    if (Array.isArray(v)) return v.map((x) => redact.args(x, key));
+    if (v && typeof v === "object") {
+      // A value that stands beside its name, or under it: {name: "TOKEN", value: …}, {token: {value: …}}.
+      const { name, key: other } = v as Record<string, unknown>;
+      const beside = [name, other].find((x) => typeof x === "string") as string | undefined;
+      return Object.fromEntries(
+        Object.entries(v).map(([k, x]) => [redact(k), redact.args(x, /^value$/i.test(k) ? (beside ?? key) : k)]),
+      );
+    }
     return v;
   };
   return redact;

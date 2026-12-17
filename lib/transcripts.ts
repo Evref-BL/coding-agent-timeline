@@ -2,7 +2,7 @@
 // records, which the hosts' readers read (lib/sources.ts): the prompts as
 // the page shows them, the agent's messages, tool calls and their results,
 // and the model requests' usage, keyed by the records' own ids.
-import { baseName, clip, shellOf, waitsForUser } from "./calls.ts";
+import { baseName, clip, shallow, shellOf, waitsForUser } from "./calls.ts";
 import type { CallReader } from "./calls.ts";
 import { failMessage, textOf } from "./failures.ts";
 import { COMMIT_OUT, GIT_COMMIT } from "./git.ts";
@@ -347,7 +347,8 @@ export function readTranscripts(
         const name = r.name ?? "?",
           sid = r.session;
         const b = blank(sid),
-          inp = b ? b.args(or(r.input, {})) : or(r.input, {});
+          given = shallow(or(r.input, {})),
+          inp = b ? b.args(given) : given;
         calls.set(cid, {
           sid,
           id: r.id,

@@ -197,7 +197,7 @@ export const COMMANDS = {
       },
       mark: { type: "list", help: "references to mark, as the other tools and the page give them" },
       plugin: { type: "list", help: "plugins to build in, such as pharo" },
-      depth: { type: "boolean", help: "keep each call's arguments and answer, which else only a report holds" },
+      depth: { type: "boolean", help: "keep each call's arguments and answer, as a report does" },
       out: { type: "string", help: "the file to write, instead of a page in this package's cache folder" },
       ...WHERE,
       session: SESSION,

@@ -101,6 +101,7 @@ const keepSignal = signal<Keep>(
         details: true,
         fails: true,
         search: true,
+        depth: false,
         logs: true,
       },
 );

@@ -1163,24 +1163,38 @@ test("page keeps the calls whole when asked, blanked as a report's, and the rest
     cwd = path.join(machine.HOME, "work", "lab");
   const sid = "ffff9999-0000-4000-8000-000000000009",
     token = "ghp_" + "a1B2c3D4e5F6".repeat(3);
-  // The key starts before where a long answer is cut, and ends after it.
+  // The key starts before where a long text is cut, and ends after it.
   const script = `cat ${cwd}/.env && echo ${"x ".repeat(3000)}`,
-    answer = `${"y ".repeat(1485)}${token}${" z".repeat(3000)}`;
+    answer = `${"y ".repeat(1485)}${token}${" z".repeat(3000)}`,
+    long = `${"w ".repeat(9985)}${token}${" v".repeat(30)}`,
+    // As JSON.parse reads it, and no page can hold.
+    deep = `${'{"a":'.repeat(3000)}1${"}".repeat(3000)}`;
+  const file = path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`);
   write(
-    path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`),
+    file,
     session(sid, cwd)
       .prompt("2026-11-05T10:00:00.000Z", "Read it")
       .call("2026-11-05T10:00:05.000Z", "toolu_w01", "Bash", { command: script })
       .result("2026-11-05T10:00:06.000Z", "toolu_w01", answer)
+      .call("2026-11-05T10:00:07.000Z", "toolu_w02", "Write", { content: long, list: Array(201).fill(1), [token]: 2 })
+      .call("2026-11-05T10:00:08.000Z", "toolu_w03", "mcp__x__y", { deep: "DEEP" })
       .say("2026-11-05T10:00:10.000Z", [text("Done.")]).lines,
   );
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('"DEEP"', deep));
   const args = ["--session", sid],
     env = alone(config);
   const plain = pageOf(args, env).data,
     { depth, ...whole } = pageOf([...args, "--depth"], env).data;
   assert.equal(plain.depth, undefined);
   assert.deepEqual({ ...whole, built: plain.built }, plain, "nothing else changes");
-  assert.deepEqual(depth!.args, [{ command: script.replace(machine.HOME, "~") }]);
+  const [first, second, third] = depth!.args as Record<string, unknown>[];
+  assert.deepEqual(first, { command: script.replace(machine.HOME, "~") });
+  assert.deepEqual(second, {
+    content: `${"w ".repeat(9985)}[redacted secret]${" v".repeat(6)} …`,
+    list: [...Array(200).fill(1), "…"],
+    "[redacted secret]": 2,
+  });
+  assert.match(JSON.stringify(third), /^\{"deep":(?:\{"a":){50,150}"…"\}+$/);
   assert.match(depth!.answers[0]!, /^y y .*\[redacted secret\].*\n\[… [\d,]+ characters cut …\]\n.* z$/s);
   assert.ok(!depth!.answers[0]!.includes("ghp_"));
 });
