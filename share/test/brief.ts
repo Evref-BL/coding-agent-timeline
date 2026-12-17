@@ -10,9 +10,9 @@ export class Kept extends Long {
     await scheduler.wait(1000);
     if (++tries === 1) {
       const { storage } = this.ctx;
-      const deleteAll = storage.deleteAll.bind(storage);
-      storage.deleteAll = () => Promise.reject(new Error("Not now"));
-      return super.alarm().finally(() => (storage.deleteAll = deleteAll));
+      const remove = storage.delete.bind(storage);
+      storage.delete = () => Promise.reject<never>(new Error("Not now"));
+      return super.alarm().finally(() => (storage.delete = remove));
     }
     return super.alarm();
   }

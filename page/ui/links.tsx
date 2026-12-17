@@ -2,7 +2,7 @@ import { env } from "../environment.ts";
 // The links shared, in Export's box: what came of the last one, and the list
 // of them, each to open, copy and stop.
 
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { daysKept, type NamedLink } from "../../browser/share.ts";
 import { D, REPORT } from "../data.ts";
 import { dfDay } from "../format.ts";
@@ -51,20 +51,21 @@ function Row({ link }: { link: NamedLink }) {
 export function Links() {
   const said = linkSaid.value,
     list = links.value;
-  if (env.share === null && !list.length) return null;
-  // A report is blanked already, and an export does not say whose it is.
-  const blanked = REPORT
-    ? ""
-    : ` ${D.who ? "Secrets, emails and your name" : "Secrets and emails"} are blanked in it, as a best effort.`;
+  // The box scrolls, and what is said may come under its edge.
+  const told = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (said) told.current?.scrollIntoView({ block: "nearest" });
+  }, [said]);
+  if (env.share === null) return null;
+  // Your name is blanked in a report already, and an export does not say whose it is.
+  const blanked = REPORT || D.who ? "Secrets, emails and your name" : "Secrets and emails";
   return (
     <>
-      {env.share !== null && (
-        <p class="note">
-          {`Anyone who has the link can open it, for ${daysKept} days. ${new URL(env.share).host} keeps it encrypted and is not given the key.${blanked}`}
-        </p>
-      )}
-      <p class={said?.failed ? "note warn" : "note"} role="status" id="expLinkSaid">
+      <p ref={told} class={said?.failed ? "note warn" : "note"} role="status" id="expLinkSaid">
         {said?.text}
+      </p>
+      <p class="note">
+        {`Anyone who has the link can open it, for ${daysKept} days. ${new URL(env.share).host} keeps it encrypted and is not given the key. ${blanked} are blanked in it, as a best effort.`}
       </p>
       {list.length > 0 && (
         <>

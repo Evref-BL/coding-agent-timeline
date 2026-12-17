@@ -1624,7 +1624,7 @@
           "description": "the machine's name"
         }
       },
-      "description": "who a link to the page blanks, beside the secrets and the emails; an export has none"
+      "description": "whose names a link to the page blanks, as well as secrets and emails; an export has none"
     },
     "init": {
       "type": "object",

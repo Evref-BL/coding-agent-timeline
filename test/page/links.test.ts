@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test, type Route } from "@playwright/test";
+import { opened } from "../../browser/share.ts";
 import { writePage } from "../../lib/build.ts";
 import type { PageData } from "../../lib/data.ts";
 import { SHARE } from "../../lib/share-rules.ts";
-import { errors, open, page, press, setUp, tmp, usePage } from "./helpers.ts";
+import { errors, open, page, press, ROOT, saveExport, setUp, tmp, usePage } from "./helpers.ts";
 
 setUp();
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
@@ -21,12 +22,13 @@ const ownErrors = () => errors.filter((error) => !error.startsWith("Failed to lo
 
 /** Answers what the page asks the service, and keeps it. */
 async function service(answer?: (route: Route) => Promise<void> | undefined) {
-  const asked: { method: string; url: string; size: number }[] = [];
+  const asked: { method: string; url: string; size: number; body: Buffer | null }[] = [];
   await page.route(`${SHARE}/**`, async (route) => {
     const request = route.request(),
       method = request.method();
     const headers = { "access-control-allow-origin": "null", "access-control-allow-headers": "authorization" };
-    asked.push({ method, url: request.url(), size: request.postDataBuffer()?.length ?? 0 });
+    const body = request.postDataBuffer();
+    asked.push({ method, url: request.url(), size: body?.length ?? 0, body });
     const own = answer?.(route);
     if (own) return own;
     if (method === "DELETE") return route.fulfill({ status: 204, headers });
@@ -90,6 +92,16 @@ test("Copy a link shares what Export holds, copies the link and lists it, until 
   }
 });
 
+test("what came of a link is in sight, however low the window", async () => {
+  await service();
+  await page.setViewportSize({ width: 1300, height: 600 });
+  await page.locator("#expBtn").click();
+  await page.locator("#expLink").click();
+  await said().getByText("Copied the link.").waitFor();
+  const [box, line] = [(await pop().boundingBox())!, (await said().boundingBox())!];
+  assert.ok(line.y >= box.y && line.y + line.height <= box.y + box.height, JSON.stringify([box, line]));
+});
+
 test("a link that is not made says why, and leaves Export as it was", async () => {
   let release = () => {};
   const waiting = new Promise<void>((resolve) => (release = resolve));
@@ -111,6 +123,91 @@ test("a link that is not made says why, and leaves Export as it was", async () =
   await page.locator("#expBtn").click();
   assert.equal(await said().innerText(), "");
   assert.deepEqual(ownErrors(), []);
+});
+
+test("what came of a link is said when Export opens again, if it was closed meanwhile", async () => {
+  let release = () => {};
+  const waiting = new Promise<void>((resolve) => (release = resolve));
+  await service((route) => waiting.then(() => text(route, 429, "Wait a minute.\n")));
+  await page.locator("#expBtn").click();
+  await page.locator("#expLink").click();
+  await page.waitForFunction(() => document.querySelector("#expLink")!.textContent === "Making the link…");
+  await page.keyboard.press("Escape");
+  const answered = page.waitForResponse(`${SHARE}/**`);
+  release();
+  await answered;
+  await page.locator("#expBtn").click();
+  await said().getByText("Wait a minute.").waitFor();
+  assert.deepEqual(ownErrors(), []);
+});
+
+test("the button keeps the focus as the view changes under it, and then makes no link", async () => {
+  const asked = await service();
+  await page.locator("#expBtn").click();
+  const button = page.locator("#expLink");
+  await button.press("Enter");
+  await said().getByText("Copied the link.").waitFor();
+  await page.keyboard.press("Home");
+  await page.locator("#expUpdate").waitFor();
+  assert.ok(await button.evaluate((el) => el === document.activeElement));
+  assert.equal(await button.getAttribute("aria-disabled"), "true");
+  await page.keyboard.press("Enter");
+  await page.locator("#expUpdate").click();
+  await page.waitForFunction(() => document.querySelector("#expLink")!.getAttribute("aria-disabled") === "false");
+  assert.equal(asked.length, 1);
+  assert.deepEqual(errors, []);
+});
+
+test("a report is blanked again, for what was typed in its page", async () => {
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "report", "data.json"), "utf8"),
+  ) as PageData;
+  data.built = "2026-11-05T12:00:00+00:00";
+  const key = `ghp_${"aB3".repeat(12)}`;
+  data.init = { markers: [{ t: data.t0 + data.span![0] + 60, n: `With ${key}`, c: "Ask ada@example.org" }] };
+  const first = page;
+  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "report.html"))));
+  const { fetch } = globalThis;
+  try {
+    const asked = await service();
+    await page.locator("#expBtn").click();
+    await page.locator("#expLink").click();
+    await said().getByText("Copied the link.").waitFor();
+    // Opened as the service's page does.
+    const { body } = asked.at(-1)!,
+      link = new URL((await page.locator("#expPop .links a").getAttribute("href"))!);
+    globalThis.fetch = async () => new Response(new Uint8Array(body!));
+    Object.assign(globalThis, { location: link });
+    const { init } = (await opened(link.hash.slice(1))) as PageData;
+    assert.deepEqual(
+      init!.markers!.map(({ n, c }) => [n, c]),
+      [["With [redacted secret]", "Ask [redacted email]"]],
+    );
+    assert.deepEqual(errors, []);
+  } finally {
+    globalThis.fetch = fetch;
+    Reflect.deleteProperty(globalThis, "location");
+    await page.close();
+    usePage(first);
+  }
+});
+
+test("an export says nothing of who it is from", async () => {
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as PageData;
+  Object.assign(data, { built: "2026-11-05T12:00:00+00:00", who: { users: ["Ada Lovelace"], host: "engine" } });
+  const first = page;
+  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "whose.html"))));
+  try {
+    await page.locator("#expBtn").click();
+    const [saved] = await saveExport("saved.html");
+    assert.ok(!("who" in saved));
+    assert.ok(!JSON.stringify(saved).includes("Lovelace"));
+  } finally {
+    await page.close();
+    usePage(first);
+  }
 });
 
 test("a link that is not stopped stays in the list", async () => {
@@ -147,12 +244,17 @@ test("a page without a service has no link to give", async () => {
   data.built = "2026-11-05T12:00:00+00:00";
   const file = writePage(tmp, JSON.stringify(data), path.join(tmp, "alone.html"), undefined, false);
   assert.doesNotMatch(fs.readFileSync(file, "utf8"), /<meta http-equiv[^>]*connect-src/);
+  await service();
+  await page.locator("#expBtn").click();
+  await page.locator("#expLink").click();
+  await page.locator("#expPop .links").waitFor();
   const first = page;
   usePage(await open(file));
   try {
     await page.locator("#expBtn").click();
     await page.locator("#expSave").waitFor();
-    assert.equal(await page.locator("#expLink, #expLinkSaid").count(), 0);
+    // Nor does it list those of another page.
+    assert.equal(await page.locator("#expLink, #expLinkSaid, #expPop .links").count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

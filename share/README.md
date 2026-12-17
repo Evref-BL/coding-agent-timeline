@@ -42,9 +42,11 @@ much an address may share in a minute.
 
 ## Stop a link that someone reports
 
-Give the service a secret once, then stop any link with it:
+Make a secret, keep it in your password manager, and give it to the service
+once. It then stops any link:
 
 ```sh
+node -p "crypto.randomUUID()"
 npx wrangler secret put OPERATOR
 OPERATOR=<the secret> npm run remove -- <the link>
 ```

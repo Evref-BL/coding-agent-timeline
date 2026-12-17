@@ -3,7 +3,7 @@
  * encrypted here, and what opens it is in the link after `#`, which a browser
  * sends to nobody: the service, `share/service.ts`, keeps what it cannot read.
  */
-import { mostBytes } from "../lib/share-rules.ts";
+import { mostBytes, serviceAt } from "../lib/share-rules.ts";
 export { daysKept, mostBytes, serviceAt } from "../lib/share-rules.ts";
 
 /** A link, and what the service asks for to stop it, which the link does not tell. */
@@ -29,16 +29,18 @@ const ivLength = 12;
 
 /** Has `service` keep `content`, as JSON, for who has the link. */
 export async function share(service: string, content: unknown, signal?: AbortSignal): Promise<Shared> {
+  const at = serviceAt(service);
+  if (at === null) throw new Error(`${service} is not a service's address.`);
   const secret = randomText(secretLength);
   const stop = randomText(32);
   const { name, key } = await openersOf(secret);
   const sealed = await seal(content, key);
   if (sealed.byteLength > mostBytes)
     throw new Error("This is too much for a link. Choose less of it, or save it as a page.");
-  const link = `${service}/#${secret}`;
+  const link = `${at}/#${secret}`;
   const request = { method: "PUT", headers: { authorization: `Bearer ${stop}` }, body: sealed, signal };
   try {
-    const { until } = (await (await ask(service, name, request)).json()) as { until: number };
+    const { until } = (await (await ask(at, name, request)).json()) as { until: number };
     return { link, stop, until };
   } catch (error) {
     // It may have been kept already.
@@ -55,13 +57,15 @@ export async function stopSharing({ link, stop }: Pick<Shared, "link" | "stop">)
 }
 
 /** What a link opens, from what is after its `#`, for the page of the service
- * that keeps it. Anyone can share something: check that it is what you expect. */
-export async function opened(secret: string): Promise<unknown> {
+ * that keeps it. Anyone can share something: check that it is what you expect.
+ * It is not read when it unpacks to more than `most` bytes: a small link can be
+ * made to fill the memory. */
+export async function opened(secret: string, most = 512 * 1024 * 1024): Promise<unknown> {
   if (!/^[A-Za-z0-9]*$/.test(secret) || secret.length !== secretLength)
     throw new Error("This link is not whole. Copy all of it.");
   const { name, key } = await openersOf(secret);
   const answer = await ask(location.origin, name, {});
-  return unseal(await answer.arrayBuffer(), key);
+  return unseal(await answer.arrayBuffer(), key, most);
 }
 
 async function ask(service: string, name: string, request: RequestInit, expected: number[] = []): Promise<Response> {
@@ -119,7 +123,7 @@ async function seal(content: unknown, key: CryptoKey): Promise<Uint8Array<ArrayB
   return sealed;
 }
 
-async function unseal(sealed: ArrayBuffer, key: CryptoKey): Promise<unknown> {
+async function unseal(sealed: ArrayBuffer, key: CryptoKey, most: number): Promise<unknown> {
   if (new Uint8Array(sealed)[0] !== format)
     throw new Error("This page is older than what the link opens. Reload the page.");
   const iv = sealed.slice(1, 1 + ivLength);
@@ -127,15 +131,24 @@ async function unseal(sealed: ArrayBuffer, key: CryptoKey): Promise<unknown> {
     throw new Error("What this link opens was damaged.");
   });
   try {
-    const bytes = await through(new Blob([packed]), new DecompressionStream("deflate-raw"));
+    const bytes = await through(new Blob([packed]), new DecompressionStream("deflate-raw"), most);
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     throw new Error("What this link opens cannot be read.");
   }
 }
 
-const through = (bytes: Blob, stream: CompressionStream | DecompressionStream): Promise<ArrayBuffer> =>
-  new Response(bytes.stream().pipeThrough(stream)).arrayBuffer();
+function through(bytes: Blob, stream: CompressionStream | DecompressionStream, most = Infinity): Promise<ArrayBuffer> {
+  let length = 0;
+  const counted = new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+    transform(part, next) {
+      length += part.byteLength;
+      if (length > most) throw new Error("It is too large.");
+      next.enqueue(part);
+    },
+  });
+  return new Response(bytes.stream().pipeThrough(stream).pipeThrough(counted)).arrayBuffer();
+}
 
 /**
  * Copies a text that is not known yet, and says whether it could. Call it as
@@ -166,13 +179,24 @@ export interface Links {
   drop(link: Pick<NamedLink, "link">): void;
 }
 
+/** Whether it was kept as a link is: another page can write to the same storage. */
+function isLink(kept: unknown): kept is NamedLink {
+  const { title, link, stop, until } = (kept ?? {}) as Partial<Record<keyof NamedLink, unknown>>;
+  return (
+    [title, link, stop].every((text) => typeof text === "string") &&
+    typeof until === "number" &&
+    URL.canParse(link as string) &&
+    serviceAt(new URL(link as string).origin) !== null
+  );
+}
+
 export function linksIn(storage: Pick<Storage, "getItem" | "setItem">, place: string): Links {
   let unstored: NamedLink[] = [];
   // Read again each time: another tab may have shared one meanwhile.
   const stored = (): NamedLink[] => {
     try {
       const links = JSON.parse(storage.getItem(place) ?? "[]") as unknown;
-      return Array.isArray(links) ? (links as NamedLink[]) : [];
+      return Array.isArray(links) ? links.filter(isLink) : [];
     } catch {
       return [];
     }

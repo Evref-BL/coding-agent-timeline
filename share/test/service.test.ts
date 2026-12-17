@@ -16,7 +16,8 @@ import { daysKept, mostBytes } from "../../lib/share-rules.ts";
 import old from "./shared-1.json" with { type: "json" };
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const operator = "r".repeat(32);
+// Who runs the service chooses it: of another length than what stops one link.
+const operator = "secret-of.their/own+";
 const config = configWith(`"vars": { "OPERATOR": "${operator}" }, "main"`);
 const service = createTestHarness({ root, workers: [{ configPath: config }] });
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "timeline-share-"));
@@ -164,17 +165,15 @@ test("a link opens nothing once its time is over, and what it opened is then del
   const kept = await fetch(address, { method: "PUT", headers: { authorization: `Bearer ${stop}` }, body: "something" });
   assert.equal(kept.status, 201);
   assert.equal((await fetch(address)).status, 200);
-  const worker = brief.getWorker();
-  const stored = async () => {
-    const [id] = await worker.listDurableObjectIds("Kept");
-    const storage = await worker.getDurableObjectStorage("Kept", { id });
-    const [{ count }] = await storage.exec("SELECT count(*) AS count FROM sqlite_master WHERE name = '_cf_KV'");
-    return count;
-  };
+  // Who did not share it is refused until nothing is left to stop.
+  const other = { authorization: `Bearer ${"o".repeat(32)}` };
+  const stopped = async () => (await fetch(address, { method: "DELETE", headers: other })).status;
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   while ((await fetch(address)).status === 200) await wait(50);
-  assert.equal(await stored(), 1, "not given before it is deleted");
-  while ((await stored()) !== 0) await wait(100);
+  assert.equal(await stopped(), 403, "not given before it is deleted");
+  while ((await stopped()) !== 404) await wait(100);
+  // Who had the link puts nothing of theirs under it.
+  assert.equal((await fetch(address, { method: "PUT", headers: other, body: "another" })).status, 409);
 });
 
 const errors: string[] = [];
@@ -243,7 +242,7 @@ test("a timeline opened from a file is shared, and opened by its link until it i
   await reader.locator("#tl").waitFor();
   assert.equal(await countsOf(reader), counts);
   assert.equal(await reader.locator("#said").innerText(), "");
-  // Its own Export saves a page, which shares from there: this one has no link to give.
+  // Its own Export saves a page: neither has a link to give.
   await reader.locator("#expBtn").click();
   await reader.locator("#expSave").waitFor();
   assert.equal(await reader.locator("#expLink").count(), 0);

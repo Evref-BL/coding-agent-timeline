@@ -5,6 +5,7 @@ import test, { type TestContext } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { linksIn, mostBytes, opened, serviceAt, share, stopSharing, type NamedLink } from "../browser/share.ts";
 import { blanked } from "../lib/blanked.ts";
+import { readData } from "../lib/data.ts";
 import { blankedWhole, redactor } from "../lib/redact.ts";
 import { keptName } from "../lib/share-rules.ts";
 import { generate } from "../scripts/probe/generate.ts";
@@ -56,6 +57,8 @@ test("what is shared is opened by its link, and the service is told neither", as
   assert.ok(!Buffer.from(body).includes("calls"));
   const again = await share(SERVICE, content);
   assert.notEqual(again.link, link);
+  assert.match((await share(`${SERVICE}/`, content)).link, /^https:\/\/shares\.example\.org\/#/);
+  await assert.rejects(share("http://shares.example.org", content), /is not a service's address/);
   assert.notDeepEqual(body, [...kept.values()][1].body);
 });
 
@@ -86,6 +89,13 @@ test("a link that is not whole, or opens what was damaged, says so", async (t) =
   await assert.rejects(opened(secret), /was damaged/);
   changed(0);
   await assert.rejects(opened(secret), /older than what the link opens/);
+});
+
+test("a link that unpacks to more than it may is not read", async (t) => {
+  service(t);
+  const { link } = await share(SERVICE, " ".repeat(1_000_000));
+  await assert.rejects(opened(secretOf(link), 1_000_000), /cannot be read/);
+  assert.equal(((await opened(secretOf(link), 1_000_002)) as string).length, 1_000_000);
 });
 
 test("what is too large is not sent, and what the service answers is said", async (t) => {
@@ -179,6 +189,20 @@ test("the links are remembered until they are over, and known while the storage 
   assert.deepEqual(titles(links), ["two"]);
 });
 
+test("what another page wrote where the links are kept is not taken for one", () => {
+  const link = { title: "one", link: `${SERVICE}/#one`, stop: "stop", until: Date.now() + 1000 };
+  const wrong = [
+    null,
+    1,
+    {},
+    { ...link, link: "one" },
+    { ...link, link: "javascript:alert(1)" },
+    { ...link, title: {} },
+  ];
+  const links = linksIn({ getItem: () => JSON.stringify([...wrong, link]), setItem() {} }, "links");
+  assert.deepEqual(links.known(), [link]);
+});
+
 test("the page blanks what it shares as a report is", () => {
   const token = "ghp_" + "aB3".repeat(12);
   const who = { home: "/Users/ada", users: ["ada"], host: "engine" };
@@ -192,4 +216,45 @@ test("the page blanks what it shares as a report is", () => {
   );
   const text = JSON.stringify(blankedWhole(given, redactor(who)));
   for (const hidden of [token, "/Users/ada", "ada@example.org", "shop of ada"]) assert.ok(!text.includes(hidden));
+});
+
+test("the page blanks a project named after a home folder in its lanes too", () => {
+  const given = generate({ sessions: 4, seed: 7 });
+  given.projects[0] = "bob";
+  given.prompts[0].x = "Look in /Users/bob/lab";
+  const lane = (project: string) => `x:images/${project}/lab-dev`;
+  given.init = {
+    order: { images: [lane("bob"), lane("shop")] },
+    heights: { [lane("bob")]: 2 },
+    colors: { [lane("bob")]: "red" },
+    soloSafe: [lane("bob")],
+    markers: [{ t: 1, n: "here", at: { i: "images/bob/lab-dev" } }],
+  };
+  const { projects, init } = blankedWhole(given, redactor({}));
+  const hidden = lane("[redacted user]");
+  assert.equal(projects[0], "[redacted user]");
+  assert.deepEqual(init, {
+    order: { images: [hidden, lane("shop")] },
+    heights: { [hidden]: 2 },
+    colors: { [hidden]: "red" },
+    soloSafe: [hidden],
+    markers: [{ t: 1, n: "here", at: { i: hidden.slice(2) } }],
+  });
+});
+
+test("a name that is a word of the data leaves what the page shares readable", () => {
+  const data = generate({ sessions: 60, seed: 1, days: 3 });
+  const words = new Set([
+    ...data.prs.flatMap((p) => [p.st, p.by ?? "time"]),
+    ...data.commits.map((c) => c[7] ?? "hash"),
+    ...data.sessions.map((s) => s.host ?? "codex"),
+    ...Object.values(data.plugins).flatMap((p) => p.resources.map((r) => r.key)),
+    "docs",
+    "pricing",
+    "api",
+  ]);
+  for (const word of words) {
+    const out = blankedWhole(data, redactor({ users: [word.toLowerCase()] }));
+    assert.deepEqual([readData(out).problems, readData(out).warnings], [undefined, undefined], word);
+  }
 });

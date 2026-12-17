@@ -232,9 +232,11 @@ function Contents() {
           <button
             class="btn"
             id="expLink"
-            disabled={changed}
-            aria-disabled={linking.value}
-            onClick={() => void copyLink(d, `${project ?? (REPORT ? "Report" : "Timeline")}, ${a} – ${b}`)}
+            // Not disabled: pressed with the keyboard, it keeps the focus as the view changes.
+            aria-disabled={changed || linking.value}
+            onClick={() => {
+              if (!changed) void copyLink(d, `${project ?? (REPORT ? "Report" : "Timeline")}, ${a} – ${b}`);
+            }}
           >
             {linking.value ? "Making the link…" : "Copy a link"}
           </button>

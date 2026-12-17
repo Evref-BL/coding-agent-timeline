@@ -1127,6 +1127,23 @@ test("page looks from the folder it runs in, and writes each folder a page of it
     );
 });
 
+test("a page shares where config.json says, whatever else it holds", { skip: scripts }, () => {
+  const report = ["report", "--session", "cccc", "--plugin", "pharo"];
+  for (const [given, service] of [
+    ["{}", "https://timeline.evref-bl.workers.dev"],
+    ['{"share": "https://shares.example.org/", "since": "last week"}', "https://shares.example.org"],
+    ['{"share": false}', null],
+    ['{"share": {"folder": "/srv"}}', null],
+  ] as const)
+    for (const args of [["page", "--all"], report]) {
+      const r = run(args, { config: given, env: { XDG_CACHE_HOME: path.join(tmp, "cache") } });
+      assert.equal(r.status, 0, r.log);
+      const file = args === report ? path.join(r.dir, "report-cccc3333.html") : JSON.parse(r.stdout).page;
+      const reached = / connect-src ([^;]*);/.exec(fs.readFileSync(file, "utf8").slice(0, 2000))?.[1] ?? null;
+      assert.equal(reached, service, `${args[0]} with ${given}`);
+    }
+});
+
 test("what page says when its scope holds nothing to show", { skip: scripts }, async (t) => {
   const cases: [args: string[], said: string][] = [
     [["--project", "nowhere"], "no session in scope"],

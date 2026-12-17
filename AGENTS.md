@@ -485,6 +485,7 @@ npx playwright install --only-shell chromium  # once, for the page's tests
 npm run test:page                             # the page, in a headless browser
 npm run package:check                         # the package, packed and installed
 npm run audit:page                            # the packages the page bundles
+cd share && npm ci && npm run check           # the service behind Copy a link
 ```
 
 `npm test` runs the build as its users run it, on a machine made up for it
@@ -497,7 +498,8 @@ with `test/fixture/expected/page.json`. It runs `@playwright/test`, each test
 in a fresh browser context; a failed test keeps its trace in `test-results/`,
 which `npx playwright show-trace` opens. `npm run package:check` packs the
 package, installs it as its users do, runs its command and imports its
-library.
+library. `share` has packages and tests of its own, which run the service as
+Cloudflare does, and share from a page to it: CI's Share job.
 
 A change meant to change what the build writes or what the page shows
 rewrites them with `UPDATE_EXPECTED=1 npm test` or

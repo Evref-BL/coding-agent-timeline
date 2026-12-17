@@ -57,9 +57,9 @@ export class Kept extends DurableObject<Env> {
     return 204;
   }
 
-  /** Cloudflare calls it again if it fails. */
+  /** Its time is over: only its name stays taken. Cloudflare calls it again if it fails. */
   override async alarm(): Promise<void> {
-    await this.ctx.storage.deleteAll();
+    await this.ctx.storage.delete([...partNames, "stop"]);
   }
 }
 
@@ -85,7 +85,7 @@ async function answerTo(request: Request, { KEPT, LIMIT }: Env): Promise<Respons
   const [, folder, name = "", ...rest] = new URL(request.url).pathname.split("/");
   if (folder !== "kept" || !keptName.test(name) || rest.length > 0) return says(404, "Nothing here.");
   const kept = KEPT.getByName(name);
-  const stop = /^Bearer (\w{32})$/.exec(request.headers.get("authorization") ?? "")?.[1];
+  const stop = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
   switch (request.method) {
     case "OPTIONS":
       return new Response(null, { status: 204 });
@@ -96,7 +96,7 @@ async function answerTo(request: Request, { KEPT, LIMIT }: Env): Promise<Respons
         : new Response(content, { headers: { ...headers, "content-type": "application/octet-stream" } });
     }
     case "PUT": {
-      if (stop === undefined) return says(401, "What is shared comes with what stops it.");
+      if (stop === undefined || stop.length < 32) return says(401, "What is shared comes with what stops it.");
       const length = Number(request.headers.get("content-length") ?? NaN);
       if (!(length > 0)) return says(411, "What is shared says how long it is.");
       if (length > mostBytes) return says(413, "This is too much for a link.");

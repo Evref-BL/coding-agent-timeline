@@ -484,6 +484,9 @@ input[type="search"] {
 #expPop .row + .note {
   margin-top: 8px;
 }
+#expPop .note:empty {
+  margin: 0 0 8px;
+}
 #expPop .links li {
   flex-wrap: wrap;
   gap: 4px 6px;
@@ -1121,6 +1124,7 @@ a.btn {
   display: inline-block;
 }
 .btn:disabled,
+.btn[aria-disabled="true"],
 .seg button:disabled {
   opacity: 0.4;
   cursor: default;

@@ -283,7 +283,7 @@ export function redactor(
 }
 
 /** What is kept by name, the names blanked by `redact`. */
-const keyed = <T>(of: Record<string, T>, redact: Redactor): Record<string, T> =>
+const keyed = <T>(of: Record<string, T>, redact: (key: string) => string): Record<string, T> =>
   Object.fromEntries(Object.entries(of).map(([k, x]) => [redact(k), x]));
 
 /** The data of a page, what it shows blanked by `redact`: its addresses, what
@@ -318,19 +318,40 @@ export function blankedWith(out: PageData, redact: Redactor): PageData {
 
 /** The data of a page with every string in it blanked by `redact`, how it is
  * looked at too, for the page to share. The contract, which tells a text from
- * a name the page goes by, is too large for the page: a name is blanked the
- * same wherever it is. */
+ * a word of the data's own, is too large for the page: those that the page
+ * reads are put back, as a user can have one for a name. */
 export function blankedWhole(data: PageData, redact: Redactor): PageData {
   const out = blankedWith(redact.deep(data), redact);
-  const { heights, colors } = out.init ?? {};
-  return {
-    ...out,
-    ...(out.init && {
-      init: {
-        ...out.init,
-        ...(heights && { heights: keyed(heights, redact) }),
-        ...(colors && { colors: keyed(colors, redact) }),
-      },
-    }),
-  };
+  out.sessions.forEach((s, i) => data.sessions[i].host && (s.host = data.sessions[i].host));
+  out.prs.forEach((p, i) => {
+    p.st = data.prs[i].st;
+    if (p.by) p.by = data.prs[i].by;
+  });
+  out.commits.forEach((c, i) => c[7] && (c[7] = data.commits[i][7]));
+  for (const [name, plugin] of Object.entries(out.plugins))
+    plugin.resources.forEach((t, i) => (t.key = data.plugins[name].resources[i].key));
+  if (out.prices) out.prices.ref = data.prices!.ref;
+  if (out.init) {
+    // A lane, and a marker's item, hold a project's name: KEY/PROJECT/NAME.
+    const lane = (k: string) =>
+      k.replace(/^((?:x:)?[a-z][\w-]*\/)([^/]+)(?=\/)/i, (m, before: string, project: string) =>
+        redact.homes.has(project.toLowerCase()) ? `${before}[redacted user]` : m,
+      );
+    const lanes = <T>(v: T): T =>
+      (typeof v === "string"
+        ? lane(v)
+        : Array.isArray(v)
+          ? v.map(lanes)
+          : v && typeof v === "object"
+            ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lanes(x)]))
+            : v) as T;
+    const { heights, colors } = out.init;
+    const named = <V>(of: Record<string, V>) => keyed(of, (k) => lane(redact(k)));
+    out.init = {
+      ...lanes(out.init),
+      ...(heights && { heights: named(heights) }),
+      ...(colors && { colors: named(colors) }),
+    };
+  }
+  return out;
 }

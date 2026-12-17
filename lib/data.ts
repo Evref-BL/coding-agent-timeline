@@ -614,7 +614,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
           users: z.array(z.string()).describe("the user's names").optional(),
           host: z.string().describe("the machine's name").optional(),
         })
-        .describe("who a link to the page blanks, beside the secrets and the emails; an export has none")
+        .describe("whose names a link to the page blanks, as well as secrets and emails; an export has none")
         .optional(),
       init: view.optional(),
     })

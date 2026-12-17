@@ -136,6 +136,18 @@ export function loadConfig(dir: string): Config {
   return config;
 }
 
+/** The service that config.json in `dir` names for Copy a link, for a page that
+ * takes nothing else from it: it may be another tool's, whose words are not
+ * this one's. What is no service shares with nothing. */
+function shareIn(dir: string): string | false | undefined {
+  let share: unknown;
+  try {
+    ({ share } = JSON.parse(fs.readFileSync(path.join(dir, "config.json"), "utf8")) as Dict);
+  } catch {}
+  if (share === undefined) return undefined;
+  return (typeof share === "string" && serviceAt(share)) || false;
+}
+
 // A plugin's file: its source next to this module's, or the JS built from it.
 const MODULE_EXT = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
 
@@ -266,9 +278,9 @@ async function written({
   page: asked = null,
   records,
 }: BuildOptions = {}): Promise<string> {
-  // A report whose plugins are named, or a page, needs nothing of
-  // config.json, which may be another tool's in a folder it runs in.
-  const config: Config = (session && pluginNames != null) || asked ? {} : loadConfig(dir);
+  // A report whose plugins are named, or a page, needs no more of config.json
+  // than where it shares: it may be another tool's in a folder it runs in.
+  const config: Config = (session && pluginNames != null) || asked ? { share: shareIn(dir) } : loadConfig(dir);
   const plugins = await loadPlugins(
     pluginNames ?? config.plugins ?? [],
     pluginNames != null ? "--plugin" : "config.json",
@@ -495,7 +507,7 @@ async function written({
       config.share,
     );
   }
-  if (page) return writePage(dir, blob, path.resolve(dir, out ?? "timeline.html"));
+  if (page) return writePage(dir, blob, path.resolve(dir, out ?? "timeline.html"), undefined, config.share);
   fs.writeFileSync(cache, blob);
   return writePage(dir, blob, undefined, undefined, config.share);
 }
