@@ -91,6 +91,17 @@ export function cutEnd(s: string, n: number): string {
   return all.length <= n ? s : all.slice(all.length - n).join("");
 }
 
+const SPACES = new RegExp(`[${SPACE}\\ufeff]+`, "g");
+/** A text on one line. */
+export const oneLine = (s: string): string => strip(s.replace(SPACES, " "));
+
+/** A text on one line, cut to n characters, with an ellipsis where it was. */
+export function brief(v: unknown, n = 90): string {
+  const line = oneLine(truthy(v) ? show(v) : ""),
+    head = cut(line, n);
+  return head.length < line.length ? strip(head) + "…" : line;
+}
+
 /** Where in a sorted list a value goes: before its equals (left), or after. */
 export function bisect(xs: number[], x: number, right: boolean): number {
   let lo = 0,

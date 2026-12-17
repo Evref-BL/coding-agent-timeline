@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clipEnds, firstLine } from "../lib/calls.ts";
+import { clipEnds } from "../lib/calls.ts";
 import {
+  brief,
   Pattern,
   compareStrings,
   cut,
@@ -97,10 +98,13 @@ test("clipEnds keeps a text's head and end, and says how much it cut", () => {
   assert.equal(clipEnds("🍵".repeat(12), 8), "🍵".repeat(6) + "\n[… 4 characters cut …]\n" + "🍵".repeat(2));
 });
 
-test("a call's first line says where it was cut, its end or the lines after", () => {
-  assert.equal(firstLine("git status"), "git status");
-  assert.equal(firstLine("  npm test  \n"), "npm test");
-  assert.equal(firstLine("cd shop &&\nnpm test"), "cd shop &&…");
-  assert.equal(firstLine("x".repeat(95), 90), "x".repeat(90) + "…");
-  assert.equal(firstLine(""), "");
+test("a text in brief is on one line, and says where it was cut", () => {
+  assert.equal(brief("git status"), "git status");
+  assert.equal(brief("  npm test  \n"), "npm test");
+  assert.equal(brief("cd shop &&\r\n\n\tnpm test"), "cd shop && npm test");
+  assert.equal(brief("a\x85b\x1cc\u2028d\ufeffe"), "a b c d e", "every space and line break");
+  assert.equal(brief("x".repeat(90)), "x".repeat(90));
+  assert.equal(brief("x".repeat(91)), "x".repeat(90) + "…");
+  assert.equal(brief("cd shop &&\nnpm test", 11), "cd shop &&…");
+  assert.equal(brief(""), "");
 });

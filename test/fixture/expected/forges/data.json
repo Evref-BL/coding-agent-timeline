@@ -795,7 +795,7 @@
   "Quince",
   "sleep 60",
   "lab-dev",
-  "a := 3 + 4.",
+  "a := 3 + 4. a",
   "Parser>>parse, Parser>>next:",
   "ParserTest",
   "1 + 1",

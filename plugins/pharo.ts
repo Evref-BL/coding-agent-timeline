@@ -24,7 +24,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { log } from "../lib/log.ts";
-import { Pattern, cut, isDict, length, or, show, splitLines, strip, truthy } from "../lib/text.ts";
+import { Pattern, brief, cut, isDict, length, or, show, truthy } from "../lib/text.ts";
 import type { Kind, PluginCall, ResourceItem, ResourceType } from "../lib/types.ts";
 
 /** What it keeps of a call: the image it names, and whether it stops all. */
@@ -98,12 +98,12 @@ export function selectorOf(source: unknown): string {
 
 const TEMPS = new Pattern(String.raw`\s*(?:\|[^|]*\||"[^"]*")\s*`);
 
-/** The first line of code past its temporaries and comments. */
-export function firstStatement(given: unknown): string {
+/** The code past the temporaries and comments it starts with. */
+function statements(given: unknown): string {
   if (typeof given !== "string") return "";
   let code = given;
   for (let m; (m = TEMPS.match(code)) && m[0].length;) code = code.slice(m[0].length);
-  return splitLines(code).map(strip).find(Boolean) ?? "";
+  return code;
 }
 
 /** `Class>>selector` for each, or the bare selectors without a class. */
@@ -123,13 +123,13 @@ const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : [v]);
 const orNull = (s: string) => (truthy(s) ? s : null);
 
 /** What a Pharo call acts on: `Class>>selector`, the tests it ran, the image
- * it started, its code's first statement. null for the base's rule. */
+ * it started, its code's statements. null for the base's rule. */
 export function callDetail(name: string, inp: unknown): string | null {
   if (!name.toLowerCase().includes("pharo") || !isDict(inp)) return null;
   const tool = name.split("__").at(-1)!;
   const cls = or(inp.class, inp.className);
   const side = inp.side;
-  if (tool === "evaluate" || tool === "image_evaluate") return cut(firstStatement(or(inp.code, inp.expression)), 60);
+  if (tool === "evaluate" || tool === "image_evaluate") return brief(statements(or(inp.code, inp.expression)));
   if (tool === "method_compile") return listing(methods(cls, side, asList(inp.source).map(selectorOf)));
   if (tool === "method_get" || tool === "method_remove") {
     return orNull(listing(methods(cls, side, asList(or(inp.selector, inp.selectors)))));
