@@ -121,10 +121,11 @@
   HTTP status or the connection's error code. The text they hold, the
   compacted turn's prompt or an error's message, is not kept.
 - **Call details:** one short label a call, what it acts on: a shell
-  command's first line, a file's name, a subagent's description; for another
+  command, a file's name, a subagent's description; for another
   tool, the first text among its common arguments (a name, a class, a path, a
   query, code), or what a plugin reads from them, such as `Class>>selector` for
-  a Pharo method or the classes a test run ran. The arguments themselves are
+  a Pharo method or the classes a test run ran. It is on one line, with `…`
+  where a command or code is cut. The arguments themselves are
   not kept.
 - **Failures:** what each failed call answered, cut to its first line, and a
   class read from that text (`FAIL_BASE` in `lib/failures.ts`, with what every

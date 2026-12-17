@@ -422,7 +422,7 @@ function callShown(q: Picked, turn: number): Shown {
             <Section id="v-report" title="Its arguments and answer">
               <p class="meta">
                 {
-                  "Not on this page, which keeps a summary of each call: a command's first line, a file's name, with … where it is cut. Its session's report holds them."
+                  "Not on this page, which keeps a summary of each call: the start of a command, a file's name, with … where it is cut. Its session's report holds them."
                 }
               </p>
               <ReportBox s={cSe[i]} />

@@ -32,7 +32,13 @@ test("a Pharo call's detail is what it acts on", () => {
     callDetail(tool("method_compile"), { class: "Foo", side: "class", source: ["bar ^ 1", "baz: x ^ x"] }),
     "Foo class>>bar, Foo class>>baz:",
   );
-  assert.equal(callDetail(tool("evaluate"), { code: '| a | "a comment" a := 3 + 4.\n a' }), "a := 3 + 4.");
+  assert.equal(callDetail(tool("evaluate"), { code: '| a | "a comment" a := 3 + 4.\n a' }), "a := 3 + 4. a");
+  const code = "| cart |\ncart := Cart new.\n" + "cart add: Apple new.\n".repeat(9);
+  assert.equal(
+    callDetail(tool("evaluate"), { code }),
+    "cart := Cart new. cart add: Apple new. cart add: Apple new. cart add: Apple new. cart add:…",
+    "a script longer than what is shown says so",
+  );
   assert.equal(callDetail(tool("test_run"), { classes: ["FooTest"] }), "FooTest");
   assert.equal(callDetail(tool("method_search"), { scope: { package: "Kernel" } }), "Kernel");
   assert.equal(callDetail(tool("image_list"), {}), null);

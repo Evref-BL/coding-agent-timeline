@@ -54,7 +54,7 @@ import type {
   SubagentSource,
 } from "./sources.ts";
 import { shortId } from "./sources.ts";
-import { cut, dumps, firstText, strip } from "./text.ts";
+import { cut, dumps, firstText, oneLine, strip } from "./text.ts";
 import { sessionsData } from "./build/sessions-data.ts";
 import { authorPattern } from "./git.ts";
 import { githubUser } from "./forges.ts";
@@ -285,9 +285,6 @@ export function lineFilter(terms: Term[]): (line: Buffer) => boolean {
 }
 
 // --- Text as printed --------------------------------------------------------
-
-const SPACES = /\s+/gu;
-const oneLine = (s: string) => strip(s.replace(SPACES, " "));
 
 const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
 const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;

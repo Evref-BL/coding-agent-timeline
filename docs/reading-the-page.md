@@ -262,7 +262,7 @@ lit with a release that does not hold it. See
 subagents, and the call that started a subagent names it. In a session's report, a call's panel also shows
 its arguments and its answer.
 
-The page of all sessions keeps a summary of each call: a command's first line,
+The page of all sessions keeps a summary of each call: the start of a command,
 a file's name, with … where it is cut. A call's panel and a session's give the
 command that makes the session's report, with a **Copy** button. Run it in the
 page's folder: it writes the report and opens it. The button beside the **S**

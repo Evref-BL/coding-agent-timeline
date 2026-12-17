@@ -1,5 +1,5 @@
 // A tool call's kind, label and detail, and what the plugins keep of it.
-import { cut, cutEnd, isDict, length, or, show, splitLines, strip, truthy } from "./text.ts";
+import { brief, cut, cutEnd, isDict, length, or, show, truthy } from "./text.ts";
 import { serverName, toolName } from "./tool-names.ts";
 import type { Kind, Plugin } from "./types.ts";
 
@@ -91,16 +91,6 @@ export function baseName(p: string): string {
   return p.slice(i + 1);
 }
 
-/** A text's first line that is not blank, cut to n characters; an ellipsis
- * where some of the text was left out, the line's end or the lines after. */
-export function firstLine(s: unknown, n = 90): string {
-  const t = strip(truthy(s) ? show(s) : "");
-  if (!t) return "";
-  const lines = splitLines(t),
-    first = cut(lines[0], n);
-  return first.length < lines[0].length || lines.length > 1 ? first + "…" : first;
-}
-
 /** A call's arguments with long strings cut, as the spans keep them. */
 export function clip(v: unknown, n = 2000): unknown {
   if (typeof v === "string") return length(v) <= n ? v : cut(v, n) + "…";
@@ -141,35 +131,35 @@ export function callReader(plugins: Plugin[]): CallReader {
       const d = p.callDetail?.(name, inp);
       if (d != null) return d;
     }
-    if (name === "Bash") return firstLine(inp.command);
+    if (name === "Bash") return brief(inp.command);
     if (FILES.has(name)) {
       const p = show(or(inp.file_path, inp.path, inp.pattern, ""));
       return p.includes("/") ? baseName(p) : cut(p, 60) + (cut(p, 60).length < p.length ? "…" : "");
     }
-    if (name === "Agent" || name === "Task") return firstLine(inp.description, 60);
-    if (name === "exec_command") return firstLine(inp.cmd);
+    if (name === "Agent" || name === "Task") return brief(inp.description, 60);
+    if (name === "exec_command") return brief(inp.cmd);
     if (name === "shell" || name === "local_shell")
-      return firstLine(Array.isArray(inp.command) ? inp.command.at(-1) : inp.command);
+      return brief(Array.isArray(inp.command) ? inp.command.at(-1) : inp.command);
     // What a Codex subagent is told: its message, or the text of its items.
     if (name === "spawn_agent")
-      return firstLine(
+      return brief(
         or(inp.message, Array.isArray(inp.items) ? inp.items.find((x) => isDict(x) && x.text)?.text : "", ""),
         60,
       );
     if (name === "request_user_input")
-      return firstLine(Array.isArray(inp.questions) && isDict(inp.questions[0]) ? inp.questions[0].question : "", 60);
+      return brief(Array.isArray(inp.questions) && isDict(inp.questions[0]) ? inp.questions[0].question : "", 60);
     if (name === "Skill") return typeof inp.skill === "string" ? inp.skill : "";
-    if (name === "WebFetch") return firstLine(inp.url, 70);
-    if (name === "WebSearch") return firstLine(inp.query, 70);
+    if (name === "WebFetch") return brief(inp.url, 70);
+    if (name === "WebSearch") return brief(inp.query, 70);
     // Codex's web search: what it searched for, else the page it opened or
     // what it looked for in one.
     if (name === "web_search")
-      return firstLine(or(inp.query, Array.isArray(inp.queries) ? inp.queries[0] : "", inp.pattern, inp.url, ""), 70);
+      return brief(or(inp.query, Array.isArray(inp.queries) ? inp.queries[0] : "", inp.pattern, inp.url, ""), 70);
     // Any other tool, an MCP server's among them: the first of the arguments
     // that commonly say what a call acts on.
     for (const key of DETAIL_KEYS) {
       const v = inp[key];
-      if (typeof v === "string" && v) return firstLine(v, 60);
+      if (typeof v === "string" && v) return brief(v, 60);
     }
     return "";
   }
