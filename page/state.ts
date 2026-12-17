@@ -228,6 +228,10 @@ export function readColors() {
   const cs = getComputedStyle(env.styleRoot());
   for (const k of [
     "pr",
+    "page",
+    "film-made",
+    "film-prompt",
+    "film-subagent",
     "surface",
     "surface-2",
     "ink",
@@ -248,7 +252,11 @@ export function readColors() {
   ])
     colors[k] = cs.getPropertyValue("--" + k).trim();
   colors.kinds = KINDS.map((k) => colors[k.c] || colors["ink-2"]);
+  read.value = { ...colors };
 }
+const read = signal<Record<string, any>>({});
+/** `colors` as last read: another each time the theme changes. */
+export const colorsRead: ReadonlySignal<Record<string, any>> = read;
 applyTheme();
 readColors();
 

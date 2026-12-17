@@ -24,6 +24,10 @@
   --group: #e9ecf0;
   --group-span: #d9dee5;
   --pr: #c9cdd3;
+  /* A film's commits and pull requests, prompts, and subagents. */
+  --film-made: #1c7c43;
+  --film-prompt: #8f5a00;
+  --film-subagent: #6b4fa8;
   color-scheme: light;
 }
 /* The dark theme is Catppuccin Mocha's (github.com/catppuccin/catppuccin,
@@ -59,6 +63,9 @@
     --group: #262637;
     --group-span: #3a3b50;
     --pr: #585b70;
+    --film-made: #a6e3a1;
+    --film-prompt: #f9e2af;
+    --film-subagent: #cba6f7;
     color-scheme: dark;
   }
 }
@@ -87,6 +94,9 @@
   --group: #262637;
   --group-span: #3a3b50;
   --pr: #585b70;
+  --film-made: #a6e3a1;
+  --film-prompt: #f9e2af;
+  --film-subagent: #cba6f7;
   color-scheme: dark;
 }
 * {

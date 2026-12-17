@@ -1,12 +1,15 @@
 // A film's picture at a position, drawn from nothing but that position: what
-// plays is what a video saves.
+// plays is what a video saves, but for the time zone.
 
 import {
   CALL_MS,
   hostName,
+  same,
   timeOf,
+  upTo,
   waitAt,
   type Film,
+  type FilmCall,
   type Made,
   type Said,
   type StoryCall,
@@ -18,38 +21,31 @@ export const SIZE = { width: 1280, height: 720 };
 
 export interface Look {
   title: string;
-  dark: boolean;
+  colours: Colours;
+  /** The time zone its times are in, else the browser's. */
+  zone?: string;
 }
 
-const LIGHT = {
-  page: "#f6f7f8",
-  card: "#ffffff",
-  text: "#1b2024",
-  soft: "#5c666f",
-  edge: "#d5dade",
-  wire: "#b4bdc4",
-  blue: "#1f6fab",
-  green: "#1c7c43",
-  amber: "#8f5a00",
-  red: "#b3261e",
-  violet: "#6b4fa8",
-  other: "#8d99a3",
-};
-const DARK: Colours = {
-  page: "#14171a",
-  card: "#1e2327",
-  text: "#e6eaed",
-  soft: "#9ba6ae",
-  edge: "#343c42",
-  wire: "#4c565e",
-  blue: "#6db6ea",
-  green: "#67c98d",
-  amber: "#e0ab4e",
-  red: "#f28b82",
-  violet: "#b59cf0",
-  other: "#77838c",
-};
-type Colours = typeof LIGHT;
+/** The picture's colours. */
+export type Colours = Record<
+  "page" | "card" | "text" | "soft" | "edge" | "wire" | "blue" | "green" | "amber" | "red" | "violet" | "other",
+  string
+>;
+/** The picture's colours in the page's theme, from those read from its stylesheet. */
+export const coloursOf = (page: Record<string, string>): Colours => ({
+  page: page.page,
+  card: page.surface,
+  text: page.ink,
+  soft: page["ink-2"],
+  edge: page.border,
+  wire: page.axis,
+  blue: page.accent,
+  green: page["film-made"],
+  amber: page["film-prompt"],
+  red: page.critical,
+  violet: page["film-subagent"],
+  other: page["ink-3"],
+});
 
 const SANS = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
@@ -74,22 +70,114 @@ interface Box {
   height: number;
 }
 
+/** What a picture looks up, once for each film. */
+interface Index {
+  /** The places in the film's calls of each actor's calls, and of each thing's, in order. */
+  byActor: number[][];
+  byThing: number[][];
+  /** The longest that a call is shown. */
+  longest: number;
+  /** Each actor and thing that a call joins, from when the first is shown. */
+  wires: { actor: number; thing: number; from: number }[];
+  /** What people asked, and what agents wrote, in order. */
+  asked: Said[];
+  written: Said[];
+  /** Of the first calls, how many went to a resource, elsewhere, or failed. */
+  tally: (readonly [resource: number, elsewhere: number, failed: number])[];
+}
+const indexes = new WeakMap<Film, Index>();
+function indexOf(film: Film): Index {
+  const known = indexes.get(film);
+  if (known) return known;
+  const index: Index = {
+    byActor: film.story.actors.map(() => []),
+    byThing: film.story.things.map(() => []),
+    longest: 0,
+    wires: [],
+    asked: film.story.said.filter(({ by }) => by === "person"),
+    written: film.story.said.filter(({ by }) => by === "agent"),
+    tally: [[0, 0, 0]],
+  };
+  const wired = new Set<string>();
+  for (const [place, call] of film.calls.entries()) {
+    const { actor, thing, shown, failed } = call;
+    index.byActor[actor].push(place);
+    if (thing !== undefined) {
+      index.byThing[thing].push(place);
+      if (!wired.has(`${actor} ${thing}`)) {
+        wired.add(`${actor} ${thing}`);
+        index.wires.push({ actor, thing, from: shown[0] });
+      }
+    }
+    index.longest = Math.max(index.longest, shown[1] - shown[0]);
+    const [resource, elsewhere, failures] = index.tally[place];
+    index.tally.push(
+      failed
+        ? [resource, elsewhere, failures + 1]
+        : thing === undefined
+          ? [resource, elsewhere + 1, failures]
+          : [resource + 1, elsewhere, failures],
+    );
+  }
+  indexes.set(film, index);
+  return index;
+}
+
+/** A position of a film, and what is there. */
+interface Moment {
+  position: number;
+  /** The story's time there. */
+  now: number;
+  /** How many calls are shown by then. */
+  come: number;
+  running: ReadonlySet<FilmCall>;
+  index: Index;
+  formats: Formats;
+}
+
 export function draw(canvas: Canvas, film: Film, position: number, look: Look): void {
-  const colours = look.dark ? DARK : LIGHT;
-  const now = timeOf(film, position);
+  const colours = look.colours;
+  const index = indexOf(film);
+  const come = upTo(film.calls, position, ({ shown }) => shown[0]);
+  // Only those that came in the time the longest is shown can still run.
+  const running = new Set<FilmCall>();
+  for (let place = come - 1; place >= 0 && film.calls[place].shown[0] > position - index.longest; place--)
+    if (position < film.calls[place].shown[1]) running.add(film.calls[place]);
+  const at: Moment = { position, now: timeOf(film, position), come, running, index, formats: formatsIn(look.zone) };
   canvas.textBaseline = "alphabetic";
   canvas.globalAlpha = 1;
   canvas.fillStyle = colours.page;
   canvas.fillRect(0, 0, SIZE.width, SIZE.height);
-  drawHeader(canvas, film, position, now, look.title, colours);
-  drawStage(canvas, film, position, now, colours);
+  drawHeader(canvas, film, at, look.title, colours);
+  drawStage(canvas, film, at, colours);
   drawSpeech(canvas, film, position, colours);
-  drawStrip(canvas, film, now, colours);
+  drawStrip(canvas, film, at, colours);
 }
 
-const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
-const day = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
-const moment = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+interface Formats {
+  /** The time, with its zone where it is not the browser's. */
+  clock: Intl.DateTimeFormat;
+  time: Intl.DateTimeFormat;
+  day: Intl.DateTimeFormat;
+  moment: Intl.DateTimeFormat;
+}
+const formats = new Map<string, Formats>();
+/** How times are written in a time zone: one that is not the browser's is named with the time. */
+function formatsIn(zone?: string): Formats {
+  const key = zone ?? "";
+  let known = formats.get(key);
+  if (!known) {
+    const timeZone = zone ? { timeZone: zone } : {};
+    known = {
+      clock: new Intl.DateTimeFormat(undefined, { timeStyle: zone ? "long" : "medium", ...timeZone }),
+      time: new Intl.DateTimeFormat(undefined, { timeStyle: "medium", ...timeZone }),
+      day: new Intl.DateTimeFormat(undefined, { dateStyle: "long", ...timeZone }),
+      moment: new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", ...timeZone }),
+    };
+    formats.set(key, known);
+  }
+  return known;
+}
 
 /** A count and its thing: "1 call", "2 calls". */
 const count = (n: number, thing: string) => `${n.toLocaleString()} ${thing}${n === 1 ? "" : "s"}`;
@@ -108,19 +196,24 @@ export function inWords(ms: number): string {
 const took = (ms: number) =>
   ms >= 9950 ? inWords(ms) : ms < 100 ? "less than 100 ms" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 
-function drawHeader(canvas: Canvas, film: Film, position: number, now: number, title: string, c: Colours): void {
-  write(canvas, clock.format(now), RIGHT, 46, { font: `600 22px ${SANS}`, colour: c.text, align: "right", width: 260 });
+function drawHeader(canvas: Canvas, film: Film, at: Moment, title: string, c: Colours): void {
+  const { position, now, running, index, formats } = at;
+  write(canvas, formats.clock.format(now), RIGHT, 46, {
+    font: `600 22px ${SANS}`,
+    colour: c.text,
+    align: "right",
+    width: 260,
+  });
   // A long call is no wait: its card says that it runs.
-  const busy = film.story.calls.some(({ from, to = from }) => from <= now && now < to);
-  const wait = position < film.track.length && !busy ? waitAt(film, now) : 0;
-  write(canvas, wait >= 60_000 ? `nothing for ${inWords(wait)}` : day.format(now), RIGHT, 72, {
+  const wait = position < film.track.length && running.size === 0 ? waitAt(film, now) : 0;
+  write(canvas, wait >= 60_000 ? `nothing for ${inWords(wait)}` : formats.day.format(now), RIGHT, 72, {
     font: `15px ${SANS}`,
     colour: c.soft,
     align: "right",
     width: 260,
   });
   write(canvas, title, MARGIN, 48, { font: `700 26px ${SANS}`, colour: c.text, width: 900 });
-  const asked = film.story.said.findLast(({ by, at }) => by === "person" && at <= now);
+  const asked = index.asked[upTo(index.asked, now, ({ at }) => at) - 1];
   if (asked) write(canvas, `“${asked.text}”`, MARGIN, 76, { font: `17px ${SANS}`, colour: c.soft, width: 900 });
 }
 
@@ -139,27 +232,33 @@ interface Card {
   draw(width: number, height: number): void;
 }
 
-function drawStage(canvas: Canvas, film: Film, position: number, now: number, c: Colours): void {
+/** The most calls a card shows: those of 13 rows, and the one that comes. */
+const SHOWN_CALLS = 16;
+
+function drawStage(canvas: Canvas, film: Film, at: Moment, c: Colours): void {
   const { story } = film;
-  const made = film.calls.filter(({ shown }) => shown[0] <= position);
-  const running = new Set(made.filter(({ shown }) => position < shown[1]));
+  const { position, now, come, running, index } = at;
   const actorBoxes = new Map<number, Box>();
   const thingBoxes = new Map<number, Box>();
+  /** How many of these places of calls are shown by then. */
+  const shownOf = (places: readonly number[]) => upTo(places, come - 1, same);
 
-  const actors = story.actors.flatMap((actor, index): Card[] => {
-    const its = made.filter((call) => call.actor === index);
-    const spoke = film.captions.filter((caption) => caption.actor === index && caption.from <= position);
+  const actors = story.actors.flatMap((actor, place): Card[] => {
+    const all = index.byActor[place];
+    const shown = shownOf(all);
+    const its = all.slice(Math.max(0, shown - SHOWN_CALLS), shown).map((call) => film.calls[call]);
+    const spoke = film.captions.filter((caption) => caption.actor === place && caption.from <= position);
     const small = actor.of !== undefined;
-    const since = Math.min(its[0]?.shown[0] ?? Infinity, spoke[0]?.from ?? Infinity);
+    const since = Math.min(shown > 0 ? film.calls[all[0]].shown[0] : Infinity, spoke[0]?.from ?? Infinity);
     if (since === Infinity && small) return [];
     return [
       {
         height: 52,
-        rows: Math.min(film.calls.filter((call) => call.actor === index).length, 13),
+        rows: Math.min(all.length, 13),
         since: small ? since : 0,
         last: Math.max(its.at(-1)?.shown[1] ?? 0, spoke.at(-1)?.from ?? 0),
         indent: small ? 28 : 0,
-        place: (box) => actorBoxes.set(index, box),
+        place: (box) => actorBoxes.set(place, box),
         draw: (width, height) => {
           const what = small ? "subagent" : [hostName(actor.host), actor.project].filter(Boolean).join(" · ");
           const used = write(canvas, what, width - 16, 28, {
@@ -178,22 +277,28 @@ function drawStage(canvas: Canvas, film: Film, position: number, now: number, c:
       },
     ];
   });
-  const things = story.things.flatMap((thing, index): Card[] => {
-    const its = made.filter((call) => call.thing === index);
-    const call = its.findLast((call) => running.has(call)) ?? its.at(-1);
-    return call === undefined
-      ? []
-      : [
-          {
-            height: 70,
-            rows: 0,
-            since: its[0].shown[0],
-            last: call.shown[1],
-            indent: 0,
-            place: (box) => thingBoxes.set(index, box),
-            draw: (width) => drawThing(canvas, thing, call, running.has(call), now, width, c),
-          },
-        ];
+  const things = story.things.flatMap((thing, place): Card[] => {
+    const all = index.byThing[place];
+    const shown = shownOf(all);
+    if (shown === 0) return [];
+    // The last that runs, else the last.
+    let call = film.calls[all[shown - 1]];
+    for (let i = shown - 1; i >= 0 && film.calls[all[i]].shown[0] > position - index.longest; i--)
+      if (running.has(film.calls[all[i]])) {
+        call = film.calls[all[i]];
+        break;
+      }
+    return [
+      {
+        height: 70,
+        rows: 0,
+        since: film.calls[all[0]].shown[0],
+        last: call.shown[1],
+        indent: 0,
+        place: (box) => thingBoxes.set(place, box),
+        draw: (width) => drawThing(canvas, thing, call, running.has(call), now, width, c),
+      },
+    ];
   });
 
   // Who works has all the width where nothing is beside it.
@@ -202,7 +307,10 @@ function drawStage(canvas: Canvas, film: Film, position: number, now: number, c:
     left: { x: MARGIN, width: beside ? STAGE.left : RIGHT - MARGIN },
     right: { x: RIGHT - STAGE.right, width: STAGE.right },
   };
-  const outcomes = story.made.filter(({ at }) => at <= now);
+  const outcomes = story.made.slice(
+    0,
+    upTo(story.made, now, ({ at }) => at),
+  );
   const listed = Math.min(outcomes.length, things.length === 0 ? 13 : 5);
   const placedActors = placed(actors, { ...columns.left, bottom: STAGE.bottom }, position);
   const placedThings = placed(
@@ -217,7 +325,15 @@ function drawStage(canvas: Canvas, film: Film, position: number, now: number, c:
   if (things.length > 0) heading(story.kinds.join(", "), columns.right.x, STAGE.top - 9);
   const cards = [...placedActors.cards, ...placedThings.cards];
   for (const { card, box } of cards) card.place(box);
-  drawWires(canvas, made, running, position, actorBoxes, thingBoxes, c);
+  drawWires(
+    canvas,
+    index.wires.filter(({ from }) => from <= position),
+    running,
+    position,
+    actorBoxes,
+    thingBoxes,
+    c,
+  );
   for (const { card, box, scale } of cards) {
     canvas.save();
     canvas.globalAlpha = card.since === 0 ? 1 : Math.min(1, (position - card.since) / MOVE_MS);
@@ -363,14 +479,14 @@ type Curve = readonly [Point, Point, Point, Point];
 
 function drawWires(
   canvas: Canvas,
-  made: Film["calls"],
-  running: ReadonlySet<Film["calls"][number]>,
+  wires: readonly { actor: number; thing: number }[],
+  running: ReadonlySet<FilmCall>,
   position: number,
   actors: ReadonlyMap<number, Box>,
   things: ReadonlyMap<number, Box>,
   c: Colours,
 ): void {
-  const wireOf = ({ actor, thing }: StoryCall): Curve | undefined => {
+  const wireOf = ({ actor, thing }: { actor: number; thing?: number }): Curve | undefined => {
     const from = actors.get(actor);
     const to = thing === undefined ? undefined : things.get(thing);
     if (from === undefined || to === undefined) return undefined;
@@ -387,8 +503,8 @@ function drawWires(
     canvas.lineWidth = width;
     canvas.stroke();
   };
-  for (const call of new Map(made.map((call) => [`${call.actor} ${call.thing}`, call])).values()) {
-    const wire = wireOf(call);
+  for (const each of wires) {
+    const wire = wireOf(each);
     if (wire) stroke(wire, c.wire, 1.5);
   }
   for (const call of running) {
@@ -503,16 +619,16 @@ function drawSpeech(canvas: Canvas, film: Film, position: number, c: Colours): v
 }
 
 /** When each did what, a row each, and when something was said, under them. What is still to come is dimmed. */
-function drawStrip(canvas: Canvas, film: Film, now: number, c: Colours): void {
+function drawStrip(canvas: Canvas, film: Film, at: Moment, c: Colours): void {
   const { story } = film;
+  const { now, index, formats } = at;
   const span = Math.max(story.to - story.from, 1);
   const xOf = (time: number) => MARGIN + ((time - story.from) / span) * (RIGHT - MARGIN);
   const { top, height } = STRIP;
   const lane = story.said.length === 0 ? 0 : 10;
   const row = Math.min((height - lane) / Math.max(story.actors.length, 1), 14);
   const start = top + (height - lane - row * story.actors.length) / 2;
-  const prompts = story.said.filter(({ by }) => by === "person");
-  const messages = story.said.filter(({ by }) => by === "agent");
+  const { asked: prompts, written: messages } = index;
   canvas.fillStyle = c.card;
   canvas.fillRect(MARGIN, top - 4, RIGHT - MARGIN, height + 8);
   // A prompt's line goes behind the rows: what comes after it is its work. Many lines would hide the calls.
@@ -551,27 +667,25 @@ function drawStrip(canvas: Canvas, film: Film, now: number, c: Colours): void {
 
   const under = { font: `14px ${SANS}`, colour: c.soft, width: 300 };
   const y = top + height + 25;
-  const ends = day.format(story.from) === day.format(story.to) ? clock : moment;
+  const ends = formats.day.format(story.from) === formats.day.format(story.to) ? formats.time : formats.moment;
   write(canvas, ends.format(story.from), MARGIN, y, under);
   write(canvas, ends.format(story.to), RIGHT, y, { ...under, align: "right" });
   // What was done so far, which tells what the colours mean too.
-  const soFar = (said: Said[]) => said.filter(({ at }) => at <= now).length;
-  const made = story.calls.filter(({ from }) => from <= now);
+  const soFar = (said: Said[]) => upTo(said, now, ({ at }) => at);
+  const made = upTo(story.calls, now, ({ from }) => from);
+  const [resource, elsewhere, failed] = index.tally[made];
   const counted = (n: number, colour: string, words: string, width = 10) =>
     n === 0 ? [] : [{ mark: { colour, width }, text: words }];
-  const calls = (their: (call: StoryCall) => boolean, colour: string, words: string) => {
-    const { length } = made.filter(their);
-    return counted(length, colour, `${length.toLocaleString()} ${words}`);
-  };
+  const calls = (n: number, colour: string, words: string) => counted(n, colour, `${n.toLocaleString()} ${words}`);
   const resources = story.kinds.length === 1 ? story.kinds[0] : "resources";
   const told: { mark?: { colour: string; width: number }; text: string }[] = [
     { text: inWords(now - story.from) },
     ...counted(soFar(prompts), c.amber, count(soFar(prompts), "prompt"), SAID_WIDTH.person),
     ...counted(soFar(messages), c.text, count(soFar(messages), "message"), SAID_WIDTH.agent),
-    { text: `${count(made.length, "call")}${made.length === 0 ? "" : ":"}` },
-    ...calls(({ failed, thing }) => !failed && thing !== undefined, c.blue, `to ${resources}`),
-    ...calls(({ failed, thing }) => !failed && thing === undefined, c.other, story.kinds.length ? "elsewhere" : "done"),
-    ...calls(({ failed }) => failed === true, c.red, "failed"),
+    { text: `${count(made, "call")}${made === 0 ? "" : ":"}` },
+    ...calls(resource, c.blue, `to ${resources}`),
+    ...calls(elsewhere, c.other, story.kinds.length ? "elsewhere" : "done"),
+    ...calls(failed, c.red, "failed"),
   ];
   const room = ({ width }: { width: number }) => width + 6;
   const widths = told.map(({ mark, text }) => widthOf(canvas, text, under.font) + 14 + (mark ? room(mark) : 0));

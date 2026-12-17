@@ -7,24 +7,31 @@ import type { ComponentChildren } from "preact";
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PageData } from "../../lib/data.ts";
+import { blankedWhole, redactor } from "../../lib/redact.ts";
+import { D, REPORT } from "../data.ts";
 import { $ } from "../dom.ts";
 import { exportHtml, saveExport } from "../export.ts";
 import { filmOf, positionOf, storyOf, timeOf, type Film } from "../film.ts";
-import { copyLink, linkSaid, linking } from "../links.ts";
-import { draw, SIZE } from "../picture.ts";
-import { onSystemTheme, shownTheme } from "../theme.ts";
+import { copyLink, linking } from "../links.ts";
+import { coloursOf, draw, SIZE, type Look } from "../picture.ts";
+import { colorsRead } from "../state.ts";
 import { videoOf } from "../video.ts";
 import { render } from "./render.ts";
 import { closePopover } from "./popover.tsx";
 
 interface Shown {
+  /** Which opening it is: each starts as the film was saved. */
+  id: number;
   data: PageData;
   title: string;
   /** In seconds, when one was chosen. */
   length?: number;
 }
 const shown = signal<Shown | null>(null);
+let opened = 0;
 let back: HTMLElement | null = null;
+/** The video being made, which closing the film stops. */
+let making: AbortController | null = null;
 
 /** Plays the film of `data`, an export, over the page. */
 export function openFilm(data: PageData, from: HTMLElement | null = null) {
@@ -32,7 +39,19 @@ export function openFilm(data: PageData, from: HTMLElement | null = null) {
   env.adopt($("filmView"), from);
   closePopover("exp");
   back = from;
-  shown.value = { data, title: film?.title || titleOf(data), length: film?.length };
+  // Blanked as a link is, for a video that cannot be taken back. A page that
+  // shows the film does not tell whose it is either.
+  const { who: _who, ...blanked } = blankedWhole(data, redactor(D.who));
+  shown.value = { id: ++opened, data: blanked, title: film?.title || titleOf(blanked), length: film?.length };
+}
+
+/** Takes the film away, and stops the video being made. */
+function closeFilm() {
+  making?.abort();
+  making = null;
+  const dialog = $("filmView").querySelector("dialog");
+  if (dialog?.open) dialog.close();
+  shown.value = null;
 }
 
 /** What a film is called first: its session's title, else its project, else how many sessions. */
@@ -59,33 +78,31 @@ const LENGTHS: [number | undefined, string][] = [
 ];
 
 function FilmView() {
-  const s = shown.value,
-    dialog = useRef<HTMLDialogElement>(null),
+  const s = shown.value;
+  return s && <FilmDialog key={s.id} s={s} />;
+}
+
+function FilmDialog({ s }: { s: Shown }) {
+  const dialog = useRef<HTMLDialogElement>(null),
     close = useRef<HTMLButtonElement>(null);
-  const [title, setTitle] = useState("");
-  const [length, setLength] = useState<number>();
-  const [saving, setSaving] = useState<{ part: number; stop: AbortController } | null>(null);
-  const [problem, setProblem] = useState("");
-  const [dark, setDark] = useState(shownTheme() === "dark");
+  const [title, setTitle] = useState(s.title);
+  const [length, setLength] = useState(s.length);
+  /** How far the video is, or whether it is being saved. */
+  const [saving, setSaving] = useState<number | "saving" | null>(null);
+  const [said, setSaid] = useState<{ text: string; failed?: boolean } | null>(null);
+  const page = colorsRead.value;
+  const colours = useMemo(() => coloursOf(page), [page]);
+  const look: Look = useMemo(() => ({ title, colours }), [title, colours]);
   useLayoutEffect(() => {
-    if (!s) return;
-    setTitle(s.title);
-    setLength(s.length);
-    setProblem("");
-    setDark(shownTheme() === "dark");
-    if (!dialog.current.open) dialog.current.showModal();
+    dialog.current.showModal();
     close.current.focus();
-  }, [s]);
-  useEffect(() => onSystemTheme(() => setDark(shownTheme() === "dark")), []);
-  const story = useMemo(() => s && storyOf(s.data), [s]);
-  const film = useMemo(() => story && filmOf(story, length && length * 1000), [story, length]);
-  if (!s || !film) return null;
+  }, []);
+  const story = useMemo(() => storyOf(s.data), [s]);
+  const film = useMemo(() => filmOf(story, length && length * 1000), [story, length]);
 
   const done = () => {
-    saving?.stop.abort();
-    if (dialog.current.open) dialog.current.close();
-    shown.value = null;
-    back?.focus();
+    closeFilm();
+    (back?.isConnected ? back : $("expBtn"))?.focus();
   };
   // What a page or a link of the film holds: the export, opening on it.
   const kept = (): PageData => ({
@@ -94,17 +111,23 @@ function FilmView() {
   });
   const saveVideo = async () => {
     const stop = new AbortController();
-    setProblem("");
-    setSaving({ part: 0, stop });
+    making = stop;
+    setSaid(null);
+    setSaving(0);
     try {
-      const video = await videoOf(film, { title, dark }, (part) => setSaving({ part, stop }), stop.signal);
+      // Its times are in UTC, so that it does not tell where it was made.
+      const video = await videoOf(film, { ...look, zone: "UTC" }, setSaving, stop.signal);
+      setSaving("saving");
       await saveExport(video, `${fileName(title)}.mp4`);
     } catch (e) {
-      if ((e as Error).name !== "AbortError") setProblem((e as Error).message);
+      if ((e as Error).name !== "AbortError") setSaid({ text: (e as Error).message, failed: true });
     }
+    if (making === stop) making = null;
     setSaving(null);
   };
-  const said = linkSaid.value;
+  const lengths: [number | undefined, string][] = LENGTHS.some(([seconds]) => seconds === length)
+    ? LENGTHS
+    : [...LENGTHS, [length, `${length!.toLocaleString()} seconds`]];
   return (
     <dialog class="expView filmView" aria-label={`Film: ${title}`} ref={dialog} onCancel={done}>
       <div class="bar">
@@ -116,7 +139,7 @@ function FilmView() {
         <label>
           {"Length "}
           <select value={String(length ?? "")} onChange={(e) => setLength(Number(e.currentTarget.value) || undefined)}>
-            {LENGTHS.map(([seconds, text]) => (
+            {lengths.map(([seconds, text]) => (
               <option key={text} value={String(seconds ?? "")}>
                 {text}
               </option>
@@ -131,25 +154,27 @@ function FilmView() {
         >
           Save as a page
         </button>
-        {saving ? (
+        {saving === null ? (
+          <button class="btn" data-a="video" title="In the page's theme, its times in UTC" onClick={saveVideo}>
+            Save as a video
+          </button>
+        ) : saving === "saving" ? (
+          <span class="row">Saving the video…</span>
+        ) : (
           <span class="row">
             {"Making the video "}
-            <progress value={saving.part} />
-            <button class="btn" data-a="cancel" onClick={() => saving.stop.abort()}>
+            <progress value={saving} />
+            <button class="btn" data-a="cancel" onClick={() => making?.abort()}>
               Cancel
             </button>
           </span>
-        ) : (
-          <button class="btn" data-a="video" title="In the page's theme" onClick={saveVideo}>
-            Save as a video
-          </button>
         )}
         {env.share !== null && (
           <button
             class="btn"
             data-a="link"
             aria-disabled={linking.value}
-            onClick={() => void copyLink(kept(), `Film: ${title}`)}
+            onClick={() => void copyLink(kept(), `Film: ${title}`, (text, failed) => setSaid({ text, failed }))}
           >
             {linking.value ? "Making the link…" : "Copy a link"}
           </button>
@@ -158,67 +183,93 @@ function FilmView() {
           Close
         </button>
       </div>
-      {(problem || said) && (
-        <p class={problem || said?.failed ? "note warn" : "note"} role={problem || said?.failed ? "alert" : "status"}>
-          {problem || said?.text}
+      {REPORT && (
+        <p class="note warn">
+          A report and its film are for the maintainers you send them to, never for a public issue, a gist or a paste
+          service.
         </p>
       )}
-      <Player film={film} title={title} dark={dark} />
+      {said && (
+        <p class={said.failed ? "note warn" : "note"} role={said.failed ? "alert" : "status"}>
+          {said.text}
+        </p>
+      )}
+      <Player film={film} look={look} />
     </dialog>
   );
 }
 
 const SPEEDS = [0.5, 1, 2, 4];
 
-function Player({ film, title, dark }: { film: Film; title: string; dark: boolean }) {
+/** Draws a film's picture at a position on a canvas, with as many pixels as the screen shows of it. */
+function paint(canvas: HTMLCanvasElement | null, film: Film, look: Look, position: number) {
+  if (!canvas) return;
+  const width = Math.round(canvas.clientWidth * (env.window.devicePixelRatio || 1)) || SIZE.width;
+  const height = Math.round((width * SIZE.height) / SIZE.width);
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.setAttribute("width", String(width));
+    canvas.setAttribute("height", String(height));
+  }
+  const context = canvas.getContext("2d")!;
+  context.setTransform(width / SIZE.width, 0, 0, height / SIZE.height, 0, 0);
+  draw(context, film, Math.min(position, film.length), look);
+}
+
+function Player({ film, look }: { film: Film; look: Look }) {
   const [position, setPosition] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const latestRef = useRef({ film, look, position });
   const ended = position >= film.length;
   // Another cut of the same work starts over.
   useLayoutEffect(() => setPosition(0), [film]);
   useEffect(() => {
     if (!playing) return;
-    let before = performance.now();
-    let frame = requestAnimationFrame(function next(now) {
+    let before = performance.now(),
+      live = true;
+    const next = (now: number) => {
+      if (!live) return;
       const passed = Math.min(now - before, 250);
       before = now;
       setPosition((p) => Math.min(p + passed * speed, film.length));
-      frame = requestAnimationFrame(next);
-    });
-    return () => cancelAnimationFrame(frame);
+      env.requestAnimationFrame(next);
+    };
+    env.requestAnimationFrame(next);
+    return () => {
+      live = false;
+    };
   }, [playing, speed, film]);
   useEffect(() => {
     if (ended) setPlaying(false);
   }, [ended]);
   useLayoutEffect(() => {
-    const el = canvas.current;
-    const paint = () => {
-      // As many pixels as the screen shows of it.
-      const width = Math.round(el.clientWidth * devicePixelRatio) || SIZE.width;
-      const height = Math.round((width * SIZE.height) / SIZE.width);
-      if (el.width !== width || el.height !== height) {
-        el.setAttribute("width", String(width));
-        el.setAttribute("height", String(height));
-      }
-      const context = el.getContext("2d")!;
-      context.setTransform(width / SIZE.width, 0, 0, height / SIZE.height, 0, 0);
-      draw(context, film, Math.min(position, film.length), { title, dark });
-    };
-    paint();
-    const observer = new ResizeObserver(paint);
-    observer.observe(el);
+    latestRef.current = { film, look, position };
+    paint(canvas.current, film, look, position);
+  }, [film, look, position]);
+  useLayoutEffect(() => {
+    const observer = new env.ResizeObserver(() => {
+      const { film, look, position } = latestRef.current;
+      paint(canvas.current, film, look, position);
+    });
+    observer.observe(canvas.current);
     return () => observer.disconnect();
-  }, [film, title, dark, position]);
+  }, []);
   const play = () => {
     if (ended) setPosition(0);
     setPlaying(!playing);
   };
+  // The transcript stays as it is while the film plays.
+  const transcript = useMemo(() => <Transcript film={film} onSeek={setPosition} />, [film]);
   return (
     <div class="film">
       <div class="picture">
-        <canvas ref={canvas} role="img" aria-label={`The film of ${title}, whose transcript is below`} onClick={play} />
+        <canvas
+          ref={canvas}
+          role="img"
+          aria-label={`The film of ${look.title}, whose transcript is below`}
+          onClick={play}
+        />
         {/* Its first picture looks like any other. The button below says it to who does not see this. */}
         {position === 0 && !playing && <span class="start" aria-hidden="true" />}
       </div>
@@ -246,7 +297,7 @@ function Player({ film, title, dark }: { film: Film; title: string; dark: boolea
           </select>
         </label>
       </div>
-      <Transcript film={film} onSeek={setPosition} />
+      {transcript}
     </div>
   );
 }
@@ -261,6 +312,8 @@ interface Told {
   given?: string;
   answer?: string;
 }
+
+const STATES = { running: "started", stopped: "stopped", deleted: "deleted" } as const;
 
 /** All that the film tells, whole, where its picture cuts it short. */
 function Transcript({ film, onSeek }: { film: Film; onSeek: (position: number) => void }) {
@@ -286,12 +339,19 @@ function Transcript({ film, onSeek }: { film: Film; onSeek: (position: number) =
         who: { commit: "Commit", opened: "Pull request opened", merged: "Pull request merged" }[what],
         text: [where, text].filter(Boolean).join(": "),
       })),
+      // What became of each resource, from the first call to it.
+      ...story.things.flatMap(({ name, one, life }, thing) => {
+        const first = story.calls.find((call) => call.thing === thing)?.from ?? Infinity;
+        return life
+          .filter(([at]) => at >= first)
+          .map(([at, state]) => ({ at, who: `${one[0].toUpperCase()}${one.slice(1)} ${STATES[state]}`, text: name }));
+      }),
     ];
     const met = new Map<string, number>();
     return lines
       .sort((a, b) => a.at - b.at)
       .map((line) => {
-        const kind = `${line.at} ${line.tool ?? ""}`;
+        const kind = `${line.at} ${line.tool ?? line.who}`;
         const same = met.get(kind) ?? 0;
         met.set(kind, same + 1);
         return { key: `${kind} ${same}`, ...line };
@@ -355,7 +415,5 @@ function minutes(ms: number): string {
 export function mountFilm() {
   render(<FilmView />, $("filmView"));
 }
-// A surface taken out takes the film away, closed.
-env.onLeave(() => {
-  shown.value = null;
-});
+// A surface taken out takes the film away, closed, and stops its video.
+env.onLeave(closeFilm);

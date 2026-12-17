@@ -107,22 +107,29 @@ export function storyOf(d: PageData): Story {
     const words = tidied(text ?? "");
     if (words) said.push({ at, actor, by, text: words });
   };
-  type Turn = Pick<PageData["prompts"][number], "t" | "a" | "aa" | "mx"> & { e?: number };
-  const answer = ({ t, e, a, aa, mx = [] }: Turn, actor: number) => {
+  type Turn = Pick<PageData["prompts"][number], "t" | "a" | "aa" | "am" | "mx"> & { e?: number };
+  /** Says an answer, whose time is that of its last message, else of the turn's end, else of its last work. */
+  const answer = ({ t, e, a, aa, am, mx = [] }: Turn, actor: number, worked = 0) => {
     for (const [after = 0, text] of mx) say(ms(t + after), actor, "agent", text);
     // Several messages make an answer, which is whole with the last.
     const last = aa?.at(-1);
-    say(ms(last === undefined ? (e ?? t) : t + last), actor, "agent", a);
+    say(
+      last !== undefined ? ms(t + last) : e !== undefined ? ms(e) : Math.max(ms(t + (am?.at(-1) ?? 0)), worked),
+      actor,
+      "agent",
+      a,
+    );
   };
   for (const prompt of d.prompts) {
     const actor = actorOf(prompt.s);
     if (prompt.k <= PERSON) say(ms(prompt.t), actor, "person", prompt.x);
     answer(prompt, actor);
   }
-  for (const prompt of d.agentPrompts ?? []) {
+  // A subagent's turn has no end in the data: its answers are told once its calls are known.
+  const asked = (d.agentPrompts ?? []).flatMap((prompt) => {
     const session = d.agents?.[prompt.g]?.[0];
-    if (session !== undefined) answer(prompt, actorOf(session, prompt.g));
-  }
+    return session === undefined ? [] : [{ prompt, actor: actorOf(session, prompt.g) }];
+  });
 
   // Each plugin's resources, as one list: a call is tied to one item of a type.
   const things: Thing[] = [];
@@ -170,6 +177,16 @@ export function storyOf(d: PageData): Story {
     });
   }
 
+  const turnsOf = byActor(asked);
+  const callsOf = byActor(calls);
+  for (const { prompt, actor } of asked) {
+    const next = Math.min(...turnsOf.get(actor)!.map(({ prompt: { t } }) => (t > prompt.t ? t : Infinity)));
+    let worked = 0;
+    for (const { from, to = from } of callsOf.get(actor) ?? [])
+      if (from >= ms(prompt.t) && from < ms(next)) worked = Math.max(worked, to);
+    answer(prompt, actor, worked);
+  }
+
   const made: Made[] = [];
   const make = (at: number | null | undefined, session: number, what: Made["what"], text: string, where: string) => {
     if (at != null) made.push({ at: ms(at), actor: actorOf(session), what, text: tidied(text), where });
@@ -178,7 +195,8 @@ export function storyOf(d: PageData): Story {
     if (session >= 0) make(committed ?? written, session, "commit", subject, hash.slice(0, 7));
   for (const { r, n, x, a, m, s } of d.prs)
     if (s != null && s >= 0) {
-      make(a, s, "opened", x, `${r}#${n}`);
+      // One opened before the range starts at it: that is no opening.
+      if (a > 0) make(a, s, "opened", x, `${r}#${n}`);
       make(m, s, "merged", x, `${r}#${n}`);
     }
 
@@ -209,6 +227,17 @@ export function storyOf(d: PageData): Story {
     said,
     made,
   };
+}
+
+/** Each actor's, in order. */
+function byActor<T extends { actor: number }>(all: readonly T[]): Map<number, T[]> {
+  const mine = new Map<number, T[]>();
+  for (const each of all) {
+    const list = mine.get(each.actor);
+    if (list) list.push(each);
+    else mine.set(each.actor, [each]);
+  }
+  return mine;
 }
 
 /** When an item ran, stopped and was deleted, from its runs. */
@@ -280,11 +309,13 @@ export interface Track {
   length: number;
 }
 
+export type FilmCall = StoryCall & { shown: readonly [from: number, to: number] };
+
 export interface Film {
   story: Story;
   track: Track;
-  /** The story's calls, with how long each is shown. */
-  calls: ReadonlyArray<StoryCall & { shown: readonly [from: number, to: number] }>;
+  /** The story's calls, with how long each is shown, in the same order. */
+  calls: readonly FilmCall[];
   captions: readonly Caption[];
   length: number;
 }
@@ -321,23 +352,29 @@ export function filmOf(story: Story, length?: number): Film {
   ].sort((a, b) => a - b);
   const waits = times.slice(1).map((time, i) => Math.min(Math.max((time - times[i]) / 8, WAIT_MS.least), WAIT_MS.most));
   // What is done while a caption is read shares the time that takes.
-  const spoken = [...new Set(said.map(({ at }) => at))].map((at) => times.indexOf(at));
+  const needs = new Map<number, number>();
+  for (const { at, text } of said) needs.set(at, (needs.get(at) ?? 0) + readMs(text));
+  const placeOf = new Map(times.map((time, place) => [time, place]));
+  const spoken = [...needs.keys()].map((at) => placeOf.get(at)!);
   let tail = 0;
   for (const [i, start] of spoken.entries()) {
     const end = spoken[i + 1] ?? waits.length;
-    const need = said.filter(({ at }) => at === times[start]).reduce((sum, { text }) => sum + readMs(text), 0);
-    const has = waits.slice(start, end).reduce((sum, wait) => sum + wait, 0);
+    const need = needs.get(times[start])!;
+    let has = 0;
+    for (let j = start; j < end; j++) has += waits[j];
     if (start === end) tail = need;
     else if (has < need) for (let j = start; j < end; j++) waits[j] *= need / has;
   }
   let end = 0;
   const positions = [0, ...waits.map((wait) => (end += wait))];
-  const natural = end + Math.max(tail, LAST_MS);
+  const rest = Math.max(tail, LAST_MS);
+  const natural = end + rest;
   // Asked for a time, it all goes faster, or slower, but for the last picture.
   const asked = length ?? Math.min(natural, MOST_MS);
-  const pace = asked === natural || end === 0 ? 1 : Math.max(asked - Math.max(tail, LAST_MS), 1000) / end;
+  const pace = asked === natural || end === 0 ? 1 : Math.max(asked - rest, 1000) / end;
   const track: Track = { times, positions: positions.map((each) => each * pace), length: end * pace };
-  const whole = natural - end + track.length;
+  // All at one time, it is one picture, as long as asked.
+  const whole = end === 0 && length !== undefined ? length : rest + track.length;
   const at = (time: number) => between(times, track.positions, time);
   return {
     story,
@@ -385,14 +422,27 @@ export const positionOf = ({ track }: Film, time: number) => between(track.times
 /** How long nothing changes around a time, where the film cuts it short. */
 export function waitAt({ track }: Film, time: number): number {
   const { times } = track;
-  const next = times.findIndex((each) => each > time);
-  return next <= 0 ? 0 : times[next] - times[next - 1];
+  const next = upTo(times, time, same);
+  return next === 0 || next === times.length ? 0 : times[next] - times[next - 1];
 }
+
+/** How many of `list`, in the order of `key`, are at `value` or before. */
+export function upTo<T>(list: readonly T[], value: number, key: (each: T) => number): number {
+  let [low, high] = [0, list.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (key(list[middle]) <= value) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+export const same = (value: number) => value;
 
 /** A value's counterpart, where `from` and `to` go up together. */
 function between(from: readonly number[], to: readonly number[], value: number): number {
-  const next = from.findIndex((each) => each > value);
-  if (next <= 0) return (next === 0 ? to[0] : to.at(-1)) ?? 0;
+  const next = upTo(from, value, same);
+  if (next === 0) return to[0] ?? 0;
+  if (next === from.length) return to.at(-1) ?? 0;
   const part = (value - from[next - 1]) / (from[next] - from[next - 1]);
   return to[next - 1] + part * (to[next] - to[next - 1]);
 }

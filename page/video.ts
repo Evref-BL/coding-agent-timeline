@@ -33,14 +33,16 @@ export async function videoOf(
         break;
       }
     }
-  if (!chosen) throw new Error("This browser cannot make a video. Chrome, Edge and Safari can.");
+  if (!chosen) throw new Error("This browser cannot make a video: a recent Chrome or Edge can.");
 
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext("2d", { alpha: false })!;
   context.scale(VIDEO.scale, VIDEO.scale);
   const samples: { data: Uint8Array; key: boolean }[] = [];
   let description: Uint8Array | undefined;
+  let colour: VideoColorSpaceInit | undefined;
   let failed: Error | undefined;
+  let last = -1;
   const encoder = new VideoEncoder({
     output(chunk, metadata) {
       const desc = metadata?.decoderConfig?.description;
@@ -48,6 +50,10 @@ export async function videoOf(
         description = ArrayBuffer.isView(desc)
           ? new Uint8Array(desc.buffer, desc.byteOffset, desc.byteLength).slice()
           : new Uint8Array(desc as ArrayBuffer).slice();
+      colour ??= metadata?.decoderConfig?.colorSpace;
+      // The file shows its frames in the order they come: one that comes early would need a table more.
+      if (chunk.timestamp <= last) failed ??= new Error("The browser's encoder changed the order of the frames.");
+      last = chunk.timestamp;
       const data = new Uint8Array(chunk.byteLength);
       chunk.copyTo(data);
       samples.push({ data, key: chunk.type === "key" });
@@ -75,13 +81,13 @@ export async function videoOf(
     }
     await encoder.flush();
     if (failed) throw failed;
+    signal.throwIfAborted();
   } finally {
     if (encoder.state !== "closed") encoder.close();
   }
   if (chosen.entry === "avc1" && !description) throw new Error("The browser's encoder said nothing of its video.");
-  return new Blob([mp4(samples, { width, height, perSecond: VIDEO.perSecond, entry: chosen.entry, description })], {
-    type: "video/mp4",
-  });
+  const file = mp4(samples, { width, height, perSecond: VIDEO.perSecond, entry: chosen.entry, description, colour });
+  return new Blob([file], { type: "video/mp4" });
 }
 
 /** Lets the page answer the person, also while another tab is in front, where a timer waits a second. */

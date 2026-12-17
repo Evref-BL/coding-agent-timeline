@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { PageData } from "../lib/data.ts";
 import { cut, filmOf, storyOf, tidied, timeOf, type Said, type Story } from "../page/film.ts";
-import { mp4 } from "../page/mp4.ts";
+import { mp4, type Colour } from "../page/mp4.ts";
 
 /** When the data's times start, in seconds since 1970. */
 const t0 = Date.UTC(2026, 11, 16, 10) / 1000;
@@ -307,6 +307,31 @@ test("captions keep up with the film, however much was said", () => {
   for (const { at, from } of film.captions) assert.ok(timeOf(film, from - 4100) <= at, "a caption comes soon after");
 });
 
+test("a subagent's answer comes after its work, where the data do not say when", () => {
+  const d = shop();
+  const { aa: _aa, ...prompt } = d.agentPrompts[0];
+  const story = storyOf({ ...d, agentPrompts: [prompt] } as unknown as PageData);
+  // Its call ran from 20 to 50.
+  assert.deepEqual(
+    story.said.filter(({ text }) => text === "One problem.").map(({ at }) => second(at)),
+    [50],
+  );
+});
+
+test("a pull request opened before the range is not opened in its film", () => {
+  const d = shop();
+  const story = storyOf({ ...d, prs: [{ ...d.prs[0], a: 0 }] } as unknown as PageData);
+  assert.deepEqual(
+    story.made.map(({ what }) => what),
+    ["commit", "merged"],
+  );
+});
+
+test("a film of one moment lasts as long as asked", () => {
+  const only = saying(0);
+  assert.equal(filmOf({ ...only, to: only.from }, 30_000).length, 30_000);
+});
+
 test("a film that nobody asked a length for stays short", () => {
   assert.equal(Math.round(filmOf(saying(...Array.from({ length: 900 }, (_, i) => i))).length), 180_000);
 });
@@ -377,4 +402,20 @@ test("a video's file holds its samples where its header says, one frame each", (
   assert.deepEqual([...entry.subarray(entry.length - 5)], [...avcC]);
   const vp9 = boxes(mp4(samples, { width: 1920, height: 1080, perSecond: 30, entry: "vp09" })).get(stbl + "/stsd")!;
   assert.equal(String.fromCharCode(...vp9.subarray(12, 16)), "vp09");
+});
+
+test("a VP9 video's colours are those its encoder says", () => {
+  const samples = [{ data: new Uint8Array(3), key: true }];
+  /** The bit depth, chroma and range, then the primaries, transfer and matrix. */
+  const colours = (colour?: Colour) => {
+    const file = mp4(samples, { width: 1920, height: 1080, perSecond: 30, entry: "vp09", colour });
+    const at = Buffer.from(file).indexOf("vpcC") + 4 + 4 + 2;
+    return [...file.subarray(at, at + 4)];
+  };
+  // Chromium's encoders say their pictures are in full range, with sRGB's transfer.
+  assert.deepEqual(
+    colours({ fullRange: true, primaries: "bt709", transfer: "iec61966-2-1", matrix: "bt709" }),
+    [0x83, 1, 13, 1],
+  );
+  assert.deepEqual(colours(), [0x82, 1, 1, 1]);
 });
