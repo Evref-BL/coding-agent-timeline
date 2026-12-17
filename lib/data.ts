@@ -451,6 +451,18 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .array(text("a reference, as the agent commands and the panel give it"))
         .describe("what the page marks as it opens, where no marker is on it yet")
         .optional(),
+      film: z
+        .object({
+          title: text("its title"),
+          length: z
+            .number()
+            .min(1)
+            .max(3600)
+            .describe("how long it lasts, in seconds, where one was chosen")
+            .optional(),
+        })
+        .describe("the film of the export, which its page opens on")
+        .optional(),
     })
     .describe("an export's view: what its page opens on");
 

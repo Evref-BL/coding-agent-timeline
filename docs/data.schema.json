@@ -1871,6 +1871,25 @@
             "description": "a reference, as the agent commands and the panel give it"
           },
           "description": "what the page marks as it opens, where no marker is on it yet"
+        },
+        "film": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "its title"
+            },
+            "length": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 3600,
+              "description": "how long it lasts, in seconds, where one was chosen"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "description": "the film of the export, which its page opens on"
         }
       },
       "description": "an export's view: what its page opens on"

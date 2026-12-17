@@ -541,6 +541,124 @@ input[type="search"] {
   width: 100%;
   background: var(--surface);
 }
+/* The film: its picture fits under the bar, its transcript scrolls under it. */
+.filmView {
+  overflow: auto;
+}
+.filmView .bar input,
+.filmView select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+.filmView > .note {
+  margin: 8px 16px 0;
+}
+.film {
+  width: min(100% - 32px, (100dvh - 150px) * 16 / 9, 1280px);
+  margin: 12px auto 24px;
+}
+.film canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.film .picture {
+  position: relative;
+}
+/* A click on it goes to the picture. */
+.film .start {
+  position: absolute;
+  inset: 0;
+  width: clamp(56px, 9%, 96px);
+  aspect-ratio: 1;
+  margin: auto;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 30%);
+  pointer-events: none;
+}
+.film .start::before {
+  content: "";
+  position: absolute;
+  inset: 28% 24% 28% 34%;
+  background: var(--surface);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.film .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+.film input[type="range"] {
+  flex: 1 1 200px;
+  accent-color: var(--accent);
+}
+.film .length {
+  font-variant-numeric: tabular-nums;
+}
+.film .play {
+  min-width: 9ch;
+}
+.words {
+  margin-top: 12px;
+}
+.words summary {
+  cursor: pointer;
+}
+.words > summary {
+  color: var(--accent);
+}
+.words ol {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.words li {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: baseline;
+  gap: 12px;
+}
+.words li > .btn {
+  padding: 0;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.words strong {
+  margin-right: 6px;
+}
+.words li > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.words .call > :last-child {
+  color: var(--ink-2);
+}
+.words h4 {
+  margin: 8px 0 0;
+  font-size: inherit;
+}
+.words pre {
+  max-height: 24em;
+  margin: 6px 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
 label.tog {
   display: inline-flex;
   gap: 5px;

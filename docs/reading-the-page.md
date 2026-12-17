@@ -582,6 +582,23 @@ file, since whoever has the link can read what it opens.
 `share` in [config.json](building-the-page.md#configjson) names another
 service, or takes the button away.
 
+### Play it as a film
+
+**Play** shows what the export holds as a film: the sessions and their
+subagents at work, what each one calls, the resources the calls go to, such
+as Pharo images, and the commits and pull requests made. What was said comes
+as captions, long enough to read. The film holds only what the export holds:
+a part left out in the dialog is not in the film either.
+
+- **Length** makes the film last as long as you choose. By default it takes
+  the time needed to read the captions, and 3 minutes at most.
+- **Transcript**, under the picture, lists everything the film shows, each
+  call whole, and a time there moves the film to it.
+- **Save as a page** saves the export, which opens on its film. **Copy a link**
+  shares it the same way.
+- **Save as a video** saves an MP4 file in the page's theme, small enough for a
+  GitHub comment. Chrome, Edge and Safari can make one.
+
 Open a page that someone sent you with
 [`open`](reports.md#opening-one): it runs nothing of theirs.
 Opened directly, their page can read what your browser keeps for local files,

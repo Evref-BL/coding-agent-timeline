@@ -38,6 +38,7 @@ import { mountLocations } from "./ui/locations.tsx";
 import { mountOrder } from "./ui/order.tsx";
 import { mountHidden } from "./ui/hidden.tsx";
 import { mountExport } from "./ui/export.tsx";
+import { mountFilm, openFilm } from "./ui/film.tsx";
 import { mountSearch } from "./ui/search.tsx";
 import { mountPanel } from "./ui/panel.tsx";
 import { mountTotals } from "./ui/totals.tsx";
@@ -86,6 +87,7 @@ mountLocations();
 mountOrder();
 mountHidden();
 mountExport();
+mountFilm();
 mountSearch();
 mountStats();
 mountLegend();
@@ -112,8 +114,9 @@ env.query(`#presets button[data-span="${D.span ? "all" : "604800"}"]`).setAttrib
 if (reloaded) restoreSel(history.state);
 keepRange();
 
-// What the data marks, marked as the page first opens.
+// What the data marks, marked as the page first opens, and the film it opens on.
 if (firstOpen) for (const ref of init.markRefs ?? []) markRef(ref);
+if (init.film) openFilm(D);
 
 // The page's address marks what its references name, opens one and shows a
 // range: as the page opens, unless a reload went back to an entry, and as

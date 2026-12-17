@@ -91,8 +91,9 @@ try {
   ])
     if (!fs.existsSync(path.join(installed, file))) throw new Error(`the package has no ${file}`);
   // The page's code, minified, with what it bundles and the page's template.
+  // The film, its picture and its video took 44 KB of it.
   const size = fs.statSync(path.join(installed, "dist/viewer.js")).size,
-    budget = 560 * 1024;
+    budget = 604 * 1024;
   assert(size <= budget, `the viewer is ${size} bytes, over its browser payload budget of ${budget}`);
   for (const file of fs
     .readdirSync(path.join(installed, "dist"), { recursive: true, encoding: "utf8" })
