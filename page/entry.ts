@@ -8,6 +8,7 @@ import { refOf } from "./refs.ts";
 import { openRef } from "./controls.ts";
 import { setView as placeView } from "./pointer.ts";
 import { drawAll, clearHighlights } from "./draw.ts";
+import { showTime } from "./cursor.ts";
 import { captureView, recallView, type SavedView } from "./markers.ts";
 import { typed, typeSearch, searchNow } from "./controls.ts";
 
@@ -25,8 +26,15 @@ export function setView(next: TimelineView) {
     next.to - next.from < 60
   )
     throw new Error("A timeline view needs a finite range of at least one minute");
-  if (!next.ref || !openRef(next.ref)) clearHighlights();
+  // What is selected stays as the person left it, their search with it: a host
+  // moves the range many times.
+  if ((next.ref || null) !== getView().ref && (!next.ref || !openRef(next.ref))) clearHighlights();
   placeView(next.from - T0, next.to - T0);
+}
+export function setTime(at: number | null) {
+  if (at !== null && !Number.isFinite(new Date(at * 1000).getTime()))
+    throw new Error("A timeline time is in seconds since 1970, or null for none");
+  showTime(at === null ? null : at - T0);
 }
 /** What a person set up in this core that its preferences do not keep:
  * the filters, groups and folds a saved view holds, and the search. */

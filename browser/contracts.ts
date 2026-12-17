@@ -15,6 +15,12 @@ export interface TimelineOptions {
   data: unknown;
   theme?: TimelineTheme;
   onSelect?: (selection: { ref: string } | null) => void;
+  /** Takes the view once the person has changed the range, as a drag or a
+   * zoom rests. */
+  onView?: (view: TimelineView) => void;
+  /** Takes the time the person presses, or drags to, on the time axis, in
+   * seconds since 1970. The line moves as the host gives it to `setTime`. */
+  onTime?: (time: number) => void;
   /** Empty elements to show surfaces in from the start; a surface given no
    * element is left out. */
   surfaces?: Partial<Record<TimelineSurface, HTMLElement | null | undefined>>;
@@ -25,6 +31,9 @@ export interface Timeline {
   select(ref: string): boolean;
   getView(): TimelineView;
   setView(view: TimelineView): void;
+  /** Shows a line at `time`, in seconds since 1970, down the lanes and on the
+   * range strip; null takes it away. */
+  setTime(time: number | null): void;
   setTheme(theme: TimelineTheme): void;
   /** Shows `data` in place of the timeline's, keeping what the person set
    * up; answers the view it shows, its selection null where `data` lacks it. */
@@ -38,6 +47,7 @@ export interface Core {
   select(ref: string): boolean;
   getView(): TimelineView;
   setView(view: TimelineView): void;
+  setTime(time: number | null): void;
   refreshTheme(): void;
   setTheme(theme: TimelineTheme): void;
   carry(): Carried;

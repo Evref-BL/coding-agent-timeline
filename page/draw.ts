@@ -87,7 +87,7 @@ import {
 } from "./layout.ts";
 import { markerX, markers, targetOf } from "./markers.ts";
 import type { Target } from "./refs.ts";
-import { placeCursor } from "./cursor.ts";
+import { placeCursor, placeTime } from "./cursor.ts";
 import { laneKey, soloPick, soloed } from "./lanes.ts";
 import { drawOverview } from "./overview.ts";
 import { drawLaneDrag } from "./pointer.ts";
@@ -360,6 +360,7 @@ export function draw() {
     ctx.fillText(n, x + 4, AXIS / 2 - 0.5);
   }
   placeCursor();
+  placeTime();
 }
 export const flagW = (i) => ctx.measureText(String(i + 1)).width + 8;
 // While the pointer is on a lane header, a × at its edge hides it.

@@ -6,6 +6,7 @@ import { settleView, state, toggled } from "./state.ts";
 import { refilter } from "./controls.ts";
 import { HIDDEN_KEY } from "./lanes.ts";
 import { hideTip } from "./ui/tip.tsx";
+import { panning } from "./pointer.ts";
 
 // ---- Stats ----------------------------------------------------------------
 // The counts, in ui/stats.tsx, and the panel's In view follow the view once
@@ -14,7 +15,11 @@ import { hideTip } from "./ui/tip.tsx";
 let statTimer;
 export function updateStats() {
   env.clearTimeout(statTimer);
-  statTimer = env.setTimeout(settleView, 60);
+  statTimer = env.setTimeout(() => {
+    settleView();
+    // A drag held still is no range yet: its release draws again.
+    if (!panning()) env.viewSettled();
+  }, 60);
 }
 
 // ---- Hidden lanes ---------------------------------------------------------

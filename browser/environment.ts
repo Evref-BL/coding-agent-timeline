@@ -45,6 +45,11 @@ export interface Environment {
   storage: StoragePort;
   session: StoragePort;
   selectionChanged(): void;
+  /** Runs as the range in view rests, a moment after each draw. */
+  viewSettled(): void;
+  /** Takes the time a person asks for on the time axis, in seconds since
+   * 1970; null where the host takes none. */
+  timeAsked: ((at: number) => void) | null;
   exportPage: (data: PageData) => Promise<string>;
   preview?: (container: HTMLElement, data: PageData) => () => void;
   /** An element of the page by its id, wherever its region is. */
@@ -195,6 +200,8 @@ export function environment(options: EnvironmentOptions): Environment {
     storage: options.storage ?? (standalone ? stored("localStorage") : memory()),
     session: options.session ?? (standalone ? stored("sessionStorage") : memory()),
     selectionChanged: () => {},
+    viewSettled: () => {},
+    timeAsked: null,
     exportPage: options.exportPage,
     preview: options.preview,
     byId(id) {
@@ -324,7 +331,8 @@ export function environment(options: EnvironmentOptions): Environment {
       for (const id of frames) win.cancelAnimationFrame(id);
       timers.clear();
       frames.clear();
-      env.selectionChanged = () => {};
+      env.selectionChanged = env.viewSettled = () => {};
+      env.timeAsked = null;
       env.data = null;
       env.storage = memory();
       env.session = memory();
