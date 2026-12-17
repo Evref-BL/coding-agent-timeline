@@ -369,12 +369,13 @@ export function filmOf(story: Story, length?: number): Film {
   const positions = [0, ...waits.map((wait) => (end += wait))];
   const rest = Math.max(tail, LAST_MS);
   const natural = end + rest;
-  // Asked for a time, it all goes faster, or slower, but for the last picture.
+  // Asked for a time, it all goes faster, or slower, but for the last picture,
+  // which stays as long as its captions take to read, and half the film at most.
   const asked = length ?? Math.min(natural, MOST_MS);
-  const pace = asked === natural || end === 0 ? 1 : Math.max(asked - rest, 1000) / end;
+  const pace = asked === natural || end === 0 ? 1 : (asked - Math.min(rest, asked / 2)) / end;
   const track: Track = { times, positions: positions.map((each) => each * pace), length: end * pace };
   // All at one time, it is one picture, as long as asked.
-  const whole = end === 0 && length !== undefined ? length : rest + track.length;
+  const whole = end === 0 ? (length ?? natural) : asked;
   const at = (time: number) => between(times, track.positions, time);
   return {
     story,

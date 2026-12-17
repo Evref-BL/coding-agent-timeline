@@ -35,13 +35,13 @@ let making: AbortController | null = null;
 
 /** Plays the film of `data`, an export, over the page. */
 export function openFilm(data: PageData, from: HTMLElement | null = null) {
-  const film = data.init?.film;
   env.adopt($("filmView"), from);
   closePopover("exp");
   back = from;
   // Blanked as a link is, for a video that cannot be taken back. A page that
   // shows the film does not tell whose it is either.
   const { who: _who, ...blanked } = blankedWhole(data, redactor(D.who));
+  const film = blanked.init?.film;
   shown.value = { id: ++opened, data: blanked, title: film?.title || titleOf(blanked), length: film?.length };
 }
 
@@ -84,7 +84,9 @@ function FilmView() {
 
 function FilmDialog({ s }: { s: Shown }) {
   const dialog = useRef<HTMLDialogElement>(null),
-    close = useRef<HTMLButtonElement>(null);
+    close = useRef<HTMLButtonElement>(null),
+    videoButton = useRef<HTMLButtonElement>(null),
+    wasSavingRef = useRef(false);
   const [title, setTitle] = useState(s.title);
   const [length, setLength] = useState(s.length);
   /** How far the video is, or whether it is being saved. */
@@ -97,6 +99,15 @@ function FilmDialog({ s }: { s: Shown }) {
     dialog.current.showModal();
     close.current.focus();
   }, []);
+  // The button a video was made with gets the focus back, where it held it.
+  useLayoutEffect(() => {
+    if (saving !== null) wasSavingRef.current = true;
+    else if (wasSavingRef.current) {
+      wasSavingRef.current = false;
+      const root = dialog.current.getRootNode() as Document | ShadowRoot;
+      if (!dialog.current.contains(root.activeElement)) videoButton.current?.focus();
+    }
+  }, [saving]);
   const story = useMemo(() => storyOf(s.data), [s]);
   const film = useMemo(() => filmOf(story, length && length * 1000), [story, length]);
 
@@ -155,7 +166,13 @@ function FilmDialog({ s }: { s: Shown }) {
           Save as a page
         </button>
         {saving === null ? (
-          <button class="btn" data-a="video" title="In the page's theme, its times in UTC" onClick={saveVideo}>
+          <button
+            class="btn"
+            data-a="video"
+            ref={videoButton}
+            title="In the page's theme, its times in UTC"
+            onClick={saveVideo}
+          >
             Save as a video
           </button>
         ) : saving === "saving" ? (
@@ -314,6 +331,7 @@ interface Told {
 }
 
 const STATES = { running: "started", stopped: "stopped", deleted: "deleted" } as const;
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 /** All that the film tells, whole, where its picture cuts it short. */
 function Transcript({ film, onSeek }: { film: Film; onSeek: (position: number) => void }) {
@@ -344,7 +362,7 @@ function Transcript({ film, onSeek }: { film: Film; onSeek: (position: number) =
         const first = story.calls.find((call) => call.thing === thing)?.from ?? Infinity;
         return life
           .filter(([at]) => at >= first)
-          .map(([at, state]) => ({ at, who: `${one[0].toUpperCase()}${one.slice(1)} ${STATES[state]}`, text: name }));
+          .map(([at, state]) => ({ at, who: `${capital(one || "resource")} ${STATES[state]}`, text: name }));
       }),
     ];
     const met = new Map<string, number>();

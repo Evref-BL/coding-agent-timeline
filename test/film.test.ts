@@ -292,6 +292,10 @@ test("a film goes forward, from the first thing done to the last", () => {
 
 test("a film takes the time asked, and leaves out what could not be read in it", () => {
   for (const length of [10_000, 30_000, 120_000]) assert.ok(Math.abs(filmOf(story, length).length - length) < 1);
+  // Also where the last words would take longer to read than the film is asked to last.
+  const late = saying(0, 1);
+  late.said.push(...Array.from({ length: 5 }, () => ({ ...late.said[1], text: "Many words. ".repeat(18) })));
+  assert.equal(filmOf(late, 30_000).length, 30_000);
   const film = filmOf(saying(...Array.from({ length: 200 }, (_, i) => i * 20)), 30_000);
   // As many as can be read: one each 1.2 seconds or more.
   assert.ok(15 < film.captions.length && film.captions.length < 26, `${film.captions.length} captions`);
@@ -412,7 +416,7 @@ test("a VP9 video's colours are those its encoder says", () => {
     const at = Buffer.from(file).indexOf("vpcC") + 4 + 4 + 2;
     return [...file.subarray(at, at + 4)];
   };
-  // Chromium's encoders say their pictures are in full range, with sRGB's transfer.
+  // As an encoder says, here in full range with sRGB's transfer.
   assert.deepEqual(
     colours({ fullRange: true, primaries: "bt709", transfer: "iec61966-2-1", matrix: "bt709" }),
     [0x83, 1, 13, 1],

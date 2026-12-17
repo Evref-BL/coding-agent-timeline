@@ -598,7 +598,7 @@ not in the film either.
 - **Save as a page** saves the export, which opens on its film. **Copy a link**
   shares it the same way.
 - **Save as a video** saves an MP4 file in the page's theme. Its times are in
-  UTC, so that it does not tell where it was made.
+  UTC and its dates in English, so that it does not tell where it was made.
 
 Open a page that someone sent you with
 [`open`](reports.md#opening-one): it runs nothing of theirs.

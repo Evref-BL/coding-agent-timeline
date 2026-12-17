@@ -129,9 +129,15 @@ test("a video saved lasts as long as the film, and one cancelled is not saved", 
   await button("video").click();
   await button("cancel").click();
   await button("video").waitFor();
+  assert.ok(await button("video").evaluate((el) => el === document.activeElement), "the focus stays in the film");
+  // Closing the film stops one too.
+  await button("video").click();
+  await button("close").click();
   // Longer than the first took to make and save.
   await page.waitForTimeout(took + 1000);
   assert.equal(downloads, 0);
+  await page.locator("#expBtn").click();
+  await page.locator("#expFilm").click();
   assert.equal(await film().getByRole("alert").count(), 0);
   assert.deepEqual(errors, []);
 });
@@ -252,9 +258,11 @@ test("a film holds none of the parts Export leaves out", async () => {
       assert.ok(!holds.includes(text), `${where} holds ${JSON.stringify(text)}`);
 });
 
-test("a film blanks emails and keys, as a link does", async () => {
+test("a film blanks emails, keys and names, as a link does", async () => {
   const data = structuredClone(fixture);
-  data.prompts[0].x = "Write to ada.lovelace@example.org about the jam";
+  const key = `sk-ant-${"x7Kq2".repeat(6)}`;
+  data.prompts[0].x = `Write to ada.lovelace@example.org about the jam, as Grace Hopper on engine-7, with ${key}`;
+  Object.assign(data, { who: { users: ["Grace Hopper"], host: "engine-7" } });
   const first = page;
   usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "email.html"))));
   try {
@@ -263,9 +271,11 @@ test("a film blanks emails and keys, as a link does", async () => {
     await film().locator(".words li").first().waitFor();
     const shown = await film().innerText();
     assert.ok(shown.includes("Write to [redacted email] about the jam"), "the prompt is there, blanked");
-    assert.ok(!shown.includes("lovelace"));
     const [file] = await saved("page");
-    assert.ok(!JSON.stringify(exported(file)).includes("lovelace"));
+    const savedPage = JSON.stringify(exported(file));
+    for (const text of ["lovelace", key, "Grace", "Hopper", "engine-7"])
+      for (const [where, holds] of Object.entries({ shown, savedPage }))
+        assert.ok(!holds.includes(text), `${where} holds ${text}`);
   } finally {
     await page.close();
     usePage(first);

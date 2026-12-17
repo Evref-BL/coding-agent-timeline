@@ -8,6 +8,7 @@ import {
   timeOf,
   upTo,
   waitAt,
+  type Caption,
   type Film,
   type FilmCall,
   type Made,
@@ -22,7 +23,7 @@ export const SIZE = { width: 1280, height: 720 };
 export interface Look {
   title: string;
   colours: Colours;
-  /** The time zone its times are in, else the browser's. */
+  /** The time zone its times are in, in English, else the browser's, in its language. */
   zone?: string;
 }
 
@@ -79,6 +80,8 @@ interface Index {
   longest: number;
   /** Each actor and thing that a call joins, from when the first is shown. */
   wires: { actor: number; thing: number; from: number }[];
+  /** Each actor's captions, in order. */
+  captions: Caption[][];
   /** What people asked, and what agents wrote, in order. */
   asked: Said[];
   written: Said[];
@@ -92,12 +95,14 @@ function indexOf(film: Film): Index {
   const index: Index = {
     byActor: film.story.actors.map(() => []),
     byThing: film.story.things.map(() => []),
+    captions: film.story.actors.map(() => []),
     longest: 0,
     wires: [],
     asked: film.story.said.filter(({ by }) => by === "person"),
     written: film.story.said.filter(({ by }) => by === "agent"),
     tally: [[0, 0, 0]],
   };
+  for (const caption of film.captions) index.captions[caption.actor].push(caption);
   const wired = new Set<string>();
   for (const [place, call] of film.calls.entries()) {
     const { actor, thing, shown, failed } = call;
@@ -139,9 +144,9 @@ export function draw(canvas: Canvas, film: Film, position: number, look: Look): 
   const colours = look.colours;
   const index = indexOf(film);
   const come = upTo(film.calls, position, ({ shown }) => shown[0]);
-  // Only those that came in the time the longest is shown can still run.
+  // Only those that came in the time the longest is shown can still run. In order: the last is drawn on top.
   const running = new Set<FilmCall>();
-  for (let place = come - 1; place >= 0 && film.calls[place].shown[0] > position - index.longest; place--)
+  for (let place = upTo(film.calls, position - index.longest, ({ shown }) => shown[0]); place < come; place++)
     if (position < film.calls[place].shown[1]) running.add(film.calls[place]);
   const at: Moment = { position, now: timeOf(film, position), come, running, index, formats: formatsIn(look.zone) };
   canvas.textBaseline = "alphabetic";
@@ -155,6 +160,7 @@ export function draw(canvas: Canvas, film: Film, position: number, look: Look): 
 }
 
 interface Formats {
+  number: Intl.NumberFormat;
   /** The time, with its zone where it is not the browser's. */
   clock: Intl.DateTimeFormat;
   time: Intl.DateTimeFormat;
@@ -162,17 +168,18 @@ interface Formats {
   moment: Intl.DateTimeFormat;
 }
 const formats = new Map<string, Formats>();
-/** How times are written in a time zone: one that is not the browser's is named with the time. */
+/** How numbers and times are written in a time zone: one that is not the browser's is named with the time. */
 function formatsIn(zone?: string): Formats {
   const key = zone ?? "";
   let known = formats.get(key);
   if (!known) {
-    const timeZone = zone ? { timeZone: zone } : {};
+    const [locale, timeZone] = zone ? ["en-GB", { timeZone: zone }] : [undefined, {}];
     known = {
-      clock: new Intl.DateTimeFormat(undefined, { timeStyle: zone ? "long" : "medium", ...timeZone }),
-      time: new Intl.DateTimeFormat(undefined, { timeStyle: "medium", ...timeZone }),
-      day: new Intl.DateTimeFormat(undefined, { dateStyle: "long", ...timeZone }),
-      moment: new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", ...timeZone }),
+      number: new Intl.NumberFormat(locale),
+      clock: new Intl.DateTimeFormat(locale, { timeStyle: zone ? "long" : "medium", ...timeZone }),
+      time: new Intl.DateTimeFormat(locale, { timeStyle: "medium", ...timeZone }),
+      day: new Intl.DateTimeFormat(locale, { dateStyle: "long", ...timeZone }),
+      moment: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", ...timeZone }),
     };
     formats.set(key, known);
   }
@@ -180,7 +187,7 @@ function formatsIn(zone?: string): Formats {
 }
 
 /** A count and its thing: "1 call", "2 calls". */
-const count = (n: number, thing: string) => `${n.toLocaleString()} ${thing}${n === 1 ? "" : "s"}`;
+const count = (n: number, thing: string, { number }: Formats) => `${number.format(n)} ${thing}${n === 1 ? "" : "s"}`;
 
 /** A length of time, to the second. */
 export function inWords(ms: number): string {
@@ -205,7 +212,8 @@ function drawHeader(canvas: Canvas, film: Film, at: Moment, title: string, c: Co
     width: 260,
   });
   // A long call is no wait: its card says that it runs.
-  const wait = position < film.track.length && running.size === 0 ? waitAt(film, now) : 0;
+  const busy = [...running].some(({ from, to = from }) => from <= now && now < to);
+  const wait = position < film.track.length && !busy ? waitAt(film, now) : 0;
   write(canvas, wait >= 60_000 ? `nothing for ${inWords(wait)}` : formats.day.format(now), RIGHT, 72, {
     font: `15px ${SANS}`,
     colour: c.soft,
@@ -247,7 +255,10 @@ function drawStage(canvas: Canvas, film: Film, at: Moment, c: Colours): void {
     const all = index.byActor[place];
     const shown = shownOf(all);
     const its = all.slice(Math.max(0, shown - SHOWN_CALLS), shown).map((call) => film.calls[call]);
-    const spoke = film.captions.filter((caption) => caption.actor === place && caption.from <= position);
+    const spoke = index.captions[place].slice(
+      0,
+      upTo(index.captions[place], position, ({ from }) => from),
+    );
     const small = actor.of !== undefined;
     const since = Math.min(shown > 0 ? film.calls[all[0]].shown[0] : Infinity, spoke[0]?.from ?? Infinity);
     if (since === Infinity && small) return [];
@@ -405,30 +416,35 @@ function placed(cards: Card[], column: Column, position: number) {
 /** As large as fits, without those that rested the longest where none would be legible. */
 function arranged(cards: Card[], { x, width, bottom }: Column) {
   const gap = 10;
-  const shown = [...cards];
   let room = bottom - STAGE.top;
-  const rows = () => new Map(shown.map((card) => [card, Math.min(card.rows, 1)]));
-  const heightOf = (given: ReadonlyMap<Card, number>) =>
-    shown.reduce((sum, card) => sum + card.height + given.get(card)! * ROW + gap, -gap);
-  while (shown.length > 1 && heightOf(rows()) * 0.7 > room) {
-    const oldest = shown.reduce((found, card) => (card.last < found.last ? card : found));
-    shown.splice(shown.indexOf(oldest), 1);
+  const given = new Map(cards.map((card) => [card, Math.min(card.rows, 1)]));
+  const heightOf = (card: Card) => card.height + given.get(card)! * ROW + gap;
+  let height = cards.reduce((sum, card) => sum + heightOf(card), -gap);
+  let shown = cards;
+  if (cards.length > 1 && height * 0.7 > room) {
     // Some is kept to say how many are left out.
     room = bottom - STAGE.top - MORE;
+    const out = new Set<Card>();
+    for (const oldest of [...cards].sort((a, b) => a.last - b.last)) {
+      if (cards.length - out.size <= 1 || height * 0.7 <= room) break;
+      out.add(oldest);
+      height -= heightOf(oldest);
+    }
+    shown = cards.filter((card) => !out.has(card));
   }
   // The room left goes to their rows, one each in turn.
-  const given = rows();
   for (let more = true; more;) {
     more = false;
     for (const card of shown) {
       const has = given.get(card)!;
-      if (has < card.rows && heightOf(given) + ROW <= room) {
+      if (has < card.rows && height + ROW <= room) {
         given.set(card, has + 1);
+        height += ROW;
         more = true;
       }
     }
   }
-  const scale = Math.min(1, room / heightOf(given));
+  const scale = Math.min(1, room / height);
   let y = STAGE.top;
   return {
     cards: shown.map((card) => {
@@ -676,13 +692,14 @@ function drawStrip(canvas: Canvas, film: Film, at: Moment, c: Colours): void {
   const [resource, elsewhere, failed] = index.tally[made];
   const counted = (n: number, colour: string, words: string, width = 10) =>
     n === 0 ? [] : [{ mark: { colour, width }, text: words }];
-  const calls = (n: number, colour: string, words: string) => counted(n, colour, `${n.toLocaleString()} ${words}`);
+  const calls = (n: number, colour: string, words: string) =>
+    counted(n, colour, `${formats.number.format(n)} ${words}`);
   const resources = story.kinds.length === 1 ? story.kinds[0] : "resources";
   const told: { mark?: { colour: string; width: number }; text: string }[] = [
     { text: inWords(now - story.from) },
-    ...counted(soFar(prompts), c.amber, count(soFar(prompts), "prompt"), SAID_WIDTH.person),
-    ...counted(soFar(messages), c.text, count(soFar(messages), "message"), SAID_WIDTH.agent),
-    { text: `${count(made, "call")}${made === 0 ? "" : ":"}` },
+    ...counted(soFar(prompts), c.amber, count(soFar(prompts), "prompt", formats), SAID_WIDTH.person),
+    ...counted(soFar(messages), c.text, count(soFar(messages), "message", formats), SAID_WIDTH.agent),
+    { text: `${count(made, "call", formats)}${made === 0 ? "" : ":"}` },
     ...calls(resource, c.blue, `to ${resources}`),
     ...calls(elsewhere, c.other, story.kinds.length ? "elsewhere" : "done"),
     ...calls(failed, c.red, "failed"),
