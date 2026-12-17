@@ -1,0 +1,22 @@
+html,
+body,
+#timeline {
+  height: 100%;
+  margin: 0;
+}
+body {
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+}
+#said {
+  max-width: 34em;
+  margin: 0 auto;
+  padding: 4em 1.5em;
+}
+#timeline:empty {
+  display: none;
+}
+#said:empty {
+  display: none;
+}

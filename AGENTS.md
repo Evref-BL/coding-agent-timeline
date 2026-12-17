@@ -133,6 +133,13 @@ the session that wrote it first.
 The page's parts are named as [the glossary](docs/reading-the-page.md) names
 them, in the code, the docs, the page's text and the commits.
 
+What a page shares by a link goes through `browser/share.ts`, which encrypts
+it, and `share/`, the service that keeps it, a package of its own with its
+tests. Both are exported, for a tool to share something else with a page of
+its own. The sealed form is numbered by its first byte: the links already
+shared must still open, which `share/test/shared-1.json` checks.
+`lib/share-rules.ts` holds what they and the build agree on.
+
 The page is `page/`: `index.html`, its shell and markup; `style.css`;
 TypeScript modules, one per area, from the data to the export; and its
 surfaces, in `ui/`. `main.ts` is the entry: it imports every module, then
@@ -478,6 +485,7 @@ npx playwright install --only-shell chromium  # once, for the page's tests
 npm run test:page                             # the page, in a headless browser
 npm run package:check                         # the package, packed and installed
 npm run audit:page                            # the packages the page bundles
+cd share && npm ci && npm run check           # the service behind Copy a link
 ```
 
 `npm test` runs the build as its users run it, on a machine made up for it
@@ -490,7 +498,8 @@ with `test/fixture/expected/page.json`. It runs `@playwright/test`, each test
 in a fresh browser context; a failed test keeps its trace in `test-results/`,
 which `npx playwright show-trace` opens. `npm run package:check` packs the
 package, installs it as its users do, runs its command and imports its
-library.
+library. `share` has packages and tests of its own, which run the service as
+Cloudflare does, and share from a page to it: CI's Share job.
 
 A change meant to change what the build writes or what the page shows
 rewrites them with `UPDATE_EXPECTED=1 npm test` or

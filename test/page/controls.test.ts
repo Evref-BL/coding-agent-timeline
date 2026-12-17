@@ -941,6 +941,7 @@ test("Export, Save and Preview take one export; once the view changes, Save and 
   await page.keyboard.up("Control");
   await page.locator("#expUpdate").waitFor();
   assert.ok((await save.isDisabled()) && (await previewBtn.isDisabled()));
+  assert.ok(await page.locator("#expLink").isDisabled());
   assert.match(await page.locator("#expPop").innerText(), /The view changed/);
   assert.equal(await note.innerText(), before, "the box changed with the view");
   // Update makes it again from the view as it is now, the focus on Save.

@@ -2,9 +2,9 @@
 // the user's name, the machine's name, whose another home folder is, emails and
 // strings shaped like keys and tokens become "[redacted <what>]". It is a best
 // effort: no pattern catches every secret, and the page says so.
-import { execFileSync } from "node:child_process";
-import os from "node:os";
-import { mapTexts, type PageData } from "./data.ts";
+// The page blanks what it shares by a link in the same way, so this module runs
+// in a browser: what needs this machine is in blanked.ts.
+import type { PageData } from "./data.ts";
 
 /** The marks a blanked string leaves, which the page counts. */
 export const BLANKED = /\[redacted (?:secret|email|user|host)\]/g;
@@ -164,23 +164,6 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // A name standing on its own: not part of a longer name, path or address.
 const word = (s: string) => new RegExp(`(?<![\\w.-])${escape(s)}(?![\\w-]|\\.\\w)`, "gi");
 
-/** What identifies this machine and its user, which a report blanks. */
-export function identity(): Required<Who> {
-  let name = "";
-  try {
-    name = execFileSync("git", ["config", "--get", "user.name"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 5000,
-    }).trim();
-  } catch {}
-  let user = "";
-  try {
-    user = os.userInfo().username;
-  } catch {}
-  return { home: os.homedir(), users: [user, name], host: os.hostname() };
-}
-
 /** A function blanking secrets only, as the agents' commands print what the
  * sessions hold: a key printed lands in another transcript. */
 export const secretsRedactor = (): Redactor => redactor({}, { people: false });
@@ -299,22 +282,28 @@ export function redactor(
   return redact;
 }
 
-/** The data of a page, what it shows blanked by `redact`: its texts, its
- * addresses, and what a report holds in depth. */
-export function blanked(data: PageData, redact: Redactor): PageData {
+/** What is kept by name, the names blanked by `redact`. */
+const keyed = <T>(of: Record<string, T>, redact: (key: string) => string): Record<string, T> =>
+  Object.fromEntries(Object.entries(of).map(([k, x]) => [redact(k), x]));
+
+/** The data of a page, what it shows blanked by `redact`: its addresses, what
+ * a report holds in depth and what is named by more than its text. `out` is
+ * the data with its texts blanked. */
+export function blankedWith(out: PageData, redact: Redactor): PageData {
   // Blanked, an address leads nowhere, but the page reads an address there.
   const address = (u: string) => redact(u).replace(BLANKED, encodeURIComponent);
   const linked = <T extends { u: string }>(x: T): T => ({ ...x, u: address(x.u) });
-  const keyed = <T>(of: Record<string, T>) => Object.fromEntries(Object.entries(of).map(([k, x]) => [redact(k), x]));
-  const out = mapTexts(data, redact);
   return {
     ...out,
     // A session started in a home folder has its name for its project.
     projects: out.projects.map((p) => (redact.homes.has(p.toLowerCase()) ? "[redacted user]" : p)),
-    prompts: out.prompts.map((p) => (p.mr ? { ...p, mr: keyed(p.mr) } : p)),
+    prompts: out.prompts.map((p) => (p.mr ? { ...p, mr: keyed(p.mr, redact) } : p)),
     prs: out.prs.map(linked),
     releases: out.releases.map(linked),
-    commitUrls: keyed(Object.fromEntries(Object.entries(out.commitUrls).map(([repo, u]) => [repo, address(u)]))),
+    commitUrls: keyed(
+      Object.fromEntries(Object.entries(out.commitUrls).map(([repo, u]) => [repo, address(u)])),
+      redact,
+    ),
     // A fact's value is a secret when its label says so, as an argument's is.
     ...(out.evidence && {
       evidence: out.evidence.map((x) =>
@@ -327,14 +316,42 @@ export function blanked(data: PageData, redact: Redactor): PageData {
   };
 }
 
-/**
- * The data of a page blanked as a report's is, for a tool that shows it to
- * someone else: what identifies this machine and its user, or `who`, the
- * emails and what is shaped like a secret. It leaves out how the page was
- * looked at, which names the lanes. A best effort, as a report's.
- */
-export function redacted(data: PageData, who: Who = identity()): PageData {
-  const out = blanked(data, redactor(who));
-  delete out.init;
+/** The data of a page with every string in it blanked by `redact`, how it is
+ * looked at too, for the page to share. The contract, which tells a text from
+ * a word of the data's own, is too large for the page: those that the page
+ * reads are put back, as a user can have one for a name. */
+export function blankedWhole(data: PageData, redact: Redactor): PageData {
+  const out = blankedWith(redact.deep(data), redact);
+  out.sessions.forEach((s, i) => data.sessions[i].host && (s.host = data.sessions[i].host));
+  out.prs.forEach((p, i) => {
+    p.st = data.prs[i].st;
+    if (p.by) p.by = data.prs[i].by;
+  });
+  out.commits.forEach((c, i) => c[7] && (c[7] = data.commits[i][7]));
+  for (const [name, plugin] of Object.entries(out.plugins))
+    plugin.resources.forEach((t, i) => (t.key = data.plugins[name].resources[i].key));
+  if (out.prices) out.prices.ref = data.prices!.ref;
+  if (out.init) {
+    // A lane, and a marker's item, hold a project's name: KEY/PROJECT/NAME.
+    const lane = (k: string) =>
+      k.replace(/^((?:x:)?[a-z][\w-]*\/)([^/]+)(?=\/)/i, (m, before: string, project: string) =>
+        redact.homes.has(project.toLowerCase()) ? `${before}[redacted user]` : m,
+      );
+    const lanes = <T>(v: T): T =>
+      (typeof v === "string"
+        ? lane(v)
+        : Array.isArray(v)
+          ? v.map(lanes)
+          : v && typeof v === "object"
+            ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lanes(x)]))
+            : v) as T;
+    const { heights, colors } = out.init;
+    const named = <V>(of: Record<string, V>) => keyed(of, (k) => lane(redact(k)));
+    out.init = {
+      ...lanes(out.init),
+      ...(heights && { heights: named(heights) }),
+      ...(colors && { colors: named(colors) }),
+    };
+  }
   return out;
 }

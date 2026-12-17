@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CALL, mapTexts, pageData, readData } from "../lib/data.ts";
 import { generate } from "../scripts/probe/generate.ts";
-import { BLANKED, entropy, redacted, redactor, secretsRedactor } from "../lib/redact.ts";
+import { redacted } from "../lib/blanked.ts";
+import { BLANKED, entropy, redactor, secretsRedactor } from "../lib/redact.ts";
 
 const SECRET = "[redacted secret]";
 const random = (n: number, chars = "aZ3kQ9xP2mW7vB5nR8tL4yD6") =>
@@ -196,11 +197,13 @@ test("a page's data is blanked whole, and is still a page's", () => {
       answers: calls.map((_, i) => (i ? "jane.doe" : null)),
     },
     init: { colors: { "jane.doe": "red" } },
+    who: { home: "/Users/jane.doe", users: ["jane.doe"], host: "box1" },
   });
   for (const k of ["sessions", "agentPrompts", "details", "failMsgs", "plugins", "commits", "kinds"] as const)
     assert.match(JSON.stringify(data[k]), /jane.*ghp_/, k);
   const before = structuredClone(data);
-  const out = redacted(data, { home: "/Users/jane.doe", users: ["jane.doe"], host: "box1" });
+  const out = redacted(data);
+  assert.ok(!("who" in out));
   assert.deepEqual(data, before, "the data given stays as it was");
   assert.doesNotMatch(JSON.stringify(out), /jane|ghp_|hunter2x/);
   assert.equal(out.prs[0].u, "https://example.org/%5Bredacted%20user%5D/shop/pull/1");

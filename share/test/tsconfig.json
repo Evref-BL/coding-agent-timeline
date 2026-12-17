@@ -1,0 +1,6 @@
+{
+  // The service's tests, in Node, which drive a browser too.
+  "extends": "../../test/page/tsconfig.json",
+  "compilerOptions": { "resolveJsonModule": true, "typeRoots": ["../../node_modules/@types"] },
+  "include": ["service.test.ts"]
+}

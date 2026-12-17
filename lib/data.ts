@@ -608,6 +608,14 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .describe("a report's calls in depth")
         .optional(),
       left: z.array(z.enum(LEFT_OUT)).describe("what an export or report left out").optional(),
+      who: z
+        .object({
+          home: z.string().describe("the home folder").optional(),
+          users: z.array(z.string()).describe("the user's names").optional(),
+          host: z.string().describe("the machine's name").optional(),
+        })
+        .describe("whose names a link to the page blanks, as well as secrets and emails; an export has none")
+        .optional(),
       init: view.optional(),
     })
     .describe(

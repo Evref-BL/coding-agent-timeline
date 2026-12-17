@@ -4,6 +4,7 @@
 page/index.html
 test/fixture/expected/
 dist/
+.wrangler/
 docs/data.schema.json
 docs/records.schema.json
 test-results/

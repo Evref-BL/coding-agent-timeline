@@ -10,5 +10,6 @@ spans/
 # What npm, the build and the page tests make.
 node_modules/
 dist/
+.wrangler/
 test-results/
 probe-results/
