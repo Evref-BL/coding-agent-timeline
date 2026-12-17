@@ -18,6 +18,8 @@ export interface PageScope {
   id: string;
   marks?: readonly string[];
   github?: string | null;
+  /** Whether it keeps each call's arguments and answer. */
+  depth?: boolean;
   held?: (holds: PageHolds, window: [number, number]) => void;
 }
 

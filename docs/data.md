@@ -42,7 +42,7 @@ Its shape, in short:
   `left`; an export adds `span`, `id`, `left` and `init`, the view it opens
   on, its markers with their anchors and comments. A page that `page` writes
   adds `span`, `id`, `callIds` and `init.markRefs`, the references it marks
-  as it first opens.
+  as it first opens, and `depth` with `--depth`.
 
 ## What is checked
 

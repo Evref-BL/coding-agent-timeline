@@ -1158,6 +1158,33 @@ test("what page says when its scope holds nothing to show", { skip: scripts }, a
     });
 });
 
+test("page keeps the calls whole when asked, blanked as a report's, and the rest as it was", { skip: scripts }, () => {
+  const config = path.join(tmp, "whole"),
+    cwd = path.join(machine.HOME, "work", "lab");
+  const sid = "ffff9999-0000-4000-8000-000000000009",
+    token = "ghp_" + "a1B2c3D4e5F6".repeat(3);
+  // The key starts before where a long answer is cut, and ends after it.
+  const script = `cat ${cwd}/.env && echo ${"x ".repeat(3000)}`,
+    answer = `${"y ".repeat(1485)}${token}${" z".repeat(3000)}`;
+  write(
+    path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`),
+    session(sid, cwd)
+      .prompt("2026-11-05T10:00:00.000Z", "Read it")
+      .call("2026-11-05T10:00:05.000Z", "toolu_w01", "Bash", { command: script })
+      .result("2026-11-05T10:00:06.000Z", "toolu_w01", answer)
+      .say("2026-11-05T10:00:10.000Z", [text("Done.")]).lines,
+  );
+  const args = ["--session", sid],
+    env = alone(config);
+  const plain = pageOf(args, env).data,
+    { depth, ...whole } = pageOf([...args, "--depth"], env).data;
+  assert.equal(plain.depth, undefined);
+  assert.deepEqual({ ...whole, built: plain.built }, plain, "nothing else changes");
+  assert.deepEqual(depth!.args, [{ command: script.replace(machine.HOME, "~") }]);
+  assert.match(depth!.answers[0]!, /^y y .*\[redacted secret\].*\n\[… [\d,]+ characters cut …\]\n.* z$/s);
+  assert.ok(!depth!.answers[0]!.includes("ghp_"));
+});
+
 test("what page says of a mistake in its arguments", { skip: scripts }, async (t) => {
   const cases: [args: string[], said: string][] = [
     [["--all", "--plugin", "nosuch"], '--plugin names the plugin "nosuch", and plugins/nosuch.ts does not exist'],

@@ -95,7 +95,7 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} compare (--group QUERY [--against QUERY] | --split TIME)
        ${" ".repeat(TIMELINE.length)}         [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}         [--page FILE]
-       ${TIMELINE} page [--repo NAME] [--mark REF]... [--plugin NAME]... [--out FILE]
+       ${TIMELINE} page [--repo NAME] [--mark REF]... [--plugin NAME]... [--depth] [--out FILE]
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${TIMELINE} records --out FOLDER [--all | --project NAME | --session REF] [--filter QUERY]
        ${" ".repeat(TIMELINE.length)}         [--since TIME] [--until TIME]
@@ -300,6 +300,7 @@ ${option(
                    again
   --plugin NAME    page only: build this plugin in, such as pharo; may be
                    given again
+  --depth          page only: keep each call's arguments and answer
   --out FILE       page only: write it there, not in this package's cache
                    folder
   mcp              serve these commands as an MCP server's tools over stdio

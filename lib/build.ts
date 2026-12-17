@@ -336,6 +336,12 @@ async function written({
       deep: (s: string) => s === session.id,
       redact,
     }),
+    // Blanked before they are cut, as a report's: a key cut in two would no
+    // longer read as one to what blanks the page later.
+    ...(page?.depth && {
+      deep: (s: string) => page.sessions.has(s),
+      redactDepth: redactor(who ?? identity()),
+    }),
   });
   const { coverage } = read;
   const late = coverage.filter((c) => c.agent === "" && c.byLastChange).length;
@@ -388,7 +394,7 @@ async function written({
     failClass,
     failPattern,
     ids: !!(session || page),
-    depth: !!session,
+    depth: !!session || !!page?.depth,
   });
   const many = (n: number, one: string) => `${count(n)} ${one}${n === 1 ? "" : "s"}`;
   if (session) {
@@ -477,6 +483,7 @@ async function written({
       id: page.id,
       span: [Math.trunc(pageWin[0] - t0), Math.ceil(pageWin[1] - t0)],
       callIds: calls.callIds,
+      ...(calls.inDepth && { depth: calls.inDepth }),
       ...(page.marks?.length && { init: { markRefs: [...page.marks] } }),
     });
   if (session) {

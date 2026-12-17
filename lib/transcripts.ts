@@ -136,14 +136,16 @@ export function shownPrompt(kind: PromptKind, text: string): string {
 const PROMPTS: ReadonlySet<string> = new Set<PromptKind>(["human", "command", "shell", "peer", "notification"]);
 
 /** What readTranscripts reads besides the sessions: `keepArgs` keeps each
- * call's arguments, `deep` takes the sessions to keep in depth, and
- * `redact` blanks those as they are read; `exact` false reads the sessions
+ * call's arguments, `deep` takes the sessions to keep in depth, `redact`
+ * blanks those as they are read, and `redactDepth` only what is kept of them
+ * in depth; `exact` false reads the sessions
  * given alone, as the reader's ReadOptions say; `also` takes each record,
  * and those of `beside`, sessions read in the same pass for it alone. */
 export interface ReadOptions {
   keepArgs?: boolean;
   deep?: (sid: string) => boolean;
   redact?: Redactor | null;
+  redactDepth?: Redactor | null;
   exact?: boolean;
   also?: (r: SourceRecord) => void;
   beside?: SessionSource[];
@@ -160,6 +162,10 @@ export interface SubPrompt {
 
 const NONE = () => false;
 
+/** The longest text of a call's arguments kept in depth: a script or a file
+ * written is whole, but for the rare one that would weigh on the page. */
+const MOST_IN_DEPTH = 20_000;
+
 /** Everything the page and the spans take from the sessions given, read
  * with their host's reader. `keepArgs` keeps each call's arguments, long
  * strings cut; `deep` keeps them, and each call's answer, for the sessions it
@@ -167,7 +173,15 @@ const NONE = () => false;
 export function readTranscripts(
   sources: SessionSource[],
   { detailOf, pluginFields }: Pick<CallReader, "detailOf" | "pluginFields">,
-  { keepArgs = false, deep = NONE, redact = null, exact = true, also, beside = [] }: ReadOptions = {},
+  {
+    keepArgs = false,
+    deep = NONE,
+    redact = null,
+    redactDepth = null,
+    exact = true,
+    also,
+    beside = [],
+  }: ReadOptions = {},
 ) {
   // A deep session's calls and answers are redacted as they are read, before
   // anything clips them: a path cut in two would no longer read as one.
@@ -346,7 +360,7 @@ export function readTranscripts(
           asks: waitsForUser(name, inp),
           cmd: shellOf(name, inp) ?? "",
           agent: r.agent,
-          inp: keepArgs || deep(sid) ? clip(inp) : null,
+          inp: deep(sid) ? clip(redactDepth ? redactDepth.args(inp) : inp, MOST_IN_DEPTH) : keepArgs ? clip(inp) : null,
         });
         if (OPENING.test(calls.get(cid)!.cmd) && opener(calls.get(cid)!.cmd, "/") !== null)
           opening.set(cid, { cwd: r.cwd, branch: r.branch, named: false });
@@ -366,7 +380,8 @@ export function readTranscripts(
         if (c && r.subagent && !spawns.has(r.subagent)) spawns.set(r.subagent, cid);
         if (c && deep(c.sid)) {
           const images = Array.isArray(content) && content.some((x) => isDict(x) && x.type === "image");
-          answers.set(cid, textOf(content) || (images ? "[image]" : ""));
+          const told = textOf(content);
+          answers.set(cid, (redactDepth ? redactDepth(told) : told) || (images ? "[image]" : ""));
         }
         if (c?.cmd && (GIT_COMMIT.search(c.cmd) || c.cmd.includes("gh pr") || c.cmd.includes("glab mr create"))) {
           const out = textOf(r.content);

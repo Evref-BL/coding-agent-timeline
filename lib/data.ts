@@ -605,7 +605,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
           args: z.array(z.unknown()).describe("by call, its arguments"),
           answers: z.array(plain().nullable()).describe("by call, its answer"),
         })
-        .describe("a report's calls in depth")
+        .describe("the calls in depth, of a report and of a page asked to keep them")
         .optional(),
       left: z.array(z.enum(LEFT_OUT)).describe("what an export or report left out").optional(),
       who: z
