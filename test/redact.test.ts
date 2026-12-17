@@ -148,6 +148,40 @@ test("a value named like a secret is blanked when it looks like one", () => {
   assert.equal(r.count, 4);
 });
 
+test("a secret in a call's arguments is blanked wherever it stands", () => {
+  const r = redactor({ home: "/Users/jdoe", users: ["jdoe"] });
+  const key = "ghp_" + random(36);
+  assert.deepEqual(
+    r.args({
+      headers: { [key]: "v", "jane@example.com": 1, "/Users/jdoe/lab/k.ts": "c" },
+      password: ["hunter22xyz"],
+      pwd: 8675309123,
+      secret: { value: random(24), type: "text" },
+      env: [
+        { name: "DB_PASSWORD", value: "hunter22" },
+        { key: "MODE", value: "hunter22" },
+      ],
+      max_tokens: 200000,
+    }),
+    {
+      headers: { [SECRET]: "v", "[redacted email]": 1, "~/lab/k.ts": "c" },
+      password: [SECRET],
+      pwd: SECRET,
+      secret: { value: SECRET, type: "text" },
+      env: [
+        { name: "DB_PASSWORD", value: SECRET },
+        { key: "MODE", value: "hunter22" },
+      ],
+      max_tokens: 200000,
+    },
+  );
+  for (const quote of ['"', '\\"', '\\\\\\"'])
+    assert.equal(
+      r(`{${quote}password${quote}: ${quote}hunter22xyz${quote}}`),
+      `{${quote}password${quote}: ${quote}${SECRET}${quote}}`,
+    );
+});
+
 test("the agents' commands blank secrets only", () => {
   const key = "ghp_" + random(36);
   assert.equal(

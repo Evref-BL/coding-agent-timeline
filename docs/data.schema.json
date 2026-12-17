@@ -1584,7 +1584,7 @@
         "args",
         "answers"
       ],
-      "description": "a report's calls in depth"
+      "description": "the calls in depth, of a report and of a page asked to keep them"
     },
     "left": {
       "type": "array",

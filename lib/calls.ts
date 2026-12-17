@@ -91,10 +91,20 @@ export function baseName(p: string): string {
   return p.slice(i + 1);
 }
 
-/** A call's arguments with long strings cut, as the spans keep them. */
+/** A call's arguments, what is nested deeper than anybody reads as "…": no
+ * page can hold it, and what walks them would have no room left. */
+export function shallow(v: unknown, levels = 100): unknown {
+  if (!Array.isArray(v) && !isDict(v)) return v;
+  if (levels === 0) return "…";
+  return Array.isArray(v)
+    ? v.map((x) => shallow(x, levels - 1))
+    : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shallow(x, levels - 1)]));
+}
+
+/** A call's arguments with long strings and long lists cut, and … where they are. */
 export function clip(v: unknown, n = 2000): unknown {
   if (typeof v === "string") return length(v) <= n ? v : cut(v, n) + "…";
-  if (Array.isArray(v)) return v.slice(0, 200).map((x) => clip(x, n));
+  if (Array.isArray(v)) return [...v.slice(0, 200).map((x) => clip(x, n)), ...(v.length > 200 ? ["…"] : [])];
   if (isDict(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clip(x, n)]));
   return v;
 }

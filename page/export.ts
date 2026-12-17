@@ -101,6 +101,7 @@ const keepSignal = signal<Keep>(
         details: true,
         fails: true,
         search: true,
+        depth: false,
         logs: true,
       },
 );
@@ -110,8 +111,8 @@ export function setKeep(k: LeftOut, on: boolean) {
   keepSignal.value = { ...keepSignal.value, [k]: on };
 }
 // What there is to keep: a search only with a search, a call's arguments
-// and answer only in a report, which holds no commits or pull requests, and
-// nothing the data left out already.
+// and answer only where the data holds them, commits and pull requests not in
+// a report, which holds none, and nothing the data left out already.
 export const keepable = (k: LeftOut) =>
   (k !== "search" || state.q) &&
   (k !== "depth" || D.depth) &&

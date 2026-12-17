@@ -855,6 +855,9 @@ person the address: the page holds their prompts, and is theirs to open.
   scope, it is the same page, and keeps the markers and views its reader
   added.
 - `--plugin NAME`, given again for more, builds a plugin in, such as `pharo`.
+- `--depth` keeps each call's arguments and answer, which the panel shows for
+  the call picked. They are blanked as a report's are: secrets, emails, your
+  name and your machine's. **Export** leaves them out until they are ticked.
 
 The page's address shows a range and marks references too, in this page or
 the person's own: see [References](reading-the-page.md#references).

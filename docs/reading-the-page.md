@@ -259,8 +259,8 @@ lights the **Next release**, the repository's first after it. Both go by
 time alone, not by the release's tag, so a commit of another branch can be
 lit with a release that does not hold it. See
 [How sure each link is](where-the-data-comes-from.md#how-sure-each-link-is). A session lists its
-subagents, and the call that started a subagent names it. In a session's report, a call's panel also shows
-its arguments and its answer.
+subagents, and the call that started a subagent names it. In a session's report, and in a page made with
+`--depth`, a call's panel also shows its arguments and its answer.
 
 The page of all sessions keeps a summary of each call: the start of a command,
 a file's name, with … where it is cut. A call's panel and a session's give the

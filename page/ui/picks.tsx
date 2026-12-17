@@ -53,6 +53,7 @@ import {
   costOf,
   tells,
   UNTOLD,
+  REPORT,
 } from "../data.ts";
 import { dateOf, dfDay, dfFull, dfFullSec, fmt, fmtDur, fmtIn, fmtUsd, fmtWork, prNum, webUrl } from "../format.ts";
 import { FOLLOW_UP, after, outcome } from "../prs-data.ts";
@@ -415,7 +416,9 @@ function callShown(q: Picked, turn: number): Shown {
         ) : (
           leftOut("details") && <p class="meta">Its details are left out of this export.</p>
         )}
-        {leftOut("depth") && <p class="meta">Its arguments and answer are left out of this report.</p>}
+        {leftOut("depth") && (
+          <p class="meta">{`Its arguments and answer are left out of this ${REPORT ? "report" : "export"}.`}</p>
+        )}
         {
           // The page of all sessions holds no call's arguments: its session's report does.
           REPORTS && (

@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
 import type { PageData } from "../../lib/data.ts";
-import { ROOT, errors, holds, open, page, press, setUp, tmp, tooltip, usePage } from "./helpers.ts";
+import { ROOT, errors, holds, open, page, press, saveExport, setUp, tmp, tooltip, usePage } from "./helpers.ts";
 
 setUp();
 
@@ -106,5 +106,24 @@ test("a reference to a session of any host opens it, and other words with a colo
   assert.match(await panel(), /^Session ·|\nSession ·/);
   // Its transcript is elsewhere: there is no command to report it with.
   assert.doesNotMatch(await panel(), /coding-agent-timeline report/);
+  assert.deepEqual(errors, []);
+});
+
+test("an export leaves out each call's arguments and answer, unless ticked", async () => {
+  await changed("whole", (d) => {
+    const each = Array.from({ length: d.calls.length / 8 }, (_, i) => i);
+    d.depth = { args: each.map((i) => ({ code: `given ${i}` })), answers: each.map((i) => `answered ${i}`) };
+  });
+  await page.click("#expBtn");
+  const [plain] = await saveExport("whole-plain.html");
+  assert.ok(plain.calls.length > 0);
+  assert.equal("depth" in plain, false);
+  assert.ok(plain.left!.includes("depth"));
+  assert.doesNotMatch(JSON.stringify(plain), /given \d|answered \d/);
+  if (!(await page.locator("#expPop").isVisible())) await page.click("#expBtn");
+  await page.check('#expPop [data-keep="depth"]');
+  const [deep] = await saveExport("whole-deep.html");
+  assert.equal(deep.depth!.args.length, deep.calls.length / 8);
+  assert.match(JSON.stringify(deep.depth), /given \d.*answered \d/);
   assert.deepEqual(errors, []);
 });

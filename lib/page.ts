@@ -21,13 +21,15 @@ import { prSessions } from "./work.ts";
 
 /** What page takes: the scope, and the repository whose pull requests' work
  * it shows; the references to mark; where to write it; whether to read
- * GitHub; and the plugins to build in. */
+ * GitHub; the plugins to build in; and whether to keep each call's arguments
+ * and answer. */
 export interface PageOptions extends Scope {
   repo?: string;
   marks?: readonly string[];
   out?: string;
   github?: boolean;
   plugins?: readonly string[];
+  depth?: boolean;
 }
 
 /** What page answers: the page's path, the address that opens it, the
@@ -128,6 +130,7 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
       id,
       marks: o.marks ?? [],
       github: o.github === false ? null : githubUser(),
+      depth: o.depth,
       held: (h, w) => {
         holds = h;
         held = w;
