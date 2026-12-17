@@ -82,7 +82,7 @@ It writes two files: `timeline.html`, the page, and `.data.json`, the data
 behind it. The page opens in a recent browser, with no server. Both files
 contain the full text of your prompts, so keep them on your machine. To
 share part of the page, use its **Export** button: it saves a page with
-only what you see and the parts you choose.
+only what you see and the parts you choose, or copies a link to it.
 
 To read GitHub and GitLab, add a `config.json` file to the same folder:
 

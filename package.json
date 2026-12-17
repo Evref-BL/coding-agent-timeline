@@ -33,6 +33,14 @@
     "./data": {
       "types": "./dist/browser/data.d.ts",
       "default": "./dist/browser/data.js"
+    },
+    "./share": {
+      "types": "./dist/browser/share.d.ts",
+      "default": "./dist/browser/share.js"
+    },
+    "./share/service": {
+      "types": "./dist/share/service.d.ts",
+      "default": "./dist/share/service.js"
     }
   },
   "bin": {
@@ -48,11 +56,11 @@
     "node": ">=22.15.0"
   },
   "scripts": {
-    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && tsc -p browser/tsconfig.build.json && npm run build:page",
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && tsc -p browser/tsconfig.build.json && tsc -p share/tsconfig.build.json && npm run build:page",
     "build:page": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/build-page.ts",
     "watch:page": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/build-page.ts --watch",
     "prepack": "npm run build",
-    "typecheck": "tsc -p tsconfig.json && tsc -p test/page/tsconfig.json && tsc -p page/tsconfig.json && tsc -p browser/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/page/tsconfig.json && tsc -p page/tsconfig.json && tsc -p browser/tsconfig.json && tsc -p share/tsconfig.json",
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -71,6 +79,7 @@
     "docs:parts": "node scripts/page-parts.ts"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261216.1",
     "@modelcontextprotocol/client": "2.4.0",
     "@playwright/test": "1.65.1",
     "@preact/signals": "2.11.4",

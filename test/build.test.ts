@@ -58,12 +58,13 @@ test("the page, its data and the spans stay what they were", () => {
   const [packed, rest, policy] = unpack(r.page!);
   assert.equal(packed, r.data);
   assert.equal(rest, fs.readFileSync(path.join(ROOT, "dist", "template.html"), "utf8"));
-  // The page runs its own script, and loads nothing from elsewhere.
+  // The page runs its own script, loads nothing from elsewhere, and reaches
+  // the service it shares with only.
   const script = /<script type="module">([^]*?)<\/script>/.exec(rest)![1];
   const hash = crypto.createHash("sha256").update(script).digest("base64");
   assert.equal(
     policy,
-    `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`,
+    `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; connect-src https://timeline.evref-bl.workers.dev; base-uri 'none'; form-action 'none'`,
   );
 });
 

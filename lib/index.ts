@@ -11,7 +11,7 @@ import { readPageFile } from "./page-file.ts";
 
 export { report } from "./cli.ts";
 export type { PageData } from "./data.ts";
-export { redacted } from "./redact.ts";
+export { redacted } from "./blanked.ts";
 export type { Who } from "./redact.ts";
 
 /** The data of the page or report in `file`, as the page reads it, from

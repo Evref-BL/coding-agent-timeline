@@ -22,7 +22,8 @@ prompts in full: keep them on your machine, and share views through the
 export, which [Reading the page](reading-the-page.md#export-a-view) describes.
 
 The page is static: it holds its data, packed to about a third of its size,
-and needs no server, only a browser from 2023 or later. Any view of it exports
+and needs no server, only a browser from 2023 or later. It sends nothing
+until you press **Copy a link** in its export. Any view of it exports
 as a page of its own, holding only what that view shows, to send or to host
 anywhere.
 
@@ -55,6 +56,11 @@ It stays on your machine too, and each of its fields can be left out:
 - `gitlab.host`: read the merge requests and releases of this GitLab, through
   `glab`. Without it, GitLab is not read.
 - `plugins`: the plugins built into the page, by name, from `plugins/`.
+- `share`: the service that keeps what
+  [**Copy a link**](reading-the-page.md#export-a-view) shares, by its address.
+  Without it, `https://timeline.evref-bl.workers.dev`. With `false`, the page
+  shares with no service. [share/](../share/README.md) is the service, to run
+  your own.
 
 ## Plugins
 

@@ -2,6 +2,7 @@ import { createCore } from "cat:core";
 import { documentRoots, environment } from "./environment.ts";
 import { pack, unpack } from "./packing.ts";
 import { VERSION } from "../lib/data-rules.ts";
+import { isLocal } from "../lib/share-rules.ts";
 import type { PageData } from "../lib/data.ts";
 
 const dataEl = document.getElementById("data")!;
@@ -17,9 +18,14 @@ if (version !== VERSION) {
 }
 dataEl.textContent = "";
 const skeleton = document.documentElement.cloneNode(true) as HTMLElement;
+// The service the page's policy lets it reach, which answers a page on the
+// machine of who opens it: from a file, or a server there.
+const policy = document.querySelector<HTMLMetaElement>('meta[http-equiv="Content-Security-Policy"]')!.content;
+const share = /connect-src ([^\s;]+)/.exec(policy)?.[1] ?? null;
 const env = environment({
   data,
   roots: documentRoots(document),
+  share: location.protocol === "file:" || isLocal(location.hostname) ? share : null,
   async exportPage(given) {
     const doc = skeleton.cloneNode(true) as HTMLElement;
     doc.querySelector("#data")!.textContent = await pack(JSON.stringify(given));

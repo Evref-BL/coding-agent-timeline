@@ -20,8 +20,10 @@ import { FAIL_CLASSES, failures } from "./failures.ts";
 import { authorPattern } from "./git.ts";
 import { log, quietly } from "./log.ts";
 import { packData, readPageFile, reportSpan, withProblems } from "./page-file.ts";
-import { blanked, identity, redactor } from "./redact.ts";
+import { blanked, identity } from "./blanked.ts";
+import { redactor } from "./redact.ts";
 import type { Redactor, Who } from "./redact.ts";
+import { SHARE, serviceAt } from "./share-rules.ts";
 import { shortId, type SessionSource } from "./sources.ts";
 import { writeSpans } from "./spans.ts";
 import { linkTo } from "./terminal.ts";
@@ -65,6 +67,8 @@ export interface Config {
   github?: { user?: string };
   gitlab?: { host?: string };
   plugins?: unknown[];
+  /** The service that Copy a link has keep what it shares, or false for none. */
+  share?: string | false;
 }
 
 /** config.json in the folder (config.example.json shows one): whose commits,
@@ -111,6 +115,14 @@ export function loadConfig(dir: string): Config {
     ["github.user", config.github?.user],
     ["gitlab.host", config.gitlab?.host],
   ];
+  if (config.share !== undefined && config.share !== false) {
+    const address = typeof config.share === "string" ? serviceAt(config.share) : null;
+    if (address === null)
+      throw new BuildError(
+        "config.json: `share` is to be a service's address, such as https://timeline.example.org, or false",
+      );
+    config.share = address;
+  }
   for (const [name, v] of named) {
     if (typeof v === "string" && v.startsWith("<")) {
       throw new BuildError(`config.json: \`${name}\` still holds the example's ${v}: put yours, or remove it`);
@@ -279,7 +291,8 @@ async function written({
     } catch {
       throw new BuildError(".data.json is not JSON: run it without --reuse");
     }
-    return writePage(dir, toWrite(data, blob, ".data.json", "run it without --reuse to build it again"));
+    const given = toWrite(data, blob, ".data.json", "run it without --reuse to build it again");
+    return writePage(dir, given, undefined, undefined, config.share);
   }
   // Before the long read, so that a missing author stops it; a page takes
   // git's author, else anyone's commits.
@@ -401,6 +414,8 @@ async function written({
     t0,
     built: new Date().toISOString().slice(0, 19) + "+00:00",
     ...(records !== undefined && { records: true as const }),
+    // A report has nothing left to blank.
+    ...(!session && { who: who ?? identity() }),
     kinds: KINDS,
     projects: placed.projects,
     sessions: placed.out,
@@ -476,11 +491,13 @@ async function written({
       dir,
       blob,
       path.resolve(dir, out ?? path.join(folder ?? ".", `report-${shortId(session.host, session.id)}.html`)),
+      undefined,
+      config.share,
     );
   }
   if (page) return writePage(dir, blob, path.resolve(dir, out ?? "timeline.html"));
   fs.writeFileSync(cache, blob);
-  return writePage(dir, blob);
+  return writePage(dir, blob, undefined, undefined, config.share);
 }
 
 /** What a report can keep, beside the calls, which it always holds. */
@@ -530,12 +547,14 @@ function report(data: PageData, inDepth: InDepth, redact: Redactor, keep: Iterab
 
 /** What a page may run and load: its own script, named by its hash, and
  * nothing from elsewhere. Markup the data brings, from a commit message to a
- * page someone sent, runs nothing and sends nothing. */
-export function pagePolicy(template: string): string {
+ * page someone sent, runs nothing and sends nothing. The page's script may
+ * reach `share`, the service that keeps what Copy a link shares, which the
+ * page reads here: with false, it reaches nothing. */
+export function pagePolicy(template: string, share: string | false = SHARE): string {
   const script = /<script type="module">([^]*?)<\/script>/.exec(template)?.[1];
   if (script == null) throw new Error('the template is to hold its script in <script type="module">');
   const hash = crypto.createHash("sha256").update(script, "utf8").digest("base64");
-  return `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`;
+  return `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:;${share === false ? "" : ` connect-src ${share};`} base-uri 'none'; form-action 'none'`;
 }
 
 /** The page's template, which `npm run build:page` builds from page/: beside
@@ -581,9 +600,15 @@ export async function ensureTemplate(): Promise<void> {
 }
 
 /** timeline.html in `dir`, or `out`: the page, with the data packed into it,
- * written with `template`, the built one unless given. Answers the path
- * written. */
-export function writePage(dir: string, blob: string, out = path.join(dir, "timeline.html"), template?: string): string {
+ * written with `template`, the built one unless given. It shares with `share`,
+ * or with nothing when false. Answers the path written. */
+export function writePage(
+  dir: string,
+  blob: string,
+  out = path.join(dir, "timeline.html"),
+  template?: string,
+  share?: string | false,
+): string {
   if (!blob.startsWith(DATA_START)) throw new BuildError(".data.json is from an older build: run it without --reuse");
   try {
     template ??= fs.readFileSync(TEMPLATE, "utf8");
@@ -592,7 +617,7 @@ export function writePage(dir: string, blob: string, out = path.join(dir, "timel
   }
   const held = template.split("/*POLICY*/");
   if (held.length !== 2) throw new Error("the template is to hold /*POLICY*/ once");
-  const parts = held.join(pagePolicy(template)).split("/*DATA*/");
+  const parts = held.join(pagePolicy(template, share)).split("/*DATA*/");
   if (parts.length !== 2) throw new Error("the template is to hold /*DATA*/ once");
   // The data packed, which the page unpacks as it opens: under a third of its
   // JSON, and no text in it can close its element.
@@ -610,11 +635,11 @@ export function writePage(dir: string, blob: string, out = path.join(dir, "timel
 /** A page of the timeline that someone sent, such as a session's report,
  * written to `out` with this template: only the data it holds is read, so
  * nothing else of the file runs. What is written is what was read, and only
- * that. */
+ * that. It shares with no service, as it is not the reader's own. */
 export function openPage(file: string, out: string): string {
   const r = readPageFile(file, "is not opened");
   if (r.warnings) log(withProblems(`${file} holds text that is not a string, which the page shows empty`, r.warnings));
-  return writePage(path.dirname(out), JSON.stringify(r.data), out);
+  return writePage(path.dirname(out), JSON.stringify(r.data), out, undefined, false);
 }
 
 /** What a page's data starts with, of this version. */

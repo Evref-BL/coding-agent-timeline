@@ -1,7 +1,8 @@
 {
   // The type check of the build, its plugins and their tests: `npm run
   // typecheck`. What drives a browser, the page's tests and scripts/, runs
-  // code in the page too: test/page/tsconfig.json adds the DOM for it.
+  // code in the page too, as what shares by a link: test/page/tsconfig.json
+  // adds the DOM for it.
   "compilerOptions": {
     "target": "es2023",
     "lib": ["es2023"],
@@ -20,5 +21,5 @@
     "noEmit": true
   },
   "include": ["lib", "plugins", "bin", "test"],
-  "exclude": ["test/page", "test/fixture/expected"]
+  "exclude": ["test/page", "test/share.test.ts", "test/fixture/expected"]
 }

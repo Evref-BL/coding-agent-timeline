@@ -98,3 +98,20 @@ import { pageData, redacted } from "@evref-bl/coding-agent-timeline";
 
 const { prompts } = redacted(pageData("timeline.html"));
 ```
+
+## Sharing by a link
+
+A tool can share what it shows as the page does: `share` encrypts it, has a
+service keep it, and answers a link. The service's page opens it with `opened`:
+
+```js
+import { share, stopSharing } from "@evref-bl/coding-agent-timeline/share";
+
+const { link, stop } = await share("https://shares.example.org", { calls });
+await stopSharing({ link, stop });
+```
+
+The service is `@evref-bl/coding-agent-timeline/share/service`, a Cloudflare
+Worker that you deploy with a page of your own:
+[share/](../share/README.md#with-a-page-of-your-own) says how. `share` blanks
+nothing: blank what you give it first.

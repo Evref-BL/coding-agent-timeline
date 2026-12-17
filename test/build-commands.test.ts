@@ -48,6 +48,13 @@ test("what the CLI says when it cannot build", async (t) => {
       { github: { user: "<your GitHub login>" } },
       "config.json: `github.user` still holds the example's <your GitHub login>: put yours, or remove it",
     ],
+    ...["http://shares.example.org", "https://shares.example.org/kept", "", true, null].map(
+      (share): [string[], object, string] => [
+        [],
+        { ...LOCAL, share },
+        "config.json: `share` is to be a service's address, such as https://timeline.example.org, or false",
+      ],
+    ),
     [[], { ...LOCAL, plugins: ["nope"] }, 'config.json names the plugin "nope", and plugins/nope.ts does not exist'],
     [
       [],
@@ -756,7 +763,10 @@ test("open writes a page someone sent into this version's, reading only its data
   const o = run(["open", "report-cccc3333.html"], { config: null, dir: r.dir });
   assert.equal(o.status, 0, o.log);
   assert.equal(o.last, "wrote opened-report-cccc3333.html (… MB)");
-  assert.equal(fs.readFileSync(path.join(r.dir, "opened-report-cccc3333.html"), "utf8"), sent);
+  assert.equal(
+    fs.readFileSync(path.join(r.dir, "opened-report-cccc3333.html"), "utf8"),
+    sent.replace(/ connect-src [^;]*;/, ""),
+  );
   const out = run(["open", file, "--out", "seen.html"], { config: null });
   assert.equal(out.status, 0, out.log);
   assert.deepEqual(fs.readdirSync(out.dir), ["seen.html"]);

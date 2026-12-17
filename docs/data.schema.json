@@ -1605,6 +1605,27 @@
       },
       "description": "what an export or report left out"
     },
+    "who": {
+      "type": "object",
+      "properties": {
+        "home": {
+          "type": "string",
+          "description": "the home folder"
+        },
+        "users": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the user's names"
+        },
+        "host": {
+          "type": "string",
+          "description": "the machine's name"
+        }
+      },
+      "description": "who a link to the page blanks, beside the secrets and the emails; an export has none"
+    },
     "init": {
       "type": "object",
       "properties": {

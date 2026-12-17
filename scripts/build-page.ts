@@ -162,8 +162,9 @@ function generated(after = "", minify = true): esbuild.Plugin {
         const text = fs.readFileSync(TEMPLATE, "utf8");
         return {
           // In base64: as a string of the script, seven-bit text would be
-          // escaped.
-          contents: `export const packedTemplate=${JSON.stringify(gzipSync(text, { level: 9 }).toString("base64"))}; export const policy=${JSON.stringify(pagePolicy(text))};`,
+          // escaped. What an embed exports shares with no service: its host
+          // has not chosen one.
+          contents: `export const packedTemplate=${JSON.stringify(gzipSync(text, { level: 9 }).toString("base64"))}; export const policy=${JSON.stringify(pagePolicy(text, false))};`,
           loader: "js",
         };
       });
@@ -186,6 +187,7 @@ async function browserAssets(): Promise<void> {
   for (const [entry, output] of [
     ["data.ts", "browser/data.js"],
     ["index.ts", "viewer.js"],
+    ["share.ts", "browser/share.js"],
   ]) {
     const result = checked(
       await esbuild.build({
@@ -223,8 +225,9 @@ async function browserAssets(): Promise<void> {
           ? { minify: true, treeShaking: true, define: { globalThis: "catValidatorGlobals" } }
           : {}),
         banner: {
+          // share.ts bundles no package.
           js:
-            notice() +
+            (entry === "share.ts" ? "" : notice()) +
             (entry === "data.ts" ? "\nconst catValidatorGlobals = { __zod_globalConfig: { jitless: true } };" : ""),
         },
       }),

@@ -1,0 +1,12 @@
+{
+  // What the package ships of it: the service, for a tool to run with its own page.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "stripInternal": true,
+    "rootDir": "..",
+    "outDir": "../dist"
+  },
+  "include": ["service.ts"]
+}

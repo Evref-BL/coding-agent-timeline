@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CALL, mapTexts, pageData, readData } from "../lib/data.ts";
 import { generate } from "../scripts/probe/generate.ts";
-import { BLANKED, entropy, redacted, redactor, secretsRedactor } from "../lib/redact.ts";
+import { redacted } from "../lib/blanked.ts";
+import { BLANKED, entropy, redactor, secretsRedactor } from "../lib/redact.ts";
 
 const SECRET = "[redacted secret]";
 const random = (n: number, chars = "aZ3kQ9xP2mW7vB5nR8tL4yD6") =>

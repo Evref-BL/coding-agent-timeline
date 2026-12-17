@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The first part of its address: short, as each link has it.
+  "name": "timeline",
+  "main": "service.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "dist" },
+  "durable_objects": { "bindings": [{ "name": "KEPT", "class_name": "Kept" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Kept"] }],
+  // How many parts of 1 MB an address may share in a minute.
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "4340", "simple": { "limit": 20, "period": 60 } }],
+  "workers_dev": true,
+  "preview_urls": false,
+  // Who opens which link is written nowhere.
+  "observability": { "enabled": false },
+  "send_metrics": false,
+}

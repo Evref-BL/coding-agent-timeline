@@ -1,0 +1,7 @@
+{
+  // The service, as Cloudflare runs it.
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": ["@cloudflare/workers-types"] },
+  "include": ["service.ts", "test/brief.ts"],
+  "exclude": []
+}

@@ -1,6 +1,6 @@
 import { env } from "../environment.ts";
 // Export, a popover of the toolbar: the view as a page of its own, what it
-// keeps, and the page previewed over this one.
+// keeps, the page previewed over this one, and a link that opens it.
 
 import { render } from "./render.ts";
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
@@ -28,6 +28,8 @@ import {
   type Plugged,
 } from "../export.ts";
 import { searchNow } from "../controls.ts";
+import { copyLink, linking, readLinks } from "../links.ts";
+import { Links } from "./links.tsx";
 import { Popover, closePopover } from "./popover.tsx";
 
 /** What the box shows of an export, and its page, packed once, with the
@@ -226,10 +228,22 @@ function Contents() {
         >
           Save…
         </button>
+        {env.share !== null && (
+          <button
+            class="btn"
+            id="expLink"
+            disabled={changed}
+            aria-disabled={linking.value}
+            onClick={() => void copyLink(d, `${project ?? (REPORT ? "Report" : "Timeline")}, ${a} – ${b}`)}
+          >
+            {linking.value ? "Making the link…" : "Copy a link"}
+          </button>
+        )}
         <span class="note" id="expSize" style={{ marginLeft: "auto", alignSelf: "center" }}>
           {size}
         </span>
       </div>
+      <Links />
     </>
   );
 }
@@ -239,8 +253,11 @@ const Export = () => (
   <Popover
     name="exp"
     label="Export"
-    title="Save this view as a page of its own, holding only what it shows"
-    onOpen={searchNow}
+    title={`Save this view as a page of its own${env.share === null ? "" : ", or share it by a link"}, holding only what it shows`}
+    onOpen={() => {
+      searchNow();
+      readLinks();
+    }}
   >
     <Contents key={updates.value} />
   </Popover>

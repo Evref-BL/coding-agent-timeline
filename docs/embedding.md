@@ -200,7 +200,8 @@ also removes them; cleanup errors retain the original failure as their
 cause.
 
 Export uses CAT's standalone template with its existing filtering and offline
-script policy. The exported file runs independently of the host. The exporter
+script policy. The exported file runs independently of the host, and shares
+with no service: **Copy a link** is the standalone page's. The exporter
 decodes its compressed template on demand. Embedded Preview mounts the exported
 dataset in a separate timeline with in-memory state, so it works under
 `script-src 'self'`, opens external links, and leaves host storage alone.

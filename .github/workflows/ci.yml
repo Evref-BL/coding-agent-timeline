@@ -128,13 +128,45 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The service that keeps what is shared by a link, as Cloudflare runs it, on
+  # this machine: on a later Node, which its tools need.
+  share:
+    name: Share
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            share/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
+        working-directory: share
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - run: npx playwright install --only-shell chromium
+      - run: npm run check
+        working-directory: share
+
   # The one check to require: it passes when every job above passed, or was
   # skipped because the change touches nothing it checks. A skipped matrix job
   # reports under its unexpanded name, so requiring the matrix's own names
   # would wait forever.
   gate:
     name: All jobs passed
-    needs: [changes, check, test, page]
+    needs: [changes, check, test, page, share]
     # Always: a skipped job counts as passed, even as a required check.
     if: always()
     runs-on: ubuntu-latest

@@ -563,6 +563,25 @@ out of the file, and its calls show as the base's kinds, their details and
 failure messages kept unless left out too. **Preview** shows the file as
 someone opening it would. Save from a browser such as Chrome or Safari.
 
+**Copy a link** shares the same export without a file: it copies a link that
+anyone can open in a browser, with no account. Send it as you would send the
+file, since whoever has the link can read what it opens.
+
+- The page blanks the export first, as a report is: the keys and tokens, the
+  emails, your name and your machine's. No pattern catches every secret, so
+  leave out the parts you do not want to show.
+- It then encrypts the export, and sends it to the service the box names. The
+  key is in the link, after the `#`, and the browser does not send that part
+  to the service.
+- The link works for 90 days. **Links shared**, under the buttons, lists the
+  links made in this browser: **Stop** has the service delete what one opens.
+- A link holds up to 10 MB, compressed: a day, a week or a session's report.
+  For more, save the file.
+
+`share` in [config.json](building-the-page.md#configjson) names another
+service, or takes the button away. The page opened by `open`, which someone
+sent you, has no such button.
+
 A session's report opens on its session, and its export is the report to
 send, with the markers in its range. A report built again for the same
 session keeps the markers made on it. That export starts with what holds nothing private: the calls, their

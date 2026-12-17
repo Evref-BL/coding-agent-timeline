@@ -481,6 +481,22 @@ input[type="search"] {
   border-left: 3px solid var(--critical);
   padding-left: 8px;
 }
+#expPop .row + .note {
+  margin-top: 8px;
+}
+#expPop .links li {
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+#expPop .links .what {
+  flex: 1 0 100%;
+}
+#expPop .links .when {
+  margin-right: auto;
+}
+#expPop .links button {
+  margin-left: 0;
+}
 /* A modal dialog over the whole window, as the page it previews. */
 .expView {
   position: fixed;

@@ -133,6 +133,13 @@ the session that wrote it first.
 The page's parts are named as [the glossary](docs/reading-the-page.md) names
 them, in the code, the docs, the page's text and the commits.
 
+What a page shares by a link goes through `browser/share.ts`, which encrypts
+it, and `share/`, the service that keeps it, a package of its own with its
+tests. Both are exported, for a tool to share something else with a page of
+its own. The sealed form is numbered by its first byte: the links already
+shared must still open, which `share/test/shared-1.json` checks.
+`lib/share-rules.ts` holds what they and the build agree on.
+
 The page is `page/`: `index.html`, its shell and markup; `style.css`;
 TypeScript modules, one per area, from the data to the export; and its
 surfaces, in `ui/`. `main.ts` is the entry: it imports every module, then

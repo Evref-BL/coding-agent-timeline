@@ -120,10 +120,12 @@ export function run(
 /** What run answers. */
 export type RunResult = ReturnType<typeof run>;
 
-/** The data as the expected files hold it: without when it was built. */
+/** The data as the expected files hold it: without when it was built, and by
+ * whom. */
 export function stable(text: string | null): string {
   const data: Partial<PageData> = parse(text);
   delete data.built;
+  delete data.who;
   // A report's facts about the machine building it.
   for (const x of data.evidence ?? [])
     if (x.title === "This machine") x.facts = x.facts!.map(([l, v]) => [l, l === "Agent" ? v : "…"]);
