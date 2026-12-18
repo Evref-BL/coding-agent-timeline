@@ -1069,6 +1069,36 @@ describe("what the MCP server keeps in memory", () => {
     }
   });
 
+  test("reads on a session at work from where it stopped, and gives what its reader does", async () => {
+    await changing(transcript(B), async () => {
+      // A fork at work: its parent is read for its sake.
+      const atWork = () => {
+        const now = Date.now() / 1000;
+        fs.utimesSync(transcript(B), now, now);
+      };
+      atWork();
+      same("at work", true);
+      for (const tag of ["on1", "on2"]) {
+        grow(B, "\r\n", tag);
+        atWork();
+        // F, which shares records with it, depends on its files: read again.
+        assert.deepEqual(readSince(askAll), [`claude:${F}`], "what it added is read on, not read again");
+        same(`grown ${tag}`, true);
+      }
+      // Not only grown: read again.
+      fs.writeFileSync(transcript(B), fs.readFileSync(transcript(B)).subarray(0, -40));
+      atWork();
+      assert.deepEqual(readSince(askAll), [`claude:${B}`, `claude:${F}`]);
+      same("cut", true);
+      // Its last line has no line break: a line being written, until the
+      // session stops. Then it is read whole.
+      const ago = Date.now() / 1000 - 3600;
+      fs.utimesSync(transcript(B), ago, ago);
+      assert.deepEqual(readSince(askAll), [`claude:${B}`, `claude:${F}`]);
+      same("stopped", true);
+    });
+  });
+
   test("keeps no more than its bound, and answers the same", async () => {
     for (const bound of [1, 20_000]) {
       forgetKept();
