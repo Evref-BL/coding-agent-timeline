@@ -118,6 +118,10 @@ export async function live(o: LiveOptions): Promise<Live> {
     answer: LiveAnswer = { version: 0, since: since(), data: null, whole: false, problem: null },
     // Whether what is built holds every session of the window, not only those at work.
     whole = false,
+    // Which build comes next: the sessions at work, as it starts; then every
+    // session of the window, until a build of it succeeds; then the changes.
+    atWork = true,
+    tried = false,
     // What /data answers, and what a version holds but its number.
     answered = JSON.stringify(answer),
     holds = "",
@@ -130,26 +134,29 @@ export async function live(o: LiveOptions): Promise<Live> {
 
   /** Makes a version of what is built and told, where it holds something new, and tells the pages. */
   const publish = (problem: string | null) => {
-    const next = { since: since(), data: built && withNow(built, told, Date.now() / 1000), whole, problem };
+    const next = { data: built && withNow(built, told, Date.now() / 1000), whole, problem };
     const text = JSON.stringify(next);
     if (text === holds) return;
     holds = text;
-    answer = { version: answer.version + 1, ...next };
+    answer = { version: answer.version + 1, since: since(), ...next };
     answered = JSON.stringify(answer);
     for (const page of pages) page.write(`data: ${answer.version}\n\n`);
   };
   /**
-   * Builds, once at a time: from the start, the sessions at work, without
-   * asking GitHub, then every session of the window; then again as they
-   * change, while a page looks.
+   * Builds, once at a time: as it starts, the sessions at work, without
+   * asking GitHub, then every session of the window; then, while a page
+   * looks, what changed, or the window again where its build failed.
    */
   const rebuild = async () => {
-    if (building || closed || (whole && (!stale || !pages.size))) return;
+    if (building || closed) return;
+    if (!atWork && tried && !(pages.size && (stale || !whole))) return;
     building = true;
     stale = false;
     started = Date.now();
-    const first = answer.version === 0,
+    const first = atWork,
       until = Math.ceil(Date.now() / 1000);
+    atWork = false;
+    tried ||= !first;
     const ask: BuildAsk = {
       since: since(),
       until,
@@ -162,19 +169,18 @@ export async function live(o: LiveOptions): Promise<Live> {
     };
     try {
       const got = await builder.build(ask);
-      // Once every session was asked for, whatever came of it, only changes are built.
-      whole ||= !first;
+      if (closed) return;
       if ("problem" in got) publish(got.problem);
       else {
         built = got.data === null ? null : (JSON.parse(got.data) as PageData);
+        whole ||= !first;
         publish(null);
       }
     } catch (e) {
-      whole ||= !first;
-      publish(e instanceof Error ? e.message : String(e));
+      if (!closed) publish(e instanceof Error ? e.message : String(e));
     } finally {
       building = false;
-      if (!whole && !closed) void rebuild();
+      if (!tried) void rebuild();
       else if (stale) soon();
     }
   };
@@ -301,30 +307,40 @@ export async function live(o: LiveOptions): Promise<Live> {
   };
 }
 
-/** A thread that builds, one build at a time; another if one fails. */
+/** A thread that builds, one build at a time; another where it fails or ends. */
 function thread(): { build(ask: BuildAsk): Promise<BuildAnswer>; close(): Promise<void> } {
   const entry = new URL(import.meta.url.endsWith(".ts") ? "./live-build.ts" : "./live-build.js", import.meta.url);
-  let worker: Worker | null = null;
+  let worker: Worker | null = null,
+    pending: { done: (got: BuildAnswer) => void; fail: (e: Error) => void } | null = null;
+  const settle = () => {
+    const was = pending;
+    pending = null;
+    return was;
+  };
+  const stop = (w: Worker, e: Error) => {
+    if (worker === w) worker = null;
+    void w.terminate();
+    settle()?.fail(e);
+  };
+  const start = () => {
+    const w = new Worker(entry);
+    w.on("message", (got: BuildAnswer) => settle()?.done(got));
+    w.on("error", (e) => stop(w, e));
+    w.on("exit", (code) => stop(w, new Error(`the build stopped (${code})`)));
+    return w;
+  };
   return {
     build: (ask) =>
       new Promise((done, fail) => {
-        const w = (worker ??= new Worker(entry));
-        const end = (e: unknown) => {
-          w.off("message", answered);
-          if (worker === w) worker = null;
-          void w.terminate();
-          fail(e instanceof Error ? e : new Error(`the build stopped (${String(e)})`));
-        };
-        const answered = (got: BuildAnswer) => {
-          w.off("error", end).off("exit", end);
-          done(got);
-        };
-        w.once("message", answered).once("error", end).once("exit", end);
-        w.postMessage(ask);
+        if (pending) return fail(new Error("a build is under way"));
+        pending = { done, fail };
+        (worker ??= start()).postMessage(ask);
       }),
     close: async () => {
-      await worker?.terminate();
+      const w = worker;
       worker = null;
+      settle()?.fail(new Error("the server stopped"));
+      await w?.terminate();
     },
   };
 }

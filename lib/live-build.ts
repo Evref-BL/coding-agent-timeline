@@ -2,10 +2,12 @@
 // stops, while one runs. The thread keeps in memory what it read of the
 // sessions that ended, so that a build reads again only the sessions at work.
 
+import fs from "node:fs";
 import { parentPort } from "node:worker_threads";
 import { build } from "./build.ts";
 import type { PageData } from "./data.ts";
-import { discover } from "./discovery.ts";
+import { discover, readerOf } from "./discovery.ts";
+import { NoSessionError } from "./errors.ts";
 import { githubUser } from "./forges.ts";
 import { keepReads } from "./store.ts";
 
@@ -30,25 +32,40 @@ export type BuildAnswer = { data: string | null } | { problem: string };
 /** The data of the sessions active in the window, up to its end; null where there is none. */
 export async function dataNow(ask: BuildAsk, github: () => string | null): Promise<string | null> {
   const { since, until } = ask;
-  // Those whose files changed since: a session that wrote nothing since did
-  // nothing since. Their dates tell it without reading them.
+  // Those that changed since: a session that wrote nothing since did nothing
+  // since. Their dates tell it without reading them. A session's date may be
+  // its main file's alone, while a subagent of it writes in another file.
+  const from = Math.max(since, ask.changed ?? since);
+  const wrote = (file: string) => (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) / 1000;
   const found = discover(ask.records ? { records: ask.records } : {}).filter(
-    (s) => s.updated >= (ask.changed ?? since),
+    (s) =>
+      s.updated >= from ||
+      readerOf(s)
+        .files(s)
+        .slice(1)
+        .some((file) => wrote(file) >= from),
   );
   if (!found.length) return null;
-  const blob = await build({
-    dir: ask.cwd,
-    memory: true,
-    ...(ask.records && { records: ask.records }),
-    plugins: ask.plugins,
-    page: {
-      sessions: new Set(found.map((s) => s.id)),
-      window: [since, until],
-      id: "live",
-      github: ask.github ? github() : null,
-      depth: ask.depth,
-    },
-  });
+  let blob: string;
+  try {
+    blob = await build({
+      dir: ask.cwd,
+      memory: true,
+      ...(ask.records && { records: ask.records }),
+      plugins: ask.plugins,
+      page: {
+        sessions: new Set(found.map((s) => s.id)),
+        window: [since, until],
+        id: "live",
+        github: ask.github ? github() : null,
+        depth: ask.depth,
+      },
+    });
+  } catch (e) {
+    // Sessions that wrote and hold nothing yet, as one that just started.
+    if (e instanceof NoSessionError) return null;
+    throw e;
+  }
   // Not a view kept of a time gone: the page reaches the present.
   const { span: _, ...data } = JSON.parse(blob) as PageData;
   return JSON.stringify(data);

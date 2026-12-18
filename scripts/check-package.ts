@@ -79,9 +79,16 @@ async function checkLive(entry: string): Promise<void> {
       const response = await fetch(new URL(at, url.origin));
       assert(response.ok, `live answers ${at} with ${response.status}`);
     }
+    // Its builds run in a thread of their own, which the package must hold.
     const key = url.hash.replace("#key=", "");
-    const data = await fetch(new URL("/data", url.origin), { headers: { authorization: `Bearer ${key}` } });
-    assert(data.ok && (await data.json()).since > 0, "live answers no data");
+    let got: { whole?: boolean; data?: unknown; problem?: string | null } = {};
+    for (let i = 0; i < 600 && !got.whole; i++) {
+      if (i) await new Promise((done) => setTimeout(done, 100));
+      const data = await fetch(new URL("/data", url.origin), { headers: { authorization: `Bearer ${key}` } });
+      assert(data.ok, `live answers /data with ${data.status}`);
+      got = (await data.json()) as typeof got;
+    }
+    assert(got.whole && got.data && !got.problem, `live built no data: ${got.problem ?? "none in a minute"}`);
   } finally {
     child.kill();
   }

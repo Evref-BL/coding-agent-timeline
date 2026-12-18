@@ -46,6 +46,8 @@ test("the live page follows the present, stays where it is moved back, and shows
   await page.goto(served.url);
   const status = page.locator("#live");
   await expect(status).toContainText("Updated at");
+  // Once every session of the range is read, it says so no longer.
+  await expect(status).not.toContainText("Reading the other sessions");
   await expect(page.locator("#sub")).toContainText("1 tool call");
   const follow = page.getByRole("button", { name: "Follow the present" });
   await expect(follow).toHaveCount(0);
