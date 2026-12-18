@@ -10,7 +10,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import { MIN_SIZE, isMissing, parseQuery, parseRef, resolve, search, sessions, show } from "../lib/access.ts";
+import {
+  MIN_SIZE,
+  isMissing,
+  numbered,
+  parseQuery,
+  parseRef,
+  personPrompt,
+  resolve,
+  search,
+  sessions,
+  show,
+} from "../lib/access.ts";
 import type {
   Hit,
   Item,
@@ -1334,4 +1345,27 @@ describe("prompt numbers", () => {
       Object.assign(process.env, kept);
     }
   });
+});
+
+test("a prompt is numbered by its id, else its time, from a number its source holds on", () => {
+  const message = { type: "message", session: "s", agent: "", role: "user", kind: "human", text: "", copied: false };
+  assert.equal(personPrompt({ ...message, id: "u1", t: 2 } as never), "u1");
+  assert.equal(personPrompt({ ...message, id: null, t: 2.5 } as never), "2.5");
+  assert.equal(personPrompt({ ...message, id: "u1", t: 2, agent: "a1" } as never), null);
+  assert.equal(personPrompt({ ...message, id: "u1", t: 2, kind: "notification" } as never), null);
+  // A window's first prompt holds its number in the whole session.
+  assert.deepEqual(
+    [
+      ...numbered([
+        ["c", 3],
+        ["a", 1, 4],
+        ["b", 2],
+      ]),
+    ],
+    [
+      ["a", 4],
+      ["b", 5],
+      ["c", 6],
+    ],
+  );
 });

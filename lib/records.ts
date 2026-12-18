@@ -481,6 +481,7 @@ function readFile(
           response: r.response === undefined ? null : responseOf(r.response, head.id, agent),
           cwd: r.cwd ?? null,
           branch: r.branch ?? null,
+          ...(r.n !== undefined && { n: r.n }),
         });
         break;
       case "call":

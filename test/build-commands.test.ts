@@ -1052,6 +1052,62 @@ test("page cuts the sessions to the window and marks what --mark names", { skip:
   );
 });
 
+test(
+  "page --changes leaves out and replaces what its file lists, and writes nothing where one names nothing",
+  { skip: scripts },
+  () => {
+    const scope = ["--session", `claude:${SESSION_A}`];
+    const { data: whole } = pageOf(scope);
+    const p = whole.prompts.find((x) => x.a && x.id)!;
+    const ref = `claude:${SESSION_A}/${p.id}`;
+    const file = path.join(tmp, "changes.json");
+    fs.writeFileSync(
+      file,
+      JSON.stringify([
+        { ref, part: "prompt", text: "A prompt, rewritten" },
+        { ref, part: "answer" },
+        { ref: `claude:${SESSION_A}`, text: "A title, rewritten" },
+      ]),
+    );
+    const { data, answer } = pageOf([...scope, "--changes", file]);
+    const q = data.prompts.find((x) => x.id === p.id)!;
+    assert.deepEqual([q.x, q.a], ["A prompt, rewritten", undefined]);
+    assert.equal(data.sessions[0].title, "A title, rewritten");
+    assert.ok(!JSON.stringify(data).includes(p.a!), "the page holds the answer left out");
+    // A page of its own, apart from the page as it is.
+    const plain = pageOf(scope);
+    assert.notEqual(answer.page, plain.answer.page);
+    assert.notEqual(data.id, plain.data.id);
+    // What is left out is marked by no reference.
+    const pr = whole.prs[0];
+    if (pr) {
+      fs.writeFileSync(file, JSON.stringify([{ ref: pr.u }]));
+      const marked = pageOf([...scope, "--mark", pr.u, "--mark", ref, "--changes", file]).data;
+      assert.deepEqual(marked.init?.markRefs, [ref]);
+    }
+    // A change that names nothing, or a file that is no list of changes, writes no page.
+    const out = path.join(tmp, "changed.html");
+    for (const [changes, says] of [
+      [
+        [{ ref: "example/shop#999" }],
+        /changes name nothing the page holds, or find nothing there: .*example\/shop#999/,
+      ],
+      [[{ ref, find: "no such words", text: "X" }], /no such words/],
+      [[{ ref, find: "a passage" }], /changes is not a list of changes/],
+      [{ ref }, /changes is not a list of changes/],
+    ] as const) {
+      fs.writeFileSync(file, JSON.stringify(changes));
+      const r = run(["page", ...scope, "--changes", file, "--out", out], {
+        config: null,
+        env: { XDG_CACHE_HOME: path.join(tmp, "cache") },
+      });
+      assert.equal(r.status, 2, r.stderr);
+      assert.match(r.stderr, says);
+      assert.ok(!fs.existsSync(out));
+    }
+  },
+);
+
 test("page --repo holds the sessions that worked on its pull requests, and its own alone", { skip: scripts }, () => {
   const { answer, data } = pageOf(["--repo", "shop", "--all"]);
   assert.deepEqual(

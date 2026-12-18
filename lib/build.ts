@@ -15,7 +15,8 @@ import { pricesFor } from "./cost.ts";
 import { PAGE_KEYS, RESOURCE_KEY, VERSION } from "./data-rules.ts";
 import { readData } from "./data.ts";
 import type { Depth as InDepth, LeftOut, PageData, PluginData as OutPlugin } from "./data.ts";
-import { BuildError } from "./errors.ts";
+import { ArgumentError, BuildError } from "./errors.ts";
+import { changed, placeOf } from "./changes.ts";
 import { FAIL_CLASSES, failures } from "./failures.ts";
 import { authorPattern } from "./git.ts";
 import { log, quietly } from "./log.ts";
@@ -430,7 +431,7 @@ async function written({
   const prSpend = feed ? addEffort(forges.prs, placed, fed(feed, read.known)) : null;
   const agentPrompts = subagentTurns(read, placed, calls);
   const { requests, agentRequests } = requestsOf(read, placed, turns, calls, agentPrompts);
-  const data: PageData = {
+  let data: PageData = {
     v: 2,
     t0,
     built: new Date().toISOString().slice(0, 19) + "+00:00",
@@ -467,17 +468,6 @@ async function written({
     // holds others.
     prices: pricesFor([...read.usage.values()].filter((u) => sidx.has(u[0])).map((u) => u[8])),
   };
-  page?.held?.(
-    {
-      sessions: placed.out.length,
-      turns: turns.prompts.length,
-      calls: calls.flat.length / 8,
-      commits: forges.commits.length,
-      prs: forges.prs.length,
-      releases: forges.releases.length,
-    },
-    pageWin,
-  );
   if (page)
     // A page: its window, what its markers and views are kept under, its
     // calls' ids, which the agent's references name, and the references it
@@ -489,6 +479,32 @@ async function written({
       ...(calls.inDepth && { depth: calls.inDepth }),
       ...(page.marks?.length && { init: { markRefs: [...page.marks] } }),
     });
+  if (page?.changes?.length) {
+    // Made before anything else reads it, once: the page never holds what
+    // was left out or replaced.
+    const made = changed(data, page.changes);
+    if (made.unknown.length)
+      throw new ArgumentError(
+        `name nothing the page holds, or find nothing there: ${made.unknown.map((c) => JSON.stringify(c)).join(", ")}`,
+        "changes",
+      );
+    // A reference marked names nothing left out.
+    const marks = data.init?.markRefs?.filter((r) => !placeOf(data, r) || placeOf(made.data, r));
+    data = made.data;
+    if (marks?.length) data.init = { ...data.init, markRefs: marks };
+    else if (marks) delete data.init;
+  }
+  page?.held?.(
+    {
+      sessions: placed.out.length,
+      turns: turns.prompts.length,
+      calls: calls.flat.length / 8,
+      commits: data.commits.length,
+      prs: data.prs.length,
+      releases: data.releases.length,
+    },
+    pageWin,
+  );
   if (session) {
     // A report: the session's own view, its own lanes, and what the export
     // starts from in its page. Its range is what --from and --to give, else

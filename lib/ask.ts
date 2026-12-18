@@ -219,6 +219,10 @@ export const COMMANDS = {
       mark: { type: "list", help: "references to mark, as the other tools and the page give them" },
       plugin: { type: "list", help: "plugins to build in, such as pharo" },
       depth: { type: "boolean", help: "keep each call's arguments and answer, as a report does" },
+      changes: {
+        type: "string",
+        help: 'a JSON file of what the page leaves out or replaces, to share it: a list of {"ref", "part", "find", "text"}, as docs/agent-access.md says',
+      },
       out: { type: "string", help: "the file to write, instead of a page in this package's cache folder" },
       ...WHERE,
       session: SESSION,
@@ -409,6 +413,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         marks: list("mark"),
         plugins: list("plugin"),
         depth: flag("depth"),
+        changes: str("changes"),
         out: str("out"),
       });
     case "show":

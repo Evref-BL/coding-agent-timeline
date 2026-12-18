@@ -2076,3 +2076,51 @@ dialog.prs .sw.g1 {
 .pr-chart .name {
   fill: var(--ink);
 }
+dialog.change {
+  width: min(90vw, 48rem);
+  max-height: calc(100vh - 2rem);
+  box-sizing: border-box;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 20px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+}
+dialog.change::backdrop {
+  background: rgba(0, 0, 0, 0.25);
+}
+dialog.change h2 {
+  font-size: 15px;
+  margin: 0 0 4px;
+}
+dialog.change .field {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+}
+dialog.change textarea {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 6px;
+  resize: vertical;
+}
+dialog.change textarea:disabled {
+  opacity: 0.5;
+}
+dialog.change .elsewhere {
+  display: grid;
+  gap: 2px;
+  max-height: 12rem;
+  overflow: auto;
+  margin: 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+dialog.change .elsewhere .note {
+  margin: 0 0 4px;
+}

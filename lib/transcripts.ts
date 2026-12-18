@@ -277,6 +277,7 @@ export function readTranscripts(
       text: shownPrompt(kind, m.text),
       branch: m.branch ?? "",
       cwd: m.cwd ?? "",
+      ...(m.n !== undefined && { n: m.n }),
     });
   };
 

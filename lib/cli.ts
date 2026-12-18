@@ -107,7 +107,7 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} compare (--group QUERY [--against QUERY] | --split TIME)
        ${" ".repeat(TIMELINE.length)}         [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}         [--page FILE]
-       ${TIMELINE} page [--repo NAME] [--mark REF]... [--plugin NAME]... [--depth] [--out FILE]
+       ${TIMELINE} page [--repo NAME] [--mark REF]... [--plugin NAME]... [--depth] [--changes FILE] [--out FILE]
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${TIMELINE} records --out FOLDER [--all | --project NAME | --session REF] [--filter QUERY]
        ${" ".repeat(TIMELINE.length)}         [--since TIME] [--until TIME]
@@ -211,7 +211,7 @@ ${wrap(
 in one line of JSON. They tell the person's own words from what the host adds to them, name each session, message and call by \
 a reference that show and resolve take back, and blank strings shaped like secrets. docs/agent-access.md says what \
 each answers. page writes the timeline page of what they found, for the person to open. records writes the sessions \
-in scope, whole, as records files in the folder --out names.",
+in scope as records files in the folder --out names: whole, or their records in --since and --until.",
 )}
 
   sessions         the sessions, the last active first: each one's reference,
@@ -326,6 +326,8 @@ ${option(
   --plugin NAME    page and live: build this plugin in, such as pharo; may be
                    given again
   --depth          page and live: keep each call's arguments and answer
+  --changes FILE   page only: leave out or replace what this JSON file lists,
+                   to share the page; docs/agent-access.md says how
   --out FILE       page only: write it there, not in this package's cache
                    folder
   live             serve the page of the sessions at work since --since, by

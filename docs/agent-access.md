@@ -838,8 +838,9 @@ that may have followed them.
 
 ## records
 
-`records --out FOLDER` writes the sessions in scope, whole, as files that
-`--records` reads, on this machine or another. It answers how many sessions
+`records --out FOLDER` writes the sessions in scope as files that
+`--records` reads, on this machine or another: each session whole, or with
+`--since` and `--until` only its records in that window. It answers how many sessions
 and records it wrote, how many sessions were `unreadable`, and how many it
 left as `unnamed`: their id could not be a file's name. [Records
 files](records.md) describes them.
@@ -933,6 +934,44 @@ person the address: the page holds their prompts, and is theirs to open.
 - `--depth` keeps each call's arguments and answer, which the panel shows for
   the call picked. They are blanked as a report's are: secrets, emails, your
   name and your machine's. **Export** leaves them out until they are ticked.
+- **To share it**: `--changes FILE` leaves out or replaces what a JSON file
+  lists. Each change names an item by its reference, as the other commands
+  give it:
+
+  ```json
+  [{"ref":"claude:6f1c2d3e-…/#12","find":"the pasted email","text":"[An email, left out]"},
+   {"ref":"claude:6f1c2d3e-…/#14","part":"answer"},
+   {"ref":"https://github.com/acme/shop/pull/52"}]
+  ```
+
+  - With `find`, each place that holds it as words is replaced by `text`,
+    or taken out where there is no `text`.
+  - Else, no `text` leaves the item out: a commit, a pull request or a
+    release whole; a session's title, or a turn's texts, emptied. A `text`
+    replaces the whole text: a turn's prompt, a session's title, a commit's
+    subject or a pull request's title.
+  - Of a turn, `part` is `prompt`, `answer` or `message`. With no `part`,
+    what is left out or found is in all the turn's texts. A message the
+    agent wrote before its answer is named by its whole text, as `find`,
+    with `part` `message`; `text` `""` leaves it out.
+  - Each change reads the texts as they were. A text replaced whole is
+    shared as the change writes it.
+  - What a change takes out is taken out wherever else the page writes it
+    as words, never inside a word, whatever spaces or line breaks are
+    between them: in the other texts, a call's command or failure, a
+    subagent's prompt, evidence or a marker's name. A passage found with
+    `find` is taken out wherever it is. A text left out or replaced whole
+    is taken out where it is quoted whole, when it has two words or more;
+    a turn's text, not from another turn's texts, which were written apart.
+  - So a name in a text replaced whole is taken out elsewhere by a change
+    of its own that finds it.
+  - A change that names nothing the page holds, or finds nothing there,
+    writes no page: the answer says which.
+  - The page with changes is written apart from the page of the same scope
+    without them, with markers of its own.
+
+  The page itself does the same: **Change…** in the panel. See [Change
+  before sharing](reading-the-page.md#change-before-sharing).
 
 The page's address shows a range and marks references too, in this page or
 the person's own: see [References](reading-the-page.md#references).

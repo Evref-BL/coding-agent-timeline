@@ -5,6 +5,7 @@
 // filters, at the time it shows; the legend's marks are the timeline's.
 
 import { untracked } from "@preact/signals";
+import { UNCHANGED } from "../changes.ts";
 import { env } from "../environment.ts";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { PLUGINS, T0 } from "../data.ts";
@@ -86,7 +87,8 @@ function Moment({ at }: { at: number }) {
 /** The film of what is in view, which these say, and its title. */
 function inView(..._shown: unknown[]) {
   return untracked(() => {
-    const { data } = makeExport(EVERYTHING, ALL_PLUGINS, false);
+    // The page as it is: the changes made to share it are not its own.
+    const { data } = makeExport(EVERYTHING, ALL_PLUGINS, false, UNCHANGED);
     // From the range's start to its end, where nothing happens too.
     const story = storyOf(data),
       [from, to] = data.span.map((t: number) => (data.t0 + t) * 1000);

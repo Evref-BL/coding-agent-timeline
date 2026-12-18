@@ -120,6 +120,83 @@ describe("this machine's sessions, written as records files", () => {
     }
   });
 
+  test("in a window, hold only the records in it, and start and end with them", async () => {
+    const linesOf = (locator: string) =>
+      fs
+        .readFileSync(locator, "utf8")
+        .trimEnd()
+        .split("\n")
+        .map((l) => recordsLine.parse(JSON.parse(l)));
+    exportRecords({ all: true, out: dir });
+    // The longest session, cut in its middle.
+    const [whole] = findRecords(dir)
+      .sources.map(({ locator }) => linesOf(locator))
+      .sort((a, b) => b.length - a.length);
+    const times = whole.flatMap((l) => (l.type === "session" ? [] : [l.t])).sort((a, b) => a - b);
+    const since = times[Math.floor(times.length / 2)];
+    const until = times.at(-1)!;
+    fs.rmSync(dir, { recursive: true, force: true });
+    exportRecords({ all: true, out: dir, since, until });
+    const files = findRecords(dir).sources.map(({ locator }) => linesOf(locator));
+    assert.ok(files.length > 0);
+    for (const [head, ...rest] of files) {
+      assert.ok(rest.length > 0, "a session with none in the window has no file");
+      assert.ok(rest.every((l) => l.type !== "session" && l.t >= since && l.t < until));
+      if (head.type !== "session") throw new Error("no head");
+      const at = rest.flatMap((l) => (l.type === "session" ? [] : [l.t]));
+      assert.deepEqual([head.start, head.end], [Math.min(...at), Math.max(...at)]);
+    }
+    const cut = files.find(
+      ([head]) => head.type === "session" && whole[0].type === "session" && head.id === whole[0].id,
+    );
+    assert.ok(cut && cut.length < whole.length);
+    // Its prompts keep their numbers in the whole session, which #N names.
+    const prompts = (lines: typeof whole) =>
+      lines.flatMap((l) =>
+        l.type === "message" &&
+        !l.agent &&
+        l.role === "user" &&
+        ["human", "command", "shell"].includes(l.kind ?? "human")
+          ? [l]
+          : [],
+      );
+    const numbers = new Map(
+      prompts(whole)
+        .sort((a, b) => a.t - b.t)
+        .map((l, i) => [l.id, i + 1]),
+    );
+    assert.ok(
+      prompts(whole).every((l) => l.n === undefined),
+      "a whole session's file numbers none",
+    );
+    const kept = prompts(cut);
+    assert.ok(kept.length > 0 && kept.every((l) => l.n === numbers.get(l.id)));
+    assert.ok(kept[0].n! > 1, "the window starts after the session's first prompt");
+    if (whole[0].type !== "session") throw new Error("no head");
+    const ref = `${whole[0].host}:${whole[0].id}/#${kept[0].n}`;
+    assert.equal((await ask("resolve", { ref })).ref, `${whole[0].host}:${whole[0].id}/${kept[0].id}`);
+    // Written again whole, a file that holds part of a session keeps them.
+    const again = path.join(tmp, "again");
+    exportRecords({ records: dir, out: again });
+    const id = whole[0].id;
+    const rewritten = findRecords(again)
+      .sources.map(({ locator }) => linesOf(locator))
+      .find(([head]) => head.type === "session" && head.id === id)!;
+    assert.deepEqual(
+      prompts(rewritten).map((l) => l.n),
+      kept.map((l) => l.n),
+    );
+    // And so does a page of them.
+    const out = path.join(tmp, "window.html");
+    await build({
+      dir: tmp,
+      out,
+      records: dir,
+      page: { sessions: new Set([whole[0].id]), window: [null, null], id: "w" },
+    });
+    assert.equal(readPage(out).data.prompts.find((p) => p.id === kept[0].id)?.n, kept[0].n);
+  });
+
   test("are written by the command for its user alone, the sessions in scope only", (t) => {
     const run = (...args: string[]) =>
       spawnSync(process.execPath, ["--conditions=timeline-source", BIN, "records", ...args], {

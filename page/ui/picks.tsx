@@ -4,6 +4,7 @@
 // before and after it.
 
 import { Fragment, type ComponentChildren } from "preact";
+import { ChangeButton, ChangedNote } from "./change.tsx";
 import type { Picked } from "../../lib/data.ts";
 import {
   AG,
@@ -793,6 +794,7 @@ export function PickView({ q }: { q: Picked }) {
         )}
         <MarkButton t={q} />
         <RefButton t={q} />
+        <ChangeButton t={q} />
         <button
           class="btn"
           id="cl"
@@ -803,6 +805,7 @@ export function PickView({ q }: { q: Picked }) {
         </button>
       </div>
       <RefShown t={q} />
+      <ChangedNote t={q} />
       <MarkersOn id="v-markers" t={q} />
       <PickLanes q={q} />
       <div class="facts">{shown.facts}</div>
