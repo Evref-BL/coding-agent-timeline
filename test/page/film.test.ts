@@ -1,0 +1,308 @@
+// Play, in Export: the export as a film, its controls and transcript, and
+// what saving or sharing it gives. test/film.test.ts tests its story and time.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test, type Route } from "@playwright/test";
+import { BufferSource, Input, MP4 } from "mediabunny";
+import { opened } from "../../browser/share.ts";
+import { writePage } from "../../lib/build.ts";
+import type { PageData } from "../../lib/data.ts";
+import { SHARE } from "../../lib/share-rules.ts";
+import { errors, exported, open, page, press, ROOT, setUp, tmp, usePage } from "./helpers.ts";
+
+setUp();
+test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+const film = () => page.locator("dialog.filmView");
+const button = (a: string) => film().locator(`[data-a=${a}]`);
+const position = () => film().getByLabel("Position");
+const fixture = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+) as PageData;
+
+/** Opens the film of all the page holds. */
+async function playing() {
+  await press("All");
+  await page.locator("#expBtn").click();
+  await page.locator("#expFilm").click();
+  await film().waitFor();
+}
+
+/** Has the page download what it saves, as where the browser has no save dialog. */
+const downloading = () =>
+  page.evaluate(() => {
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined;
+  });
+
+/** Saves what `a` makes, and answers the file. */
+async function saved(a: string): Promise<[file: string, name: string]> {
+  await downloading();
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), button(a).click()]);
+  const file = path.join(tmp, download.suggestedFilename());
+  await download.saveAs(file);
+  return [file, download.suggestedFilename()];
+}
+
+test("Play plays what Export holds, and Close gives the page back", async () => {
+  await playing();
+  assert.ok(!(await page.locator("#expPop").isVisible()), "Export closes");
+  assert.ok(await button("close").evaluate((el) => el === document.activeElement));
+  assert.equal(await position().inputValue(), "0");
+  await button("play").click();
+  await page.waitForFunction(
+    () => Number(document.querySelector<HTMLInputElement>(".filmView [type=range]")!.value) > 300,
+  );
+  await button("play").click();
+  assert.equal(await button("play").innerText(), "Play");
+  // Its picture is drawn.
+  assert.ok(
+    await film()
+      .locator("canvas")
+      .evaluate(
+        (c: HTMLCanvasElement) => new Set(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data).size > 20,
+      ),
+  );
+  // The transcript tells each call whole, the image it went to, and the subagents' work.
+  await film().locator(".words summary").click();
+  const lines = film().locator(".words li");
+  await lines.first().waitFor();
+  assert.equal(await film().locator(".words li.call").count(), fixture.calls.length / 8);
+  const image = fixture.plugins!.pharo.resources[0].items[0].n;
+  assert.ok(
+    await film()
+      .locator(".words li.call code", { hasText: ` on ${image}` })
+      .count(),
+  );
+  // A time in it takes the film there.
+  await lines.last().locator("button").click();
+  assert.ok(Number(await position().inputValue()) > 0);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector<HTMLDialogElement>("dialog.filmView")?.open);
+  assert.equal(await page.evaluate(() => document.activeElement!.id), "expBtn");
+  assert.deepEqual(errors, []);
+});
+
+test("a film saved as a page opens on its film, with its title and length", async () => {
+  await playing();
+  await film().getByLabel("Title").fill("Jam prices");
+  await film().getByLabel("Length").selectOption("30 seconds");
+  assert.match(await film().locator(".length").innerText(), /0:30$/);
+  const [file, name] = await saved("page");
+  assert.equal(name, "Jam-prices.html");
+  assert.deepEqual(exported(file).init.film, { title: "Jam prices", length: 30 });
+  const first = page;
+  usePage(await open(file));
+  try {
+    await film().waitFor();
+    assert.equal(await film().getByLabel("Title").inputValue(), "Jam prices");
+    assert.match(await film().locator(".length").innerText(), /^0:00 \/ 0:30$/);
+    // Closed, the export is a timeline as any other.
+    await button("close").click();
+    assert.ok(await page.locator("#expBtn").isVisible());
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    usePage(first);
+  }
+});
+
+test("a video saved lasts as long as the film, and one cancelled is not saved", async () => {
+  test.setTimeout(240_000);
+  await playing();
+  await film().getByLabel("Length").selectOption("30 seconds");
+  const started = Date.now();
+  const [file, name] = await saved("video");
+  const took = Date.now() - started;
+  assert.match(name, /\.mp4$/);
+  const input = new Input({ formats: [MP4], source: new BufferSource(fs.readFileSync(file)) });
+  const track = await input.getPrimaryVideoTrack();
+  assert.ok(track);
+  // The codec the browser had: H.264, else VP9.
+  test.info().annotations.push({ type: "codec", description: String(track.codec) });
+  assert.equal(track.displayWidth, 1920);
+  assert.ok(Math.abs((await input.computeDuration()) - 30) < 0.1);
+  assert.equal((await track.computePacketStats()).packetCount, 900);
+
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await button("video").click();
+  await button("cancel").click();
+  await button("video").waitFor();
+  assert.ok(await button("video").evaluate((el) => el === document.activeElement), "the focus stays in the film");
+  // Closing the film stops one too.
+  await button("video").click();
+  await button("close").click();
+  // Longer than the first took to make and save.
+  await page.waitForTimeout(took + 1000);
+  assert.equal(downloads, 0);
+  await page.locator("#expBtn").click();
+  await page.locator("#expFilm").click();
+  assert.equal(await film().getByRole("alert").count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test("a VP9 video has the page's colours", async () => {
+  test.setTimeout(120_000);
+  await playing();
+  // Where the browser makes H.264 too, it is told it cannot.
+  await page.evaluate(() => {
+    const supported = VideoEncoder.isConfigSupported.bind(VideoEncoder);
+    VideoEncoder.isConfigSupported = async (config) =>
+      config.codec.startsWith("avc1") ? { supported: false, config } : supported(config);
+  });
+  await film().getByLabel("Length").selectOption("30 seconds");
+  const [file] = await saved("video");
+  const track = await new Input({
+    formats: [MP4],
+    source: new BufferSource(fs.readFileSync(file)),
+  }).getPrimaryVideoTrack();
+  assert.equal(track?.codec, "vp9");
+  const expected = await page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue("--page").trim(),
+  );
+  // Played in a page of its own: the timeline's plays no media.
+  const blank = path.join(tmp, "blank.html");
+  fs.writeFileSync(blank, "<!doctype html><title>Player</title>");
+  const player = await page.context().newPage();
+  await player.goto(`file://${blank}`);
+  const shown = await player.evaluate(async (bytes) => {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.src = URL.createObjectURL(
+      new Blob([Uint8Array.from(atob(bytes), (ch) => ch.charCodeAt(0))], { type: "video/mp4" }),
+    );
+    await new Promise((resolve, reject) => {
+      video.onloadeddata = resolve;
+      video.onerror = () => reject(new Error(video.error?.message));
+    });
+    // Its first frame, once it is shown.
+    const shownFrame = new Promise((resolve) => video.requestVideoFrameCallback(resolve));
+    await video.play();
+    await shownFrame;
+    video.pause();
+    const canvas = new OffscreenCanvas(video.videoWidth, video.videoHeight);
+    const context = canvas.getContext("2d")!;
+    context.drawImage(video, 0, 0);
+    return Array.from(context.getImageData(6, 6, 1, 1).data.slice(0, 3));
+  }, fs.readFileSync(file).toString("base64"));
+  await player.close();
+  const want = [1, 3, 5].map((at) => Number.parseInt(expected.slice(at, at + 2), 16));
+  assert.ok(
+    shown.every((value, i) => Math.abs(value - want[i]) <= 3),
+    `${JSON.stringify(shown)} is not ${expected}`,
+  );
+});
+
+test("the film follows the page's theme", async () => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await playing();
+  const corner = () =>
+    film()
+      .locator("canvas")
+      .evaluate((c: HTMLCanvasElement) => Array.from(c.getContext("2d")!.getImageData(2, 2, 1, 1).data.slice(0, 3)));
+  const light = await corner();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForFunction((light) => {
+    const c = document.querySelector<HTMLCanvasElement>(".filmView canvas")!;
+    return c.getContext("2d")!.getImageData(2, 2, 1, 1).data[0] !== light[0];
+  }, light);
+  assert.ok((await corner())[0] < light[0]);
+  await page.emulateMedia({ colorScheme: "light" });
+});
+
+test("a film holds none of the parts Export leaves out", async () => {
+  const asked: Buffer[] = [];
+  await page.route(`${SHARE}/**`, async (route: Route) => {
+    const headers = { "access-control-allow-origin": "null", "access-control-allow-headers": "authorization" };
+    asked.push(route.request().postDataBuffer()!);
+    return route.fulfill({ status: 201, headers, json: { until: Date.now() + 86_400_000 } });
+  });
+  await press("All");
+  await page.locator("#expBtn").click();
+  for (const box of await page.locator("#expPop [data-keep]").all()) await box.uncheck();
+  await page.locator("#expFilm").click();
+  await film().waitFor();
+  await film().locator(".words summary").click();
+  await film().locator(".words li").first().waitFor();
+  for (const details of await film().locator(".words li details").all())
+    await details.evaluate((d) => ((d as HTMLDetailsElement).open = true));
+  const names = new Set([...fixture.projects, ...fixture.repos]);
+  const private_ = [
+    ...fixture.prompts.flatMap((p) => [p.x, p.a ?? "", ...(p.mx ?? []).map(([, text]) => text)]),
+    ...fixture.sessions.map((s) => s.title),
+    ...fixture.details,
+    ...fixture.commits.map((c) => c[3]),
+    ...fixture.prs.map((p) => p.x),
+    ...fixture.failMsgs,
+  ].filter((text) => text.length >= 12 && !names.has(text));
+  assert.ok(private_.length > 10);
+  const shown = await film().innerText();
+  const [file] = await saved("page");
+  const savedPage = JSON.stringify(exported(file));
+  await button("link").click();
+  await film().getByText("Copied the link.").waitFor();
+  const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+  const { fetch } = globalThis;
+  let shared: string;
+  try {
+    globalThis.fetch = async () => new Response(new Uint8Array(asked[0]));
+    Object.assign(globalThis, { location: link });
+    shared = JSON.stringify(await opened(link.hash.slice(1)));
+  } finally {
+    globalThis.fetch = fetch;
+    Reflect.deleteProperty(globalThis, "location");
+  }
+  for (const text of private_)
+    for (const [where, holds] of Object.entries({ shown, savedPage, shared }))
+      assert.ok(!holds.includes(text), `${where} holds ${JSON.stringify(text)}`);
+});
+
+test("a film blanks emails, keys and names, as a link does", async () => {
+  const data = structuredClone(fixture);
+  const key = `sk-ant-${"x7Kq2".repeat(6)}`;
+  data.prompts[0].x = `Write to ada.lovelace@example.org about the jam, as Grace Hopper on engine-7, with ${key}`;
+  Object.assign(data, { who: { users: ["Grace Hopper"], host: "engine-7" } });
+  const first = page;
+  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "email.html"))));
+  try {
+    await playing();
+    await film().locator(".words summary").click();
+    await film().locator(".words li").first().waitFor();
+    const shown = await film().innerText();
+    assert.ok(shown.includes("Write to [redacted email] about the jam"), "the prompt is there, blanked");
+    const [file] = await saved("page");
+    const savedPage = JSON.stringify(exported(file));
+    for (const text of ["lovelace", key, "Grace", "Hopper", "engine-7"])
+      for (const [where, holds] of Object.entries({ shown, savedPage }))
+        assert.ok(!holds.includes(text), `${where} holds ${text}`);
+  } finally {
+    await page.close();
+    usePage(first);
+  }
+});
+
+test("Copy a link shares the export, opening on its film", async () => {
+  const asked: Buffer[] = [];
+  await page.route(`${SHARE}/**`, async (route: Route) => {
+    const headers = { "access-control-allow-origin": "null", "access-control-allow-headers": "authorization" };
+    asked.push(route.request().postDataBuffer()!);
+    return route.fulfill({ status: 201, headers, json: { until: Date.now() + 86_400_000 } });
+  });
+  await playing();
+  await film().getByLabel("Title").fill("Jam prices");
+  await button("link").click();
+  await film().getByText("Copied the link.").waitFor();
+  const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+  const { fetch } = globalThis;
+  try {
+    globalThis.fetch = async () => new Response(new Uint8Array(asked[0]));
+    Object.assign(globalThis, { location: link });
+    const shared = (await opened(link.hash.slice(1))) as PageData;
+    assert.deepEqual(shared.init!.film, { title: "Jam prices" });
+    assert.equal(shared.calls.length, fixture.calls.length);
+  } finally {
+    globalThis.fetch = fetch;
+    Reflect.deleteProperty(globalThis, "location");
+  }
+});

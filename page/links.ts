@@ -40,8 +40,8 @@ export function readLinks() {
 /** Shares an export by a link, named `title` in the list, and copies it. Call
  * it as the button is pressed, for the browser to let it copy. It is blanked
  * here as a report is: a report too, for the markers and the search typed in
- * its page. */
-export async function copyLink(data: PageData, title: string) {
+ * its page. What came of it is told to `tell`, else said in Export. */
+export async function copyLink(data: PageData, title: string, tell: (text: string, failed?: boolean) => void = say) {
   if (working.value || env.share === null) return;
   working.value = true;
   said.value = null;
@@ -54,12 +54,12 @@ export async function copyLink(data: PageData, title: string) {
   try {
     const remembered = kept.keep({ title, ...(await sharing) });
     linkList.value = kept.known();
-    say(
+    tell(
       ((await copying) ? "Copied the link." : "The link is ready: copy it from the list.") +
         (remembered ? "" : " This browser cannot remember it: you can stop it only before you close this page."),
     );
   } catch (e) {
-    say((e as Error).message, true);
+    tell((e as Error).message, true);
   }
   working.value = false;
 }

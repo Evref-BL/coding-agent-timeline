@@ -286,11 +286,13 @@ export function environment(options: EnvironmentOptions): Environment {
     },
     ResizeObserver: class implements ResizeObserver {
       private readonly observer: ResizeObserver;
+      // Kept until it is disconnected: one that a surface makes each time it opens is let go.
+      private readonly cleanup = () => this.observer.disconnect();
       constructor(callback: ResizeObserverCallback) {
         this.observer = new win.ResizeObserver((entries) => {
           if (alive) callback(entries, this);
         });
-        cleanups.push(() => this.disconnect());
+        cleanups.push(this.cleanup);
       }
       observe(target: Element, settings?: ResizeObserverOptions) {
         this.observer.observe(target, settings);
@@ -300,6 +302,8 @@ export function environment(options: EnvironmentOptions): Environment {
       }
       disconnect() {
         this.observer.disconnect();
+        const at = cleanups.indexOf(this.cleanup);
+        if (at !== -1) cleanups.splice(at, 1);
       }
     },
     onLeave(callback) {

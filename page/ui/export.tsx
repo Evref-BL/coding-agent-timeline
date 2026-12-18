@@ -31,6 +31,7 @@ import { searchNow } from "../controls.ts";
 import { copyLink, linking, readLinks } from "../links.ts";
 import { Links } from "./links.tsx";
 import { Popover, closePopover } from "./popover.tsx";
+import { openFilm } from "./film.tsx";
 
 /** What the box shows of an export, and its page, packed once, with the
  * name it is saved under, taken with its data. */
@@ -219,6 +220,15 @@ function Contents() {
       <div class="row">
         <button class="btn" id="expPreview" disabled={changed} onClick={() => preview(snap)}>
           Preview
+        </button>
+        <button
+          class="btn"
+          id="expFilm"
+          disabled={changed}
+          title="Play what it holds as a film, to save as a video or share"
+          onClick={() => openFilm(d, $("expBtn"))}
+        >
+          Play
         </button>
         <button
           class="btn"

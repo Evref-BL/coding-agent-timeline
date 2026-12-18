@@ -606,17 +606,22 @@ export const exportName = () => {
 // The marks the report command leaves where it blanked a string, as
 // lib/redact.ts's BLANKED.
 export const BLANKED = /\[redacted (?:secret|email|user|host)\]/g;
-/** Saves an export's page under `name`, where the browser asks where. */
-export async function saveExport(html: string, name: string) {
+/** Saves an export's page, or a film's video, under `name`, where the browser asks where. */
+export async function saveExport(file: string | Blob, name: string) {
+  const video = name.endsWith(".mp4");
   if (env.window.showSaveFilePicker) {
     try {
       const h = await showSaveFilePicker({
         suggestedName: name,
-        types: [{ description: "Web page", accept: { "text/html": [".html"] } }],
+        types: [
+          video
+            ? { description: "Video", accept: { "video/mp4": [".mp4"] } }
+            : { description: "Web page", accept: { "text/html": [".html"] } },
+        ],
       });
       const w = await h.createWritable();
-      // oxlint-disable-next-line eslint/no-restricted-properties -- it writes the export to the file, as text
-      await w.write(html);
+      // oxlint-disable-next-line eslint/no-restricted-properties -- it writes the export to the file
+      await w.write(file);
       await w.close();
       return;
     } catch (e) {
@@ -624,7 +629,7 @@ export async function saveExport(html: string, name: string) {
     }
   }
   const a = env.document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  a.href = URL.createObjectURL(typeof file === "string" ? new Blob([file], { type: "text/html" }) : file);
   a.download = name;
   a.click();
   env.setTimeout(() => URL.revokeObjectURL(a.href), 60000);
