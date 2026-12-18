@@ -106,6 +106,44 @@ test("the live page answers its data only to who has its key, and builds again a
   }
 });
 
+test("the live page shows first the sessions at work, built before a page opens, then the others", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
+  // A session of 50 minutes ago, done since, and one at work.
+  const done = path.join(dir, "done.jsonl");
+  fs.writeFileSync(done, session("done", now - 3000).join(""));
+  const past = new Date((now - 2990) * 1000);
+  fs.utimesSync(done, past, past);
+  fs.writeFileSync(path.join(dir, "work.jsonl"), session("work", now - 60).join(""));
+  const served = await live({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
+  const { origin, hash } = new URL(served.url);
+  const key = hash.replace("#key=", "");
+  const data = async () =>
+    (await (await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })).json()) as LiveAnswer;
+  try {
+    // No page has opened yet.
+    let got = await data();
+    for (let i = 0; i < 300 && got.version === 0; i++) {
+      await new Promise((done) => setTimeout(done, 20));
+      got = await data();
+    }
+    assert.equal(got.version, 1);
+    assert.deepEqual(
+      got.data?.sessions.map((s) => s.uid ?? s.id),
+      ["work"],
+    );
+    assert.equal(got.whole, false);
+    for (let i = 0; i < 300 && !got.whole; i++) {
+      await new Promise((done) => setTimeout(done, 20));
+      got = await data();
+    }
+    assert.equal(got.whole, true);
+    assert.deepEqual(got.data?.sessions.map((s) => s.uid ?? s.id).sort(), ["done", "work"]);
+  } finally {
+    await served.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the live page says when there is no session yet", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
   // A session of yesterday.
@@ -115,10 +153,14 @@ test("the live page says when there is no session yet", async () => {
   const key = hash.replace("#key=", "");
   const events = listen(`${origin}/events?key=${key}`);
   try {
-    await events.next(0);
-    const got = (await (
-      await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })
-    ).json()) as LiveAnswer;
+    let got: LiveAnswer;
+    for (let version = 0; ;) {
+      version = await events.next(version);
+      got = (await (
+        await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })
+      ).json()) as LiveAnswer;
+      if (got.whole) break;
+    }
     assert.equal(got.data, null);
     assert.equal(got.problem, null);
   } finally {
@@ -202,7 +244,8 @@ test("a folder watched tells of the transcripts written in it, in folders made s
   const after = async (write: () => void) => {
     const was = changes;
     write();
-    for (let i = 0; i < 100 && changes === was; i++) await new Promise((done) => setTimeout(done, 20));
+    // The system tells of a change when it can: later on a busy machine.
+    for (let i = 0; i < 500 && changes === was; i++) await new Promise((done) => setTimeout(done, 20));
     return changes > was;
   };
   try {

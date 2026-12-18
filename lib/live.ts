@@ -13,12 +13,11 @@ import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { inWindow, scoped } from "./access.ts";
-import { build, ensureTemplate, loadPlugins } from "./build.ts";
+import { Worker } from "node:worker_threads";
+import { ensureTemplate, loadPlugins } from "./build.ts";
 import type { PageData } from "./data.ts";
-import { readAll } from "./discovery.ts";
-import { githubUser } from "./forges.ts";
 import { READERS } from "./hosts/index.ts";
+import type { BuildAnswer, BuildAsk } from "./live-build.ts";
 import type { Plugin, ResourcesNow } from "./types.ts";
 
 export interface LiveOptions {
@@ -50,15 +49,20 @@ export interface Live {
 }
 
 /** What the page is answered: the data's version, the data once there is
- * some, and why the last build failed, if it did. */
+ * some, whether it holds every session of the window yet or only those at
+ * work, and why the last build failed, if it did. */
 export interface LiveAnswer {
   version: number;
   since: number;
   data: PageData | null;
+  whole: boolean;
   problem: string | null;
 }
 
 const DAY = 86400;
+/** The sessions changed this many seconds before the server starts are at
+ * work: the page shows them first. */
+const AT_WORK = 600;
 /** How often a folder that cannot be watched is looked at again, in milliseconds. */
 const UNWATCHED = 10_000;
 const DIST = new URL(import.meta.url.endsWith(".ts") ? "../dist/" : "../", import.meta.url);
@@ -105,14 +109,15 @@ export async function live(o: LiveOptions): Promise<Live> {
   const files = Object.fromEntries(
     Object.entries(FILES).map(([at, [file, type]]) => [at, [fs.readFileSync(new URL(file, DIST)), type] as const]),
   );
-  // Asked once: each build would ask again, and wait for the answer.
-  const github = o.github === false ? null : githubUser();
   const since = () => o.since ?? Math.floor(Date.now() / 1000) - DAY;
+  const builder = thread();
   const pages = new Set<http.ServerResponse>();
   let built: PageData | null = null,
     told: Record<string, ResourcesNow> = {},
     asked = "",
-    answer: LiveAnswer = { version: 0, since: since(), data: null, problem: null },
+    answer: LiveAnswer = { version: 0, since: since(), data: null, whole: false, problem: null },
+    // Whether what is built holds every session of the window, not only those at work.
+    whole = false,
     // What /data answers, and what a version holds but its number.
     answered = JSON.stringify(answer),
     holds = "",
@@ -125,7 +130,7 @@ export async function live(o: LiveOptions): Promise<Live> {
 
   /** Makes a version of what is built and told, where it holds something new, and tells the pages. */
   const publish = (problem: string | null) => {
-    const next = { since: since(), data: built && withNow(built, told, Date.now() / 1000), problem };
+    const next = { since: since(), data: built && withNow(built, told, Date.now() / 1000), whole, problem };
     const text = JSON.stringify(next);
     if (text === holds) return;
     holds = text;
@@ -133,20 +138,44 @@ export async function live(o: LiveOptions): Promise<Live> {
     answered = JSON.stringify(answer);
     for (const page of pages) page.write(`data: ${answer.version}\n\n`);
   };
-  /** Builds again, once at a time, while a page looks. */
+  /**
+   * Builds, once at a time: from the start, the sessions at work, without
+   * asking GitHub, then every session of the window; then again as they
+   * change, while a page looks.
+   */
   const rebuild = async () => {
-    if (building || !stale || !pages.size || closed) return;
+    if (building || closed || (whole && (!stale || !pages.size))) return;
     building = true;
     stale = false;
     started = Date.now();
+    const first = answer.version === 0,
+      until = Math.ceil(Date.now() / 1000);
+    const ask: BuildAsk = {
+      since: since(),
+      until,
+      ...(first && { changed: until - AT_WORK }),
+      github: !first && o.github !== false,
+      plugins: plugins.map((plugin) => plugin.NAME),
+      depth: o.depth,
+      records: o.records,
+      cwd: o.cwd ?? process.cwd(),
+    };
     try {
-      built = await dataNow(o, since(), github, plugins);
-      publish(null);
+      const got = await builder.build(ask);
+      // Once every session was asked for, whatever came of it, only changes are built.
+      whole ||= !first;
+      if ("problem" in got) publish(got.problem);
+      else {
+        built = got.data === null ? null : (JSON.parse(got.data) as PageData);
+        publish(null);
+      }
     } catch (e) {
+      whole ||= !first;
       publish(e instanceof Error ? e.message : String(e));
     } finally {
       building = false;
-      if (stale) soon();
+      if (!whole && !closed) void rebuild();
+      else if (stale) soon();
     }
   };
   // A session at work writes all the time: a change is built a moment after
@@ -242,7 +271,6 @@ export async function live(o: LiveOptions): Promise<Live> {
     response.write(`data: ${answer.version}\n\n`);
     pages.add(response);
     request.on("close", () => pages.delete(response));
-    if (!built) stale = true;
     void ask().then(rebuild);
   });
   // A comment now and then keeps the stream open through what would close an idle one.
@@ -255,6 +283,8 @@ export async function live(o: LiveOptions): Promise<Live> {
     server.listen(o.port ?? 4342, "127.0.0.1", done);
   });
   const { port } = server.address() as AddressInfo;
+  // The first page is built before one opens.
+  void rebuild();
   return {
     url: `http://127.0.0.1:${port}/#key=${key}`,
     close: async () => {
@@ -262,6 +292,7 @@ export async function live(o: LiveOptions): Promise<Live> {
       for (const watcher of watchers) watcher.close();
       for (const each of [poll, keep, every]) if (each) clearInterval(each);
       if (timer) clearTimeout(timer);
+      await builder.close();
       for (const page of pages) page.end();
       const ended = new Promise((done) => server.close(done));
       server.closeAllConnections();
@@ -270,38 +301,32 @@ export async function live(o: LiveOptions): Promise<Live> {
   };
 }
 
-/** The page's data of the sessions active since `since`, up to now; null where there is none yet. */
-async function dataNow(
-  o: LiveOptions,
-  since: number,
-  github: string | null,
-  plugins: Plugin[],
-): Promise<PageData | null> {
-  const until = Math.ceil(Date.now() / 1000);
-  const scope = { ...(o.records ? { records: o.records } : { all: true }), since, until, cwd: o.cwd };
-  const found = scoped(
-    scope,
-    (sources) => readAll(sources, null, () => false, { lean: true }),
-    undefined,
-    plugins,
-  ).sessions.filter((s) => inWindow(s, scope));
-  if (!found.length) return null;
-  const blob = await build({
-    dir: o.cwd ?? process.cwd(),
-    memory: true,
-    ...(o.records && { records: o.records }),
-    plugins: plugins.map((plugin) => plugin.NAME),
-    page: {
-      sessions: new Set(found.map((s) => s.id)),
-      window: [since, until],
-      id: "live",
-      github,
-      depth: o.depth,
+/** A thread that builds, one build at a time; another if one fails. */
+function thread(): { build(ask: BuildAsk): Promise<BuildAnswer>; close(): Promise<void> } {
+  const entry = new URL(import.meta.url.endsWith(".ts") ? "./live-build.ts" : "./live-build.js", import.meta.url);
+  let worker: Worker | null = null;
+  return {
+    build: (ask) =>
+      new Promise((done, fail) => {
+        const w = (worker ??= new Worker(entry));
+        const end = (e: unknown) => {
+          w.off("message", answered);
+          if (worker === w) worker = null;
+          void w.terminate();
+          fail(e instanceof Error ? e : new Error(`the build stopped (${String(e)})`));
+        };
+        const answered = (got: BuildAnswer) => {
+          w.off("error", end).off("exit", end);
+          done(got);
+        };
+        w.once("message", answered).once("error", end).once("exit", end);
+        w.postMessage(ask);
+      }),
+    close: async () => {
+      await worker?.terminate();
+      worker = null;
     },
-  });
-  // Not a view kept of a time gone: the page reaches the present.
-  const { span: _, ...data } = JSON.parse(blob) as PageData;
-  return data;
+  };
 }
 
 /**
