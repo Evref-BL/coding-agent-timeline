@@ -1033,10 +1033,23 @@ coding-agent-timeline cost --by request --limit 10
 ```
 
 Then the agent opens some of the calls and requests that the answers point
-to, and reports each finding: what happened, its likely cause, a fix, and
-what the fix would save. It asks the person before it files or changes
-anything, and it keeps prompts and names out of an issue. An agent without
-the server can run the same commands.
+to, and judges by these rules, in order:
+
+- Its criteria come from the person's prompts in the turns it opened, each
+  quoted with its turn's reference.
+- Each finding cites the calls, turns or requests it rests on, by the
+  references the answers gave, in full so that `show` opens them.
+- Each finding is a problem, a warning or good.
+- The verdict of a tool, of cost or of a criterion is the severity of its
+  most severe finding, and is given with its findings.
+- What the records cannot tell, such as whether a result was right, is "no
+  signal", never a warning or a problem.
+
+It reports the criteria, then each tool and cost with its verdict and its
+findings: what happened, its likely cause, a fix, and what the fix would
+save. It ends with what the records could not tell. It asks the person
+before it files or changes anything, and it keeps prompts and names out of
+an issue. An agent without the server can run the same commands.
 
 ## References
 

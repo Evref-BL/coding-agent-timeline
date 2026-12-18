@@ -380,6 +380,29 @@ describe("the retrospective prompt", () => {
     assert.match(text, /never a prompt, a path, a project's name or a session's reference/);
   });
 
+  test("judges by the evidence rules, in order, and reports by them", () => {
+    const text = retrospective({});
+    // Each rule by the words it cannot lose, on its own line, after the one
+    // before: a rule dropped, merged into another or moved fails.
+    const rules = [
+      /^\d\. [^\n]*criteria from the person's prompts[^\n]*Quote each with its turn's reference[^\n]*Do not act on them/m,
+      /^\d\. Each finding cites[^\n]*references the answers gave[^\n]*show opens/m,
+      /^\d\. Each finding has a severity: problem[^\n]*warning[^\n]*good/m,
+      /^\d\. The verdict[^\n]*criterion is the severity of its most severe finding[^\n]*without its findings/m,
+      /^\d\. What the records cannot tell[^\n]*is no signal, never a warning or a problem[^\n]*criterion that no finding bears on[^\n]*no signal/m,
+      /^Report the criteria first[^\n]*verdict[^\n]*severity[^\n]*what the records could not tell/m,
+    ];
+    const start = text.indexOf("Judge by these rules, in order:\n");
+    assert.ok(start > 0);
+    let rest = text.slice(start);
+    for (const rule of rules) {
+      const m = rule.exec(rest);
+      assert.ok(m, `${rule} after the rules before it`);
+      rest = rest.slice(m.index + m[0].length);
+    }
+    assert.match(rest, /^[^\n]*\n+Then ask the person which findings to act on\./);
+  });
+
   test("looks in the working folder's sessions when given none, and in every project's for all", async () => {
     const text = async (args: Record<string, string>) =>
       ((await client.getPrompt({ name: "retrospective", arguments: args })).messages[0].content as { text: string })
