@@ -4,9 +4,9 @@ import { env } from "../environment.ts";
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { daysKept, type NamedLink } from "../../browser/share.ts";
-import { D, REPORT } from "../data.ts";
+import { REPORT } from "../data.ts";
 import { dfDay } from "../format.ts";
-import { dropLink, linkSaid, links, stopLink } from "../links.ts";
+import { dropLink, keepName, linkSaid, links, nameKnown, stopLink } from "../links.ts";
 import { Copy } from "./parts.tsx";
 import { removeRow } from "./popover.tsx";
 
@@ -57,8 +57,9 @@ export function Links() {
     if (said) told.current?.scrollIntoView({ block: "nearest" });
   }, [said]);
   if (env.share === null) return null;
-  // Your name is blanked in a report already, and an export does not say whose it is.
-  const blanked = REPORT || D.who ? "Secrets, emails and your name" : "Secrets and emails";
+  // A report blanks your name already. An export blanks it where the page
+  // knows it, unless Export keeps it.
+  const blanked = REPORT || (nameKnown && !keepName.value) ? "Secrets, emails and your name" : "Secrets and emails";
   return (
     <>
       <p ref={told} class={said?.failed ? "note warn" : "note"} role="status" id="expLinkSaid">

@@ -28,6 +28,30 @@ test("the home folder reads ~, however a path writes it", () => {
   assert.equal(mac.count + win.count, 2, "the home folder is rewritten, not counted");
 });
 
+test("the home folder reads ~ where a label cut it", () => {
+  const r = redactor({ home: "/Users/jane.doe" });
+  assert.equal(r("cd /Users/jane.d…"), "cd ~…");
+  assert.equal(r("ls '/tmp/-Users-jane-do…"), "ls '/tmp/~…");
+  assert.equal(r("cd /Users/jane.doe2…"), "cd /Users/[redacted user]", "another's, of a longer name");
+  assert.equal(r("cd /Users/ada…"), "cd /Users/[redacted user]");
+  assert.equal(r("cd /Users/jane.d"), "cd /Users/[redacted user]", "not cut: another's");
+  const win = redactor({ home: "C:\\Users\\Jane Doe" });
+  for (const text of [
+    "C:\\Users\\Jane D…",
+    "c:/users/jane d…",
+    "/c/Users/Jane…",
+    "C:\\\\Users\\\\J…",
+    "C--Users-Jane-Do…",
+  ])
+    assert.equal(win(`dir "${text}`), `dir "~…`, text);
+  assert.equal(
+    win("dir C:\\Users\\Ada Lovelace\\x C:\\Users\\Ada L…"),
+    "dir C:\\Users\\[redacted user]\\x C:\\Users\\[redacted user]…",
+  );
+  for (const home of ["", "~", "/", "/Users/jane/"])
+    assert.equal(redactor({ home })("a… null b…"), "a… null b…", JSON.stringify(home));
+});
+
 test("another home folder keeps its place, without whose it is", () => {
   const r = redactor({ home: "/Users/jane.doe" });
   const user = "[redacted user]";
