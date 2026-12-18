@@ -9,6 +9,7 @@ import type { LeftOut, PageData } from "../../lib/data.ts";
 import { D, EXPORT_KEEP, PLUGINS, REPORT } from "../data.ts";
 import { fmt } from "../format.ts";
 import { $ } from "../dom.ts";
+import { opens } from "../open.ts";
 import { state, view } from "../state.ts";
 import {
   BLANKED,
@@ -279,6 +280,7 @@ const Export = () => (
 // The export in a frame over the page, as someone opening the file sees it:
 // a modal dialog, which the page's keys wait for.
 const previewed = signal<{ html: string; name: string; id: string; data: PageData } | null>(null);
+opens(previewed);
 /** Previews the export the box shows, and closes the box. */
 async function preview(snap: Snapshot) {
   const html = await snap.file;

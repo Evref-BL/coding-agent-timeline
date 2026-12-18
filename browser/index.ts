@@ -101,6 +101,10 @@ export function createTimeline(options: TimelineOptions): Timeline {
   let notify = options.onSelect,
     notifyView = options.onView,
     notifyTime = options.onTime,
+    notifyBusy = options.onBusy,
+    // Whether the core has something open, and what the host was last told.
+    busy = false,
+    told = false,
     alive = true,
     programmatic = 0,
     ref: string | null = null,
@@ -108,6 +112,15 @@ export function createTimeline(options: TimelineOptions): Timeline {
     known = { from: 0, to: 0 },
     time: number | null = null;
   let now: Generation | null = null;
+  // The host hears of it as soon as the core's own work is done, before a
+  // task of the host's can replace the data: a dialog that opens as a popover
+  // closes is no change, and the host may replace the data as it hears.
+  const tellBusy = () =>
+    win.queueMicrotask(() => {
+      if (!alive || busy === told) return;
+      told = busy;
+      notifyBusy?.(told);
+    });
 
   const live = (): Generation & { core: Core } => {
     if (!alive || !now?.core) throw new Error("The timeline has been destroyed");
@@ -195,6 +208,11 @@ export function createTimeline(options: TimelineOptions): Timeline {
         notifyView?.(view);
       };
       env.timeAsked = notifyTime ? (at) => notifyTime?.(at) : null;
+      env.busyChanged = (open) => {
+        if (now !== made) return;
+        busy = open;
+        tellBusy();
+      };
       made.core.setTime(time);
       return made;
     } catch (error) {
@@ -247,7 +265,7 @@ export function createTimeline(options: TimelineOptions): Timeline {
     alive = false;
     const last = now;
     now = null;
-    notify = notifyView = notifyTime = undefined;
+    notify = notifyView = notifyTime = notifyBusy = undefined;
     try {
       if (last) retire(last);
     } finally {
@@ -260,6 +278,8 @@ export function createTimeline(options: TimelineOptions): Timeline {
     for (const [name, container] of initial) mounted.set(name, open(name, container));
     now = start(first, [...mounted.values()], prefs);
     ref = (known = now.core!.getView()).ref;
+    busy = now.core!.busy();
+    tellBusy();
   } catch (error) {
     for (const mount of mounted.values()) mount.release();
     mounted.clear();
@@ -360,6 +380,9 @@ export function createTimeline(options: TimelineOptions): Timeline {
       const shown = core.getView();
       ref = shown.ref;
       known = shown;
+      // What the new core opens on, as the film its data asks for.
+      busy = core.busy();
+      tellBusy();
       (old as Generation).core = null;
       try {
         old.env.destroy();

@@ -129,6 +129,30 @@ fails to start on it, leaves everything as it was, preferences included.
 Give it each new snapshot of a dataset that grows: it rebuilds the view
 each time, in about 70 ms for 500 sessions.
 
+New data closes what the person has open: a popover such as Export, a
+dialog, Align, the film, the picture of a moment. `onBusy` receives true
+when one opens, the film the data opens on included, and false when none is
+left. It is told once the timeline's own work is done, so a host can keep
+its new data until then, and give it from the callback:
+
+```ts
+let busy = false,
+  waiting: unknown = null;
+const timeline = createTimeline({
+  data: dataset,
+  onBusy(now) {
+    busy = now;
+    if (busy || !waiting) return;
+    timeline.replaceData(waiting);
+    waiting = null;
+  },
+});
+function update(data: unknown) {
+  if (busy) waiting = data;
+  else timeline.replaceData(data);
+}
+```
+
 ## Selection and view
 
 `select(ref)` opens an existing reference, returning false if it cannot

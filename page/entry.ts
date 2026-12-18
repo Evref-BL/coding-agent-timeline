@@ -11,6 +11,13 @@ import { drawAll, clearHighlights } from "./draw.ts";
 import { showTime } from "./cursor.ts";
 import { captureView, recallView, type SavedView } from "./markers.ts";
 import { typed, typeSearch, searchNow } from "./controls.ts";
+import { effect } from "@preact/signals";
+import { env } from "./environment.ts";
+import { anyOpen } from "./open.ts";
+
+effect(() => env.busyChanged(anyOpen.value));
+/** Whether the person has something open that new data would close. */
+export const busy = () => anyOpen.value;
 
 export function getView(): TimelineView {
   const target = state.pick ?? (state.sel >= 0 ? { k: "turn" as const, i: state.sel } : null);

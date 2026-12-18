@@ -103,3 +103,21 @@ test("the live page needs the key its address holds", async ({ page }) => {
   await page.goto(served.url.replace(/#key=.*/, "#key=wrong"));
   await expect(page.locator("#live")).toContainText("Open the address that coding-agent-timeline live printed");
 });
+
+test("a new version waits while something is open, and shows once it closes", async ({ page }) => {
+  await page.goto(served.url);
+  const status = page.locator("#live");
+  await expect(status).toContainText("Updated at");
+  await page.locator("#expBtn").click();
+  const box = page.locator("#expPop");
+  await expect(box).toBeVisible();
+  const loaded = page.waitForResponse((response) => response.url().endsWith("/data"));
+  fs.appendFileSync(file, line({ type: "call", t: now - 60, id: "c2", name: "shell", input: { command: "ls" } }));
+  await loaded;
+  await expect(status).toContainText("Newer data shows once you close what is open.");
+  await expect(box).toBeVisible();
+  await expect(page.locator("#sub")).toContainText("1 tool call");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#sub")).toContainText("2 tool calls");
+  await expect(status).not.toContainText("Newer data");
+});

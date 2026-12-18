@@ -28,8 +28,10 @@ let timeline: Timeline | null = null,
   note = "",
   problem: string | null = null,
   trouble: string | null = null,
-  // Whether the person holds the timeline, and the version that waits for its release.
+  // Whether the person holds the timeline or has something open on it, and
+  // the version that waits until they are done.
   pressed = false,
+  busy = false,
   waiting: LiveAnswer | null = null;
 
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" }),
@@ -37,6 +39,7 @@ const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" }),
 
 function render() {
   const parts: (string | Node)[] = [trouble ?? note];
+  if (waiting && busy && !trouble) parts.push("Newer data shows once you close what is open.");
   if (timeline && !following) {
     const button = document.createElement("button");
     button.textContent = "Follow the present";
@@ -80,9 +83,19 @@ const release = () => {
   pressed = false;
   setTimeout(() => {
     const got = waiting;
+    if (!got || pressed) return;
     waiting = null;
-    if (got && !pressed) show(got);
+    show(got);
   });
+};
+// A version that comes while something is open waits until it closes: new
+// data would close it.
+const onBusy = (now: boolean) => {
+  busy = now;
+  const got = waiting;
+  if (busy || !got) return render();
+  waiting = null;
+  show(got);
 };
 addEventListener("pointerup", release);
 addEventListener("pointercancel", release);
@@ -109,9 +122,9 @@ async function load(): Promise<boolean> {
 
 function show(got: LiveAnswer) {
   if (got.version === shown) return;
-  if (pressed) {
+  if (pressed || busy) {
     waiting = got;
-    return;
+    return render();
   }
   shown = got.version;
   problem = got.problem;
@@ -126,7 +139,7 @@ function show(got: LiveAnswer) {
   built = Date.now() / 1000;
   try {
     if (!timeline) {
-      timeline = mountTimeline(host, { data: got.data, onView });
+      timeline = mountTimeline(host, { data: got.data, onView, onBusy });
       // From the time asked for, to now.
       end = Date.now() / 1000;
       timeline.setView({ from: Math.min(got.since, end - 3600), to: end, ref: null });
@@ -143,8 +156,9 @@ function show(got: LiveAnswer) {
   render();
 }
 
-// The range moves with the present between updates too.
-setInterval(() => !pressed && stillFollowing() && follow(), 5000);
+// The range moves with the present between updates too, unless something
+// open shows what is in it.
+setInterval(() => !pressed && !busy && stillFollowing() && follow(), 5000);
 
 // Each version the server tells of is loaded, one after the other, once it
 // takes the key.

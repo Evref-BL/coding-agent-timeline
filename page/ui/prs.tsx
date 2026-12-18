@@ -10,6 +10,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { render } from "./render.ts";
 import { $ } from "../dom.ts";
+import { opens } from "../open.ts";
 import { env } from "../environment.ts";
 import { D, cap, noun } from "../data.ts";
 import { dfDay, dateOf, fmtUsd, fmtWork, prNum } from "../format.ts";
@@ -41,6 +42,7 @@ const open = signal(false),
   // week's whole spend by pull request; Two groups the first two.
   measure = signal<"cost" | "size" | "all">("cost"),
   groupMeasure = signal<"cost" | "size">("cost");
+opens(open);
 export function openPrs(from: Element | null = env.active()) {
   env.adopt($("prsSheet"), from);
   open.value = true;

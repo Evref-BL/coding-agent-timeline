@@ -15,6 +15,8 @@ it in a browser. The page is there until you stop the command with Ctrl+C.
 - **It follows the present.** The range ends now, and moves on as time goes.
 - **Move back in time** and the range stays where you put it.
   **Follow the present** brings it back.
+- **What you open stays open.** While a dialog, Align, the film or the
+  picture of a moment is open, the page shows newer data once you close it.
 - **The sessions at work come first.** The command reads them as it starts,
   before the page opens, then the other sessions of the range.
 - **A session at work shows within seconds.** The page is built again a moment

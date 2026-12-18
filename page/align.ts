@@ -40,6 +40,7 @@ import { dateOf, dfDay, fmt, fmtAmount, fmtDur, fmtN, fmtUsd, fmtWork } from "./
 import { colors, markOn, settleView, state, view, type Range } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $, actx, alignC, tip } from "./dom.ts";
+import { opens } from "./open.ts";
 import { AXIS, GUTTER, VK, dpr, kRow, sessionLane } from "./layout.ts";
 import { itemKey, repoBusy, repoFirst, repoKey, repoLast, shownItem, shownRepo, shownSession } from "./lanes.ts";
 import { PALETTE, fitText, laneColors } from "./draw.ts";
@@ -493,6 +494,7 @@ interface Aligned {
   related: boolean;
 }
 const aligned = signal<Readonly<Aligned> | null>(null);
+opens(aligned);
 /** What Align aligns and in what order, which the bar over its view, in
  * ui/align.tsx, shows: null while it is closed. */
 export const alignOpen: ReadonlySignal<Readonly<Aligned> | null> = aligned;
