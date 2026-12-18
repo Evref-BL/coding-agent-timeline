@@ -110,3 +110,18 @@ test("Moment and Align take the timeline's place in turn", async () => {
   assert.equal(await page.evaluate(() => document.activeElement!.id), "momentBtn");
   assert.deepEqual(errors, []);
 });
+
+test("a moment that fits does not scroll, whatever its size", async () => {
+  await press("Day");
+  await page.locator("#momentBtn").click();
+  const box = moment().locator(".parts");
+  await box.waitFor();
+  for (const width of [1000, 1200])
+    for (let height = 600; height <= 760; height += 8) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const overflow = await box.evaluate((b) => b.scrollHeight - b.clientHeight);
+      assert.equal(overflow, 0, `at ${width}x${height}px`);
+    }
+  assert.deepEqual(errors, []);
+});

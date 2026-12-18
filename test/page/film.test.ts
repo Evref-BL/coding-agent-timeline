@@ -141,6 +141,8 @@ const layout = () =>
         topLeft: top.left - outer.left,
         topWidth: Math.round(top.width) - box.clientWidth,
         scrolls: box.scrollHeight > box.clientHeight + 1,
+        // How far the box scrolls.
+        overflow: box.scrollHeight - box.clientHeight,
         stage: [stage.top - outer.top, stage.bottom - outer.top],
         bottom: bottom.bottom - outer.bottom,
         height: box.clientHeight,
@@ -167,6 +169,9 @@ test("the picture fits under the bar, its stage scrolling between the header and
     });
   await page.setViewportSize({ width: 390, height: 664 });
   await fitted();
+  // And turned on its side, the controls narrower.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await fitted();
   // Too low for all of it: the stage scrolls, its canvas no taller than what is in view.
   await page.setViewportSize({ width: 1440, height: 420 });
   await fitted();
@@ -183,14 +188,73 @@ test("the picture fits under the bar, its stage scrolling between the header and
   at = await layout();
   assert.ok(Math.abs(at.bottom) < 1, `the captions stay at its foot: ${JSON.stringify(at)}`);
   assert.ok(at.stage[0] >= 0 && at.stage[1] <= at.height + 1, "the stage's canvas stays in view");
-  assert.ok(
+  assert.deepEqual(errors, []);
+});
+
+/** Waits for the frame after next, when the film has fitted itself to a new size. */
+const settled = () =>
+  page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+/** A hash of each row of the stage canvas's pixels. */
+const stageRows = () =>
+  film()
+    .locator("canvas[data-part=stage]")
+    .evaluate((c: HTMLCanvasElement) => {
+      const data = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data,
+        rows: number[] = [];
+      for (let y = 0; y < c.height; y++) {
+        let hash = 0;
+        for (let x = y * c.width * 4; x < (y + 1) * c.width * 4; x++) hash = (hash * 31 + data[x]) | 0;
+        rows.push(hash);
+      }
+      return rows;
+    });
+
+test("a scrolled stage is drawn where it is scrolled to, paused too", async () => {
+  // The picture 960 pixels wide: half the video's width, a scale floats hold
+  // exactly, so that both draws put each edge on the same pixel.
+  const wide = 992;
+  await page.setViewportSize({ width: wide, height: 1400 });
+  await press("All");
+  await page.locator("#playBtn").click();
+  await film().waitFor();
+  await button("play").click();
+  await position().fill(String(20_000));
+  await settled();
+  const whole = await stageRows();
+  // As wide, lower: the stage scrolls, and is drawn again as it scrolls.
+  await page.setViewportSize({ width: wide, height: 760 });
+  await settled();
+  const at = await layout();
+  assert.ok(at.scrolls);
+  assert.equal(
     await film()
-      .locator("canvas[data-part=stage]")
-      .evaluate(
-        (c: HTMLCanvasElement) => new Set(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data).size > 10,
-      ),
-    "the stage is drawn where it is scrolled to",
+      .locator(".parts")
+      .evaluate((box) => box.clientWidth),
+    960,
   );
+  await film()
+    .locator(".parts")
+    .evaluate((box) => box.scrollTo(0, 137));
+  await settled();
+  const seen = await stageRows();
+  assert.ok(seen.length < whole.length);
+  assert.deepEqual(seen, whole.slice(137, 137 + seen.length));
+  assert.deepEqual(errors, []);
+});
+
+test("a film that fits does not scroll, whatever its height", async () => {
+  await press("Day");
+  await page.locator("#playBtn").click();
+  await film().waitFor();
+  await button("play").click();
+  for (let height = 600; height <= 700; height += 3) {
+    await page.setViewportSize({ width: 1600, height });
+    await settled();
+    const at = await layout();
+    assert.ok(at.overflow === 0 && Math.abs(at.extra) <= 1, `at ${height}px: ${JSON.stringify(at)}`);
+    assert.ok(at.controls, `at ${height}px the controls show`);
+  }
   assert.deepEqual(errors, []);
 });
 

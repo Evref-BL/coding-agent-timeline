@@ -533,20 +533,20 @@ function arranged(cards: Card[], { x, width, bottom }: Column, all: boolean) {
     }
     shown = cards.filter((card) => !out.has(card));
   }
-  // The room left goes to their rows, one each in turn.
+  // The room left goes to their rows, one each in turn: a row that is opening
+  // takes the part of one it holds.
   for (let more = true; more;) {
     more = false;
     for (const card of shown) {
-      const has = given.get(card)!;
-      if (has < card.rows && height + ROW <= room) {
-        given.set(card, has + 1);
-        height += ROW;
+      const has = given.get(card)!,
+        step = Math.min(1, card.rows - has);
+      if (step > 0 && height + step * ROW <= room) {
+        given.set(card, has + step);
+        height += step * ROW;
         more = true;
       }
     }
   }
-  // A card's rows as it fills them may be part of one.
-  for (const card of shown) given.set(card, Math.min(given.get(card)!, card.rows));
   const scale = Math.min(1, room / height);
   let y = STAGE.top;
   return {

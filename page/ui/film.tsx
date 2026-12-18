@@ -108,18 +108,31 @@ function FilmDialog({ s }: { s: Shown }) {
   useLayoutEffect(() => {
     const d = dialog.current!,
       bar = d.querySelector<HTMLElement>(".bar")!;
+    const film = d.querySelector<HTMLElement>(".film")!,
+      row = film.querySelector<HTMLElement>(".row")!;
+    // In whole pixels: the parts, each a whole number of pixels tall, then fit in it.
     const fit = () => {
-      const film = d.querySelector<HTMLElement>(".film"),
-        row = film?.querySelector<HTMLElement>(".row");
-      if (!film || !row) return;
       const above = film.getBoundingClientRect().top - d.getBoundingClientRect().top + d.scrollTop;
-      d.style.setProperty("--room", `${Math.max(120, d.clientHeight - above - row.offsetHeight - 24)}px`);
+      d.style.setProperty("--room", `${Math.max(120, Math.floor(d.clientHeight - above - row.offsetHeight - 24))}px`);
     };
     fit();
-    const observer = new env.ResizeObserver(fit);
-    observer.observe(d);
-    observer.observe(bar);
-    return () => observer.disconnect();
+    // The controls take another line as the picture narrows: they are watched too. Fitted
+    // at the next frame, so that a fit is not itself a change the observer waits on.
+    let queued = false,
+      live = true;
+    const observer = new env.ResizeObserver(() => {
+      if (queued) return;
+      queued = true;
+      env.requestAnimationFrame(() => {
+        queued = false;
+        if (live) fit();
+      });
+    });
+    for (const watched of [d, bar, row]) observer.observe(watched);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
   }, [said]);
   // The button a video was made with gets the focus back, where it held it.
   useLayoutEffect(() => {
@@ -263,8 +276,18 @@ function paint(box: HTMLElement | null, film: Film, look: Look, position: number
     width = Math.round(shown * ratio),
     css = shown / SIZE.width,
     at = Math.min(position, film.length);
-  // Each part is a whole number of the page's pixels tall: they meet with no seam.
-  const tall = (part: Part) => Math.max(1, Math.round(heightOf(part, end) * css));
+  // Each part is a whole number of the page's pixels tall, so that they meet
+  // with no seam, and all three no taller than the picture: rounded at their
+  // edges, the last one down.
+  const toStage = heightOf("top", end),
+    toBottom = toStage + heightOf("stage", end),
+    edges = [
+      Math.round(toStage * css),
+      Math.round(toBottom * css),
+      Math.floor((toBottom + heightOf("bottom", end)) * css),
+    ];
+  const tall = (part: Part) =>
+    Math.max(1, part === "top" ? edges[0] : part === "stage" ? edges[1] - edges[0] : edges[2] - edges[1]);
   const draw = (canvas: HTMLCanvasElement, part: Part, from: number, high: number) => {
     const height = Math.max(1, Math.round(high * ratio));
     if (canvas.width !== width || canvas.height !== height) {
