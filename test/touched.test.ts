@@ -39,11 +39,18 @@ function put(home: string, cwd: string, id: string, lines: readonly unknown[], s
   fs.utimesSync(file, last, last);
 }
 
-const got = (o: FilesOptions = {}) => {
-  const a = files({ all: true, until: FIRST, ...o });
+/** An answer, its paths written with /, as the asserts write them. */
+const slashed = (a: ReturnType<typeof files>): FilesAnswer => {
   assert.ok(!isMissing(a), JSON.stringify(a));
-  return a as FilesAnswer;
+  const s = (p: string) => p.split(path.sep).join("/");
+  const got = a as FilesAnswer;
+  return {
+    ...got,
+    files: got.files?.map((f) => ({ ...f, path: s(f.path) })),
+    sessions: got.sessions?.map((x) => ({ ...x, path: s(x.path), before: x.before?.map(s) })),
+  };
 };
+const got = (o: FilesOptions = {}) => slashed(files({ all: true, until: FIRST, ...o }));
 
 before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-touched-")));
@@ -190,7 +197,7 @@ test("calls --file keeps the calls that touched the file", () => {
 });
 
 test("a call of a file tool that failed touched nothing", () => {
-  const a = files({ project: "lab" }) as FilesAnswer;
+  const a = slashed(files({ project: "lab" }));
   assert.deepEqual(
     a.files!.map((f) => [f.path, f.reads, f.edits]),
     [
@@ -201,7 +208,7 @@ test("a call of a file tool that failed touched nothing", () => {
 });
 
 test("what a subagent read in the turn, before the edit, is read before it", () => {
-  const a = files({ project: "lab", files: ["lib/z.ts"] }) as FilesAnswer;
+  const a = slashed(files({ project: "lab", files: ["lib/z.ts"] }));
   assert.deepEqual(
     a.sessions!.map((s) => [s.session, s.before]),
     [[`claude:${D}`, ["lib/x.ts"]]],

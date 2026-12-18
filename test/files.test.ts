@@ -2,12 +2,21 @@
 // servers of files, Codex's patches and plain shell commands.
 import assert from "node:assert/strict";
 import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { fileMatcher, shownPath, touchesOf, type Touched } from "../lib/files.ts";
 
 const at = "/work/shop";
+/** A path in this system's form, as a transcript of it gives it; and back
+ * in the form the asserts write, without a drive. */
+const native = (p: string) => (p.startsWith("/") ? path.resolve(p) : path.normalize(p));
+const posix = (p: string) =>
+  p
+    .replace(/^[A-Za-z]:/, "")
+    .split(path.sep)
+    .join("/");
 const touches = (name: string, input: unknown, cwd: string | null = at) =>
-  touchesOf(name, input, cwd).map((t: Touched) => `${t.touch} ${t.path}`);
+  touchesOf(name, input, cwd).map((t: Touched) => `${t.touch} ${posix(t.path)}`);
 
 test("the hosts' file tools touch the file their arguments name", () => {
   assert.deepEqual(touches("Read", { file_path: "/work/shop/lib/price.ts" }), ["read /work/shop/lib/price.ts"]);
@@ -77,7 +86,7 @@ test("a plain shell command reads, searches and edits the files its words name",
   assert.deepEqual(bash("npm test > /dev/null 2>&1"), []);
   // cd moves the folder for what follows.
   assert.deepEqual(bash("cd lib && cat price.ts"), ["read /work/shop/lib/price.ts"]);
-  assert.deepEqual(bash("cat ~/notes.md"), [`read ${os.homedir()}/notes.md`]);
+  assert.deepEqual(bash("cat ~/notes.md"), [`read ${posix(os.homedir())}/notes.md`]);
 });
 
 test("a shell word with a variable, a substitution or a glob names no file", () => {
@@ -103,23 +112,23 @@ test("the same file touched the same way counts once", () => {
 });
 
 test("a path shows from the session's folder, else from the home folder", () => {
-  assert.equal(shownPath("/work/shop/lib/a.ts", "/work/shop"), "lib/a.ts");
-  assert.equal(shownPath("/work/shop", "/work/shop"), ".");
-  assert.equal(shownPath("/work/shopper/a.ts", "/work/shop"), "/work/shopper/a.ts");
-  assert.equal(shownPath(`${os.homedir()}/x/a.ts`, "/work/shop"), "~/x/a.ts");
-  assert.equal(shownPath("lib/a.ts", "/work/shop"), "lib/a.ts");
+  const shown = (p: string, folder: string) => posix(shownPath(native(p), native(folder)));
+  assert.equal(shown("/work/shop/lib/a.ts", "/work/shop"), "lib/a.ts");
+  assert.equal(shown("/work/shop", "/work/shop"), ".");
+  assert.equal(shown("/work/shopper/a.ts", "/work/shop"), "/work/shopper/a.ts");
+  assert.equal(shownPath(path.join(os.homedir(), "x", "a.ts"), native("/work/shop")), path.join("~", "x", "a.ts"));
+  assert.equal(shown("lib/a.ts", "/work/shop"), "lib/a.ts");
 });
 
 test("a file asked for matches its whole path, or any path ending with it", () => {
-  const relative = fileMatcher(["lib/store.ts"])!;
-  assert.ok(relative("/work/shop/lib/store.ts"));
-  assert.ok(relative("/work/shop/.worktrees/try/lib/store.ts"));
-  assert.ok(relative("lib/store.ts"));
-  assert.ok(!relative("/work/shop/lib/mystore.ts"));
-  const absolute = fileMatcher(["/work/shop/lib/store.ts"])!;
-  assert.ok(absolute("/work/shop/lib/store.ts"));
-  assert.ok(!absolute("/work/other/lib/store.ts"));
-  assert.ok(fileMatcher(["./lib/"])!("/work/shop/lib"));
+  const matches = (asked: string, p: string) => fileMatcher([asked])!(native(p));
+  assert.ok(matches("lib/store.ts", "/work/shop/lib/store.ts"));
+  assert.ok(matches("lib/store.ts", "/work/shop/.worktrees/try/lib/store.ts"));
+  assert.ok(matches("lib/store.ts", "lib/store.ts"));
+  assert.ok(!matches("lib/store.ts", "/work/shop/lib/mystore.ts"));
+  assert.ok(matches("/work/shop/lib/store.ts", "/work/shop/lib/store.ts"));
+  assert.ok(!matches("/work/shop/lib/store.ts", "/work/other/lib/store.ts"));
+  assert.ok(matches("./lib/", "/work/shop/lib"));
   assert.equal(fileMatcher([" "]), null);
 });
 
@@ -187,7 +196,7 @@ test("only an MCP server of this machine's files touches them", () => {
 });
 
 test("a file asked for above the folder matches from where it names one", () => {
-  assert.ok(fileMatcher(["../lib/a.ts"])!("/work/shop/lib/a.ts"));
+  assert.ok(fileMatcher(["../lib/a.ts"])!(native("/work/shop/lib/a.ts")));
   assert.throws(() => fileMatcher(["."]), /takes a file/);
   assert.throws(() => fileMatcher(["../"]), /takes a file/);
 });

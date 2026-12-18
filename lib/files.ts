@@ -152,7 +152,7 @@ const UNKNOWN = path.resolve("/", "\u0000");
  * cannot be trusted. */
 function whole(p: string, at: string, lost = false): string | null {
   const named = homed(p.replace(/\\\$/g, "$"));
-  if (path.isAbsolute(named)) return path.normalize(named);
+  if (path.isAbsolute(named)) return path.resolve(named);
   if (lost || at.startsWith(UNKNOWN + path.sep)) return null;
   return at === UNKNOWN ? path.normalize(named) : path.resolve(at, named);
 }
@@ -298,7 +298,7 @@ export function shownPath(p: string, folder: string | null): string {
   if (!path.isAbsolute(p)) return p;
   if (folder && (p === folder || p.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep)))
     return path.relative(folder, p) || ".";
-  const home = os.homedir();
+  const home = path.resolve(os.homedir());
   return p === home || p.startsWith(home + path.sep) ? "~" + p.slice(home.length) : p;
 }
 
@@ -311,15 +311,16 @@ export function fileMatcher(given: readonly string[]): ((p: string) => boolean) 
   const tests = asked.map((g) => {
     const named = homed(g);
     if (path.isAbsolute(named)) {
-      const exact = path.normalize(named).replace(/(.)\/$/, "$1");
+      const exact = path.resolve(named);
       return (p: string) => p === exact;
     }
+    // In this system's separators, as the paths it is matched against.
     const end = path
       .normalize(named)
-      .replace(/^(?:\.\.?(?:\/|$))+/, "")
-      .replace(/\/$/, "");
+      .replace(/^(?:\.\.?(?:[\\/]|$))+/, "")
+      .replace(/[\\/]$/, "");
     if (!end) throw new ArgumentError("takes a file, such as lib/store.ts, not a folder above it", "file");
-    return (p: string) => p === end || p.endsWith("/" + end);
+    return (p: string) => p === end || p.endsWith(path.sep + end);
   });
   return (p) => tests.some((t) => t(p));
 }
