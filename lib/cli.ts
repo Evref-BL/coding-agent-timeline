@@ -91,9 +91,12 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${" ".repeat(TIMELINE.length)}        [--limit N]
        ${TIMELINE} show REF [--size CHARS] [--page FILE]
        ${TIMELINE} resolve REF [--page FILE]
-       ${TIMELINE} calls [--tool NAME]... [--args WORDS]... [--who WHO] [--failed] [--by DIM]... [--split TIME]
+       ${TIMELINE} calls [--tool NAME]... [--args WORDS]... [--who WHO] [--failed] [--file PATH]... [--by DIM]...
+       ${" ".repeat(TIMELINE.length)}       [--split TIME] [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME]
+       ${" ".repeat(TIMELINE.length)}       [--until TIME] [--limit N] [--page FILE]
+       ${TIMELINE} files [--file PATH]... [--touch TOUCH]...
        ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
-       ${" ".repeat(TIMELINE.length)}       [--limit N] [--page FILE]
+       ${" ".repeat(TIMELINE.length)}       [--limit N]
        ${TIMELINE} cost [--who WHO] [--basis BASIS] [--by DIM]... [--order ORDER] [--of REF] [--split TIME]
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}      [--limit N] [--page FILE]
@@ -204,7 +207,7 @@ its own script and nothing else: nothing the sender wrote runs on your machine."
   --open           open it once written, in the app that opens .html files
 
 ${wrap(
-  "sessions, search, show, resolve, calls, cost, events and prs answer an agent's questions about this machine's past sessions, or a page's, \
+  "sessions, search, show, resolve, calls, files, cost, events and prs answer an agent's questions about this machine's past sessions, or a page's, \
 in one line of JSON. They tell the person's own words from what the host adds to them, name each session, message and call by \
 a reference that show and resolve take back, and blank strings shaped like secrets. docs/agent-access.md says what \
 each answers. page writes the timeline page of what they found, for the person to open. records writes the sessions \
@@ -250,11 +253,17 @@ ${option(
                    matches them; given again, those holding either
   --who WHO        calls and cost: agent (the session's own) or subagent
   --failed         only the calls that failed
+  --file PATH      calls and files: of this file, by its whole path or the
+                   end of one, such as lib/store.ts; may be given again
   --by DIM         count the calls by tool, day, week, hour, session,
                    project, failure (its class) or pattern instead; may be
                    given twice, as day then tool
   --split TIME     count each side of a time apart, with its sessions and
                    turns, by tool unless --by says otherwise
+  files            the files the calls read, searched or edited, most touched
+                   first; with --file, the sessions that touched it, each with
+                   the files it read or searched before it first edited it
+  --touch TOUCH    files only: read, search or edit; may be given again
   cost             what the model requests would cost at API list prices:
                    their tokens of each kind and what each kind cost, their
                    context, and the agents that made them with what their
@@ -460,7 +469,7 @@ async function mcp(argv: string[]): Promise<number> {
 }
 
 const MCP_HELP = wrap(
-  "Serves sessions, search, show, resolve, calls, events, prs and page as an MCP server's tools over stdio, each answering \
+  "Serves the commands that answer an agent's questions, and page, as an MCP server's tools over stdio, each answering \
 as the command does. They look from the folder the server runs in, or from the folder in the variable --project-env \
 names, such as CLAUDE_PROJECT_DIR.",
 );

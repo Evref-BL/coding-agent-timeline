@@ -25,6 +25,7 @@ import type { Found, InScope, Scope, ScopeAnswer } from "./access.ts";
 import { NotFound, discover, filesOf, labelOf, readAll, readerOf, refOf } from "./discovery.ts";
 import type { Missing, Place } from "./discovery.ts";
 import { shellOf, waitsForUser } from "./calls.ts";
+import { touchesAsked } from "./files.ts";
 import { ArgumentError } from "./errors.ts";
 import { failMessage, failures, textOf } from "./failures.ts";
 import { FRESH, readPart, writePart } from "./forge-cache.ts";
@@ -141,6 +142,8 @@ export interface CallsOptions extends Scope {
   args?: readonly string[];
   who?: string;
   failed?: boolean;
+  /** Files the calls touched, each a whole path or the end of one. */
+  files?: readonly string[];
   by?: readonly string[];
   split?: number;
   limit?: number;
@@ -271,6 +274,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     const text = typeof input === "string" ? input : (JSON.stringify(input) ?? "");
     return queries.some((q) => matchesAll(q, text));
   };
+  const fileAsk = touchesAsked(o.files);
   const who = o.who === undefined ? null : o.who.trim().toLowerCase();
   if (who !== null && who !== "agent" && who !== "subagent")
     throw new ArgumentError(`takes agent or subagent, not ${JSON.stringify(o.who)}`, "who");
@@ -298,7 +302,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       return (
         c.calls.length > 0 &&
         (match === null || c.calls.some((x) => x.name === null || match(x.name))) &&
-        (!argLines.length || argLines.some((f) => f(line)))
+        (!argLines.length || argLines.some((f) => f(line))) &&
+        (!fileAsk || fileAsk.line(line))
       );
     return holds === "result" && c.results.some((id) => wantedCalls.has(id));
   });
@@ -321,6 +326,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       turns.push({ session: r.session, holder, t: r.t });
     } else if (r.type === "call") {
       if (r.name === null || !inTime(r.t) || (match !== null && !match(r.name)) || !argsMatch(r.input)) return;
+      if (fileAsk && !fileAsk.call(r.name, r.input, r.cwd)) return;
       if (who !== null && (who === "agent") !== (r.agent === "")) return;
       if (r.id !== null) {
         const key = `${r.session}\0${r.agent}\0${r.id}`;

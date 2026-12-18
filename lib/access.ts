@@ -709,7 +709,7 @@ export function scopeAnswer(got: InScope, sessions: number, current: Found | und
 /** Each session's first prompt, the person's own words, which titles it
  * where it has no title: from its own transcript, else from a fork's
  * copies. Every operation titles a session with it. */
-class Firsts {
+export class Firsts {
   private own = new Map<string, string>();
   private copied = new Map<string, string>();
 

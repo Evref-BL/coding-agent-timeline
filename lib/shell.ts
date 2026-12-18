@@ -257,42 +257,66 @@ const REDIRECT = /^(?:\d+|&)?(?:>>?|<|>&|<&|&>>?)(.*)$/s;
 
 /** A part of a command, between &&, ||, ;, |, &, ( and ) and line ends:
  * its words, quotes kept; the files its > and >> write; the here-documents
- * it reads, by number; and the folder it runs in. */
+ * it reads, by number; the folder it runs in, and whether a cd before it
+ * went to a folder no word names plainly. */
 interface Part {
   words: string[];
   out: string[];
   docs: number[];
   at: string;
+  lost: boolean;
 }
 
 /** The parts of scanned code (see Part), from the folder `cwd`: cd and
  * pushd followed, and a subshell's own left where its ) ends it. */
 function partsOf(code: string, cwd: string): Part[] {
-  const parts: (Part & { after: string })[] = [{ words: [], out: [], docs: [], at: cwd, after: "" }];
+  const parts: (Part & { after: string })[] = [{ words: [], out: [], docs: [], at: cwd, lost: false, after: "" }];
   const raw = codeWords(code);
   for (let k = 0; k < raw.length; k++) {
     const w = raw[k];
     const part = parts[parts.length - 1];
-    if (isOperator(w)) parts.push({ words: [], out: [], docs: [], at: cwd, after: w });
+    // An arithmetic command, (( … )), compares: its > writes no file.
+    if (w === "(" && raw[k + 1] === "(") {
+      const end = raw.findIndex((x, j) => j > k + 1 && x === ")" && raw[j + 1] === ")");
+      if (end > 0) {
+        k = end + 1;
+        continue;
+      }
+    }
+    if (isOperator(w)) parts.push({ words: [], out: [], docs: [], at: cwd, lost: false, after: w });
     else if (w.startsWith(HEREDOC)) part.docs.push(Number(w.slice(HEREDOC.length)));
     else {
       const r = REDIRECT.exec(w);
       if (!r) part.words.push(w);
       else {
         const target = r[1] !== "" ? r[1] : k + 1 < raw.length && !isOperator(raw[k + 1]) ? raw[++k] : "";
-        if (/^(?:\d+|&)?>>?$/.test(w.slice(0, w.length - r[1].length)) && target && !target.startsWith("&"))
+        // In [[ … ]], > compares.
+        const compares = part.words[lead(part.words)] === "[[";
+        if (
+          !compares &&
+          /^(?:\d+|&)?>>?$/.test(w.slice(0, w.length - r[1].length)) &&
+          target &&
+          !target.startsWith("&")
+        )
           part.out.push(target);
       }
     }
   }
-  const outer: string[] = [];
-  let at = cwd;
+  const outer: { at: string; lost: boolean }[] = [];
+  let at = cwd,
+    lost = false;
   for (const p of parts) {
-    if (p.after === "(") outer.push(at);
-    else if (p.after === ")") at = outer.pop() ?? at;
+    if (p.after === "(") outer.push({ at, lost });
+    else if (p.after === ")") ({ at, lost } = outer.pop() ?? { at, lost });
     p.at = at;
-    const to = goesTo(clean(p.words), at);
-    if (to !== null) at = to;
+    p.lost = lost;
+    const words = clean(p.words);
+    const to = goesTo(words, at);
+    if (to !== null) {
+      const named = shellPath(words[1], at);
+      lost = /[$`*?[{]|^~/.test(named) || (lost && !path.isAbsolute(named));
+      at = to;
+    } else if (/^(?:cd|pushd|popd)$/.test(words[0] ?? "")) lost = true;
   }
   return parts;
 }
@@ -322,21 +346,43 @@ function clean(raw: string[]): string[] {
 /** A shell command's parts, between &&, ||, ;, |, &, ( and ) and line
  * ends, each its words, quotes and redirections taken off, from its
  * command on: without the words that open a block, as then, the variables
- * it sets for itself, and the wrappers that run it, as env or timeout; and
- * the folder it runs in, from `cwd`, cd and pushd followed, a subshell's
- * own left where it ends. */
-export function commandParts(command: string, cwd: string): readonly { words: string[]; at: string }[] {
+ * it sets for itself, and the wrappers that run it, as env or timeout, which
+ * `wrappers` names; the files its > and >> write, quotes taken off; and the
+ * folder it runs in, from `cwd`, cd and pushd followed, a subshell's own
+ * left where it ends. */
+export function commandParts(command: string, cwd: string): readonly CommandPart[] {
   // The same command is often asked again at once, of where it runs git
   // and of where it acts.
   if (lastParts?.command !== command || lastParts.cwd !== cwd)
     lastParts = {
       command,
       cwd,
-      parts: partsOf(scan(command).code, cwd).map((p) => ({ words: clean(p.words), at: p.at })),
+      parts: partsOf(scan(command).code, cwd).map((p) => {
+        const words = p.words.slice(lead(p.words)).map((w) => unquoted(w));
+        const n = unwrapped(words);
+        return {
+          words: words.slice(n),
+          out: p.out.map((w) => unquoted(w)),
+          at: p.at,
+          lost: p.lost,
+          wrappers: words.slice(0, n).filter((w) => WRAPPER.has(w)),
+        };
+      }),
     };
   return lastParts.parts;
 }
-let lastParts: { command: string; cwd: string; parts: readonly { words: string[]; at: string }[] } | null = null;
+/** A part of a shell command: see commandParts. */
+export interface CommandPart {
+  words: string[];
+  out: string[];
+  at: string;
+  /** Whether a cd before it went to a folder no word names plainly, as
+   * cd "$TMPDIR", cd - or popd: `at` is then no folder to trust. */
+  lost: boolean;
+  /** The wrappers that run its command, as xargs or timeout. */
+  wrappers: string[];
+}
+let lastParts: { command: string; cwd: string; parts: readonly CommandPart[] } | null = null;
 
 /** The commands that run another, each with its options that take a
  * value, as env's -u NAME. */
