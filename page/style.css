@@ -1481,6 +1481,36 @@ main.panel-folded .panel-box {
   font-size: 11px;
   padding: 1px 4px;
 }
+/* The picture of a moment, as large as the timeline's place lets it be. */
+.moment {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-radius: inherit;
+}
+.moment[hidden] {
+  display: none;
+}
+.moment .film {
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  height: 100%;
+  margin: 0;
+}
+.moment .picture {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+.moment canvas {
+  width: min(100cqw, 100cqh * 16 / 9);
+}
+#momentBtn[aria-pressed="true"],
 #alignBtn[aria-pressed="true"] {
   color: var(--surface);
   background: var(--accent);

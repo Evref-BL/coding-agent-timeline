@@ -143,11 +143,7 @@ interface Moment {
 export function draw(canvas: Canvas, film: Film, position: number, look: Look): void {
   const colours = look.colours;
   const index = indexOf(film);
-  const come = upTo(film.calls, position, ({ shown }) => shown[0]);
-  // Only those that came in the time the longest is shown can still run. In order: the last is drawn on top.
-  const running = new Set<FilmCall>();
-  for (let place = upTo(film.calls, position - index.longest, ({ shown }) => shown[0]); place < come; place++)
-    if (position < film.calls[place].shown[1]) running.add(film.calls[place]);
+  const { come, running } = runningAt(film, position, index);
   const at: Moment = { position, now: timeOf(film, position), come, running, index, formats: formatsIn(look.zone) };
   canvas.textBaseline = "alphabetic";
   canvas.globalAlpha = 1;
@@ -157,6 +153,27 @@ export function draw(canvas: Canvas, film: Film, position: number, look: Look): 
   drawStage(canvas, film, at, colours);
   drawSpeech(canvas, film, position, colours);
   drawStrip(canvas, film, at, colours);
+}
+
+/** How many calls have come at a position, and those that run then. */
+function runningAt(film: Film, position: number, index = indexOf(film)) {
+  const come = upTo(film.calls, position, ({ shown }) => shown[0]);
+  // Only those that came in the time the longest is shown can still run. In order: the last is drawn on top.
+  const running = new Set<FilmCall>();
+  for (let place = upTo(film.calls, position - index.longest, ({ shown }) => shown[0]); place < come; place++)
+    if (position < film.calls[place].shown[1]) running.add(film.calls[place]);
+  return { come, running };
+}
+
+/** What the picture at a position shows, in words: when, and the calls that run. */
+export function pictureInWords(film: Film, position: number, zone?: string): string {
+  const formats = formatsIn(zone);
+  const { running } = runningAt(film, position);
+  const actors = new Set([...running].map(({ actor }) => actor)).size;
+  const when = `${formats.day.format(timeOf(film, position))}, ${formats.time.format(timeOf(film, position))}`;
+  if (!running.size) return `${when}: no call runs.`;
+  const where = actors === 1 ? "one session or subagent" : `${formats.number.format(actors)} sessions or subagents`;
+  return `${when}: ${count(running.size, "call", formats)} running, in ${where}.`;
 }
 
 interface Formats {
