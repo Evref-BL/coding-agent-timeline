@@ -1726,7 +1726,8 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
           cacheWrite: count(tok.cache_creation_input_tokens),
           cacheWrite1h: of(tok.cache_creation, "ephemeral_1h_input_tokens"),
           webSearches: of(tok.server_tool_use, "web_search_requests"),
-          reasoning: 0,
+          reasoning: of(tok.output_tokens_details, "thinking_tokens"),
+          ...(str(o.effort) && { effort: str(o.effort)! }),
           fast: tok.speed === "fast",
           turn,
         });

@@ -977,6 +977,8 @@ function read(
       }
       let cwd = thread?.meta.cwd || null;
       let model: string | null = null;
+      // How hard the turn's model was asked to reason, as its context says.
+      let effort: string | null = null;
       // Whether the turn's prompt was given: a message after it reached the
       // agent within the turn.
       let prompted = false;
@@ -1111,6 +1113,8 @@ function read(
                 if (!agent && !forkCopy) s.cwds.add(cwd!);
               }
               model = str(p.model) ?? model;
+              // Each turn's context is whole: one without an effort has none.
+              effort = str(p.effort);
               return;
             case "compacted":
               onRecord({
@@ -1154,6 +1158,7 @@ function read(
                 cacheWrite1h: 0,
                 webSearches: 0,
                 reasoning: n("reasoning_output_tokens"),
+                ...(effort && { effort }),
                 fast: false,
                 turn: inTurn,
               });
@@ -1188,6 +1193,7 @@ function read(
                   cacheWrite1h: 0,
                   webSearches: 0,
                   reasoning: n("reasoning_output_tokens"),
+                  ...(effort && { effort }),
                   fast: false,
                   turn: inTurn,
                 });

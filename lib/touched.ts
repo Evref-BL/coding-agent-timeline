@@ -21,8 +21,8 @@ export interface FilesOptions extends Scope {
 }
 
 /** A file, by its project and its path from its sessions' folder: how many
- * sessions touched it, how many calls read, searched and edited it, and when
- * one last did. */
+ * sessions touched it, how many calls read, searched and edited it, of the
+ * reads those again, and when one last did. */
 export interface FileRow {
   project: string;
   path: string;
@@ -30,13 +30,14 @@ export interface FileRow {
   reads: number;
   searches: number;
   edits: number;
+  rereads?: number;
   last: string;
 }
 
 /** A session that touched a file asked of: its reference, project and
  * title, the file's path, how many of its calls read, searched and edited
- * it, when it first touched it and first edited it, and the files it read or
- * searched in that turn before that edit, in order. */
+ * it and read it again, when it first touched it and first edited it, and
+ * the files it read or searched in that turn before that edit, in order. */
 export interface FileSession {
   session: string;
   project: string;
@@ -45,6 +46,7 @@ export interface FileSession {
   reads: number;
   searches: number;
   edits: number;
+  rereads?: number;
   first: string;
   edited?: string;
   before?: string[];
@@ -53,11 +55,12 @@ export interface FileSession {
 }
 
 /** What files answers: where it looked, how many sessions, files and calls
- * it counts; the files, or the sessions of the files asked of; and how many
- * rows were left out. */
+ * it counts, and how many reads, of them those again; the files, or the
+ * sessions of the files asked of; and how many rows were left out. A read
+ * again is one of a file its agent read before, with no edit of it between. */
 export interface FilesAnswer {
   scope: ScopeAnswer;
-  total: { sessions: number; files: number; calls: number };
+  total: { sessions: number; files: number; calls: number; reads: number; rereads: number };
   files?: FileRow[];
   sessions?: FileSession[];
   more?: number;
@@ -71,11 +74,15 @@ interface Mark {
   key: string | null;
   holder: string;
   session: string;
+  agent: string;
   /** The turn it was made in, by its id where the host gives one. */
   turn: string | null;
   t: number;
   path: string;
   touch: Touch;
+  /** Whether it is in the time asked of; one before it may make a later
+   * read one again. */
+  inTime: boolean;
 }
 
 /** The files read before an edit, listed at most. */
@@ -122,7 +129,7 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
     firsts.add(r);
     if (r.type === "result" && r.outcome === "error" && r.call !== null && !SHELLS.has(r.tool ?? ""))
       failed.add(`${r.session}\0${r.agent}\0${r.call}`);
-    if (r.type !== "call" || !inTime(r.t)) return;
+    if (r.type !== "call" || r.t === null || (o.until !== undefined && r.t >= o.until)) return;
     const key = r.id === null ? null : `${r.session}\0${r.agent}\0${r.id}`;
     if (key !== null) {
       if (seenCalls.has(key)) return;
@@ -132,7 +139,18 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
     if (!got.length) return;
     calls++;
     for (const { path: p, touch } of got)
-      marks.push({ call: calls, key, holder, session: r.session, turn: r.turn, t: r.t, path: p, touch });
+      marks.push({
+        call: calls,
+        key,
+        holder,
+        session: r.session,
+        agent: r.agent,
+        turn: r.turn,
+        t: r.t,
+        path: p,
+        touch,
+        inTime: inTime(r.t),
+      });
   };
   try {
     const got = scoped(
@@ -145,10 +163,24 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
     const sessionOf = (m: Mark) => got.known.get(m.session) ?? got.known.get(m.holder);
     const shown = (m: Mark) => redact(shownPath(m.path, sessionOf(m)?.cwd ?? null));
     const project = (m: Mark) => sessionOf(m)?.project ?? "";
-    const kept = marks
+    const seen = marks
       .filter((m) => ids.has(m.holder) && !asking.asks(m.holder, m.t) && !(m.key !== null && failed.has(m.key)))
       .sort((a, b) => a.t - b.t || a.call - b.call);
+    const kept = seen.filter((m) => m.inTime);
     const counted = kept.filter((m) => (!touches.size || touches.has(m.touch)) && (!asked || asked(m.path)));
+    // The reads of a file its agent had read, with no edit of it since by
+    // any agent, before the time asked of too.
+    const rereads = new Set<Mark>();
+    const readers = new Map<string, Set<string>>();
+    for (const m of seen) {
+      if (m.touch === "edit") readers.delete(m.path);
+      else if (m.touch === "read") {
+        const who = `${m.session}\0${m.agent}`;
+        const of = readers.get(m.path) ?? new Set<string>();
+        if (of.has(who) && m.inTime) rereads.add(m);
+        readers.set(m.path, of.add(who));
+      }
+    }
     const current = currentOf(o, got.sessions);
     const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
     const base = {
@@ -159,6 +191,8 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
       sessions: new Set(counted.map((m) => m.session)).size,
       files: new Set(counted.map((m) => `${project(m)}\0${shown(m)}`)).size,
       calls: new Set(counted.map((m) => m.call)).size,
+      reads: counted.filter((m) => m.touch === "read").length,
+      rereads: counted.filter((m) => rereads.has(m)).length,
     };
 
     if (!asked) {
@@ -179,14 +213,20 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
         rows.set(key, row);
         row.of.add(m.session);
         row[COUNT[m.touch]]++;
+        if (rereads.has(m)) row.rereads = (row.rereads ?? 0) + 1;
         row.at = Math.max(row.at, m.t);
       }
       const sorted = [...rows.values()].sort(
         (a, b) => b.reads + b.searches + b.edits - (a.reads + a.searches + a.edits) || b.at - a.at,
       );
       const list = sorted.slice(0, limit).map(({ at, of, ...row }): FileRow => ({
-        ...row,
+        project: row.project,
+        path: row.path,
         sessions: of.size,
+        reads: row.reads,
+        searches: row.searches,
+        edits: row.edits,
+        ...(row.rereads && { rereads: row.rereads }),
         last: stamp(at),
       }));
       return { ...base, total, files: list, ...(sorted.length > list.length && { more: sorted.length - list.length }) };
@@ -205,8 +245,15 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
     const list = sorted.slice(0, limit).map(({ marks: own, path: p }): FileSession => {
       const m0 = own[0];
       const s = sessionOf(m0);
-      const counts = { reads: 0, searches: 0, edits: 0 };
-      for (const m of own) counts[COUNT[m.touch]]++;
+      const counts: { reads: number; searches: number; edits: number; rereads?: number } = {
+        reads: 0,
+        searches: 0,
+        edits: 0,
+      };
+      for (const m of own) {
+        counts[COUNT[m.touch]]++;
+        if (rereads.has(m)) counts.rereads = (counts.rereads ?? 0) + 1;
+      }
       const edit = own.filter((m) => m.touch === "edit").sort((a, b) => a.t - b.t)[0];
       const line: FileSession = {
         session: refOf(hostOf.get(m0.holder) ?? s?.host ?? "claude", m0.session),

@@ -255,8 +255,8 @@ describe("Codex's threads", () => {
     assert.equal(at(NESTED(2)).t, Date.parse("2026-11-03T09:00:10.500Z") / 1000);
     const usage = own.filter((r): r is UsageRecord => r.type === "usage");
     assert.deepEqual(
-      usage.map((u) => [u.response, u.model, u.input, u.cacheRead, u.output, u.reasoning, u.turn]),
-      [["resp_1", "gpt-5.5", 200, 1000, 80, 30, "turn-1"]],
+      usage.map((u) => [u.response, u.model, u.effort, u.input, u.cacheRead, u.output, u.reasoning, u.turn]),
+      [["resp_1", "gpt-5.5", "high", 200, 1000, 80, 30, "turn-1"]],
     );
     assert.equal(own.filter((r) => r.type === "compaction").length, 1);
     const s = got.sessions.get(M)!;
@@ -574,13 +574,14 @@ test("a thread begun before Codex recorded each request's usage takes its reques
     );
     const usage = out.filter((r): r is UsageRecord => r.type === "usage");
     // A request where the total grew: not the repeat, nor the estimate;
-    // then the record, not its count.
+    // then the record, not its count. A turn whose context names no effort
+    // has none, whatever the turn before had.
     assert.deepEqual(
-      usage.map((u) => [u.model, u.input, u.cacheRead, u.output, u.reasoning, u.turn]),
+      usage.map((u) => [u.model, u.effort, u.input, u.cacheRead, u.output, u.reasoning, u.turn]),
       [
-        ["gpt-5.4", 2000, 1000, 200, 120, "turn-1"],
-        ["gpt-5.5", 10_000, 290_000, 1000, 0, "turn-2"],
-        ["gpt-5.5", 400, 0, 50, 10, "turn-3"],
+        ["gpt-5.4", "high", 2000, 1000, 200, 120, "turn-1"],
+        ["gpt-5.5", undefined, 10_000, 290_000, 1000, 0, "turn-2"],
+        ["gpt-5.5", undefined, 400, 0, 50, 10, "turn-3"],
       ],
     );
     // They add up to the totals the requests gave.

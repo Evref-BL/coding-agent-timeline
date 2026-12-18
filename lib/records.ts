@@ -282,6 +282,12 @@ const typesIn = new Map<string, Set<string>>();
 const left = new Map<string, Set<string>>();
 const wrong = new Map<string, { n: number; line: number; why: string }>();
 
+/** Whether a contract version is of a minor later than this one's. */
+function laterMinor(version: string): boolean {
+  const minor = (v: string) => Number(v.split(".")[1] ?? 0);
+  return minor(version) > minor(CONTRACT);
+}
+
 /** What of the records files in `place` is not read, in a line each: the
  * files that hold no session, and of the sources read, the lines that are no
  * record of the contract. */
@@ -295,7 +301,7 @@ export function recordsWarnings(place: string, sources: readonly SessionSource[]
     ...sources.flatMap((s) => {
       // One of a later minor version may be a type this one does not know.
       const odd = headFor(s).covers.filter((t) => !Object.hasOwn(recordLines, t));
-      return odd.length && headFor(s).contract === CONTRACT
+      return odd.length && !laterMinor(headFor(s).contract)
         ? [`${name(s.locator)}: covers names ${odd.map((t) => JSON.stringify(t)).join(", ")}, no type of record`]
         : [];
     }),
@@ -518,6 +524,7 @@ function readFile(
           cacheWrite1h: r.cacheWrite1h ?? 0,
           webSearches: r.webSearches ?? 0,
           reasoning: r.reasoning ?? 0,
+          ...(r.effort && { effort: r.effort }),
           fast: r.fast ?? false,
           turn,
           ...(r.estimated && { estimated: true }),

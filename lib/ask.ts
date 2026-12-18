@@ -14,7 +14,7 @@ import { dayNumber, timeOf } from "./time.ts";
 import { shippedPlugins } from "./build.ts";
 import { page } from "./page.ts";
 import { compare } from "./compare.ts";
-import { cost } from "./spend.ts";
+import { TRIGGERS, cost } from "./spend.ts";
 import { calls, events, prs } from "./work.ts";
 import { files } from "./touched.ts";
 
@@ -114,7 +114,7 @@ export const COMMANDS = {
       file: { ...FILE, help: `calls that read, searched or edited this file: ${FILE.help}` },
       by: {
         type: "list",
-        help: "count by tool, day, week, hour, session, project, failure (its class) or pattern instead; two, as day then tool",
+        help: "count by tool, day, week, hour, session, who (the sessions' own agents or their subagents), agent, project, failure (its class) or pattern instead; two, as day then tool",
       },
       split: { type: "time", help: "count each side of this time apart, with its sessions and turns" },
       ...WHERE,
@@ -124,7 +124,7 @@ export const COMMANDS = {
     },
   },
   files: {
-    help: "The files the coding agent sessions on this machine read, searched or edited, most touched first: each one's project, path from its sessions' folder, how many sessions touched it, and how many calls read, searched and edited it. Given a file: the sessions that touched it, newest first, each with those counts, when it first edited the file, and the files it read or searched before that edit. A call's files are those its arguments name: a file tool's, a patch's, and a plain shell command's, such as cat, sed -n, rg or a > to a file.",
+    help: "The files the coding agent sessions on this machine read, searched or edited, most touched first: each one's project, path from its sessions' folder, how many sessions touched it, and how many calls read, searched and edited it, and read it again: its agent had read it, with no edit of it since. Given a file: the sessions that touched it, newest first, each with those counts, when it first edited the file, and the files it read or searched before that edit. A call's files are those its arguments name: a file tool's, a patch's, and a plain shell command's, such as cat, sed -n, rg or a > to a file.",
     args: {
       file: { ...FILE, help: `the sessions that touched this file instead: ${FILE.help}` },
       touch: { type: "list", help: "only these touches: read, search or edit" },
@@ -137,13 +137,17 @@ export const COMMANDS = {
     help: "What the model requests of the coding agent sessions on this machine, or on a page, would cost at API list prices, to tell why some work cost what it did: their tokens of each kind (input, written to the cache, read from it, output) and what each kind cost, the mean and largest context sent, and the agents that made them with what their first requests cost; counted by who made them, the sessions' own agents or their subagents, or as asked, or one by one with a reference to each.",
     args: {
       who: { type: "string", help: "agent (the sessions' own requests) or subagent" },
+      trigger: {
+        type: "list",
+        help: `only the requests that read this first since their agent's previous one: ${TRIGGERS.join(", ")}; never on a page, which does not hold it`,
+      },
       basis: {
         type: "string",
         help: "which requests --since and --until hold: requests (the default), those made in that time; or turns, all the requests of the turns started in it, their subagents' included; turns on a page by default",
       },
       by: {
         type: "list",
-        help: "count by who (the default), agent, session, turn, model, project, day, week, hour or trigger, what each request read before it; two, as session then who; or request alone, each request a row; on a page, by turn by default, and never by model or trigger, which a page does not hold",
+        help: "count by who (the default), agent, session, turn, model, effort (how hard the model was asked to reason), project, day, week, hour or trigger, what each request read before it; two, as session then who; or request alone, each request a row; on a page, by turn by default, and never by model, effort or trigger, which a page does not hold",
       },
       order: {
         type: "string",
@@ -164,6 +168,7 @@ export const COMMANDS = {
     help: "What changed on this machine, or in a page's sessions, newest first: plugins installed, the host's version, settings and guidance written, releases tagged.",
     args: {
       kind: { type: "list", help: "plugin, host, config, guidance or release" },
+      all: { type: "boolean", help: "every project's events: events always looks at all of them" },
       since: WHERE.since,
       until: WHERE.until,
       page: PAGE,
@@ -326,7 +331,8 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
   const elsewhere = place.page !== undefined || place.records !== undefined;
   const scope: Scope = {
     ...place,
-    all: flag("all"),
+    // --all and --session agree: the session is looked for everywhere.
+    all: given.session === undefined ? flag("all") : undefined,
     project: str("project"),
     session: str("session"),
     filter: filterArg(str("filter")),
@@ -335,7 +341,9 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
     ...(context.cwd !== undefined && { cwd: context.cwd }),
     current: elsewhere ? undefined : context.current || undefined,
   };
-  const scopes = ["all", "project", "session"].filter((k) => given[k] !== undefined && given[k] !== false);
+  const scopes = ["all", "project", "session"].filter(
+    (k) => given[k] !== undefined && given[k] !== false && (k !== "all" || given.session === undefined),
+  );
   if (scopes.length > 1) throw new ArgumentError("each say where to look: give one", scopes[0], scopes[1]);
   const limit = count("limit");
   switch (name) {
@@ -369,6 +377,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
       return cost({
         ...scope,
         who: str("who"),
+        triggers: list("trigger"),
         basis: str("basis"),
         by: list("by"),
         order: str("order"),

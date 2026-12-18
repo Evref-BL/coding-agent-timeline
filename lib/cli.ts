@@ -97,7 +97,7 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} files [--file PATH]... [--touch TOUCH]...
        ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}       [--limit N]
-       ${TIMELINE} cost [--who WHO] [--basis BASIS] [--by DIM]... [--order ORDER] [--of REF] [--split TIME]
+       ${TIMELINE} cost [--who WHO] [--trigger TRIG]... [--basis BASIS] [--by DIM]... [--order ORDER] [--of REF] [--split TIME]
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}      [--limit N] [--page FILE]
        ${TIMELINE} events [--kind KIND]... [--since TIME] [--until TIME] [--limit N] [--page FILE]
@@ -255,26 +255,32 @@ ${option(
   --failed         only the calls that failed
   --file PATH      calls and files: of this file, by its whole path or the
                    end of one, such as lib/store.ts; may be given again
-  --by DIM         count the calls by tool, day, week, hour, session,
-                   project, failure (its class) or pattern instead; may be
-                   given twice, as day then tool
+  --by DIM         count the calls by tool, day, week, hour, session, who,
+                   agent, project, failure (its class) or pattern instead;
+                   may be given twice, as day then tool
   --split TIME     count each side of a time apart, with its sessions and
                    turns, by tool unless --by says otherwise
   files            the files the calls read, searched or edited, most touched
-                   first; with --file, the sessions that touched it, each with
-                   the files it read or searched before it first edited it
+                   first, and how often an agent read one again with no edit
+                   between; with --file, the sessions that touched it, each
+                   with the files it read or searched before it first edited
+                   it
   --touch TOUCH    files only: read, search or edit; may be given again
   cost             what the model requests would cost at API list prices:
                    their tokens of each kind and what each kind cost, their
                    context, and the agents that made them with what their
                    first requests cost; by who made them, the sessions' own
                    agents or their subagents
+  --trigger TRIG   cost: only the requests that read this first since their
+                   agent's previous one: prompt, peer, notification, task,
+                   follow-up, compaction, subagent, tool, context or none;
+                   may be given again
   --basis BASIS    cost: which requests --since and --until hold: requests,
                    those made in that time (the default); or turns, all
                    the requests of the turns started in it, as on a page
-  --by DIM         cost: count by who, agent, session, turn, model, project,
-                   day, week, hour or trigger instead; may be given twice;
-                   or by request alone, each request a row with its
+  --by DIM         cost: count by who, agent, session, turn, model, effort,
+                   project, day, week, hour or trigger instead; may be given
+                   twice; or by request alone, each request a row with its
                    reference
   --order ORDER    cost: rank the rows by cost (the default), time,
                    requests, tokens, input, cacheRead, cacheWrite,
@@ -339,6 +345,17 @@ function usageError(command: string, message: string): number {
   return 2;
 }
 
+/** What a mistake in the arguments is, in one line. An option's value that
+ * starts with a dash reads as another option, so it is given after a `=`. */
+function argumentProblem(e: unknown): string {
+  const { message } = e as Error;
+  const name = /^Option '(-[^' ]+)/.exec(message)?.[1];
+  if (name && /argument is ambiguous/.test(message))
+    return `${name} takes a value: for one that starts with a dash, write ${name}=VALUE`;
+  if (name && /argument missing/.test(message)) return `${name} takes a value`;
+  return message.replace(/\s*\n\s*/g, " ");
+}
+
 /** The option an unknown-option error names, or null. */
 const unknownOption = (e: unknown) => {
   const { code, message } = e as NodeJS.ErrnoException;
@@ -380,7 +397,7 @@ export async function main(argv: string[]): Promise<number> {
       tokens: true,
     }));
   } catch (e) {
-    return usageError(TIMELINE, (e as Error).message);
+    return usageError(TIMELINE, argumentProblem(e));
   }
   const first = tokens.find((t) => t.kind === "positional");
   if (first?.value === "report") {
@@ -408,7 +425,7 @@ export async function main(argv: string[]): Promise<number> {
       TIMELINE,
       name && Object.hasOwn(REPORT_OPTIONS, name)
         ? `${option} is not an option of the timeline; report takes it`
-        : (e as Error).message,
+        : argumentProblem(e),
     );
   }
   if (args.help) {
@@ -448,7 +465,7 @@ async function mcp(argv: string[]): Promise<number> {
       },
     }));
   } catch (e) {
-    return usageError(`${TIMELINE} mcp`, (e as Error).message);
+    return usageError(`${TIMELINE} mcp`, argumentProblem(e));
   }
   if (args.help) {
     process.stdout.write(`${synopsis}\n\n${MCP_HELP}\n`);
@@ -482,7 +499,7 @@ async function serveLive(argv: string[]): Promise<number> {
     ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: LIVE_OPTIONS }));
   } catch (e) {
     const option = unknownOption(e);
-    return fail(option ? `${option} is not an option of live` : (e as Error).message);
+    return fail(option ? `${option} is not an option of live` : argumentProblem(e));
   }
   if (args.help) {
     process.stdout.write(timelineHelp() + "\n");
@@ -538,7 +555,7 @@ function records(argv: string[]): number {
   try {
     ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: RECORDS_OPTIONS }));
   } catch (e) {
-    return fail((e as Error).message);
+    return fail(argumentProblem(e));
   }
   if (args.help) {
     process.stdout.write(timelineHelp() + "\n");
@@ -574,7 +591,7 @@ function open(argv: string[]): number | Promise<number> {
     ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: OPEN_OPTIONS }));
   } catch (e) {
     const option = unknownOption(e);
-    return fail(option ? `${option} is not open's` : (e as Error).message);
+    return fail(option ? `${option} is not open's` : argumentProblem(e));
   }
   if (args.help) {
     process.stdout.write(timelineHelp() + "\n");
@@ -603,7 +620,7 @@ function ask(name: CommandName, argv: string[]): number | Promise<number> {
     positionals = parsed.positionals;
   } catch (e) {
     const option = unknownOption(e);
-    return fail(option ? `${option} is not an option of ${name}` : (e as Error).message);
+    return fail(option ? `${option} is not an option of ${name}` : argumentProblem(e));
   }
   if (args.help) {
     process.stdout.write(timelineHelp() + "\n");
@@ -702,7 +719,7 @@ export async function report(
     const option = unknownOption(e);
     const name = option?.replace(/^-+/, "");
     if (own && name && Object.hasOwn(TIMELINE_OPTIONS, name)) return fail(`${option} is not report's`);
-    return fail(option ? `no option ${option}` : (e as Error).message);
+    return fail(option ? `no option ${option}` : argumentProblem(e));
   }
   if (args.help) {
     process.stdout.write(own ? timelineHelp() + "\n" : `${synopsis}\n\n${reportHelp(command, plugins, folder)}\n`);

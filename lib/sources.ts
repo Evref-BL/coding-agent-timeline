@@ -264,6 +264,9 @@ export interface UsageRecord extends RecordBase {
   webSearches: number;
   /** Of the output, the tokens the model reasoned in, where the host says. */
   reasoning: number;
+  /** How hard the model was asked to reason, as the host names it, such as
+   * high, where it says. */
+  effort?: string;
   /** Whether it ran in fast mode. */
   fast: boolean;
   turn: string | null;

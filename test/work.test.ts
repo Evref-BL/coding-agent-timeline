@@ -258,6 +258,18 @@ describe("calls", () => {
       ],
     );
     assert.equal(got({ by: ["tool"], limit: 2 }).more, 6);
+    // Whose: the sessions' own agents and their subagents, as cost counts.
+    assert.deepEqual(
+      got({ by: ["who"] }).rows!.map((r) => [r.who, r.calls]),
+      [
+        ["agent", 10],
+        ["subagent", 1],
+      ],
+    );
+    assert.deepEqual(
+      got({ by: ["agent"], who: "subagent" }).rows!.map((r) => [r.agent, r.calls]),
+      [[ref(A, "agent-look"), 1]],
+    );
     assert.throws(() => calls({ by: ["colour"] }), BuildError);
     assert.throws(() => calls({ by: ["day", "tool", "week"] }), BuildError);
   });
@@ -1110,6 +1122,19 @@ describe("prs, what each pull request took and whether it lasted", () => {
     );
     assert.equal(c.total!.estimated?.requests, 1);
     assert.equal(Math.round((a.spend.placed.cost + a.spend.unplaced.cost) * 100), Math.round(c.total!.cost * 100));
+    // Where the spend on none went: by session, the costliest first, the
+    // sessions' own adding up to it.
+    const where = a.spend.unplaced.sessions!;
+    assert.ok(where.length > 0);
+    assert.deepEqual(
+      where.map((w) => w.cost),
+      where.map((w) => w.cost).sort((x, y) => y - x),
+    );
+    assert.equal(
+      where.reduce((n, w) => n + w.requests, 0),
+      a.spend.unplaced.requests,
+    );
+    assert.ok(where.every((w) => /^(claude|codex):/.test(w.session) && "project" in w));
     assert.equal(one.cost! + five.cost!, a.spend.placed.cost);
     assert.deepEqual(Object.keys(five.costs!), ["input", "output"]);
     // The costliest first.

@@ -14,7 +14,7 @@ import { HOST_NAME, SESSION_ID } from "./data-rules.ts";
 /** The version of the contract these records are written in. A minor version
  * adds optional fields, types of record and values; any other change is a
  * major version. */
-export const CONTRACT = "1.0";
+export const CONTRACT = "1.1";
 /** The major version this package reads, whatever the minor. */
 export const CONTRACT_MAJOR = 1;
 
@@ -171,6 +171,7 @@ const usageLine = z
     cacheWrite: count("the tokens written to the cache").optional(),
     cacheWrite1h: count("of those, the tokens kept for an hour").optional(),
     reasoning: count("of the output, the tokens it reasoned in").optional(),
+    effort: text("how hard the model was asked to reason, as the host names it, such as high").optional(),
     webSearches: count("the web searches it made").optional(),
     fast: z.boolean().describe("whether it ran in a fast mode billed higher").optional(),
     estimated: z.boolean().describe("whether the counts are an estimate, not the provider's").optional(),

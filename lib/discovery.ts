@@ -81,6 +81,11 @@ export interface Read {
   failed: Map<string, string>;
 }
 
+/** The sessions a read saw every record of, so that their last record
+ * with a time is when they ended. A read that skipped lines may have left
+ * the last ones unread. */
+export const readWhole = new WeakSet<Session>();
+
 /** Reads sources of any host, handing on each record; null reads what the
  * sessions are alone. A read that takes
  * `lean` records takes each session's from the store, which keeps it between
@@ -105,7 +110,11 @@ export function readAll(
     const got =
       (lean && stored(reader, list, onRecord)) ||
       reader.read(list, onRecord ?? (() => {}), lean && reader !== pageReader ? undefined : select);
-    for (const [id, s] of got.sessions) sessions.set(id, s);
+    const whole = lean || select === undefined;
+    for (const [id, s] of got.sessions) {
+      sessions.set(id, s);
+      if (whole) readWhole.add(s);
+    }
     for (const c of got.coverage) if (c.error !== null) failed.set(c.locator, c.error);
   }
   return { sessions, failed };
