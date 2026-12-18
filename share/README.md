@@ -40,6 +40,19 @@ that address in the `config.json` of your page:
 `wrangler.jsonc` holds the service's name, which starts its address, and how
 much an address may share in a minute.
 
+## Deploy it with each release
+
+The page of the service is the viewer of the release that deployed it. A link
+made by a newer page may hold what an older viewer does not know, such as a
+film. So this repository deploys its service again after npm publishes each
+release, in `publish.yml`. For that, the repository has:
+
+- a repository variable `CLOUDFLARE_ACCOUNT_ID`, the account's ID, which
+  `npx wrangler whoami` prints;
+- an environment `share` that allows only tags `v*`, with a secret
+  `CLOUDFLARE_API_TOKEN`: a Cloudflare API token from the "Edit Cloudflare
+  Workers" template, for that account only.
+
 ## Stop a link that someone reports
 
 Make a secret, keep it in your password manager, and give it to the service
