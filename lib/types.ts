@@ -2,6 +2,7 @@
 // sessions' records, and what a plugin gives. The page's data is
 // lib/data.ts's contract, which a plugin's kinds and resources are part of.
 import type { Kind, ResourceItem, ResourceType } from "./data.ts";
+import type { Touched } from "./files.ts";
 import type { PromptKind, Session } from "./sources.ts";
 import type { Dict } from "./text.ts";
 
@@ -88,6 +89,9 @@ export interface Call {
   cmd: string;
   agent: string;
   inp: unknown;
+  /** The files its arguments name, each by its whole path where its folder
+   * is known, and how it touched them. */
+  files: Touched[];
 }
 
 /** A call's result: when it came, whether it failed, and why. */

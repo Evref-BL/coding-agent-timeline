@@ -889,6 +889,30 @@ test("the host's words keep the kind they say: a compaction's summary, and anoth
   assert.deepEqual(opened, ["human", "notification"]);
 });
 
+test("the files a call touched are read where it ran in the window, though it started before", () => {
+  const S = "9c800000-0000-4000-8000-000000000001";
+  const c = readCase({
+    [`-work-w/${S}.jsonl`]: session(S, "/work/w")
+      .prompt(T(0), "Look")
+      .call(T(1), "toolu_w1", "Read", { file_path: "/work/w/a.md" })
+      .result(T(2), "toolu_w1", "a")
+      .call(T(3), "toolu_w2", "Bash", { command: "sleep 9; cat b.md" })
+      .result(T(12), "toolu_w2", "b")
+      .call(T(13), "toolu_w3", "Edit", { file_path: "c.md" })
+      .call(T(20), "toolu_w4", "Read", { file_path: "/work/w/d.md" })
+      .result(T(21), "toolu_w4", "d").lines,
+  });
+  const files = (window?: [number, number]) =>
+    [...readTranscripts(c.found, { detailOf: () => "", pluginFields: () => null }, { window }).calls.values()].map(
+      (x) => x.files.map((f) => `${f.touch} ${f.path}`).join(),
+    );
+  assert.deepEqual(files(), ["read /work/w/a.md", "read /work/w/b.md", "edit /work/w/c.md", "read /work/w/d.md"]);
+  // The window starts at T(10) and ends at T(15): the first call ended
+  // before it, the last started after it, the third has no answer.
+  const at = (s: number) => Date.parse(T(s)) / 1000;
+  assert.deepEqual(files([at(10), at(15)]), ["", "read /work/w/b.md", "edit /work/w/c.md", ""]);
+});
+
 test("a subagent's prompt copied into another subagent's transcript counts once", () => {
   const S = "9c700000-0000-4000-8000-000000000001";
   const a = session(S, "/work/t", { tag: "a" })

@@ -87,6 +87,7 @@ import {
   Calls,
   ClickRow,
   Fact,
+  Files,
   KindBars,
   LaneSet,
   MarkButton,
@@ -804,6 +805,7 @@ function Turn({ k }: { k: number }) {
           </ul>
         </Section>
       )}
+      <Files id="t-files" calls={calls} />
       {RT.map(
         (t, rt) =>
           items[rt].size > 0 && (

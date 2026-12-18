@@ -5,6 +5,7 @@
 import { baseName, clip, shallow, shellOf, waitsForUser } from "./calls.ts";
 import type { CallReader } from "./calls.ts";
 import { failMessage, textOf } from "./failures.ts";
+import { touchesOf } from "./files.ts";
 import { COMMIT_OUT, GIT_COMMIT } from "./git.ts";
 import { BuildError } from "./errors.ts";
 import { ALREADY_OPEN, MR_URL, OPENING, PR_URL, shortRepo } from "./forges.ts";
@@ -140,7 +141,9 @@ const PROMPTS: ReadonlySet<string> = new Set<PromptKind>(["human", "command", "s
  * blanks those as they are read, and `redactDepth` only what is kept of them
  * in depth; `exact` false reads the sessions
  * given alone, as the reader's ReadOptions say; `also` takes each record,
- * and those of `beside`, sessions read in the same pass for it alone. */
+ * and those of `beside`, sessions read in the same pass for it alone; and
+ * `window`, a page's, in seconds, the calls whose files are read: those that
+ * ran in it. */
 export interface ReadOptions {
   keepArgs?: boolean;
   deep?: (sid: string) => boolean;
@@ -149,6 +152,7 @@ export interface ReadOptions {
   exact?: boolean;
   also?: (r: SourceRecord) => void;
   beside?: SessionSource[];
+  window?: readonly [number, number];
 }
 
 /** What subagents were told: their session, agent, time and text. */
@@ -181,6 +185,7 @@ export function readTranscripts(
     exact = true,
     also,
     beside = [],
+    window,
   }: ReadOptions = {},
 ) {
   // A deep session's calls and answers are redacted as they are read, before
@@ -234,6 +239,18 @@ export function readTranscripts(
    * names some records by their place in their session, which another's may
    * share; a copy keeps the session of its original, and so its key. */
   const keyOf = (id: string | null, sid: string, t: number) => `${sid}\0${id || floatText(t)}`;
+  // The arguments of the calls that started before the window, as written,
+  // until their answers say whether they ran into it.
+  const before = new Map<string, [input: unknown, cwd: string | null]>();
+  /** Reads the files of call `cid`, which started before the window, if it
+   * ended at `end` in it. */
+  const ranInto = (cid: string, end: number) => {
+    const c = calls.get(cid),
+      was = before.get(cid);
+    if (!c || !was) return;
+    before.delete(cid);
+    if (end >= window![0]) c.files = touchesOf(c.name, was[0], was[1]);
+  };
 
   const message = (m: MessageRecord) => {
     const t = m.t!,
@@ -350,6 +367,9 @@ export function readTranscripts(
         const b = blank(sid),
           given = shallow(or(r.input, {})),
           inp = b ? b.args(given) : given;
+        const early = window !== undefined && r.t! < window[0],
+          inWindow = !early && (window === undefined || r.t! <= window[1]);
+        if (early) before.set(cid, [given, r.cwd]);
         calls.set(cid, {
           sid,
           id: r.id,
@@ -363,7 +383,12 @@ export function readTranscripts(
           cmd: shellOf(name, inp) ?? "",
           agent: r.agent,
           inp: deep(sid) ? clip(redactDepth ? redactDepth.args(inp) : inp, MOST_IN_DEPTH) : keepArgs ? clip(inp) : null,
+          // From the arguments as written: a report blanks the paths with
+          // the other details.
+          files: inWindow ? touchesOf(name, given, r.cwd) : [],
         });
+        const res = early && results.get(cid);
+        if (res) ranInto(cid, res[0]);
         if (OPENING.test(calls.get(cid)!.cmd) && opener(calls.get(cid)!.cmd, "/") !== null)
           opening.set(cid, { cwd: r.cwd, branch: r.branch, named: false });
         return;
@@ -377,6 +402,7 @@ export function readTranscripts(
           b = c && blank(c.sid),
           content = b ? blankContent(b, r.content) : r.content;
         results.set(cid, [r.t!, err, err ? failMessage(content) : null]);
+        ranInto(cid, r.t!);
         // The first call to name it, as the first record of a key wins: the
         // thread that spawned it is read before any copy of it.
         if (c && r.subagent && !spawns.has(r.subagent)) spawns.set(r.subagent, cid);

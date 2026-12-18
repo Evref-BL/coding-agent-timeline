@@ -261,6 +261,13 @@ lit with a release that does not hold it. See
 subagents, and the call that started a subagent names it. In a session's report, and in a page made with
 `--depth`, a call's panel also shows its arguments and its answer.
 
+**Files**, in a turn's panel and a session's, lists the files their calls
+read, searched or edited, the most touched first, with how many calls did
+each. A file is the one a call's arguments name, as the
+[`files`](agent-access.md#files) command finds it, by its path from the
+session's folder. Click one to search for it: the search finds the calls
+that touched it, and looks in tool calls where its scope left them out.
+
 The page of all sessions keeps a summary of each call: the start of a command,
 a file's name, with … where it is cut. A call's panel and a session's give the
 command that makes the session's report, with a **Copy** button. Run it in the
@@ -310,6 +317,11 @@ For example:
 - `repo:"owner/name"` selects work in that repository. `commits`, `prs` and
   `errors` count commits, pull requests and API errors. `fork:true` selects
   forks, and `id` matches a short or whole session id.
+- `file:lib/store.ts` keeps the sessions whose calls touched a file whose
+  path, as the panel's **Files** lists it, ends with `lib/store.ts`. A file
+  in the session's folder is listed from there; a whole path, or one from
+  `~`, names a file outside it. A path matches as written, in its case. `file:edit:lib/store.ts` keeps those that edited it, and
+  `read:` and `search:` those that read or searched it.
 
 The field's tooltip lists the fields and what each holds. A query the page
 cannot read is marked, with why beside it, and every session shows until it
@@ -369,8 +381,9 @@ says how the requests are placed.
 
 The search looks in everything, or in the kinds chosen beside it: sessions
 (by name, project or id, whole or its start), prompts, agent answers, repositories (by name),
-commits, pull requests, releases, each kind of resource, tool calls, or any
-few of them. What it finds is blue on the timeline and listed in the panel.
+commits, pull requests, releases, each kind of resource, tool calls (by
+tool, detail or a file they touched), or any few of them. What it finds is
+blue on the timeline and listed in the panel.
 
 Each kind found offers **Show only** and **Hide** for its lanes: its own for
 sessions, repositories and resources, their sessions for prompts, answers and
@@ -571,8 +584,8 @@ name the element.
 
 Before saving, the dialog counts what the export holds and can leave out
 prompt text, agent answers, session titles, branch names, commit messages and
-pull request titles, call details, failure messages, the search text and the
-markers' comments. The
+pull request titles, call details with the files the calls touched, failure
+messages, the search text and the markers' comments. The
 names of projects, repositories and resources, release tags and commit hashes
 always stay. It also lists the plugins: one left out takes its kinds and resources
 out of the file, and its calls show as the base's kinds, their details and

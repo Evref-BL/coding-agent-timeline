@@ -7,7 +7,7 @@ import type { Scope, ScopeAnswer } from "./access.ts";
 import { NotFound, discover, readAll, refOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
 import { ArgumentError } from "./errors.ts";
-import { TOUCHES, fileMatcher, shownPath, touchesOf, type Touch } from "./files.ts";
+import { SHELLS, TOUCHES, fileMatcher, shownPath, touchesOf, type Touch } from "./files.ts";
 import { secretsRedactor } from "./redact.ts";
 import type { SourceRecord } from "./sources.ts";
 import { currentTurn, holders, originals } from "./work.ts";
@@ -87,9 +87,6 @@ interface Mark {
 
 /** The files read before an edit, listed at most. */
 const BEFORE = 10;
-
-/** The tools that run shell commands. */
-const SHELLS = new Set(["Bash", "exec_command", "shell", "local_shell"]);
 
 const COUNT: Record<Touch, "reads" | "searches" | "edits"> = { read: "reads", search: "searches", edit: "edits" };
 

@@ -74,14 +74,14 @@
  "search": {
   "sub": "9 sessions · 18 prompts · 32 min 29 s agent worktime · 2,176 output tokens · $2.32 at API prices · 49 tool calls · 8 commits · 8 PRs · 2 releases · built 5 Nov, 13:00",
   "stats": "18PROMPTS\n32 min 29 sAGENT WORKTIME\n2,176OUTPUT TOKENS\n$2.32AT API PRICES\n49TOOL CALLS\n14PHARO CALLS\n16FAILED\n8COMMITS\n5PRS MERGED\n2RELEASES",
-  "panel": "1 found\n\n“image_start” in sessions (name, project or id), prompts (text), answers (text), tool calls (tool or detail), repositories (name), commits (message or hash), pull requests (title or number), releases (repository or tag), images (name). Blue on the timeline. Click one to go to it.\n\nShow only all found\nHide all found\nTOOL CALLS · 1\nShow only its session\nHide its session\nTue 3 Nov\npharo · image_start lab-dev",
+  "panel": "1 found\n\n“image_start” in sessions (name, project or id), prompts (text), answers (text), tool calls (tool, detail or file), repositories (name), commits (message or hash), pull requests (title or number), releases (repository or tag), images (name). Blue on the timeline. Click one to go to it.\n\nShow only all found\nHide all found\nTOOL CALLS · 1\nShow only its session\nHide its session\nTue 3 Nov\npharo · image_start lab-dev",
   "range": [
    "2026-11-02T09:00",
    "2026-11-11T12:00"
   ]
  },
  "search scope": {
-  "pop": "Everything\nSessions\nname, project or id\nOnly\nPrompts\ntext\nOnly\nAnswers\ntext\nOnly\nTool calls\ntool or detail\nOnly\nRepositories\nname\nOnly\nCommits\nmessage or hash\nOnly\nPull requests\ntitle or number\nOnly\nReleases\nrepository or tag\nOnly\nImages\nname\nOnly"
+  "pop": "Everything\nSessions\nname, project or id\nOnly\nPrompts\ntext\nOnly\nAnswers\ntext\nOnly\nTool calls\ntool, detail or file\nOnly\nRepositories\nname\nOnly\nCommits\nmessage or hash\nOnly\nPull requests\ntitle or number\nOnly\nReleases\nrepository or tag\nOnly\nImages\nname\nOnly"
  },
  "order": {
   "pop": "Each group's lanes follow the order picked here. A lane dragged by its name keeps its place on top of it.\n\nGroups\nRepositories, Pharo images, Sessions\nRepositories\nFirst active (default)\nLast active\nMost activity in view\nName\nPharo images\nCreated (default)\nCreated, newest first\nLast used\nMost calls in view\nName\nSessions\nStarted (default)\nStarted, newest first\nLast active\nMost calls in view\nCost\nProject\nTitle\nDefault order"
@@ -89,7 +89,7 @@
  "export": {
   "sub": "4 sessions · 13 prompts · 4 min 13 s agent worktime · 1,266 output tokens · $1.41 at API prices · 33 tool calls · 6 commits · 5 PRs · 1 release · an exported view",
   "stats": "13PROMPTS\n4 min 13 sAGENT WORKTIME\n1,266OUTPUT TOKENS\n$1.41AT API PRICES\n33TOOL CALLS\n4PHARO CALLS\n13FAILED\n6COMMITS\n4PRS MERGED\n1RELEASE",
-  "panel": "Price list\n\nshop · main · Prompt 1 of 6 · Mon 2 Nov, 10:00\n\n← Previous\nNext →\n← Prompt\nPrompt →\nZoom to turn\nMark\nChange…\nClose\nAdd the price list 💶\nMESSAGES · 1\n10:00:03\nLooking at the shop first.\nANSWER\nDone: the price list is in, and pull request 7 holds it.\nTurn\n45 s\nTool calls\n6\nFailed calls\n2\nOutput tokens\n730\nInput tokens\n7,900\n+ 24k from cache\nAt API prices\n$0.07\nIn tool calls\n9 s · 19% of it\nModel requests\nclaude-opus-4-5-20251101 · 6\nclaude-sonnet-4-5-20250929 · 1\nLargest context\n5,800 tokens\nCompactions\nNone\nAPI errors\n1 · ENOTFOUND\nCALLS BY KIND\nPharo\n0\nShell\n3\nFiles\n3\nAgents\n0\nWeb\n0\nOther\n0\nTOOLS\nBash\n3\nRead\n2\nEdit\n1\nCOMMITS\n0882f27\nexample/shop: Add the price list\nPULL REQUESTS\nexample/shop#7\nAdd the price list\nCALLS\n10:00:04\n Read README.md\n10:00:10\n Edit prices.md\n10:00:20\n Bash git commit -am 'Add the price list'\n10:00:30\n Bash gh pr create --fill\n10:00:40\n Bash npm test\n✕\nexit code: Exit code 1 · npm error Missing script: \"test\"\n10:00:42\n Read missing.md\n✕\nrefused by the host: File does not exist.",
+  "panel": "Price list\n\nshop · main · Prompt 1 of 6 · Mon 2 Nov, 10:00\n\n← Previous\nNext →\n← Prompt\nPrompt →\nZoom to turn\nMark\nChange…\nClose\nAdd the price list 💶\nMESSAGES · 1\n10:00:03\nLooking at the shop first.\nANSWER\nDone: the price list is in, and pull request 7 holds it.\nTurn\n45 s\nTool calls\n6\nFailed calls\n2\nOutput tokens\n730\nInput tokens\n7,900\n+ 24k from cache\nAt API prices\n$0.07\nIn tool calls\n9 s · 19% of it\nModel requests\nclaude-opus-4-5-20251101 · 6\nclaude-sonnet-4-5-20250929 · 1\nLargest context\n5,800 tokens\nCompactions\nNone\nAPI errors\n1 · ENOTFOUND\nCALLS BY KIND\nPharo\n0\nShell\n3\nFiles\n3\nAgents\n0\nWeb\n0\nOther\n0\nTOOLS\nBash\n3\nRead\n2\nEdit\n1\nFILES · 2\nREADME.md\n1 read\nprices.md\n1 edit\nCOMMITS\n0882f27\nexample/shop: Add the price list\nPULL REQUESTS\nexample/shop#7\nAdd the price list\nCALLS\n10:00:04\n Read README.md\n10:00:10\n Edit prices.md\n10:00:20\n Bash git commit -am 'Add the price list'\n10:00:30\n Bash gh pr create --fill\n10:00:40\n Bash npm test\n✕\nexit code: Exit code 1 · npm error Missing script: \"test\"\n10:00:42\n Read missing.md\n✕\nrefused by the host: File does not exist.",
   "range": [
    "2026-11-02T09:00",
    "2026-11-11T12:00"

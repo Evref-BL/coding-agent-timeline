@@ -4,12 +4,18 @@
 import os from "node:os";
 import path from "node:path";
 import { shellOf } from "./calls.ts";
+import { TOUCHES } from "./data-rules.ts";
 import { commandParts, homed } from "./shell.ts";
 import { ArgumentError } from "./errors.ts";
 import { isDict } from "./text.ts";
 
-export const TOUCHES = ["read", "search", "edit"] as const;
+export { TOUCHES };
 export type Touch = (typeof TOUCHES)[number];
+
+/** The tools that run shell commands: one that failed may have run some of
+ * its commands, and touched their files; a file tool that failed touched
+ * none. */
+export const SHELLS = new Set(["Bash", "exec_command", "shell", "local_shell"]);
 
 /** A file a call touched: its path, whole where the call's folder is known,
  * and how. */

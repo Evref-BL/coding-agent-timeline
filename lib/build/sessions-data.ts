@@ -39,7 +39,10 @@ export function sessionsData(
   // A pull request may have been worked on from other sessions: those of
   // the window are read in the same pass, for what it took alone.
   const feed = effort && forges ? prsFeed(pagePrs(page, false), discover({ records })) : null;
-  const read = readTranscripts(sources, reader, feed ? { also: feed.onRecord, beside: feed.sources } : {});
+  const read = readTranscripts(sources, reader, {
+    window: page.window,
+    ...(feed && { also: feed.onRecord, beside: feed.sources }),
+  });
   // A session that holds no prompt or call is in no page.
   if (![...read.sessions.values()].some((s) => ids.has(s.id) && s.start !== null))
     return { t0: 0, projects: [], sessions: [], prompts: [], tools: [], calls: [] };
@@ -59,7 +62,9 @@ export function sessionsData(
     sessions: placed.out,
     prompts: turns.prompts,
     tools: calls.tools,
+    details: calls.details,
     calls: calls.flat,
+    touches: calls.touches,
     agents: agentsOf(read, calls),
     callAgents: calls.callAgents,
     compactions: compactionsOf(placed, read),
