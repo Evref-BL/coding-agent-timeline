@@ -125,19 +125,23 @@ test("what is not asked as it should, or too much, is refused", async () => {
 });
 
 test("an address shares so much in a minute", async () => {
+  // The minutes are the clock's, so a burst may fall across two: twice the
+  // limit and one more fill one of them wherever the minute turns.
+  const limit = Number(/"limit":\s*(\d+)/.exec(fs.readFileSync(path.join(root, "wrangler.jsonc"), "utf8"))![1]);
+  const beyond = 2 * limit + 1;
   const statusesOf = async (count: number, sent: (n: number) => Parameters<typeof ask>[2]) => {
     const statuses = [];
     for (let n = 0; n < count; n++) statuses.push((await ask(newName(), "PUT", sent(n))).status);
     return statuses;
   };
-  const many = await statusesOf(25, () => ({ from: "many" }));
+  const many = await statusesOf(beyond, () => ({ from: "many" }));
   assert.ok(many.includes(429), String(many));
   assert.equal((await ask(newName(), "PUT", { from: "another" })).status, 201);
   // What is large counts for as many as its parts.
   const large = await statusesOf(5, () => ({ from: "large", body: Buffer.alloc(mostBytes) }));
   assert.ok(large.includes(429), String(large));
   // Who has an IPv6 address has all those that start as it does.
-  const ours = await statusesOf(25, (n) => ({ from: n % 2 === 0 ? `2001:db8::${n}` : `2001:db8:0:0:${n}::1` }));
+  const ours = await statusesOf(beyond, (n) => ({ from: n % 2 === 0 ? `2001:db8::${n}` : `2001:db8:0:0:${n}::1` }));
   assert.ok(ours.includes(429), String(ours));
   assert.equal((await ask(newName(), "PUT", { from: "2001:db8:0:1::1" })).status, 201);
 });
