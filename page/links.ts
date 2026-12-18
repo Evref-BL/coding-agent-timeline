@@ -5,7 +5,7 @@ import { env } from "./environment.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
 import { copyLater, linksIn, share, stopSharing, type NamedLink } from "../browser/share.ts";
 import type { PageData } from "../lib/data.ts";
-import { blankedWhole, redactor } from "../lib/redact.ts";
+import { blankedWhole, namesOf, redactor } from "../lib/redact.ts";
 import { D } from "./data.ts";
 import { isOpen } from "./ui/popover.tsx";
 
@@ -15,6 +15,20 @@ const kept = linksIn(env.storage, "usage-timeline.links");
 const linkList = signal<readonly NamedLink[]>(kept.known());
 /** The links shared that are not over, the last first. */
 export const links: ReadonlySignal<readonly NamedLink[]> = linkList;
+
+const naming = signal(false);
+/** Whether the page knows a name of who built it, which a link and a film
+ * blank unless Export keeps it. */
+export const nameKnown = namesOf(D.who?.users ?? []).length > 0;
+/** Whether a link and a film keep the name and login of who built the page.
+ * The home folder reads ~ and the machine's name is blanked either way. */
+export const keepName: ReadonlySignal<boolean> = naming;
+export function setKeepName(on: boolean) {
+  naming.value = on;
+}
+/** What a link and a film blank: what identifies who built the page, except
+ * their name and login when Export keeps them. */
+export const sharedRedactor = () => redactor(nameKnown && naming.value ? { ...D.who, users: [] } : D.who);
 
 const working = signal(false);
 /** Whether a link is being made. */
@@ -48,7 +62,7 @@ export async function copyLink(data: PageData, title: string, tell: (text: strin
   const sharing = (async () => {
     // The button says it first: blanking a large export takes seconds.
     await new Promise<void>((resolve) => env.setTimeout(resolve, 30));
-    return share(env.share, blankedWhole(data, redactor(D.who)));
+    return share(env.share, blankedWhole(data, sharedRedactor()));
   })();
   const copying = copyLater(sharing.then(({ link }) => link));
   try {

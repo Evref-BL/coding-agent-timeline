@@ -29,7 +29,7 @@ import {
   type Plugged,
 } from "../export.ts";
 import { searchNow } from "../controls.ts";
-import { copyLink, linking, readLinks } from "../links.ts";
+import { copyLink, keepName, linking, nameKnown, readLinks, setKeepName } from "../links.ts";
 import { Links } from "./links.tsx";
 import { Popover, closePopover } from "./popover.tsx";
 import { openFilm } from "./film.tsx";
@@ -186,6 +186,17 @@ function Contents() {
             />
             {" Comments "}
             <span class="note">{`· ${snap.comments.toLocaleString()}`}</span>
+          </label>
+        )}
+        {!REPORT && nameKnown && (
+          <label title="A link and a film blank your name and login unless you keep them. The home folder reads ~ and your machine's name is blanked either way.">
+            <input
+              type="checkbox"
+              data-keep="name"
+              checked={keepName.value}
+              onChange={(e) => setKeepName(e.currentTarget.checked)}
+            />
+            {env.share !== null ? " Your name, in a link and a film" : " Your name, in the film"}
           </label>
         )}
       </fieldset>

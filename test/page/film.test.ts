@@ -472,6 +472,36 @@ test("a film blanks emails, keys and names, as a link does", async () => {
   }
 });
 
+test("a film keeps your name where Export keeps it, and blanks the rest", async () => {
+  const data = structuredClone(fixture);
+  const key = `sk-ant-${"x7Kq2".repeat(6)}`;
+  data.prompts[0].x = `Write to ada.lovelace@example.org about the jam, as Grace Hopper on engine-7, with ${key}`;
+  Object.assign(data, { who: { users: ["Grace Hopper"], host: "engine-7" } });
+  const first = page;
+  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "named.html"))));
+  try {
+    await press("All");
+    await page.locator("#expBtn").click();
+    await page.locator("#expPop [data-keep=name]").check();
+    await page.locator("#expFilm").click();
+    await film().waitFor();
+    await film().locator(".words summary").click();
+    await film().locator(".words li").first().waitFor();
+    const shown = await film().innerText();
+    assert.ok(shown.includes("Write to [redacted email] about the jam, as Grace Hopper on [redacted host]"), shown);
+    assert.ok(shown.includes("Your name is kept"));
+    const [file] = await saved("page");
+    const savedPage = JSON.stringify(exported(file));
+    assert.ok(savedPage.includes("Grace Hopper"));
+    for (const text of ["lovelace", key, "engine-7"])
+      for (const [where, holds] of Object.entries({ shown, savedPage }))
+        assert.ok(!holds.includes(text), `${where} holds ${text}`);
+  } finally {
+    await page.close();
+    usePage(first);
+  }
+});
+
 test("Copy a link shares the export, opening on its film", async () => {
   const asked: Buffer[] = [];
   await page.route(`${SHARE}/**`, async (route: Route) => {

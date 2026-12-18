@@ -192,6 +192,48 @@ test("a report is blanked again, for what was typed in its page", async () => {
   }
 });
 
+test("a link keeps your name where Export keeps it, and blanks the machine's", async () => {
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as PageData;
+  data.built = "2026-11-05T12:00:00+00:00";
+  data.prompts[0].x = "Push ada-lovelace/engines from engine-7 as Ada Lovelace, in /Users/ada.lovel…";
+  Object.assign(data, { who: { users: ["Ada Lovelace"], host: "engine-7", home: "/Users/ada.lovelace" } });
+  const first = page;
+  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "named.html"))));
+  const { fetch } = globalThis;
+  try {
+    const asked = await service();
+    await press("All");
+    await page.locator("#expBtn").click();
+    const note = () =>
+      pop()
+        .getByText(/are blanked in it/)
+        .innerText();
+    assert.match(await note(), /^.*Secrets, emails and your name are blanked/);
+    await pop().locator("[data-keep=name]").check();
+    assert.match(await note(), /Secrets and emails are blanked/);
+    await page.locator("#expLink").click();
+    await said().getByText("Copied the link.").waitFor();
+    const { body } = asked.at(-1)!,
+      link = new URL((await page.locator("#expPop .links a").getAttribute("href"))!);
+    globalThis.fetch = async () => new Response(new Uint8Array(body!));
+    Object.assign(globalThis, { location: link });
+    const shared = (await opened(link.hash.slice(1))) as PageData;
+    assert.ok(!("who" in shared));
+    assert.ok(
+      shared.prompts.some((p) => p.x === "Push ada-lovelace/engines from [redacted host] as Ada Lovelace, in ~…"),
+      JSON.stringify(shared.prompts.map((p) => p.x).filter((x) => x.startsWith("Push"))),
+    );
+    assert.deepEqual(errors, []);
+  } finally {
+    globalThis.fetch = fetch;
+    Reflect.deleteProperty(globalThis, "location");
+    await page.close();
+    usePage(first);
+  }
+});
+
 test("an export says nothing of who it is from", async () => {
   const data = JSON.parse(
     fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),

@@ -114,7 +114,7 @@ const UNIX_HOME = new RegExp(
 // A Windows name may hold spaces, where the path goes on or a quote ends it.
 const WINDOWS_HOME = new RegExp(
   String.raw`((?:\b[A-Z](?::|%3A)[\\/]+Users|[\\/]{2}wsl(?:\$|\.localhost)[\\/]+[\w.-]+[\\/]+home)([\\/]+))` +
-    String.raw`([\p{L}_][^\\/:*?"'\x60<>|\s[\]&;]*(?: [^\\/:*?"'\x60<>|\s[\]&;]+){1,3}(?=\2|["'])|${NAME})`,
+    String.raw`([\p{L}_][^\\/:*?"'\x60<>|\s[\]&;]*(?: [^\\/:*?"'\x60<>|\s[\]&;…]+){1,3}(?=\2|["'…])|${NAME})`,
   "giu",
 );
 // And as Claude Code names a project's folder after its path, where the name
@@ -162,6 +162,27 @@ function secretValue(name: string, value: string): boolean {
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The user's names a redactor blanks: each of three characters or more
+ * that tells someone apart, and a name of several parts also as handles and
+ * addresses write it: jane.doe, jane-doe, jane_doe, janedoe. */
+export const namesOf = (users: readonly string[]) => [
+  ...new Set(
+    users
+      .flatMap((u) => {
+        const parts = u
+          .trim()
+          .split(/[\s._-]+/)
+          .filter(Boolean);
+        return parts.length < 2 ? [u.trim()] : [" ", ".", "-", "_", ""].map((j) => parts.join(j));
+      })
+      .filter((u) => u.length >= 3 && !GENERIC.has(u.toLowerCase())),
+  ),
+];
+// A text or any start of it, at least its first character: abc, ab or a. A
+// label is cut between characters, whatever they are.
+const nested = (s: string) =>
+  // oxlint-disable-next-line typescript/no-misused-spread -- a cut may fall inside a grapheme
+  [...s].reduceRight((rest, c, i) => (i ? `(?:${escape(c)}${rest})?` : escape(c) + rest), "");
 // A name standing on its own: not part of a longer name, path or address.
 const word = (s: string) => new RegExp(`(?<![\\w.-])${escape(s)}(?![\\w-]|\\.\\w)`, "gi");
 
@@ -197,21 +218,18 @@ export function redactor(
         "gi",
       )
     : null;
-  // A name of several parts, also as handles and addresses write it:
-  // jane.doe, jane-doe, jane_doe, janedoe.
-  const names = [
-    ...new Set(
-      users
-        .flatMap((u) => {
-          const parts = u
-            .trim()
-            .split(/[\s._-]+/)
-            .filter(Boolean);
-          return parts.length < 2 ? [u.trim()] : [" ", ".", "-", "_", ""].map((j) => parts.join(j));
-        })
-        .filter((u) => u.length >= 3 && !GENERIC.has(u.toLowerCase())),
-    ),
-  ];
+  // The home folder where a label cut its last name, as "cd /Users/jane.d…",
+  // in each of those forms: it reads ~… as the whole reads ~, not as another's.
+  const last = homes.size ? (home.split(/[\\/]/).at(-1) ?? "") : "";
+  const cutRe = last
+    ? new RegExp(
+        `(?:${[...homes, dashed]
+          .map((h) => escape(h.slice(0, -last.length)) + nested(h.slice(-last.length)))
+          .join("|")})…`,
+        "gi",
+      )
+    : null;
+  const names = namesOf(users);
   const hostNames = new Set<string>();
   if (host) {
     const h = host.replace(/\.(?:local|lan|home|localdomain)$/i, "");
@@ -245,6 +263,7 @@ export function redactor(
     });
     if (others) s = s.replace(EMAIL, (m) => (/^(?:no-?reply|git)@/i.test(m) ? m : blank("email")()));
     if (homeRe) s = s.replace(homeRe, "~");
+    if (cutRe) s = s.replace(cutRe, "~…");
     if (others)
       for (const re of [UNIX_HOME, WINDOWS_HOME, DASHED_HOME])
         s = s.replace(re, (m: string, before: string, ...groups: string[]) => {

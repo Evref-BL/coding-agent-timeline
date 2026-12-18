@@ -7,13 +7,13 @@ import type { ComponentChildren } from "preact";
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PageData } from "../../lib/data.ts";
-import { blankedWhole, redactor } from "../../lib/redact.ts";
-import { D, REPORT } from "../data.ts";
+import { blankedWhole } from "../../lib/redact.ts";
+import { REPORT } from "../data.ts";
 import { $ } from "../dom.ts";
 import { opens } from "../open.ts";
 import { exportHtml, makeExport, saveExport } from "../export.ts";
 import { filmOf, positionOf, storyOf, timeOf, type Film } from "../film.ts";
-import { copyLink, linking } from "../links.ts";
+import { copyLink, keepName, linking, nameKnown, sharedRedactor } from "../links.ts";
 import { coloursOf, drawPart, heightOf, pictureInWords, SIZE, stageEnd, type Look, type Part } from "../picture.ts";
 import { colorsRead } from "../state.ts";
 import { videoOf } from "../video.ts";
@@ -44,7 +44,7 @@ export function openFilm(data: PageData, from: HTMLElement | null = null, play =
   back = from;
   // Blanked as a link is, for a video that cannot be taken back. A page that
   // shows the film does not tell whose it is either.
-  const { who: _who, ...blanked } = blankedWhole(data, redactor(D.who));
+  const { who: _who, ...blanked } = blankedWhole(data, sharedRedactor());
   const film = blanked.init?.film;
   shown.value = { id: ++opened, data: blanked, title: film?.title || titleOf(blanked), length: film?.length, play };
 }
@@ -192,7 +192,7 @@ function FilmDialog({ s }: { s: Shown }) {
             ))}
           </select>
         </label>
-        <span class="note" />
+        <span class="note">{nameKnown && keepName.value ? "Your name is kept" : ""}</span>
         <button
           class="btn"
           data-a="page"

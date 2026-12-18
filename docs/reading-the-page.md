@@ -584,9 +584,12 @@ anyone can open in a browser, with no account. Send it as you would send the
 file, since whoever has the link can read what it opens.
 
 - The page blanks the export first, as a report is: the keys and tokens, the
-  emails, your name and your machine's. A saved export does not know your
-  name, so a link made from one blanks only the keys, tokens and emails. No
-  pattern catches every secret, so leave out the parts you do not want to show.
+  emails, your name and your machine's. Tick **Your name, in a link and a
+  film** to keep your name and login, when you want to be named as the
+  author; the film then says "Your name is kept". A saved export does
+  not know your name, so a link made from one blanks only the keys, tokens and
+  emails. No pattern catches every secret, so leave out the parts you do not
+  want to show.
 - It then encrypts the export, and sends it to the service the box names. The
   key is in the link, after the `#`, and the browser does not send that part
   to the service.
