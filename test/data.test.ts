@@ -116,6 +116,22 @@ test("what breaks the contract is named by its path, with what was expected", as
       (d) => (d.calls[0] = 2 ** 31),
       `calls[0]: call 0's start: expected a time within ${2 ** 31 - 1} seconds of t0, got ${2 ** 31}`,
     ],
+    ...(
+      [
+        ["a check's flags on a page without check kinds", (d) => delete d.checkKinds, 32],
+        ["a check's result without a check", (d) => d, 256],
+        ["a check both failed and unclear", (d) => d, 32 | 256 | 512],
+        ["a check of a kind the page does not list", (d) => (d.checkKinds = ["test"]), 32 | 64],
+        ["a flag above 1024", (d) => d, 2048],
+      ] as [string, (d: PageData) => unknown, number][]
+    ).map(([what, page, flags]): [string, (d: PageData) => void, string] => [
+      what,
+      (d) => {
+        page(d);
+        d.calls[4] = flags;
+      },
+      `calls[4]: call 0's flags: expected 0 to ${what.includes("without check kinds") ? 15 : 2047}`,
+    ]),
     [
       "a resource key repeated in its plugin",
       (d) => d.plugins.pharo.resources.push({ ...d.plugins.pharo.resources[0], items: [], calls: [] }),

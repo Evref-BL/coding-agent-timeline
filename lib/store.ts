@@ -13,7 +13,9 @@
  * depended on, and taken again while that has not changed.
  *
  * Records are kept lean: a result that succeeded keeps its content only
- * where it names a pull request, a merge request or a commit. A read that
+ * where it names a pull request, a merge request or a commit, and the
+ * opening of an MCP tool's answer or of a command left running, which tell
+ * how a check ended. A read that
  * needs every answer reads the transcripts. Messages are whole: the store
  * holds prompts, so only its user can read its file.
  */
@@ -22,7 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
-import { textOf } from "./failures.ts";
+import { BACKGROUND, openingOf, textOf } from "./failures.ts";
 import { cacheDir } from "./forge-cache.ts";
 import { ALREADY_OPEN, MR_URL, PR_URL } from "./forges.ts";
 import { COMMIT_OUT } from "./git.ts";
@@ -86,11 +88,14 @@ export function keepsContent(content: unknown): boolean {
   );
 }
 
-/** A record as the store keeps it. */
-export const lean = (r: SourceRecord): SourceRecord =>
-  r.type === "result" && r.outcome === "ok" && r.content != null && !keepsContent(r.content)
-    ? { ...r, content: null }
-    : r;
+/** A record as the store keeps it. A result that succeeded keeps, of what
+ * it says, the opening of an MCP tool's answer, which a plugin reads for a
+ * check, and that of a command left running in the background. */
+export function lean(r: SourceRecord): SourceRecord {
+  if (r.type !== "result" || r.outcome !== "ok" || r.content == null || keepsContent(r.content)) return r;
+  const opening = openingOf(textOf(r.content));
+  return { ...r, content: (r.tool?.startsWith("mcp__") || BACKGROUND.test(opening)) && opening ? opening : null };
+}
 
 // --- Records, small ----------------------------------------------------------
 

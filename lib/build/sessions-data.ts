@@ -2,8 +2,10 @@
 // subagents and compactions, placed as the build places them, without git or
 // the forges. A filter's fields are read from it, on the page as in the
 // commands.
-import { callReader } from "../calls.ts";
-import { failures } from "../failures.ts";
+import { KINDS, callReader } from "../calls.ts";
+import { workRules, type ChecksConfig } from "../checks.ts";
+import { CHECK_KINDS } from "../outcomes.ts";
+import { FAIL_CLASSES, failures } from "../failures.ts";
 import type { FilterData } from "../filter.ts";
 import { localDay } from "../time.ts";
 import { addEffort, fed, pagePrs } from "./effort.ts";
@@ -30,6 +32,7 @@ export function sessionsData(
   forges?: ForgesTaken,
   effort = false,
   records?: string,
+  checks?: ChecksConfig,
 ): FilterData {
   const asked: PageScope = { sessions: ids, window, id: "" };
   const sources = sourcesFor(null, asked, records);
@@ -39,8 +42,10 @@ export function sessionsData(
   // A pull request may have been worked on from other sessions: those of
   // the window are read in the same pass, for what it took alone.
   const feed = effort && forges ? prsFeed(pagePrs(page, false), discover({ records })) : null;
+  const work = workRules(plugins, checks);
   const read = readTranscripts(sources, reader, {
     window: page.window,
+    work,
     ...(feed && { also: feed.onRecord, beside: feed.sources }),
   });
   // A session that holds no prompt or call is in no page.
@@ -67,6 +72,10 @@ export function sessionsData(
     touches: calls.touches,
     agents: agentsOf(read, calls),
     callAgents: calls.callAgents,
+    failClasses: FAIL_CLASSES,
+    checkKinds: [...CHECK_KINDS],
+    kinds: KINDS,
+    fails: calls.fails,
     compactions: compactionsOf(placed, read),
     apiErrors: eventsOf(placed, read.apiErrors),
   };

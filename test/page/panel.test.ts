@@ -243,6 +243,25 @@ test("the Cost panel counts requests on a model with no price, and their tokens"
   }
 });
 
+test("the panel says what came of the person's turns in view, their checks and their waits", async () => {
+  await press("All");
+  const text = async (sec: string) =>
+    ((await page.locator(`#panel [data-sec='${sec}'] .body`).textContent()) ?? "").replace(/\s+/g, " ");
+  // Every turn of the fixture is in view once All has drawn.
+  await page.waitForFunction(() => document.querySelectorAll("#panel [data-sec='outcomes'] .lbl").length === 4);
+  // A turn's last call declined or without a result; no edit; an edit with
+  // no check after it; a test that failed after the last edit.
+  assert.equal(await text("outcomes"), "unfinished4unedited6unchecked1failing1");
+  // npm test failed; Pharo's test_run said its tests passed.
+  assert.equal(await text("checks"), "test1 passed · 1 failed");
+  // The image made in 35 s; the 30 s before the person declined rm -rf are theirs.
+  const waits = await text("waits");
+  assert.match(waits, /^Slow calls1 · 35 s/);
+  assert.match(waits, /pharo · image_create35 s$/);
+  assert.match(await text("next"), /0 after an edit, 1 with nothing edited between\.$/);
+  assert.deepEqual(errors, []);
+});
+
 test("a turn and a session list the files their calls touched, and a press on one finds the calls that did", async () => {
   const data = JSON.parse(
     fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),

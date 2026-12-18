@@ -199,6 +199,9 @@ export interface CallRecord extends RecordBase {
    * checked out there, where the host records them. */
   cwd: string | null;
   branch: string | null;
+  /** Read from a page: its work flags as the page holds them (see
+   * workFlags), which its arguments, not on the page, told. */
+  work?: number;
 }
 
 /** A tool call's result. A result whose call is not read stays one. It has

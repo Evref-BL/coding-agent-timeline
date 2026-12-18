@@ -25,8 +25,20 @@ import {
 import type { Found, InScope, Scope, ScopeAnswer } from "./access.ts";
 import { NotFound, discover, filesOf, labelOf, readAll, readerOf, refOf } from "./discovery.ts";
 import type { Missing, Place } from "./discovery.ts";
-import { shellOf, waitsForUser } from "./calls.ts";
-import { touchesAsked } from "./files.ts";
+import { callReader, kindOf, shellOf, waitsForUser } from "./calls.ts";
+import {
+  AGAIN,
+  CHECK_KINDS,
+  SLOW_CALL,
+  checkOfFlags,
+  repeatsOf,
+  resultOfFlags,
+  type CheckKind,
+  type CheckResult,
+  type Step,
+} from "./outcomes.ts";
+import { argsKey, resultOf, workRules, type Check, type WorkRules } from "./checks.ts";
+import { touchesAsked, touchesOf, type Touched } from "./files.ts";
 import { ArgumentError } from "./errors.ts";
 import { failMessage, failures, textOf } from "./failures.ts";
 import { FRESH, readPart, writePart } from "./forge-cache.ts";
@@ -145,11 +157,16 @@ export interface CallsOptions extends Scope {
   failed?: boolean;
   /** Files the calls touched, each a whole path or the end of one. */
   files?: readonly string[];
+  /** Checks of these kinds only. */
+  checks?: readonly string[];
+  /** Slow calls only: SLOW_CALL seconds or more, of an agent's own work. */
+  slow?: boolean;
   by?: readonly string[];
   split?: number;
   limit?: number;
-  /** The plugins whose failure rules add to the base's. */
+  /** The plugins whose failure rules, checks and edits add to the base's. */
   plugins?: readonly Plugin[];
+  /** The checks of the folder's config.json. */
 }
 
 /** What calls are counted by. */
@@ -164,13 +181,17 @@ export const DIMS = [
   "project",
   "failure",
   "pattern",
+  "check",
 ] as const;
 export type Dim = (typeof DIMS)[number];
 const TIMES = new Set<Dim>(["day", "week", "hour"]);
 
 /** A call, with its reference, when it was made, its tool, its arguments in
  * short, how long it took until its result, whether it failed, whether it
- * waited for the user's answer, and the subagent that made it. */
+ * waited for the user's answer, and the subagent that made it; whether it
+ * is a check, of which kind, and whether it edits the work; and where it
+ * repeats a failed call, that call, its attempt, and whether nothing was
+ * edited between: a loop. */
 export interface CallLine {
   ref: string;
   t: string;
@@ -182,6 +203,12 @@ export interface CallLine {
   message?: string;
   waits?: true;
   subagent?: string;
+  check?: CheckKind;
+  result?: CheckResult;
+  edit?: true;
+  repeats?: string;
+  attempt?: number;
+  loop?: true;
 }
 
 /** The calls of one value of each dimension counted by: how many, how many
@@ -240,6 +267,11 @@ interface Call {
   message?: string;
   given?: string;
   waits: boolean;
+  /** Its check's kind, read first where it is asked for, else for the calls
+   * listed only, with how it ended and whether it edited the work. */
+  check: CheckKind | null;
+  result?: CheckResult;
+  edits?: boolean;
 }
 
 /** A failed call's class and pattern, a call that did not fail's `ok`. */
@@ -287,6 +319,14 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     return queries.some((q) => matchesAll(q, text));
   };
   const fileAsk = touchesAsked(o.files);
+  const kinds = (o.checks ?? [])
+    .flatMap((k) => k.split(","))
+    .map((k) => k.trim().toLowerCase())
+    .filter(Boolean);
+  for (const k of kinds)
+    if (!(CHECK_KINDS as readonly string[]).includes(k))
+      throw new ArgumentError(`takes ${CHECK_KINDS.join(", ")}, not ${JSON.stringify(k)}`, "check");
+  const work = workRules(o.plugins ?? [], o.reads?.checks);
   const who = o.who === undefined ? null : o.who.trim().toLowerCase();
   if (who !== null && who !== "agent" && who !== "subagent")
     throw new ArgumentError(`takes agent or subagent, not ${JSON.stringify(o.who)}`, "who");
@@ -300,6 +340,9 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       throw new ArgumentError(`takes ${DIMS.join(", ")}, not ${JSON.stringify(b)}`, "by");
   if (by.length > 2) throw new ArgumentError("takes one or two of them", "by");
   const dims = (by.length ? by : o.split !== undefined ? ["tool"] : []) as Dim[];
+  // A check's kind costs a read of its command: read for every call only
+  // where it filters or counts them.
+  const needsCheck = kinds.length > 0 || dims.includes("check");
   const limit = o.limit ?? (dims.length ? 50 : 20);
   const inTime = (t: number | null): t is number =>
     t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
@@ -340,6 +383,13 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       if (r.name === null || !inTime(r.t) || (match !== null && !match(r.name)) || !argsMatch(r.input)) return;
       if (fileAsk && !fileAsk.call(r.name, r.input, r.cwd)) return;
       if (who !== null && (who === "agent") !== (r.agent === "")) return;
+      // A page's call says it; its arguments there are its detail alone.
+      const check = !needsCheck
+        ? null
+        : r.work !== undefined
+          ? checkOfFlags(r.work)
+          : (work.checkOf(r.name, r.input, r.cwd)?.kind ?? null);
+      if (kinds.length && (check === null || !kinds.includes(check))) return;
       if (r.id !== null) {
         const key = `${r.session}\0${r.agent}\0${r.id}`;
         if (seenCalls.has(key)) return;
@@ -358,6 +408,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
         end: null,
         error: false,
         waits: waitsForUser(r.name, r.input),
+        check,
         // Its arguments where no id finds them again.
         ...(r.id === null && { input: r.input }),
       };
@@ -381,7 +432,14 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       found,
     );
     const ids = new Set(got.sessions.map((s) => s.id));
-    const kept = all.filter((c) => ids.has(c.holder) && (!o.failed || c.error) && !asking.asks(c.holder, c.t));
+    const why = whyOf(o.plugins ?? o.reads?.plugins ?? []);
+    const kept = all.filter(
+      (c) =>
+        ids.has(c.holder) &&
+        (!o.failed || c.error) &&
+        (!o.slow || (slow(c) && !(c.error && why.failure(c) === "declined"))) &&
+        !asking.asks(c.holder, c.t),
+    );
     const keptTurns = turns.filter((t) => ids.has(t.holder) && !asking.asks(t.holder, t.t));
     const current = currentOf(o, got.sessions);
     const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
@@ -390,7 +448,6 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       ...(unreadable && { unreadable }),
     };
     const project = (sid: string) => got.known.get(sid)?.project ?? "";
-    const why = whyOf(o.plugins ?? []);
     if (o.split !== undefined) {
       const at = o.split;
       const side = (before: boolean): Side =>
@@ -410,17 +467,23 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       return { ...base, total, rows, ...(more && { more }) };
     }
     const newest = kept.sort((a, b) => b.t - a.t).slice(0, limit);
-    inputsOf(newest, found);
-    const lines = newest.map((c): CallLine => ({
-      ref: refOf(c.host, c.session, c.agent, partOf(c.id)),
-      t: stamp(c.t),
-      tool: c.tool,
-      args: c.input == null ? "" : argsOf(redact, c.tool, c.input),
-      ...(c.end !== null && { secs: secs(c.end - c.t) }),
-      ...(c.error && { error: true as const, failure: why.failure(c), message: c.message ?? "" }),
-      ...(c.waits && { waits: true as const }),
-      ...(c.agent && { subagent: c.agent }),
-    }));
+    const repeats = inputsOf(newest, found, work, o.plugins ?? [], o.page !== undefined);
+    const lines = newest.map((c): CallLine => {
+      const r = repeats.get(c);
+      return {
+        ref: refOf(c.host, c.session, c.agent, partOf(c.id)),
+        t: stamp(c.t),
+        tool: c.tool,
+        args: c.input == null ? "" : argsOf(redact, c.tool, c.input),
+        ...(c.end !== null && { secs: secs(c.end - c.t) }),
+        ...(c.error && { error: true as const, failure: why.failure(c), message: c.message ?? "" }),
+        ...(c.waits && { waits: true as const }),
+        ...(c.agent && { subagent: c.agent }),
+        ...(c.check && { check: c.check, ...(c.result && { result: c.result }) }),
+        ...(c.edits && !c.error && { edit: true as const }),
+        ...(r && { repeats: r.of, attempt: r.attempt, ...(!r.edited && { loop: true as const }) }),
+      };
+    });
     return { ...base, total, calls: lines, ...(kept.length > lines.length && { more: kept.length - lines.length }) };
   } catch (e) {
     if (e instanceof NotFound) return e.missing;
@@ -428,33 +491,119 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   }
 }
 
-/** Reads again the arguments of the calls listed, which the first read does
- * not keep, as calls are many and some arguments long: of their sessions'
- * transcripts, the lines that hold their ids, then all the lines of calls
- * where some hold no id, as a host may number its calls itself. */
-function inputsOf(list: Call[], found: SessionSource[]) {
+/** Whether a call is slow: SLOW_CALL seconds or more until its result, and
+ * the agent's own work, not a wait for the person or for subagents. A call
+ * the person declined waited for them too; its class tells it. */
+const slow = (c: Call) => c.end !== null && c.end - c.t >= SLOW_CALL && !c.waits && kindOf(c.tool) !== 2;
+
+/** What a listed call repeats: the reference of the failed call it makes
+ * again, its attempt, and whether anything was edited between. */
+interface RepeatLine {
+  of: string;
+  attempt: number;
+  edited: boolean;
+}
+
+/** Reads again the sessions of the calls listed, whole: the arguments of
+ * those calls, which the first read does not keep, as calls are many and
+ * some arguments long; and every call of those sessions with its result,
+ * for the failed calls each listed one repeats, which the first read may
+ * have filtered out. A page's call holds its detail for its arguments. */
+function inputsOf(
+  list: Call[],
+  found: SessionSource[],
+  work: WorkRules,
+  plugins: readonly Plugin[],
+  fromPage: boolean,
+): Map<Call, RepeatLine> {
+  const repeats = new Map<Call, RepeatLine>();
+  if (!list.length) return repeats;
   const want = new Map<string, Call>();
-  for (const c of list) if (c.id !== null && !("input" in c)) want.set(`${c.session}\0${c.agent}\0${c.id}`, c);
-  const read = (select: (line: Buffer, holds: LineHolds) => boolean) => {
-    if (!want.size) return;
-    const holders = new Set([...want.values()].map((c) => c.holder));
-    readAll(
-      found.filter((s) => holders.has(s.id)),
-      (r) => {
-        if (r.type !== "call" || r.id === null) return;
-        const key = `${r.session}\0${r.agent}\0${r.id}`,
-          c = want.get(key);
-        if (!c) return;
-        c.input = r.input;
-        want.delete(key);
-      },
-      () => select,
-      { lean: true },
-    );
-  };
-  const needles = [...want.values()].map((c) => Buffer.from(`"${c.id}"`));
-  read((line, holds) => holds === "response" && needles.some((n) => line.includes(n)));
-  read((_, holds) => holds === "response");
+  for (const c of list) if (c.id !== null) want.set(`${c.session}\0${c.agent}\0${c.id}`, c);
+  const holders = new Set(list.map((c) => c.holder));
+  const { detailOf } = callReader([...plugins]);
+  interface Seen extends Step {
+    key: string;
+    ref: string;
+    t: number;
+    seq: number;
+    ended?: boolean;
+    work?: number;
+    /** Its session, whose folder judges its edits once it is read; the
+     * files it touched, read from the folder it ran in; and whether it is a
+     * plugin's tool that changes code. */
+    sid: string;
+    files?: Touched[];
+    code?: boolean;
+  }
+  const seen = new Map<string, Seen>();
+  const checks = new Map<string, Check>();
+  const hostOf = new Map(found.map((s) => [s.id, s.host]));
+  let seq = 0;
+  const { sessions } = readAll(
+    found.filter((s) => holders.has(s.id)),
+    (r) => {
+      if (r.type === "call" && r.id !== null && r.name !== null) {
+        const key = `${r.session}\0${r.agent}\0${r.id}`;
+        if (seen.has(key)) return;
+        const c = want.get(key);
+        if (c && !("input" in c)) c.input = r.input;
+        const check = r.work !== undefined ? null : work.checkOf(r.name, r.input, r.cwd);
+        if (c) {
+          c.check = r.work !== undefined ? checkOfFlags(r.work) : (check?.kind ?? null);
+          if (check) checks.set(key, check);
+        }
+        seen.set(key, {
+          key,
+          ref: refOf(hostOf.get(r.session) ?? "claude", r.session, r.agent, partOf(r.id)),
+          t: r.t ?? 0,
+          seq: seq++,
+          agent: `${r.session}\0${r.agent}`,
+          turn: `${r.session}\0${r.turn}`,
+          tool: r.name,
+          detail: fromPage && typeof r.input === "string" ? r.input : detailOf(r.name, r.input),
+          failed: false,
+          edits: r.work !== undefined && (r.work & 16) !== 0,
+          sid: r.session,
+          // Read right after its check, from the same parse of its command.
+          ...(r.work === undefined && {
+            files: touchesOf(r.name, r.input, r.cwd),
+            code: work.editsCode(r.name, r.input),
+          }),
+          ...(r.work !== undefined
+            ? { again: (r.work & AGAIN) !== 0, work: r.work }
+            : !fromPage && { args: argsKey(r.input) }),
+        });
+      } else if (r.type === "result" && r.call !== null) {
+        const key = `${r.session}\0${r.agent}\0${r.call}`;
+        const s = seen.get(key);
+        if (!s || s.ended) return;
+        s.ended = true;
+        if (r.outcome === "error") s.failed = true;
+        const c = want.get(key),
+          check = checks.get(key);
+        if (c && s.work !== undefined) c.result = resultOfFlags(s.work) ?? undefined;
+        else if (c && check) c.result = resultOf(check, r.outcome === "error", () => textOf(r.content));
+      }
+    },
+    () => (_, holds: LineHolds) => holds === "response" || holds === "result",
+    { lean: true },
+  );
+  const steps = [...seen.values()].sort((a, b) => a.t - b.t || a.seq - b.seq);
+  // A call edits the work in the folder its session started in, as a page
+  // judges it.
+  for (const s of steps)
+    if (s.work === undefined)
+      s.edits = !!s.code || work.edits(String(s.tool), undefined, null, sessions.get(s.sid)?.cwd ?? null, s.files);
+  // An edit that failed edited nothing.
+  const made = repeatsOf(steps.map((s) => ({ ...s, edits: s.edits && !s.failed })));
+  steps.forEach((s, i) => {
+    const r = made[i];
+    const c = want.get(s.key);
+    if (c) c.edits = s.edits;
+    if (r && c) repeats.set(c, { of: steps[r.of].ref, attempt: r.attempt, edited: r.edited });
+  });
+  return repeats;
 }
 
 /** A span's totals: its sessions and turns, and the calls'. */
@@ -499,6 +648,8 @@ function rowsOf(
         return why.failure(c);
       case "pattern":
         return why.pattern(c);
+      case "check":
+        return c.check ?? "none";
     }
   };
   const byPattern = dims.includes("pattern");

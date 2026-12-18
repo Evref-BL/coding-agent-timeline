@@ -8,6 +8,7 @@ import path from "node:path";
 import { BuildError } from "./errors.ts";
 import { CALL, LEFT_OUT } from "./data.ts";
 import type { LeftOut, PageData } from "./data.ts";
+import { WORK_BITS, workIn } from "./outcomes.ts";
 import { readPageFile } from "./page-file.ts";
 import type {
   HostName,
@@ -319,6 +320,7 @@ function recordsOf(page: PageRead, i: number): SourceRecord[] {
       turn,
       cwd: null,
       branch: null,
+      ...(d.checkKinds && { work: workIn(c("flags") & WORK_BITS, d.checkKinds) }),
     });
     if (c("flags") & 4) continue;
     const failed = (c("flags") & 2) !== 0;

@@ -492,7 +492,9 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         .describe(
           `the tool calls in time order, 8 integers each: start (within ${CALL_TIME_RANGE} seconds of t0), ` +
             "duration in tenths of a second, base kind (into kinds), session, flags (1 a subagent's, 2 failed, " +
-            "4 no result, 8 waits for the user's answer), tool, detail, prompt (or -1)",
+            "4 no result, 8 waits for the user's answer, 16 edits the work, 32 a check, its kind's index in " +
+            "checkKinds times 64, 256 the check failed, 512 how it ended is unclear, 1024 a failed call made " +
+            "again with the same arguments), tool, detail, prompt (or -1)",
         ),
       agents: z
         .array(
@@ -518,6 +520,9 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       requests: z.array(request).describe("the main agents' model requests, in time order").optional(),
       agentRequests: z.array(agentRequest).describe("the subagents' model requests, in time order").optional(),
       failClasses: strings("the classes of failure, which fails name by index"),
+      checkKinds: strings(
+        "the kinds of check, which a call's flags name by index; a page without them holds flags 0 to 15 only",
+      ).optional(),
       fails: z
         .array(z.int().min(0))
         .describe("the failed calls, 4 integers each: call, class, pattern (into failPats), message (into failMsgs)"),
@@ -756,7 +761,18 @@ function crossCheck(d: PageData, bad: Bad): void {
     if (Math.abs(start) > CALL_TIME_RANGE)
       bad(call("start"), `${of("start")}expected a time within ${CALL_TIME_RANGE} seconds of t0, got ${start}`);
     if (tenths < 0) bad(call("tenths"), `${of("duration")}expected 0 or more, got ${tenths}`);
-    if (flags < 0 || flags > 15) bad(call("flags"), `${of("flags")}expected 0 to 15, got ${flags}`);
+    if (
+      flags < 0 ||
+      flags > (d.checkKinds ? 2047 : 15) ||
+      (flags & 960 && !(flags & 32)) ||
+      (flags & 768) === 768 ||
+      (flags & 32 && ((flags >> 6) & 3) >= (d.checkKinds?.length ?? 0))
+    )
+      bad(
+        call("flags"),
+        `${of("flags")}expected 0 to ${d.checkKinds ? 2047 : 15}, a check's kind and result only with 32, ` +
+          `failed or unclear, not both, got ${flags}`,
+      );
     into(call("kind"), c[at + CALL.kind], d.kinds.length, "kinds", false, of("kind"));
     into(call("session"), c[at + CALL.session], S, "sessions", false, of("session"));
     into(call("tool"), c[at + CALL.tool], d.tools.length, "tools", false, of("tool"));

@@ -61,6 +61,14 @@ It stays on your machine too, and each of its fields can be left out:
   Without it, `https://timeline.evref-bl.workers.dev`. With `false`, the page
   shares with no service. [share/](../share/README.md) is the service, to run
   your own.
+- `checks`: a project's own commands that check the work, by kind: `test`,
+  `build`, `lint` or `types`, each with a list of patterns matched without
+  case, as `{"test": ["npm run check\\b"]}`. The common tools' commands are
+  checks without it, as `npm test`, `cargo clippy` or `tsc`. A pattern
+  matches a command from its start, after a `cd DIR &&` and its variables,
+  with its runner, such as `npx` or `uv run`, or without. The agent
+  commands read the `checks` of the `config.json` in the folder they look
+  from.
 
 ## Plugins
 
@@ -70,7 +78,10 @@ has no plugin code: it draws what the data says.
 
 - **pharo**: the calls to Pharo's tools as a kind, and the Pharo images they
   made and ran. Its failure rules, Smalltalk's exceptions among them, class
-  the failures whether it is named or not. On the
+  the failures whether it is named or not. Its `test_run` is a test and its
+  `critique_run` a lint, each read from its answer for how it ended, and
+  its tools that change code, as `method_compile`, edit the work, named or
+  not, called themselves or through `tool_call`. On the
   [live page](live-page.md), it also shows which images run now, from
   PLexus.
 

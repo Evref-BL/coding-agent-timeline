@@ -926,7 +926,7 @@ describe("the command line", () => {
       [["show"], /show takes one reference/],
       [["resolve", "not a ref"], /is no reference/],
       [["show", "x", "--who", "user"], /--who is not an option of show/],
-      [["calls", "--by", "colour"], /--by takes tool, .*failure, pattern, not "colour"/],
+      [["calls", "--by", "colour"], /--by takes tool, .*failure, pattern, check, not "colour"/],
       [["calls", "--page", "missing.html"], /missing\.html: no such file/],
       [["calls", "--args", "--watch"], /--args takes a value: for one that starts with a dash, write --args=VALUE/],
       [["calls", "--project", "proj", "--session", P1], /--project and --session each say where to look/],

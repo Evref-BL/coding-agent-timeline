@@ -152,7 +152,8 @@ const plain = (w: string) => w !== "" && w !== "-" && !/[`*?[\]{}<>|&;]|(^|[^\\]
 /** The folder a call's paths are whole from where the call's own is not
  * known: a relative path stays as written, and one from a folder a cd went
  * to from there names no file. */
-const UNKNOWN = path.resolve("/", "\u0000");
+/** The folder of a command whose folder is not known. */
+export const UNKNOWN = path.resolve("/", "\u0000");
 
 /** A path a call names, whole from the folder `at`; null where that folder
  * cannot be trusted. */

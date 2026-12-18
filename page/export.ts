@@ -549,6 +549,7 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean, ed: Edits):
       requests: requestsOf(REQ, sMap, pMap, false),
       agentRequests: requestsOf(AREQ, gMap, apMap, true),
       failClasses: D.failClasses,
+      ...(D.checkKinds && { checkKinds: D.checkKinds }),
       fails,
       failPats: pats,
       failMsgs: msgs,

@@ -49,8 +49,9 @@ Its shape, in short:
 
 Beyond what the schema says, each index points inside its list, a fork comes
 after the session it came from, the flat lists hold whole groups, a call's
-duration is 0 or more and its flags 0 to 15, and each resource key is one
-plugin's.
+duration is 0 or more and its flags 0 to 2047, 0 to 15 where the data has
+no `checkKinds`, a check's kind and result only with its check bit, and
+each resource key is one plugin's.
 
 The contract reads data two ways. Strictly, as the build writes it: the tests
 check that the build's data and the page's exports keep to it, and the JSON

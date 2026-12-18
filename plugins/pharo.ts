@@ -17,6 +17,11 @@
 //   or null to leave it to the base's rule.
 // - callFields(name, arguments): what it keeps of a call as the transcripts
 //   are read, or null for a call it has nothing to do with.
+// - checkOf(name, arguments): the kind of check a call of its tools is
+//   (test, build, lint or types), or null; checkPassed(name, arguments,
+//   text): how such a check ended, read from its answer, or null where the
+//   answer does not say; editsCode(name, arguments): whether it changes code
+//   that no file holds, as an image's.
 // - resources(calls, t0): its resource types (see the note on the timeline's
 //   data), from the calls it kept fields of, in order: each {i, t, end, name,
 //   ok, project, cwd, fields}.
@@ -39,6 +44,49 @@ export const LABEL = "Pharo";
 export const KINDS: Kind[] = [{ n: "Pharo", c: "k0" }];
 
 export const kindOf = (name: string) => (name.toLowerCase().includes("pharo") ? 0 : null);
+
+// A tool's own name, after its server's: mcp__pharo__test_run reads
+// test_run; a call through tool_call, the tool it names.
+const ownName = (name: string, inp: unknown) => {
+  if (!name.toLowerCase().includes("pharo")) return "";
+  const own = name.split("__").at(-1)!;
+  return own === "tool_call" && isDict(inp) && typeof inp.name === "string" ? inp.name : own;
+};
+
+/** Running tests is a test; critiquing code is a lint. */
+export const checkOf = (name: string, inp: unknown) =>
+  (({ test_run: "test", critique_run: "lint" }) as const)[ownName(name, inp) as "test_run"] ?? null;
+
+/** How a test run or a critique ended, from the opening of its answer,
+ * its first line, which says so even where the call did not fail: "Ran 3
+ * tests (2 passed). 1 failure.", "7 critique hits in Shop". */
+export function checkPassed(name: string, inp: unknown, text: string): boolean | null {
+  const own = ownName(name, inp),
+    t = text;
+  if (own === "test_run") {
+    const m = /^Ran (\d+) tests? \((\d+) passed\)\./.exec(t);
+    if (!m) return null;
+    const rest = t.slice(m[0].length);
+    if (/^\s*\d+ (?:failures?|errors?)\b/.test(rest) || /\bTimed out after\b/.test(rest)) return false;
+    return Number(m[1]) > 0 ? true : null;
+  }
+  // "No critique hits in …" passed; from an offset, or of a scope naming
+  // nothing, it does not say.
+  if (own === "critique_run")
+    return t.startsWith("No critique hits in ")
+      ? true
+      : /^(?:(?:First )?\d+ critique hits? in |Critique hits \d+ to \d+ in |Critique hit \d+ in )/.test(t)
+        ? false
+        : null;
+  return null;
+}
+
+/** The tools that change an image's code: a method's or a class's, made,
+ * changed, removed or restored; a change of its history applied, reverted
+ * or restored; and changes discarded or replaced by the files. */
+const CHANGES =
+  /^(?:(?:method|class|trait|package|protocol)_(?:\w+_)?(?:compile|create|update|remove|rewrite|restore|add|rename|move|delete)|history_(?:entry_apply|entry_revert|lost_change_restore)|repository_(?:change_discard|reload))$/;
+export const editsCode = (name: string, inp: unknown) => CHANGES.test(ownName(name, inp));
 
 /** Every Pharo server reads `pharo`, whichever plugin or project names it. */
 export const serverLabel = (server: string) => (server.includes("pharo") ? "pharo" : null);

@@ -79,6 +79,18 @@ export const FAIL_MSG_MAX = 300;
 const TEXT_PARTS: ReadonlySet<unknown> = new Set(["text", "input_text", "output_text"]);
 
 /** The text blocks of a message's content, or of an MCP tool's result. */
+/** How much of an answer's first line is its opening. */
+export const OPENING_LENGTH = 1000;
+
+/** An answer's opening: its first line, cut at OPENING_LENGTH characters. A
+ * plugin reads how its check ended from it, and the store keeps it. */
+export const openingOf = (text: string) => text.trimStart().split("\n", 1)[0].slice(0, OPENING_LENGTH);
+
+/** What a host answers for a command it left running in the background,
+ * which has not ended: Claude Code's. */
+export const BACKGROUND =
+  /^Command (?:was moved to the background|running in background|did not complete within\b[^\n]*?\bmoved to the background)\b/;
+
 export function textOf(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {

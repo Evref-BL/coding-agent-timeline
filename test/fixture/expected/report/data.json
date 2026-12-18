@@ -122,7 +122,7 @@
   10,
   4,
   0,
-  2,
+  18,
   2,
   3,
   0,
@@ -130,7 +130,7 @@
   90,
   4,
   0,
-  0,
+  32,
   3,
   4,
   0,
@@ -390,6 +390,12 @@
   "declined",
   "exit code",
   "other"
+ ],
+ "checkKinds": [
+  "test",
+  "build",
+  "lint",
+  "types"
  ],
  "fails": [
   2,
@@ -660,7 +666,7 @@
    "{\"name\": \"lab-dev\", \"state\": \"running\"}",
    "7",
    "Error: MessageNotUnderstood: Parser>>tokens",
-   "3 run, 3 passed",
+   "Ran 3 tests (3 passed).",
    "2",
    "stopped",
    "no image is running",
