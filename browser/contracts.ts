@@ -21,6 +21,10 @@ export interface TimelineOptions {
   /** Takes the time the person presses, or drags to, on the time axis, in
    * seconds since 1970. The line moves as the host gives it to `setTime`. */
   onTime?: (time: number) => void;
+  /** Takes whether the person has something open that new data would close:
+   * a popover, a dialog, Align, the film or the picture of a moment. A host
+   * that replaces the data waits for false. */
+  onBusy?: (busy: boolean) => void;
   /** Empty elements to show surfaces in from the start; a surface given no
    * element is left out. */
   surfaces?: Partial<Record<TimelineSurface, HTMLElement | null | undefined>>;
@@ -51,6 +55,7 @@ export interface Core {
   refreshTheme(): void;
   setTheme(theme: TimelineTheme): void;
   carry(): Carried;
+  busy(): boolean;
   resume(carried: Carried): void;
 }
 /** @internal What a core hands the one replacing it. */

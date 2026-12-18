@@ -50,6 +50,8 @@ export interface Environment {
   /** Takes the time a person asks for on the time axis, in seconds since
    * 1970; null where the host takes none. */
   timeAsked: ((at: number) => void) | null;
+  /** Takes whether the person has something open that new data would close. */
+  busyChanged(busy: boolean): void;
   exportPage: (data: PageData) => Promise<string>;
   preview?: (container: HTMLElement, data: PageData) => () => void;
   /** The service the page may share by a link with; none in an embed, whose
@@ -206,6 +208,7 @@ export function environment(options: EnvironmentOptions): Environment {
     selectionChanged: () => {},
     viewSettled: () => {},
     timeAsked: null,
+    busyChanged: () => {},
     exportPage: options.exportPage,
     preview: options.preview,
     share: options.share ?? null,
@@ -341,6 +344,7 @@ export function environment(options: EnvironmentOptions): Environment {
       timers.clear();
       frames.clear();
       env.selectionChanged = env.viewSettled = () => {};
+      env.busyChanged = () => {};
       env.timeAsked = null;
       env.data = null;
       env.storage = memory();

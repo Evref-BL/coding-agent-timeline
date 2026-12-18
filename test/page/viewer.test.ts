@@ -18,6 +18,7 @@ declare global {
     embeddedTwo: Timeline;
     embeddedEvents: ({ ref: string } | null)[];
     told: { views: TimelineView[]; times: number[] };
+    busy: boolean[];
     hostMoved: HTMLElement;
     embeddedMount: (id: string, generated?: boolean) => Timeline;
     embeddedRaw: (host: HTMLElement, options: TimelineOptions) => Timeline;
@@ -1430,4 +1431,51 @@ test("a picture of a moment closes as its surface goes", async ({ page }) => {
   });
   await expect(one.locator("#moment")).toBeHidden();
   await expect(one.locator("#momentBtn")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a host is told while the person has something open that new data would close", async ({ page }) => {
+  await page.evaluate(() => {
+    window.busy = [];
+    window.embeddedOne = window.embeddedCreate({ data: window.fixtureData, onBusy: (busy) => window.busy.push(busy) });
+    window.embeddedOne.mount("page", document.getElementById("one")!);
+  });
+  const one = page.locator("#one"),
+    told = () => page.evaluate(() => window.busy);
+  await one.locator("#expBtn").click();
+  await expect.poll(told).toEqual([true]);
+  // The film opens as Export's box closes: one thing open after another.
+  await one.locator("#expFilm").click();
+  await expect(one.locator("#filmView dialog")).toBeVisible();
+  await page.waitForTimeout(100);
+  expect(await told()).toEqual([true]);
+  await one.locator('#filmView [data-a="close"]').click();
+  await expect.poll(told).toEqual([true, false]);
+  // New data closes the picture of a moment, and says nothing is open.
+  await one.locator("#momentBtn").click();
+  await expect.poll(told).toEqual([true, false, true]);
+  await page.evaluate(() => window.embeddedOne.replaceData(window.fixtureData));
+  await expect(one.locator("#moment")).toBeHidden();
+  await expect.poll(told).toEqual([true, false, true, false]);
+  await one.locator("#alignBtn").click();
+  await expect.poll(told).toEqual([true, false, true, false, true]);
+});
+
+test("a host is told of what the data opens on, as the film it asks for", async ({ page }) => {
+  await page.evaluate(() => {
+    window.busy = [];
+    window.embeddedOne = window.embeddedCreate({ data: window.fixtureData, onBusy: (busy) => window.busy.push(busy) });
+    window.embeddedOne.mount("page", document.getElementById("one")!);
+  });
+  const one = page.locator("#one"),
+    told = () => page.evaluate(() => window.busy);
+  await page.waitForTimeout(100);
+  expect(await told()).toEqual([]);
+  await page.evaluate(() => {
+    const d = window.fixtureData as { init?: object };
+    window.embeddedOne.replaceData({ ...d, init: { ...d.init, film: { title: "The fix" } } });
+  });
+  await expect(one.locator("#filmView dialog")).toBeVisible();
+  await expect.poll(told).toEqual([true]);
+  await one.locator('#filmView [data-a="close"]').click();
+  await expect.poll(told).toEqual([true, false]);
 });

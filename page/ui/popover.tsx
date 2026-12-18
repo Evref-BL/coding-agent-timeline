@@ -8,11 +8,13 @@ import type { AriaRole, ComponentChildren, Signalish } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { $ } from "../dom.ts";
+import { opens } from "../open.ts";
 
 // The popover open, by its name, or null; and what the focus goes back to
 // from inside its box: a toolbar popover's button, or what had the focus
 // before the colours opened.
 const open = signal<string | null>(null);
+opens(open);
 let back: HTMLElement | null = null;
 
 /** Whether the popover `name` is open. */

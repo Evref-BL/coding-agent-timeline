@@ -9,6 +9,7 @@ import { env } from "../environment.ts";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { PLUGINS, T0 } from "../data.ts";
 import { $ } from "../dom.ts";
+import { opens } from "../open.ts";
 import { makeExport, type Keep } from "../export.ts";
 import { filmOf, storyOf } from "../film.ts";
 import { closeMoment, momentAt, showMoment } from "../moment.ts";
@@ -30,6 +31,8 @@ const EVERYTHING: Keep = {
   logs: true,
 };
 const ALL_PLUGINS = Object.fromEntries(PLUGINS.map(([name]) => [name, true]));
+
+opens(momentAt);
 
 /** Shows the picture at `time`, in seconds from the page's start, else at the start of what is in view. */
 export function openMoment(time: number = view.a) {

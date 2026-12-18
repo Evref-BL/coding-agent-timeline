@@ -7,6 +7,7 @@ import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { render } from "./render.ts";
 import { $ } from "../dom.ts";
+import { opens } from "../open.ts";
 import { env } from "../environment.ts";
 import { D } from "../data.ts";
 import { fmtN, fmtUsd, fmtWork, noPrice } from "../format.ts";
@@ -18,6 +19,7 @@ import type { Both, GroupFacts, Middle, PrMeasure, TurnMeasure } from "../../lib
 import { MIN_UNITS } from "../../lib/stats.ts";
 
 const open = signal(false);
+opens(open);
 export function openCompare(from: Element | null = env.active()) {
   env.adopt($("compareSheet"), from);
   open.value = true;

@@ -10,6 +10,7 @@ import type { PageData } from "../../lib/data.ts";
 import { blankedWhole, redactor } from "../../lib/redact.ts";
 import { D, REPORT } from "../data.ts";
 import { $ } from "../dom.ts";
+import { opens } from "../open.ts";
 import { exportHtml, saveExport } from "../export.ts";
 import { filmOf, positionOf, storyOf, timeOf, type Film } from "../film.ts";
 import { copyLink, linking } from "../links.ts";
@@ -28,6 +29,7 @@ interface Shown {
   length?: number;
 }
 const shown = signal<Shown | null>(null);
+opens(shown);
 let opened = 0;
 let back: HTMLElement | null = null;
 /** The video being made, which closing the film stops. */

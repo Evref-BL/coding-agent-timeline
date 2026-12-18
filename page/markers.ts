@@ -2,6 +2,7 @@ import { env } from "./environment.ts";
 // Markers and saved views.
 
 import { signal, type ReadonlySignal } from "@preact/signals";
+import { opens } from "./open.ts";
 import type { Anchor } from "../lib/data.ts";
 import { HOST_NAME } from "../lib/data-rules.ts";
 import { D, T0 } from "./data.ts";
@@ -271,6 +272,8 @@ export function renameMarker(key: number, name: string): string {
   return n;
 }
 const deleted = signal<Marker | null>(null);
+// New data would take the chance to bring it back.
+opens(deleted);
 export const deletedMarker: ReadonlySignal<Marker | null> = deleted;
 // How long the marker deleted can be brought back, while the pointer and the
 // focus are elsewhere.
