@@ -20,12 +20,13 @@
 // - resources(calls, t0): its resource types (see the note on the timeline's
 //   data), from the calls it kept fields of, in order: each {i, t, end, name,
 //   ok, project, cwd, fields}.
+// - now(): its resources as they are now, for the live page, or null.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { log } from "../lib/log.ts";
 import { Pattern, brief, cut, isDict, length, or, show, truthy } from "../lib/text.ts";
-import type { Kind, PluginCall, ResourceItem, ResourceType } from "../lib/types.ts";
+import type { Kind, PluginCall, ResourceItem, ResourcesNow, ResourceType } from "../lib/types.ts";
 
 /** What it keeps of a call: the image it names, and whether it stops all. */
 export interface PharoFields {
@@ -326,4 +327,30 @@ export function resources(calls: PluginCall<PharoFields>[], t0: number): Resourc
       calls: tied.flat(),
     },
   ];
+}
+
+/** The images PLexus keeps, as they are now: whether each runs, and the
+ * sessions that used it. PLexus knows them before the transcripts tell: a
+ * call that runs, an image started. Null without PLexus's package. */
+export async function now(): Promise<ResourcesNow | null> {
+  let plexus;
+  try {
+    plexus = await import("@evref-bl/plexus");
+  } catch {
+    return null;
+  }
+  return imagesNow(await new plexus.Images({ home: plexus.plexusHome() }).list());
+}
+
+/** What PLexus lists of its images, as the live page takes it. */
+export function imagesNow(images: { name: string; running: boolean; sessions?: { id: string }[] }[]): ResourcesNow {
+  return {
+    images: images.map((image) => ({
+      // Its folder is the project's scope, which holds no dash, then the name calls give.
+      name: image.name.slice(image.name.indexOf("-") + 1),
+      key: image.name,
+      running: image.running,
+      sessions: (image.sessions ?? []).map((s) => s.id),
+    })),
+  };
 }

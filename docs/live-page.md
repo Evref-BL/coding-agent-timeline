@@ -1,0 +1,41 @@
+# The live page
+
+The live page shows the sessions at work on this machine. It is the
+timeline page, built again each time a session writes to its transcript.
+
+```sh
+coding-agent-timeline live                         # the sessions of the last 24 hours
+coding-agent-timeline live --since 2026-12-18      # the sessions since a day or a time
+coding-agent-timeline live --plugin pharo --depth  # with Pharo's images and each call's arguments
+```
+
+The command prints an address, such as `http://127.0.0.1:4342/#key=…`. Open
+it in a browser. The page is there until you stop the command with Ctrl+C.
+
+- **It follows the present.** The range ends now, and moves on as time goes.
+- **Move back in time** and the range stays where you put it.
+  **Follow the present** brings it back.
+- **A session at work shows within seconds.** The page is built again a moment
+  after a transcript changes, at most every five seconds. A session with a
+  very long transcript takes longer.
+- **Plugins show what runs now.** With `--plugin pharo`, the page shows the
+  images that run now, in the project of the sessions that used them. While
+  the page is open, it asks PLexus every two seconds: PLexus knows that an
+  image runs before the transcript says it. Install PLexus beside the
+  timeline for this:
+
+  ```sh
+  npm install --global @evref-bl/coding-agent-timeline @evref-bl/plexus
+  ```
+
+  Without PLexus, the page shows the images as the transcripts tell.
+
+The page takes the same `--plugin`, `--depth`, `--no-github` and `--records`
+options as the timeline. `--port` serves it on another port; `--port 0`
+takes any free port.
+
+## Who can open it
+
+The page is served on `127.0.0.1` only. Its data holds your prompts, so the
+server gives it only to a page opened at the address the command printed,
+which holds a key. The key is new each time the command starts.

@@ -1,0 +1,103 @@
+// The live page: the timeline the server builds again, shown anew as it
+// does, which follows the present until the person moves back in time.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { live, type Live } from "../../lib/live.ts";
+
+const now = Math.floor(Date.now() / 1000);
+const line = (o: object) => JSON.stringify(o) + "\n";
+let dir: string, file: string, served: Live;
+
+test.beforeEach(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-page-"));
+  file = path.join(dir, "s1.jsonl");
+  fs.writeFileSync(
+    file,
+    [
+      {
+        type: "session",
+        contract: "1.0",
+        producer: { name: "test" },
+        host: "claude",
+        id: "s1",
+        project: "shop",
+        covers: ["message", "call", "result"],
+      },
+      { type: "message", t: now - 600, role: "user", text: "Fix the price list" },
+      { type: "call", t: now - 596, id: "c1", name: "shell", input: { command: "npm test" } },
+      { type: "result", t: now - 590, call: "c1", outcome: "ok" },
+    ]
+      .map(line)
+      .join(""),
+  );
+  served = await live({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
+});
+
+test.afterEach(async () => {
+  await served.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the live page follows the present, stays where it is moved back, and shows what is new", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(served.url);
+  const status = page.locator("#live");
+  await expect(status).toContainText("Updated at");
+  await expect(page.locator("#sub")).toContainText("1 tool call");
+  const follow = page.getByRole("button", { name: "Follow the present" });
+  await expect(follow).toHaveCount(0);
+
+  // Moved back in time, it stays there, and says how to follow again.
+  await page.locator("#tl").click();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
+  await expect(follow).toBeVisible();
+  fs.appendFileSync(file, line({ type: "call", t: now - 60, id: "c2", name: "shell", input: { command: "ls" } }));
+  await expect(page.locator("#sub")).toContainText("2 tool calls");
+  await expect(follow).toBeVisible();
+  await follow.click();
+  await expect(follow).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("a range dragged back while a new version comes stays where it was let go", async ({ page }) => {
+  await page.goto(served.url);
+  await expect(page.locator("#live")).toContainText("Updated at");
+  const box = (await page.locator("#tl").boundingBox())!;
+  const [x, y] = [box.x + box.width * 0.5, box.y + box.height * 0.5];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 300, y, { steps: 5 });
+  // A version comes while the range is held.
+  const loaded = page.waitForResponse((response) => response.url().endsWith("/data"));
+  fs.appendFileSync(file, line({ type: "call", t: now - 60, id: "c2", name: "shell", input: { command: "ls" } }));
+  await loaded;
+  await page.mouse.move(x + 600, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator("#sub")).toContainText("2 tool calls");
+  await expect(page.getByRole("button", { name: "Follow the present" })).toBeVisible();
+});
+
+test("the live page keeps saying why the last build failed until one does not", async ({ page }) => {
+  await page.goto(served.url);
+  const status = page.locator("#live");
+  await expect(status).toContainText("Updated at");
+  const good = fs.readFileSync(file, "utf8");
+  // A folder of no session the timeline can read.
+  fs.writeFileSync(file, "not a record\n");
+  await expect(status).toContainText("The last build failed");
+  // Moving the range keeps it said.
+  await page.locator("#tl").click();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("button", { name: "Follow the present" })).toBeVisible();
+  await expect(status).toContainText("The last build failed");
+  fs.writeFileSync(file, good);
+  await expect(status).not.toContainText("The last build failed");
+});
+
+test("the live page needs the key its address holds", async ({ page }) => {
+  await page.goto(served.url.replace(/#key=.*/, "#key=wrong"));
+  await expect(page.locator("#live")).toContainText("Open the address that coding-agent-timeline live printed");
+});

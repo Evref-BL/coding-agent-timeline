@@ -70,6 +70,8 @@ has no plugin code: it draws what the data says.
 
 - **pharo**: the calls to Pharo's tools as a kind, and the Pharo images they
   made and ran. Its failure rules, Smalltalk's exceptions among them, class
-  the failures whether it is named or not.
+  the failures whether it is named or not. On the
+  [live page](live-page.md), it also shows which images run now, from
+  PLexus.
 
 `plugins/pharo.ts` says what a plugin can bring.
