@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { PageData } from "../lib/data.ts";
+import { dataNow } from "../lib/live-build.ts";
 import { live, watchTree, withNow, type LiveAnswer } from "../lib/live.ts";
 
 const now = Math.floor(Date.now() / 1000);
@@ -77,7 +78,7 @@ test("the live page answers its data only to who has its key, and builds again a
 
     const events = listen(`${base}/events?key=${key}`);
     try {
-      // A page that looks makes it build.
+      // The server builds as it starts.
       let version = await events.next(0);
       let got = (await data()) as LiveAnswer;
       assert.equal(got.version, version);
@@ -106,6 +107,91 @@ test("the live page answers its data only to who has its key, and builds again a
   }
 });
 
+test("the live page shows first the sessions at work, built before a page opens, then the others", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
+  // A session of 50 minutes ago, done since, and one at work.
+  fs.writeFileSync(path.join(dir, "done.jsonl"), session("done", now - 3000).join(""));
+  fs.writeFileSync(path.join(dir, "work.jsonl"), session("work", now - 60).join(""));
+  const served = await live({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
+  const { origin, hash } = new URL(served.url);
+  const key = hash.replace("#key=", "");
+  const data = async () =>
+    (await (await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })).json()) as LiveAnswer;
+  try {
+    // No page has opened yet.
+    let got = await data();
+    for (let i = 0; i < 300 && got.version === 0; i++) {
+      await new Promise((done) => setTimeout(done, 20));
+      got = await data();
+    }
+    assert.equal(got.version, 1);
+    assert.deepEqual(
+      got.data?.sessions.map((s) => s.uid ?? s.id),
+      ["work"],
+    );
+    assert.equal(got.whole, false);
+    for (let i = 0; i < 300 && !got.whole; i++) {
+      await new Promise((done) => setTimeout(done, 20));
+      got = await data();
+    }
+    assert.equal(got.whole, true);
+    assert.deepEqual(got.data?.sessions.map((s) => s.uid ?? s.id).sort(), ["done", "work"]);
+  } finally {
+    await served.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the live page builds the window again when a page opens, where its build failed", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
+  // A folder of no session the timeline can read: each build fails.
+  fs.writeFileSync(path.join(dir, "s1.jsonl"), "not a record\n");
+  const served = await live({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
+  const { origin, hash } = new URL(served.url);
+  const key = hash.replace("#key=", "");
+  const data = async () =>
+    (await (await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })).json()) as LiveAnswer;
+  try {
+    let got = await data();
+    for (let i = 0; i < 300 && got.version < 2; i++) {
+      await new Promise((done) => setTimeout(done, 20));
+      got = await data();
+    }
+    assert.equal(got.whole, false);
+    assert.match(got.problem!, /no session/);
+    // Mended while no page looks: nothing is built until one does.
+    fs.writeFileSync(path.join(dir, "s1.jsonl"), session("s1", now - 60).join(""));
+    await new Promise((done) => setTimeout(done, 300));
+    assert.equal((await data()).version, got.version);
+    const events = listen(`${origin}/events?key=${key}`);
+    try {
+      for (let version = got.version; !got.whole;) {
+        version = await events.next(version);
+        got = await data();
+      }
+      assert.equal(got.problem, null);
+      assert.deepEqual(got.data?.callIds, ["s1-c1"]);
+    } finally {
+      events.close();
+    }
+  } finally {
+    await served.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("sessions that hold no prompt or call yet are no session to show", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
+  fs.writeFileSync(path.join(dir, "new.jsonl"), session("new", now - 60)[0]);
+  try {
+    const ask = { since: now - 3600, until: now, github: false, plugins: [], records: dir, cwd: dir };
+    assert.equal(await dataNow({ ...ask, changed: now - 600 }, () => null), null);
+    assert.equal(await dataNow(ask, () => null), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the live page says when there is no session yet", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
   // A session of yesterday.
@@ -115,10 +201,14 @@ test("the live page says when there is no session yet", async () => {
   const key = hash.replace("#key=", "");
   const events = listen(`${origin}/events?key=${key}`);
   try {
-    await events.next(0);
-    const got = (await (
-      await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })
-    ).json()) as LiveAnswer;
+    let got: LiveAnswer;
+    for (let version = 0; ;) {
+      version = await events.next(version);
+      got = (await (
+        await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })
+      ).json()) as LiveAnswer;
+      if (got.whole) break;
+    }
     assert.equal(got.data, null);
     assert.equal(got.problem, null);
   } finally {
@@ -202,7 +292,8 @@ test("a folder watched tells of the transcripts written in it, in folders made s
   const after = async (write: () => void) => {
     const was = changes;
     write();
-    for (let i = 0; i < 100 && changes === was; i++) await new Promise((done) => setTimeout(done, 20));
+    // The system tells of a change when it can: later on a busy machine.
+    for (let i = 0; i < 500 && changes === was; i++) await new Promise((done) => setTimeout(done, 20));
     return changes > was;
   };
   try {

@@ -1,6 +1,9 @@
 /** A stop whose message says what to do about it, shown without a trace. */
 export class BuildError extends Error {}
 
+/** A page asked of sessions none of which holds a prompt or a call. */
+export class NoSessionError extends BuildError {}
+
 /** A mistake in a command's arguments: `arg` names the argument, and `says`
  * what it takes, after its name. Without `arg`, `says` stands alone. Each
  * side words it in its own spelling: --since on the command line, since in

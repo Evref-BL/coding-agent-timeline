@@ -3,7 +3,7 @@
 // window a report or a page keeps; and their projects.
 import { SESSION_ID } from "../data-rules.ts";
 import type { Session as OutSession } from "../data.ts";
-import { BuildError } from "../errors.ts";
+import { BuildError, NoSessionError } from "../errors.ts";
 import { READERS } from "../hosts/index.ts";
 import { readerOf } from "../discovery.ts";
 import { lacksOf } from "../records.ts";
@@ -82,15 +82,15 @@ export function placeSessions(sessions: Map<string, Session>, { session, page, f
     for (const c of children.get(s) ?? []) visit(c, d + 1);
   };
   for (const s of started) if (!parent.has(s)) visit(s, 0);
+  if (page && !session && !sids.length)
+    throw new NoSessionError("none of the sessions in scope holds a prompt or a call");
   if (!sids.length)
     throw new BuildError(
       session
         ? `session ${session.id} holds no prompt or call yet`
-        : page
-          ? "none of the sessions in scope holds a prompt or a call"
-          : `no sessions in ${Object.values(READERS)
-              .map((r) => r.home())
-              .join(" or ")}`,
+        : `no sessions in ${Object.values(READERS)
+            .map((r) => r.home())
+            .join(" or ")}`,
     );
   const t0 = Math.floor(Math.trunc(sids.reduce((m, s) => Math.min(m, info(s).start), Infinity)) / 3600) * 3600;
   // A report narrowed to a window, and a page, keep what ran in it, cut at

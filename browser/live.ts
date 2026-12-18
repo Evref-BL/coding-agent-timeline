@@ -8,6 +8,7 @@ interface LiveAnswer {
   version: number;
   since: number;
   data: unknown;
+  whole: boolean;
   problem: string | null;
 }
 
@@ -114,13 +115,12 @@ function show(got: LiveAnswer) {
   }
   shown = got.version;
   problem = got.problem;
+  const since = day.format(got.since * 1000);
   if (!got.data) {
-    const since = day.format(got.since * 1000);
     if (!timeline)
-      note =
-        got.version === 0
-          ? `Reading the sessions since ${since}…`
-          : `No session since ${since} yet: the page shows each as it starts.`;
+      note = got.whole
+        ? `No session since ${since} yet: the page shows each as it starts.`
+        : `Reading the sessions since ${since}…`;
     return render();
   }
   built = Date.now() / 1000;
@@ -139,7 +139,7 @@ function show(got: LiveAnswer) {
     problem = e instanceof Error ? e.message : String(e);
   }
   if (following) follow();
-  note = `Updated at ${clock.format(built * 1000)}.`;
+  note = `Updated at ${clock.format(built * 1000)}.${got.whole ? "" : ` Reading the other sessions since ${since}…`}`;
   render();
 }
 

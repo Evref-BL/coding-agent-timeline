@@ -28,8 +28,11 @@ import { ALREADY_OPEN, MR_URL, PR_URL } from "./forges.ts";
 import { COMMIT_OUT } from "./git.ts";
 import { packageVersion } from "./package-version.ts";
 import { told } from "./sources.ts";
+import { tailOf } from "./follow.ts";
+import type { Following } from "./follow.ts";
 import type { Coverage, ReadResult, Session, SessionSource, SourceReader, SourceRecord } from "./sources.ts";
 import { compactionRequests } from "./telemetry.ts";
+import { compareStrings } from "./text.ts";
 
 /** Where the store is: `off` for none between commands, or its folder; the
  * cache folder unless given. */
@@ -57,11 +60,9 @@ const UNUSED = 3 * 86400;
  * read and handed on at a time. */
 const PART = 8 * 2 ** 20;
 /** A session that changed this many seconds before it was read is likely
- * still running: it is read again, rather than kept and kept again. */
+ * still running: it is not kept in the store, rather than kept and kept
+ * again; a process that keeps what it reads reads on from where it stopped. */
 const RUNNING = 300;
-/** How much of a file before where its keys were read to must be as it was
- * for the rest to be read on from there. */
-const TAIL = 4096;
 
 /** What a read of sessions gives, beside their records. */
 export interface StoredRead {
@@ -619,24 +620,6 @@ class Store {
   }
 }
 
-/** The bytes of a file just before `upto`, as a hash. */
-function tailOf(file: string, upto: number): string {
-  const from = Math.max(0, upto - TAIL);
-  const buf = Buffer.alloc(upto - from);
-  const fd = fs.openSync(file, "r");
-  try {
-    let n = 0;
-    while (n < buf.length) {
-      const got = fs.readSync(fd, buf, n, buf.length - n, from + n);
-      if (got === 0) break;
-      n += got;
-    }
-    return createHash("sha1").update(buf.subarray(0, n)).digest("base64url");
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
 let store: Store | null | undefined;
 let place: string | null = null;
 /** Whether the store is one in memory. */
@@ -844,6 +827,20 @@ interface Kept {
   sessions: PackedSession[];
   coverage: Coverage[];
   weight: number;
+  follow?: Followed;
+}
+
+/** A session read by a read that goes on: its records by file, those its
+ * files' ends give, and what the read can go on from. */
+interface Followed {
+  following: Following | undefined;
+  /** The lines of the sessions read for its sake that the read read. */
+  lines: string;
+  byFile: Map<string, SourceRecord[]>;
+  weights: Map<string, number>;
+  tail: SourceRecord[];
+  named: Set<string>;
+  compacted: boolean;
 }
 
 let keeping = false,
@@ -860,6 +857,14 @@ export function keepReads(on = true, bytes = KEEP): void {
   keeping = on;
   limit = bytes;
   if (!on) forgetKept();
+}
+
+/** Drops what is kept in memory of a session. */
+function forgetOne(locator: string): void {
+  const was = memory.get(locator);
+  if (!was) return;
+  memory.delete(locator);
+  held -= was.weight;
 }
 
 /** Drops what is kept in memory. */
@@ -1039,6 +1044,7 @@ function gathered(
     return reader.order([...out].map((l) => found.get(l)!));
   };
 
+  const follows = keeping && reader.follows === true;
   const jobs: Job[] = [];
   for (const x of order) {
     if (!given.has(x.locator)) continue;
@@ -1063,11 +1069,11 @@ function gathered(
       size: own.reduce((n, f) => n + (f?.size ?? 0), 0),
       running: Date.now() - Math.max(0, ...own.map((f) => f?.mtime ?? 0)) < RUNNING * 1000,
     };
-    const counts = (k: { telemetry: string | null; sessions: PackedSession[] }) =>
-      k.telemetry === null || k.telemetry === telemetryOf(k.sessions.map((p) => p.id));
     const had = memory.get(x.locator);
-    if (had?.signature === job.signature && counts(had)) job.kept = had;
-    else {
+    // What a read that goes on gave holds no line being written: once the
+    // session stopped, it is read whole and kept in the store.
+    if (had?.signature === job.signature && counts(had) && (!had.follow || job.running)) job.kept = had;
+    else if (!(job.running && had?.follow?.following)) {
       const entry = s.entry(x.locator, job.signature);
       if (entry && counts(entry)) job.entry = entry;
     }
@@ -1077,7 +1083,16 @@ function gathered(
   // Those the store does not hold as they are now are read, several at a
   // time for a host whose sessions share records: each gets what it would
   // read alone with those it shares them with.
-  const missing = jobs.filter((j) => !j.kept && !j.entry);
+  // A session at work, in a process that keeps what it reads, is read by a
+  // read that goes on: the next read of it reads only what its files added.
+  if (follows)
+    for (const j of jobs) {
+      if (j.kept || j.entry || !j.running) continue;
+      const had = memory.get(j.source.locator)?.follow;
+      if (had?.following && counts(memory.get(j.source.locator)!) && goOn(s, j, had, filesOf)) continue;
+      follow(s, reader, j, filesOf);
+    }
+  const missing = jobs.filter((j) => !j.kept && !j.entry && !j.fresh);
   let weight = 0,
     // After one that fails, as on a full disk or where another command holds
     // the store, no other is tried: each would wait as long.
@@ -1170,6 +1185,104 @@ function gathered(
     }
   };
   return { jobs, found, forget };
+}
+
+/** Whether what telemetry tells of what was kept is still what it tells. */
+const counts = (k: { telemetry: string | null; sessions: PackedSession[] }) =>
+  k.telemetry === null || k.telemetry === telemetryOf(k.sessions.map((p) => p.id));
+
+/** Reads on a session read before by a read that goes on; false where it
+ * cannot, and its files are to be read again. */
+function goOn(s: Store, j: Job, f: Followed, filesOf: ReadonlyMap<string, string[]>): boolean {
+  // The lines of theirs that may hold what it holds, the same: the index may
+  // have been behind its files when it was first read.
+  if (lineKey(linesOf(s, [j], j.sharing, filesOf)) !== f.lines) {
+    f.following = undefined;
+    return false;
+  }
+  const restart = (file: string) => {
+    f.byFile.set(file, []);
+    f.weights.set(file, 0);
+  };
+  const got = f.following!.more([j.source], (r) => take(f, r), restart, j.sharing);
+  if (!got) {
+    f.following = undefined;
+    return false;
+  }
+  settled(j, f, got);
+  return true;
+}
+
+/** Reads a session by a read that goes on, from the start of its files. */
+function follow(s: Store, reader: SourceReader, j: Job, filesOf: ReadonlyMap<string, string[]>): void {
+  const lines = linesOf(s, [j], j.sharing, filesOf);
+  const f: Followed = {
+    following: undefined,
+    lines: lineKey(lines),
+    byFile: new Map(),
+    weights: new Map(),
+    tail: [],
+    named: new Set([j.source.id]),
+    compacted: false,
+  };
+  const got = reader.read([j.source], (r) => take(f, r), undefined, {
+    sharing: j.sharing,
+    lines,
+    follow: true,
+  });
+  settled(j, f, got);
+}
+
+/** The lines of files to read, as one text, to compare. */
+const lineKey = (lines: ReadonlyMap<string, number[] | null>): string =>
+  JSON.stringify([...lines].sort(([a], [b]) => compareStrings(a, b)));
+
+/** Keeps a record a read that goes on hands on, by its file. */
+function take(f: Followed, r: SourceRecord): void {
+  const l = Object.freeze(lean(r));
+  f.named.add(l.session);
+  if (l.type === "compaction") f.compacted = true;
+  if (!f.byFile.has(l.locator)) f.byFile.set(l.locator, []);
+  f.byFile.get(l.locator)!.push(l);
+  if (keeping) f.weights.set(l.locator, (f.weights.get(l.locator) ?? 0) + weigh(l));
+}
+
+/** What a read that goes on gave of a session: its records in the order of
+ * its files, each file's own then what its end gives; kept in memory where
+ * it was read whole and there is room. */
+function settled(j: Job, f: Followed, got: ReadResult): void {
+  f.following = got.following;
+  f.tail = (got.tail ?? []).map((r) => Object.freeze(lean(r)));
+  const records = j.files.flatMap((file) => [
+    ...(f.byFile.get(file) ?? []),
+    ...f.tail.filter((r) => r.locator === file),
+  ]);
+  let weight = (f.following?.weight() ?? 0) + f.tail.reduce((n, r) => n + weigh(r), 0);
+  for (const w of f.weights.values()) weight += w;
+  const fresh: Fresh = {
+    records,
+    parts: [],
+    packer: new Packer(),
+    weight,
+    named: f.named,
+    compacted: f.compacted,
+    sessions: [],
+    coverage: [],
+  };
+  j.fresh = fresh;
+  fresh.sessions = factsOf(j, got);
+  const mine = new Set(j.files);
+  fresh.coverage = got.coverage.filter((c) => mine.has(c.locator));
+  // What could not be read may be once it can, though it has not changed.
+  if (!f.following || fresh.coverage.some((c) => c.error !== null) || weight > limit) {
+    forgetOne(j.source.locator);
+    return;
+  }
+  const telemetry = f.compacted ? telemetryOf(fresh.sessions.map((p) => p.id)) : null;
+  const { signature } = j,
+    { sessions, coverage } = fresh;
+  remember(j.source.locator, { signature, telemetry, records, sessions, coverage, weight, follow: f });
+  j.kept = memory.get(j.source.locator);
 }
 
 /** Sessions in lists read one after the other, each of `most` bytes at most

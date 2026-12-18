@@ -10,6 +10,8 @@
 // never an identity, and the page's numeric indexes stay its own packing.
 // The readers, by host, are in hosts/index.ts.
 
+import type { Following } from "./follow.ts";
+
 /** A host, by the one word that names it: one of those whose transcripts are
  * read here, in hosts/index.ts, or any other whose sessions records files
  * hold. */
@@ -402,6 +404,10 @@ export interface ReadOptions {
    * sessions given share, by where each starts: no other is read. Null for
    * a file any line of which may. */
   lines?: ReadonlyMap<string, readonly number[] | null>;
+  /** Whether the read goes on: it reads each file to its last whole line,
+   * keeps apart what the files' ends give, and answers `following`, which
+   * reads on from there. Of a reader that `follows`, and with no selection. */
+  follow?: boolean;
 }
 
 /** What a read answers, beside the records it handed on. */
@@ -411,6 +417,10 @@ export interface ReadResult {
   /** Of a read given `sharing`, what the files of each session read say of
    * the sessions they name, by its locator. */
   views?: ReadonlyMap<string, ReadonlyMap<string, Session>>;
+  /** Of a read that follows: the records the ends of the files give, which
+   * more lines may change, and the read that goes on from there. */
+  tail?: SourceRecord[];
+  following?: Following;
 }
 
 /** What a line a read can do without holds: an agent's response, with its
@@ -525,4 +535,6 @@ export interface SourceReader {
     select?: LineSelection,
     options?: ReadOptions,
   ): ReadResult;
+  /** Whether its reads can follow: see ReadOptions. */
+  follows?: boolean;
 }

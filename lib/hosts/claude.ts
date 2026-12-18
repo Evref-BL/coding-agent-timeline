@@ -32,6 +32,8 @@ import { compactionRequests, requestOf } from "../telemetry.ts";
 import type { CountedRequest } from "../telemetry.ts";
 import { ESTIMATED, TELEMETRY } from "../sources.ts";
 import { FIVE_MINUTES, HOUR, estimate } from "./compaction.ts";
+import { Claims, Diverged, compare, cursorOf, grown, same } from "../follow.ts";
+import type { Cursor, FollowedRead, Following, Looked, Position } from "../follow.ts";
 import type { Boundary, Prior } from "./compaction.ts";
 
 const FORMAT: SourceFormat = { name: "claude-code-jsonl", version: null };
@@ -427,9 +429,11 @@ function lineCalls(line: Buffer, holds: LineHolds): LineCalls {
  * `wants` leaves, a response's calls are given to `called`, with the line,
  * and the line, once counted, to `left`, which may read what it needs of it.
  * `size` is the first buffer's, which grows to hold a longer line. Reads
- * from byte `from`, the start of a line, or only the lines that start at
- * `lines`, and answers where the last line that ended ends; `starts` takes
- * where each starts, before it. */
+ * from byte `from`, the start of a line, up to byte `to`, or only the lines
+ * that start at `lines`, and answers where the last line that ended ends;
+ * `starts` takes where each starts, before it. The bytes after the last line
+ * break are a line where `partial`, the default, as at the end of a file
+ * that ends without one; else they are left, for a read that goes on. */
 function eachLine(
   file: string,
   fn: (line: string | null, skipped: number) => void,
@@ -440,6 +444,8 @@ function eachLine(
     called = () => {},
     left = () => {},
     from: startAt = 0,
+    to = Infinity,
+    partial = true,
     lines,
     starts = () => {},
   }: {
@@ -449,13 +455,20 @@ function eachLine(
     called?: (id: string, name: string, line: Buffer) => void;
     left?: (line: Buffer, holds: LineHolds) => void;
     from?: number;
+    to?: number;
+    partial?: boolean;
     lines?: readonly number[];
     starts?: (at: number) => void;
   } = {},
 ): number {
   const fd = fs.openSync(file, "r");
-  // Where the next bytes are read from.
+  // Where the next bytes are read from: past the \n of a \r\n, where a read
+  // that went on stopped at its \r.
   let at = startAt;
+  if (at > 0 && !lines) {
+    const two = Buffer.alloc(2);
+    if (fs.readSync(fd, two, 0, 2, at - 1) === 2 && two[0] === 13 && two[1] === 10) at++;
+  }
   let buf = Buffer.allocUnsafe(size),
     start = 0,
     end = 0,
@@ -526,11 +539,20 @@ function eachLine(
         buf.copy(bigger, 0, 0, end);
         buf = bigger;
       }
-      const n = fs.readSync(fd, buf, end, buf.length - end, at);
+      const n = at < to ? fs.readSync(fd, buf, end, Math.min(buf.length - end, to - at), at) : 0;
       if (n === 0) {
-        if (end > 0) {
+        if (end > 0 && partial) {
           starts(at - end);
           emit(0, end, true);
+        } else if (end > 0 && cr) {
+          // A line a \r ends is whole, its \n, where one follows, skipped
+          // when the read goes on.
+          const r = buf.subarray(0, end).lastIndexOf(13);
+          if (r >= 0) {
+            starts(at - end);
+            emit(0, r + 1, true);
+            return at - end + r + 1;
+          }
         }
         return at - end;
       }
@@ -802,55 +824,459 @@ function order(sources: SessionSource[]): SessionSource[] {
   return ordered;
 }
 
+/** A read of transcripts as it goes: what it decided from the lines read,
+ * which the lines after depend on, and, of a read that follows, where each
+ * file was read to. */
+interface Run {
+  sources: SessionSource[];
+  wanted: Set<string>;
+  others: SessionSource[];
+  ordered: SessionSource[];
+  byId: Map<string, SessionSource>;
+  select: LineSelection;
+  lines: ReadOptions["lines"];
+  follow: boolean;
+  exact: boolean;
+  // The session that wrote each uuid first, which owns it.
+  uuidOwner: Claims<unknown, string>;
+  // The turns each session opened, by the session and the turn.
+  opened: Claims<string, true>;
+  // A title and a name are the last read's: where each was read last.
+  named: Map<string, Position>;
+  // The compactions' requests telemetry counts, read at the first
+  // compaction; those taken, where, and the one each compaction took, by its
+  // id, for its copies.
+  counted: Map<string, CountedRequest[]> | null;
+  taken: Set<string>;
+  takenAt: Map<string, Position>;
+  tookBy: Map<string, { exact: CountedRequest | null; at: Position }>;
+  // A session read for another's sake is read only in the lines that may
+  // hold a record the sessions given hold too, or name one of them: no other
+  // line changes theirs.
+  held: Set<string>;
+  ids: Set<string>;
+  read: Map<string, SourceRead>;
+  done: boolean;
+  // Of a read that follows: each uuid the files of the sessions read for
+  // another's sake hold, read or not, and where each of those files was
+  // looked at to; and whether the read is going on, past its first.
+  theirs: Set<string>;
+  theirCursors: Map<string, Cursor>;
+  going: boolean;
+}
+
+/** What a read decided of a session's files together. */
+interface SourceRead {
+  src: SessionSource;
+  at: number;
+  given: boolean;
+  fileSid: string;
+  // What its files say of the sessions they name.
+  view: Map<string, Session>;
+  // A fork starts its file with a copy of its parent's records, which keep
+  // the parent's sessionId and uuids: each record belongs to the session it
+  // names, and the last copied one before the fork's own is where it forked.
+  lastForeign: { session: string; t: number } | null;
+  // What started each subagent: the call, by the subagent's id, and the turn
+  // of its result, which names it; the turn of each workflow run's, by the
+  // run's id; and the task each Agent call gave, by the call's id.
+  spawned: Claims<string, { call: string | null; turn: string | null }>;
+  runs: Claims<string, string | null>;
+  tasks: Claims<string, { text: string; t: number }>;
+  // A second before the transcript was created, as its records write their
+  // times, which compare as strings.
+  createdText: string | null;
+  parts: Map<string, PartRead>;
+}
+
+/** What a read decided of one file, for its lines after. */
+interface PartRead {
+  part: SubagentSource;
+  pos: Position;
+  cov: Coverage;
+  line: number;
+  // The turn this transcript's records are in: its own records', from the
+  // call that started its subagent for a subagent's; and the turn of the
+  // records it copied, which its own continue until they open one.
+  ownTurn: string | null;
+  copyTurn: string | null;
+  // Whether the read is of the file given whole, as a compaction's request
+  // needs: the request before it tells its model and its cache. A read that
+  // leaves responses unparsed still reads their usage.
+  whole: boolean;
+  // Each agent's previous request in the file, by its id, whichever
+  // session's record it is: a fork's file goes on from its parent's copied
+  // records; and the compaction whose request waits for its summary.
+  priors: Map<string, Prior>;
+  waiting: Waiting | null;
+  // The tool each call read calls, and the turn it is in, by the call's id,
+  // until its result. A response carries no turn of its own: its calls are
+  // in the turn the transcript is in.
+  tools: Map<string, string>;
+  callTurns: Map<string, string | null>;
+  // Whether the response left unparsed calls a tool that starts a subagent.
+  spawning: boolean;
+  // Where it was read to, of a read that follows; what it looked up of the
+  // other files, which a later read must find the same.
+  cursor: Cursor | null;
+  looked: Looked;
+}
+
+/** A compaction whose request waits for its summary. */
+interface Waiting {
+  key: string;
+  boundary: Boundary;
+  base: { session: string; agent: string; t: number; locator: string; line: number; copied: boolean };
+  response: string;
+  turn: string | null;
+}
+
+/** The request of the compaction that waits, its summary `summary`
+ * characters long, unknown where null. */
+function estimated(p: PartRead, w: Waiting, summary: number | null): SourceRecord {
+  const e = estimate(p.priors.get(w.key) ?? null, w.boundary, summary);
+  return {
+    type: "usage",
+    ...w.base,
+    response: w.response,
+    scope: "response",
+    model: e.model,
+    input: e.input,
+    output: e.output,
+    cacheRead: e.cacheRead,
+    cacheWrite: e.cacheWrite,
+    cacheWrite1h: 0,
+    webSearches: 0,
+    reasoning: 0,
+    fast: false,
+    turn: w.turn,
+    estimated: true,
+  };
+}
+
+/** A session's own transcript, then its subagents'. */
+const partsOf = (src: SessionSource): SubagentSource[] => [
+  { id: "", locator: src.locator, run: null },
+  ...src.subagents,
+];
+
+/** What a read knows of a file before reading it. */
+function partRead(sr: SourceRead, part: SubagentSource): PartRead {
+  const sidechainFile = part.id !== "";
+  const pos: Position = { session: sr.at, file: sidechainFile ? part.locator : "" };
+  const looked: Looked = [];
+  return {
+    part,
+    pos,
+    cov: {
+      locator: part.locator,
+      session: sr.fileSid,
+      agent: part.id,
+      lines: 0,
+      malformed: { count: 0, lines: [] },
+      unread: {},
+      unknown: {},
+      untimed: 0,
+      unwanted: 0,
+      byLastChange: sr.src.created === null,
+      error: null,
+    },
+    line: 0,
+    ownTurn: !sidechainFile
+      ? null
+      : part.run !== null
+        ? (sr.runs.seen(part.run, pos, looked) ?? null)
+        : (sr.spawned.seen(part.id, pos, looked)?.turn ?? null),
+    copyTurn: null,
+    whole: false,
+    priors: new Map(),
+    waiting: null,
+    tools: new Map(),
+    callTurns: new Map(),
+    spawning: false,
+    cursor: null,
+    looked,
+  };
+}
+
 /** Reads the sessions' transcripts, each session's own and then its
  * subagents', in their order. */
+/** Every line: no selection. */
+const ALL: LineSelection = () => true;
+
 function read(
   sources: SessionSource[],
   onRecord: (record: SourceRecord) => void,
-  select: LineSelection = () => true,
-  { exact = true, sharing, lines }: ReadOptions = {},
+  select: LineSelection = ALL,
+  { exact = true, sharing, lines, follow: asked = false }: ReadOptions = {},
 ): ReadResult {
+  // What a selection leaves out, a read that goes on cannot tell it.
+  const follow = asked && select === ALL;
   const wanted = new Set(sources.map((s) => s.locator));
   const seen = new Set(wanted);
   const others = exact ? (sharing ?? needed(sources)).filter((s) => !seen.has(s.locator) && seen.add(s.locator)) : [];
   const ordered = order([...sources, ...others]);
-  const byId = new Map(ordered.map((s) => [s.id, s]));
-  // What the files of each session read say of those they name, apart.
-  let sessions = new Map<string, Session>();
-  const views = new Map<string, Map<string, Session>>();
-  const coverage: Coverage[] = [];
-  // The session that wrote each uuid first, which owns it.
-  const uuidOwner = new Map<unknown, string>();
-  // A session read for another's sake is read only in the lines that may
-  // hold a record the sessions given hold too, or name one of them: no other
-  // line changes theirs.
-  const held = new Set<string>(),
-    ids = new Set(sources.map((s) => s.id));
+  const run: Run = {
+    sources,
+    wanted,
+    others,
+    ordered,
+    byId: new Map(ordered.map((s) => [s.id, s])),
+    select,
+    lines,
+    follow,
+    exact,
+    uuidOwner: new Claims(),
+    opened: new Claims(),
+    named: new Map(),
+    counted: null,
+    taken: new Set(),
+    takenAt: new Map(),
+    tookBy: new Map(),
+    held: new Set(),
+    ids: new Set(sources.map((s) => s.id)),
+    read: new Map(),
+    done: false,
+    theirs: new Set(),
+    theirCursors: new Map(),
+    going: false,
+  };
   for (const s of others.length ? sources : [])
     for (const file of [s.locator, ...s.subagents.map((p) => p.locator)])
       try {
-        uuidsIn(file, held);
+        uuidsIn(file, run.held);
       } catch {
         // Unreadable: its read says why.
       }
-  const forOthers = (line: Buffer) => mayCopy(line, held, (u) => uuidOwner.get(u), ids);
-  // The turns each session opened.
-  const opened = new Map<string, Set<string>>();
-  // The compactions' requests telemetry counts, read at the first
-  // compaction; those taken, and the one each compaction took, by its id,
-  // for its copies.
-  let counted: Map<string, CountedRequest[]> | null = null;
-  const taken = new Set<string>(),
-    tookBy = new Map<string, CountedRequest | null>();
+  // Each file as far as it is when the read starts: what is written after,
+  // the next read reads. A subagent's lines are then never newer than its
+  // session's.
+  const sizes = new Map<string, number>();
+  let blind = false;
+  if (follow) {
+    for (const s of sources) for (const part of partsOf(s)) sizes.set(part.locator, sizeOf(part.locator));
+    for (const s of others)
+      for (const part of partsOf(s))
+        try {
+          run.theirCursors.set(part.locator, cursorOf(part.locator, theirsIn(run, part.locator, 0)));
+        } catch {
+          // Unreadable: its read says why, and a read that goes on would not.
+          blind = true;
+        }
+  }
+  ordered.forEach((src, at) => {
+    const given = wanted.has(src.locator);
+    const sr: SourceRead = {
+      src,
+      at,
+      given,
+      fileSid: src.id,
+      view: new Map(),
+      lastForeign: null,
+      spawned: new Claims(),
+      runs: new Claims(),
+      tasks: new Claims(),
+      createdText: src.created === null ? null : new Date((src.created - 1) * 1000).toISOString(),
+      parts: new Map(),
+    };
+    run.read.set(src.locator, sr);
+    // A session read for another's sake hands on no record.
+    const emit = given ? onRecord : () => {};
+    for (const part of partsOf(src)) {
+      const p = partRead(sr, part);
+      sr.parts.set(part.locator, p);
+      readPart(run, sr, p, emit, sizes.get(part.locator));
+    }
+  });
+  return answer(run, blind);
+}
+
+/**
+ * Notes the uuids that a file of a session read for another's sake holds,
+ * from byte `from` to its last whole line, and answers where that ends.
+ * Going on, a uuid a session given holds there, or a line that names one,
+ * is a record the whole read would now read, which the read that goes on
+ * did not: Diverged.
+ */
+function theirsIn(run: Run, file: string, from: number): number {
+  const only = (line: Buffer) => {
+    const add = (a: number, b: number) => {
+      const u = line.toString("latin1", a, b);
+      if (run.going && run.held.has(u))
+        throw new Diverged("a session read for another's sake copied one of its records");
+      run.theirs.add(u);
+    };
+    const at = uuidAt(line);
+    if (at === "each") eachValue(line, UUID_KEY, add);
+    else if (at !== null) add(...at);
+    const k = run.going ? line.lastIndexOf(SESSION_KEY) : -1,
+      named = k < 0 ? null : valueAt(line, SESSION_KEY, k);
+    if (named !== null && run.ids.has(line.toString("latin1", ...named)))
+      throw new Diverged("a session read for another's sake names it");
+    return false;
+  };
+  return eachLine(file, () => {}, { only, from, partial: false });
+}
+
+/** A file's size, where it has one. */
+function sizeOf(file: string): number {
+  try {
+    return fs.statSync(file).size;
+  } catch {
+    return Infinity;
+  }
+}
+
+/** What a read answers: what the sessions are, how their files were read,
+ * and, of a read that follows, what the files' ends give and the read that
+ * goes on. */
+function answer(run: Run, blind = false): ReadResult {
+  const views = new Map<string, Map<string, Session>>();
+  for (const [locator, sr] of run.read) {
+    views.set(locator, sr.view);
+    for (const s of sr.view.values()) if (s.folder !== null) s.project = projectName(s.folder, s.cwd ?? "");
+  }
+  const own = run.ordered.filter((src) => run.wanted.has(src.locator)).map((src) => run.read.get(src.locator)!);
+  const covs = own.flatMap((sr) => [...sr.parts.values()].map((p) => p.cov));
+  const coverage = run.follow ? covs.map((c) => structuredClone(c)) : covs;
+  const failed = new Set(coverage.filter((c) => c.error !== null).map((c) => c.locator));
+  const given = own.map((sr) => ({
+    source: sr.src,
+    says: sr.view,
+    partly: [...sr.parts.keys()].some((f) => failed.has(f)),
+  }));
+  // Those whose records are copied here under another's id, by their own.
+  const said = told(given);
+  for (const src of run.others) for (const [id, s] of views.get(src.locator) ?? []) if (!said.has(id)) said.set(id, s);
+  if (!run.follow) return { sessions: said, coverage, views };
+  // The ends of the files give what a compaction that waits for its summary
+  // took, estimated without it: more lines may give it.
+  const tail = own.flatMap((sr) =>
+    [...sr.parts.values()].flatMap((p) => (p.waiting ? [estimated(p, p.waiting, null)] : [])),
+  );
+  return { sessions: said, coverage, views, tail, ...(!failed.size && !blind && { following: following(run) }) };
+}
+
+/** The read that goes on from where `run` stopped. */
+function following(run: Run): Following {
+  return {
+    more(sources, onRecord, restart, sharing) {
+      if (run.done) return null;
+      run.done = true;
+      try {
+        if (sources.length !== run.sources.length || sources.some((s, i) => s.locator !== run.sources[i].locator))
+          return null;
+        // Those read for their sake, the same: a session that copied records
+        // since needs those it copied them from read.
+        const others = (sharing ?? (run.exact ? needed(sources) : [])).filter((s) => !run.wanted.has(s.locator));
+        const had = new Set(run.others.map((s) => s.locator));
+        if (others.length !== had.size || others.some((s) => !had.has(s.locator))) return null;
+        // Their files, the same: a whole read reads a new one of theirs first.
+        const theirs = others.flatMap((s) => partsOf(s).map((p) => p.locator));
+        if (theirs.length !== run.theirCursors.size || theirs.some((f) => !run.theirCursors.has(f))) return null;
+        // The sessions in the same order, which a session's dates may change.
+        const now = order([...sources, ...others]);
+        if (now.some((s, i) => s.locator !== run.ordered[i].locator)) return null;
+        // Each file only grew, as far as it is now.
+        const plan = sources.map((src) => {
+          const sr = run.read.get(src.locator)!;
+          const parts = partsOf(src);
+          const now = new Set(parts.map((p) => p.locator));
+          if ([...sr.parts.keys()].some((l) => !now.has(l))) throw new Diverged("a file is gone");
+          const sizes = parts.map((part) => {
+            const p = sr.parts.get(part.locator);
+            return p ? grown(part.locator, p.cursor!) : sizeOf(part.locator);
+          });
+          return { src, sr, parts, sizes };
+        });
+        plan.sort((a, b) => a.sr.at - b.sr.at);
+        run.going = true;
+        // What the sessions read for their sake added: nothing of theirs.
+        for (const [file, c] of run.theirCursors)
+          if (grown(file, c) > c.at) run.theirCursors.set(file, cursorOf(file, theirsIn(run, file, c.at)));
+        // Telemetry is read again, at the first compaction.
+        run.counted = null;
+        for (const { src, sr, parts, sizes } of plan) {
+          sr.src = src;
+          parts.forEach((part, i) => {
+            let p = sr.parts.get(part.locator);
+            // A subagent's file depends on what started it, which its
+            // session may write after it: where that changed, the file is
+            // read again from its start.
+            if (p && !same(p.looked, p.pos)) {
+              release(run, sr, p);
+              restart(part.locator);
+              p = undefined;
+            }
+            if (!p) {
+              p = partRead(sr, part);
+              sr.parts.set(part.locator, p);
+            }
+            readPart(run, sr, p, onRecord, sizes[i]);
+          });
+          // In the order of the files.
+          sr.parts = new Map(parts.map((part) => [part.locator, sr.parts.get(part.locator)!]));
+        }
+        // A file that cannot be read is read whole, which says why.
+        if (plan.some(({ sr }) => [...sr.parts.values()].some((p) => p.cov.error !== null))) return null;
+        run.done = false;
+        return answer(run) as FollowedRead;
+      } catch (e) {
+        // A file that cannot be read is read whole, which says why.
+        if (e instanceof Diverged || (e as NodeJS.ErrnoException).code !== undefined) return null;
+        throw e;
+      }
+    },
+    ends() {
+      const out = new Map<string, number>();
+      for (const sr of run.read.values()) if (sr.given) for (const [l, p] of sr.parts) out.set(l, p.cursor!.at);
+      return out;
+    },
+    weight() {
+      // About what each key and value held costs, uuids and ids alike.
+      let n = run.uuidOwner.size + run.opened.size + run.named.size + run.held.size + run.theirs.size;
+      n += run.taken.size + run.tookBy.size;
+      for (const sr of run.read.values()) {
+        n += sr.spawned.size + sr.runs.size + sr.tasks.size + sr.view.size * 4;
+        for (const p of sr.parts.values()) n += p.tools.size + p.callTurns.size + p.looked.length + 4;
+      }
+      return n * 160;
+    },
+  };
+}
+
+/** Takes back what a file read claimed, before it is read again. */
+function release(run: Run, sr: SourceRead, p: PartRead): void {
+  for (const c of [run.uuidOwner, run.opened, sr.spawned, sr.runs, sr.tasks] as Claims<unknown, unknown>[])
+    c.release(p.pos);
+  for (const [k, at] of run.named) if (compare(at, p.pos) === 0) run.named.delete(k);
+  for (const [request, at] of run.takenAt)
+    if (compare(at, p.pos) === 0) {
+      run.taken.delete(request);
+      run.takenAt.delete(request);
+    }
+  for (const [id, { at }] of run.tookBy) if (compare(at, p.pos) === 0) run.tookBy.delete(id);
+}
+
+/** Reads a file of a session, from where it was read to; of a read that
+ * follows, to its last whole line before `size`, and notes where. */
+function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRecord) => void, size?: number): void {
+  const { src, given, fileSid } = sr;
+  const { part } = p;
+  const sidechainFile = part.id !== "";
+  const locator = part.locator;
+  const cov = p.cov;
+  const unread = (what: string) => (cov.unread[what] = (cov.unread[what] ?? 0) + 1);
+  const unknown = (what: string) => (cov.unknown[what] = (cov.unknown[what] ?? 0) + 1);
   const session = (sid: string) => {
-    let s = sessions.get(sid);
+    let s = sr.view.get(sid);
     if (s === undefined) {
-      sessions.set(
+      sr.view.set(
         sid,
         (s = {
           host: "claude",
           id: sid,
-          source: byId.get(sid) ?? null,
+          source: run.byId.get(sid) ?? null,
           folder: null,
           project: "",
           start: null,
@@ -869,646 +1295,562 @@ function read(
     }
     return s;
   };
-
-  for (const src of ordered) {
-    const fileSid = src.id;
-    views.set(src.locator, (sessions = new Map()));
-    // A session read for another's sake hands on no record.
-    const given = wanted.has(src.locator);
-    const emit = given ? onRecord : () => {};
-    // A fork starts its file with a copy of its parent's records, which keep
-    // the parent's sessionId and uuids: each record belongs to the session
-    // it names, and the last copied one before the fork's own is where it
-    // forked.
-    let lastForeign: { session: string; t: number } | null = null;
-    // What started each subagent: the call, by the subagent's id, and the
-    // turn of its result, which names it; the turn of each workflow run's,
-    // by the run's id; and the task each Agent call gave, by the call's id.
-    const spawned = new Map<string, { call: string | null; turn: string | null }>();
-    const runs = new Map<string, string | null>();
-    const tasks = new Map<string, { text: string; t: number }>();
-    /** Notes the task a call gives the subagent it starts. */
-    const noteTask = (x: Dict, t: number) => {
-      const cid = idOf(x.id);
-      if (cid === null || !SPAWNS.has(x.name) || !isDict(x.input) || tasks.has(cid)) return;
-      const told = str(x.input.prompt);
-      if (told) tasks.set(cid, { text: told, t });
-    };
-    /** Notes what a call started, by its result, in the call's turn. */
-    const noteStarted = (r: Dict, call: string | null, turn: string | null) => {
-      const subagent = subagentOf(r),
-        run = runOf(r);
-      if (run !== null && !runs.has(run)) runs.set(run, turn);
-      if (subagent !== null && !spawned.has(subagent)) spawned.set(subagent, { call, turn });
-    };
-    const parts: SubagentSource[] = [{ id: "", locator: src.locator, run: null }, ...src.subagents];
-    for (const part of parts) {
-      const sidechainFile = part.id !== "";
-      const locator = part.locator;
-      const cov: Coverage = {
+  /** Whether a title or a name read here is the one a whole read keeps:
+   * the last read, by the order of the files. */
+  const last = (key: string) => {
+    const had = run.named.get(key);
+    if (had && compare(had, p.pos) > 0) return false;
+    run.named.set(key, p.pos);
+    return true;
+  };
+  /** Notes the task a call gives the subagent it starts. */
+  const noteTask = (x: Dict, t: number) => {
+    const cid = idOf(x.id);
+    if (cid === null || !SPAWNS.has(x.name) || !isDict(x.input)) return;
+    const told = str(x.input.prompt);
+    if (told) sr.tasks.claim(cid, { text: told, t }, p.pos);
+  };
+  /** Notes what a call started, by its result, in the call's turn. */
+  const noteStarted = (r: Dict, call: string | null, turn: string | null) => {
+    const subagent = subagentOf(r),
+      runId = runOf(r);
+    if (runId !== null) sr.runs.claim(runId, turn, p.pos);
+    if (subagent !== null) sr.spawned.claim(subagent, { call, turn }, p.pos);
+  };
+  const notePrior = (agent: string, t: number, model: string | null, tok: Dict) => {
+    // A message the host wrote itself, as <synthetic>, made no request.
+    if (model?.startsWith("<")) return;
+    const wrote = count(tok.cache_creation_input_tokens);
+    p.priors.set(agent, {
+      t,
+      model,
+      sent: count(tok.input_tokens) + count(tok.cache_read_input_tokens) + wrote,
+      output: count(tok.output_tokens),
+      ttl: wrote
+        ? of(tok.cache_creation, "ephemeral_1h_input_tokens")
+          ? HOUR
+          : FIVE_MINUTES
+        : (p.priors.get(agent)?.ttl ?? FIVE_MINUTES),
+    });
+  };
+  /** Hands on the request of the compaction that waits, its summary
+   * `summary` characters long, unknown where null. */
+  const settle = (summary: number | null) => {
+    if (!p.waiting) return;
+    const w = p.waiting;
+    p.waiting = null;
+    emit(estimated(p, w, summary));
+  };
+  /** Whether a record of a line left unparsed, whose earlier copies may
+   * not have been read, is a copy: it names another session, holds a
+   * uuid another wrote first, or was written `early`, before its
+   * transcript was created. */
+  const isCopy = (sid: string, owner: string | undefined, early: boolean) =>
+    sid !== fileSid || owner !== undefined || early;
+  /** Whether a line left unparsed holds a copy, by its bytes. */
+  const copiedLine = (bytes: Buffer) => {
+    const k = bytes.lastIndexOf(SESSION_KEY),
+      v = k < 0 ? null : valueAt(bytes, SESSION_KEY, k),
+      at = uuidAt(bytes),
+      uuid = Array.isArray(at) ? bytes.toString("latin1", ...at) : null,
+      from = Array.isArray(at) ? at[1] + TIMED.length : -1;
+    return isCopy(
+      v === null ? fileSid : bytes.toString("latin1", ...v),
+      uuid === null ? undefined : run.uuidOwner.peek(uuid),
+      from >= 0 && sr.createdText !== null && bytes.toString("latin1", from, bytes.indexOf(34, from)) < sr.createdText,
+    );
+  };
+  /** Whether a tool's result left unparsed may open a turn: it is in a
+   * prompt the session did not open, and is no copy. A turn opens at its
+   * first record, whatever the selection. */
+  const opens = (bytes: Buffer) => {
+    const pid = promptOf(bytes);
+    return pid !== null && run.opened.peek(`${fileSid}\0${pid}`) === undefined && !copiedLine(bytes);
+  };
+  const called = (cid: string, name: string, bytes: Buffer) => {
+    p.tools.set(cid, name);
+    if (!copiedLine(bytes)) p.callTurns.set(cid, p.ownTurn ?? p.copyTurn);
+    p.spawning ||= SPAWNS.has(name);
+  };
+  /** The turn a result is in: its call's, where its call was read, else
+   * the one the host names. A subagent's result names the turn its
+   * session is in when it is written, which may have moved on since its
+   * call; the session's own names its call's. A copy keeps the turn it
+   * names. */
+  const resultTurn = (call: string | null, named: string | null, copied = false) =>
+    !copied && call !== null && p.callTurns.has(call) ? p.callTurns.get(call)! : named;
+  /** Reads, of a line left unparsed, only what places others: the task
+   * a call gives the subagent it starts, and what a result says its call
+   * started, which the call's tool tells, by the call its head names. */
+  const left = (bytes: Buffer, holds: LineHolds) => {
+    if (p.whole && holds === "response") {
+      const agent = part.id || (sidechainFile || bytes.subarray(0, HEAD).includes(SIDECHAIN_KEY) ? "sidechain" : "");
+      if (p.waiting?.key === agent) settle(null);
+      const r = requestIn(bytes);
+      if (r) notePrior(agent, r.t, r.model || null, r.usage);
+    }
+    let needed = false;
+    if (holds === "response") [needed, p.spawning] = [p.spawning, false];
+    else if (holds === "result") {
+      const head = bytes.subarray(0, HEAD),
+        k = head.indexOf(CALL_KEY),
+        v = k < 0 ? null : valueAt(head, CALL_KEY, k);
+      needed = v !== null && STARTS.has(p.tools.get(head.toString("latin1", ...v)));
+    }
+    if (!needed) return;
+    let o: unknown;
+    try {
+      o = JSON.parse(bytes.toString("utf8"));
+    } catch {
+      return;
+    }
+    if (!isDict(o) || !isDict(o.message) || !Array.isArray(o.message.content)) return;
+    const t = truthy(o.timestamp) ? timeOf(o.timestamp) : null;
+    if (t === null) return;
+    const content = o.message.content.filter(isDict);
+    if (o.type === "assistant") {
+      for (const x of content) if (x.type === "tool_use") noteTask(x, t);
+      return;
+    }
+    const u = o.uuid,
+      owner = truthy(u) ? run.uuidOwner.peek(u) : undefined,
+      rsid = owner ?? (typeof o.sessionId === "string" && o.sessionId ? o.sessionId : fileSid),
+      copied = isCopy(rsid, owner, src.created !== null && t < src.created - 1),
+      named = str(o.promptId) ?? (copied ? p.copyTurn : (p.ownTurn ?? p.copyTurn)),
+      r: Dict = isDict(o.toolUseResult) ? o.toolUseResult : {};
+    for (const x of content)
+      if (x.type === "tool_result") {
+        const call = idOf(x.tool_use_id);
+        noteStarted(r, call, resultTurn(call, named, copied));
+      }
+  };
+  /** The turn a record is in, after the turn it opens: the promptId the
+   * host gives it, else one it opens as a prompt to the session's agent,
+   * else the turn the transcript is in. A copied record opens none. A
+   * tool's result names a turn that needs not be the one the transcript
+   * is in, as a call that ran in the background may answer in a later
+   * turn: it moves the transcript to its turn only when it opens it. */
+  const place = (
+    o: Dict,
+    rsid: string,
+    agent: string,
+    at: number,
+    copied: boolean,
+    opens: boolean,
+    id: string | null,
+    result = false,
+  ): string | null => {
+    const pid = str(o.promptId);
+    const turn = pid ?? (opens ? id || `${path.basename(locator)}#${p.line}` : null);
+    if (copied) return turn === null ? p.copyTurn : result ? turn : (p.copyTurn = turn);
+    if (turn === null) return p.ownTurn ?? p.copyTurn;
+    const fresh = run.opened.claim(`${rsid}\0${turn}`, true, p.pos) === undefined;
+    if (!result || fresh) p.ownTurn = turn;
+    if (fresh)
+      emit({
+        type: "turn",
+        session: rsid,
+        agent,
+        t: at,
         locator,
-        session: fileSid,
-        agent: part.id,
-        lines: 0,
-        malformed: { count: 0, lines: [] },
-        unread: {},
-        unknown: {},
-        untimed: 0,
-        unwanted: 0,
-        byLastChange: src.created === null,
-        error: null,
-      };
-      if (given) coverage.push(cov);
-      const unread = (what: string) => (cov.unread[what] = (cov.unread[what] ?? 0) + 1);
-      const unknown = (what: string) => (cov.unknown[what] = (cov.unknown[what] ?? 0) + 1);
-      // The turn this transcript's records are in: its own records', from
-      // the call that started its subagent for a subagent's; and the turn of
-      // the records it copied, which its own continue until they open one.
-      let ownTurn: string | null = !sidechainFile
-        ? null
-        : part.run !== null
-          ? (runs.get(part.run) ?? null)
-          : (spawned.get(part.id)?.turn ?? null);
-      let copyTurn: string | null = null;
-      // Whether the read is of the file given whole, as a compaction's
-      // request needs: the request before it tells its model and its cache.
-      // A read that leaves responses unparsed still reads their usage.
-      let whole = false;
-      // Each agent's previous request in the file, by its id, whichever
-      // session's record it is: a fork's file goes on from its parent's
-      // copied records; and the compaction whose request waits for its
-      // summary.
-      const priors = new Map<string, Prior>();
-      let waiting: {
-        key: string;
-        boundary: Boundary;
-        base: { session: string; agent: string; t: number; locator: string; line: number; copied: boolean };
-        response: string;
-        turn: string | null;
-      } | null = null;
-      /** Hands on the request of the compaction that waits, its summary
-       * `summary` characters long, unknown where null. */
-      const notePrior = (agent: string, t: number, model: string | null, tok: Dict) => {
-        // A message the host wrote itself, as <synthetic>, made no request.
-        if (model?.startsWith("<")) return;
-        const wrote = count(tok.cache_creation_input_tokens);
-        priors.set(agent, {
-          t,
-          model,
-          sent: count(tok.input_tokens) + count(tok.cache_read_input_tokens) + wrote,
-          output: count(tok.output_tokens),
-          ttl: wrote
-            ? of(tok.cache_creation, "ephemeral_1h_input_tokens")
-              ? HOUR
-              : FIVE_MINUTES
-            : (priors.get(agent)?.ttl ?? FIVE_MINUTES),
-        });
-      };
-      const settle = (summary: number | null) => {
-        if (!waiting) return;
-        const w = waiting;
-        waiting = null;
-        const e = estimate(priors.get(w.key) ?? null, w.boundary, summary);
-        emit({
-          type: "usage",
-          ...w.base,
-          response: w.response,
-          scope: "response",
-          model: e.model,
-          input: e.input,
-          output: e.output,
-          cacheRead: e.cacheRead,
-          cacheWrite: e.cacheWrite,
-          cacheWrite1h: 0,
-          webSearches: 0,
-          reasoning: 0,
-          fast: false,
-          turn: w.turn,
-          estimated: true,
-        });
-      };
-      // The tool each call read calls, and the turn it is in, by the call's
-      // id, until its result. A response carries no turn of its own: its
-      // calls are in the turn the transcript is in.
-      const tools = new Map<string, string>();
-      const callTurns = new Map<string, string | null>();
-      /** Whether a record of a line left unparsed, whose earlier copies may
-       * not have been read, is a copy: it names another session, holds a
-       * uuid another wrote first, or was written `early`, before its
-       * transcript was created. */
-      const isCopy = (sid: string, owner: string | undefined, early: boolean) =>
-        sid !== fileSid || owner !== undefined || early;
-      // A second before the transcript was created, as its records write
-      // their times, which compare as strings.
-      const createdText = src.created === null ? null : new Date((src.created - 1) * 1000).toISOString();
-      /** Whether a line left unparsed holds a copy, by its bytes. */
-      const copiedLine = (bytes: Buffer) => {
-        const k = bytes.lastIndexOf(SESSION_KEY),
-          v = k < 0 ? null : valueAt(bytes, SESSION_KEY, k),
-          at = uuidAt(bytes),
-          uuid = Array.isArray(at) ? bytes.toString("latin1", ...at) : null,
-          from = Array.isArray(at) ? at[1] + TIMED.length : -1;
-        return isCopy(
-          v === null ? fileSid : bytes.toString("latin1", ...v),
-          uuid === null ? undefined : uuidOwner.get(uuid),
-          from >= 0 && createdText !== null && bytes.toString("latin1", from, bytes.indexOf(34, from)) < createdText,
-        );
-      };
-      /** Whether a tool's result left unparsed may open a turn: it is in a
-       * prompt the session did not open, and is no copy. A turn opens at its
-       * first record, whatever the selection. */
-      const opens = (bytes: Buffer) => {
-        const pid = promptOf(bytes);
-        return pid !== null && !opened.get(fileSid)?.has(pid) && !copiedLine(bytes);
-      };
-      // Whether the response left unparsed calls a tool that starts a subagent.
-      let spawning = false;
-      const called = (cid: string, name: string, bytes: Buffer) => {
-        tools.set(cid, name);
-        if (!copiedLine(bytes)) callTurns.set(cid, ownTurn ?? copyTurn);
-        spawning ||= SPAWNS.has(name);
-      };
-      /** The turn a result is in: its call's, where its call was read, else
-       * the one the host names. A subagent's result names the turn its
-       * session is in when it is written, which may have moved on since its
-       * call; the session's own names its call's. A copy keeps the turn it
-       * names. */
-      const resultTurn = (call: string | null, named: string | null, copied = false) =>
-        !copied && call !== null && callTurns.has(call) ? callTurns.get(call)! : named;
-      /** Reads, of a line left unparsed, only what places others: the task
-       * a call gives the subagent it starts, and what a result says its call
-       * started, which the call's tool tells, by the call its head names. */
-      const left = (bytes: Buffer, holds: LineHolds) => {
-        if (whole && holds === "response") {
-          const agent =
-            part.id || (sidechainFile || bytes.subarray(0, HEAD).includes(SIDECHAIN_KEY) ? "sidechain" : "");
-          if (waiting?.key === agent) settle(null);
-          const r = requestIn(bytes);
-          if (r) notePrior(agent, r.t, r.model || null, r.usage);
-        }
-        let needed = false;
-        if (holds === "response") [needed, spawning] = [spawning, false];
-        else if (holds === "result") {
-          const head = bytes.subarray(0, HEAD),
-            k = head.indexOf(CALL_KEY),
-            v = k < 0 ? null : valueAt(head, CALL_KEY, k);
-          needed = v !== null && STARTS.has(tools.get(head.toString("latin1", ...v)));
-        }
-        if (!needed) return;
-        let o: unknown;
-        try {
-          o = JSON.parse(bytes.toString("utf8"));
-        } catch {
-          return;
-        }
-        if (!isDict(o) || !isDict(o.message) || !Array.isArray(o.message.content)) return;
-        const t = truthy(o.timestamp) ? timeOf(o.timestamp) : null;
-        if (t === null) return;
-        const content = o.message.content.filter(isDict);
-        if (o.type === "assistant") {
-          for (const x of content) if (x.type === "tool_use") noteTask(x, t);
-          return;
-        }
-        const u = o.uuid,
-          owner = truthy(u) ? uuidOwner.get(u) : undefined,
-          rsid = owner ?? (typeof o.sessionId === "string" && o.sessionId ? o.sessionId : fileSid),
-          copied = isCopy(rsid, owner, src.created !== null && t < src.created - 1),
-          named = str(o.promptId) ?? (copied ? copyTurn : (ownTurn ?? copyTurn)),
-          r: Dict = isDict(o.toolUseResult) ? o.toolUseResult : {};
-        for (const x of content)
-          if (x.type === "tool_result") {
-            const call = idOf(x.tool_use_id);
-            noteStarted(r, call, resultTurn(call, named, copied));
+        line: p.line,
+        copied: false,
+        id: turn,
+        inferred: pid === null,
+        prompt: pid,
+      });
+    return turn;
+  };
+  /** Hands on the message record `o` holds, in its turn. */
+  const message = (
+    o: Dict,
+    rsid: string,
+    agent: string,
+    at: number,
+    copied: boolean,
+    turn: string | null,
+    role: "user" | "agent",
+    kind: MessageKind,
+    text: string,
+    queued = false,
+    response: string | null = null,
+  ) =>
+    emit({
+      type: "message",
+      session: rsid,
+      agent,
+      t: at,
+      locator,
+      line: p.line,
+      copied,
+      id: idOf(o.uuid),
+      role,
+      kind,
+      text,
+      turn,
+      queued,
+      response,
+      cwd: str(o.cwd),
+      branch: str(o.gitBranch),
+    });
+  const readLine = (text: string | null, skipped: number) => {
+    const line = (p.line += 1);
+    cov.lines += 1;
+    if (text === null) {
+      if (skipped === UNWANTED) cov.unwanted += 1;
+      else unread(SKIPPED_NAMES[skipped]);
+      return;
+    }
+    let o: unknown;
+    try {
+      o = JSON.parse(text);
+    } catch {
+      o = null;
+    }
+    if (!isDict(o)) {
+      if (cov.malformed.count++ < 10) cov.malformed.lines.push(line);
+      return;
+    }
+    const typ = o.type;
+    // When it was written; a record whose time is no time is read as one
+    // with none.
+    const at = truthy(o.timestamp) ? timeOf(o.timestamp) : null;
+    let rsid = typeof o.sessionId === "string" && o.sessionId ? o.sessionId : fileSid;
+    // Some forks rewrite the copied records' sessionId but keep their
+    // uuids, and a transcript may write its history again: the session
+    // that wrote a uuid first owns it, and each record holding it after
+    // is a copy.
+    const u = o.uuid ?? null;
+    let again = false;
+    if (truthy(u) && OWNED.has(typ)) {
+      const owner = run.uuidOwner.claim(u, rsid, p.pos);
+      if (owner !== undefined) [rsid, again] = [owner, true];
+      else if (run.going && run.theirs.has(u as string))
+        // A line of theirs the read did not read, as it did not hold one of
+        // this session's uuids then, holds it: the whole read reads it first.
+        throw new Diverged("a line added copies a record of a session read for its sake");
+      if (run.follow && given && typeof u === "string") run.held.add(u);
+    }
+    const own = rsid === fileSid;
+    const id = idOf(u);
+    const sideRec = sidechainFile || truthy(o.isSidechain);
+    const agent = part.id || (sideRec ? "sidechain" : "");
+    const copied = !own || again;
+    if (typ === "attachment") {
+      // A prompt sent while the agent works reaches it as an attachment
+      // within the turn, never as a user record; so does a message the
+      // agent running a subagent sends it.
+      const a = o.attachment;
+      if (!(isDict(a) && a.type === "queued_command" && (a.commandMode ?? "prompt") === "prompt")) {
+        unread(`attachment:${isDict(a) ? String(a.type) : "?"}`);
+        return;
+      }
+      if (at === null) return void (cov.untimed += 1);
+      let words = textOf(a.prompt);
+      if (!words && Array.isArray(a.prompt)) words = "[image]";
+      let kind: MessageKind, said: string;
+      if (sideRec) [kind, said] = [classifySide(a, words), words];
+      else if (isContext(a)) [kind, said] = ["context", words];
+      else [kind, said] = classify(a, words);
+      message(o, rsid, agent, at, copied, place(o, rsid, agent, at, copied, false, id), "user", kind, said, true);
+      return;
+    }
+    if (typ === "custom-title") {
+      // A copied title is the parent's name when it was forked: the
+      // transcript's, which copied it.
+      if (own) {
+        if (last(`${rsid}\0title`)) session(rsid).title = str(o.customTitle);
+      } else if (last(`${fileSid}\0copiedTitle`)) session(fileSid).copiedTitle = str(o.customTitle);
+      return;
+    }
+    if (typ === "agent-name") {
+      if (sidechainFile) return void unread("agent-name");
+      if (own) session(rsid).name = str(o.agentName);
+      else session(fileSid).copiedName = str(o.agentName);
+      return;
+    }
+    if (typ === "pr-link") {
+      emit({ type: "link", session: rsid, agent, t: at, locator, line, copied, url: str(o.prUrl) });
+      return;
+    }
+    if (typ === "fork-context-ref") {
+      // A subagent forked from the session's agent: its history starts
+      // with the session's, to the record this names, and its task is
+      // the prompt of the call that started it, which its transcript
+      // holds only there.
+      if (!sidechainFile) return void unread(typ);
+      const call = sr.spawned.seen(part.id, p.pos, p.looked)?.call;
+      const task = call ? sr.tasks.seen(call, p.pos, p.looked) : undefined;
+      if (task) message(o, fileSid, agent, task.t, false, p.ownTurn, "user", "task", task.text);
+      return;
+    }
+    if (typ === "system") {
+      // Numbers and codes only: a compaction's record also holds the
+      // prompt and the messages it kept, an error's its message.
+      if (at === null) return void (cov.untimed += 1);
+      if (o.subtype === "compact_boundary") {
+        const m: Dict = isDict(o.compactMetadata) ? o.compactMetadata : {};
+        settle(null);
+        // Its request, which the transcript does not count: telemetry's,
+        // where it holds it; else estimated once its summary is read.
+        const base = { session: rsid, agent, t: at, locator, line, copied };
+        const boundary: Boundary = {
+          t: at,
+          before: count(m.preTokens),
+          took: count(m.durationMs) / 1000,
+          prepared: truthy(m.precomputed),
+        };
+        let exact: CountedRequest | null = null;
+        if (p.whole) {
+          if (id !== null && run.tookBy.has(id)) exact = run.tookBy.get(id)!.exact;
+          else {
+            // A request a file after this one took, this one would have.
+            for (const where of run.takenAt.values())
+              if (compare(where, p.pos) > 0) throw new Diverged("a file read before took a request");
+            run.counted ??= compactionRequests();
+            exact = requestOf(run.counted.get(rsid), boundary, run.taken);
+            if (exact) {
+              run.taken.add(exact.request);
+              run.takenAt.set(exact.request, p.pos);
+            }
+            if (id !== null) run.tookBy.set(id, { exact, at: p.pos });
           }
-      };
-      let line = 0;
-      /** The turn a record is in, after the turn it opens: the promptId the
-       * host gives it, else one it opens as a prompt to the session's agent,
-       * else the turn the transcript is in. A copied record opens none. A
-       * tool's result names a turn that needs not be the one the transcript
-       * is in, as a call that ran in the background may answer in a later
-       * turn: it moves the transcript to its turn only when it opens it. */
-      const place = (
-        o: Dict,
-        rsid: string,
-        agent: string,
-        at: number,
-        copied: boolean,
-        opens: boolean,
-        id: string | null,
-        result = false,
-      ): string | null => {
-        const pid = str(o.promptId);
-        const turn = pid ?? (opens ? id || `${path.basename(locator)}#${line}` : null);
-        if (copied) return turn === null ? copyTurn : result ? turn : (copyTurn = turn);
-        if (turn === null) return ownTurn ?? copyTurn;
-        let seen = opened.get(rsid);
-        if (seen === undefined) opened.set(rsid, (seen = new Set()));
-        if (!result || !seen.has(turn)) ownTurn = turn;
-        if (!seen.has(turn)) {
-          seen.add(turn);
-          emit({
-            type: "turn",
-            session: rsid,
-            agent,
-            t: at,
-            locator,
-            line,
-            copied: false,
-            id: turn,
-            inferred: pid === null,
-            prompt: pid,
-          });
         }
-        return turn;
-      };
-      /** Hands on the message record `o` holds, in its turn. */
-      const message = (
-        o: Dict,
-        rsid: string,
-        agent: string,
-        at: number,
-        copied: boolean,
-        turn: string | null,
-        role: "user" | "agent",
-        kind: MessageKind,
-        text: string,
-        queued = false,
-        response: string | null = null,
-      ) =>
+        // One with no request before it in its file is not estimated:
+        // nothing tells its model; a copy is where it was written.
+        const request = !p.whole
+          ? null
+          : exact
+            ? `${TELEMETRY}${exact.request}`
+            : !p.priors.has(agent)
+              ? null
+              : `${ESTIMATED}${id ?? `${path.basename(locator)}#${line}`}`;
+        const turn = copied ? p.copyTurn : (p.ownTurn ?? p.copyTurn);
         emit({
-          type: "message",
+          type: "compaction",
+          ...base,
+          id,
+          manual: m.trigger === "manual",
+          tokensBefore: boundary.before,
+          request,
+        });
+        if (exact)
+          emit({
+            type: "usage",
+            ...base,
+            t: exact.t,
+            response: request!,
+            scope: "response",
+            model: exact.model,
+            input: exact.input,
+            output: exact.output,
+            cacheRead: exact.cacheRead,
+            cacheWrite: exact.cacheWrite,
+            cacheWrite1h: exact.cacheWrite1h,
+            webSearches: 0,
+            reasoning: 0,
+            fast: exact.fast,
+            turn,
+          });
+        else if (request !== null) p.waiting = { key: agent, boundary, base, response: request, turn };
+      } else if (o.subtype === "api_error") {
+        emit({
+          type: "api-error",
           session: rsid,
           agent,
           t: at,
           locator,
           line,
           copied,
-          id: idOf(o.uuid),
-          role,
-          kind,
-          text,
-          turn,
-          queued,
-          response,
-          cwd: str(o.cwd),
-          branch: str(o.gitBranch),
+          id,
+          attempt: count(o.retryAttempt),
+          retries: count(o.maxRetries),
+          reason: errorReason(o.error),
         });
-      const readLine = (text: string | null, skipped: number) => {
-        line += 1;
-        cov.lines += 1;
-        if (text === null) {
-          if (skipped === UNWANTED) cov.unwanted += 1;
-          else unread(SKIPPED_NAMES[skipped]);
-          return;
-        }
-        let o: unknown;
-        try {
-          o = JSON.parse(text);
-        } catch {
-          o = null;
-        }
-        if (!isDict(o)) {
-          if (cov.malformed.count++ < 10) cov.malformed.lines.push(line);
-          return;
-        }
-        const typ = o.type;
-        // When it was written; a record whose time is no time is read as one
-        // with none.
-        const at = truthy(o.timestamp) ? timeOf(o.timestamp) : null;
-        let rsid = typeof o.sessionId === "string" && o.sessionId ? o.sessionId : fileSid;
-        // Some forks rewrite the copied records' sessionId but keep their
-        // uuids, and a transcript may write its history again: the session
-        // that wrote a uuid first owns it, and each record holding it after
-        // is a copy.
-        const u = o.uuid ?? null;
-        let again = false;
-        if (truthy(u) && OWNED.has(typ)) {
-          const owner = uuidOwner.get(u);
-          if (owner === undefined) uuidOwner.set(u, rsid);
-          else [rsid, again] = [owner, true];
-        }
-        const own = rsid === fileSid;
-        const id = idOf(u);
-        const sideRec = sidechainFile || truthy(o.isSidechain);
-        const agent = part.id || (sideRec ? "sidechain" : "");
-        const copied = !own || again;
-        if (typ === "attachment") {
-          // A prompt sent while the agent works reaches it as an attachment
-          // within the turn, never as a user record; so does a message the
-          // agent running a subagent sends it.
-          const a = o.attachment;
-          if (!(isDict(a) && a.type === "queued_command" && (a.commandMode ?? "prompt") === "prompt")) {
-            unread(`attachment:${isDict(a) ? String(a.type) : "?"}`);
-            return;
-          }
-          if (at === null) return void (cov.untimed += 1);
-          let words = textOf(a.prompt);
-          if (!words && Array.isArray(a.prompt)) words = "[image]";
-          let kind: MessageKind, said: string;
-          if (sideRec) [kind, said] = [classifySide(a, words), words];
-          else if (isContext(a)) [kind, said] = ["context", words];
-          else [kind, said] = classify(a, words);
-          message(o, rsid, agent, at, copied, place(o, rsid, agent, at, copied, false, id), "user", kind, said, true);
-          return;
-        }
-        if (typ === "custom-title") {
-          // A copied title is the parent's name when it was forked: the
-          // transcript's, which copied it.
-          if (own) session(rsid).title = str(o.customTitle);
-          else session(fileSid).copiedTitle = str(o.customTitle);
-          return;
-        }
-        if (typ === "agent-name") {
-          if (sidechainFile) return void unread("agent-name");
-          if (own) session(rsid).name = str(o.agentName);
-          else session(fileSid).copiedName = str(o.agentName);
-          return;
-        }
-        if (typ === "pr-link") {
-          emit({ type: "link", session: rsid, agent, t: at, locator, line, copied, url: str(o.prUrl) });
-          return;
-        }
-        if (typ === "fork-context-ref") {
-          // A subagent forked from the session's agent: its history starts
-          // with the session's, to the record this names, and its task is
-          // the prompt of the call that started it, which its transcript
-          // holds only there.
-          if (!sidechainFile) return void unread(typ);
-          const call = spawned.get(part.id)?.call;
-          const task = call ? tasks.get(call) : undefined;
-          if (task) message(o, fileSid, agent, task.t, false, ownTurn, "user", "task", task.text);
-          return;
-        }
-        if (typ === "system") {
-          // Numbers and codes only: a compaction's record also holds the
-          // prompt and the messages it kept, an error's its message.
-          if (at === null) return void (cov.untimed += 1);
-          if (o.subtype === "compact_boundary") {
-            const m: Dict = isDict(o.compactMetadata) ? o.compactMetadata : {};
-            settle(null);
-            // Its request, which the transcript does not count: telemetry's,
-            // where it holds it; else estimated once its summary is read.
-            const base = { session: rsid, agent, t: at, locator, line, copied };
-            const boundary: Boundary = {
-              t: at,
-              before: count(m.preTokens),
-              took: count(m.durationMs) / 1000,
-              prepared: truthy(m.precomputed),
-            };
-            let exact: CountedRequest | null = null;
-            if (whole) {
-              if (id !== null && tookBy.has(id)) exact = tookBy.get(id)!;
-              else {
-                counted ??= compactionRequests();
-                exact = requestOf(counted.get(rsid), boundary, taken);
-                if (exact) taken.add(exact.request);
-                if (id !== null) tookBy.set(id, exact);
-              }
-            }
-            // One with no request before it in its file is not estimated:
-            // nothing tells its model; a copy is where it was written.
-            const request = !whole
-              ? null
-              : exact
-                ? `${TELEMETRY}${exact.request}`
-                : !priors.has(agent)
-                  ? null
-                  : `${ESTIMATED}${id ?? `${path.basename(locator)}#${line}`}`;
-            const turn = copied ? copyTurn : (ownTurn ?? copyTurn);
-            emit({
-              type: "compaction",
-              ...base,
-              id,
-              manual: m.trigger === "manual",
-              tokensBefore: boundary.before,
-              request,
-            });
-            if (exact)
-              emit({
-                type: "usage",
-                ...base,
-                t: exact.t,
-                response: request!,
-                scope: "response",
-                model: exact.model,
-                input: exact.input,
-                output: exact.output,
-                cacheRead: exact.cacheRead,
-                cacheWrite: exact.cacheWrite,
-                cacheWrite1h: exact.cacheWrite1h,
-                webSearches: 0,
-                reasoning: 0,
-                fast: exact.fast,
-                turn,
-              });
-            else if (request !== null) waiting = { key: agent, boundary, base, response: request, turn };
-          } else if (o.subtype === "api_error") {
-            emit({
-              type: "api-error",
-              session: rsid,
-              agent,
-              t: at,
-              locator,
-              line,
-              copied,
-              id,
-              attempt: count(o.retryAttempt),
-              retries: count(o.maxRetries),
-              reason: errorReason(o.error),
-            });
-          } else unread(`system:${String(o.subtype)}`);
-          return;
-        }
-        if (typ !== "user" && typ !== "assistant") return void (LEFT.has(typ) ? unread : unknown)(String(typ));
-        if (at === null) return void (cov.untimed += 1);
-        const t = at;
-        if (!sidechainFile) {
-          if (!own) lastForeign = { session: rsid, t };
-          else if (lastForeign) {
-            const s = session(fileSid);
-            s.fork ??= lastForeign;
-            lastForeign = null;
-          }
-        }
-        const s = session(rsid);
-        s.folder ??= src.folder;
-        // A record read again tells nothing of its session that the first
-        // read did not, and a copy's folder may be the copier's.
-        s.start = s.start === null ? t : Math.min(s.start, t);
-        s.end = s.end === null ? t : Math.max(s.end, t);
-        if (!again) {
-          if (typeof o.cwd === "string" && o.cwd && !sidechainFile) {
-            s.cwd ??= o.cwd;
-            s.cwds.add(o.cwd);
-          }
-          if (typeof o.entrypoint === "string" && o.entrypoint && !sidechainFile) s.client ??= o.entrypoint;
-        }
-        // Its version is its own records': a copy read later, in a fork's
-        // transcript, may say the fork's.
-        if (typeof o.version === "string" && o.version && !sidechainFile && own) s.version = o.version;
-        const m = or(o.message, {}) as Dict;
-        const content = m.content;
-        if (typ === "assistant") {
-          const turn = place(o, rsid, agent, t, copied, false, id);
-          const response = idOf(or(m.id, o.requestId, o.uuid));
-          const use = m.usage;
-          if (waiting?.key === agent) settle(null);
-          if (truthy(use)) {
-            // A response is written once per content block, each with the
-            // usage so far.
-            const tok = use as Dict;
-            notePrior(agent, t, str(m.model), tok);
-            emit({
-              type: "usage",
-              session: rsid,
-              agent,
-              t,
-              locator,
-              line,
-              copied,
-              response,
-              scope: "response-so-far",
-              model: str(m.model),
-              input: count(tok.input_tokens),
-              output: count(tok.output_tokens),
-              cacheRead: count(tok.cache_read_input_tokens),
-              cacheWrite: count(tok.cache_creation_input_tokens),
-              cacheWrite1h: of(tok.cache_creation, "ephemeral_1h_input_tokens"),
-              webSearches: of(tok.server_tool_use, "web_search_requests"),
-              reasoning: 0,
-              fast: tok.speed === "fast",
-              turn,
-            });
-          }
-          // Its message, with or without text: its calls are its.
-          const words = Array.isArray(content)
-            ? content
-                .filter((x) => isDict(x) && x.type === "text" && typeof x.text === "string" && strip(x.text))
-                .map((x) => (x as Dict).text)
-                .join("\n\n")
-            : "";
-          const kind = m.model === "<synthetic>" ? "host" : "text";
-          message(o, rsid, agent, t, copied, turn, "agent", kind, strip(words), false, response);
-          if (Array.isArray(content)) {
-            for (const x of content) {
-              if (!(isDict(x) && x.type === "tool_use")) continue;
-              const cid = idOf(x.id),
-                name = typeof x.name === "string" ? x.name : null;
-              if (cid !== null && name !== null) tools.set(cid, name);
-              if (cid !== null && !copied) callTurns.set(cid, turn);
-              noteTask(x, t);
-              emit({
-                type: "call",
-                session: rsid,
-                agent,
-                t,
-                locator,
-                line,
-                copied,
-                id: cid,
-                name,
-                input: x.input,
-                message: id,
-                turn,
-                cwd: str(o.cwd),
-                branch: str(o.gitBranch),
-              });
-            }
-          }
-          return;
-        }
-        // user
-        if (Array.isArray(content) && content.some((x) => isDict(x) && x.type === "tool_result")) {
-          const named = place(o, rsid, agent, t, copied, false, id, true);
-          const r: Dict = isDict(o.toolUseResult) ? o.toolUseResult : {};
-          const subagent = subagentOf(r),
-            run = runOf(r);
-          for (const x of content) {
-            if (!(isDict(x) && x.type === "tool_result")) continue;
-            const call = idOf(x.tool_use_id);
-            const tool = call === null ? null : (tools.get(call) ?? null);
-            const turn = resultTurn(call, named, copied);
-            if (call !== null) {
-              tools.delete(call);
-              callTurns.delete(call);
-            }
-            noteStarted(r, call, turn);
-            emit({
-              type: "result",
-              session: rsid,
-              agent,
-              t,
-              locator,
-              line,
-              copied,
-              call,
-              outcome: truthy(x.is_error) ? "error" : "ok",
-              content: x.content ?? null,
-              tool,
-              turn,
-              subagent,
-              run,
-            });
-          }
-          return;
-        }
-        let words = textOf(content);
-        if (sideRec) {
-          // A prompt to a subagent: the one that starts it, and each sent to
-          // it after.
-          if (!words) return void unread("user:no-text");
-          const turn = place(o, rsid, agent, t, copied, false, id);
-          const kind = classifySide(o, words);
-          if (kind === "summary" && waiting?.key === agent) settle(words.length);
-          message(o, rsid, agent, t, copied, turn, "user", kind, words);
-          return;
-        }
-        if (!words && Array.isArray(content) && content.some((x) => isDict(x) && x.type === "image")) words = "[image]";
-        if (!words) return void unread("user:no-text");
-        const [kind, said] = isContext(o) ? ["context" as const, words] : classify(o, words);
-        if (kind === "summary" && waiting?.key === agent) settle(said.length);
-        const turn = place(o, rsid, agent, t, copied, TURN_KINDS.has(kind), id);
-        message(o, rsid, agent, t, copied, turn, "user", kind, said);
-      };
-      try {
-        const wants = select(locator);
-        whole = given;
-        eachLine(
-          locator,
-          readLine,
-          given
-            ? {
-                wants:
-                  typeof wants === "function"
-                    ? (line, holds) => wants(line, holds) || (holds === "result" && opens(line))
-                    : wants,
-                called,
-                left,
-              }
-            : { only: forOthers, ...(lines && lines.get(locator) !== null && { lines: lines.get(locator) ?? [] }) },
-        );
-      } catch (e) {
-        cov.error = (e as NodeJS.ErrnoException).code ?? (e as Error).message;
-      }
-      settle(null);
+      } else unread(`system:${String(o.subtype)}`);
+      return;
     }
+    if (typ !== "user" && typ !== "assistant") return void (LEFT.has(typ) ? unread : unknown)(String(typ));
+    if (at === null) return void (cov.untimed += 1);
+    const t = at;
+    if (!sidechainFile) {
+      if (!own) sr.lastForeign = { session: rsid, t };
+      else if (sr.lastForeign) {
+        const s = session(fileSid);
+        s.fork ??= sr.lastForeign;
+        sr.lastForeign = null;
+      }
+    }
+    const s = session(rsid);
+    s.folder ??= src.folder;
+    // A record read again tells nothing of its session that the first
+    // read did not, and a copy's folder may be the copier's.
+    s.start = s.start === null ? t : Math.min(s.start, t);
+    s.end = s.end === null ? t : Math.max(s.end, t);
+    if (!again) {
+      if (typeof o.cwd === "string" && o.cwd && !sidechainFile) {
+        s.cwd ??= o.cwd;
+        s.cwds.add(o.cwd);
+      }
+      if (typeof o.entrypoint === "string" && o.entrypoint && !sidechainFile) s.client ??= o.entrypoint;
+    }
+    // Its version is its own records': a copy read later, in a fork's
+    // transcript, may say the fork's.
+    if (typeof o.version === "string" && o.version && !sidechainFile && own) s.version = o.version;
+    const m = or(o.message, {}) as Dict;
+    const content = m.content;
+    if (typ === "assistant") {
+      const turn = place(o, rsid, agent, t, copied, false, id);
+      const response = idOf(or(m.id, o.requestId, o.uuid));
+      const use = m.usage;
+      if (p.waiting?.key === agent) settle(null);
+      if (truthy(use)) {
+        // A response is written once per content block, each with the
+        // usage so far.
+        const tok = use as Dict;
+        notePrior(agent, t, str(m.model), tok);
+        emit({
+          type: "usage",
+          session: rsid,
+          agent,
+          t,
+          locator,
+          line,
+          copied,
+          response,
+          scope: "response-so-far",
+          model: str(m.model),
+          input: count(tok.input_tokens),
+          output: count(tok.output_tokens),
+          cacheRead: count(tok.cache_read_input_tokens),
+          cacheWrite: count(tok.cache_creation_input_tokens),
+          cacheWrite1h: of(tok.cache_creation, "ephemeral_1h_input_tokens"),
+          webSearches: of(tok.server_tool_use, "web_search_requests"),
+          reasoning: 0,
+          fast: tok.speed === "fast",
+          turn,
+        });
+      }
+      // Its message, with or without text: its calls are its.
+      const words = Array.isArray(content)
+        ? content
+            .filter((x) => isDict(x) && x.type === "text" && typeof x.text === "string" && strip(x.text))
+            .map((x) => (x as Dict).text)
+            .join("\n\n")
+        : "";
+      const kind = m.model === "<synthetic>" ? "host" : "text";
+      message(o, rsid, agent, t, copied, turn, "agent", kind, strip(words), false, response);
+      if (Array.isArray(content)) {
+        for (const x of content) {
+          if (!(isDict(x) && x.type === "tool_use")) continue;
+          const cid = idOf(x.id),
+            name = typeof x.name === "string" ? x.name : null;
+          if (cid !== null && name !== null) p.tools.set(cid, name);
+          if (cid !== null && !copied) p.callTurns.set(cid, turn);
+          noteTask(x, t);
+          emit({
+            type: "call",
+            session: rsid,
+            agent,
+            t,
+            locator,
+            line,
+            copied,
+            id: cid,
+            name,
+            input: x.input,
+            message: id,
+            turn,
+            cwd: str(o.cwd),
+            branch: str(o.gitBranch),
+          });
+        }
+      }
+      return;
+    }
+    // user
+    if (Array.isArray(content) && content.some((x) => isDict(x) && x.type === "tool_result")) {
+      const named = place(o, rsid, agent, t, copied, false, id, true);
+      const r: Dict = isDict(o.toolUseResult) ? o.toolUseResult : {};
+      const subagent = subagentOf(r),
+        runId = runOf(r);
+      for (const x of content) {
+        if (!(isDict(x) && x.type === "tool_result")) continue;
+        const call = idOf(x.tool_use_id);
+        const tool = call === null ? null : (p.tools.get(call) ?? null);
+        const turn = resultTurn(call, named, copied);
+        if (call !== null) {
+          p.tools.delete(call);
+          p.callTurns.delete(call);
+        }
+        noteStarted(r, call, turn);
+        emit({
+          type: "result",
+          session: rsid,
+          agent,
+          t,
+          locator,
+          line,
+          copied,
+          call,
+          outcome: truthy(x.is_error) ? "error" : "ok",
+          content: x.content ?? null,
+          tool,
+          turn,
+          subagent,
+          run: runId,
+        });
+      }
+      return;
+    }
+    let words = textOf(content);
+    if (sideRec) {
+      // A prompt to a subagent: the one that starts it, and each sent to
+      // it after.
+      if (!words) return void unread("user:no-text");
+      const turn = place(o, rsid, agent, t, copied, false, id);
+      const kind = classifySide(o, words);
+      if (kind === "summary" && p.waiting?.key === agent) settle(words.length);
+      message(o, rsid, agent, t, copied, turn, "user", kind, words);
+      return;
+    }
+    if (!words && Array.isArray(content) && content.some((x) => isDict(x) && x.type === "image")) words = "[image]";
+    if (!words) return void unread("user:no-text");
+    const [kind, said] = isContext(o) ? ["context" as const, words] : classify(o, words);
+    if (kind === "summary" && p.waiting?.key === agent) settle(said.length);
+    const turn = place(o, rsid, agent, t, copied, TURN_KINDS.has(kind), id);
+    message(o, rsid, agent, t, copied, turn, "user", kind, said);
+  };
+  const forOthers = (line: Buffer) => mayCopy(line, run.held, (u) => run.uuidOwner.peek(u), run.ids);
+  try {
+    const wants = run.select(locator);
+    p.whole = given;
+    const to = eachLine(
+      locator,
+      readLine,
+      given
+        ? {
+            wants:
+              typeof wants === "function"
+                ? (line, holds) => wants(line, holds) || (holds === "result" && opens(line))
+                : wants,
+            called,
+            left,
+            ...(run.follow && { from: p.cursor?.at ?? 0, to: size, partial: false }),
+          }
+        : {
+            only: forOthers,
+            ...(run.lines && run.lines.get(locator) !== null && { lines: run.lines.get(locator) ?? [] }),
+          },
+    );
+    if (run.follow && given) p.cursor = cursorOf(locator, to);
+  } catch (e) {
+    if (e instanceof Diverged) throw e;
+    cov.error = (e as NodeJS.ErrnoException).code ?? (e as Error).message;
   }
-  for (const view of views.values())
-    for (const s of view.values()) if (s.folder !== null) s.project = projectName(s.folder, s.cwd ?? "");
-  const failed = new Set(coverage.filter((c) => c.error !== null).map((c) => c.locator));
-  const asked = new Set(sources.map((src) => src.locator));
-  const given = ordered
-    .filter((src) => asked.has(src.locator))
-    .map((src) => ({
-      source: src,
-      says: views.get(src.locator) ?? new Map<string, Session>(),
-      partly: filesOf(src).some((f) => failed.has(f)),
-    }));
-  // Those whose records are copied here under another's id, by their own.
-  const said = told(given);
-  for (const src of others) for (const [id, s] of views.get(src.locator) ?? []) if (!said.has(id)) said.set(id, s);
-  return { sessions: said, coverage, views };
+  // The end of the file gives what a compaction that waits took, estimated
+  // without its summary; of a read that follows, more lines may give it.
+  if (!run.follow) settle(null);
 }
 
 /** The plugins installed and updated, from the host's registry, which keeps
@@ -1554,6 +1896,7 @@ export const claude: SourceReader = {
   files: filesOf,
   keysOf,
   read,
+  follows: true,
   lineCalls,
   changes,
 };

@@ -15,9 +15,12 @@ it in a browser. The page is there until you stop the command with Ctrl+C.
 - **It follows the present.** The range ends now, and moves on as time goes.
 - **Move back in time** and the range stays where you put it.
   **Follow the present** brings it back.
+- **The sessions at work come first.** The command reads them as it starts,
+  before the page opens, then the other sessions of the range.
 - **A session at work shows within seconds.** The page is built again a moment
-  after a transcript changes, at most every five seconds. A session with a
-  very long transcript takes longer.
+  after a transcript changes, at most every five seconds. Each build reads
+  only what a Claude Code transcript added since the build before. A Codex
+  thread is read again whole each time, so a very long one takes longer.
 - **Plugins show what runs now.** With `--plugin pharo`, the page shows the
   images that run now, in the project of the sessions that used them. While
   the page is open, it asks PLexus every two seconds: PLexus knows that an
