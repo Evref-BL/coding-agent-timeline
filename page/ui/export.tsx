@@ -33,11 +33,14 @@ import { copyLink, linking, readLinks } from "../links.ts";
 import { Links } from "./links.tsx";
 import { Popover, closePopover } from "./popover.tsx";
 import { openFilm } from "./film.tsx";
+import { changes, changeText, edits, setChanges } from "../changes.ts";
+import { parseRef, targetName } from "../refs.ts";
+import type { Edits } from "../../lib/changes.ts";
 
 /** What the box shows of an export, and its page, packed once, with the
  * name it is saved under, taken with its data. */
-function exported(keep: Keep, plugins: Plugged, comments: boolean) {
-  const { data: d, counts } = makeExport(keep, plugins, comments),
+function exported(keep: Keep, plugins: Plugged, comments: boolean, ed: Edits) {
+  const { data: d, counts } = makeExport(keep, plugins, comments, ed),
     blanked = REPORT ? (JSON.stringify(d).match(BLANKED) || []).length : 0;
   const texts: Record<LeftOut, number | string> = {
     prompts: d.prompts.filter((p) => p.k < 3).length,
@@ -70,14 +73,14 @@ function exported(keep: Keep, plugins: Plugged, comments: boolean) {
  * `comments` say, which the box shows and Save and Preview take: `changed`
  * turns true once anything it was made from changes, and `stop` stops
  * following it. */
-function snapshot(keep: Keep, plugins: Plugged, comments: boolean) {
+function snapshot(keep: Keep, plugins: Plugged, comments: boolean, ed: Edits) {
   const changed = signal(false);
   let made: ReturnType<typeof exported> | undefined;
   // The effect makes the export, following all it reads, the view's range
   // and the lanes' heights and colours with the rest. It runs again at the
   // first change, which it only notes.
   const stop = effect(() => {
-    if (made === undefined) made = exported(keep, plugins, comments);
+    if (made === undefined) made = exported(keep, plugins, comments, ed);
     else changed.value = true;
   });
   return { ...made, changed: changed as ReadonlySignal<boolean>, stop };
@@ -110,7 +113,9 @@ function Contents() {
   const keep = exportKeep.value,
     plugins = exportPlugins.value,
     comments = exportComments.value;
-  const snap = useMemo(() => snapshot(keep, plugins, comments), [keep, plugins, comments]);
+  // A change made while the box is open makes the export again too.
+  const ed = edits.value;
+  const snap = useMemo(() => snapshot(keep, plugins, comments, ed), [keep, plugins, comments, ed]);
   useLayoutEffect(() => snap.stop, [snap]);
   const { d, blanked, texts, keeps, a, b, project, file } = snap,
     changed = snap.changed.value;
@@ -203,6 +208,7 @@ function Contents() {
           ))}
         </fieldset>
       )}
+      <Changed />
       {changed && (
         <div class="row">
           <span class="note warn">The view changed: this export is of the view as it was.</span>
@@ -258,6 +264,32 @@ function Contents() {
       </div>
       <Links />
     </>
+  );
+}
+
+/** The items changed before sharing that this page holds, each with what
+ * was changed and a way to share it as it is. Change…, in the panel, makes
+ * them. */
+function Changed() {
+  const unknown = new Set(edits.value.unknown);
+  const byRef = new Map<string, string[]>();
+  for (const c of changes.value) if (!unknown.has(c)) byRef.set(c.ref, [...(byRef.get(c.ref) ?? []), changeText(c)]);
+  if (!byRef.size) return null;
+  return (
+    <fieldset id="expChanged">
+      <legend title="Changed with Change…, in the panel: what you share holds the change">Changed</legend>
+      {[...byRef].map(([ref, what]) => {
+        const t = parseRef(ref);
+        return (
+          <div class="row" key={ref}>
+            <span>{`${t ? targetName(t) : ref}: ${what.join(", ")}`}</span>
+            <button class="btn" title="Share it as it is" onClick={() => setChanges(ref, [])}>
+              Undo
+            </button>
+          </div>
+        );
+      })}
+    </fieldset>
   );
 }
 

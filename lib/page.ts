@@ -4,7 +4,9 @@
 // those the sessions worked in; it opens on the window, with what it was
 // asked to mark marked. It is written outside the project: it holds prompts.
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
+import { z } from "zod";
 import { pathToFileURL } from "node:url";
 import { inWindow, scoped, stamp } from "./access.ts";
 import type { Scope } from "./access.ts";
@@ -15,14 +17,15 @@ import type { PageHolds } from "./build.ts";
 import { ArgumentError, BuildError } from "./errors.ts";
 import { githubUser } from "./forges.ts";
 import type { HostName } from "./sources.ts";
+import type { Change } from "./changes.ts";
 import type { Plugin } from "./types.ts";
 import { cacheDir } from "./forge-cache.ts";
 import { prSessions } from "./work.ts";
 
 /** What page takes: the scope, and the repository whose pull requests' work
  * it shows; the references to mark; where to write it; whether to read
- * GitHub; the plugins to build in; and whether to keep each call's arguments
- * and answer. */
+ * GitHub; the plugins to build in; whether to keep each call's arguments
+ * and answer; and the JSON file of what to leave out or replace. */
 export interface PageOptions extends Scope {
   repo?: string;
   marks?: readonly string[];
@@ -30,6 +33,7 @@ export interface PageOptions extends Scope {
   github?: boolean;
   plugins?: readonly string[];
   depth?: boolean;
+  changes?: string;
 }
 
 /** What page answers: the page's path, the address that opens it, the
@@ -47,7 +51,7 @@ export interface PageAnswer extends PageHolds {
 /** What the page's file is named for: its repository or project, and its
  * scope's hash, which also keeps its markers and views; `cwd` the folder it
  * looks from. */
-function nameOf(o: PageOptions, cwd: string): { id: string; file: string } {
+function nameOf(o: PageOptions, cwd: string, changes?: readonly Change[]): { id: string; file: string } {
   const scope = {
     repo: o.repo?.trim().toLowerCase(),
     records: o.records,
@@ -57,6 +61,9 @@ function nameOf(o: PageOptions, cwd: string): { id: string; file: string } {
     cwd: o.records || o.all || o.project || o.session ? undefined : cwd,
     since: o.since,
     until: o.until,
+    // A page changed to share is not the page as it is: its file and its
+    // markers are its own.
+    changes,
   };
   const hash = crypto.createHash("sha256").update(JSON.stringify(scope)).digest("hex").slice(0, 10);
   const what = (o.repo?.split("/").pop() || o.project || (o.session ? "session" : o.all ? "all" : "here"))
@@ -114,7 +121,8 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
       o.repo !== undefined ? `no session in scope worked on a pull request of ${o.repo}` : "no session in scope",
     );
   const dir = o.cwd ?? process.cwd();
-  const { id, file } = nameOf(o, dir);
+  const changes = o.changes === undefined ? undefined : changesIn(path.resolve(dir, o.changes));
+  const { id, file } = nameOf(o, dir, changes);
   const out = o.out ? path.resolve(dir, o.out) : path.join(cacheDir(), "pages", file);
   let holds: PageHolds = { sessions: 0, turns: 0, calls: 0, commits: 0, prs: 0, releases: 0 };
   let held: [number, number] = [0, 0];
@@ -131,6 +139,7 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
       marks: o.marks ?? [],
       github: o.github === false ? null : githubUser(),
       depth: o.depth,
+      ...(changes && { changes }),
       held: (h, w) => {
         holds = h;
         held = w;
@@ -148,4 +157,36 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
     ...holds,
     ...(unanswered.length && { unanswered }),
   };
+}
+
+/** What a JSON file of changes holds: a list of changes, each an item's
+ * reference, and of a turn which text, the passage to replace and what
+ * replaces it. */
+const changeList = z.array(
+  z
+    .strictObject({
+      ref: z.string().trim().min(1),
+      part: z.enum(["prompt", "answer", "message"]).optional(),
+      find: z.string().min(1).optional(),
+      text: z.string().optional(),
+    })
+    .refine((c) => c.find === undefined || c.text !== undefined, { error: "find takes a text to replace it" })
+    .refine((c) => c.part !== "message" || c.find !== undefined, { error: "a message is named by find" }),
+);
+
+function changesIn(file: string): Change[] {
+  let text;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (e) {
+    throw new ArgumentError(`cannot be read: ${(e as Error).message}`, "changes");
+  }
+  let got;
+  try {
+    got = changeList.safeParse(JSON.parse(text));
+  } catch (e) {
+    throw new ArgumentError(`is no JSON: ${(e as Error).message}`, "changes");
+  }
+  if (!got.success) throw new ArgumentError(`is not a list of changes: ${z.prettifyError(got.error)}`, "changes");
+  return got.data;
 }

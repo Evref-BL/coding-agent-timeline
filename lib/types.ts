@@ -68,6 +68,9 @@ export interface Prompt {
   text: string;
   branch: string;
   cwd: string;
+  /** Its number among the person's prompts in its session's whole
+   * transcript, where its source holds only part of it. */
+  n?: number;
 }
 
 /** A tool call as read. */

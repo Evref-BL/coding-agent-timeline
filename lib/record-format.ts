@@ -14,7 +14,7 @@ import { HOST_NAME, SESSION_ID } from "./data-rules.ts";
 /** The version of the contract these records are written in. A minor version
  * adds optional fields, types of record and values; any other change is a
  * major version. */
-export const CONTRACT = "1.1";
+export const CONTRACT = "1.2";
 /** The major version this package reads, whatever the minor. */
 export const CONTRACT_MAJOR = 1;
 
@@ -126,6 +126,13 @@ const messageLine = z
     turn,
     queued: z.boolean().describe("whether it was sent while the agent worked, and reached it in the turn").optional(),
     response: text("the model response it is part of, by its id").optional(),
+    n: z
+      .int()
+      .min(1)
+      .describe(
+        "of the person's prompt in a file that holds part of its session, its number among those the person sent in the whole session, from 1 (since 1.2)",
+      )
+      .optional(),
     ...place,
   })
   .describe("a message");

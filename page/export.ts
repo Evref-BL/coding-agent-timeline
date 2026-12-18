@@ -50,8 +50,11 @@ import {
 import { lowerBound } from "./format.ts";
 import { FOLLOW_UP } from "./prs-data.ts";
 import { SCOPES, state, view } from "./state.ts";
+import { edits } from "./changes.ts";
+import { saidElsewhere, turnSaid, type Edits } from "../lib/changes.ts";
 import { laneScale } from "./layout.ts";
 import { markers, targetOf } from "./markers.ts";
+import { targetName, type Target } from "./refs.ts";
 import { SORTS, order, shownItem, shownRepo, shownSession } from "./lanes.ts";
 import { laneColors } from "./draw.ts";
 import { toInput } from "./history.ts";
@@ -134,17 +137,19 @@ export function setComments(on: boolean) {
 }
 let exportCounts: Record<string, number> = {};
 /** The export of the view as it is now, keeping what `keep`, `plugged` and
- * `comments` say: its data, and how many answers, branches, calls held in
- * depth, logs and markers' comments it may keep. */
+ * `comments` say, with the items changed as `ed` says, by their places in
+ * the page: its data, and how many answers, branches, calls held in depth,
+ * logs and markers' comments it may keep. */
 export function makeExport(
   keep: Keep = exportKeep.value,
   plugged: Plugged = exportPlugins.value,
   comments: boolean = exportComments.value,
+  ed: Edits = edits.value,
 ) {
-  const data = exportData(keep, plugged, comments);
+  const data = exportData(keep, plugged, comments, ed);
   return { data, counts: exportCounts };
 }
-function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
+function exportData(keep: Keep, plugged: Plugged, comments: boolean, ed: Edits): PageData {
   const A = Math.floor(view.a),
     B = Math.ceil(view.b);
   const keptEvidence = (list) => (keep.logs ? list : list.filter((x) => !isLog(x)));
@@ -194,7 +199,7 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
       id: s.id,
       ...(s.uid && { uid: s.uid }),
       ...(s.host && { host: s.host }),
-      title: keep.titles ? s.title : "Session " + s.id,
+      title: keep.titles ? (ed.titles.get(i) ?? ed.said(s.title)) : "Session " + s.id,
       p: proj(s.p),
       entry: s.entry,
       a: T(s.a),
@@ -212,14 +217,14 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
   });
   const pMap = new Int32Array(P.length).fill(-1);
   exportCounts = {
-    answers: kept.filter((k) => P[k].a).length,
+    answers: kept.filter((k) => (ed.prompts.get(k) ?? P[k]).a).length,
     branches: new Set(kept.map((k) => P[k].br).filter(Boolean)).size,
     depth: D.depth ? calls.filter((i) => D.depth.args[i] != null || D.depth.answers[i] != null).length : 0,
     logs: EVIDENCE.filter(isLog).length,
   };
   const prompts = kept.map((k, n) => {
     pMap[k] = n;
-    const p = P[k],
+    const p = ed.prompts.get(k) ?? turnSaid(P[k], (x) => ed.saidIn(x, k)),
       t = Math.max(p.t, A);
     // The agent's messages, in seconds after the prompt, those in range.
     const at = (list) =>
@@ -358,7 +363,8 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
     commits = [],
     kMap = new Map();
   D.commits.forEach((c, i) => {
-    if (c[0] < A || c[0] > B || !shownRepo(c[1])) return;
+    const subject = ed.commits.get(i);
+    if (c[0] < A || c[0] > B || !shownRepo(c[1]) || subject === null) return;
     kMap.set(i, commits.length);
     const s = c[4] >= 0 ? sMap[c[4]] : -1,
       rewritten = c[6] != null && c[6] >= A && c[6] <= B ? T(c[6]) : null;
@@ -366,7 +372,7 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
       T(c[0]),
       index(rIdx, repos, c[1], repoNames[c[1]]),
       c[2],
-      keep.subjects ? c[3] : "",
+      keep.subjects ? (subject ?? ed.said(c[3])) : "",
       s,
       c[5] >= 0 ? pMap[c[5]] : -1,
       // How its session was found, while the export holds it.
@@ -376,7 +382,8 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
   const prs = [],
     qMap = new Map();
   D.prs.forEach((p, i) => {
-    if (p.a > B || (p.m ?? p.c ?? nowRel) < A || !shownRepo(prRepo[i])) return;
+    const title = ed.prs.get(i);
+    if (p.a > B || (p.m ?? p.c ?? nowRel) < A || !shownRepo(prRepo[i]) || title === null) return;
     qMap.set(i, prs.length);
     // As it stood at the range's end; how its session was found, while the
     // export holds it.
@@ -393,7 +400,7 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
       ...(settled && { lt, rv, fu }),
       ...(kept?.length && { ws: kept }),
       ...(w && { w: [T(w[0]), T(w[1])] }),
-      x: keep.subjects ? p.x : "",
+      x: keep.subjects ? (title ?? ed.said(p.x)) : "",
       a: T(p.a),
       m,
       c,
@@ -406,7 +413,7 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
     lMap = new Map(),
     iMaps = new Map<(typeof RT)[number], Int32Array>();
   D.releases.forEach((r, i) => {
-    if (r.t >= A && r.t <= B && shownRepo(repoOf(r.r))) {
+    if (r.t >= A && r.t <= B && shownRepo(repoOf(r.r)) && !ed.releases.has(i)) {
       lMap.set(i, releases.length);
       releases.push({ ...r, t: T(r.t) });
     }
@@ -498,68 +505,100 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean): PageData {
   };
   const inRange = markers.value.filter((m) => m.t >= A + T0 && m.t <= B + T0);
   exportCounts.comments = inRange.filter((m) => m.c).length;
-  const keptMarkers = inRange.map(({ t, n, c, at }, j): SavedMarker => ({
-    t,
-    n,
-    ...(comments && c && { c }),
-    ...(at && holds(inRange[j]) && { at }),
-  }));
-  return {
-    v: VERSION,
-    t0: D.t0 + A,
-    kinds: D.kinds,
-    projects,
-    sessions,
-    prompts,
-    tools,
-    details,
-    calls: flat,
-    agents,
-    callAgents,
-    agentPrompts,
-    requests: requestsOf(REQ, sMap, pMap, false),
-    agentRequests: requestsOf(AREQ, gMap, apMap, true),
-    failClasses: D.failClasses,
-    fails,
-    failPats: pats,
-    failMsgs: msgs,
-    compactions: events(COMPACTIONS),
-    apiErrors: events(API_ERRORS),
-    repos,
-    commits,
-    prs,
-    releases,
-    plugins,
-    repoProjects: repos.map((n) => [...repoProj[repoOf(n)]].filter((p) => projIdx.has(p)).map((p) => projIdx.get(p))),
-    commitUrls: Object.fromEntries(repos.filter((n) => D.commitUrls?.[n]).map((n) => [n, D.commitUrls[n]])),
-    ...(REPORT && { report: 1 }),
-    ...(D.evidence && { evidence: keptEvidence(D.evidence) }),
-    ...(D.prices && { prices: D.prices }),
-    ...(D.callIds && { callIds: calls.map((i) => D.callIds[i]) }),
-    ...(D.depth &&
-      keep.depth && {
-        depth: { args: calls.map((i) => D.depth.args[i]), answers: calls.map((i) => D.depth.answers[i]) },
-      }),
-    span: [0, B - A],
-    id: Math.random().toString(36).slice(2, 10),
-    left: (Object.keys(EXPORT_KEEP) as LeftOut[]).filter((k) => leftOut(k) || (keepable(k) && !keep[k])),
-    init: {
-      q: keep.search ? state.q : "",
-      scope: exportScope(dropped),
-      order: exportOrder(laneKeys, dropped),
-      sel: state.sel >= 0 ? pMap[state.sel] : -1,
-      pick: pickOut,
-      open: Object.fromEntries(Object.entries(state.open).filter(([k]) => !dropped.has(k))),
-      shut: [...state.shut].filter((k) => !dropped.has(k)),
-      subs: sessions.map((o) => o.id).filter((id) => state.subs.has(id)),
-      marks: [...state.hiddenMarks].filter((m) => !m.startsWith("kind:") || kinds.has(m)),
-      markers: keptMarkers,
-      heights: ofLanes(laneScale.value),
-      colors: ofLanes(laneColors.value),
-      soloSafe: [...state.soloSafe].filter((k) => laneKeys.has(k)),
+  const keptMarkers = inRange.map((m, j): SavedMarker => {
+    const { t, n, c, at } = m,
+      held = holds(m),
+      target = targetOf(m);
+    // The name the page gave a marker names its element, and may quote its
+    // text: on one the export leaves out or changes, or whose text it does
+    // not keep, or holding a text a change takes out, it is named as a
+    // marker of its own.
+    const quotes = QUOTES[target?.k ?? ""],
+      named =
+        target &&
+        n === targetName(target).replace(/^the /, "") &&
+        (!held || changedItem(target, ed) || (quotes && !keep[quotes]) || ed.said(n) !== n);
+    return {
+      t,
+      n: named ? `Marker ${j + 1}` : n,
+      ...(comments && c && { c }),
+      ...(at && held && { at }),
+    };
+  });
+  return saidElsewhere(
+    {
+      v: VERSION,
+      t0: D.t0 + A,
+      kinds: D.kinds,
+      projects,
+      sessions,
+      prompts,
+      tools,
+      details,
+      calls: flat,
+      agents,
+      callAgents,
+      agentPrompts,
+      requests: requestsOf(REQ, sMap, pMap, false),
+      agentRequests: requestsOf(AREQ, gMap, apMap, true),
+      failClasses: D.failClasses,
+      fails,
+      failPats: pats,
+      failMsgs: msgs,
+      compactions: events(COMPACTIONS),
+      apiErrors: events(API_ERRORS),
+      repos,
+      commits,
+      prs,
+      releases,
+      plugins,
+      repoProjects: repos.map((n) => [...repoProj[repoOf(n)]].filter((p) => projIdx.has(p)).map((p) => projIdx.get(p))),
+      commitUrls: Object.fromEntries(repos.filter((n) => D.commitUrls?.[n]).map((n) => [n, D.commitUrls[n]])),
+      ...(REPORT && { report: 1 }),
+      ...(D.evidence && { evidence: keptEvidence(D.evidence) }),
+      ...(D.prices && { prices: D.prices }),
+      ...(D.callIds && { callIds: calls.map((i) => D.callIds[i]) }),
+      ...(D.depth &&
+        keep.depth && {
+          depth: { args: calls.map((i) => D.depth.args[i]), answers: calls.map((i) => D.depth.answers[i]) },
+        }),
+      span: [0, B - A],
+      id: Math.random().toString(36).slice(2, 10),
+      left: (Object.keys(EXPORT_KEEP) as LeftOut[]).filter((k) => leftOut(k) || (keepable(k) && !keep[k])),
+      init: {
+        q: keep.search ? state.q : "",
+        scope: exportScope(dropped),
+        order: exportOrder(laneKeys, dropped),
+        sel: state.sel >= 0 ? pMap[state.sel] : -1,
+        pick: pickOut,
+        open: Object.fromEntries(Object.entries(state.open).filter(([k]) => !dropped.has(k))),
+        shut: [...state.shut].filter((k) => !dropped.has(k)),
+        subs: sessions.map((o) => o.id).filter((id) => state.subs.has(id)),
+        marks: [...state.hiddenMarks].filter((m) => !m.startsWith("kind:") || kinds.has(m)),
+        markers: keptMarkers,
+        heights: ofLanes(laneScale.value),
+        colors: ofLanes(laneColors.value),
+        soloSafe: [...state.soloSafe].filter((k) => laneKeys.has(k)),
+      },
     },
-  };
+    ed.said,
+  );
 }
+
+/** Of each kind of element, the text its name quotes, as Keep names it. */
+const QUOTES: Partial<Record<string, LeftOut>> = {
+  session: "titles",
+  turn: "prompts",
+  aprompt: "prompts",
+  commit: "subjects",
+  pr: "subjects",
+};
+
+/** Whether a change made the item a marker is on. */
+const changedItem = (t: Target, ed: Edits) =>
+  !!{ session: ed.titles, turn: ed.prompts, commit: ed.commits, pr: ed.prs, release: ed.releases }[t.k as string]?.has(
+    (t as { i: number }).i,
+  );
 // The search scope without the resources left out; everything when it held
 // only those.
 function exportScope(dropped) {

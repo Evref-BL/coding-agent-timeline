@@ -58,6 +58,9 @@ each line, and which are required.
   workflow names its `run`, as each of its agents does in the session's
   `subagents`.
 - **A fork** names its session in `fork`, and holds its own records alone.
+- **A file that holds part of a session** gives each of the person's prompts
+  its number in the whole session, in `n`, so that a reference such as
+  `my-agent:s1/#4` names the same prompt in it.
 - **A request's tokens are counted once:** `input` holds those neither read
   from the cache nor written to it. A source whose input count includes them,
   as OpenAI's API and OpenTelemetry's conventions do, takes them out.
@@ -84,8 +87,9 @@ the contract: `warnings` says which, and why.
 coding-agent-timeline records --project shop --out sessions/
 ```
 
-`records` writes the sessions in scope, whole, one file each, as
-`sessions/<host>/<id>.jsonl`. It takes the scope the other commands take:
+`records` writes the sessions in scope, one file each, as
+`sessions/<host>/<id>.jsonl`: each session whole, or with `--since` and
+`--until` only its records in that window. It takes the scope the other commands take:
 `--all`, `--project`, `--session`, `--filter`, `--since` and `--until`. The
 files give the pages and answers that the transcripts give, so sessions of
 several machines can be gathered in one folder. Two things differ:

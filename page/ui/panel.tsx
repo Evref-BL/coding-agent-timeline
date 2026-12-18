@@ -3,6 +3,7 @@ import { env } from "../environment.ts";
 // turn selected, or what a click picked, a commit, a call or a session.
 
 import { Fragment, type ComponentChildren } from "preact";
+import { ChangeButton, ChangedNote } from "./change.tsx";
 import { render } from "./render.ts";
 import {
   D,
@@ -715,6 +716,7 @@ function Turn({ k }: { k: number }) {
         </button>
         <MarkButton t={here} />
         <RefButton t={here} />
+        <ChangeButton t={here} />
         <button
           class="btn"
           id="cl"
@@ -725,6 +727,7 @@ function Turn({ k }: { k: number }) {
         </button>
       </div>
       <RefShown t={here} />
+      <ChangedNote t={here} />
       <MarkersOn id="t-markers" t={here} />
       {/* Its boxes that scroll are the turn's own: another turn's start at their top. */}
       <div class="text" key={k}>

@@ -4,7 +4,7 @@
 // and paths included, with nothing blanked.
 import fs from "node:fs";
 import path from "node:path";
-import { inWindow, scoped } from "./access.ts";
+import { inWindow, numbered, personPrompt, scoped } from "./access.ts";
 import type { Found, Scope } from "./access.ts";
 import { NotFound, discover, neededFor, readAll, readerOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
@@ -14,7 +14,7 @@ import { SESSION_ID } from "./data-rules.ts";
 import { CONTRACT } from "./record-format.ts";
 import type { RecordLine, SessionLine } from "./record-format.ts";
 import type { SourceRecord } from "./sources.ts";
-import { firstText } from "./text.ts";
+import { firstText, floatText } from "./text.ts";
 
 /** What records answers: the folder written to, how many sessions and
  * records it holds, how many sessions could not be read, and how many have
@@ -27,8 +27,9 @@ export interface RecordsAnswer {
   unnamed?: number;
 }
 
-/** Writes each session in scope, whole, as `<host>/<id>.jsonl` in the folder
- * `out`, which only its user can read where it makes it. A Missing where the
+/** Writes each session in scope as `<host>/<id>.jsonl` in the folder `out`,
+ * which only its user can read where it makes it: whole, or its records in
+ * the window `since` and `until` give. A Missing where the
  * scope names what cannot be found; a BuildError where it holds no session,
  * or `out` cannot be written to. */
 export function exportRecords(o: Scope & { out: string }): RecordsAnswer | Missing {
@@ -49,16 +50,28 @@ export function exportRecords(o: Scope & { out: string }): RecordsAnswer | Missi
   let current: SessionFile | null = null;
   // Read with the sessions they may have copied, so that each writes its own
   // records alone.
+  const outside = (t: number) => (o.since !== undefined && t < o.since) || (o.until !== undefined && t >= o.until);
+  // The prompts each session's person sent, in the window or not: a file
+  // that holds part of a session numbers them as the whole session does.
+  const sent = new Map<string, Map<string, { t: number; n?: number }>>();
   readAll(neededFor(discover(o), new Set(active.keys())), (r) => {
     const s = active.get(r.session);
-    if (r.copied || !s) return;
+    // A copy keeps its original's session and id, and so its key.
+    const key = s && r.type === "message" ? personPrompt(r) : null;
+    if (key !== null && r.type === "message") {
+      const of = sent.get(r.session) ?? new Map();
+      sent.set(r.session, of);
+      if (!of.has(key)) of.set(key, { t: r.t!, ...(r.n !== undefined && { n: r.n }) });
+    }
+    // A record with no time is not written; a session with none in the window has no file.
+    if (r.copied || !s || r.t === null || outside(r.t)) return;
     let file = files.get(s.id);
     if (!file) {
       // Some file systems take a name in any case for the same.
       let name = s.id;
       for (let n = 2; names.has(`${s.host}/${name}`.toLowerCase()); n++) name = `${s.id}.${n}`;
       names.add(`${s.host}/${name}`.toLowerCase());
-      files.set(s.id, (file = new SessionFile(path.join(o.out, s.host, `${name}.jsonl`), s)));
+      files.set(s.id, (file = new SessionFile(path.join(o.out, s.host, `${name}.jsonl`), s, o, sent)));
     }
     // A session's records come together: those before are whole.
     if (file !== current) current?.write();
@@ -89,16 +102,31 @@ class SessionFile {
   private readonly calls = new Set<string>();
   private readonly answered = new Set<string>();
   private readonly agents = new Set<string>();
+  private readonly window: { since?: number; until?: number };
+  /** The prompts each session's person sent, by their ids. */
+  private readonly sent: ReadonlyMap<string, ReadonlyMap<string, { t: number; n?: number }>>;
+  /** Its first and last record's times, in a window. */
+  private first = Infinity;
+  private last = -Infinity;
 
-  constructor(file: string, session: Found) {
+  constructor(
+    file: string,
+    session: Found,
+    window: { since?: number; until?: number },
+    sent: ReadonlyMap<string, ReadonlyMap<string, { t: number; n?: number }>>,
+  ) {
     this.file = file;
     this.session = session;
+    this.window = window;
+    this.sent = sent;
     for (const a of session.source.subagents) this.agents.add(a.id);
   }
 
   add(r: SourceRecord): void {
     const line = lineOf(r);
     if (!line) return;
+    this.first = Math.min(this.first, line.t);
+    this.last = Math.max(this.last, line.t);
     if (line.agent) this.agents.add(line.agent);
     const once = line.type === "call" ? this.calls : line.type === "result" ? this.answered : null;
     const id = line.type === "call" ? line.id : line.type === "result" ? line.call : undefined;
@@ -140,12 +168,28 @@ class SessionFile {
       fs.writeFileSync(this.file, text([this.head()]), { mode: 0o600 });
       this.written = true;
     }
+    // A window's prompts keep their numbers in the whole session.
+    if (this.cut) {
+      const numbers = numbered([...(this.sent.get(this.session.id) ?? [])].map(([key, p]) => [key, p.t, p.n]));
+      for (const line of this.lines)
+        if (line.type === "message" && !line.agent) {
+          const n = numbers.get(line.id || floatText(line.t));
+          if (n !== undefined) line.n = n;
+        }
+    }
     for (let i = 0; i < this.lines.length; i += 1000) fs.appendFileSync(this.file, text(this.lines.slice(i, i + 1000)));
     this.lines = [];
   }
 
+  private get cut(): boolean {
+    return this.window.since !== undefined || this.window.until !== undefined;
+  }
+
   private head(): SessionLine {
     const s = this.session;
+    // A window's file starts and ends with its records.
+    const start = this.cut && this.first !== Infinity ? this.first : s.start;
+    const end = this.cut && this.last !== -Infinity ? this.last : s.end;
     const runs = new Map(s.source.subagents.map((a) => [a.id, a.run]));
     const title = firstText(s.title, s.name, s.copiedTitle, s.copiedName);
     return {
@@ -161,8 +205,8 @@ class SessionFile {
       ...(s.cwds.size && { folders: [...s.cwds] }),
       ...(s.client && { client: s.client }),
       ...(s.version && { version: s.version }),
-      start: s.start,
-      ...(s.end !== null && { end: s.end }),
+      start,
+      ...(end !== null && { end }),
       ...(s.fork && { fork: s.fork }),
       subagents: [...this.agents].map((id) => ({ id, ...(runs.get(id) && { run: runs.get(id)! }) })),
     };
@@ -182,14 +226,14 @@ function lineOf(r: SourceRecord): RecordLine | null {
     case "turn":
       return { type: "turn", ...base, id: r.id, ...given({ prompt: r.prompt }) };
     case "message": {
-      const { id, kind, turn, queued, response, cwd, branch } = r;
+      const { id, kind, turn, queued, response, cwd, branch, n } = r;
       const plain = kind === (r.role === "user" ? "human" : "text");
       return {
         type: "message",
         ...base,
         role: r.role,
         text: r.text,
-        ...given({ id, kind: plain ? null : kind, turn, queued, response, cwd, branch }),
+        ...given({ id, kind: plain ? null : kind, turn, queued, response, cwd, branch, n }),
       };
     }
     case "call": {

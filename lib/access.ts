@@ -55,7 +55,7 @@ import type {
   SubagentSource,
 } from "./sources.ts";
 import { shortId } from "./sources.ts";
-import { cut, dumps, firstText, oneLine, strip } from "./text.ts";
+import { cut, dumps, firstText, floatText, oneLine, strip } from "./text.ts";
 import { sessionsData } from "./build/sessions-data.ts";
 import { authorPattern } from "./git.ts";
 import { githubUser } from "./forges.ts";
@@ -178,6 +178,11 @@ export const WHO = Object.keys(KINDS_OF) as Who[];
 /** Whose words a search reads unless told: the person's and the agent's. */
 export const DEFAULT_WHO: readonly Who[] = ["user", "agent"];
 const USER_KINDS: ReadonlySet<string> = new Set(KINDS_OF.user);
+
+/** What keys a prompt the person sent in its session, which `#N` numbers, as
+ * the page numbers it: its id, else its time; null for another message. */
+export const personPrompt = (m: MessageRecord): string | null =>
+  m.agent === "" && m.role === "user" && USER_KINDS.has(m.kind) && m.t !== null ? m.id || floatText(m.t) : null;
 
 /** Whose words a message is, and its kind. */
 function whoOf(m: MessageRecord): Who {
@@ -1227,8 +1232,10 @@ class Outline {
   turns: { id: string; t: number; kind: string; text: string; said?: string }[] = [];
   /** A session's prompts a person sent, the queued ones too, each once. */
   sent = new Map<string, number>();
-  /** The prompts' numbers the source holds, by id. */
+  /** The prompts' numbers the source holds, by id, else time. */
   held = new Map<string, number>();
+  /** The prompts in `sent` that have an id, which a reference can end with. */
+  named = new Set<string>();
   private opensAt = new Map<string, number>();
   private byId = new Map<string, number>();
 
@@ -1249,9 +1256,12 @@ class Outline {
       return;
     }
     if (r.type !== "message") return;
-    if (r.n !== undefined && r.id) this.held.set(r.id, r.n);
-    if (!this.agent && r.role === "user" && USER_KINDS.has(r.kind) && r.id && r.t !== null && !this.sent.has(r.id))
-      this.sent.set(r.id, r.t);
+    const key = this.agent ? null : personPrompt(r);
+    if (key !== null && !this.sent.has(key)) {
+      this.sent.set(key, r.t!);
+      if (r.id) this.named.add(key);
+      if (r.n !== undefined) this.held.set(key, r.n);
+    }
     if (this.agent) {
       if (isTold(r) && r.t !== null && !has(r.id ?? ""))
         this.turns.push({ id: r.id ?? "", t: r.t, kind: r.kind, text: r.text });
@@ -1267,13 +1277,23 @@ class Outline {
   };
 }
 
-/** The prompts an outline numbers, by id, as the page numbers them: a
- * session's prompts a person sent, the queued ones too, or a subagent's
- * prompts, each, from 1 in time order; by the numbers the source holds where
- * it holds them, as a page cut to a window does. */
+/** The prompts an outline numbers, by id, else time, as the page numbers
+ * them: a session's prompts a person sent, the queued ones too, or a
+ * subagent's prompts, each, from 1 in time order; from the number the source
+ * holds where it holds one, as a page cut to a window does. */
 function promptNumbers(o: Outline): Map<string, number> {
   const sent: [string, number][] = o.agent ? o.turns.map((x) => [x.id, x.t]) : [...o.sent];
-  return new Map(sent.sort((a, b) => a[1] - b[1]).map(([id], i) => [id, o.held.get(id) ?? i + 1]));
+  return numbered(sent.map(([id, t]) => [id, t, o.held.get(id)]));
+}
+
+/** Prompts' numbers, by their keys: each from 1 in time order, but where
+ * a source holds a number, from that number on, as a page cut to a window
+ * holds them. */
+export function numbered(prompts: readonly (readonly [key: string, t: number, held?: number])[]): Map<string, number> {
+  let last = 0;
+  return new Map(
+    [...prompts].sort((a, b) => a[1] - b[1]).map(([key, , held]) => [key, (last = Math.max(held ?? 0, last + 1))]),
+  );
 }
 
 /** The transcripts of `host` among `files` whose bytes hold one of
@@ -1405,6 +1425,8 @@ function locate(
         }`,
       });
     }
+    if (!agentId && !o.named.has(hit[0]))
+      throw new NotFound({ ref: given, error: "no-record", message: `prompt ${n} of session ${src.id} has no id` });
     return locate(refOf(src.host, src.id, agentId, hit[0]), { firstTurn, depth: depth + 1, ...place });
   }
   if (!id && !(agentId && firstTurn))

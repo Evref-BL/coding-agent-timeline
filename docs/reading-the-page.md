@@ -598,6 +598,35 @@ file, since whoever has the link can read what it opens.
 `share` in [config.json](building-the-page.md#configjson) names another
 service, or takes the button away.
 
+### Change before sharing
+
+**Change…**, among the panel's buttons, changes one item in what you share:
+the export, its film and its link. The page itself keeps showing the item as
+it is, and says what was changed under its buttons.
+
+- Of a turn, it replaces the prompt, a message or the answer, or leaves any of
+  them out. Edit the text in place to replace a passage.
+- Of a session, it replaces the title or leaves it out.
+- A commit, a pull request or a release can be left out whole. A commit's
+  subject and a pull request's title can be replaced.
+
+Under the texts, **Elsewhere too** lists the words you changed. Those ticked
+are changed wherever else the export writes them, such as in another turn, a
+call's command or a marker's name. It ticks for you what looks like a name, an
+address, a number or a phrase; a common word, such as "the" for "this", is not
+ticked. A text you leave out or replace whole, of two words or more, is
+changed too where it is quoted whole, such as in a title or a command; a
+turn's text, not in other turns. A marker on an item you change, or that quotes a text the
+export leaves out, is named as a marker of its own.
+
+The Export box lists what was changed, with **Undo** for each item. The page
+keeps the changes in the browser, by the items' references, as it keeps
+markers: a page built again keeps them. Where a change no longer finds its
+text, the panel says so.
+
+An agent makes the same changes with
+[`page --changes`](agent-access.md#page).
+
 ### Play it as a film
 
 **Play**, beside the range or in the Export dialog, plays what is in view as a

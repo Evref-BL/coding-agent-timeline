@@ -83,12 +83,14 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
     g.idx.push(i);
   });
   // Each prompt a person sent, numbered in its session's whole transcript,
-  // whatever window the page shows of it; and how many each session holds.
+  // whatever window the page shows of it, as a source that holds part of it
+  // numbers it; and how many each session holds.
   const numbers = new Map<number, number>(),
     sent = new Map<string, number>();
   plist.forEach((p, i) => {
     if (!PERSON.has(p.kind)) return;
-    const n = (sent.get(p.sid) ?? 0) + 1;
+    // Never one a prompt before it has.
+    const n = Math.max(p.n ?? 0, (sent.get(p.sid) ?? 0) + 1);
     sent.set(p.sid, n);
     numbers.set(i, n);
   });

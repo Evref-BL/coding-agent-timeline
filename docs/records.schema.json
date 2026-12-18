@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "a line of a coding-agent-timeline records file, 1.1",
+  "title": "a line of a coding-agent-timeline records file, 1.2",
   "oneOf": [
     {
       "type": "object",
@@ -12,7 +12,7 @@
         "contract": {
           "type": "string",
           "pattern": "^\\d+\\.\\d+$",
-          "description": "the version of this contract the file is written in, such as \"1.1\""
+          "description": "the version of this contract the file is written in, such as \"1.2\""
         },
         "producer": {
           "type": "object",
@@ -219,6 +219,11 @@
         "response": {
           "type": "string",
           "description": "the model response it is part of, by its id"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "of the person's prompt in a file that holds part of its session, its number among those the person sent in the whole session, from 1 (since 1.2)"
         },
         "cwd": {
           "type": "string",

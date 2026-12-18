@@ -3,6 +3,7 @@
 // some sessions.
 import { discover, neededFor, readAll } from "../discovery.ts";
 import type { SessionSource } from "../sources.ts";
+import type { Change } from "../changes.ts";
 
 /** A page of some sessions, which `page` writes: the sessions, by their
  * whole ids; the window it holds, in seconds, cut at its edges, which it
@@ -10,7 +11,8 @@ import type { SessionSource } from "../sources.ts";
  * repository whose commits, pull requests and releases it holds,
  * owner/name, else those of the repositories the sessions worked in; what
  * its markers and views are kept under; the references it marks; the GitHub
- * user it reads GitHub as, else none; and what is told what it holds. */
+ * user it reads GitHub as, else none; what it leaves out or replaces; and
+ * what is told what it holds. */
 export interface PageScope {
   sessions: ReadonlySet<string>;
   window: readonly [number | null, number | null];
@@ -20,6 +22,7 @@ export interface PageScope {
   github?: string | null;
   /** Whether it keeps each call's arguments and answer. */
   depth?: boolean;
+  changes?: readonly Change[];
   held?: (holds: PageHolds, window: [number, number]) => void;
 }
 
