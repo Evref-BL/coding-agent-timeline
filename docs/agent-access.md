@@ -88,7 +88,7 @@ Where no session started in the folder or under it, `scope` says so in
 - `--all` looks in every session on this machine.
 - `--project NAME` looks in the sessions of the project of that name, as
   `sessions` names it.
-- `--session REF`, for `search`, looks in one session, its subagents
+- `--session REF` looks in one session, wherever it started, its subagents
   included.
 - `--filter QUERY` keeps the sessions that pass a query, wherever the
   command looks, as the page's [filter](reading-the-page.md#filter) does:
@@ -217,7 +217,8 @@ as a page's are. `scope.lacks` names what their source does not tell, such as
 
 Each session's `turns` counts the prompts that opened its turns, `subagents`
 the subagents it ran, and `fork` names the session it was forked from. `end`
-is its last activity. A session whose transcript cannot be read is listed
+is its last activity: its last record with a time, not a line its host
+added later, such as a title. A session whose transcript cannot be read is listed
 with `unreadable`, saying why, and when it last changed; a Codex thread
 whose later rollout cannot be read is listed as read, with `unreadable`
 too. `--limit N` keeps
@@ -370,7 +371,8 @@ where a session's report merges them.
 - On a page, a call's class is the one its page gave; its pattern is made
   from its message.
 - `--by DIM` counts them instead, by `tool`, `day`, `week`, `hour`,
-  `session`, `project`, `failure` (the class) or `pattern` (the message
+  `session`, `who` (`agent` or `subagent`), `agent` (each agent's
+  reference), `project`, `failure` (the class) or `pattern` (the message
   without its names and numbers); given twice, by both, as `--by day --by
 tool`. A call that did not fail counts under `ok`. A row by pattern has
   `example`, its newest call's reference, which `show` opens. Times come in
@@ -404,8 +406,8 @@ coding-agent-timeline files --all --since 2026-12-01
 ```
 
 ```json
-{"scope":{"all":true,"sessions":7},"total":{"sessions":5,"files":212,"calls":640},
- "files":[{"project":"shop","path":"lib/price.ts","sessions":3,"reads":14,"searches":2,"edits":5,
+{"scope":{"all":true,"sessions":7},"total":{"sessions":5,"files":212,"calls":640,"reads":380,"rereads":95},
+ "files":[{"project":"shop","path":"lib/price.ts","sessions":3,"reads":14,"searches":2,"edits":5,"rereads":6,
            "last":"2026-12-03T16:20:11+01:00"}, …],
  "more":192}
 ```
@@ -413,8 +415,10 @@ coding-agent-timeline files --all --since 2026-12-01
 The files the calls read, searched or edited, the most touched first, each
 by its project and its path from the folder its sessions started in, else
 from the home folder as `~`. `sessions` counts the sessions that touched it;
-`reads`, `searches` and `edits` the calls that did. `total` counts the
-sessions, files and calls kept.
+`reads`, `searches` and `edits` the calls that did; `rereads`, of the reads,
+those of a file its agent had read before, also before `--since`, with no
+edit of it by any agent between, whatever part of it each read. `total` counts the sessions, files, calls,
+reads and reads again kept.
 
 A call's files are those its arguments name:
 
@@ -482,7 +486,7 @@ tell why some work cost what it did. Each row and the total give:
   and `webSearch` where the requests searched the web. A kind with no tokens
   is left out;
 - `reasoning`: of the output, the tokens the model reasoned with, where the
-  host says how many, as Codex does;
+  host says how many, as Codex and Claude Code do;
 - `context`: the mean and the largest input a request sent, in tokens: what
   it read from the cache, wrote to it, and the rest;
 - `agents`: how many made them, the sessions' own agents and their
@@ -516,9 +520,12 @@ started.
 
 - `--who agent` keeps the sessions' own agents' requests; `--who subagent`,
   their subagents'.
+- `--trigger TRIGGER` keeps the requests of that trigger, of the list
+  below; given again, of either. A page does not hold them.
 - `--by DIM` counts them by `who` (the default: `agent` or `subagent`),
   `agent` (each agent's reference, `claude:SESSION` or
   `claude:SESSION/AGENT`, which `show` takes), `session`, `turn`, `model`,
+  `effort` (how hard the model was asked to reason, as the host names it),
   `project`, `day`, `week`, `hour` or `trigger`; given twice, by both, as
   `--by session --by who`. An hour carries its offset from UTC, as
   `2026-12-05T21+01:00`, so the hour a clock change repeats is two.
@@ -527,8 +534,9 @@ started.
   its `agent` where a subagent made it; `t`; its `trigger`, and `after`, the
   reference of the last record of it; `gap`, the seconds since its agent's
   previous request, and `retries`, the requests that failed between;
-  `model`, `cost` and `costs` to the hundredth of a cent, `tokens` and
-  `context`; `fresh` for its agent's first, `noPrice`, and `estimated`.
+  `model` and `effort`, `cost` and `costs` to the hundredth of a cent,
+  `tokens`, `reasoning` and `context`; `fresh` for its agent's first,
+  `noPrice`, and `estimated`.
 - `--order ORDER` ranks the rows by `cost` (the default), `time`, the
   earliest first, `requests`, `tokens` of every kind, `input`, `cacheRead`,
   `cacheWrite`, `cacheWrite1h`, `output` or `context`, the largest. Times
@@ -627,7 +635,8 @@ turns and other changes in each side say how far the counts can tell.
          "additions":10,"deletions":2,"files":2,"followedUp":["example/shop#9"],"lasted":false,
          "checks":{"runs":2,"failed":1},"reviews":1}, …],
  "more":4,
- "spend":{"placed":{"requests":160,"cost":41.5,"costs":{…}},"unplaced":{"requests":230,"cost":62.3,"costs":{…}}},
+ "spend":{"placed":{"requests":160,"cost":41.5,"costs":{…}},"unplaced":{"requests":230,"cost":62.3,"costs":{…},
+                                                                    "sessions":[{"session":"claude:…","project":"shop","title":"Tidy the docs","requests":80,"cost":21.4}, …]}},
  "unplaced":12}
 ```
 
@@ -815,7 +824,9 @@ answered none of these.
 
 `spend` is of every request in scope: `placed`, on the pull requests kept,
 listed or not; `unplaced`, on none of them, as work on a trunk, outside a
-checkout, or on a pull request `--repo` or `--state` leaves out. The two add
+checkout, or on a pull request `--repo` or `--state` leaves out, with its
+`sessions`: the ten that spent the most there, each with its `project`,
+`title`, `requests` and `cost`, which `cost --of` breaks down. The two add
 up to what `cost` answers for the same scope.
 
 In the summary, `effort` gives the median cost, worktime, waits and replies

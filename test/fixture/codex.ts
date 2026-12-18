@@ -123,7 +123,7 @@ export function makeCodex(root: string, work: string, quince = "1a2b3c4d5e"): vo
       id: "msg_dev1",
     })
     .user("2026-11-03T09:00:00.200Z", "<environment_context>\n  <cwd>shop</cwd>\n</environment_context>", "msg_env1")
-    .add("2026-11-03T09:00:01.000Z", "turn_context", { turn_id: "turn-1", cwd: shop, model: "gpt-5.5" })
+    .add("2026-11-03T09:00:01.000Z", "turn_context", { turn_id: "turn-1", cwd: shop, model: "gpt-5.5", effort: "high" })
     .event("2026-11-03T09:00:01.000Z", { type: "task_started", turn_id: "turn-1" })
     .user("2026-11-03T09:00:01.100Z", "Add the plum jam to the price list", "msg_u1")
     .call("2026-11-03T09:00:03.000Z", "call_sh1", "exec_command", { cmd: "git status", workdir: "repo" })
@@ -444,7 +444,7 @@ export function makeCountsOnly(root: string, cwd: string, updated = true): strin
       },
     });
   const r = new Rollout(id).add("2026-05-04T08:00:00.000Z", "session_meta", meta(id, "2026-05-04T08:00:00.000Z", cwd));
-  r.add("2026-05-04T08:00:01.000Z", "turn_context", { turn_id: "turn-1", cwd, model: "gpt-5.4" })
+  r.add("2026-05-04T08:00:01.000Z", "turn_context", { turn_id: "turn-1", cwd, model: "gpt-5.4", effort: "high" })
     .event("2026-05-04T08:00:01.000Z", { type: "task_started", turn_id: "turn-1" })
     .user("2026-05-04T08:00:01.100Z", "Weigh the damsons");
   count("2026-05-04T08:00:01.200Z", 0, null);

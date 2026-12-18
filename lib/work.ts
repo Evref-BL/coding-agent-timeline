@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
+  Firsts,
   argsOf,
   currentOf,
   inWindow,
@@ -152,7 +153,18 @@ export interface CallsOptions extends Scope {
 }
 
 /** What calls are counted by. */
-export const DIMS = ["tool", "day", "week", "hour", "session", "project", "failure", "pattern"] as const;
+export const DIMS = [
+  "tool",
+  "day",
+  "week",
+  "hour",
+  "session",
+  "who",
+  "agent",
+  "project",
+  "failure",
+  "pattern",
+] as const;
 export type Dim = (typeof DIMS)[number];
 const TIMES = new Set<Dim>(["day", "week", "hour"]);
 
@@ -477,6 +489,10 @@ function rowsOf(
         return isoWeek(c.t);
       case "session":
         return refOf(c.host, c.holder);
+      case "who":
+        return c.agent === "" ? "agent" : "subagent";
+      case "agent":
+        return refOf(c.host, c.session, c.agent);
       case "project":
         return project(c.holder);
       case "failure":
@@ -936,9 +952,10 @@ export interface PrsAnswer {
   unplaced?: number;
   unanswered?: string[];
   /** What the requests in scope cost: `placed` on the pull requests kept,
-   * listed or not, `unplaced` on none of them; the two add up to what cost
-   * answers for the same scope. */
-  spend?: { placed: CostPart; unplaced: CostPart };
+   * listed or not, `unplaced` on none of them, with the sessions that spent
+   * the most there; the two add up to what cost answers for the same
+   * scope. */
+  spend?: { placed: CostPart; unplaced: CostPart & { sessions?: UnplacedSession[] } };
   /** The pull requests whose size and files the forge did not answer. */
   unsized?: number;
 }
@@ -1566,6 +1583,8 @@ interface PrWork {
   }[];
   /** Where asked, the requests in scope placed on none of the lines. */
   unplacedReqs?: Req[];
+  /** The sessions' first prompts, which title those with no title. */
+  firsts: Firsts;
   forge: ReturnType<typeof forgePrs>;
   kept: Kept;
   unplaced: number;
@@ -1923,6 +1942,48 @@ function figuresOf(work: PrWork, o: PrsOptions, sized?: (key: string) => boolean
   return { figures, spend };
 }
 
+/** A session that spent on no pull request: its reference, project and
+ * title, and how many requests it made there and what they cost. */
+export interface UnplacedSession {
+  session: string;
+  project: string;
+  title?: string;
+  requests: number;
+  cost: number;
+  noPrice?: number;
+}
+
+/** The sessions listed that spent the most on no pull request. */
+const UNPLACED_SESSIONS = 10;
+
+/** The sessions that spent the most of `reqs`, the costliest first. */
+function unplacedSessions(reqs: Req[], known: InScope["known"], firsts: Firsts): UnplacedSession[] {
+  const bySession = new Map<string, Req[]>();
+  for (const q of reqs) {
+    const k = `${q.host}\0${q.holder}`;
+    const list = bySession.get(k);
+    if (list) list.push(q);
+    else bySession.set(k, [q]);
+  }
+  const redact = secretsRedactor();
+  return [...bySession.values()]
+    .map((list) => ({ q: list[0], part: costPart(list) }))
+    .sort((a, b) => b.part.cost - a.part.cost)
+    .slice(0, UNPLACED_SESSIONS)
+    .map(({ q, part }) => {
+      const s = known.get(q.holder);
+      const title = firsts.title(s, q.holder, redact);
+      return {
+        session: refOf(q.host, q.holder),
+        project: s?.project ?? "",
+        ...(title && { title }),
+        requests: part.requests,
+        cost: part.cost,
+        ...(part.noPrice && { noPrice: part.noPrice }),
+      };
+    });
+}
+
 /** Gives each line of `work`, asked with effort, its requests' cost, the
  * agent's and the person's time on it, its size and, once merged, whether
  * it lasted; answers what the requests in scope cost on the lines and on
@@ -2044,7 +2105,15 @@ function effortLines(
   }
   const placed = lines.flatMap((l) => l.effort?.reqs ?? []);
   return {
-    spend: { placed: costPart(placed), unplaced: costPart(work.unplacedReqs ?? []) },
+    spend: {
+      placed: costPart(placed),
+      unplaced: {
+        ...costPart(work.unplacedReqs ?? []),
+        ...(work.unplacedReqs?.length && {
+          sessions: unplacedSessions(work.unplacedReqs, work.got.known, work.firsts),
+        }),
+      },
+    },
     unsized: unsized.filter((k) => lines.some((l) => l.line.pr === k)).length,
   };
 }
@@ -2259,10 +2328,12 @@ function* prWorkSteps(
       if (!turnStarts.has(k) || r.t < turnStarts.get(k)!) turnStarts.set(k, r.t);
     }
   };
+  const firsts = new Firsts();
   const onRecord = (r: SourceRecord) => {
     const holder = original(r);
     if (holder === null) return;
     asking.see(r);
+    firsts.add(r);
     if (effort) follow(r, holder);
     if (r.type === "call") {
       const command = shellOf(r.name, r.input) ?? "";
@@ -2690,6 +2761,7 @@ function* prWorkSteps(
     got,
     lines,
     ...(effort && { unplacedReqs: effortOf(lines) }),
+    firsts,
     forge,
     kept,
     unplaced,

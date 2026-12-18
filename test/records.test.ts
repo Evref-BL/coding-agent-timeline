@@ -95,6 +95,7 @@ describe("this machine's sessions, written as records files", () => {
     for (const [name, given] of [
       ["cost", { by: ["session", "model"], limit: 100 }],
       ["cost", { by: ["request"], limit: 1000 }],
+      ["cost", { by: ["effort"] }],
       ["calls", { limit: 1000 }],
       ["calls", { by: ["pattern"] }],
       ["search", { words: ["the"], who: ["all"], limit: 1000 }],

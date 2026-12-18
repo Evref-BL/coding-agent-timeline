@@ -208,7 +208,7 @@ export function session(
     say(
       t,
       blocks,
-      { model = "claude-opus-4-5-20251101", usage = {}, id = uuid(), sidechain = false }: SayOptions = {},
+      { model = "claude-opus-4-5-20251101", usage = {}, id = uuid(), sidechain = false, effort }: SayOptions = {},
     ) {
       blocks.forEach((b, k) => {
         const last = k === blocks.length - 1;
@@ -226,6 +226,7 @@ export function session(
           ...base(t),
           isSidechain: sidechain,
           requestId: `req_${id}`,
+          ...(effort && { effort }),
           message: { id: `msg_${id}`, model, role: "assistant", content: [b], usage: u },
         });
       });
@@ -259,6 +260,8 @@ interface SayOptions {
   usage?: Rec;
   id?: string;
   sidechain?: boolean;
+  /** How hard the model was asked to reason, as Claude Code writes it. */
+  effort?: string;
 }
 
 /** A session's records, and how to add to them. */

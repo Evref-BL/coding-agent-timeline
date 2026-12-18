@@ -25,6 +25,8 @@ import { byName, currentTurn, holders, isoWeek, originals } from "./work.ts";
  * most; and where. */
 export interface CostOptions extends Scope {
   who?: string;
+  /** The requests that read these first, of TRIGGERS, alone. */
+  triggers?: readonly string[];
   basis?: string;
   by?: readonly string[];
   order?: string;
@@ -41,6 +43,7 @@ export const COST_DIMS = [
   "session",
   "turn",
   "model",
+  "effort",
   "project",
   "day",
   "week",
@@ -180,6 +183,8 @@ export interface RequestRow {
   gap?: number;
   retries?: number;
   model?: string;
+  /** How hard its model was asked to reason, where the host says. */
+  effort?: string;
   cost: number;
   costs?: Partial<Record<Kind | "webSearch", number>>;
   tokens: Partial<Record<Kind, number>>;
@@ -257,6 +262,8 @@ export interface Req {
   cw1h: number;
   web: number;
   re: number;
+  /** How hard its model was asked to reason, where the host says. */
+  effort?: string;
   fast: boolean;
   response: string | null;
   msg: string | null;
@@ -357,6 +364,9 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
     throw new ArgumentError("takes request alone: each request is a row of its own", "by");
   const order = oneOf(COST_ORDERS, o.order, "order", "cost");
   const limit = o.limit ?? 20;
+  const triggers = triggersOf(o.triggers);
+  if (triggers && o.page)
+    throw new ArgumentError("is not known on a page, which holds not what each request read before it", "trigger");
   let of: Of | null = null;
   if (o.of !== undefined) {
     // --all and --of agree: the session is looked for everywhere.
@@ -394,7 +404,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
     const unheld = by.find((b) => !(PAGE_REQUEST_DIMS as readonly string[]).includes(b));
     if (unheld)
       throw new ArgumentError(
-        `takes ${PAGE_REQUEST_DIMS.join(", ")} with a page, which holds no request's model nor what it read before`,
+        `takes ${PAGE_REQUEST_DIMS.join(", ")} with a page, which holds no request's model, effort nor what it read before`,
         "by",
       );
     if (!readPage(o.page).data.requests)
@@ -526,7 +536,8 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
         // The asking session's current turn is left out, its subagents'
         // requests with it, and no request of an earlier turn.
         !asking.asks(q.holder, q.start ?? q.t) &&
-        keeps(q, who, of),
+        keeps(q, who, of) &&
+        (!triggers || (q.trigger !== undefined && q.trigger !== null && triggers.has(q.trigger))),
     );
     const unpriced: Record<string, number> = {};
     for (const q of kept) if (noPriceOf(q.model)) unpriced[q.model] = (unpriced[q.model] ?? 0) + 1;
@@ -576,6 +587,7 @@ export function takeUsage(
     old.cw1h = Math.max(old.cw1h, r.cacheWrite1h);
     old.web = Math.max(old.web, r.webSearches);
     old.re = Math.max(old.re, r.reasoning);
+    old.effort ??= r.effort;
     old.fast ||= r.fast;
     return null;
   }
@@ -594,6 +606,7 @@ export function takeUsage(
     cw1h: r.cacheWrite1h,
     web: r.webSearches,
     re: r.reasoning,
+    ...(r.effort && { effort: r.effort }),
     fast: r.fast,
     response: r.response,
     msg: null,
@@ -627,6 +640,18 @@ export function costPart(list: Req[]): CostPart {
     ...(t.costs && Object.keys(t.costs).length && { costs: t.costs }),
     ...(t.noPrice && { noPrice: t.noPrice }),
   };
+}
+
+/** The triggers asked for, or null for every request. */
+function triggersOf(asked: readonly string[] | undefined): Set<Trigger> | null {
+  const list = (asked ?? [])
+    .flatMap((t) => t.split(","))
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+  for (const t of list)
+    if (!(TRIGGERS as readonly string[]).includes(t))
+      throw new ArgumentError(`takes ${TRIGGERS.join(", ")}, not ${JSON.stringify(t)}`, "trigger");
+  return list.length ? new Set(list as Trigger[]) : null;
 }
 
 /** A request's agent, by the reference `show` takes. */
@@ -680,6 +705,8 @@ function countRequests(
         return isoWeek(when(q));
       case "trigger":
         return q.trigger ?? "";
+      case "effort":
+        return q.effort ?? "";
       case "request":
         return requestRef(q);
     }
@@ -867,6 +894,7 @@ function requestRows(
       ...(q.gap !== null && { gap: Math.round(q.gap) }),
       ...(q.retries && { retries: q.retries }),
       ...(!page && { model: q.model }),
+      ...(q.effort && { effort: q.effort }),
       cost: roundTo(c?.total ?? 0, 4),
       ...(!page && { costs: keptKinds(costs, tokens, q.web, (x) => roundTo(x, 4)) }),
       tokens: kept(tokens, (k) => tokens[k] > 0),
@@ -938,11 +966,11 @@ function rowsOf<T>(
 /** What a page's turns are counted by: all but who made each request and
  * with which model, as a turn's usage is one, whoever made its requests. */
 const PAGE_DIMS = COST_DIMS.filter(
-  (d) => d !== "who" && d !== "agent" && d !== "model" && d !== "trigger" && d !== "request",
+  (d) => d !== "who" && d !== "agent" && d !== "model" && d !== "effort" && d !== "trigger" && d !== "request",
 );
 /** What a page's requests are counted by: neither their model nor what
  * they read before, which a page does not hold. */
-const PAGE_REQUEST_DIMS = COST_DIMS.filter((d) => d !== "model" && d !== "trigger");
+const PAGE_REQUEST_DIMS = COST_DIMS.filter((d) => d !== "model" && d !== "effort" && d !== "trigger");
 
 /** A page's requests in the sessions `inScope`, as cost counts them: each
  * with its session, its subagent, the turn whose figures hold it and when

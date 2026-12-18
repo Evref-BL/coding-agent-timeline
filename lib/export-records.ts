@@ -210,7 +210,7 @@ function lineOf(r: SourceRecord): RecordLine | null {
       };
     }
     case "usage": {
-      const { response, model, fast, estimated, turn } = r;
+      const { response, model, effort, fast, estimated, turn } = r;
       const { input, output, cacheRead, cacheWrite, cacheWrite1h, reasoning, webSearches } = r;
       const some = { cacheWrite1h, reasoning, webSearches };
       return {
@@ -221,7 +221,7 @@ function lineOf(r: SourceRecord): RecordLine | null {
         cacheRead,
         cacheWrite,
         ...Object.fromEntries(Object.entries(some).filter(([, n]) => n > 0)),
-        ...given({ response, model, fast, estimated, turn }),
+        ...given({ response, model, effort, fast, estimated, turn }),
       };
     }
     case "compaction": {

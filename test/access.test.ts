@@ -794,6 +794,26 @@ describe("sessions", () => {
     assert.equal(every.find((s) => s.ref === ref(B))!.fork, ref(A));
   });
 
+  test("ends a session at its last record with a time, not at a title the host added since", () => {
+    const dir = at("titled");
+    const s = sid(24);
+    const lines = session(s, dir)
+      .prompt("2026-10-21T09:00:00.000Z", "price the figs")
+      .say("2026-10-21T09:00:05.000Z", [text("The figs are priced.")]).lines;
+    // The host names the session weeks later: a line with no time.
+    putIn(dir, s, [...lines, { type: "custom-title", customTitle: "Figs", sessionId: s }]);
+    const later = new Date("2026-12-10T09:00:00.000Z");
+    fs.utimesSync(transcript(dir, s), later, later);
+    const line = listed(found<SessionsAnswer>(sessions({ cwd: dir }))).find((x) => x.ref === ref(s))!;
+    const ended = Date.parse("2026-10-21T09:00:05.000Z");
+    assert.equal(Date.parse(line.end), ended);
+    const december = Date.parse("2026-12-01") / 1000;
+    assert.deepEqual(found<SessionsAnswer>(sessions({ cwd: dir, since: december })).sessions, []);
+    // A read of its prompts alone, as show and search make, ends it there too.
+    assert.equal(Date.parse(found<OutlineAnswer>(show(ref(s))).end!), ended);
+    assert.equal(found<SearchAnswer>(search({ query: "figs", cwd: dir, since: december })).scope.sessions, 0);
+  });
+
   test("lists a transcript that cannot be read, marked, and resolve says so", (t) => {
     if (process.getuid?.() === 0) return t.skip("root reads every file");
     if (process.platform === "win32") return t.skip("Windows reads a file whatever its mode");
@@ -897,12 +917,24 @@ describe("the command line", () => {
       [["show", "x", "--who", "user"], /--who is not an option of show/],
       [["calls", "--by", "colour"], /--by takes tool, .*failure, pattern, not "colour"/],
       [["calls", "--page", "missing.html"], /missing\.html: no such file/],
+      [["calls", "--args", "--watch"], /--args takes a value: for one that starts with a dash, write --args=VALUE/],
+      [["calls", "--project", "proj", "--session", P1], /--project and --session each say where to look/],
     ] as const) {
       const r = run([...args]);
       assert.equal(r.status, 2, `${args.join(" ")}: ${r.stderr}`);
       assert.match(r.stderr, says);
+      assert.equal(r.stderr.trim().split("\n").length, 1, r.stderr);
       assert.equal(r.stdout, "");
     }
+  });
+
+  test("takes --all beside --session, which looks everywhere already, and on events, which are every project's", () => {
+    const r = run(["search", "item", "--all", "--session", ref(P1)]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.json, run(["search", "item", "--session", ref(P1)]).json);
+    const e = run(["events", "--all"]);
+    assert.equal(e.status, 0, e.stderr);
+    assert.deepEqual(e.json, run(["events"]).json);
   });
 
   test("takes plural and listed values of --who, and a day for --until includes it", () => {

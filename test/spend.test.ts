@@ -20,7 +20,8 @@ const A = "cccc0001-0000-4000-8000-000000000001",
   B = "cccc0003-0000-4000-8000-000000000003",
   C = "cccc0004-0000-4000-8000-000000000004",
   D = "cccc0005-0000-4000-8000-000000000005",
-  E = "cccc0006-0000-4000-8000-000000000006";
+  E = "cccc0006-0000-4000-8000-000000000006",
+  G = "cccc0007-0000-4000-8000-000000000007";
 const T = (h: number, m = 0, s = 0) =>
   `2026-12-01T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.000Z`;
 const at = (h: number, m = 0) => Date.parse(T(h, m)) / 1000;
@@ -458,6 +459,16 @@ test("tells what each request read before it, each in one trigger", () => {
   );
   assert.equal(by.total!.estimated?.requests, 1);
   assert.deepEqual(by.rows!.find((r) => r.trigger === "compaction")!.estimated, by.total!.estimated);
+  // Each trigger asked alone keeps the requests its row counts.
+  for (const r of by.rows!)
+    assert.deepEqual(
+      [r.trigger, under("triggers", () => got({ triggers: [r.trigger!] })).total!.requests],
+      [r.trigger, r.requests],
+    );
+  assert.equal(
+    under("triggers", () => got({ triggers: ["prompt,notification"] })).total!.requests,
+    by.rows!.filter((r) => r.trigger === "prompt" || r.trigger === "notification").reduce((n, r) => n + r.requests, 0),
+  );
   // A's agent reads its subagent's report; the subagent goes on after its
   // task with nothing new.
   assert.deepEqual(
@@ -558,8 +569,40 @@ test("says how much of the output was reasoning, where the host says", () => {
   }
 });
 
+test("tells how hard each request's model was asked to reason, and how much of its output it reasoned in", () => {
+  const studio = path.join(tmp, "home", "studio");
+  const s = session(G, studio)
+    .prompt(T(18), "Think hard")
+    .say(T(18, 0, 5), [text("Thought.")], {
+      ...usage(100, 1000, 0, 0),
+      usage: { ...usage(100, 1000, 0, 0).usage, output_tokens_details: { thinking_tokens: 600 } },
+      effort: "xhigh",
+    })
+    .prompt(T(18, 5), "Now quickly")
+    .say(T(18, 5, 5), [text("Done.")], { ...usage(100, 200, 0, 0), effort: "low" });
+  put(path.join(tmp, "home", ".claude", "projects", folderOf(studio), `${G}.jsonl`), s.lines);
+  const a = got({ all: false, project: "studio", by: ["effort"] });
+  assert.deepEqual(
+    a.rows!.map((r) => [r.effort, r.requests]),
+    [
+      ["xhigh", 1],
+      ["low", 1],
+    ],
+  );
+  assert.equal(a.total!.reasoning, 600);
+  const rows = got<RequestRow>({ all: false, project: "studio", by: ["request"], order: "time" }).rows!;
+  assert.deepEqual(
+    rows.map((r) => [r.effort, r.reasoning]),
+    [
+      ["xhigh", 600],
+      ["low", undefined],
+    ],
+  );
+});
+
 test("says what a dimension or a whose it does not take is", () => {
   assert.throws(() => cost({ all: true, by: ["tool"] }), ArgumentError);
+  assert.throws(() => cost({ all: true, triggers: ["mood"] }), ArgumentError);
   assert.throws(() => cost({ all: true, by: ["who", "model", "day"] }), ArgumentError);
   assert.throws(() => cost({ all: true, who: "user" }), ArgumentError);
 });

@@ -62,9 +62,9 @@
   `lib/cost.ts`), added to its session and to the turn it belongs to, which
   keeps it by kind (input, written to the cache, read from it, output) and
   its subagents' part apart. The output holds the reasoning, as it is billed;
-  where the host says how much, as Codex does, the turn keeps that too. A
-  response written in several parts is counted once, at the largest of each
-  count. Claude
+  where the host says how much, as Codex and Claude Code do, the turn keeps
+  that too. A response written in several parts is counted once, at the
+  largest of each count. Claude
   Code's own counter (`cost-state`) carries a parent's cost into its forks and
   resumes, so it is not read; on unforked sessions the two agree within a few
   percent. OpenAI's models are priced at its standard tier, a prompt past

@@ -34,6 +34,7 @@ import {
   forksHolding,
   narrowed,
   readAll,
+  readWhole,
   readerOf,
   refOf,
 } from "./discovery.ts";
@@ -490,6 +491,12 @@ export interface InScope {
  */
 export function scoped(scope: Scope, read: ReadInto, found = discover(scope), plugins: Plugin[] = []): InScope {
   const got = unfiltered(scope, read, found);
+  // Where a read skipped lines, a session whose last record read is before
+  // the window may still have one in it.
+  if (scope.since !== undefined) {
+    const since = scope.since;
+    settleEnds(got.sessions, (s) => (s.end ?? -Infinity) < since);
+  }
   return scope.filter === undefined ? got : passing(got, scope, scope.filter, plugins);
 }
 
@@ -676,11 +683,44 @@ function unfiltered(scope: Scope, read: ReadInto, found: SessionSource[]): InSco
   }
 }
 
-/** When a session was last active: its last record read, or its
- * transcript's last change where later, as a read of its prompts alone
- * leaves its agent's last answer unread. */
+/** When a session was last active: its last record with a time, where a
+ * read saw every record; else its transcript's last change where later, as
+ * a read of its prompts alone leaves its agent's last answer unread. A host
+ * may add lines with no time long after, as a title. */
 function lastActive(s: Session | null, src: SessionSource | null = s?.source ?? null): number {
+  const known = s ? sureEnd.get(s) : undefined;
+  if (known !== undefined) return known;
+  if (s && s.end !== null && readWhole.has(s)) return s.end;
   return Math.max(s?.end ?? 0, src?.updated ?? 0);
+}
+
+/** The last record with a time of sessions read in part, as a read of
+ * every record found it. */
+const sureEnd = new WeakMap<Session, number>();
+
+/** Finds when the sessions `need` asks of ended, of those a read that
+ * skipped lines left unsure: their transcripts changed after the last record
+ * read. Reads them whole, as the store keeps them. */
+function settleEnds(sessions: readonly Session[], need: (s: Session) => boolean): void {
+  const unsure = sessions.filter(
+    (s) =>
+      s.source !== null &&
+      !readWhole.has(s) &&
+      !sureEnd.has(s) &&
+      (s.end === null || s.source.updated > s.end) &&
+      need(s),
+  );
+  if (!unsure.length) return;
+  const whole = readAll(
+    unsure.map((s) => s.source!),
+    null,
+    () => false,
+    { lean: true },
+  ).sessions;
+  for (const s of unsure) {
+    const end = whole.get(s.id)?.end;
+    if (end !== null && end !== undefined) sureEnd.set(s, end);
+  }
 }
 
 /** Whether a session was active in the time asked for. */
@@ -1640,6 +1680,7 @@ function outline(at: Located, size: number): OutlineAnswer {
   const o = new Outline(at.src.id, at.agent);
   const { sessions } = readSession(at.src, at.part, o, false, at.firsts);
   const s = sessions.get(at.src.id);
+  if (s && !at.part) settleEnds([s], () => true);
   const redact = secretsRedactor();
   const host = at.src.host;
   const times = o.turns.map((x) => x.t);
