@@ -9,7 +9,7 @@ import { opened } from "../../browser/share.ts";
 import { writePage } from "../../lib/build.ts";
 import type { PageData } from "../../lib/data.ts";
 import { SHARE } from "../../lib/share-rules.ts";
-import { errors, exported, open, page, press, ROOT, setUp, tmp, usePage } from "./helpers.ts";
+import { errors, exported, fitsHeld, open, page, press, ROOT, setUp, tmp, usePage } from "./helpers.ts";
 
 setUp();
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
@@ -44,7 +44,7 @@ async function saved(a: string): Promise<[file: string, name: string]> {
   return [file, download.suggestedFilename()];
 }
 
-test("Play plays what Export holds, and Close gives the page back", async () => {
+test("Play plays what Export fitsHeld, and Close gives the page back", async () => {
   await playing();
   assert.ok(!(await page.locator("#expPop").isVisible()), "Export closes");
   assert.ok(await button("close").evaluate((el) => el === document.activeElement));
@@ -250,10 +250,9 @@ test("a film that fits does not scroll, whatever its height", async () => {
   await button("play").click();
   for (let height = 600; height <= 700; height += 3) {
     await page.setViewportSize({ width: 1600, height });
-    await settled();
-    const at = await layout();
-    assert.ok(at.overflow === 0 && Math.abs(at.extra) <= 1, `at ${height}px: ${JSON.stringify(at)}`);
-    assert.ok(at.controls, `at ${height}px the controls show`);
+    const held = await fitsHeld(".filmView .parts", height, ".filmView .film .row");
+    assert.ok(held, `at ${height}px: ${JSON.stringify(await layout())}`);
+    assert.ok(Math.abs((await layout()).extra) <= 1);
   }
   assert.deepEqual(errors, []);
 });

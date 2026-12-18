@@ -2,7 +2,7 @@
 // timeline. The film's tests test the picture itself.
 import assert from "node:assert/strict";
 import { test } from "@playwright/test";
-import { errors, page, press, setUp } from "./helpers.ts";
+import { errors, fitsHeld, page, press, setUp } from "./helpers.ts";
 
 setUp();
 
@@ -119,9 +119,9 @@ test("a moment that fits does not scroll, whatever its size", async () => {
   for (const width of [1000, 1200])
     for (let height = 600; height <= 760; height += 8) {
       await page.setViewportSize({ width, height });
-      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const held = await fitsHeld("#moment .parts", height);
       const overflow = await box.evaluate((b) => b.scrollHeight - b.clientHeight);
-      assert.equal(overflow, 0, `at ${width}x${height}px`);
+      assert.ok(held, `at ${width}x${height}px it scrolls by ${overflow}px`);
     }
   assert.deepEqual(errors, []);
 });
