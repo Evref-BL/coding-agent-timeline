@@ -7,10 +7,10 @@ import type { Scope, ScopeAnswer } from "./access.ts";
 import { NotFound, discover, readAll, refOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
 import { ArgumentError } from "./errors.ts";
-import { TOUCHES, fileMatcher, mayTouch, shownPath, touchesOf, type Touch } from "./files.ts";
+import { TOUCHES, fileMatcher, shownPath, touchesOf, type Touch } from "./files.ts";
 import { secretsRedactor } from "./redact.ts";
 import type { SourceRecord } from "./sources.ts";
-import { byCalls, currentTurn, holders, originals } from "./work.ts";
+import { currentTurn, holders, originals } from "./work.ts";
 
 /** What files takes: the files asked of, each a whole path or the end of
  * one; the touches kept; how many rows at most; and where. */
@@ -67,6 +67,8 @@ export interface FilesAnswer {
 /** A file one call touched. */
 interface Mark {
   call: number;
+  /** Its session, agent and id, where it has an id. */
+  key: string | null;
   holder: string;
   session: string;
   /** The turn it was made in, by its id where the host gives one. */
@@ -78,6 +80,9 @@ interface Mark {
 
 /** The files read before an edit, listed at most. */
 const BEFORE = 10;
+
+/** The tools that run shell commands. */
+const SHELLS = new Set(["Bash", "exec_command", "shell", "local_shell"]);
 
 const COUNT: Record<Touch, "reads" | "searches" | "edits"> = { read: "reads", search: "searches", edit: "edits" };
 
@@ -102,11 +107,10 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
   const present = new Set(found.map((s) => s.id));
   const hostOf = new Map(found.map((s) => [s.id, s.host]));
   const original = originals(present, holders(found));
-  const wanted = byCalls(
-    found,
-    (c, _line, holds) => holds === "response" && c.calls.some((x) => x.name === null || mayTouch(x.name)),
-  );
   const marks: Mark[] = [];
+  // The calls of file tools that failed, which touched nothing; a shell
+  // command that failed may have run some of its commands, and counts.
+  const failed = new Set<string>();
   const seenCalls = new Set<string>();
   const asking = currentTurn(o);
   const firsts = new Firsts();
@@ -116,9 +120,11 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
     if (holder === null) return;
     asking.see(r);
     firsts.add(r);
+    if (r.type === "result" && r.outcome === "error" && r.call !== null && !SHELLS.has(r.tool ?? ""))
+      failed.add(`${r.session}\0${r.agent}\0${r.call}`);
     if (r.type !== "call" || !inTime(r.t)) return;
-    if (r.id !== null) {
-      const key = `${r.session}\0${r.agent}\0${r.id}`;
+    const key = r.id === null ? null : `${r.session}\0${r.agent}\0${r.id}`;
+    if (key !== null) {
       if (seenCalls.has(key)) return;
       seenCalls.add(key);
     }
@@ -126,12 +132,12 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
     if (!got.length) return;
     calls++;
     for (const { path: p, touch } of got)
-      marks.push({ call: calls, holder, session: r.session, turn: r.turn, t: r.t, path: p, touch });
+      marks.push({ call: calls, key, holder, session: r.session, turn: r.turn, t: r.t, path: p, touch });
   };
   try {
     const got = scoped(
       o,
-      (sources, want) => readAll(sources, want ? onRecord : null, want ? wanted : () => false, { lean: true }),
+      (sources, want) => readAll(sources, want ? onRecord : null, () => want, { lean: true }),
       found,
     );
     const ids = new Set(got.sessions.map((s) => s.id));
@@ -139,7 +145,9 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
     const sessionOf = (m: Mark) => got.known.get(m.session) ?? got.known.get(m.holder);
     const shown = (m: Mark) => redact(shownPath(m.path, sessionOf(m)?.cwd ?? null));
     const project = (m: Mark) => sessionOf(m)?.project ?? "";
-    const kept = marks.filter((m) => ids.has(m.holder) && !asking.asks(m.holder, m.t));
+    const kept = marks
+      .filter((m) => ids.has(m.holder) && !asking.asks(m.holder, m.t) && !(m.key !== null && failed.has(m.key)))
+      .sort((a, b) => a.t - b.t || a.call - b.call);
     const counted = kept.filter((m) => (!touches.size || touches.has(m.touch)) && (!asked || asked(m.path)));
     const current = currentOf(o, got.sessions);
     const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
@@ -214,10 +222,10 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
       const before: string[] = [];
       for (const m of kept)
         if (
+          edit.turn !== null &&
           m.session === m0.session &&
           m.turn === edit.turn &&
-          m.t <= edit.t &&
-          m.call < edit.call &&
+          (m.t < edit.t || (m.t === edit.t && m.call < edit.call)) &&
           m.touch !== "edit" &&
           !asked(m.path)
         ) {

@@ -17,24 +17,30 @@ import { session } from "./fixture/make.ts";
 
 const A = "bbbb0001-0000-4000-8000-000000000001",
   B = "bbbb0002-0000-4000-8000-000000000002",
-  C = "bbbb0003-0000-4000-8000-000000000003";
+  C = "bbbb0003-0000-4000-8000-000000000003",
+  D = "bbbb0004-0000-4000-8000-000000000004";
 const T = (h: number, m = 0, s = 0) =>
   `2026-12-01T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.000Z`;
 
-let tmp: string, shop: string, other: string;
+const D2 = (h: number, m = 0, s = 0) => T(h, m, s).replace("2026-12-01", "2026-12-02");
+/** The first day's sessions; the lab's are the next day's. */
+const FIRST = Date.parse("2026-12-02T00:00:00Z") / 1000;
+
+let tmp: string, shop: string, other: string, lab: string;
 const saved = { HOME: process.env.HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
 const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 
-function put(home: string, cwd: string, id: string, lines: readonly unknown[]): void {
-  const file = path.join(home, ".claude", "projects", folderOf(cwd), `${id}.jsonl`);
+function put(home: string, cwd: string, id: string, lines: readonly unknown[], sub = ""): void {
+  const folder = path.join(home, ".claude", "projects", folderOf(cwd));
+  const file = sub ? path.join(folder, id, "subagents", `${sub}.jsonl`) : path.join(folder, `${id}.jsonl`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, lines.map((l) => JSON.stringify(l) + "\n").join(""));
-  const last = new Date(T(18));
+  const last = new Date(D2(18));
   fs.utimesSync(file, last, last);
 }
 
 const got = (o: FilesOptions = {}) => {
-  const a = files({ all: true, ...o });
+  const a = files({ all: true, until: FIRST, ...o });
   assert.ok(!isMissing(a), JSON.stringify(a));
   return a as FilesAnswer;
 };
@@ -46,6 +52,7 @@ before(() => {
   process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
   shop = path.join(home, "shop");
   other = path.join(home, "other");
+  lab = path.join(home, "lab");
 
   // A: a first turn that reads around before it edits the price, then a
   // second that reads it again and writes notes.
@@ -79,6 +86,27 @@ before(() => {
     .call(T(14, 0, 5), "toolu_c1", "Read", { file_path: path.join(other, "lib/price.ts") })
     .result(T(14, 0, 6), "toolu_c1", "x");
   put(home, other, C, c.lines);
+
+  // D: a subagent reads before the agent edits, in the same turn; a write
+  // that failed.
+  const d = session(D, lab)
+    .prompt(D2(9), "Change z", { promptId: "d1" })
+    .call(D2(9, 0, 5), "toolu_d1", "Agent", { description: "Look", prompt: "Look at x" })
+    .result(D2(9, 2), "toolu_d1", "Done.", false, {
+      promptId: "d1",
+      toolUseResult: { status: "completed", agentId: "look" },
+    })
+    .call(D2(9, 3), "toolu_d2", "Write", { file_path: path.join(lab, "lib/y.ts"), content: "y" })
+    .result(D2(9, 3, 1), "toolu_d2", "Permission denied", true, { promptId: "d1" })
+    .call(D2(9, 4), "toolu_d3", "Edit", { file_path: path.join(lab, "lib/z.ts"), old_string: "a", new_string: "b" })
+    .result(D2(9, 4, 1), "toolu_d3", "ok", false, { promptId: "d1" });
+  put(home, lab, D, d.lines);
+  const look = session(D, lab, { tag: "s" })
+    .prompt(D2(9, 0, 10), "Look at x", { isSidechain: true, promptId: "d1" })
+    .call(D2(9, 0, 20), "toolu_s1", "Read", { file_path: path.join(lab, "lib/x.ts") }, { sidechain: true })
+    .result(D2(9, 0, 21), "toolu_s1", "x", false, { isSidechain: true, promptId: "d1" })
+    .lines.map((l) => (typeof l === "object" ? { ...l, promptId: "d1" } : l));
+  put(home, lab, D, look, "agent-look");
 });
 
 after(() => {
@@ -158,5 +186,24 @@ test("calls --file keeps the calls that touched the file", () => {
   assert.deepEqual(
     notes.calls!.map((c) => c.ref.split("/").at(-1)),
     ["toolu_a6"],
+  );
+});
+
+test("a call of a file tool that failed touched nothing", () => {
+  const a = files({ project: "lab" }) as FilesAnswer;
+  assert.deepEqual(
+    a.files!.map((f) => [f.path, f.reads, f.edits]),
+    [
+      ["lib/z.ts", 0, 1],
+      ["lib/x.ts", 1, 0],
+    ],
+  );
+});
+
+test("what a subagent read in the turn, before the edit, is read before it", () => {
+  const a = files({ project: "lab", files: ["lib/z.ts"] }) as FilesAnswer;
+  assert.deepEqual(
+    a.sessions!.map((s) => [s.session, s.before]),
+    [[`claude:${D}`, ["lib/x.ts"]]],
   );
 });

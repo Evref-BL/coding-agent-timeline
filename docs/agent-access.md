@@ -365,7 +365,8 @@ where a session's report merges them.
   subagents'.
 - `--failed` keeps the calls that failed.
 - `--file PATH` keeps the calls that read, searched or edited that file, as
-  [`files`](#files) finds them; given again, either.
+  [`files`](#files) finds them; given again, either. On a page, it needs
+  the calls' arguments, which a page holds with `depth`.
 - On a page, a call's class is the one its page gave; its pattern is made
   from its message.
 - `--by DIM` counts them instead, by `tool`, `day`, `week`, `hour`,
@@ -418,16 +419,19 @@ sessions, files and calls kept.
 A call's files are those its arguments name:
 
 - a file tool's: Claude Code's Read, Edit, Write, Grep and the like, Codex's
-  patches, a moved file's new name too, and the tools of MCP servers of
-  files, such as `read_file` or `edit_file`;
+  patches, a moved file's new name too, and the tools of the MCP servers of
+  this machine's files, such as `filesystem`'s `read_file`;
 - a shell command's, where its words name them plainly: `cat`, `head`,
   `sed -n` and the like read; `rg`, `grep`, `find` and `ls` search the paths
   they are given, not their pattern; `sed -i`, `tee` and a `>` to a file
-  edit. A `cd` before them is followed. A word with a variable, a
-  substitution or a glob names no file, and other programs name none.
+  edit. A word with a variable, a substitution, a glob or braces names no
+  file, nor do other programs, nor what `xargs` runs.
 
-A path is whole from the folder the call ran in. A search of the folder the
-tool runs in, with no path given, names no file.
+A path is whole from the folder the call ran in, and from the folder a `cd`
+before it went to. After a `cd` to a folder no word names plainly, as
+`cd "$TMPDIR"` or `cd -`, a relative path names no file. A search with no
+path given names no file. A call of a file tool that failed touched
+nothing; a shell command that failed counts, as some of it may have run.
 
 - `--file PATH` answers the sessions that touched that file instead, the
   last first. A whole path, or one from `~`, asks of that file alone;

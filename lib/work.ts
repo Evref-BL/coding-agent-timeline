@@ -58,7 +58,7 @@ import { localDay, when } from "./time.ts";
 
 /** A read's selection of the lines it may do without, each judged by what
  * its host's reader says of its calls, from its bytes. */
-export function byCalls(
+function byCalls(
   found: SessionSource[],
   wanted: (calls: LineCalls, line: Buffer, holds: LineHolds, host: HostName) => boolean,
 ): LineSelection {

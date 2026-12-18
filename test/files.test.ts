@@ -122,3 +122,72 @@ test("a file asked for matches its whole path, or any path ending with it", () =
   assert.ok(fileMatcher(["./lib/"])!("/work/shop/lib"));
   assert.equal(fileMatcher([" "]), null);
 });
+
+test("after a cd to a folder no word names plainly, a relative path names no file", () => {
+  const bash = (command: string) => touches("Bash", { command });
+  assert.deepEqual(bash('cd "$TMPDIR" && cat price.ts /etc/hosts'), ["read /etc/hosts"]);
+  assert.deepEqual(bash("cd $(git rev-parse --show-toplevel) && cat a.ts"), []);
+  assert.deepEqual(bash("cd - && cat a.ts"), []);
+  assert.deepEqual(bash("pushd lib && popd && cat a.ts"), []);
+  assert.deepEqual(bash("cd && cat a.ts"), []);
+  // A subshell's cd is left where it ends; a cd to a whole path is known.
+  assert.deepEqual(bash("(cd $X && ls) && cat a.ts"), ["read /work/shop/a.ts"]);
+  assert.deepEqual(bash("cd $X && cd /work/other && cat a.ts"), ["read /work/other/a.ts"]);
+  // Where the call's folder is not known, a cd from it to a relative folder
+  // is not either.
+  assert.deepEqual(touches("Bash", { command: "cd lib && cat a.ts" }, null), []);
+  assert.deepEqual(touches("Bash", { command: "cd /abs && cat a.ts" }, null), ["read /abs/a.ts"]);
+});
+
+test("an option's value is no file, nor the pattern an option did not give", () => {
+  const bash = (command: string) => touches("Bash", { command });
+  assert.deepEqual(bash("fd -e ts price src"), ["search /work/shop/src"]);
+  assert.deepEqual(bash("fd -e ts -x cat {}"), []);
+  assert.deepEqual(bash("grep -rn --include '*.ts' total lib"), ["search /work/shop/lib"]);
+  assert.deepEqual(bash("grep -rn --exclude-dir node_modules total lib"), ["search /work/shop/lib"]);
+  assert.deepEqual(bash("rg -r '$1' 'foo(\\d)' src"), ["search /work/shop/src"]);
+  assert.deepEqual(bash("rg -d 2 total src"), ["search /work/shop/src"]);
+  assert.deepEqual(bash("ls -I node_modules lib"), ["search /work/shop/lib"]);
+  assert.deepEqual(bash("less +G log.txt && more +10 a.txt && less -p foo b.txt"), [
+    "read /work/shop/log.txt",
+    "read /work/shop/a.txt",
+    "read /work/shop/b.txt",
+  ]);
+  assert.deepEqual(bash("sed -i .bak 's/a/b/' f.ts"), ["edit /work/shop/f.ts"]);
+  assert.deepEqual(bash("sed -I '' 's/a/b/' f.ts"), ["edit /work/shop/f.ts"]);
+  assert.deepEqual(bash("sed -i 's/a/b/' f.ts"), ["edit /work/shop/f.ts"]);
+});
+
+test("a comparison is no redirection", () => {
+  const bash = (command: string) => touches("Bash", { command });
+  assert.deepEqual(bash("if (( n > 5 )); then cat a.ts; fi"), ["read /work/shop/a.ts"]);
+  assert.deepEqual(bash("[[ $n > 10 ]] && echo big"), []);
+  assert.deepEqual(bash("(( count > limit )) || echo x > out.txt"), ["edit /work/shop/out.txt"]);
+});
+
+test("a word that names no file plainly, or a device, names none", () => {
+  const bash = (command: string) => touches("Bash", { command });
+  assert.deepEqual(bash("ls | xargs -I{} cat {}"), []);
+  assert.deepEqual(bash("find . -name x | xargs -I % cat %"), ["search /work/shop"]);
+  assert.deepEqual(bash("cat lib/{a,b}.ts"), []);
+  assert.deepEqual(bash("cat a.ts>b.ts"), []);
+  assert.deepEqual(bash("cat ~other/a.ts"), []);
+  assert.deepEqual(bash("echo x | tee /dev/stderr && head -c 32 /dev/urandom"), []);
+});
+
+test("a command Codex ran without a shell takes its words as given", () => {
+  assert.deepEqual(touches("exec_command", { cmd: ["cat", "my notes.md"] }), ["read /work/shop/my notes.md"]);
+  assert.deepEqual(touches("shell", { command: ["rg", "-n", "price total", "src"] }), ["search /work/shop/src"]);
+});
+
+test("only an MCP server of this machine's files touches them", () => {
+  assert.deepEqual(touches("mcp__claude-artifacts__read_file", { slug: "x", path: "index.html" }), []);
+  assert.deepEqual(touches("mcp__gitlab__search_files", { path: "lib" }), []);
+  assert.deepEqual(touches("mcp__plugin_x_filesystem__write_file", { path: "/work/a.ts" }), ["edit /work/a.ts"]);
+});
+
+test("a file asked for above the folder matches from where it names one", () => {
+  assert.ok(fileMatcher(["../lib/a.ts"])!("/work/shop/lib/a.ts"));
+  assert.throws(() => fileMatcher(["."]), /takes a file/);
+  assert.throws(() => fileMatcher(["../"]), /takes a file/);
+});
