@@ -118,23 +118,27 @@ test("the live page shows first the sessions at work, built before a page opens,
   const data = async () =>
     (await (await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })).json()) as LiveAnswer;
   try {
-    // No page has opened yet.
-    let got = await data();
-    for (let i = 0; i < 300 && got.version === 0; i++) {
-      await new Promise((done) => setTimeout(done, 20));
-      got = await data();
-    }
-    assert.equal(got.version, 1);
+    // The first build asks for the sessions changed lately: the one at work.
+    const ask = { since: now - 3600, until: now, github: false, plugins: [], records: dir, cwd: dir };
+    const first = JSON.parse((await dataNow({ ...ask, changed: now - 600 }, () => null))!) as PageData;
     assert.deepEqual(
-      got.data?.sessions.map((s) => s.uid ?? s.id),
+      first.sessions.map((s) => s.uid ?? s.id),
       ["work"],
     );
-    assert.equal(got.whole, false);
+    // No page has opened yet. The whole window comes second; the first version
+    // may come and go between two looks, and holds the session at work alone.
+    let got = await data();
     for (let i = 0; i < 300 && !got.whole; i++) {
+      if (got.data)
+        assert.deepEqual(
+          got.data.sessions.map((s) => s.uid ?? s.id),
+          ["work"],
+        );
       await new Promise((done) => setTimeout(done, 20));
       got = await data();
     }
     assert.equal(got.whole, true);
+    assert.equal(got.version, 2);
     assert.deepEqual(got.data?.sessions.map((s) => s.uid ?? s.id).sort(), ["done", "work"]);
   } finally {
     await served.close();
