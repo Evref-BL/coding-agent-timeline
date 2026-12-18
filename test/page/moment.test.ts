@@ -15,7 +15,7 @@ async function pointAndPress(of: number) {
   const box = (await page.locator("#tl").boundingBox())!;
   await page.mouse.move(box.x + box.width * of, box.y + box.height / 2);
   await page.keyboard.press("p");
-  await moment().locator("canvas").waitFor();
+  await moment().locator("canvas.stage").waitFor();
 }
 
 test("P shows the picture of the moment pointed at, and Esc gives the timeline back", async () => {
@@ -28,7 +28,7 @@ test("P shows the picture of the moment pointed at, and Esc gives the timeline b
   // Its picture is drawn.
   assert.ok(
     await moment()
-      .locator("canvas")
+      .locator("canvas.stage")
       .evaluate(
         (c: HTMLCanvasElement) => new Set(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data).size > 20,
       ),
@@ -56,7 +56,7 @@ test("a moment where nothing happens is that moment, kept while the range leaves
   assert.ok(early > 0 && later > early, `${early} then ${later}`);
   // Its time, in words, with its day.
   assert.match((await position().getAttribute("aria-valuetext"))!, /\d{4}/);
-  assert.match((await moment().locator("canvas").getAttribute("aria-label"))!, /: no call runs\.$/);
+  assert.match((await moment().locator(".parts").getAttribute("aria-label"))!, /: no call runs\.$/);
   // A range without that time, then one with it again: the picture is back at it.
   await press("Week");
   await press("All");
@@ -85,7 +85,7 @@ test("Moment opens at the range's start, plays on, and follows the range", async
     (before) => document.querySelector<HTMLInputElement>("#moment [type=range]")!.max !== before,
     length,
   );
-  assert.ok(await moment().locator("canvas").isVisible());
+  assert.ok(await moment().locator(".parts").isVisible());
   assert.deepEqual(errors, []);
 });
 

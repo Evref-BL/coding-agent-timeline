@@ -1,5 +1,5 @@
-// Play, in Export: the export as a film, its controls and transcript, and
-// what saving or sharing it gives. test/film.test.ts tests its story and time.
+// Play, beside the range and in Export: the export as a film, its controls
+// and transcript, and what saving or sharing it gives. test/film.test.ts tests its story and time.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -58,7 +58,7 @@ test("Play plays what Export holds, and Close gives the page back", async () => 
   // Its picture is drawn.
   assert.ok(
     await film()
-      .locator("canvas")
+      .locator("canvas.stage")
       .evaluate(
         (c: HTMLCanvasElement) => new Set(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data).size > 20,
       ),
@@ -80,6 +80,24 @@ test("Play plays what Export holds, and Close gives the page back", async () => 
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector<HTMLDialogElement>("dialog.filmView")?.open);
   assert.equal(await page.evaluate(() => document.activeElement!.id), "expBtn");
+  assert.deepEqual(errors, []);
+});
+
+test("Play beside the range plays the film of what is in view, as Export holds it", async () => {
+  await press("All");
+  await page.locator("#playBtn").click();
+  await film().waitFor();
+  // It plays as it opens.
+  await page.waitForFunction(
+    () => Number(document.querySelector<HTMLInputElement>(".filmView [type=range]")!.value) > 0,
+  );
+  assert.equal(await button("play").innerText(), "Pause");
+  await film().locator(".words summary").click();
+  await film().locator(".words li").first().waitFor();
+  assert.equal(await film().locator(".words li.call").count(), fixture.calls.length / 8);
+  await button("close").click();
+  await page.waitForFunction(() => !document.querySelector<HTMLDialogElement>("dialog.filmView")?.open);
+  assert.equal(await page.evaluate(() => document.activeElement!.id), "playBtn");
   assert.deepEqual(errors, []);
 });
 
@@ -199,12 +217,12 @@ test("the film follows the page's theme", async () => {
   await playing();
   const corner = () =>
     film()
-      .locator("canvas")
+      .locator("canvas.top")
       .evaluate((c: HTMLCanvasElement) => Array.from(c.getContext("2d")!.getImageData(2, 2, 1, 1).data.slice(0, 3)));
   const light = await corner();
   await page.emulateMedia({ colorScheme: "dark" });
   await page.waitForFunction((light) => {
-    const c = document.querySelector<HTMLCanvasElement>(".filmView canvas")!;
+    const c = document.querySelector<HTMLCanvasElement>(".filmView canvas.top")!;
     return c.getContext("2d")!.getImageData(2, 2, 1, 1).data[0] !== light[0];
   }, light);
   assert.ok((await corner())[0] < light[0]);

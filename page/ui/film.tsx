@@ -11,10 +11,10 @@ import { blankedWhole, redactor } from "../../lib/redact.ts";
 import { D, REPORT } from "../data.ts";
 import { $ } from "../dom.ts";
 import { opens } from "../open.ts";
-import { exportHtml, saveExport } from "../export.ts";
+import { exportHtml, makeExport, saveExport } from "../export.ts";
 import { filmOf, positionOf, storyOf, timeOf, type Film } from "../film.ts";
 import { copyLink, linking } from "../links.ts";
-import { coloursOf, draw, pictureInWords, SIZE, type Look } from "../picture.ts";
+import { coloursOf, drawPart, heightOf, pictureInWords, SIZE, stageEnd, type Look, type Part } from "../picture.ts";
 import { colorsRead } from "../state.ts";
 import { videoOf } from "../video.ts";
 import { render } from "./render.ts";
@@ -27,6 +27,8 @@ interface Shown {
   title: string;
   /** In seconds, when one was chosen. */
   length?: number;
+  /** Whether it plays as it opens. */
+  play?: boolean;
 }
 const shown = signal<Shown | null>(null);
 opens(shown);
@@ -35,8 +37,8 @@ let back: HTMLElement | null = null;
 /** The video being made, which closing the film stops. */
 let making: AbortController | null = null;
 
-/** Plays the film of `data`, an export, over the page. */
-export function openFilm(data: PageData, from: HTMLElement | null = null) {
+/** Shows the film of `data`, an export, over the page, playing where `play` says. */
+export function openFilm(data: PageData, from: HTMLElement | null = null, play = false) {
   env.adopt($("filmView"), from);
   closePopover("exp");
   back = from;
@@ -44,7 +46,7 @@ export function openFilm(data: PageData, from: HTMLElement | null = null) {
   // shows the film does not tell whose it is either.
   const { who: _who, ...blanked } = blankedWhole(data, redactor(D.who));
   const film = blanked.init?.film;
-  shown.value = { id: ++opened, data: blanked, title: film?.title || titleOf(blanked), length: film?.length };
+  shown.value = { id: ++opened, data: blanked, title: film?.title || titleOf(blanked), length: film?.length, play };
 }
 
 /** Takes the film away, and stops the video being made. */
@@ -213,25 +215,38 @@ function FilmDialog({ s }: { s: Shown }) {
           {said.text}
         </p>
       )}
-      <Player film={film} look={look} label={`The film of ${look.title}, whose transcript is below`} told />
+      <Player
+        film={film}
+        look={look}
+        label={`The film of ${look.title}, whose transcript is below`}
+        told
+        playing={s.play}
+      />
     </dialog>
   );
 }
 
 const SPEEDS = [0.5, 1, 2, 4];
 
-/** Draws a film's picture at a position on a canvas, with as many pixels as the screen shows of it. */
-function paint(canvas: HTMLCanvasElement | null, film: Film, look: Look, position: number) {
-  if (!canvas) return;
-  const width = Math.round(canvas.clientWidth * (env.window.devicePixelRatio || 1)) || SIZE.width;
-  const height = Math.round((width * SIZE.height) / SIZE.width);
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.setAttribute("width", String(width));
-    canvas.setAttribute("height", String(height));
+const PARTS: Part[] = ["top", "stage", "bottom"];
+
+/** Draws a film's picture at a position, a part on each canvas, with as many pixels as the screen shows of it. */
+function paint(canvases: HTMLCanvasElement[], film: Film, look: Look, position: number, end: number) {
+  const shown = canvases[0]?.clientWidth;
+  if (!shown) return;
+  const width = Math.round(shown * (env.window.devicePixelRatio || 1));
+  const scale = width / SIZE.width;
+  for (const [place, canvas] of canvases.entries()) {
+    const part = PARTS[place];
+    const height = Math.round(heightOf(part, end) * scale);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.setAttribute("width", String(width));
+      canvas.setAttribute("height", String(height));
+    }
+    const context = canvas.getContext("2d")!;
+    context.setTransform(scale, 0, 0, height / heightOf(part, end), 0, 0);
+    drawPart(context, part, film, Math.min(position, film.length), look, end);
   }
-  const context = canvas.getContext("2d")!;
-  context.setTransform(width / SIZE.width, 0, 0, height / SIZE.height, 0, 0);
-  draw(context, film, Math.min(position, film.length), look);
 }
 
 interface Played {
@@ -247,10 +262,12 @@ interface Played {
   onAt?: (time: number) => void;
   /** Whether its transcript is under it. */
   told?: boolean;
+  /** Whether it plays as it comes. */
+  playing?: boolean;
 }
 
-/** A film's picture and controls. */
-export function Player({ film, look, label, said, at, onAt, told }: Played) {
+/** A film's picture, which leaves nothing out, and its controls. */
+export function Player({ film, look, label, said, at, onAt, told, playing: playsFirst = false }: Played) {
   const startOf = (of: Film) => (at === undefined ? 0 : positionOf(of, at()));
   // Another cut of the same work starts over, or at the time it was at.
   const [cut, setCut] = useState(() => ({ film, start: startOf(film) }));
@@ -260,10 +277,12 @@ export function Player({ film, look, label, said, at, onAt, told }: Played) {
     setCut({ film, start });
     setPosition(start);
   }
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState(playsFirst);
   const [speed, setSpeed] = useState(1);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const latestRef = useRef({ film, look, position });
+  const parts = useRef<HTMLDivElement>(null);
+  const end = useMemo(() => stageEnd(film), [film]);
+  const canvases = () => [...(parts.current?.querySelectorAll("canvas") ?? [])];
+  const latestRef = useRef({ film, look, position, end });
   const ended = position >= film.length;
   useEffect(() => {
     if (!playing) return;
@@ -285,19 +304,19 @@ export function Player({ film, look, label, said, at, onAt, told }: Played) {
     if (ended) setPlaying(false);
   }, [ended]);
   useLayoutEffect(() => {
-    latestRef.current = { film, look, position };
-    paint(canvas.current, film, look, position);
-  }, [film, look, position]);
+    latestRef.current = { film, look, position, end };
+    paint(canvases(), film, look, position, end);
+  }, [film, look, position, end]);
   // Only a move tells the time: a cut that does not reach the time keeps it, for the next.
   useEffect(() => {
     if (position !== cut.start) onAt?.(timeOf(film, position));
   }, [film, position, onAt, cut]);
   useLayoutEffect(() => {
     const observer = new env.ResizeObserver(() => {
-      const { film, look, position } = latestRef.current;
-      paint(canvas.current, film, look, position);
+      const { film, look, position, end } = latestRef.current;
+      paint(canvases(), film, look, position, end);
     });
-    observer.observe(canvas.current);
+    observer.observe(parts.current);
     return () => observer.disconnect();
   }, []);
   const play = () => {
@@ -309,12 +328,18 @@ export function Player({ film, look, label, said, at, onAt, told }: Played) {
   return (
     <div class="film">
       <div class="picture">
-        <canvas
-          ref={canvas}
+        {/* The stage scrolls between the header and what is said, which stay in view. */}
+        <div
+          class="parts"
+          ref={parts}
           role="img"
           aria-label={said && !playing ? `${label}. ${pictureInWords(film, position, look.zone)}` : label}
           onClick={play}
-        />
+        >
+          {PARTS.map((part) => (
+            <canvas key={part} class={part} />
+          ))}
+        </div>
         {/* Its first picture looks like any other. The button below says it to who does not see this. */}
         {position === 0 && !playing && <span class="start" aria-hidden="true" />}
       </div>
@@ -458,9 +483,11 @@ function minutes(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/** Puts the film's dialog in its place, shown while there is a film. */
+/** Puts the film's dialog in its place, shown while there is a film, and Play beside the range. */
 export function mountFilm() {
   render(<FilmView />, $("filmView"));
+  // The film of what is in view, as Export would hold it.
+  $("playBtn").onclick = () => openFilm(makeExport().data, $("playBtn"), true);
 }
 // A surface taken out takes the film away, closed, and stops its video.
 env.onLeave(closeFilm);

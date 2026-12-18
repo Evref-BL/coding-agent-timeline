@@ -571,13 +571,28 @@ input[type="search"] {
   width: min(100% - 32px, (100dvh - 150px) * 16 / 9, 1280px);
   margin: 12px auto 24px;
 }
-.film canvas {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
+.film .parts {
+  max-height: calc(100dvh - 150px);
+  overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 8px;
   cursor: pointer;
+}
+.film canvas {
+  display: block;
+  width: 100%;
+}
+/* The header and what is said stay in view while the stage scrolls. */
+.film .top,
+.film .bottom {
+  position: sticky;
+  z-index: 1;
+}
+.film .top {
+  top: 0;
+}
+.film .bottom {
+  bottom: 0;
 }
 .film .picture {
   position: relative;
@@ -1507,8 +1522,9 @@ main.panel-folded .panel-box {
   display: grid;
   place-items: center;
 }
-.moment canvas {
+.moment .parts {
   width: min(100cqw, 100cqh * 16 / 9);
+  max-height: 100cqh;
 }
 #momentBtn[aria-pressed="true"],
 #alignBtn[aria-pressed="true"] {

@@ -1,8 +1,9 @@
 {
   // What drives a browser: the page's tests and scripts/, Node code that
-  // runs code in the page too, and the test of what shares by a link.
+  // runs code in the page too, the test of what shares by a link, and the
+  // test of the film's picture, which draws with the page's types.
   "extends": "../../tsconfig.json",
   "compilerOptions": { "lib": ["es2023", "dom", "dom.iterable"] },
-  "include": [".", "../share.test.ts", "../../scripts", "../../playwright.config.ts"],
+  "include": [".", "../share.test.ts", "../picture.test.ts", "../../scripts", "../../playwright.config.ts"],
   "exclude": []
 }

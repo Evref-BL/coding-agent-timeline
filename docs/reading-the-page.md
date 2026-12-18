@@ -39,10 +39,9 @@ in its code:
 ## The header
 
 The header holds the title, the line that counts all the data, and the
-controls: the range, the zoom, the rows' height, the project, the filter, the
-search, and
-the buttons the sections below detail, such as **Locations**, **Align**,
-**Moment**, **Order** and **Export**. The button beside ‹ › folds it, and the
+controls: the range and **Play** beside it, the zoom, the rows' height, the
+project, the filter, the search, and the buttons the sections below detail,
+such as **Locations**, **Align**, **Moment**, **Order** and **Export**. The button beside ‹ › folds it, and the
 counts, the legend and the range strip under it, into its title line. The
 page remembers it.
 
@@ -601,12 +600,18 @@ service, or takes the button away.
 
 ### Play it as a film
 
-**Play** shows what the export holds as a film: the sessions and their
-subagents at work, what each one calls, the resources the calls go to, such
-as Pharo images, and the commits and pull requests the sessions made. What was
-said comes as captions, as many as there is time to read. The film holds only
-what the export holds, blanked as a link is: a part left out in the dialog is
-not in the film either.
+**Play**, beside the range or in the Export dialog, plays what is in view as a
+film: the sessions and their subagents at work, what each one calls, the
+resources the calls go to, such as Pharo images, and the commits and pull
+requests the sessions made. What was said comes as captions, as many as there
+is time to read. The film holds only what the export holds, blanked as a link
+is: a part left out in the dialog is not in the film either.
+
+The page shows every session, subagent and resource, and every commit and
+pull request made so far. Where they do not fit, the picture scrolls between
+its header and its captions, which stay in view. A video has one size: it
+leaves out the sessions and resources that rested the longest, and says how
+many.
 
 - **Length** makes the film last as long as you choose. By default it takes
   the time needed to read the captions, and 3 minutes at most.

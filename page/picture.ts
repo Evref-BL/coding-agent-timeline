@@ -1,5 +1,6 @@
-// A film's picture at a position, drawn from nothing but that position: what
-// plays is what a video saves, but for the time zone.
+// A film's picture at a position, drawn from nothing but that position. A
+// video holds it at its size, and leaves out what its stage has no room for;
+// the page shows it in parts, its stage as tall as all of it needs.
 
 import {
   CALL_MS,
@@ -61,6 +62,15 @@ const SAID_WIDTH = { person: 4, agent: 2 };
 const ROW = 24;
 const MOVE_MS = 350;
 const MORE = 18;
+/** Where the stage's part starts, under the header, as the page shows it apart. */
+const STAGE_PART = 92;
+
+/** A picture's parts, top to bottom: the page scrolls the stage between the other two. */
+export type Part = "top" | "stage" | "bottom";
+
+/** How tall each part is, its stage ending at `end`. */
+export const heightOf = (part: Part, end: number) =>
+  part === "top" ? STAGE_PART : part === "stage" ? end - STAGE_PART : SIZE.height - STAGE.bottom;
 
 type Canvas = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -140,19 +150,58 @@ interface Moment {
   formats: Formats;
 }
 
-export function draw(canvas: Canvas, film: Film, position: number, look: Look): void {
-  const colours = look.colours;
+function momentOf(film: Film, position: number, zone?: string): Moment {
   const index = indexOf(film);
   const { come, running } = runningAt(film, position, index);
-  const at: Moment = { position, now: timeOf(film, position), come, running, index, formats: formatsIn(look.zone) };
+  return { position, now: timeOf(film, position), come, running, index, formats: formatsIn(zone) };
+}
+
+/** The picture at its size, as a video holds it: what its stage has no room for is left out. */
+export function draw(canvas: Canvas, film: Film, position: number, look: Look): void {
+  const colours = look.colours;
+  const at = momentOf(film, position, look.zone);
   canvas.textBaseline = "alphabetic";
   canvas.globalAlpha = 1;
   canvas.fillStyle = colours.page;
   canvas.fillRect(0, 0, SIZE.width, SIZE.height);
   drawHeader(canvas, film, at, look.title, colours);
-  drawStage(canvas, film, at, colours);
+  drawStage(canvas, film, at, colours, STAGE.bottom, false);
   drawSpeech(canvas, film, position, colours);
   drawStrip(canvas, film, at, colours);
+}
+
+/** A part of the picture that leaves nothing out, its stage ending at `end`, which `stageEnd` gives, at its canvas's origin. */
+export function drawPart(canvas: Canvas, part: Part, film: Film, position: number, look: Look, end: number): void {
+  const colours = look.colours;
+  const at = momentOf(film, position, look.zone);
+  const top = part === "top" ? 0 : part === "stage" ? STAGE_PART : STAGE.bottom;
+  canvas.save();
+  canvas.translate(0, -top);
+  canvas.textBaseline = "alphabetic";
+  canvas.globalAlpha = 1;
+  canvas.fillStyle = colours.page;
+  canvas.fillRect(0, top, SIZE.width, heightOf(part, end));
+  if (part === "top") drawHeader(canvas, film, at, look.title, colours);
+  else if (part === "stage") drawStage(canvas, film, at, colours, end, true);
+  else {
+    drawSpeech(canvas, film, position, colours);
+    drawStrip(canvas, film, at, colours);
+  }
+  canvas.restore();
+}
+
+/** Where a stage that leaves nothing out ends, for the whole film: as tall as
+ * its end needs, each card at its size with one row of calls, and never less
+ * tall than a video's. */
+export function stageEnd(film: Film): number {
+  const { actors, things, outcomes } = stageOf(film, momentOf(film, film.length));
+  const gap = 10;
+  const tall = (cards: Card[]) =>
+    cards.reduce((sum, card) => sum + card.height + Math.min(card.rows, 1) * ROW + gap, 0);
+  // The list's heading, its rows and what the last one hangs below its line.
+  const list = outcomes.length === 0 ? 0 : 22 + outcomes.length * ROW + 12;
+  const right = things.length === 0 ? list : tall(things) + (list && list + 8);
+  return Math.ceil(Math.max(STAGE.bottom, STAGE.top + tall(actors), STAGE.top + right));
 }
 
 /** How many calls have come at a position, and those that run then. */
@@ -247,6 +296,8 @@ interface Card {
   /** Its height without the rows that it has room for. */
   height: number;
   rows: number;
+  /** The rows its calls so far fill. */
+  filled: number;
   /** When it came, to make its place smoothly. */
   since: number;
   /** When it last did something: what rested the longest leaves its place to others. */
@@ -260,7 +311,8 @@ interface Card {
 /** The most calls a card shows: those of 13 rows, and the one that comes. */
 const SHOWN_CALLS = 16;
 
-function drawStage(canvas: Canvas, film: Film, at: Moment, c: Colours): void {
+/** The cards of the stage at a moment, and the commits and pull requests made by then; drawn on `canvas` in `c`. */
+function stageOf(film: Film, at: Moment, canvas?: Canvas, c?: Colours) {
   const { story } = film;
   const { position, now, come, running, index } = at;
   const actorBoxes = new Map<number, Box>();
@@ -283,11 +335,13 @@ function drawStage(canvas: Canvas, film: Film, at: Moment, c: Colours): void {
       {
         height: 52,
         rows: Math.min(all.length, 13),
+        filled: Math.min(shown, 13),
         since: small ? since : 0,
         last: Math.max(its.at(-1)?.shown[1] ?? 0, spoke.at(-1)?.from ?? 0),
         indent: small ? 28 : 0,
         place: (box) => actorBoxes.set(place, box),
         draw: (width, height) => {
+          if (!canvas || !c) return;
           const what = small ? "subagent" : [hostName(actor.host), actor.project].filter(Boolean).join(" · ");
           const used = write(canvas, what, width - 16, 28, {
             font: `14px ${SANS}`,
@@ -320,31 +374,47 @@ function drawStage(canvas: Canvas, film: Film, at: Moment, c: Colours): void {
       {
         height: 70,
         rows: 0,
+        filled: 0,
         since: film.calls[all[0]].shown[0],
         last: call.shown[1],
         indent: 0,
         place: (box) => thingBoxes.set(place, box),
-        draw: (width) => drawThing(canvas, thing, call, running.has(call), now, width, c),
+        draw: (width) => canvas && c && drawThing(canvas, thing, call, running.has(call), now, width, c),
       },
     ];
   });
 
+  const outcomes = story.made.slice(
+    0,
+    upTo(story.made, now, ({ at }) => at),
+  );
+  return { actors, things, outcomes, actorBoxes, thingBoxes };
+}
+
+/** The stage, down to `bottom`: with `all`, every card and outcome, which `bottom` has room for. */
+function drawStage(canvas: Canvas, film: Film, at: Moment, c: Colours, bottom: number, all: boolean): void {
+  const { story } = film;
+  const { position, running, index } = at;
+  const { actors, things, outcomes, actorBoxes, thingBoxes } = stageOf(film, at, canvas, c);
   // Who works has all the width where nothing is beside it.
   const beside = story.things.length + story.made.length > 0;
   const columns = {
     left: { x: MARGIN, width: beside ? STAGE.left : RIGHT - MARGIN },
     right: { x: RIGHT - STAGE.right, width: STAGE.right },
   };
-  const outcomes = story.made.slice(
-    0,
-    upTo(story.made, now, ({ at }) => at),
-  );
-  const listed = Math.min(outcomes.length, things.length === 0 ? 13 : 5);
-  const placedActors = placed(actors, { ...columns.left, bottom: STAGE.bottom }, position);
+  const listed = all ? outcomes.length : Math.min(outcomes.length, things.length === 0 ? 13 : 5);
+  // On a stage taller than a video's, a card has only the rows its calls
+  // filled: one with none to come yet would hold rows of nothing.
+  const sized =
+    all && bottom > STAGE.bottom
+      ? actors.map((card) => ({ ...card, rows: Math.min(card.rows, Math.max(card.filled, 1)) }))
+      : actors;
+  const placedActors = placed(sized, { ...columns.left, bottom }, position, all);
   const placedThings = placed(
     things,
-    { ...columns.right, bottom: STAGE.bottom - (listed === 0 ? 0 : 34 + listed * ROW) },
+    { ...columns.right, bottom: bottom - (listed === 0 ? 0 : 34 + listed * ROW) },
     position,
+    all,
   );
 
   const heading = (words: string, x: number, y: number) =>
@@ -398,15 +468,16 @@ interface Column {
 }
 
 /** Where each card goes. One that comes pushes the others away. */
-function placed(cards: Card[], column: Column, position: number) {
+function placed(cards: Card[], column: Column, position: number, all: boolean) {
   const newest = cards.reduce((last, { since }) => Math.max(last, since), 0);
-  const layout = arranged(cards, column);
+  const layout = arranged(cards, column, all);
   const part = ease(Math.min(1, (position - newest) / MOVE_MS));
   if (newest === 0 || part === 1) return layout;
   const before = new Map(
     arranged(
       cards.filter(({ since }) => since !== newest),
       column,
+      all,
     ).cards.map(({ card, ...place }) => [card, place]),
   );
   const mix = (from: number, to: number) => from + (to - from) * part;
@@ -430,15 +501,15 @@ function placed(cards: Card[], column: Column, position: number) {
   };
 }
 
-/** As large as fits, without those that rested the longest where none would be legible. */
-function arranged(cards: Card[], { x, width, bottom }: Column) {
+/** As large as fits, without those that rested the longest where none would be legible, unless `all` are. */
+function arranged(cards: Card[], { x, width, bottom }: Column, all: boolean) {
   const gap = 10;
   let room = bottom - STAGE.top;
   const given = new Map(cards.map((card) => [card, Math.min(card.rows, 1)]));
   const heightOf = (card: Card) => card.height + given.get(card)! * ROW + gap;
   let height = cards.reduce((sum, card) => sum + heightOf(card), -gap);
   let shown = cards;
-  if (cards.length > 1 && height * 0.7 > room) {
+  if (!all && cards.length > 1 && height * 0.7 > room) {
     // Some is kept to say how many are left out.
     room = bottom - STAGE.top - MORE;
     const out = new Set<Card>();
