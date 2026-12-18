@@ -2,7 +2,7 @@
 // timeline. The film's tests test the picture itself.
 import assert from "node:assert/strict";
 import { test } from "@playwright/test";
-import { errors, page, press, setUp } from "./helpers.ts";
+import { errors, fitsHeld, page, press, setUp } from "./helpers.ts";
 
 setUp();
 
@@ -15,7 +15,7 @@ async function pointAndPress(of: number) {
   const box = (await page.locator("#tl").boundingBox())!;
   await page.mouse.move(box.x + box.width * of, box.y + box.height / 2);
   await page.keyboard.press("p");
-  await moment().locator("canvas").waitFor();
+  await moment().locator("canvas[data-part=stage]").waitFor();
 }
 
 test("P shows the picture of the moment pointed at, and Esc gives the timeline back", async () => {
@@ -28,7 +28,7 @@ test("P shows the picture of the moment pointed at, and Esc gives the timeline b
   // Its picture is drawn.
   assert.ok(
     await moment()
-      .locator("canvas")
+      .locator("canvas[data-part=stage]")
       .evaluate(
         (c: HTMLCanvasElement) => new Set(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data).size > 20,
       ),
@@ -56,7 +56,7 @@ test("a moment where nothing happens is that moment, kept while the range leaves
   assert.ok(early > 0 && later > early, `${early} then ${later}`);
   // Its time, in words, with its day.
   assert.match((await position().getAttribute("aria-valuetext"))!, /\d{4}/);
-  assert.match((await moment().locator("canvas").getAttribute("aria-label"))!, /: no call runs\.$/);
+  assert.match((await moment().locator(".parts").getAttribute("aria-label"))!, /: no call runs\.$/);
   // A range without that time, then one with it again: the picture is back at it.
   await press("Week");
   await press("All");
@@ -85,7 +85,7 @@ test("Moment opens at the range's start, plays on, and follows the range", async
     (before) => document.querySelector<HTMLInputElement>("#moment [type=range]")!.max !== before,
     length,
   );
-  assert.ok(await moment().locator("canvas").isVisible());
+  assert.ok(await moment().locator(".parts").isVisible());
   assert.deepEqual(errors, []);
 });
 
@@ -108,5 +108,20 @@ test("Moment and Align take the timeline's place in turn", async () => {
   await page.keyboard.press("p");
   assert.ok(await moment().isHidden());
   assert.equal(await page.evaluate(() => document.activeElement!.id), "momentBtn");
+  assert.deepEqual(errors, []);
+});
+
+test("a moment that fits does not scroll, whatever its size", async () => {
+  await press("Day");
+  await page.locator("#momentBtn").click();
+  const box = moment().locator(".parts");
+  await box.waitFor();
+  for (const width of [1000, 1200])
+    for (let height = 600; height <= 760; height += 8) {
+      await page.setViewportSize({ width, height });
+      const held = await fitsHeld("#moment .parts", height);
+      const overflow = await box.evaluate((b) => b.scrollHeight - b.clientHeight);
+      assert.ok(held, `at ${width}x${height}px it scrolls by ${overflow}px`);
+    }
   assert.deepEqual(errors, []);
 });

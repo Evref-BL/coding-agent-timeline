@@ -235,3 +235,33 @@ export const accentNear = (pts: { x: number; y: number }[], r = 6) =>
     },
     [pts, r] as const,
   );
+
+/**
+ * Whether, within two seconds, the page is `height` tall and the box `box`
+ * has not scrolled for five frames running, with `row`, if given, in view:
+ * a fit runs a frame after it sees a resize, and a busy machine takes more.
+ */
+export async function fitsHeld(box: string, height: number, row?: string): Promise<boolean> {
+  await page.evaluate(() => {
+    (window as { held?: number }).held = 0;
+  });
+  return page
+    .waitForFunction(
+      ([box, height, row]) => {
+        const w = window as { held?: number },
+          b = document.querySelector(box as string)!,
+          fits =
+            innerHeight === height &&
+            b.scrollHeight === b.clientHeight &&
+            (!row || document.querySelector(row as string)!.getBoundingClientRect().bottom <= innerHeight);
+        w.held = fits ? (w.held ?? 0) + 1 : 0;
+        return w.held >= 5;
+      },
+      [box, height, row ?? ""] as const,
+      { polling: "raf", timeout: 2000 },
+    )
+    .then(
+      () => true,
+      () => false,
+    );
+}

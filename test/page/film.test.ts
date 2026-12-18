@@ -1,5 +1,5 @@
-// Play, in Export: the export as a film, its controls and transcript, and
-// what saving or sharing it gives. test/film.test.ts tests its story and time.
+// Play, beside the range and in Export: the export as a film, its controls
+// and transcript, and what saving or sharing it gives. test/film.test.ts tests its story and time.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -9,7 +9,7 @@ import { opened } from "../../browser/share.ts";
 import { writePage } from "../../lib/build.ts";
 import type { PageData } from "../../lib/data.ts";
 import { SHARE } from "../../lib/share-rules.ts";
-import { errors, exported, open, page, press, ROOT, setUp, tmp, usePage } from "./helpers.ts";
+import { errors, exported, fitsHeld, open, page, press, ROOT, setUp, tmp, usePage } from "./helpers.ts";
 
 setUp();
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
@@ -44,7 +44,7 @@ async function saved(a: string): Promise<[file: string, name: string]> {
   return [file, download.suggestedFilename()];
 }
 
-test("Play plays what Export holds, and Close gives the page back", async () => {
+test("Play plays what Export fitsHeld, and Close gives the page back", async () => {
   await playing();
   assert.ok(!(await page.locator("#expPop").isVisible()), "Export closes");
   assert.ok(await button("close").evaluate((el) => el === document.activeElement));
@@ -58,7 +58,7 @@ test("Play plays what Export holds, and Close gives the page back", async () => 
   // Its picture is drawn.
   assert.ok(
     await film()
-      .locator("canvas")
+      .locator("canvas[data-part=stage]")
       .evaluate(
         (c: HTMLCanvasElement) => new Set(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data).size > 20,
       ),
@@ -80,6 +80,196 @@ test("Play plays what Export holds, and Close gives the page back", async () => 
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector<HTMLDialogElement>("dialog.filmView")?.open);
   assert.equal(await page.evaluate(() => document.activeElement!.id), "expBtn");
+  assert.deepEqual(errors, []);
+});
+
+test("Play beside the range plays the film of what is in view, as Export holds it", async () => {
+  await press("All");
+  await page.locator("#playBtn").click();
+  await film().waitFor();
+  // It plays as it opens.
+  await page.waitForFunction(
+    () => Number(document.querySelector<HTMLInputElement>(".filmView [type=range]")!.value) > 0,
+  );
+  assert.equal(await button("play").innerText(), "Pause");
+  await film().locator(".words summary").click();
+  await film().locator(".words li").first().waitFor();
+  assert.equal(await film().locator(".words li.call").count(), fixture.calls.length / 8);
+  await button("close").click();
+  await page.waitForFunction(() => !document.querySelector<HTMLDialogElement>("dialog.filmView")?.open);
+  assert.equal(await page.evaluate(() => document.activeElement!.id), "playBtn");
+  assert.deepEqual(errors, []);
+});
+
+test("Play beside the range leaves out what the Export box leaves out", async () => {
+  await press("All");
+  await page.locator("#expBtn").click();
+  await page.locator("#expPop [data-keep=prompts]").uncheck();
+  await page.keyboard.press("Escape");
+  await page.locator("#playBtn").click();
+  await film().waitFor();
+  await film().locator(".words summary").click();
+  await film().locator(".words li").first().waitFor();
+  const shown = await film().innerText();
+  // Those that are no subject or title, which it keeps.
+  const kept = [
+    ...fixture.commits.map((c) => c[3]),
+    ...fixture.prs.map((p) => p.x),
+    ...fixture.sessions.map((s) => s.title),
+  ];
+  const prompts = fixture.prompts.map((p) => p.x).filter((x) => x.length >= 12 && !kept.some((k) => k.includes(x)));
+  assert.ok(prompts.length > 0);
+  for (const x of prompts) assert.ok(!shown.includes(x), `the film shows ${JSON.stringify(x)}`);
+});
+
+/** Where the film's parts and controls are, in the dialog's box of parts. */
+const layout = () =>
+  film()
+    .locator(".parts")
+    .evaluate((box) => {
+      const rect = (q: string) => box.querySelector(q)!.getBoundingClientRect();
+      const [top, stage, bottom, outer] = [
+        rect("[data-part=top]"),
+        rect("[data-part=stage]"),
+        rect("[data-part=bottom]"),
+        box.getBoundingClientRect(),
+      ];
+      const row = document.querySelector(".filmView .film .row")!.getBoundingClientRect();
+      return {
+        // What the box holds beyond its three parts.
+        extra: box.scrollHeight - (top.height + rect(".stage").height + bottom.height),
+        topLeft: top.left - outer.left,
+        topWidth: Math.round(top.width) - box.clientWidth,
+        scrolls: box.scrollHeight > box.clientHeight + 1,
+        // How far the box scrolls.
+        overflow: box.scrollHeight - box.clientHeight,
+        stage: [stage.top - outer.top, stage.bottom - outer.top],
+        bottom: bottom.bottom - outer.bottom,
+        height: box.clientHeight,
+        controls: row.bottom <= innerHeight,
+      };
+    });
+
+test("the picture fits under the bar, its stage scrolling between the header and the captions", async () => {
+  await press("All");
+  await page.locator("#playBtn").click();
+  await film().waitFor();
+  await button("play").click();
+  // Its parts alone, the header as wide as the box.
+  let at = await layout();
+  assert.ok(Math.abs(at.extra) <= 1, `the box holds ${at.extra}px more than its parts`);
+  assert.equal(at.topLeft, 0);
+  assert.equal(at.topWidth, 0);
+  assert.ok(at.controls, "Play shows under it");
+  // On a phone, Play shows under it.
+  const fitted = () =>
+    page.waitForFunction(() => {
+      const row = document.querySelector(".filmView .film .row")!;
+      return row.getBoundingClientRect().bottom <= innerHeight;
+    });
+  await page.setViewportSize({ width: 390, height: 664 });
+  await fitted();
+  // And turned on its side, the controls narrower.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await fitted();
+  // Too low for all of it: the stage scrolls, its canvas no taller than what is in view.
+  await page.setViewportSize({ width: 1440, height: 420 });
+  await fitted();
+  at = await layout();
+  assert.ok(at.scrolls);
+  assert.ok(at.stage[1] - at.stage[0] <= at.height);
+  await film()
+    .locator(".parts")
+    .evaluate((box) => box.scrollTo(0, box.scrollHeight));
+  await page.waitForFunction(() => {
+    const box = document.querySelector(".filmView .parts")!;
+    return box.scrollTop > 0;
+  });
+  at = await layout();
+  assert.ok(Math.abs(at.bottom) < 1, `the captions stay at its foot: ${JSON.stringify(at)}`);
+  assert.ok(at.stage[0] >= 0 && at.stage[1] <= at.height + 1, "the stage's canvas stays in view");
+  assert.deepEqual(errors, []);
+});
+
+/** Waits for the frame after next, when the film has fitted itself to a new size. */
+const settled = () =>
+  page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+/** A hash of each row of the stage canvas's pixels. */
+const stageRows = () =>
+  film()
+    .locator("canvas[data-part=stage]")
+    .evaluate((c: HTMLCanvasElement) => {
+      const data = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data,
+        rows: number[] = [];
+      for (let y = 0; y < c.height; y++) {
+        let hash = 0;
+        for (let x = y * c.width * 4; x < (y + 1) * c.width * 4; x++) hash = (hash * 31 + data[x]) | 0;
+        rows.push(hash);
+      }
+      return rows;
+    });
+
+test("a scrolled stage is drawn where it is scrolled to, paused too", async () => {
+  // The picture 960 pixels wide: half the video's width, a scale floats hold
+  // exactly, so that both draws put each edge on the same pixel.
+  const wide = 992;
+  await page.setViewportSize({ width: wide, height: 1400 });
+  await press("All");
+  await page.locator("#playBtn").click();
+  await film().waitFor();
+  await button("play").click();
+  await position().fill(String(20_000));
+  await settled();
+  const whole = await stageRows();
+  // As wide, lower: the stage scrolls, and is drawn again as it scrolls.
+  await page.setViewportSize({ width: wide, height: 760 });
+  await settled();
+  const at = await layout();
+  assert.ok(at.scrolls);
+  assert.equal(
+    await film()
+      .locator(".parts")
+      .evaluate((box) => box.clientWidth),
+    960,
+  );
+  await film()
+    .locator(".parts")
+    .evaluate((box) => box.scrollTo(0, 137));
+  await settled();
+  const seen = await stageRows();
+  assert.ok(seen.length < whole.length);
+  assert.deepEqual(seen, whole.slice(137, 137 + seen.length));
+  assert.deepEqual(errors, []);
+});
+
+test("a film that fits does not scroll, whatever its height", async () => {
+  await press("Day");
+  await page.locator("#playBtn").click();
+  await film().waitFor();
+  await button("play").click();
+  for (let height = 600; height <= 700; height += 3) {
+    await page.setViewportSize({ width: 1600, height });
+    const held = await fitsHeld(".filmView .parts", height, ".filmView .film .row");
+    assert.ok(held, `at ${height}px: ${JSON.stringify(await layout())}`);
+    assert.ok(Math.abs((await layout()).extra) <= 1);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("one player plays at a time: Moment pauses as the film plays", async () => {
+  await press("All");
+  await page.locator("#momentBtn").click();
+  const moment = page.locator("#moment [data-a=play]");
+  await moment.click();
+  assert.equal(await moment.innerText(), "Pause");
+  await page.locator("#playBtn").click();
+  await film().waitFor();
+  assert.equal(await button("play").innerText(), "Pause");
+  // Its effects run after the next paint.
+  await page.waitForFunction(() => document.querySelector("#moment [data-a=play]")!.textContent === "Play");
+  await button("close").click();
+  assert.equal(await moment.innerText(), "Play");
   assert.deepEqual(errors, []);
 });
 
@@ -199,12 +389,12 @@ test("the film follows the page's theme", async () => {
   await playing();
   const corner = () =>
     film()
-      .locator("canvas")
+      .locator("canvas[data-part=top]")
       .evaluate((c: HTMLCanvasElement) => Array.from(c.getContext("2d")!.getImageData(2, 2, 1, 1).data.slice(0, 3)));
   const light = await corner();
   await page.emulateMedia({ colorScheme: "dark" });
   await page.waitForFunction((light) => {
-    const c = document.querySelector<HTMLCanvasElement>(".filmView canvas")!;
+    const c = document.querySelector<HTMLCanvasElement>(".filmView canvas[data-part=top]")!;
     return c.getContext("2d")!.getImageData(2, 2, 1, 1).data[0] !== light[0];
   }, light);
   assert.ok((await corner())[0] < light[0]);

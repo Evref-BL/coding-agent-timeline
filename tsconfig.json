@@ -21,5 +21,5 @@
     "noEmit": true
   },
   "include": ["lib", "plugins", "bin", "test"],
-  "exclude": ["test/page", "test/share.test.ts", "test/fixture/expected"]
+  "exclude": ["test/page", "test/share.test.ts", "test/picture.test.ts", "test/fixture/expected"]
 }
