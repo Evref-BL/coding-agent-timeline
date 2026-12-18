@@ -1,0 +1,170 @@
+// The live page's script: the timeline of what the server built, shown again
+// each time it builds anew. The range follows the present while it ends at
+// the data's end; a range moved back in time stays where it was put.
+
+import { mountTimeline, type Timeline, type TimelineView } from "./index.ts";
+
+interface LiveAnswer {
+  version: number;
+  since: number;
+  data: unknown;
+  problem: string | null;
+}
+
+const key = new URLSearchParams(location.hash.slice(1)).get("key") ?? "";
+const status = document.getElementById("live")!,
+  host = document.getElementById("timeline")!;
+let timeline: Timeline | null = null,
+  shown = -1,
+  // When the data shown was built, and where the range ended when it last
+  // followed the present, in seconds since 1970.
+  built = 0,
+  end = 0,
+  following = true,
+  loading: Promise<void> = Promise.resolve(),
+  // What the page says: how it stands, why the last build failed, and what
+  // keeps it from the server.
+  note = "",
+  problem: string | null = null,
+  trouble: string | null = null,
+  // Whether the person holds the timeline, and the version that waits for its release.
+  pressed = false,
+  waiting: LiveAnswer | null = null;
+
+const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" }),
+  day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function render() {
+  const parts: (string | Node)[] = [trouble ?? note];
+  if (timeline && !following) {
+    const button = document.createElement("button");
+    button.textContent = "Follow the present";
+    button.onclick = () => {
+      following = true;
+      follow();
+      render();
+    };
+    parts.push(button);
+  }
+  if (problem) parts.push(`The last build failed: ${problem}`);
+  status.replaceChildren(...parts);
+}
+
+/** Moves the range to end now, as long as it was. */
+function follow() {
+  if (!timeline) return;
+  const view = timeline.getView();
+  end = Date.now() / 1000;
+  timeline.setView({ ...view, from: end - (view.to - view.from), to: end });
+}
+
+// A range that ends before the present, as the person moved it, stays. The
+// timeline tells of a range a moment after it rests: the range is read
+// again before it is moved, so as not to undo a move it has not told of yet.
+const onView = (view: TimelineView) => {
+  const was = following;
+  following = view.to >= end - 1;
+  if (was !== following) render();
+};
+const stillFollowing = () => {
+  if (timeline) onView(timeline.getView());
+  return following;
+};
+
+// A version that comes while the person drags waits until they let go, and
+// until the timeline has said where they left the range.
+host.addEventListener("pointerdown", () => (pressed = true), true);
+const release = () => {
+  if (!pressed) return;
+  pressed = false;
+  setTimeout(() => {
+    const got = waiting;
+    waiting = null;
+    if (got && !pressed) show(got);
+  });
+};
+addEventListener("pointerup", release);
+addEventListener("pointercancel", release);
+
+/** Loads what the server built; false where it refuses the key. */
+async function load(): Promise<boolean> {
+  let got: LiveAnswer;
+  try {
+    const response = await fetch("/data", { headers: { authorization: `Bearer ${key}` }, cache: "no-store" });
+    if (!response.ok) {
+      note = await response.text();
+      render();
+      return response.status !== 403;
+    }
+    got = (await response.json()) as LiveAnswer;
+  } catch {
+    trouble = "The server does not answer.";
+    render();
+    return true;
+  }
+  show(got);
+  return true;
+}
+
+function show(got: LiveAnswer) {
+  if (got.version === shown) return;
+  if (pressed) {
+    waiting = got;
+    return;
+  }
+  shown = got.version;
+  problem = got.problem;
+  if (!got.data) {
+    const since = day.format(got.since * 1000);
+    if (!timeline)
+      note =
+        got.version === 0
+          ? `Reading the sessions since ${since}…`
+          : `No session since ${since} yet: the page shows each as it starts.`;
+    return render();
+  }
+  built = Date.now() / 1000;
+  try {
+    if (!timeline) {
+      timeline = mountTimeline(host, { data: got.data, onView });
+      // From the time asked for, to now.
+      end = Date.now() / 1000;
+      timeline.setView({ from: Math.min(got.since, end - 3600), to: end, ref: null });
+      following = true;
+    } else {
+      stillFollowing();
+      timeline.replaceData(got.data);
+    }
+  } catch (e) {
+    problem = e instanceof Error ? e.message : String(e);
+  }
+  if (following) follow();
+  note = `Updated at ${clock.format(built * 1000)}.`;
+  render();
+}
+
+// The range moves with the present between updates too.
+setInterval(() => !pressed && stillFollowing() && follow(), 5000);
+
+// Each version the server tells of is loaded, one after the other, once it
+// takes the key.
+void load().then((taken) => {
+  if (!taken) return;
+  const events = new EventSource(`/events?key=${encodeURIComponent(key)}`);
+  events.onmessage = (event) => {
+    if (Number(event.data) !== shown) loading = loading.then(load).then(() => {});
+  };
+  // The browser connects again by itself while it can: until a server
+  // answers that does not take the key.
+  events.onerror = () => {
+    trouble =
+      events.readyState === EventSource.CLOSED
+        ? "The server stopped: start coding-agent-timeline live again, and open the address it prints."
+        : "The server does not answer: if coding-agent-timeline live stopped, start it again and open the address it prints.";
+    render();
+  };
+  events.onopen = () => {
+    trouble = null;
+    render();
+  };
+});

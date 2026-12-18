@@ -97,6 +97,15 @@ To read GitHub and GitLab, add a `config.json` file to the same folder:
 [Building the page](docs/building-the-page.md) lists the other settings.
 [Reading the page](docs/reading-the-page.md) explains each part of the page.
 
+To watch the sessions at work, serve the live page:
+
+```sh
+coding-agent-timeline live --plugin pharo    # prints the address to open
+```
+
+It shows the sessions of the last 24 hours and follows the present.
+[The live page](docs/live-page.md) says more.
+
 ## Report a session
 
 When a tool does not work as expected during a session, `report` builds a
@@ -121,6 +130,8 @@ other tools can add to it.
   it reads and writes, its settings, and plugins.
 - [Reading the page](docs/reading-the-page.md): each part of the page, the
   side panel, search, and export.
+- [The live page](docs/live-page.md): the page of the sessions at work, on
+  this machine.
 - [Reports](docs/reports.md): how to write a session's report, and how to
   open one.
 - [Where the data comes from](docs/where-the-data-comes-from.md): how the tool

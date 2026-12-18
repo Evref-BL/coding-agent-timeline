@@ -231,6 +231,8 @@ export interface BuildOptions {
   evidence?: EvidenceGiven;
   page?: PageScope | null;
   records?: string;
+  /** A page's data is answered, as JSON, and no file written. */
+  memory?: boolean;
 }
 
 /**
@@ -277,6 +279,7 @@ async function written({
   evidence: given = null,
   page: asked = null,
   records,
+  memory = false,
 }: BuildOptions = {}): Promise<string> {
   // A report whose plugins are named, or a page, needs no more of config.json
   // than where it shares: it may be another tool's in a folder it runs in.
@@ -514,6 +517,7 @@ async function written({
       config.share,
     );
   }
+  if (page && memory) return blob;
   if (page) return writePage(dir, blob, path.resolve(dir, out ?? "timeline.html"), undefined, config.share);
   fs.writeFileSync(cache, blob);
   return writePage(dir, blob, undefined, undefined, config.share);

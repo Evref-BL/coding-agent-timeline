@@ -4,7 +4,7 @@
 // nothing it needs comes from a flag the tests set.
 //   npm run package:check
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -37,6 +37,56 @@ const run = (cmd: string, args: string[], cwd: string, env = process.env, input?
   });
 };
 
+/** The live page, as the installed command serves it: its page, its scripts,
+ * and the data of a records file, to who has the key. */
+async function checkLive(entry: string): Promise<void> {
+  const records = path.join(tmp, "live");
+  fs.mkdirSync(records);
+  const t = Math.floor(Date.now() / 1000) - 60;
+  fs.writeFileSync(
+    path.join(records, "s1.jsonl"),
+    [
+      {
+        type: "session",
+        contract: "1.0",
+        producer: { name: "check" },
+        host: "claude",
+        id: "s1",
+        project: "shop",
+        covers: ["message"],
+      },
+      { type: "message", t, role: "user", text: "Fix the price list" },
+    ]
+      .map((o) => JSON.stringify(o) + "\n")
+      .join(""),
+  );
+  const child = spawn(process.execPath, [entry, "live", "--records", records, "--port", "0", "--no-github"], {
+    cwd: tmp,
+    env: plainEnv,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  try {
+    const url = await new Promise<URL>((done, fail) => {
+      let out = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+        out += chunk;
+        const found = /http:\/\/127\.0\.0\.1:\d+\/#key=\S+/.exec(out);
+        if (found) done(new URL(found[0]));
+      });
+      child.once("exit", () => fail(new Error(`live printed no address:\n${out}`)));
+    });
+    for (const at of ["/", "/live.js", "/viewer.js", "/browser/data.js"]) {
+      const response = await fetch(new URL(at, url.origin));
+      assert(response.ok, `live answers ${at} with ${response.status}`);
+    }
+    const key = url.hash.replace("#key=", "");
+    const data = await fetch(new URL("/data", url.origin), { headers: { authorization: `Bearer ${key}` } });
+    assert(data.ok && (await data.json()).since > 0, "live answers no data");
+  } finally {
+    child.kill();
+  }
+}
+
 /** Runs npm: the one running this script, through node, when there is one. */
 const npm = (args: string[], cwd: string) =>
   process.env.npm_execpath
@@ -68,6 +118,18 @@ try {
   };
   const served = run(bin, ["mcp"], tmp, plainEnv, JSON.stringify(opening) + "\n");
   if (!served.includes('"name":"coding-agent-timeline"')) throw new Error(`mcp answers:\n${served}`);
+  // By node itself, which stops as it is told on Windows too.
+  await checkLive(
+    path.join(
+      prefix,
+      ...(WINDOWS ? [] : ["lib"]),
+      "node_modules",
+      ...NAME.split("/"),
+      "dist",
+      "bin",
+      "coding-agent-timeline.js",
+    ),
+  );
 
   // The library, as a project that depends on it imports it.
   const project = path.join(tmp, "project");
@@ -168,7 +230,7 @@ try {
   );
   assert.deepEqual(installedData, sourcesData, "the installed command's data differs from the sources'");
   console.log(
-    `${path.basename(tarball)}: its command runs, serves MCP and builds as the sources do, and its library imports`,
+    `${path.basename(tarball)}: its command runs, serves MCP and the live page, and builds as the sources do, and its library imports`,
   );
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

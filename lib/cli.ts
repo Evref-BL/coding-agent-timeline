@@ -52,6 +52,15 @@ const RECORDS_OPTIONS = {
   until: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
+const LIVE_OPTIONS = {
+  since: { type: "string" },
+  plugin: { type: "string", multiple: true },
+  depth: { type: "boolean" },
+  "no-github": { type: "boolean" },
+  port: { type: "string" },
+  records: { type: "string" },
+  help: { type: "boolean", short: "h" },
+} as const satisfies ParseArgsOptionsConfig;
 const OPEN_OPTIONS = {
   out: { type: "string" },
   open: { type: "boolean" },
@@ -99,6 +108,7 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${TIMELINE} records --out FOLDER [--all | --project NAME | --session REF] [--filter QUERY]
        ${" ".repeat(TIMELINE.length)}         [--since TIME] [--until TIME]
+       ${TIMELINE} live [--since TIME] [--plugin NAME]... [--depth] [--no-github] [--port N] [--records PATH]
        ${TIMELINE} mcp [--project-env NAME] [--records PATH]`;
 
 /** Text cut into lines of `width` at most, at spaces. */
@@ -298,11 +308,17 @@ ${option(
                    that opens it, and what it holds
   --mark REF       page only: mark what the reference names; may be given
                    again
-  --plugin NAME    page only: build this plugin in, such as pharo; may be
+  --plugin NAME    page and live: build this plugin in, such as pharo; may be
                    given again
-  --depth          page only: keep each call's arguments and answer
+  --depth          page and live: keep each call's arguments and answer
   --out FILE       page only: write it there, not in this package's cache
                    folder
+  live             serve the page of the sessions at work since --since, by
+                   default the last 24 hours, on this machine, as their
+                   transcripts grow: its address, which holds a key; the page
+                   follows the present until moved back in time
+  --port N         live only: serve on this port, 4342 by default; 0 for any
+                   free one
   mcp              serve these commands as an MCP server's tools over stdio
   --project-env V  mcp only: look from the folder in the variable V, such as
                    CLAUDE_PROJECT_DIR, not the folder it runs in`;
@@ -367,6 +383,7 @@ export async function main(argv: string[]): Promise<number> {
   if (first?.value === "open") return open(argv.filter((_, i) => i !== first.index));
   if (first?.value === "records") return records(argv.filter((_, i) => i !== first.index));
   if (first?.value === "mcp") return mcp(argv.filter((_, i) => i !== first.index));
+  if (first?.value === "live") return serveLive(argv.filter((_, i) => i !== first.index));
   if (first && Object.hasOwn(COMMANDS, first.value))
     return ask(
       first.value as CommandName,
@@ -447,6 +464,62 @@ const MCP_HELP = wrap(
 as the command does. They look from the folder the server runs in, or from the folder in the variable --project-env \
 names, such as CLAUDE_PROJECT_DIR.",
 );
+
+/** The live command: serves the live page until stopped. */
+async function serveLive(argv: string[]): Promise<number> {
+  const fail = (message: string) => usageError(`${TIMELINE} live`, message);
+  let args, positionals;
+  try {
+    ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: LIVE_OPTIONS }));
+  } catch (e) {
+    const option = unknownOption(e);
+    return fail(option ? `${option} is not an option of live` : (e as Error).message);
+  }
+  if (args.help) {
+    process.stdout.write(timelineHelp() + "\n");
+    return 0;
+  }
+  if (positionals.length) return fail(`takes no ${JSON.stringify(positionals[0])}`);
+  if (blank(args.records)) return fail(NO_RECORDS);
+  const port = args.port === undefined ? undefined : Number(args.port);
+  if (port !== undefined && !(Number.isInteger(port) && port >= 0 && port < 65536))
+    return fail("--port takes a port number, from 0 to 65535");
+  // Without --since, the last 24 hours as they pass.
+  let since: number | undefined;
+  try {
+    since = args.since === undefined ? undefined : timeArg("since", args.since);
+  } catch (e) {
+    if (e instanceof ArgumentError) return fail(e.worded((a) => `--${a}`));
+    throw e;
+  }
+  const { live } = await import("./live.ts");
+  let served;
+  try {
+    served = await live({
+      since,
+      plugins: args.plugin,
+      depth: args.depth,
+      github: !args["no-github"],
+      port,
+      ...(args.records !== undefined && { records: path.resolve(args.records) }),
+    });
+  } catch (e) {
+    if (e instanceof BuildError) {
+      process.stderr.write(e.message + "\n");
+      return 1;
+    }
+    if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") {
+      process.stderr.write(`port ${port ?? 4342} is taken: give another with --port, or 0 for any free one\n`);
+      return 1;
+    }
+    throw e;
+  }
+  process.stdout.write(`The live page, until this command stops: ${served.url}\n`);
+  await new Promise<void>((done) => {
+    for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void served.close().then(done));
+  });
+  return 0;
+}
 
 /** The records command: writes the sessions in scope as records files in
  * the folder --out names, and answers in one line of JSON what it wrote. */

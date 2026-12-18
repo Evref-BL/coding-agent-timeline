@@ -1382,6 +1382,8 @@ export const codex: SourceReader = {
   host: "codex",
   label: "Codex",
   home,
+  // Not its logs, caches and history, which it writes all the time.
+  writes: () => [path.join(home(), "sessions")],
   discover,
   mayHaveStartedIn,
   mayBelongTo,

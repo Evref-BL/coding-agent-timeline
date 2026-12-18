@@ -33,6 +33,25 @@ export interface Plugin<F = unknown> {
   callDetail?(name: string, inp: Dict): string | null;
   callFields?(name: string, inp: unknown): F | null;
   resources?(calls: PluginCall<F>[], t0: number): ResourceType[];
+  /** The state of its resources now, by their type's key, for the live page;
+   * null where it cannot tell. */
+  now?(): Promise<ResourcesNow | null>;
+}
+
+/** A resource type's items as they are now, by the type's key. */
+export type ResourcesNow = Record<string, ResourceNow[]>;
+
+export interface ResourceNow {
+  /** The name calls give it. */
+  name: string;
+  /** What tells it apart from others of the same name, such as another project's. */
+  key?: string;
+  running: boolean;
+  /** The sessions that used it, by the ids their host gives them, which place it in their project. */
+  sessions: string[];
+  /** When it was first seen running, and last seen, in seconds since 1970. */
+  since?: number;
+  until?: number;
 }
 
 /** A session read to its end: one with a record that has a time. */

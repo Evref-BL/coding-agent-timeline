@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import type { Plugin } from "../lib/types.ts";
 import * as pharo from "../plugins/pharo.ts";
-import { callDetail, callFields, listing, resources, selectorOf } from "../plugins/pharo.ts";
+import { callDetail, callFields, imagesNow, listing, now, resources, selectorOf } from "../plugins/pharo.ts";
 import type { PharoFields } from "../plugins/pharo.ts";
 
 const tool = (name: string) => `mcp__plugin_pharo-agent_pharo__${name}`;
@@ -73,4 +76,30 @@ test("an image runs from its start to its stop, and takes the calls naming none"
   );
   assert.deepEqual(images.items, [{ n: "dev", p: 0, c: 100, d: null, r: [[100, 301]], l: 301 }]);
   assert.deepEqual(images.calls, [0, 0, 0, 1, 0, 2, 2, 0, 0]);
+});
+
+test("the images now are PLexus's, by the names calls give them, with the sessions that used them", async () => {
+  assert.deepEqual(
+    imagesNow([
+      { name: "shop.1a2b3c4d-dev", running: true, sessions: [{ id: "s1" }, { id: "s2" }] },
+      { name: "lab-pretty-print-formatter", running: false },
+    ]),
+    {
+      images: [
+        { name: "dev", key: "shop.1a2b3c4d-dev", running: true, sessions: ["s1", "s2"] },
+        { name: "pretty-print-formatter", key: "lab-pretty-print-formatter", running: false, sessions: [] },
+      ],
+    },
+  );
+  // From PLexus's own home: none in a new one.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cat-plexus-"));
+  const was = process.env.PLEXUS_HOME;
+  process.env.PLEXUS_HOME = home;
+  try {
+    assert.deepEqual(await now(), { images: [] });
+  } finally {
+    if (was === undefined) delete process.env.PLEXUS_HOME;
+    else process.env.PLEXUS_HOME = was;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

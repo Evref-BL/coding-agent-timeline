@@ -456,6 +456,9 @@ export interface SourceReader {
   label: string;
   /** Where the host keeps its sessions on this machine. */
   home(): string;
+  /** The folders it writes its sessions in as they run, under `home`; all of
+   * `home` unless given. */
+  writes?(): string[];
   /** The sessions under `home`, the host's own unless given, the last
    * changed first. */
   discover(home?: string): SessionSource[];
