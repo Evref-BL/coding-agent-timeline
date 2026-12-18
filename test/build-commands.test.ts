@@ -716,7 +716,9 @@ test("a report blanks secrets and emails, and writes the home folder ~", () => {
     data.prompts.map((p) => [p.x, p.a]),
     [["Push with [redacted secret], then mail [redacted email]", `Read ${home}.`]],
   );
-  assert.deepEqual(data.details, ["", `cat ${home}`]);
+  // The file it read, from the session's folder.
+  assert.deepEqual(data.details, ["", `cat ${home}`, ".env"]);
+  assert.deepEqual(data.touches, [0, 2, 0]);
   assert.deepEqual(data.depth, {
     args: [{ command: `cat ${home}` }],
     answers: ["GITHUB_TOKEN=[redacted secret]\nDB_PASSWORD=[redacted secret]"],

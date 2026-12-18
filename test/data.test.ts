@@ -45,6 +45,12 @@ test("what breaks the contract is named by its path, with what was expected", as
     ],
     ["calls in no whole groups", (d) => d.calls.push(0), "calls: expected groups of 8 integers, got"],
     [
+      "a touch's file out of its list",
+      (d) => (d.touches![1] = d.details.length),
+      `touches[1]: touch 0's file: expected an index into details (0 to ${expected("forges").details.length - 1}), got ${expected("forges").details.length}`,
+    ],
+    ["a touch of no kind", (d) => (d.touches![2] = 3), "touches[2]: touch 0's touch: expected 0, 1 or 2, got 3"],
+    [
       "a resource key that is no word",
       (d) => (d.plugins.pharo.resources[0].key = `"${MARK}`),
       "plugins.pharo.resources[0].key: expected a word: a letter, then letters, digits, _ and -",

@@ -291,6 +291,12 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean, ed: Edits):
         index(msgIdx, msgs, fMsg[f], keep.fails ? FMSG[fMsg[f]] : ""),
       );
   });
+  // The files the calls kept touched, which are details: none where those
+  // are left out.
+  const touches = [],
+    tt = (keep.details && D.touches) || [];
+  for (let j = 0; j < tt.length; j += 3)
+    if (cMap[tt[j]] >= 0) touches.push(cMap[tt[j]], index(dIdx, details, tt[j + 1], D.details[tt[j + 1]]), tt[j + 2]);
   const events = (list) =>
     list.filter((e) => e[0] >= A && e[0] <= B && sMap[e[1]] >= 0).map(([t, s, ...rest]) => [T(t), sMap[s], ...rest]);
   // The subagents of the calls kept, and the call that started each, if kept.
@@ -538,6 +544,7 @@ function exportData(keep: Keep, plugged: Plugged, comments: boolean, ed: Edits):
       calls: flat,
       agents,
       callAgents,
+      ...(keep.details && D.touches && { touches }),
       agentPrompts,
       requests: requestsOf(REQ, sMap, pMap, false),
       agentRequests: requestsOf(AREQ, gMap, apMap, true),

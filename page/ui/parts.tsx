@@ -13,9 +13,11 @@ import {
   FC,
   FMSG,
   KINDS,
+  N,
   P,
   T0,
   agentName,
+  counted,
   cDe,
   cF,
   cFail,
@@ -37,6 +39,7 @@ import { groupNames } from "../draw.ts";
 import { openTarget, select } from "../hover.ts";
 import { copyText, pick } from "../picks.ts";
 import { hideLanes, selectMsg, soloLanes } from "../panel.ts";
+import { searchCalls } from "../controls.ts";
 import {
   centreOnMarker,
   commentMarker,
@@ -636,6 +639,47 @@ export function Calls({ id, calls, max = 80 }: { id: string; calls: number[]; ma
         ))}
       </ul>
     </Section>
+  );
+}
+
+/** The files `calls` read, searched or edited, the most touched first, each
+ * with how many of them did: a press searches the page for it, which finds
+ * every call that touched it. */
+export function Files({ id, calls }: { id: string; calls: number[] }) {
+  const t = D.touches || [],
+    of = new Uint8Array(N),
+    by = new Map<number, number[]>();
+  for (const i of calls) of[i] = 1;
+  for (let j = 0; j < t.length; j += 3)
+    if (of[t[j]]) {
+      const n = by.get(t[j + 1]) || [0, 0, 0, 0];
+      n[t[j + 2]]++;
+      n[3]++;
+      by.set(t[j + 1], n);
+    }
+  return (
+    <ListSection
+      id={id}
+      title="Files"
+      list={[...by].sort((a, b) => b[1][3] - a[1][3])}
+      keyOf={([f]) => f}
+      row={([f, n]) => (
+        <ClickRow
+          shows="other"
+          title="Search for it: every call that touched it"
+          press={() => searchCalls(D.details[f])}
+        >
+          <span class="line">
+            <span class="what mono">{D.details[f]}</span>
+            <span class="when" style={{ marginLeft: "auto" }}>
+              {[counted(n[0], "read"), counted(n[1], "search", "searches"), counted(n[2], "edit")]
+                .filter((_, k) => n[k])
+                .join(" · ")}
+            </span>
+          </span>
+        </ClickRow>
+      )}
+    />
   );
 }
 

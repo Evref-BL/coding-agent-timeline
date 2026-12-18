@@ -17,6 +17,7 @@ import type {
 } from "../data.ts";
 import { BuildError } from "../errors.ts";
 import { FAIL_CLASSES } from "../failures.ts";
+import { SHELLS, TOUCHES, shownPath } from "../files.ts";
 import { bisect, roundEven, roundTo, sorted } from "../text.ts";
 import type { SubPrompt, Transcripts } from "../transcripts.ts";
 import type { Plugin, PluginCall, Prompt, PromptKind, Usage } from "../types.ts";
@@ -272,6 +273,7 @@ export interface Calls {
   tools: string[];
   details: string[];
   flat: number[];
+  touches: number[];
   callAgents: number[];
   agents: [s: number, agent: string][];
   aidx: Map<string, number>;
@@ -297,7 +299,16 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
     tidx = new Map<string, number>(),
     details = [""],
     didx = new Map([["", 0]]);
+  const detailOf = (d: string) => {
+    if (!didx.has(d)) {
+      didx.set(d, details.length);
+      details.push(d);
+    }
+    return didx.get(d)!;
+  };
   const flat: number[] = [];
+  // The files each call touched: call, file (a detail), touch.
+  const touches: number[] = [];
   // Which subagent made each call, 0 for the main agent, k + 1 for the k-th
   // of agents: [session, the call that started it, or -1].
   const callAgents: number[] = [],
@@ -331,11 +342,7 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
       tidx.set(label, tools.length);
       tools.push(label);
     }
-    const d = c.detail;
-    if (!didx.has(d)) {
-      didx.set(d, details.length);
-      details.push(d);
-    }
+    const d = detailOf(c.detail);
     const i = flat.length / 8;
     for (const p of plugins) {
       const k = p.kindOf?.(c.name);
@@ -380,9 +387,13 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
       sidx.get(c.sid)!,
       flags,
       tidx.get(label)!,
-      didx.get(d)!,
+      d,
       k,
     );
+    // Each by its path as files shows it, from the session's folder.
+    if (!(res && res[1]) || SHELLS.has(c.name))
+      for (const f of c.files)
+        touches.push(i, detailOf(shownPath(f.path, info(c.sid).cwd ?? null)), TOUCHES.indexOf(f.touch));
     cidx.set(cid, i);
     if (c.side && c.agent) {
       const key = `${c.sid}\0${c.agent}`;
@@ -415,6 +426,7 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
     tools,
     details,
     flat,
+    touches,
     callAgents,
     agents,
     aidx,

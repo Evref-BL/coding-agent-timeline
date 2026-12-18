@@ -484,7 +484,9 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       sessions: z.array(session).describe("the sessions, a fork after the session it came from"),
       prompts: z.array(prompt).describe("the prompts, by session and time"),
       tools: strings("the tools' names, which calls name by index"),
-      details: strings("what calls acted on, which calls name by index; the first is empty"),
+      details: strings(
+        "what calls acted on, which calls and touches name by index; the first is empty. A file a call touched is its path from its session's folder, else from the home folder as ~, else whole",
+      ),
       calls: z
         .array(z.int())
         .describe(
@@ -505,6 +507,12 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       callAgents: z
         .array(z.int().min(0))
         .describe("by call, the agent that made it: 0 the main agent, k + 1 the k-th of agents")
+        .optional(),
+      touches: z
+        .array(z.int().min(0))
+        .describe(
+          "the files the calls read, searched or edited, as their arguments name them, 3 integers each: call, file (into details), touch (0 read, 1 search, 2 edit). A failed call of a file tool touched none",
+        )
         .optional(),
       agentPrompts: z.array(agentPrompt).describe("the prompts to subagents, in time order").optional(),
       requests: z.array(request).describe("the main agents' model requests, in time order").optional(),
@@ -766,6 +774,14 @@ function crossCheck(d: PageData, bad: Bad): void {
       if (a > G) bad(["callAgents", i], `expected 0 for the main agent, or up to ${G} for the agents, got ${a}`);
     });
   }
+  if (d.touches)
+    for (let j = 0, m = groups(["touches"], d.touches, 3); j < m; j++) {
+      const at = j * 3,
+        of = (what: string) => `touch ${j}'s ${what}: `;
+      into(["touches", at], d.touches[at], n, "calls", false, of("call"));
+      into(["touches", at + 1], d.touches[at + 1], d.details.length, "details", false, of("file"));
+      if (d.touches[at + 2] > 2) bad(["touches", at + 2], `${of("touch")}expected 0, 1 or 2, got ${d.touches[at + 2]}`);
+    }
   d.agentPrompts?.forEach((p, i) => into(["agentPrompts", i, "g"], p.g, G, "agents"));
   d.requests?.forEach((r, i) => {
     into(["requests", i, 1], r[1], S, "sessions");

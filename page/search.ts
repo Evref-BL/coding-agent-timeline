@@ -7,8 +7,9 @@ import { SCOPES, markOn, repoInProject, state, visibleProject, visibleSession } 
 // ---- Search ---------------------------------------------------------------
 // One query finds sessions (name, project or id), prompts, repositories
 // (name), commits (message or hash), pull requests (title or number),
-// releases, resources (name) and calls (tool or detail). Worked out once per
-// query and filter, then read by the drawing and the panel.
+// releases, resources (name) and calls (tool, detail or a file they touched).
+// Worked out once per query and filter, then read by the drawing and the
+// panel.
 export const allScopes = () => Object.keys(SCOPES).every((k) => state.scope.has(k));
 export const scopeLabel = () =>
   allScopes()
@@ -126,9 +127,13 @@ export function search() {
   });
   if (in_("calls")) {
     const tm = D.tools.map(has),
-      dm = D.details.map(has);
+      dm = D.details.map(has),
+      t = D.touches || [],
+      file = new Uint8Array(N);
+    // A call is found by the files it touched too.
+    for (let j = 0; j < t.length; j += 3) if (dm[t[j + 1]]) file[t[j]] = 1;
     for (let i = 0; i < N; i++)
-      if ((tm[cT[i]] || dm[cDe[i]]) && (markOn("subagent") || !(cF[i] & 1)) && visibleSession(cSe[i])) {
+      if ((tm[cT[i]] || dm[cDe[i]] || file[i]) && (markOn("subagent") || !(cF[i] & 1)) && visibleSession(cSe[i])) {
         m.call[i] = 1;
         m.calls.push(i);
       }

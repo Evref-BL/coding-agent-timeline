@@ -23,8 +23,9 @@ import type {
 export const PAGE_FORMAT = "timeline page";
 
 /** What a page does not hold, beside what an export or report left out:
- * `depth`, its calls' arguments and answers; `ids`, its calls' ids. */
-export type Lacks = LeftOut | "ids";
+ * `depth`, its calls' arguments and answers; `ids`, its calls' ids;
+ * `files`, the files its calls touched. */
+export type Lacks = LeftOut | "ids" | "files";
 
 /** A page read: its file, its data, its sessions as sources, and each
  * session's records, made once. */
@@ -109,7 +110,8 @@ export function readPage(file: string): PageRead {
   const left = new Set<Lacks>(data.left ?? []);
   if (!data.depth) left.add("depth");
   if (!data.callIds) left.add("ids");
-  const lacks = [...LEFT_OUT, "ids" as const].filter((k) => left.has(k));
+  if (!data.touches) left.add("files");
+  const lacks = [...LEFT_OUT, "ids" as const, "files" as const].filter((k) => left.has(k));
   // Each session's prompts and calls, found once: a whole machine's page
   // holds thousands of sessions.
   const bySession = data.sessions.map(() => ({
