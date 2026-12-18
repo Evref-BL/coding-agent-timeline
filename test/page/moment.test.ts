@@ -15,7 +15,7 @@ async function pointAndPress(of: number) {
   const box = (await page.locator("#tl").boundingBox())!;
   await page.mouse.move(box.x + box.width * of, box.y + box.height / 2);
   await page.keyboard.press("p");
-  await moment().locator("canvas.stage").waitFor();
+  await moment().locator("canvas[data-part=stage]").waitFor();
 }
 
 test("P shows the picture of the moment pointed at, and Esc gives the timeline back", async () => {
@@ -28,7 +28,7 @@ test("P shows the picture of the moment pointed at, and Esc gives the timeline b
   // Its picture is drawn.
   assert.ok(
     await moment()
-      .locator("canvas.stage")
+      .locator("canvas[data-part=stage]")
       .evaluate(
         (c: HTMLCanvasElement) => new Set(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data).size > 20,
       ),

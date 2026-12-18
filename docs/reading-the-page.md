@@ -41,9 +41,9 @@ in its code:
 The header holds the title, the line that counts all the data, and the
 controls: the range and **Play** beside it, the zoom, the rows' height, the
 project, the filter, the search, and the buttons the sections below detail,
-such as **Locations**, **Align**, **Moment**, **Order** and **Export**. The button beside ‹ › folds it, and the
-counts, the legend and the range strip under it, into its title line. The
-page remembers it.
+such as **Locations**, **Align**, **Moment**, **Order** and **Export**. The
+button beside ‹ › folds it, and the counts, the legend and the range strip
+under it, into its title line. The page remembers it.
 
 The page is light or dark as the system is; the dark theme takes Catppuccin
 Mocha's colours. The button beside **?** makes it light, then dark, then the
@@ -611,7 +611,7 @@ The page shows every session, subagent and resource, and every commit and
 pull request made so far. Where they do not fit, the picture scrolls between
 its header and its captions, which stay in view. A video has one size: it
 leaves out the sessions and resources that rested the longest, and says how
-many.
+many, and lists only the last commits and pull requests.
 
 - **Length** makes the film last as long as you choose. By default it takes
   the time needed to read the captions, and 3 minutes at most.

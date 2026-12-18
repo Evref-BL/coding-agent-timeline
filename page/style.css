@@ -567,14 +567,17 @@ input[type="search"] {
 .filmView > .note {
   margin: 8px 16px 0;
 }
+/* --room, which the dialog sets, is the height under its bar that leaves the
+   controls in view. */
 .film {
-  width: min(100% - 32px, (100dvh - 150px) * 16 / 9, 1280px);
+  width: min(100% - 32px, (var(--room, 100dvh - 150px)) * 16 / 9, 1280px);
   margin: 12px auto 24px;
 }
+/* Its line is a shadow: a border would take room from a picture that fits. */
 .film .parts {
-  max-height: calc(100dvh - 150px);
+  max-height: var(--room, calc(100dvh - 150px));
   overflow-y: auto;
-  border: 1px solid var(--border);
+  box-shadow: 0 0 0 1px var(--border);
   border-radius: 8px;
   cursor: pointer;
 }
@@ -582,17 +585,18 @@ input[type="search"] {
   display: block;
   width: 100%;
 }
-/* The header and what is said stay in view while the stage scrolls. */
-.film .top,
-.film .bottom {
+/* The header and what is said stay in view while the stage scrolls, and so
+   does the stage's canvas, which shows the part of it in view. */
+.film [data-part] {
   position: sticky;
+}
+.film [data-part="top"] {
+  top: 0;
   z-index: 1;
 }
-.film .top {
-  top: 0;
-}
-.film .bottom {
+.film [data-part="bottom"] {
   bottom: 0;
+  z-index: 1;
 }
 .film .picture {
   position: relative;

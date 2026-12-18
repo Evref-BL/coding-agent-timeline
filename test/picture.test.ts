@@ -24,22 +24,37 @@ function story(sessions: number): Story {
   };
 }
 
-/** A canvas that keeps the texts written on it, each as wide as 8 pixels a character. */
+/** A canvas that keeps the texts written on it, each as wide as 8 pixels a
+ * character, and where: the place it is written at, as the canvas's
+ * translations and scales move it. */
 function writing() {
   const texts: string[] = [];
+  const placed: string[] = [];
+  let m = [1, 0, 0, 1, 0, 0];
+  const saved: number[][] = [];
+  const calls: Record<string, (...args: number[]) => unknown> = {
+    save: () => saved.push([...m]),
+    restore: () => (m = saved.pop() ?? m),
+    translate: (x, y) => (m = [m[0], m[1], m[2], m[3], m[4] + m[0] * x + m[2] * y, m[5] + m[1] * x + m[3] * y]),
+    scale: (x, y) => (m = [m[0] * x, m[1] * x, m[2] * y, m[3] * y, m[4], m[5]]),
+    measureText: (text) => ({ width: String(text).length * 8 }),
+  };
   const canvas = new Proxy(
     {},
     {
       get: (_, key) =>
         key === "fillText"
-          ? (text: string) => texts.push(text)
-          : key === "measureText"
-            ? (text: string) => ({ width: text.length * 8 })
-            : () => {},
+          ? (text: string, x: number, y: number) => {
+              texts.push(text);
+              placed.push(
+                `${text} @${Math.round(m[0] * x + m[2] * y + m[4])},${Math.round(m[1] * x + m[3] * y + m[5])}`,
+              );
+            }
+          : (calls[key as string] ?? (() => {})),
       set: () => true,
     },
-  ) as CanvasRenderingContext2D;
-  return { canvas, texts };
+  ) as unknown as CanvasRenderingContext2D;
+  return { canvas, texts, placed };
 }
 
 test("a video leaves out what its stage has no room for, the page nothing", () => {
@@ -68,8 +83,23 @@ test("the page's picture of a film the video holds is the video's", () => {
   );
   const video = writing();
   draw(video.canvas, film, film.length / 2, look);
+  // Each part on its canvas, put where it is in the picture.
   const parts = writing();
-  for (const part of ["top", "stage", "bottom"] as const)
+  let top = 0;
+  for (const part of ["top", "stage", "bottom"] as const) {
+    parts.canvas.save();
+    parts.canvas.translate(0, top);
     drawPart(parts.canvas, part, film, film.length / 2, look, end);
-  assert.deepEqual(parts.texts, video.texts);
+    parts.canvas.restore();
+    top += heightOf(part, end);
+  }
+  assert.deepEqual(parts.placed, video.placed);
+  // Its stage, scrolled: the same, moved up.
+  const scrolled = writing();
+  scrolled.canvas.translate(0, heightOf("top", end) + 100);
+  drawPart(scrolled.canvas, "stage", film, film.length / 2, look, end, 100, 200);
+  const stage = writing();
+  stage.canvas.translate(0, heightOf("top", end));
+  drawPart(stage.canvas, "stage", film, film.length / 2, look, end);
+  assert.deepEqual(scrolled.placed, stage.placed);
 });

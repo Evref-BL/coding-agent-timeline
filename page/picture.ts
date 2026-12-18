@@ -171,16 +171,25 @@ export function draw(canvas: Canvas, film: Film, position: number, look: Look): 
 }
 
 /** A part of the picture that leaves nothing out, its stage ending at `end`, which `stageEnd` gives, at its canvas's origin. */
-export function drawPart(canvas: Canvas, part: Part, film: Film, position: number, look: Look, end: number): void {
+export function drawPart(
+  canvas: Canvas,
+  part: Part,
+  film: Film,
+  position: number,
+  look: Look,
+  end: number,
+  from = 0,
+  height = heightOf(part, end) - from,
+): void {
   const colours = look.colours;
   const at = momentOf(film, position, look.zone);
-  const top = part === "top" ? 0 : part === "stage" ? STAGE_PART : STAGE.bottom;
+  const top = (part === "top" ? 0 : part === "stage" ? STAGE_PART : STAGE.bottom) + from;
   canvas.save();
   canvas.translate(0, -top);
   canvas.textBaseline = "alphabetic";
   canvas.globalAlpha = 1;
   canvas.fillStyle = colours.page;
-  canvas.fillRect(0, top, SIZE.width, heightOf(part, end));
+  canvas.fillRect(0, top, SIZE.width, height);
   if (part === "top") drawHeader(canvas, film, at, look.title, colours);
   else if (part === "stage") drawStage(canvas, film, at, colours, end, true);
   else {
@@ -335,7 +344,11 @@ function stageOf(film: Film, at: Moment, canvas?: Canvas, c?: Colours) {
       {
         height: 52,
         rows: Math.min(all.length, 13),
-        filled: Math.min(shown, 13),
+        // The newest call's row opens as it comes, as a card does.
+        filled:
+          shown === 0 || shown > 13
+            ? Math.min(shown, 13)
+            : shown - 1 + ease(Math.min(1, (position - film.calls[all[shown - 1]].shown[0]) / MOVE_MS)),
         since: small ? since : 0,
         last: Math.max(its.at(-1)?.shown[1] ?? 0, spoke.at(-1)?.from ?? 0),
         indent: small ? 28 : 0,
@@ -532,6 +545,8 @@ function arranged(cards: Card[], { x, width, bottom }: Column, all: boolean) {
       }
     }
   }
+  // A card's rows as it fills them may be part of one.
+  for (const card of shown) given.set(card, Math.min(given.get(card)!, card.rows));
   const scale = Math.min(1, room / height);
   let y = STAGE.top;
   return {

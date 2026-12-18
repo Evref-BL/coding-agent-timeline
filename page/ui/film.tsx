@@ -103,6 +103,24 @@ function FilmDialog({ s }: { s: Shown }) {
     dialog.current.showModal();
     close.current.focus();
   }, []);
+  // The picture is as tall as the room under the bar and what it says, with
+  // its controls in view: the bar takes more lines on a narrow screen.
+  useLayoutEffect(() => {
+    const d = dialog.current!,
+      bar = d.querySelector<HTMLElement>(".bar")!;
+    const fit = () => {
+      const film = d.querySelector<HTMLElement>(".film"),
+        row = film?.querySelector<HTMLElement>(".row");
+      if (!film || !row) return;
+      const above = film.getBoundingClientRect().top - d.getBoundingClientRect().top + d.scrollTop;
+      d.style.setProperty("--room", `${Math.max(120, d.clientHeight - above - row.offsetHeight - 24)}px`);
+    };
+    fit();
+    const observer = new env.ResizeObserver(fit);
+    observer.observe(d);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [said]);
   // The button a video was made with gets the focus back, where it held it.
   useLayoutEffect(() => {
     if (saving !== null) wasSavingRef.current = true;
@@ -230,23 +248,43 @@ const SPEEDS = [0.5, 1, 2, 4];
 
 const PARTS: Part[] = ["top", "stage", "bottom"];
 
-/** Draws a film's picture at a position, a part on each canvas, with as many pixels as the screen shows of it. */
-function paint(canvases: HTMLCanvasElement[], film: Film, look: Look, position: number, end: number) {
-  const shown = canvases[0]?.clientWidth;
-  if (!shown) return;
-  const width = Math.round(shown * (env.window.devicePixelRatio || 1));
-  const scale = width / SIZE.width;
-  for (const [place, canvas] of canvases.entries()) {
-    const part = PARTS[place];
-    const height = Math.round(heightOf(part, end) * scale);
+/** The player that plays, if one does. */
+const playingNow = signal<symbol | null>(null);
+
+/** Draws a film's picture at a position in the box of its parts, a part on
+ * each canvas, with as many pixels as the screen shows of it. The stage's
+ * canvas is as tall as what is in view of it, drawn from where the box is
+ * scrolled to: a canvas as tall as a long stage would be too large to draw. */
+function paint(box: HTMLElement | null, film: Film, look: Look, position: number, end: number) {
+  const shown = box?.clientWidth;
+  if (!box || !shown) return;
+  const [top, stage, bottom] = PARTS.map((part) => box.querySelector<HTMLCanvasElement>(`[data-part="${part}"]`)!);
+  const ratio = env.window.devicePixelRatio || 1,
+    width = Math.round(shown * ratio),
+    css = shown / SIZE.width,
+    at = Math.min(position, film.length);
+  // Each part is a whole number of the page's pixels tall: they meet with no seam.
+  const tall = (part: Part) => Math.max(1, Math.round(heightOf(part, end) * css));
+  const draw = (canvas: HTMLCanvasElement, part: Part, from: number, high: number) => {
+    const height = Math.max(1, Math.round(high * ratio));
     if (canvas.width !== width || canvas.height !== height) {
       canvas.setAttribute("width", String(width));
       canvas.setAttribute("height", String(height));
     }
+    canvas.style.height = `${high}px`;
     const context = canvas.getContext("2d")!;
-    context.setTransform(scale, 0, 0, height / heightOf(part, end), 0, 0);
-    drawPart(context, part, film, Math.min(position, film.length), look, end);
-  }
+    context.setTransform(width / SIZE.width, 0, 0, (height * css) / high, 0, 0);
+    drawPart(context, part, film, at, look, end, from / css, high / css);
+  };
+  const above = tall("top"),
+    below = tall("bottom"),
+    whole = tall("stage");
+  stage.parentElement!.style.height = `${whole}px`;
+  stage.style.top = `${above}px`;
+  draw(top, "top", 0, above);
+  draw(bottom, "bottom", 0, below);
+  const seen = Math.max(1, Math.min(whole, box.clientHeight - above - below));
+  draw(stage, "stage", Math.min(box.scrollTop, whole - seen), seen);
 }
 
 interface Played {
@@ -278,10 +316,23 @@ export function Player({ film, look, label, said, at, onAt, told, playing: plays
     setPosition(start);
   }
   const [playing, setPlaying] = useState(playsFirst);
+  // One plays at a time: Moment's pauses as the film's plays.
+  const [me] = useState(() => Symbol("player"));
+  const other = playingNow.value;
+  useEffect(() => {
+    if (!playing) return;
+    playingNow.value = me;
+    return () => {
+      if (playingNow.peek() === me) playingNow.value = null;
+    };
+  }, [playing, me]);
+  useEffect(() => {
+    const now = playingNow.peek();
+    if (playing && now !== null && now !== me) setPlaying(false);
+  }, [other, playing, me]);
   const [speed, setSpeed] = useState(1);
   const parts = useRef<HTMLDivElement>(null);
   const end = useMemo(() => stageEnd(film), [film]);
-  const canvases = () => [...(parts.current?.querySelectorAll("canvas") ?? [])];
   const latestRef = useRef({ film, look, position, end });
   const ended = position >= film.length;
   useEffect(() => {
@@ -305,18 +356,19 @@ export function Player({ film, look, label, said, at, onAt, told, playing: plays
   }, [ended]);
   useLayoutEffect(() => {
     latestRef.current = { film, look, position, end };
-    paint(canvases(), film, look, position, end);
+    paint(parts.current, film, look, position, end);
   }, [film, look, position, end]);
   // Only a move tells the time: a cut that does not reach the time keeps it, for the next.
   useEffect(() => {
     if (position !== cut.start) onAt?.(timeOf(film, position));
   }, [film, position, onAt, cut]);
+  const repaint = () => {
+    const { film, look, position, end } = latestRef.current;
+    paint(parts.current, film, look, position, end);
+  };
   useLayoutEffect(() => {
-    const observer = new env.ResizeObserver(() => {
-      const { film, look, position, end } = latestRef.current;
-      paint(canvases(), film, look, position, end);
-    });
-    observer.observe(parts.current);
+    const observer = new env.ResizeObserver(repaint);
+    observer.observe(parts.current!);
     return () => observer.disconnect();
   }, []);
   const play = () => {
@@ -333,12 +385,17 @@ export function Player({ film, look, label, said, at, onAt, told, playing: plays
           class="parts"
           ref={parts}
           role="img"
+          // A tab stop, to scroll it with the keys.
+          tabIndex={0}
           aria-label={said && !playing ? `${label}. ${pictureInWords(film, position, look.zone)}` : label}
           onClick={play}
+          onScroll={repaint}
         >
-          {PARTS.map((part) => (
-            <canvas key={part} class={part} />
-          ))}
+          <canvas data-part="top" />
+          <div class="stage">
+            <canvas data-part="stage" />
+          </div>
+          <canvas data-part="bottom" />
         </div>
         {/* Its first picture looks like any other. The button below says it to who does not see this. */}
         {position === 0 && !playing && <span class="start" aria-hidden="true" />}
