@@ -84,6 +84,7 @@ describe("the MCP server", () => {
         ["show", "Show Reference", true, false],
         ["resolve", "Resolve Reference", true, false],
         ["calls", "List Calls", true, false],
+        ["files", "List Files Touched", true, false],
         ["cost", "Break Down Cost", true, false],
         ["events", "List Events", true, false],
         ["prs", "List Pull Requests", true, true],

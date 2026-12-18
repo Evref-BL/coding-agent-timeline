@@ -1,0 +1,124 @@
+// The files a call touched, from its arguments: the hosts' file tools, MCP
+// servers of files, Codex's patches and plain shell commands.
+import assert from "node:assert/strict";
+import os from "node:os";
+import test from "node:test";
+import { fileMatcher, shownPath, touchesOf, type Touched } from "../lib/files.ts";
+
+const at = "/work/shop";
+const touches = (name: string, input: unknown, cwd: string | null = at) =>
+  touchesOf(name, input, cwd).map((t: Touched) => `${t.touch} ${t.path}`);
+
+test("the hosts' file tools touch the file their arguments name", () => {
+  assert.deepEqual(touches("Read", { file_path: "/work/shop/lib/price.ts" }), ["read /work/shop/lib/price.ts"]);
+  assert.deepEqual(touches("Edit", { file_path: "lib/price.ts", old_string: "a", new_string: "b" }), [
+    "edit /work/shop/lib/price.ts",
+  ]);
+  assert.deepEqual(touches("Write", { file_path: "/work/shop/README.md", content: "x" }), [
+    "edit /work/shop/README.md",
+  ]);
+  assert.deepEqual(touches("NotebookEdit", { notebook_path: "/work/shop/a.ipynb" }), ["edit /work/shop/a.ipynb"]);
+  assert.deepEqual(touches("Grep", { pattern: "total", path: "lib" }), ["search /work/shop/lib"]);
+  // A search of the folder it runs in names no file.
+  assert.deepEqual(touches("Grep", { pattern: "total" }), []);
+  assert.deepEqual(touches("view_image", { path: "/tmp/shot.png" }), ["read /tmp/shot.png"]);
+  assert.deepEqual(touches("WebFetch", { url: "https://example.com/a.ts" }), []);
+});
+
+test("an MCP server of files touches what its tools name, by their own name", () => {
+  assert.deepEqual(touches("mcp__filesystem__read_file", { path: "/work/shop/a.ts" }), ["read /work/shop/a.ts"]);
+  assert.deepEqual(touches("mcp__fs__read_multiple_files", { paths: ["/work/a.ts", "/work/b.ts"] }), [
+    "read /work/a.ts",
+    "read /work/b.ts",
+  ]);
+  assert.deepEqual(touches("mcp__Desktop_Commander__edit_block", { file_path: "/work/a.ts" }), ["edit /work/a.ts"]);
+  assert.deepEqual(touches("mcp__pharo__read_file_info", { path: "/work/a.ts" }), []);
+});
+
+test("a Codex patch edits each file it names, a moved file's new name too", () => {
+  const patch = [
+    "*** Begin Patch",
+    "*** Update File: lib/price.ts",
+    "@@",
+    "-a",
+    "+b",
+    "*** Add File: lib/tax.ts",
+    "+export const TAX = 1;",
+    "*** Update File: lib/old.ts",
+    "*** Move to: lib/new.ts",
+    "*** End Patch",
+  ].join("\n");
+  assert.deepEqual(touches("apply_patch", patch), [
+    "edit /work/shop/lib/price.ts",
+    "edit /work/shop/lib/tax.ts",
+    "edit /work/shop/lib/old.ts",
+    "edit /work/shop/lib/new.ts",
+  ]);
+  assert.deepEqual(touches("apply_patch", { changes: { "/work/shop/a.ts": {} } }, null), ["edit /work/shop/a.ts"]);
+});
+
+test("a plain shell command reads, searches and edits the files its words name", () => {
+  const bash = (command: string) => touches("Bash", { command });
+  assert.deepEqual(bash("cat lib/price.ts"), ["read /work/shop/lib/price.ts"]);
+  assert.deepEqual(bash("sed -n '1,80p' lib/price.ts"), ["read /work/shop/lib/price.ts"]);
+  assert.deepEqual(bash("head -n 20 a.ts && tail -5 b.ts"), ["read /work/shop/a.ts", "read /work/shop/b.ts"]);
+  assert.deepEqual(bash("nl -ba lib/price.ts | sed -n '10,20p'"), ["read /work/shop/lib/price.ts"]);
+  // The pattern is no file, nor the value of an option.
+  assert.deepEqual(bash("rg -n -g '*.ts' total lib test"), ["search /work/shop/lib", "search /work/shop/test"]);
+  assert.deepEqual(bash("grep -rn -e total -e sum lib"), ["search /work/shop/lib"]);
+  assert.deepEqual(bash("rg --files docs"), ["search /work/shop/docs"]);
+  assert.deepEqual(bash("find lib test -name '*.ts'"), ["search /work/shop/lib", "search /work/shop/test"]);
+  assert.deepEqual(bash("ls -la"), []);
+  // Edits: sed -i, BSD's included, tee and a redirection to a file.
+  assert.deepEqual(bash("sed -i '' 's/a/b/' lib/price.ts"), ["edit /work/shop/lib/price.ts"]);
+  assert.deepEqual(bash("sed -i.bak -e 's/a/b/' a.ts"), ["edit /work/shop/a.ts"]);
+  assert.deepEqual(bash("echo done | tee -a log.txt"), ["edit /work/shop/log.txt"]);
+  assert.deepEqual(bash("cat > notes.md <<'EOF'\nsome text\nEOF"), ["edit /work/shop/notes.md"]);
+  assert.deepEqual(bash("npm test > /dev/null 2>&1"), []);
+  // cd moves the folder for what follows.
+  assert.deepEqual(bash("cd lib && cat price.ts"), ["read /work/shop/lib/price.ts"]);
+  assert.deepEqual(bash("cat ~/notes.md"), [`read ${os.homedir()}/notes.md`]);
+});
+
+test("a shell word with a variable, a substitution or a glob names no file", () => {
+  const bash = (command: string) => touches("Bash", { command });
+  assert.deepEqual(bash('cat "$FILE" lib/*.ts $(ls) `pwd`/a.ts'), []);
+  // In single quotes, $ is a character.
+  assert.deepEqual(bash("cat 'price$.ts'"), ["read /work/shop/price$.ts"]);
+  // Anything else run is no read: an interpreter, git, npm.
+  assert.deepEqual(bash("python3 script.py data.csv && git diff lib/price.ts && npm test"), []);
+});
+
+test("Codex's shell commands are read as Claude Code's are, in the folder they ran in", () => {
+  assert.deepEqual(touches("exec_command", { cmd: "sed -n '1,40p' lib/price.ts" }, "/work/shop"), [
+    "read /work/shop/lib/price.ts",
+  ]);
+  assert.deepEqual(touches("shell", { command: ["bash", "-lc", "cat a.ts"] }, "/work/shop"), ["read /work/shop/a.ts"]);
+  // Where the folder is not known, a relative path stays as written.
+  assert.deepEqual(touches("Bash", { command: "cat lib/a.ts /etc/hosts" }, null), ["read lib/a.ts", "read /etc/hosts"]);
+});
+
+test("the same file touched the same way counts once", () => {
+  assert.deepEqual(touches("Bash", { command: "cat a.ts && head a.ts" }), ["read /work/shop/a.ts"]);
+});
+
+test("a path shows from the session's folder, else from the home folder", () => {
+  assert.equal(shownPath("/work/shop/lib/a.ts", "/work/shop"), "lib/a.ts");
+  assert.equal(shownPath("/work/shop", "/work/shop"), ".");
+  assert.equal(shownPath("/work/shopper/a.ts", "/work/shop"), "/work/shopper/a.ts");
+  assert.equal(shownPath(`${os.homedir()}/x/a.ts`, "/work/shop"), "~/x/a.ts");
+  assert.equal(shownPath("lib/a.ts", "/work/shop"), "lib/a.ts");
+});
+
+test("a file asked for matches its whole path, or any path ending with it", () => {
+  const relative = fileMatcher(["lib/store.ts"])!;
+  assert.ok(relative("/work/shop/lib/store.ts"));
+  assert.ok(relative("/work/shop/.worktrees/try/lib/store.ts"));
+  assert.ok(relative("lib/store.ts"));
+  assert.ok(!relative("/work/shop/lib/mystore.ts"));
+  const absolute = fileMatcher(["/work/shop/lib/store.ts"])!;
+  assert.ok(absolute("/work/shop/lib/store.ts"));
+  assert.ok(!absolute("/work/other/lib/store.ts"));
+  assert.ok(fileMatcher(["./lib/"])!("/work/shop/lib"));
+  assert.equal(fileMatcher([" "]), null);
+});

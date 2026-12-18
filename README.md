@@ -33,6 +33,7 @@ and the work done in them:
 coding-agent-timeline sessions                       # this folder's sessions, most recent first
 coding-agent-timeline search release notes           # the messages that contain both words
 coding-agent-timeline show claude:6f0c…/toolu_01X…   # the prompt, answer and calls around a reference
+coding-agent-timeline files --file lib/store.ts      # the sessions that changed a file, and what they read first
 coding-agent-timeline cost --since 2026-12-05        # what the work cost
 coding-agent-timeline cost --all --filter host:codex # what the Codex threads cost
 coding-agent-timeline prs --state merged             # the merged pull requests, with the work on each

@@ -322,21 +322,31 @@ function clean(raw: string[]): string[] {
 /** A shell command's parts, between &&, ||, ;, |, &, ( and ) and line
  * ends, each its words, quotes and redirections taken off, from its
  * command on: without the words that open a block, as then, the variables
- * it sets for itself, and the wrappers that run it, as env or timeout; and
- * the folder it runs in, from `cwd`, cd and pushd followed, a subshell's
- * own left where it ends. */
-export function commandParts(command: string, cwd: string): readonly { words: string[]; at: string }[] {
+ * it sets for itself, and the wrappers that run it, as env or timeout; the
+ * files its > and >> write, quotes taken off; and the folder it runs in,
+ * from `cwd`, cd and pushd followed, a subshell's own left where it ends. */
+export function commandParts(command: string, cwd: string): readonly CommandPart[] {
   // The same command is often asked again at once, of where it runs git
   // and of where it acts.
   if (lastParts?.command !== command || lastParts.cwd !== cwd)
     lastParts = {
       command,
       cwd,
-      parts: partsOf(scan(command).code, cwd).map((p) => ({ words: clean(p.words), at: p.at })),
+      parts: partsOf(scan(command).code, cwd).map((p) => ({
+        words: clean(p.words),
+        out: p.out.map((w) => unquoted(w)),
+        at: p.at,
+      })),
     };
   return lastParts.parts;
 }
-let lastParts: { command: string; cwd: string; parts: readonly { words: string[]; at: string }[] } | null = null;
+/** A part of a shell command: see commandParts. */
+export interface CommandPart {
+  words: string[];
+  out: string[];
+  at: string;
+}
+let lastParts: { command: string; cwd: string; parts: readonly CommandPart[] } | null = null;
 
 /** The commands that run another, each with its options that take a
  * value, as env's -u NAME. */

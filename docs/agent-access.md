@@ -2,7 +2,8 @@
 
 The commands answer an agent's questions about the sessions this machine
 keeps: what was asked, what was said, what was done, and where; and of the
-work itself, the calls counted, what the work cost, what changed around it,
+work itself, the calls counted, the files they read and changed, what the
+work cost, what changed around it,
 the pull requests it went into, and two ways of working side by side. Each
 prints one JSON object on one line. `page` writes the timeline page of what
 they found, for the person to open.
@@ -13,6 +14,7 @@ coding-agent-timeline search release notes           # the messages that hold bo
 coding-agent-timeline show claude:6f0c…/toolu_01X…   # the turn around a reference
 coding-agent-timeline resolve claude:6f0c…           # what a reference names, and where
 coding-agent-timeline calls --tool LSP --by day      # the calls of a tool, counted by day
+coding-agent-timeline files --file lib/store.ts      # the sessions that touched a file, and what each read first
 coding-agent-timeline cost --since 2026-12-05        # what the work cost, the sessions' own agents and their subagents apart
 coding-agent-timeline events --kind plugin           # the plugins installed and updated
 coding-agent-timeline prs --state merged             # the pull requests worked on, with the work on each
@@ -28,7 +30,8 @@ Its prompt runs [a retrospective](#a-retrospective) with them.
 
 The functions behind them return the same objects: `sessions`, `search`,
 `show`, `resolve`, and `isMissing` to tell an answer from what cannot be
-found, in `lib/access.ts`; `calls`, `events` and `prs` in `lib/work.ts`;
+found, in `lib/access.ts`; `calls`, `events` and `prs` in `lib/work.ts`; `files`
+in `lib/touched.ts`;
 `cost` in `lib/spend.ts`; `compare` in `lib/compare.ts`; `page` in
 `lib/page.ts`.
 
@@ -361,6 +364,8 @@ where a session's report merges them.
 - `--who agent` keeps the session's own agent's calls; `--who subagent`, its
   subagents'.
 - `--failed` keeps the calls that failed.
+- `--file PATH` keeps the calls that read, searched or edited that file, as
+  [`files`](#files) finds them; given again, either.
 - On a page, a call's class is the one its page gave; its pattern is made
   from its message.
 - `--by DIM` counts them instead, by `tool`, `day`, `week`, `hour`,
@@ -390,6 +395,61 @@ tool`. A call that did not fail counts under `ok`. A row by pattern has
 
 The scope is that of `search`: this folder's sessions, `--all`,
 `--project`, `--session`, `--filter`, `--since` and `--until`.
+
+## files
+
+```sh
+coding-agent-timeline files --all --since 2026-12-01
+```
+
+```json
+{"scope":{"all":true,"sessions":7},"total":{"sessions":5,"files":212,"calls":640},
+ "files":[{"project":"shop","path":"lib/price.ts","sessions":3,"reads":14,"searches":2,"edits":5,
+           "last":"2026-12-03T16:20:11+01:00"}, …],
+ "more":192}
+```
+
+The files the calls read, searched or edited, the most touched first, each
+by its project and its path from the folder its sessions started in, else
+from the home folder as `~`. `sessions` counts the sessions that touched it;
+`reads`, `searches` and `edits` the calls that did. `total` counts the
+sessions, files and calls kept.
+
+A call's files are those its arguments name:
+
+- a file tool's: Claude Code's Read, Edit, Write, Grep and the like, Codex's
+  patches, a moved file's new name too, and the tools of MCP servers of
+  files, such as `read_file` or `edit_file`;
+- a shell command's, where its words name them plainly: `cat`, `head`,
+  `sed -n` and the like read; `rg`, `grep`, `find` and `ls` search the paths
+  they are given, not their pattern; `sed -i`, `tee` and a `>` to a file
+  edit. A `cd` before them is followed. A word with a variable, a
+  substitution or a glob names no file, and other programs name none.
+
+A path is whole from the folder the call ran in. A search of the folder the
+tool runs in, with no path given, names no file.
+
+- `--file PATH` answers the sessions that touched that file instead, the
+  last first. A whole path, or one from `~`, asks of that file alone;
+  another, such as `lib/price.ts`, of every file whose path ends with it.
+  Given again, of either. A session that edited it also has `edited`, when
+  it first did, and `before`, the files it read or searched in that turn
+  before that edit, in order, at most 10, `more` counting the others:
+
+  ```json
+  {"scope":{"all":true,"sessions":7},"total":{"sessions":2,"files":1,"calls":21},
+   "sessions":[{"session":"claude:aaaa1111-0000-4000-8000-000000000001","project":"shop",
+                "title":"Fix the total","path":"lib/price.ts","reads":3,"searches":1,"edits":2,
+                "first":"2026-12-03T09:00:05+01:00","edited":"2026-12-03T09:03:00+01:00",
+                "before":["lib","lib/tax.ts","test/price.test.ts"]}, …]}
+  ```
+
+- `--touch TOUCH` keeps the touches of that kind: `read`, `search` or
+  `edit`; given again, either.
+- `--limit N` keeps N files or sessions (default 20); `more` counts the
+  others.
+
+The scope is that of `calls`, without `--page`.
 
 ## cost
 

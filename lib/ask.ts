@@ -16,6 +16,7 @@ import { page } from "./page.ts";
 import { compare } from "./compare.ts";
 import { cost } from "./spend.ts";
 import { calls, events, prs } from "./work.ts";
+import { files } from "./touched.ts";
 
 /** What an argument takes: a text, a flag, a whole number of 1 or more, a
  * day or a time, or texts, each given again or with commas. */
@@ -58,6 +59,10 @@ const TOOL = {
 const ARGS = {
   type: "list",
   help: "calls whose arguments hold every word of one of these, matched as search matches",
+} as const;
+const FILE = {
+  type: "list",
+  help: "a file, by its whole path or the end of one, such as lib/store.ts, which any path ending with it matches",
 } as const;
 const REF = "a reference, such as claude:<session id>/<record id>, as an answer or a page gives it";
 
@@ -106,6 +111,7 @@ export const COMMANDS = {
       args: ARGS,
       who: { type: "string", help: "agent (the session's own calls) or subagent" },
       failed: { type: "boolean", help: "only the calls that failed" },
+      file: { ...FILE, help: `calls that read, searched or edited this file: ${FILE.help}` },
       by: {
         type: "list",
         help: "count by tool, day, week, hour, session, project, failure (its class) or pattern instead; two, as day then tool",
@@ -115,6 +121,16 @@ export const COMMANDS = {
       session: SESSION,
       page: PAGE,
       limit: { type: "count", help: "at most this many calls (default 20) or rows (default 50)" },
+    },
+  },
+  files: {
+    help: "The files the coding agent sessions on this machine read, searched or edited, most touched first: each one's project, path from its sessions' folder, how many sessions touched it, and how many calls read, searched and edited it. Given a file: the sessions that touched it, newest first, each with those counts, when it first edited the file, and the files it read or searched before that edit. A call's files are those its arguments name: a file tool's, a patch's, and a plain shell command's, such as cat, sed -n, rg or a > to a file.",
+    args: {
+      file: { ...FILE, help: `the sessions that touched this file instead: ${FILE.help}` },
+      touch: { type: "list", help: "only these touches: read, search or edit" },
+      ...WHERE,
+      session: SESSION,
+      limit: { type: "count", help: "at most this many files or sessions (default 20)" },
     },
   },
   cost: {
@@ -338,6 +354,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         args: list("args"),
         who: str("who"),
         failed: flag("failed"),
+        files: list("file"),
         by: list("by"),
         split: time("split"),
         limit,
@@ -346,6 +363,8 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
       // they appear.
       return shippedPlugins().then((plugins) => calls({ ...o, plugins }));
     }
+    case "files":
+      return files({ ...scope, files: list("file"), touches: list("touch"), limit });
     case "cost":
       return cost({
         ...scope,
