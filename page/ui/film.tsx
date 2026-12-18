@@ -13,7 +13,7 @@ import { $ } from "../dom.ts";
 import { exportHtml, saveExport } from "../export.ts";
 import { filmOf, positionOf, storyOf, timeOf, type Film } from "../film.ts";
 import { copyLink, linking } from "../links.ts";
-import { coloursOf, draw, SIZE, type Look } from "../picture.ts";
+import { coloursOf, draw, pictureInWords, SIZE, type Look } from "../picture.ts";
 import { colorsRead } from "../state.ts";
 import { videoOf } from "../video.ts";
 import { render } from "./render.ts";
@@ -55,7 +55,7 @@ function closeFilm() {
 }
 
 /** What a film is called first: its session's title, else its project, else how many sessions. */
-function titleOf(d: PageData): string {
+export function titleOf(d: PageData): string {
   if (d.sessions.length === 1 && !/^Session \S+$/.test(d.sessions[0].title)) return d.sessions[0].title;
   if (d.projects.length === 1) return d.projects[0];
   return `${d.sessions.length.toLocaleString()} sessions`;
@@ -211,7 +211,7 @@ function FilmDialog({ s }: { s: Shown }) {
           {said.text}
         </p>
       )}
-      <Player film={film} look={look} />
+      <Player film={film} look={look} label={`The film of ${look.title}, whose transcript is below`} told />
     </dialog>
   );
 }
@@ -232,15 +232,37 @@ function paint(canvas: HTMLCanvasElement | null, film: Film, look: Look, positio
   draw(context, film, Math.min(position, film.length), look);
 }
 
-function Player({ film, look }: { film: Film; look: Look }) {
-  const [position, setPosition] = useState(0);
+interface Played {
+  film: Film;
+  look: Look;
+  /** What the picture says to who does not see it. */
+  label: string;
+  /** Whether that is followed by what it shows, when it does not play. */
+  said?: boolean;
+  /** The time it starts at, and goes back to when the film changes, else the film's start. */
+  at?: () => number;
+  /** Takes the time it shows as it changes. */
+  onAt?: (time: number) => void;
+  /** Whether its transcript is under it. */
+  told?: boolean;
+}
+
+/** A film's picture and controls. */
+export function Player({ film, look, label, said, at, onAt, told }: Played) {
+  const startOf = (of: Film) => (at === undefined ? 0 : positionOf(of, at()));
+  // Another cut of the same work starts over, or at the time it was at.
+  const [cut, setCut] = useState(() => ({ film, start: startOf(film) }));
+  const [position, setPosition] = useState(cut.start);
+  if (cut.film !== film) {
+    const start = startOf(film);
+    setCut({ film, start });
+    setPosition(start);
+  }
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const canvas = useRef<HTMLCanvasElement>(null);
   const latestRef = useRef({ film, look, position });
   const ended = position >= film.length;
-  // Another cut of the same work starts over.
-  useLayoutEffect(() => setPosition(0), [film]);
   useEffect(() => {
     if (!playing) return;
     let before = performance.now(),
@@ -264,6 +286,10 @@ function Player({ film, look }: { film: Film; look: Look }) {
     latestRef.current = { film, look, position };
     paint(canvas.current, film, look, position);
   }, [film, look, position]);
+  // Only a move tells the time: a cut that does not reach the time keeps it, for the next.
+  useEffect(() => {
+    if (position !== cut.start) onAt?.(timeOf(film, position));
+  }, [film, position, onAt, cut]);
   useLayoutEffect(() => {
     const observer = new env.ResizeObserver(() => {
       const { film, look, position } = latestRef.current;
@@ -277,14 +303,14 @@ function Player({ film, look }: { film: Film; look: Look }) {
     setPlaying(!playing);
   };
   // The transcript stays as it is while the film plays.
-  const transcript = useMemo(() => <Transcript film={film} onSeek={setPosition} />, [film]);
+  const transcript = useMemo(() => told && <Transcript film={film} onSeek={setPosition} />, [film, told]);
   return (
     <div class="film">
       <div class="picture">
         <canvas
           ref={canvas}
           role="img"
-          aria-label={`The film of ${look.title}, whose transcript is below`}
+          aria-label={said && !playing ? `${label}. ${pictureInWords(film, position, look.zone)}` : label}
           onClick={play}
         />
         {/* Its first picture looks like any other. The button below says it to who does not see this. */}
@@ -297,7 +323,7 @@ function Player({ film, look }: { film: Film; look: Look }) {
         <input
           type="range"
           aria-label="Position"
-          aria-valuetext={clock.format(timeOf(film, position))}
+          aria-valuetext={stamp.format(timeOf(film, position))}
           min={0}
           max={Math.ceil(film.length)}
           step={100}
@@ -421,7 +447,8 @@ const Whole = ({ name, children }: { name: string; children: string }) => (
   </pre>
 );
 
-const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
+const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" }),
+  stamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
 /** A length as players write it: 1:05. */
 function minutes(ms: number): string {

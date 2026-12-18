@@ -351,10 +351,19 @@ export function filmOf(story: Story, length?: number): Film {
     ]),
   ].sort((a, b) => a - b);
   const waits = times.slice(1).map((time, i) => Math.min(Math.max((time - times[i]) / 8, WAIT_MS.least), WAIT_MS.most));
+  const placeOf = new Map(times.map((time, place) => [time, place]));
+  // A call is seen as long as it takes to see, in its own time: not in the
+  // wait after it, when it no longer runs.
+  for (const { from, to = from } of story.calls) {
+    const [start, end] = [placeOf.get(from)!, placeOf.get(to)!];
+    let has = 0,
+      last = start;
+    while (last < end && has < CALL_MS) has += waits[last++];
+    if (has > 0 && has < CALL_MS) for (let j = start; j < last; j++) waits[j] *= CALL_MS / has;
+  }
   // What is done while a caption is read shares the time that takes.
   const needs = new Map<number, number>();
   for (const { at, text } of said) needs.set(at, (needs.get(at) ?? 0) + readMs(text));
-  const placeOf = new Map(times.map((time, place) => [time, place]));
   const spoken = [...needs.keys()].map((at) => placeOf.get(at)!);
   let tail = 0;
   for (const [i, start] of spoken.entries()) {

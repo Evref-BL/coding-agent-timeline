@@ -41,9 +41,8 @@ function sections(): [title: string, rows: Row[]][] {
     [
       "Timeline",
       [
-        ["Drag, or scroll sideways", "Move in time"],
+        [<>Drag, scroll sideways, or {k("⇧")}-scroll</>, "Move in time"],
         ...(env.timeAsked ? [["Press or drag on the time axis", "Show the time there"] satisfies Row] : []),
-        [<>{k("⇧")}-scroll</>, "Move in time"],
         [
           <>
             {k(mod)}-scroll, pinch, {k("+", "−")}
@@ -61,6 +60,7 @@ function sections(): [title: string, rows: Row[]][] {
         ["Click or drag in the range strip", "Move the range there, or resize it by an edge; Esc drops the drag"],
         [<>{k("⇧")}-drag in the range strip</>, "Pick another range"],
         [<>{k("Home", "End")}</>, "Move the range to either end"],
+        [<>{k("P")}, Moment</>, "The picture of the moment pointed at"],
       ],
     ],
     [
@@ -126,7 +126,7 @@ function sections(): [title: string, rows: Row[]][] {
         [<>{k("⇧")}-scroll, or scroll sideways</>, "Move in time"],
         [<>{k(mod)}-scroll, pinch</>, "Zoom around the pointer"],
         ["Click a row or mark", "Open it in the panel"],
-        [k("Esc"), "Leave Align"],
+        [k("Esc"), "Leave Align, or Moment"],
       ],
     ],
     [

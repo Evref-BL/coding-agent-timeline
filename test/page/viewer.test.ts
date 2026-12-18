@@ -1415,3 +1415,19 @@ test.describe("with a finger", () => {
     assert.deepEqual(await view(), opened);
   });
 });
+
+test("a picture of a moment closes as its surface goes", async ({ page }) => {
+  await page.evaluate(() => {
+    window.embeddedOne = window.embeddedCreate({ data: window.fixtureData });
+    window.embeddedOne.mount("page", document.getElementById("one")!);
+  });
+  const one = page.locator("#one");
+  await one.locator("#momentBtn").click();
+  await one.locator('#moment [data-a="play"]').click();
+  await page.evaluate(() => {
+    window.embeddedOne.unmount("page");
+    window.embeddedOne.mount("page", document.getElementById("one")!);
+  });
+  await expect(one.locator("#moment")).toBeHidden();
+  await expect(one.locator("#momentBtn")).toHaveAttribute("aria-pressed", "false");
+});

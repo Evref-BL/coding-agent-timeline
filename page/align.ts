@@ -48,6 +48,7 @@ import { hideTip, placeTip, showTip } from "./ui/tip.tsx";
 import { alignTip } from "./ui/align.tsx";
 import { revealRepo, sessionWork } from "./panel.ts";
 import { pick } from "./picks.ts";
+import { closeMoment } from "./moment.ts";
 
 // ---- Align at start -------------------------------------------------------------
 // What is in view, each from its own start, on a ruler of time elapsed: the
@@ -778,6 +779,7 @@ function keepInRows() {
 }
 const rowHeight = (R) => (R.related ? 28 : R.U.h());
 function openAlign(by = alignPref.by) {
+  closeMoment();
   if (!align) hideAlignCursor();
   hideTip();
   if (!ALIGN_UNITS[by]) by = "sessions";

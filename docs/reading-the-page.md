@@ -42,7 +42,7 @@ The header holds the title, the line that counts all the data, and the
 controls: the range, the zoom, the rows' height, the project, the filter, the
 search, and
 the buttons the sections below detail, such as **Locations**, **Align**,
-**Order** and **Export**. The button beside ‹ › folds it, and the
+**Moment**, **Order** and **Export**. The button beside ‹ › folds it, and the
 counts, the legend and the range strip under it, into its title line. The
 page remembers it.
 
@@ -510,6 +510,23 @@ subagents it started; pointing at a row's name gives their part. A request
 with no known price counts $0 along cost, and the row says how many there
 are. The order then puts the most tokens or the costliest first. It compares
 what like work consumed, and what each had done after the same amount.
+
+## Moment
+
+**Moment** shows a picture of what is in view at one moment, in place of the
+timeline: the sessions and their subagents at work, the resources their calls
+go to, such as Pharo images, the calls that run, and what was just said. It is
+the picture of the [film](#play-it-as-a-film).
+
+- Point at the timeline and press P: the picture shows that moment. The button
+  shows the start of the range.
+- **Play** goes on from there to the end of the range. Waits are cut short, as
+  in the film.
+- Move the range, or change the filters, the projects or the lanes shown, and
+  the picture follows, at the same time. The legend's marks are the
+  timeline's: the picture shows every call.
+
+**Moment**, P or Esc leaves.
 
 ## Order
 

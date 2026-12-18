@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PageData } from "../lib/data.ts";
-import { cut, filmOf, storyOf, tidied, timeOf, type Said, type Story } from "../page/film.ts";
+import { cut, filmOf, positionOf, storyOf, tidied, timeOf, type Said, type Story } from "../page/film.ts";
 import { mp4, type Colour } from "../page/mp4.ts";
 
 /** When the data's times start, in seconds since 1970. */
@@ -288,6 +288,24 @@ test("a film goes forward, from the first thing done to the last", () => {
   assert.equal(times.at(-1), story.to);
   assert.ok(times.every((time, i) => i === 0 || times[i - 1] <= time));
   assert.ok(film.calls.every(({ shown: [from, to] }) => 0 <= from && from < to));
+});
+
+test("a short call is seen in its own time, not in the wait after it", () => {
+  const t = Date.UTC(2026, 10, 2, 9);
+  const film = filmOf({
+    from: t,
+    to: t + 3_602_000,
+    actors: [{ name: "Fix the price list", host: "claude" }],
+    things: [],
+    kinds: [],
+    calls: [{ actor: 0, tool: "Bash", from: t, to: t + 2000 }],
+    said: [],
+    made: [],
+  } as unknown as Story);
+  const [call] = film.calls;
+  assert.ok(call.shown[1] - call.shown[0] >= 900, "long enough to be seen");
+  // Twenty minutes later, it no longer runs.
+  assert.ok(positionOf(film, t + 1_200_000) >= call.shown[1]);
 });
 
 test("a film takes the time asked, and leaves out what could not be read in it", () => {

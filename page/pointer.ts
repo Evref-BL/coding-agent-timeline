@@ -4,12 +4,14 @@ import { env } from "./environment.ts";
 
 import { RT, T0, dataStart, nowRel } from "./data.ts";
 import { colors, placeView, state, view } from "./state.ts";
-import { ctx, ov, tl, wrap } from "./dom.ts";
+import { $, ctx, ov, tl, wrap } from "./dom.ts";
 import { AXIS, GUTTER, H, RH, VK, W, keepHeights, lanes, relayout, rhOf, setLaneScale, vzoom } from "./layout.ts";
 import { addMarker, markTarget, recallView, stepMarker, views } from "./markers.ts";
 import { targetOfHit } from "./refs.ts";
 import { placeCursor } from "./cursor.ts";
 import { align, closeAlign } from "./align.ts";
+import { momentAt } from "./moment.ts";
+import { leaveMoment, toggleMoment } from "./ui/moment.tsx";
 import { stepZoom } from "./zoom.ts";
 import { openKeys } from "./ui/keys.tsx";
 import { keyKeepsFocus } from "./ui/parts.tsx";
@@ -462,6 +464,15 @@ env.listenRoot("keydown", (e) => {
     e.stopImmediatePropagation();
     return;
   }
+  // Esc and P leave the picture of a moment from its own controls too, which take no text.
+  if (
+    (e.key === "Escape" || (e.key.toLowerCase() === "p" && !e.altKey && !e.metaKey && !e.ctrlKey)) &&
+    momentAt.value !== null &&
+    $("moment").contains(e.target as Node)
+  ) {
+    e.preventDefault();
+    return leaveMoment();
+  }
   if (
     (e.target as HTMLElement).tagName === "INPUT" ||
     (e.target as HTMLElement).tagName === "SELECT" ||
@@ -490,6 +501,9 @@ env.listenRoot("keydown", (e) => {
   if (plain && (e.key === "," || e.key === ".")) return act(() => stepMarker(e.key === "," ? -1 : 1));
   if (plain && /^[1-9]$/.test(e.key) && views.value[+e.key - 1]) return act(() => recallView(views.value[+e.key - 1]));
   if (e.key === "Escape" && align) return act(closeAlign);
+  if (e.key === "Escape" && momentAt.value !== null) return act(leaveMoment);
+  if (plain && (e.key === "p" || e.key === "P"))
+    return act(() => toggleMoment(cursorX != null && cursorX >= GUTTER && cursorX < W ? tOf(cursorX) : undefined));
   // A key that changes what the panel shows leaves the focus in it. Esc
   // goes back from a search, a pick or a turn to what is in view.
   if (e.key === "Escape") {
