@@ -17,7 +17,18 @@ import { readAll, stored } from "../lib/discovery.ts";
 import { READERS } from "../lib/hosts/index.ts";
 import { toolResult } from "../lib/mcp.ts";
 import type { HostName, Session, SessionSource, SourceReader, SourceRecord } from "../lib/sources.ts";
-import { CACHE_ENV, closeStore, forgetKept, keepReads, kept, lean, setBounds, storeFile } from "../lib/store.ts";
+import { packageVersion } from "../lib/package-version.ts";
+import {
+  CACHE_ENV,
+  closeStore,
+  forgetKept,
+  keepReads,
+  kept,
+  lean,
+  setBounds,
+  storeFile,
+  storeName,
+} from "../lib/store.ts";
 import { TELEMETRY_ENV } from "../lib/telemetry.ts";
 import { CODEX, Rollout, meta, write } from "./fixture/codex.ts";
 import { makeFixture, session } from "./fixture/make.ts";
@@ -1151,4 +1162,20 @@ describe("what the MCP server keeps in memory", () => {
       mock.timers.reset();
     }
   });
+});
+
+test("a checkout that runs from its sources keeps a store of its own, apart from the release's", () => {
+  assert.equal(storeName("1.2.0", null), "sessions-1.2.0.db");
+  const one = storeName("1.2.0", "/work/cat"),
+    two = storeName("1.2.0", "/work/cat/.worktrees/fix");
+  assert.match(one, /^sessions-1\.2\.0\+[\w-]{8}\.db$/);
+  assert.notEqual(one, two);
+  // These tests run from the sources, in this checkout.
+  const was = process.env[CACHE_ENV];
+  process.env[CACHE_ENV] = path.join(tmp, "named");
+  try {
+    assert.equal(path.basename(storeFile()!), storeName(packageVersion(), path.resolve(import.meta.dirname, "..")));
+  } finally {
+    process.env[CACHE_ENV] = was;
+  }
 });
