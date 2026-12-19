@@ -624,12 +624,24 @@ let inMemory = false;
 let inode: number | null = null;
 
 const STORE = /^sessions-[\w.+-]+\.db$/;
+/** This file's folder, and whether it runs from the sources. */
+const here = import.meta.dirname,
+  fromSources = import.meta.filename.endsWith(".ts");
 /** Where the store is kept: its file, or null where none is between
  * commands. Each version of this package has its own, which another that
  * runs on the machine, as in a plugin, would else read anew each time. */
 export function storeFile(): string | null {
   const dir = keptFolder();
-  return dir && path.join(dir, `sessions-${packageVersion()}.db`);
+  return dir && path.join(dir, storeName(packageVersion(), fromSources ? path.dirname(here) : null));
+}
+
+/** The name of a version's store. A checkout that runs from its sources
+ * has its own, as what it reads changes with each edit of them: one store
+ * shared with the release, or with another checkout, would be read anew by
+ * each in turn. */
+export function storeName(version: string, checkout: string | null): string {
+  const of = checkout && "+" + createHash("sha1").update(checkout).digest("base64url").slice(0, 8);
+  return `sessions-${version}${of || ""}.db`;
 }
 
 /** The folder a command keeps what the next may use in: the store, and
@@ -748,9 +760,8 @@ const reading = (() => {
   let version: string | undefined;
   return () => {
     if (version !== undefined) return version;
-    const here = import.meta.dirname;
     version = packageVersion();
-    if (import.meta.filename.endsWith(".ts")) {
+    if (fromSources) {
       const stamps = [here, path.join(here, "hosts")].flatMap((dir) =>
         fs.readdirSync(dir).map((f) => {
           const st = fs.statSync(path.join(dir, f));
