@@ -4,7 +4,7 @@ import { env } from "./environment.ts";
 
 import { signal, type ReadonlySignal } from "@preact/signals";
 import { dataStart, nowRel } from "./data.ts";
-import { MARKS_KEY, SCOPES, SCOPE_KEY, setMark, state, view } from "./state.ts";
+import { MARKS_KEY, SCOPES, SCOPE_KEY, setMark, state, toggled, view } from "./state.ts";
 import { $ } from "./dom.ts";
 import { buildPrSteps, fitLanes, fitted, relayout, restoreLayout, setCompact, vzoom } from "./layout.ts";
 import { buildRunning } from "./lanes.ts";
@@ -86,6 +86,15 @@ export function searchNow() {
   if (qTimer === undefined) return;
   env.clearTimeout(qTimer);
   runSearch();
+}
+/** Searches for `text`, as a file in the panel asks: the calls too, where the
+ * scope left them out, and the panel shows what it found. */
+export function searchCalls(text: string) {
+  state.pick = null;
+  state.sel = -1;
+  if (!state.scope.has("calls")) setScope(toggled(state.scope, ["calls"], true));
+  typeSearch(text);
+  searchNow();
 }
 /** Empties the search field and the search. */
 export function clearSearch() {

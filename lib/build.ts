@@ -334,6 +334,7 @@ async function written({
       : prsFeed({ all: true, ...prsScope(since), refresh }, sources);
   const read = readTranscripts(sources, reader, {
     keepArgs: spans,
+    ...(page && { window: page.window }),
     ...(feed && { also: feed.onRecord }),
     ...(feed && page && { beside: feed.sources }),
     ...(session && {
@@ -447,6 +448,7 @@ async function written({
     calls: calls.flat,
     agents: agentsOf(read, calls),
     callAgents: calls.callAgents,
+    touches: calls.touches,
     agentPrompts,
     requests,
     agentRequests,
@@ -570,7 +572,11 @@ function report(data: PageData, inDepth: InDepth, redact: Redactor, keep: Iterab
     }
   if (!kept.has("titles")) for (const s of data.sessions) s.title = "Session " + s.id;
   if (!kept.has("branches")) for (const p of data.prompts) p.br = "";
-  if (!kept.has("details")) data.details = data.details.map(() => "");
+  if (!kept.has("details")) {
+    data.details = data.details.map(() => "");
+    // The files the calls touched are details too.
+    delete data.touches;
+  }
   if (!kept.has("fails")) [data.failPats, data.failMsgs] = [data.failPats.map(() => ""), data.failMsgs.map(() => "")];
   if (!kept.has("depth")) delete data.depth;
   const logs = data.evidence!.some((x) => !x.facts);

@@ -701,7 +701,8 @@ test("a report blanks secrets and emails, and writes the home folder ~", () => {
     token = "ghp_" + "a1B2c3D4e5F6".repeat(3);
   const s = session(sid, cwd)
     .prompt("2026-11-05T10:00:00.000Z", `Push with ${token}, then mail jane.doe@example.org`)
-    .call("2026-11-05T10:00:05.000Z", "toolu_s01", "Bash", { command: `cat ${env}` })
+    // Quoted, as a Windows path must be for its backslashes to reach cat.
+    .call("2026-11-05T10:00:05.000Z", "toolu_s01", "Bash", { command: `cat "${env}"` })
     .result("2026-11-05T10:00:06.000Z", "toolu_s01", `GITHUB_TOKEN=${token}\nDB_PASSWORD=hunter22`)
     .say("2026-11-05T10:00:10.000Z", [text(`Read ${env}.`)]);
   write(path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`), s.lines);
@@ -716,9 +717,11 @@ test("a report blanks secrets and emails, and writes the home folder ~", () => {
     data.prompts.map((p) => [p.x, p.a]),
     [["Push with [redacted secret], then mail [redacted email]", `Read ${home}.`]],
   );
-  assert.deepEqual(data.details, ["", `cat ${home}`]);
+  // The file it read, from the session's folder.
+  assert.deepEqual(data.details, ["", `cat "${home}"`, ".env"]);
+  assert.deepEqual(data.touches, [0, 2, 0]);
   assert.deepEqual(data.depth, {
-    args: [{ command: `cat ${home}` }],
+    args: [{ command: `cat "${home}"` }],
     answers: ["GITHUB_TOKEN=[redacted secret]\nDB_PASSWORD=[redacted secret]"],
   });
   assert.match(r.log, /^blanked: 4 strings shaped like a secret, an email or a name; the home folder reads ~$/m);

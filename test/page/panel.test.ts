@@ -243,6 +243,88 @@ test("the Cost panel counts requests on a model with no price, and their tokens"
   }
 });
 
+test("a turn and a session list the files their calls touched, and a press on one finds the calls that did", async () => {
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as PageData;
+  data.built = "2026-11-05T12:00:00+00:00";
+  // The first turn's commit edits lib/price.ts, and its tests read it:
+  // neither call's detail names the file.
+  const [commit, tests] = [2, 4];
+  assert.match(data.details[data.calls[commit * 8 + 6]], /^git commit/);
+  assert.match(data.details[data.calls[tests * 8 + 6]], /^npm test/);
+  data.details.push("lib/price.ts");
+  data.touches!.push(commit, data.details.length - 1, 2, tests, data.details.length - 1, 0);
+  const file = path.join(tmp, "touched.html");
+  writePage(tmp, JSON.stringify(data), file);
+  const main = page;
+  usePage(await open(file));
+  try {
+    await press("All");
+    await search("price");
+    await page.locator("#panel [data-go='p']", { hasText: "Add the price list" }).click();
+    const files = page.locator("#panel [data-sec='t-files']");
+    assert.equal(await files.locator("h3").textContent(), "Files · 3");
+    // The most touched first, each with how many calls read, searched or
+    // edited it.
+    const rows = async () =>
+      (await page.locator("#panel [data-sec$='files'] li").allTextContents()).map((r) => r.replace(/\s+/g, " "));
+    assert.deepEqual(await rows(), ["lib/price.ts1 read · 1 edit", "README.md1 read", "prices.md1 edit"]);
+    // The session's, of all its turns.
+    await page.locator("#panel h2 [data-pk='session:0']").click();
+    assert.equal(await page.locator("#panel h2").textContent(), "Price list");
+    assert.deepEqual(await rows(), ["lib/price.ts1 read · 1 edit", "README.md1 read", "prices.md1 edit"]);
+    // A press searches for the file: the calls that touched it are found,
+    // though their details do not name it, and the focus stays in the panel.
+    await page.locator("#panel [data-sec='v-sfiles'] button", { hasText: "lib/price.ts" }).click();
+    assert.equal(await page.inputValue("#q"), "lib/price.ts");
+    const found = page.locator("#panel [data-go='x']");
+    assert.deepEqual((await found.allTextContents()).map((r) => r.replace(/^.*?(Bash)/, "$1")).sort(), [
+      "Bash git commit -am 'Add the price list'",
+      "Bash npm test",
+    ]);
+    assert.equal(await focused(), "panel");
+    // The filter keeps the sessions that edited it.
+    await page.fill("#filter", "file:edit:lib/price.ts");
+    await page.press("#filter", "Enter");
+    assert.equal(await page.locator("button.filter-count").textContent(), `1 of ${data.sessions.length}`);
+    await page.fill("#filter", "file:prices.md");
+    await page.press("#filter", "Enter");
+    assert.equal(await page.locator("button.filter-count").textContent(), `2 of ${data.sessions.length}`);
+    // An export holds the files its calls touched, unless it leaves their
+    // details out.
+    await press("All");
+    await page.locator("#expBtn").click();
+    await page.waitForFunction(() => document.querySelector("#expSize")!.textContent !== "…");
+    const [kept] = await saveExport("touched-export.html");
+    const t = kept.touches!;
+    assert.deepEqual(
+      t
+        .filter((_, j) => j % 3 === 0)
+        .map(
+          (c, j) =>
+            `${kept.details[kept.calls[c * 8 + 6]]} ${["read", "search", "edit"][t[j * 3 + 2]]} ${kept.details[t[j * 3 + 1]]}`,
+        )
+        .sort(),
+      [
+        "README.md read README.md",
+        "git commit -am 'Add the price list' edit lib/price.ts",
+        "npm test read lib/price.ts",
+        "prices.md edit prices.md",
+        "prices.md edit prices.md",
+      ],
+    );
+    if (!(await page.locator("#expPop").isVisible())) await page.click("#expBtn");
+    await page.uncheck('#expPop [data-keep="details"]');
+    const [bare] = await saveExport("touched-bare.html");
+    assert.equal("touches" in bare, false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+    usePage(main);
+  }
+});
+
 test("a turn's pull request shares its line between its forge path and its title, each cut where it is long", async () => {
   const path86 = "example-organisation/a-very-long-group-name/another-subgroup/and-the-repository-name-x",
     title = "Add the price list, with the taxes of every country we sell in, and the currencies they pay with";

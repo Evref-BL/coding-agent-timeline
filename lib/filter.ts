@@ -8,12 +8,17 @@
 import { parse, test, type ExpressionToken, type LiqeQuery, type TagToken } from "liqe";
 import type { PageData } from "./data.ts";
 import { sessionWork } from "./session-work.ts";
-import { USAGE_COST, shortId } from "./data-rules.ts";
+import { TOUCHES, USAGE_COST, shortId } from "./data-rules.ts";
 import { toolName } from "./tool-names.ts";
 
 /** What the fields are read from: a page's sessions, turns and calls. */
 export type FilterData = Pick<PageData, "t0" | "sessions" | "projects" | "prompts" | "tools" | "calls"> &
-  Partial<Pick<PageData, "agents" | "callAgents" | "compactions" | "apiErrors" | "commits" | "prs" | "repos">>;
+  Partial<
+    Pick<
+      PageData,
+      "agents" | "callAgents" | "compactions" | "apiErrors" | "commits" | "prs" | "repos" | "details" | "touches"
+    >
+  >;
 
 /** A session's fields, by name, as a filter tests them. */
 export type Facets = Record<string, string | string[] | number | boolean>;
@@ -26,6 +31,9 @@ interface Of {
   agents: number[];
   compactions: number[];
   work: ReturnType<typeof sessionWork>[];
+  /** By session, the files its calls touched, each as touch:path; null
+   * where the data holds no touches. */
+  files: string[][] | null;
 }
 
 /** A field of a session: its name, what it holds, for the help, and its
@@ -37,7 +45,7 @@ interface Of {
  * no number, which passes no comparison. */
 export interface Field {
   name: string;
-  type: "text" | "texts" | "number" | "time" | "duration" | "tokens" | "flag";
+  type: "text" | "texts" | "paths" | "number" | "time" | "duration" | "tokens" | "flag";
   help: string;
   norm?: (s: string) => string;
   known?: true;
@@ -91,6 +99,14 @@ export const FIELDS: readonly Field[] = [
     help: "the tools it called, its subagents included, as the page names them: Bash, or an MCP server's tool as server · tool, such as github · create_issue, which mcp__github__create_issue names too",
     norm: (s) => toolName(s.toLowerCase()),
     of: (x, s) => distinct(x.calls[s].map((i) => x.d.tools[x.d.calls[i * 8 + 5]])),
+  },
+  {
+    name: "file",
+    type: "paths",
+    from: ["call"],
+    help: "the files its calls touched, by their path from its folder or its end, as file:lib/store.ts; file:edit:lib/store.ts those it edited, read: and search: the same",
+    norm: (s) => s,
+    of: (x, s) => x.files?.[s] ?? NaN,
   },
   {
     name: "branch",
@@ -327,7 +343,13 @@ export function facetsOf(d: FilterData): Facets[] {
   const work = d.sessions.map((session, s) =>
     sessionWork(d as PageData, s, session.a, session.b, promptIndexes[s], callIndexes[s]),
   );
-  const x: Of = { d, turns, calls, agents, compactions, work };
+  const t = d.touches,
+    files = t ? d.sessions.map((): string[] => []) : null;
+  for (let j = 0; files && j < t!.length; j += 3) {
+    const p = d.details?.[t![j + 1]];
+    if (p) files[d.calls[t![j] * 8 + 3]]?.push(`${TOUCHES[t![j + 2]]}:${p}`);
+  }
+  const x: Of = { d, turns, calls, agents, compactions, work, files };
   const written = (f: Field, v: string | string[] | number | boolean) =>
     typeof v === "number" || typeof v === "boolean" ? v : Array.isArray(v) ? distinct(v.map(normOf(f))) : normOf(f)(v);
   return d.sessions.map((_, s) =>
@@ -381,7 +403,7 @@ export function parseFilter(text: string): Filter | null {
   if (!text.trim()) return null;
   let query: LiqeQuery;
   try {
-    query = parse(text);
+    query = parse(masked(text));
   } catch (e) {
     // Where it says where, liqe's own error; else an end missing, or, on
     // the page, a field name the page's policy kept liqe from reading.
@@ -393,6 +415,33 @@ export function parseFilter(text: string): Filter | null {
     );
   }
   return { text, query: checked(query, text) };
+}
+
+/** The text with each path a file: term gives as it is written, unquoted
+ * and no pattern, masked as a word of the same length: liqe reads a /, ~
+ * or : in a value as its own syntax. The places liqe gives stay the text's,
+ * where `tag` reads the path. A path runs to the next space, or to a ) that
+ * closes a group. A quoted value and a pattern are liqe's, file: in them
+ * too. */
+function masked(text: string): string {
+  const term =
+    /(["'])(?:(?!\1)[^\\]|\\.)*\1?|(?<![^\s(:-])\/(?:[^/\\]|\\.)*\/?|(?<![^\s(-])(file:)(?!["'\s<>=]|$|\/(?:[^/\\]|\\.)+\/[dgimsuvy]*(?![^\s)]))/iy;
+  let out = text;
+  for (let i = 0; i < text.length;) {
+    term.lastIndex = i;
+    const m = term.exec(text);
+    if (!m) i++;
+    else if (!m[2]) i = term.lastIndex;
+    else {
+      const from = term.lastIndex;
+      let depth = 0;
+      for (i = from; i < text.length && !/\s/.test(text[i]); i++)
+        if (text[i] === "(") depth++;
+        else if (text[i] === ")" && !depth--) break;
+      out = out.slice(0, from) + "x".repeat(i - from) + out.slice(i);
+    }
+  }
+  return out;
 }
 
 /** The query with its fields known and its values written their field's way. */
@@ -504,13 +553,19 @@ function tag(q: TagToken, text: string): LiqeQuery {
       throw new FilterError(
         `compares ${f.name}, which is text: only numbers compare, such as cost:>2 or calls:[1 TO 5]`,
       );
-    checkedTag = { ...q, field: { ...q.field, name, path: [name] }, expression: asWritten(e, f, text) };
+    checkedTag = {
+      ...q,
+      field: { ...q.field, name, path: [name] },
+      ...(f.type !== "paths" && { expression: asWritten(e, f, text) }),
+    };
   }
   // A term that reads may still fail where it is tested, as a pattern that
   // is not one does: each is tested once here, where it can be said.
   try {
+    if (f.type === "paths") checkedTag.test = pathTest(e, f, text);
     test(checkedTag, SAMPLE);
   } catch (err) {
+    if (err instanceof FilterError) throw err;
     throw new FilterError(`does not read at character ${e.location.start + 1}: ${(err as Error).message}`);
   }
   return checkedTag;
@@ -531,9 +586,43 @@ function asWritten(e: ExpressionToken, f: Field, text: string): ExpressionToken 
     };
   return e;
 }
+/** What a file's value tests on each touch:path of a session: a pattern, on
+ * the path; else a path, its touch first where one is named, as the data
+ * holds it: from the session's folder, else from ~, else whole. A whole
+ * one, from / or ~, is that path alone; another, any path that ends with it
+ * from a folder's start, the ./ and ../ it starts with left out. */
+function pathTest(e: ExpressionToken, f: Field, text: string): (v: unknown) => boolean {
+  // A path written with \, a drive in either case, or // and /./ in it.
+  const plain = (p: string) =>
+    p
+      .replace(/\\/g, "/")
+      .replace(/\/(?:\.?\/)+/g, "/")
+      .replace(/^[a-z]:/, (d) => d.toUpperCase());
+  const pathOf = (v: string) => plain(v.slice(v.indexOf(":") + 1));
+  if (e.type === "RegexExpression") {
+    // A pattern keeps no place between two paths: no g or y.
+    const [, body, flags] = /^\/(.*)\/(\w*)$/s.exec(e.value)!,
+      re = new RegExp(body, flags.replace(/[gy]/g, ""));
+    return (v) => typeof v === "string" && re.test(pathOf(v));
+  }
+  const given =
+      e.type !== "LiteralExpression" ? "" : e.quoted ? String(e.value) : text.slice(e.location.start, e.location.end),
+    [, touch, rest] = /^(?:(read|search|edit)(?:s|es|ed)?:)?(.*)$/is.exec(given.trim())!,
+    own = touch?.toLowerCase();
+  let end = plain(rest);
+  const whole = /^(?:\/|~(?:\/|$)|[a-z]:\/)/i.test(end);
+  if (!whole) end = end.replace(/^(?:\.\.?(?:\/|$))+/, "");
+  end = end.replace(/(.)\/+$/, "$1");
+  if (!end) throw new FilterError(`gives ${f.name} no file: write one such as ${EXAMPLES.paths(f.name)}`);
+  return (v) =>
+    typeof v === "string" &&
+    (!own || v.startsWith(own + ":")) &&
+    (pathOf(v) === end || (!whole && pathOf(v).endsWith("/" + end)));
+}
 const EXAMPLES = {
   text: (n: string) => `${n}:word or ${n}:"a few words"`,
   texts: (n: string) => `${n}:word or ${n}:"a few words"`,
+  paths: (n: string) => `${n}:lib/store.ts or ${n}:edit:store.ts`,
   number: (n: string) => `${n}:>2 or ${n}:[1 TO 5]`,
   time: (n: string) => `${n}:>=2026-12-01 or ${n}:"2026-12-01 12:00"`,
   duration: (n: string) => `${n}:>2h`,

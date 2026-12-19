@@ -105,6 +105,14 @@ Where no session started in the folder or under it, `scope` says so in
     `context:>500k`.
   - `repo` names a repository; `commits`, `prs` and `errors` are counts;
     `fork:true` selects forks; `id` matches a short or whole session id.
+  - `file` names a file the session's calls touched, by its path as
+    [`files`](#files) shows it: from the session's folder, else from `~`,
+    else whole. `file:lib/store.ts` is any such path that ends with
+    `lib/store.ts`; a whole path, or one from `~`, is that file alone, outside
+    the session's folder. It matches the path as written, in its case.
+    `file:edit:lib/store.ts` keeps the sessions that edited it; `read:` and
+    `search:` keep those that read or searched it. A pattern, as
+    `file:/\.st$/`, is tested on the paths.
   - The fields are read as a page of the sessions in the time asked for
     would show them: a session with no prompt or call in that time passes
     no filter.
@@ -143,7 +151,10 @@ refused.
   that name. No session asks: a page's turns are all answered.
 - `scope.lacks` names what the page does not hold: the parts a report left
   out, as `--keep` names them; `depth`, each call's arguments and answer,
-  which a whole timeline never holds; and `ids`, its calls' own ids. A call
+  which a whole timeline never holds; `ids`, its calls' own ids; and
+  `files`, the files its calls touched, which a page without `details` does
+  not hold, nor one made before pages held them: there a `file` filter
+  keeps no session. A call
   without its arguments gives what it acted on as its `args`, or none, and
   an empty answer; a prompt a report left out reads empty.
 - A call without its id is `call-N`, a prompt `prompt-N` and a subagent

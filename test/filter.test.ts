@@ -11,8 +11,10 @@ import type { SessionLine, SessionsAnswer } from "../lib/access.ts";
 import { ArgumentError } from "../lib/errors.ts";
 import { FIELDS, FilterError, facetsOf, parseFilter, passes } from "../lib/filter.ts";
 import type { FilterData } from "../lib/filter.ts";
+import { writePage } from "../lib/build.ts";
 import { page } from "../lib/page.ts";
 import type { PageAnswer } from "../lib/page.ts";
+import { readPageFile } from "../lib/page-file.ts";
 import { cost } from "../lib/spend.ts";
 import type { CostAnswer } from "../lib/spend.ts";
 
@@ -66,7 +68,11 @@ const DATA = {
     turn(2, { m: "claude-opus-5-5" }),
   ],
   tools: ["Bash", "Agent", "Read", "exec_command"],
+  details: ["", "lib/cart.ts", "~/notes/todo.md", "src/restore.ts"],
   calls: [call(0, 0, 0), call(0, 0, 1), call(0, 1, 2), call(1, 2, 3), call(1, 0, 3)].flat(),
+  // Cart total reads lib/cart.ts and, in its subagent, a note; Keyboard
+  // edits lib/cart.ts and searches src/restore.ts.
+  touches: [0, 1, 0, 2, 2, 0, 4, 1, 2, 4, 3, 1],
   agents: [
     [0, 1],
     [2, -1],
@@ -101,6 +107,7 @@ describe("a session's fields", () => {
       title: "cart total",
       model: ["claude-haiku-5-5", "claude-opus-5-5"],
       tool: ["agent", "bash", "read"],
+      file: ["read:lib/cart.ts", "read:~/notes/todo.md"],
       branch: ["fix", "main"],
       prompts: 1,
       calls: 3,
@@ -129,6 +136,7 @@ describe("a session's fields", () => {
       title: "keyboard",
       model: ["gpt-5-5"],
       tool: ["exec_command"],
+      file: ["edit:lib/cart.ts", "search:src/restore.ts"],
       branch: [],
       prompts: 3,
       calls: 2,
@@ -288,6 +296,43 @@ describe("a filter", () => {
     assert.deepEqual(by("tool:mcp__0a1b2c3d-1111-4222-8333-444455556666__search"), ["Notes"]);
   });
 
+  test("takes a file by its path or its end, as files --file does, written as it is", () => {
+    assert.deepEqual(kept("file:lib/cart.ts"), ["Cart total", "Keyboard"]);
+    assert.deepEqual(kept("file:cart.ts"), ["Cart total", "Keyboard"]);
+    assert.deepEqual(kept("file:./lib/cart.ts"), ["Cart total", "Keyboard"]);
+    assert.deepEqual(kept('file:"lib/cart.ts"'), ["Cart total", "Keyboard"]);
+    assert.deepEqual(kept("file:lib//./cart.ts"), ["Cart total", "Keyboard"]);
+    assert.deepEqual(kept("file:lib\\cart.ts"), ["Cart total", "Keyboard"]);
+    // From a folder's start, and in the case written.
+    assert.deepEqual(kept("file:art.ts"), []);
+    assert.deepEqual(kept("file:store.ts"), []);
+    assert.deepEqual(kept("file:restore.ts"), ["Keyboard"]);
+    assert.deepEqual(kept("file:Lib/Cart.ts"), []);
+    // A whole path is that file alone.
+    assert.deepEqual(kept("file:~/notes/todo.md"), ["Cart total"]);
+    assert.deepEqual(kept("file:/notes/todo.md"), []);
+    // The touch named first, in any of its forms.
+    assert.deepEqual(kept("file:edit:lib/cart.ts"), ["Keyboard"]);
+    assert.deepEqual(kept("file:Edited:cart.ts"), ["Keyboard"]);
+    assert.deepEqual(kept("file:read:cart.ts"), ["Cart total"]);
+    assert.deepEqual(kept("file:search:cart.ts"), []);
+    // A pattern, tested on the path; and a path in a group, among terms.
+    assert.deepEqual(kept("file:/^src\\//"), ["Keyboard"]);
+    // Every session the pattern matches, whatever its flags.
+    assert.deepEqual(kept("file:/CART/gi"), ["Cart total", "Keyboard"]);
+    assert.deepEqual(kept("(file:lib/cart.ts) -host:codex"), ["Cart total"]);
+    // file: in another field's quoted value or pattern is that value's.
+    assert.deepEqual(kept('title:"cart file:x" OR file:todo.md'), ["Cart total"]);
+    assert.deepEqual(kept("title:/file:x/ OR title:'a file:b' OR file:'lib/cart.ts'"), ["Cart total", "Keyboard"]);
+    assert.deepEqual(kept("NOT file:edit:cart.ts AND calls:>0"), ["Cart total"]);
+    // A page built before the data held the files cannot tell: no session.
+    const older = facetsOf({ ...DATA, touches: undefined } as FilterData);
+    assert.deepEqual(
+      older.map((f) => passes(parseFilter("file:cart.ts")!, f)),
+      [false, false, false],
+    );
+  });
+
   test("says what is wrong with one it cannot read", () => {
     assert.match(wrong("hots:codex"), /^has no field "hots": the fields are host, app, .*, id$/);
     assert.match(wrong("host:"), /^gives host no value: write one after the colon/);
@@ -304,6 +349,10 @@ describe("a filter", () => {
     assert.match(wrong("title:>abc"), /^compares title, which is text: only numbers compare/);
     assert.match(wrong("title:[a TO b]"), /^does not read at character/);
     assert.match(wrong("title:/c++/"), /^does not read at character 7: .*regular expression/);
+    assert.match(wrong("file:./"), /^gives file no file: write one such as file:lib\/store.ts/);
+    assert.match(wrong("file:edit:"), /^gives file no file/);
+    assert.match(wrong("file:>2"), /^compares file, which is text/);
+    assert.match(wrong("file:/c++/"), /^does not read at character 6: .*regular expression/);
     for (const q of ['cost:>"1"', "cost:<1e3", "cost:>0x10", "cost:>Infinity", "cost:/1/"])
       assert.match(wrong(q), /^gives cost no number/, q);
   });
@@ -385,6 +434,8 @@ describe("the commands", () => {
       "tool:Agent OR subagents:>0",
       "model:opus -project:lab",
       "duration:>1h",
+      "file:prices.md",
+      "file:edit:prices.md -host:codex",
     ];
     for (const since of [undefined, Date.parse("2026-11-04T00:00:00+01:00") / 1000]) {
       const out = path.join(tmp, `page-${since ?? "all"}.html`);
@@ -395,6 +446,21 @@ describe("the commands", () => {
     // In the window, a session's calls before it count for nothing.
     const since = Date.parse("2026-11-04T00:00:00+01:00") / 1000;
     assert.ok(refs("calls:>5", { since }).length < refs("calls:>5").length);
+    // The sessions that edited a file are some of those that touched it.
+    const touched = refs("file:prices.md"),
+      edited = refs("file:edit:prices.md");
+    assert.ok(edited.length && edited.every((r) => touched.includes(r)), `${edited.join()} of ${touched.join()}`);
+    assert.ok(touched.length < refs().length);
+    // A page built before its data held the files says so, and keeps none.
+    const whole = path.join(tmp, "page-all.html"),
+      { data } = readPageFile(whole);
+    assert.ok(data.touches?.length);
+    delete data.touches;
+    const older = writePage(tmp, JSON.stringify(data), path.join(tmp, "page-older.html"));
+    const answer = sessions({ page: older, filter: "file:prices.md", limit: 500 }) as SessionsAnswer;
+    assert.deepEqual([answer.sessions, answer.scope.lacks?.includes("files")], [[], true]);
+    const kept = sessions({ page: whole, filter: "file:prices.md", limit: 500 }) as SessionsAnswer;
+    assert.equal(kept.scope.lacks?.includes("files"), false);
   });
 
   test("read repos, commits, pull requests and API errors like the page", { skip: scripts }, async () => {

@@ -22,6 +22,8 @@ export const RECORD_ID = /^[\w.-]{1,200}$/;
  * worth counting. */
 export const USAGE_TOKENS = ["usage", "usage.input", "usage.output"] as const;
 export const USAGE_COST = [...USAGE_TOKENS, "usage.model"] as const;
+/** How a call touched a file, as the data's touches number them. */
+export const TOUCHES = ["read", "search", "edit"] as const;
 /** A colour's token: the name of one of the page's colours, such as k1. */
 export const COLOR_TOKEN = /^[\w-]+$/;
 /** A resource type's key: a word of its own, which names lanes, storage and markup. */

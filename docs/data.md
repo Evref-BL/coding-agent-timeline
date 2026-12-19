@@ -25,7 +25,8 @@ Its shape, in short:
 - Strings that repeat are kept once, in a list, and named by their index in
   it: `projects`, `tools`, `details`, `failPats`, `failMsgs`, `repos`.
 - A tool call is 8 integers in the flat list `calls`, a failure 4 in `fails`,
-  and a call tied to a resource 3 in its resource's `calls`.
+  a file a call touched 3 in `touches`, its path in `details`, and a call
+  tied to a resource 3 in its resource's `calls`.
 - An index that may point at nothing is -1.
 - A plugin's data sits under its name in `plugins`: its kinds of call and its
   resources.

@@ -28,7 +28,7 @@ export const SCOPES: Record<string, [string, string]> = {
   sessions: ["Sessions", "name, project or id"],
   prompts: ["Prompts", "text"],
   answers: ["Answers", "text"],
-  calls: ["Tool calls", "tool or detail"],
+  calls: ["Tool calls", "tool, detail or file"],
   repos: ["Repositories", "name"],
   commits: ["Commits", "message or hash"],
   prs: ["Pull requests", "title or number"],

@@ -381,7 +381,7 @@
       "items": {
         "type": "string"
       },
-      "description": "what calls acted on, which calls name by index; the first is empty"
+      "description": "what calls acted on, which calls and touches name by index; the first is empty. A file a call touched is its path from its session's folder, else from the home folder as ~, else whole"
     },
     "calls": {
       "type": "array",
@@ -424,6 +424,14 @@
         "minimum": 0
       },
       "description": "by call, the agent that made it: 0 the main agent, k + 1 the k-th of agents"
+    },
+    "touches": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "description": "the files the calls read, searched or edited, as their arguments name them, 3 integers each: call, file (into details), touch (0 read, 1 search, 2 edit). A failed call of a file tool touched none"
     },
     "agentPrompts": {
       "type": "array",

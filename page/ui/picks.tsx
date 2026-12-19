@@ -68,6 +68,7 @@ import {
   Calls,
   Copy,
   Fact,
+  Files,
   KindBars,
   LaneSet,
   ListSection,
@@ -573,6 +574,7 @@ function sessionShown(q: Picked): Shown {
             <KindBars counts={counts} />
           </Section>
         )}
+        <Files id="v-sfiles" calls={cs} />
         <Subagents
           id="v-ssubs"
           js={sessAgents[q.i].filter((g) => agentPromptsOf[g].length).map((g) => agentPromptsOf[g][0])}
