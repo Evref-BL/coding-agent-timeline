@@ -46,11 +46,11 @@ describe("compare", { skip: scripts }, () => {
     assert.ok(!("codex" in others.hosts));
     assert.ok(codex.turns > 0 && others.turns > codex.turns);
     // Each measure counts the turns of its group that have it: tokens, all
-    // but the one of a Copilot that counted none and the one of a Copilot
-    // that kept its subagent's to itself; a cost, all but those two, the one
-    // on a model with no price, and Antigravity's three, whose models have
-    // none either.
-    assert.equal(a.turn.tokens.a?.n, codex.turns);
+    // but Codex's whose requests went unrecorded, the one of a Copilot that
+    // counted none and the one of a Copilot that kept its subagent's to
+    // itself; a cost, all but those, the one on a model with no price, and
+    // Antigravity's three, whose models have none either.
+    assert.equal(a.turn.tokens.a?.n, codex.turns - 1);
     assert.equal(a.turn.tokens.b?.n, others.turns - 2);
     assert.equal(a.turn.cost.b?.n, others.turns - 6);
     // Six turns or more have an interval, around their median.
