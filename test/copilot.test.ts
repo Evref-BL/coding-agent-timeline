@@ -252,6 +252,47 @@ describe("Copilot's sessions", () => {
     assert.equal(covered(), false);
   });
 
+  test("give a subagent given more work in a later turn that turn", () => {
+    const id = "7c0b1008-0000-4000-8000-000000000008";
+    const root = path.join(tmp, "retasked");
+    const file = path.join(root, "session-state", id, "events.jsonl");
+    const task = (t: string, msg: string, call: string, interaction: string) =>
+      [
+        t,
+        "assistant.message",
+        {
+          messageId: msg,
+          content: "",
+          toolRequests: [{ toolCallId: call, name: "task", arguments: { prompt: "Read it" }, type: "function" }],
+          interactionId: interaction,
+        },
+      ] as const;
+    const grep = (t: string, msg: string, call: string): Record<string, unknown> => ({
+      messageId: msg,
+      content: "",
+      toolRequests: [{ toolCallId: call, name: "grep", arguments: { pattern: t }, type: "function" }],
+    });
+    const e = new Events()
+      .add("2026-11-06T13:00:00.000Z", "session.start", { sessionId: id, context: { cwd: shop } })
+      .user("2026-11-06T13:00:01.000Z", "int-8", "Read the parser")
+      .add("2026-11-06T13:00:01.100Z", "assistant.turn_start", { turnId: "0" })
+      .add(...task("2026-11-06T13:00:02.000Z", "am-1", "call_t1", "int-8"))
+      .add("2026-11-06T13:00:03.000Z", "subagent.started", { toolCallId: "call_t1" }, { agentId: "a-1" })
+      .sub("2026-11-06T13:00:04.000Z", "a-1", "call_t1", "assistant.message", grep("parser", "am-s1", "call_g1"))
+      .user("2026-11-06T13:05:00.000Z", "int-9", "Now the lexer")
+      .add("2026-11-06T13:05:00.100Z", "assistant.turn_start", { turnId: "1" })
+      .add(...task("2026-11-06T13:05:01.000Z", "am-2", "call_t2", "int-9"))
+      .add("2026-11-06T13:05:02.000Z", "subagent.started", { toolCallId: "call_t2" }, { agentId: "a-1" })
+      .sub("2026-11-06T13:05:03.000Z", "a-1", "call_t2", "assistant.message", grep("lexer", "am-s2", "call_g2"));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, e.lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const out: SourceRecord[] = [];
+    copilot.read(copilot.discover(root), (r) => out.push(r));
+    const turnOf = (call: string) => of(out, "call").find((r) => r.id === call)?.turn;
+    assert.deepEqual(["call_g1", "call_g2"].map(turnOf), ["call_t1", "call_t2"].map(turnOf));
+    assert.notEqual(turnOf("call_t1"), turnOf("call_t2"));
+  });
+
   test("leave out what is no history: events shown as they happened, a checkpoint's copies", () => {
     const { got } = records([M]);
     const [cov] = got.coverage;

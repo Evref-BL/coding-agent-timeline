@@ -63,7 +63,7 @@ export class Steps {
 }
 
 /** Writes a conversation's steps, last changed when its last was written. */
-function write(root: string, id: string, steps: Steps): void {
+export function write(root: string, id: string, steps: Steps): void {
   const file = path.join(root, "brain", id, ".system_generated", "logs", "transcript_full.jsonl");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, steps.lines.map((l) => JSON.stringify(l)).join("\n") + "\n");

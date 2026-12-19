@@ -23,7 +23,7 @@ import type {
 } from "../lib/sources.ts";
 import { calls } from "../lib/work.ts";
 import type { CallsAnswer } from "../lib/work.ts";
-import { ANTIGRAVITY, Steps, makeAntigravity, writeSummaries } from "./fixture/antigravity.ts";
+import { ANTIGRAVITY, Steps, makeAntigravity, write, writeSummaries } from "./fixture/antigravity.ts";
 
 process.env.TZ = "Europe/Paris";
 const { main: M, sub: SUB, short: S } = ANTIGRAVITY;
@@ -439,6 +439,49 @@ describe("Antigravity's conversations", () => {
     assert.equal(antigravity.projectOf(again.find((s) => s.id === S)!), "lab");
     // Its parent no longer named, the subagent is a conversation of its own.
     assert.deepEqual(again.map((s) => s.id).sort(), [M, SUB, S].sort());
+  });
+});
+
+describe("Antigravity's subagents", () => {
+  test("given more work in a later turn, work for that turn", () => {
+    const at = path.join(tmp, "retasked");
+    const [main, sub] = ["8a6a0011-0000-4000-8000-000000000011", "8a6a0012-0000-4000-8000-000000000012"];
+    const plan = (t: string, file: string) =>
+      [t, "gemini-3-flash", 100, 0, 10, { tool_calls: [{ name: "read_file", args: { Path: file } }] }] as const;
+    write(
+      at,
+      main,
+      new Steps()
+        .user("2026-11-05T10:00:00Z", "Read the parser")
+        .plan("2026-11-05T10:00:01Z", "gemini-3-pro", 100, 0, 10, {
+          tool_calls: [{ name: "invoke_subagent", args: { TypeName: "research", Prompt: "Read the parser" } }],
+        })
+        .user("2026-11-05T10:05:00Z", "Now the lexer")
+        .plan("2026-11-05T10:05:01Z", "gemini-3-pro", 100, 0, 10, { content: "It reads it." }),
+    );
+    write(
+      at,
+      sub,
+      new Steps()
+        .add("2026-11-05T10:00:02Z", "SYSTEM_MESSAGE", "SYSTEM", { content: "Read the parser" })
+        .plan(...plan("2026-11-05T10:00:03Z", "parser.st"))
+        .result("2026-11-05T10:00:04Z", "2026-11-05T10:00:04Z", "Object subclass: #Parser")
+        .user("2026-11-05T10:05:02Z", "Now the lexer")
+        .plan(...plan("2026-11-05T10:05:03Z", "lexer.st"))
+        .result("2026-11-05T10:05:04Z", "2026-11-05T10:05:04Z", "Object subclass: #Lexer"),
+    );
+    writeSummaries(at, [
+      { id: main, cwd: lab },
+      { id: sub, cwd: lab, parent: main },
+    ]);
+    const out: SourceRecord[] = [];
+    antigravity.read(antigravity.discover(at), (r) => out.push(r));
+    assert.deepEqual(
+      of(out, "call")
+        .filter((r) => r.name === "read_file")
+        .map((r) => r.turn),
+      of(out, "turn").map((r) => r.id),
+    );
   });
 });
 

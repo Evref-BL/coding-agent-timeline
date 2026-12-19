@@ -701,14 +701,23 @@ function read(
       }
       const d = dataOf(o);
       if (type === "subagent.started") {
-        // A subagent works in the turn of the call that started it, and was
-        // told what that call asked of it, at that call's time.
+        // A subagent works in the turn of the call that started it, or that
+        // gave it more work, and was told what that call asked of it, at
+        // that call's time.
         const id = startedAgent(o),
           call = str(d.toolCallId);
-        if (!id || turnOfAgent.has(id)) return;
+        if (!id) return;
+        const again = turnOfAgent.has(id);
         if (call) agentOfCall.set(call, id);
         const inTurn = (call && turnOfCall.get(call)) ?? turn;
-        turnOfAgent.set(id, inTurn);
+        if (!again) turnOfAgent.set(id, inTurn);
+        else {
+          // Given more work by a call whose turn is known; a start written
+          // again keeps its turn.
+          const given = call ? turnOfCall.get(call) : undefined;
+          if (given) turnOfAgent.set(id, given);
+          return;
+        }
         const by = call ? askedOf(call) : undefined;
         const input = argumentsOf(by?.input);
         const text = isDict(input) ? (str(input.prompt) ?? str(input.description)) : null;
