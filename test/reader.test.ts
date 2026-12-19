@@ -906,11 +906,13 @@ test("the files a call touched are read where it ran in the window, though it st
     [...readTranscripts(c.found, { detailOf: () => "", pluginFields: () => null }, { window }).calls.values()].map(
       (x) => x.files.map((f) => `${f.touch} ${f.path}`).join(),
     );
-  assert.deepEqual(files(), ["read /work/w/a.md", "read /work/w/b.md", "edit /work/w/c.md", "read /work/w/d.md"]);
+  // As the system writes a path: D:\work\w\a.md on Windows.
+  const [a, b, c2, d] = ["a", "b", "c", "d"].map((f) => path.resolve("/work/w", f + ".md"));
+  assert.deepEqual(files(), [`read ${a}`, `read ${b}`, `edit ${c2}`, `read ${d}`]);
   // The window starts at T(10) and ends at T(15): the first call ended
   // before it, the last started after it, the third has no answer.
   const at = (s: number) => Date.parse(T(s)) / 1000;
-  assert.deepEqual(files([at(10), at(15)]), ["", "read /work/w/b.md", "edit /work/w/c.md", ""]);
+  assert.deepEqual(files([at(10), at(15)]), ["", `read ${b}`, `edit ${c2}`, ""]);
 });
 
 test("a subagent's prompt copied into another subagent's transcript counts once", () => {
