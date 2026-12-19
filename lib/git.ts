@@ -579,11 +579,14 @@ export function findRepos(
         if (mountKeys.has(folderKey(own)) || isFolder(name)) next.push([join(dir, name), own]);
       }
     }
-    check.ask(next.flatMap(([, real]) => check.grants(real)));
+    // Each folder answers before it is listed: macOS guards some deep in
+    // the home folder, as the TV app's in Movies, and a look into one waits
+    // for good.
+    const reached = new Set(check.reach(next.map(([, real]) => real)));
     level = next.filter(([, real]) => {
-      const g = check.silent(real);
-      if (g) check.leave(g, 0);
-      return !g;
+      if (reached.has(real)) return true;
+      check.leave(check.silent(real) ?? real, 0);
+      return false;
     });
   }
   // Each folder as the system names it, as git sees it past a link; one

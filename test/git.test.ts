@@ -253,6 +253,38 @@ test("the walk for repositories looks only where an answer is sure", (t) => {
   }
 });
 
+test("the walk for repositories lists no folder that does not answer, as one macOS guards", (t) => {
+  if (spawnSync("git", ["--version"]).error) return t.skip("no git");
+  if (process.platform === "win32") return t.skip("Windows asks no folder");
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "cat-git-guarded-")));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  for (const repo of ["Movies/a", "Movies/TV/b", "Movies/TV/c"]) {
+    fs.mkdirSync(path.join(tmp, repo), { recursive: true });
+    if (!repo.endsWith("c")) spawnSync("git", ["init", "-q"], { cwd: path.join(tmp, repo) });
+  }
+  const guarded = path.join(tmp, "Movies", "TV");
+  // As the TV app's folder: a look into it waits for an answer to a prompt.
+  const answer = (dirs: string[]) => new Map(dirs.map((d) => [d, d !== guarded]));
+  const listed: string[] = [];
+  const readdir = fs.readdirSync;
+  (fs as Record<string, unknown>).readdirSync = (p: fs.PathLike, ...rest: unknown[]) => {
+    listed.push(String(p));
+    return (readdir as (...a: unknown[]) => unknown)(p, ...rest);
+  };
+  syncBuiltinESMExports();
+  try {
+    const found = quietly(() => findRepos([tmp], new Set(), new Set(), answer));
+    assert.deepEqual(
+      [...found.values()].map((top) => path.basename(top)),
+      ["a"],
+    );
+  } finally {
+    (fs as Record<string, unknown>).readdirSync = readdir;
+    syncBuiltinESMExports();
+  }
+  assert.ok(!listed.includes(guarded), JSON.stringify(listed));
+});
+
 test("the checkout of each place is read once it answered, all asked at once", (t) => {
   if (spawnSync("git", ["--version"]).error) return t.skip("no git");
   const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "cat-git-held-")));
