@@ -446,6 +446,10 @@
  "commits": [],
  "prs": [],
  "releases": [],
+ "unread": [
+  "git",
+  "github"
+ ],
  "plugins": {
   "pharo": {
    "label": "Pharo",

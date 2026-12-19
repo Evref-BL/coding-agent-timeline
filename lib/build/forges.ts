@@ -4,7 +4,7 @@
 // pull request tied to the session that opened it or named it. Each tie says
 // what made it: see docs/where-the-data-comes-from.md.
 import path from "node:path";
-import type { Commit as OutCommit, PageData, PullRequest as OutPr } from "../data.ts";
+import type { Commit as OutCommit, PageData, PullRequest as OutPr, Unread } from "../data.ts";
 import { PR_URL, couldOpen, openedWhileRan, readGithub, readGitlab } from "../forges.ts";
 import type { GithubPr, MergeRequest, Release } from "../forges.ts";
 import { GIT_COMMIT, GIT_OPTS, commitUrl, readGit, sameRepo } from "../git.ts";
@@ -49,6 +49,9 @@ export interface ForgesTaken {
   /** The time whose commits and pull requests are wanted, where it is not
    * the page's: an end that is null is the page's. */
   window?: readonly [number | null, number | null];
+  /** More folders whose git is read: those of sessions the data does not
+   * hold, which a page of them all would read. */
+  cwds?: Iterable<string>;
 }
 
 /** The repositories, their projects, commits, pull requests and releases,
@@ -60,6 +63,8 @@ export interface Forges {
   commits: OutCommit[];
   prs: OutPr[];
   releases: PageData["releases"];
+  /** What was not read, whole: git, or GitHub. */
+  unread: Unread[];
 }
 
 /** The time whose commits and pull requests are joined: the page's, or
@@ -78,6 +83,7 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
   const { page, since } = o;
   const cwds = new Set<string>();
   for (const v of page ? sids.map(info) : read.sessions.values()) for (const c of v.cwds) cwds.add(c);
+  for (const c of o.cwds ?? []) cwds.add(c);
   const skipDirs = new Set(["node_modules", "Library", ...o.plugins.flatMap((p) => [...(p.SKIP_DIRS ?? [])])]);
   const isRepo = (name: string) => !page?.repo || sameRepo(name, page.repo);
   const inWindow = (t: number) => !page || (t >= pageWin[0] && t <= pageWin[1]);
@@ -164,8 +170,8 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
   // Each forge is read when it is named; a page reads GitHub as the user it
   // is given: the pull requests open in its window and the releases in it,
   // of its repositories.
-  let [ghPrs, ghReleases]: [GithubPr[], Release[]] =
-    o.ghUser && o.github && !o.session ? readGithub(since, repos, o.ghUser, !!page, o.refresh) : [[], []];
+  let [ghPrs, ghReleases, lacking]: [GithubPr[], Release[], boolean] =
+    o.ghUser && o.github && !o.session ? readGithub(since, repos, o.ghUser, !!page, o.refresh) : [[], [], true];
   if (page) {
     const held = new Set(repos.map((r) => r.name.toLowerCase()));
     const ours = (name: string) => (page.repo ? sameRepo(name, page.repo) : held.has(name.toLowerCase()));
@@ -328,5 +334,6 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
     commits: commitOut,
     prs: outPrs,
     releases: outRel,
+    unread: [...(o.session ? (["git"] as const) : []), ...(lacking ? (["github"] as const) : [])],
   };
 }

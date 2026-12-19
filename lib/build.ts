@@ -478,6 +478,7 @@ async function written({
     prs: forges.prs,
     ...(prSpend && { prSpend }),
     releases: forges.releases,
+    ...(forges.unread.length && { unread: forges.unread }),
     plugins: outPlugins,
     // The models of the sessions it holds: a report's or a page's folder
     // holds others.

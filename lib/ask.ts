@@ -14,6 +14,7 @@ import { dayNumber, timeOf } from "./time.ts";
 import { shippedPlugins } from "./build.ts";
 import { page } from "./page.ts";
 import { compare } from "./compare.ts";
+import { summary } from "./summary.ts";
 import { TRIGGERS, cost } from "./spend.ts";
 import { calls, events, prs } from "./work.ts";
 import { checksIn } from "./checks.ts";
@@ -215,6 +216,19 @@ export const COMMANDS = {
         help: "the second group: the sessions that pass this filter; by default, those --group leaves",
       },
       split: { type: "time", help: "instead of filters, the work before this time against the work from it" },
+      ...WHERE,
+      session: SESSION,
+      page: PAGE,
+    },
+  },
+  summary: {
+    help: "What the work of a time came to, in one answer: of the person's turns, as compare counts them, each where it started, whole, with its subagents' work, the projects and sessions they were in, their prompts, subagents, tool calls and failed ones, the agent's worktime and its waits for the person, in seconds, the model requests, tokens and cost at API list prices, in US dollars; and, each by its own time, the person's commits, pull requests opened and merged, and releases: for every session, all of them; for a narrower scope, those its sessions made, and the releases of their repositories. Work outside a person's turn, such as a session another session's message opened, is left out: calls and cost count it. What git or GitHub did not answer is left out. Counted by project, host, day or week as asked, or either side of a time, such as this week against the one before.",
+    args: {
+      by: { type: "list", help: "count rows by project, host, day or week too" },
+      split: {
+        type: "time",
+        help: "count each side of this time apart, a day or a time between since and until, such as a week's start, with since a week before it",
+      },
       ...WHERE,
       session: SESSION,
       page: PAGE,
@@ -425,6 +439,8 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
           limit,
         }),
       );
+    case "summary":
+      return read((s, plugins) => summary({ ...s, by: list("by"), split: time("split"), plugins }));
     case "compare":
       return read((s, plugins) =>
         compare({ ...s, group: str("group"), against: str("against"), split: time("split"), plugins }),

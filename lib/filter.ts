@@ -24,6 +24,8 @@ export type FilterData = Pick<PageData, "t0" | "sessions" | "projects" | "prompt
       | "apiErrors"
       | "commits"
       | "prs"
+      | "releases"
+      | "unread"
       | "repos"
       | "fails"
       | "failClasses"

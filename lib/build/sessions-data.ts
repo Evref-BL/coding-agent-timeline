@@ -88,6 +88,8 @@ export function sessionsData(
     data.repos = joined.repos;
     data.commits = joined.commits;
     data.prs = joined.prs;
+    data.releases = joined.releases;
+    if (joined.unread.length) data.unread = joined.unread;
     if (feed) addEffort(data.prs, placed, fed(feed, read.known));
   }
   return data;
