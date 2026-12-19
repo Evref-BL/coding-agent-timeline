@@ -98,6 +98,8 @@ const GENERIC = new Set([
   // The hosts, which the data names too.
   "claude",
   "codex",
+  "copilot",
+  "antigravity",
 ]);
 // Another home folder than the user's, as on a machine the session reached:
 // where a full path starts, which an address's path does not, and up to its

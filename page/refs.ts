@@ -4,6 +4,7 @@
 
 import type { Anchor, Picked } from "../lib/data.ts";
 import { HOST_NAME, RECORD_ID, SESSION_ID } from "../lib/data-rules.ts";
+import { HOST_LABELS } from "../lib/host-labels.ts";
 import {
   AG,
   AP,
@@ -140,7 +141,7 @@ export function targetName(t: Target): string {
 }
 
 // ---- References -------------------------------------------------------------------
-// A reference starts with its session's host, claude: or codex:. A session is
+// A reference starts with its session's host, such as claude:. A session is
 // claude:SESSION, its whole id; a turn claude:SESSION/PROMPT, its
 // prompt's id; a subagent's record puts /AGENT, the subagent's id, between
 // them; a call is claude:SESSION/CALL where the data holds its id, as a
@@ -270,7 +271,7 @@ export function refOf(t: Target): { ref: string; of?: "turn" | "session" } | nul
 function hostRef(text: string): [host: string, rest: string] | null {
   const m = /^([a-z][a-z0-9-]*):(\S+)$/i.exec(text),
     host = m?.[1].toLowerCase() ?? "";
-  return m && (host === "claude" || host === "codex" || S.some((_, s) => hostOf(s) === host)) ? [host, m[2]] : null;
+  return m && (Object.hasOwn(HOST_LABELS, host) || S.some((_, s) => hostOf(s) === host)) ? [host, m[2]] : null;
 }
 /** Whether a text is shaped as a reference: a host's, or a link. */
 export const looksLikeRef = (text: string) => /^https?:\/\/\S+$/i.test(text.trim()) || hostRef(text.trim()) !== null;

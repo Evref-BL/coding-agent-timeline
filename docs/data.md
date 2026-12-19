@@ -31,8 +31,8 @@ Its shape, in short:
 - A plugin's data sits under its name in `plugins`: its kinds of call and its
   resources.
 - Elements keep the ids their sources give them, which references are made
-  of: a session's whole id, `uid`, after its host, `host`, `codex` for a Codex
-  thread and none for Claude Code; a prompt's and a subagent's prompt's
+  of: a session's whole id, `uid`, after its host, `host`, `codex`, `copilot`
+  or `antigravity`, and none for Claude Code; a prompt's and a subagent's prompt's
   record id, `id`; a subagent's id, the third item of its `agents` entry; and,
   in a report and a page that `page` writes, each call's id, in `callIds`.
 - A session's prompts its person sent are numbered from 1 in its whole

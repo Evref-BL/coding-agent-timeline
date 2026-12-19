@@ -5,6 +5,7 @@
 // in milliseconds of film.
 
 import type { PageData } from "../lib/data.ts";
+import { hostLabel } from "../lib/host-labels.ts";
 
 /** Who works: a session, or a subagent of one. */
 export interface Actor {
@@ -70,8 +71,7 @@ export interface Story {
   made: Made[];
 }
 
-const HOSTS: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
-export const hostName = (host: string) => HOSTS[host] ?? host;
+export const hostName = hostLabel;
 
 /** The kinds of prompt a person sends: typed, a command, a shell command. */
 const PERSON = 2;

@@ -71,7 +71,7 @@
           "host": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,39}$",
-            "description": "the host it ran in, whose name its references start with: codex for Codex; claude where absent"
+            "description": "the host it ran in, whose name its references start with: codex for Codex, copilot for Copilot, antigravity for Antigravity; claude where absent"
           },
           "title": {
             "type": "string",
@@ -84,7 +84,7 @@
           },
           "entry": {
             "type": "string",
-            "description": "what it was started from: Claude Code's entrypoint, such as cli, or Codex's client"
+            "description": "what it was started from: Claude Code's entrypoint, such as cli, or Codex's or Copilot's client"
           },
           "a": {
             "type": "integer",
@@ -141,7 +141,7 @@
           "b",
           "cost"
         ],
-        "description": "a session of Claude Code, or a thread of Codex"
+        "description": "a session of an agent host: Claude Code's, a thread of Codex, Copilot's, a conversation of Antigravity"
       },
       "description": "the sessions, a fork after the session it came from"
     },
@@ -1797,7 +1797,7 @@
                   "host": {
                     "type": "string",
                     "pattern": "^[a-z][a-z0-9-]{0,39}$",
-                    "description": "the session's host: codex for Codex; claude where absent"
+                    "description": "the session's host: codex, copilot or antigravity; claude where absent"
                   },
                   "g": {
                     "type": "string",

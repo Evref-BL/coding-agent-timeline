@@ -33,7 +33,15 @@ const saved: Record<string, string | undefined> = {};
 before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "timeline-records-")));
   env = makeFixture(tmp);
-  for (const k of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "HOME", "XDG_CACHE_HOME", "CLAUDE_CODE_SESSION_ID"]) {
+  for (const k of [
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "COPILOT_HOME",
+    "HOME",
+    "USERPROFILE",
+    "XDG_CACHE_HOME",
+    "CLAUDE_CODE_SESSION_ID",
+  ]) {
     saved[k] = process.env[k];
     process.env[k] = env[k] ?? "";
   }
@@ -80,7 +88,8 @@ describe("this machine's sessions, written as records files", () => {
   test("give the same page and answers as their transcripts", async () => {
     const wrote = exportRecords({ all: true, out: dir }) as RecordsAnswer;
     const own = discoverAll();
-    assert.ok(wrote.sessions > 5 && new Set(own.map((s) => s.host)).size === 2);
+    assert.ok(wrote.sessions > 5);
+    assert.deepEqual([...new Set(own.map((s) => s.host))].sort(), ["antigravity", "claude", "codex", "copilot"]);
     const page = async (records?: string) => {
       const out = path.join(tmp, `${records ? "records" : "own"}.html`);
       const sessions = new Set(findRecords(dir).sources.map((s) => s.id));
@@ -108,6 +117,7 @@ describe("this machine's sessions, written as records files", () => {
 
   test("hold each request once, no copy, and follow the contract", () => {
     exportRecords({ all: true, out: dir });
+    const partial: [string, string, string[]][] = [];
     for (const { locator } of findRecords(dir).sources) {
       const lines = fs
         .readFileSync(locator, "utf8")
@@ -115,9 +125,13 @@ describe("this machine's sessions, written as records files", () => {
         .split("\n")
         .map((l) => recordsLine.parse(JSON.parse(l)));
       assert.equal(lines[0].type, "session");
+      if (lines[0].type === "session" && lines[0].partial) partial.push([lines[0].host, lines[0].id, lines[0].partial]);
       const responses = lines.flatMap((l) => (l.type === "usage" && l.response ? [l.response] : []));
       assert.equal(new Set(responses).size, responses.length);
     }
+    // A type is partial where the file holds some of it and its source does
+    // not tell it whole: the usage of a Copilot that kept its subagent's.
+    assert.deepEqual(partial, [["copilot", "7c0b1001-0000-4000-8000-000000000001", ["usage"]]]);
   });
 
   test("in a window, hold only the records in it, and start and end with them", async () => {
@@ -240,14 +254,13 @@ describe("a session's id, read from a transcript,", () => {
     return at;
   };
   const write = (at: string) => {
-    const had = { codex: process.env.CODEX_HOME, claude: process.env.CLAUDE_CONFIG_DIR };
-    process.env.CODEX_HOME = at;
-    process.env.CLAUDE_CONFIG_DIR = path.join(at, "none");
+    const homes = ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "COPILOT_HOME", "HOME", "USERPROFILE"];
+    const had = Object.fromEntries(homes.map((k) => [k, process.env[k]]));
+    Object.assign(process.env, Object.fromEntries(homes.map((k) => [k, path.join(at, "none")])), { CODEX_HOME: at });
     try {
       return exportRecords({ all: true, out: dir }) as RecordsAnswer;
     } finally {
-      process.env.CODEX_HOME = had.codex;
-      process.env.CLAUDE_CONFIG_DIR = had.claude;
+      Object.assign(process.env, had);
     }
   };
 
@@ -502,6 +515,61 @@ describe("a records file another tool wrote", () => {
     assert.deepEqual(s.scope.warnings, ['s1.jsonl: covers names "usages", no type of record']);
   });
 
+  test("does not know a type it holds only some of, whatever it covers, and has one it misspells named", async () => {
+    write([
+      head({ contract: "1.3", covers: ["message", "usage"], partial: ["usage", "usages"] }),
+      asks(T, "One"),
+      { type: "usage", t: T + 1, model: "claude-opus-5-5", input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+    ]);
+    const s = await ask("sessions");
+    assert.deepEqual(s.scope.lacks, ["call", "result", "usage", "compaction", "api-error", "link"]);
+    assert.deepEqual(s.scope.warnings, ['s1.jsonl: partial names "usages", no type of record']);
+  });
+
+  test("written again, whole or in a window, says what it said: a type it holds told whole, one it calls partial not", async () => {
+    const usage = { type: "usage", model: "claude-opus-5-5", input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
+    // A file of an earlier version, whose covers leaves out a type it holds;
+    // one that holds part of a type; and one that covers a type it calls
+    // partial, and holds none of it.
+    write([head({ contract: "1.2", covers: ["message"] }), asks(T, "One"), { ...usage, t: T + 1 }]);
+    write(
+      [
+        head({ contract: "1.3", id: "s2", covers: ["message"], partial: ["usage"] }),
+        asks(T, "Two"),
+        { ...usage, t: T + 2 },
+      ],
+      "s2.jsonl",
+    );
+    write(
+      [head({ contract: "1.3", id: "s3", covers: ["message", "usage"], partial: ["usage"] }), asks(T, "Three")],
+      "s3.jsonl",
+    );
+    const lacks = async () => (await ask("sessions")).scope.lacks;
+    const before = await lacks();
+    assert.ok(before.includes("usage of 2 sessions"), before.join());
+    const from = dir;
+    const headsOf = (out: string) =>
+      findRecords(out)
+        .sources.map(({ locator }) => JSON.parse(fs.readFileSync(locator, "utf8").split("\n")[0]))
+        .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+        .map((h) => [h.id, h.covers, h.partial]);
+    // Whole, and in a window that leaves out every request.
+    for (const [name, window, partial] of [
+      ["whole", {}, ["usage"]],
+      ["window", { until: T + 1 }, undefined],
+    ] as const) {
+      const out = path.join(from, "..", `${name}-${path.basename(from)}`);
+      exportRecords({ records: from, out, ...window });
+      assert.deepEqual(headsOf(out), [
+        ["s1", ["message", "usage"], undefined],
+        ["s2", ["message"], partial],
+        ["s3", ["message", "usage"], ["usage"]],
+      ]);
+      dir = out;
+      assert.deepEqual(await lacks(), before, name);
+    }
+  });
+
   test("has its compactions asked for, the host's own, or neither where it does not say", async () => {
     write([
       head({ covers: ["message", "compaction"] }),
@@ -515,6 +583,23 @@ describe("a records file another tool wrote", () => {
     assert.deepEqual(
       readPage(out).data.compactions!.map((c) => c[2]),
       [null, 0, 1],
+    );
+  });
+
+  test("has a check unclear where its result does not tell how its command ended", async () => {
+    write([
+      head({ covers: ["message", "call", "result"] }),
+      asks(T, "Test"),
+      { type: "call", t: T + 1, id: "c1", name: "Bash", input: { command: "npm test" } },
+      { type: "result", t: T + 2, call: "c1", outcome: "ok", untold: true },
+      { type: "call", t: T + 3, id: "c2", name: "Bash", input: { command: "npm test" } },
+      { type: "result", t: T + 4, call: "c2", outcome: "ok" },
+    ]);
+    const c = (await ask("calls", { check: "test" })) as { calls: { result?: string }[] };
+    // The last call first.
+    assert.deepEqual(
+      c.calls.map((x) => x.result),
+      ["passed", "unclear"],
     );
   });
 

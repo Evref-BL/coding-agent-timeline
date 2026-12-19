@@ -45,11 +45,14 @@ describe("compare", { skip: scripts }, () => {
     assert.deepEqual(codex.hosts, { codex: 1 });
     assert.ok(!("codex" in others.hosts));
     assert.ok(codex.turns > 0 && others.turns > codex.turns);
-    // Each measure counts the turns of its group that have it: a cost, all
-    // but the one on a model with no price.
+    // Each measure counts the turns of its group that have it: tokens, all
+    // but the one of a Copilot that counted none and the one of a Copilot
+    // that kept its subagent's to itself; a cost, all but those two, the one
+    // on a model with no price, and Antigravity's three, whose models have
+    // none either.
     assert.equal(a.turn.tokens.a?.n, codex.turns);
-    assert.equal(a.turn.tokens.b?.n, others.turns);
-    assert.equal(a.turn.cost.b?.n, others.turns - 1);
+    assert.equal(a.turn.tokens.b?.n, others.turns - 2);
+    assert.equal(a.turn.cost.b?.n, others.turns - 6);
     // Six turns or more have an interval, around their median.
     const b = a.turn.cost.b as { median: number; interval?: [number, number] };
     assert.ok(b.interval && b.interval[0] <= b.median && b.median <= b.interval[1]);
@@ -67,7 +70,7 @@ describe("compare", { skip: scripts }, () => {
     assert.equal(both[1].keeps, "host:claude");
     assert.deepEqual(
       both.map((g) => g.turns),
-      all.map((g) => g.turns),
+      [all[0].turns, answer({ all: true, group: "host:claude" }).groups[0].turns],
     );
     const at = Date.parse("2026-11-04T00:00:00+01:00") / 1000;
     const split = answer({ all: true, split: at });

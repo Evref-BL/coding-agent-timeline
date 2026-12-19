@@ -3,6 +3,7 @@
 // its name and arguments, as the transcript is read.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { shellOf } from "./calls.ts";
 import { BuildError } from "./errors.ts";
@@ -204,8 +205,8 @@ export interface WorkRules {
 
 /** How a check ended, from whether its call failed and its answer's text:
  * a plugin reads the opening of its tool's answer, as the store keeps it. */
-export function resultOf(check: Check, failed: boolean, text: () => string): CheckResult {
-  if (!check.told) return "unclear";
+export function resultOf(check: Check, failed: boolean, text: () => string, untold = false): CheckResult {
+  if (!check.told || untold) return "unclear";
   if (failed) return "failed";
   const t = openingOf(text());
   if (BACKGROUND.test(t)) return "unclear";
@@ -324,12 +325,28 @@ const compiles = (p: string) => {
 /** Whether a file is in the work: in the folder `cwd`, where both are
  * known; a file outside it, as a scratch file or the agent's memory, is
  * not. The folder is made whole as a file's path is: /a is D:\a on
- * Windows. */
+ * Windows. Where the folder is not known, any file is, but those the hosts
+ * keep for themselves, as their plans and memory. */
 export function inWork(file: string, cwd: string | null): boolean {
-  if (cwd === null || !/^(?:\/|[A-Za-z]:[\\/])/.test(file)) return true;
-  const dir = (path.isAbsolute(cwd) ? path.resolve(cwd) : cwd).replace(/[\\/]+$/, "");
-  return file === dir || file.startsWith(dir + "/") || file.startsWith(dir + "\\");
+  if (!/^(?:\/|[A-Za-z]:[\\/])/.test(file)) return true;
+  if (cwd === null) return !hostFolders().some((dir) => under(file, dir));
+  return under(file, path.isAbsolute(cwd) ? path.resolve(cwd) : cwd);
 }
+
+const under = (file: string, folder: string) => {
+  const dir = folder.replace(/[\\/]+$/, "");
+  return file === dir || file.startsWith(dir + "/") || file.startsWith(dir + "\\");
+};
+
+/** The folders the hosts keep their own files in: Claude Code's, Codex's,
+ * Copilot's and Antigravity's. */
+const hostFolders = () =>
+  [
+    process.env.CLAUDE_CONFIG_DIR,
+    process.env.CODEX_HOME,
+    process.env.COPILOT_HOME,
+    ...[".claude", ".codex", ".copilot", ".gemini"].map((d) => path.join(os.homedir(), d)),
+  ].flatMap((d) => (d ? [path.resolve(d)] : []));
 
 /** The rules of the base, the plugins and the config's checks. */
 export function workRules(plugins: readonly Plugin[] = [], config?: ChecksConfig): WorkRules {
@@ -352,8 +369,10 @@ export function workRules(plugins: readonly Plugin[] = [], config?: ChecksConfig
       }
       const c = command(name, input);
       const check = c === null ? null : checkOfCommand(c, extra, cwd ?? UNKNOWN);
-      // A command run in the background answers before it ends.
-      if (check && isDict(input) && input.run_in_background === true) check.told = false;
+      if (!check || !isDict(input)) return check;
+      // A command run in the background answers before it ends: Claude
+      // Code's run_in_background, Copilot's async mode or detached shell.
+      if (input.run_in_background === true || input.mode === "async" || input.detach === true) check.told = false;
       return check;
     },
     editsCode,

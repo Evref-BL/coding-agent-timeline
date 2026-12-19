@@ -4,14 +4,13 @@
 import { SESSION_ID } from "../data-rules.ts";
 import type { Session as OutSession } from "../data.ts";
 import { BuildError, NoSessionError } from "../errors.ts";
-import { READERS } from "../hosts/index.ts";
 import { readerOf } from "../discovery.ts";
 import { lacksOf } from "../records.ts";
 import { shortId } from "../sources.ts";
 import type { Session, SessionSource } from "../sources.ts";
 import { firstText } from "../text.ts";
 import { localDay, when } from "../time.ts";
-import { projectLabel } from "../transcripts.ts";
+import { placesOf, projectLabel } from "../transcripts.ts";
 import type { StartedSession } from "../types.ts";
 import type { WindowedPage } from "./scope.ts";
 
@@ -86,11 +85,7 @@ export function placeSessions(sessions: Map<string, Session>, { session, page, f
     throw new NoSessionError("none of the sessions in scope holds a prompt or a call");
   if (!sids.length)
     throw new BuildError(
-      session
-        ? `session ${session.id} holds no prompt or call yet`
-        : `no sessions in ${Object.values(READERS)
-            .map((r) => r.home())
-            .join(" or ")}`,
+      session ? `session ${session.id} holds no prompt or call yet` : `no sessions in ${placesOf()}`,
     );
   const t0 = Math.floor(Math.trunc(sids.reduce((m, s) => Math.min(m, info(s).start), Infinity)) / 3600) * 3600;
   // A report narrowed to a window, and a page, keep what ran in it, cut at

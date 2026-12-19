@@ -41,7 +41,15 @@ before(() => {
   env = makeFixture(tmp);
   shop = path.join(env.HOME, "work", "shop");
   const own: Record<string, string> = { CLAUDE_CODE_SESSION_ID: "", [CACHE_ENV]: path.join(tmp, "store") };
-  for (const k of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "HOME", "XDG_CACHE_HOME", ...Object.keys(own)]) {
+  for (const k of [
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "COPILOT_HOME",
+    "HOME",
+    "USERPROFILE",
+    "XDG_CACHE_HOME",
+    ...Object.keys(own),
+  ]) {
     saved[k] = process.env[k];
     process.env[k] = own[k] ?? env[k];
   }
@@ -205,7 +213,7 @@ function storeSays(host: HostName, ids?: string[]): Gives {
   return g.gives(got.sessions);
 }
 
-const HOSTS: HostName[] = ["claude", "codex"];
+const HOSTS = Object.keys(READERS) as HostName[];
 /** Fails where the store gives anything of any session that its reader does
  * not, asked for them together and then, unless only `together`, one by
  * one. */

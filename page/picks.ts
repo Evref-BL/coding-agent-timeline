@@ -179,7 +179,7 @@ export const REPORTS = !D.depth && !D.span && !D.records;
 // shaped as the agents write them.
 export const reportCommand = (s) =>
   SESSION_ID.test(S[s].id)
-    ? `coding-agent-timeline report --session ${S[s].host === "codex" ? "codex:" : ""}${S[s].id} --open`
+    ? `coding-agent-timeline report --session ${S[s].host ? `${S[s].host}:` : ""}${S[s].id} --open`
     : "";
 export async function copyText(t) {
   try {

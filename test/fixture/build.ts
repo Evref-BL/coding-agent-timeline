@@ -59,9 +59,19 @@ export function setUpBuild() {
   });
 }
 
-/** The environment that reads the Claude Code sessions under `config` alone,
- * no Codex thread. */
-export const alone = (config: string) => ({ CLAUDE_CONFIG_DIR: config, CODEX_HOME: path.join(tmp, "no-codex") });
+/** The environment that reads the Claude Code sessions under `config`
+ * alone, no other host's. Antigravity keeps its own in the home folder,
+ * which is another one here: `atHome` gives it back. */
+export const alone = (config: string) => ({
+  CLAUDE_CONFIG_DIR: config,
+  CODEX_HOME: path.join(tmp, "no-codex"),
+  COPILOT_HOME: path.join(tmp, "no-copilot"),
+  HOME: path.join(tmp, "no-home"),
+  USERPROFILE: path.join(tmp, "no-home"),
+});
+/** The environment whose home folder is the machine's, which holds the
+ * paths of its sessions and Antigravity's. */
+export const atHome = () => ({ HOME: machine.HOME, USERPROFILE: machine.HOME });
 
 /** Runs the CLI, or `bin`, in a folder holding `config` (none for null), a
  * new one unless `dir` names one, and answers what it printed and wrote. */

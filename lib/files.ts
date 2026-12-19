@@ -15,7 +15,7 @@ export type Touch = (typeof TOUCHES)[number];
 /** The tools that run shell commands: one that failed may have run some of
  * its commands, and touched their files; a file tool that failed touched
  * none. */
-export const SHELLS = new Set(["Bash", "exec_command", "shell", "local_shell"]);
+export const SHELLS = new Set(["Bash", "exec_command", "shell", "local_shell", "bash", "powershell", "run_command"]);
 
 /** A file a call touched: its path, whole where the call's folder is known,
  * and how. */
@@ -25,7 +25,8 @@ export interface Touched {
 }
 
 /** The tools that name their files in their arguments: how they touch them,
- * and the arguments that hold them, the first given. */
+ * and the arguments that hold them, the first given. Claude Code's tools,
+ * then Codex's, Copilot's and Antigravity's. */
 const TOOLS: Record<string, [Touch, ...string[]]> = {
   Read: ["read", "file_path"],
   NotebookRead: ["read", "notebook_path"],
@@ -37,6 +38,23 @@ const TOOLS: Record<string, [Touch, ...string[]]> = {
   Glob: ["search", "path"],
   LS: ["search", "path"],
   view_image: ["read", "path"],
+  view: ["read", "path"],
+  edit: ["edit", "path"],
+  create: ["edit", "path"],
+  str_replace_editor: ["edit", "path"],
+  glob: ["search", "path"],
+  grep: ["search", "path"],
+  rg: ["search", "path"],
+  read_file: ["read", "Path", "AbsolutePath"],
+  view_file: ["read", "AbsolutePath", "Path"],
+  write_to_file: ["edit", "TargetFile"],
+  write_file: ["edit", "Path", "TargetFile"],
+  edit_file: ["edit", "Path", "TargetFile"],
+  replace_file_content: ["edit", "TargetFile"],
+  multi_replace_file_content: ["edit", "TargetFile"],
+  grep_search: ["search", "SearchPath"],
+  find_by_name: ["search", "SearchDirectory"],
+  list_dir: ["search", "DirectoryPath"],
 };
 
 /** The tools of MCP servers of files, by their own name, as
@@ -280,7 +298,9 @@ export function touchesOf(name: string | null, input: unknown, cwd: string | nul
           ? TOOLS[name]
           : null;
     if (rule && isDict(input)) {
-      const [touch, ...keys] = rule;
+      // Copilot's editor tool views a file as it edits one, by its command.
+      const [touch, ...keys] =
+        name === "str_replace_editor" && input.command === "view" ? (["read", ...rule.slice(1)] as const) : rule;
       const key = keys.find((k) => input[k] !== undefined && input[k] !== null);
       const given = key === undefined ? [] : Array.isArray(input[key]) ? input[key] : [input[key]];
       for (const p of given)

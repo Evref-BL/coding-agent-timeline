@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "a line of a coding-agent-timeline records file, 1.2",
+  "title": "a line of a coding-agent-timeline records file, 1.3",
   "oneOf": [
     {
       "type": "object",
@@ -12,7 +12,7 @@
         "contract": {
           "type": "string",
           "pattern": "^\\d+\\.\\d+$",
-          "description": "the version of this contract the file is written in, such as \"1.2\""
+          "description": "the version of this contract the file is written in, such as \"1.3\""
         },
         "producer": {
           "type": "object",
@@ -47,6 +47,13 @@
             "type": "string"
           },
           "description": "the types of record the source can tell of, among turn, message, call, result, usage, compaction, api-error, link: one named here and not in the file did not happen; one not named here is not known"
+        },
+        "partial": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the types of record the file may hold only some of, as usage where the host kept some requests' tokens to itself: each is not known, though the file holds some and covers names it; left out, a type the file holds counts as told whole (since 1.3)"
         },
         "project": {
           "type": "string",
@@ -341,6 +348,11 @@
         "run": {
           "type": "string",
           "description": "the workflow run the call started, by its id"
+        },
+        "untold": {
+          "type": "boolean",
+          "const": true,
+          "description": "its host does not tell how the command it ran ended (since 1.3)"
         }
       },
       "required": [

@@ -14,7 +14,7 @@ import { HOST_NAME, SESSION_ID } from "./data-rules.ts";
 /** The version of the contract these records are written in. A minor version
  * adds optional fields, types of record and values; any other change is a
  * major version. */
-export const CONTRACT = "1.2";
+export const CONTRACT = "1.3";
 /** The major version this package reads, whatever the minor. */
 export const CONTRACT_MAJOR = 1;
 
@@ -73,6 +73,12 @@ export const sessionLine = z
       .describe(
         `the types of record the source can tell of, among ${RECORD_TYPES.join(", ")}: one named here and not in the file did not happen; one not named here is not known`,
       ),
+    partial: z
+      .array(z.string())
+      .describe(
+        "the types of record the file may hold only some of, as usage where the host kept some requests' tokens to itself: each is not known, though the file holds some and covers names it; left out, a type the file holds counts as told whole (since 1.3)",
+      )
+      .optional(),
     project: text("its project's name; left out, the name of the folder it started in").optional(),
     title: text("its title").optional(),
     cwd: text("the folder it started in").optional(),
@@ -163,6 +169,7 @@ const resultLine = z
     turn,
     subagent: text("the subagent the call started, by its id").optional(),
     run: text("the workflow run the call started, by its id").optional(),
+    untold: z.literal(true).describe("its host does not tell how the command it ran ended (since 1.3)").optional(),
   })
   .describe("a tool call's result, at the time it came");
 

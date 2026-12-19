@@ -1,6 +1,8 @@
 // What a call does to the work, and what came of it: checks, edits,
 // outcomes, repeats and waits.
 import assert from "node:assert/strict";
+import path from "node:path";
+import os from "node:os";
 import test from "node:test";
 import { checkOfCommand, checksOf, resultOf, workRules } from "../lib/checks.ts";
 import { BuildError } from "../lib/errors.ts";
@@ -408,4 +410,33 @@ test("a page's check kinds are read through its own list", () => {
   // A kind this version does not know is no check; the rest is kept.
   assert.equal(workIn(32 | (1 << 6) | 16 | 1024, ["test", "fuzz"]), 16 | 1024);
   assert.equal(workIn(16, ["test"]), 16);
+});
+
+test("a check of Copilot's or agy's shell ends as their answers say", () => {
+  const rules = workRules();
+  const of = (name: string, input: unknown) => rules.checkOf(name, input, "/a")!;
+  // Copilot's async mode and detached shells answer before the command ends.
+  assert.equal(of("bash", { command: "npm test" }).told, true);
+  assert.equal(of("bash", { command: "npm test", mode: "async" }).told, false);
+  assert.equal(of("powershell", { command: "npm test", detach: true }).told, false);
+  // A host may not tell how its command ended: agy that stopped waiting,
+  // Copilot without an exit code.
+  const agy = of("run_command", { CommandLine: "npm test", WaitMsBeforeAsync: 500 });
+  assert.equal(agy.kind, "test");
+  assert.equal(
+    resultOf(agy, false, () => "Command exited with code 0.\nok"),
+    "passed",
+  );
+  assert.equal(
+    resultOf(agy, false, () => "", true),
+    "unclear",
+  );
+});
+
+test("where a session's folder is not known, the hosts' own files are not the work", () => {
+  const rules = workRules();
+  const home = os.homedir();
+  assert.ok(rules.edits("Write", { file_path: path.join(home, "shop", "a.ts") }, null, null));
+  for (const own of [".gemini/antigravity-cli/brain/c1/plan.md", ".claude/projects/x/memory/m.md", ".copilot/x.md"])
+    assert.ok(!rules.edits("Write", { file_path: path.join(home, own) }, null, null), own);
 });

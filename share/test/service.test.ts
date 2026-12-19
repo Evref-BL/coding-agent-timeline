@@ -222,7 +222,14 @@ test("a timeline opened from a file is shared, and opened by its link until it i
   });
   await tab.goto(pathToFileURL(file).href);
   await all(tab);
-  await tab.locator("#stats").getByText("18").first().waitFor();
+  // The page is drawn once its first count, the prompts, counts every
+  // prompt of the person's.
+  const prompts = data.prompts.filter((p) => p.k < 3).length;
+  await tab
+    .locator("#stats b")
+    .first()
+    .filter({ hasText: new RegExp(`^${prompts}$`) })
+    .waitFor();
   const counts = await countsOf(tab);
   await tab.locator("#expBtn").click();
   assert.equal(sent.length, 0, "nothing is sent before it is asked");

@@ -81,10 +81,10 @@ export function findSession(spec: string): SessionSource {
 }
 
 /** Where the hosts keep their sessions, said in a few words. */
-const placesOf = () =>
-  Object.values(READERS)
-    .map((r) => r.home())
-    .join(" or ");
+export const placesOf = () => {
+  const homes = Object.values(READERS).map((r) => r.home());
+  return homes.length > 1 ? `${homes.slice(0, -1).join(", ")} or ${homes.at(-1)}` : homes.join("");
+};
 
 /** The last `n` sessions active of every host, the last first: their id,
  * transcript, project, last activity and title, or first prompt when they
@@ -414,7 +414,7 @@ export function readTranscripts(
           b = c && blank(c.sid),
           content = b ? blankContent(b, r.content) : r.content;
         results.set(cid, [r.t!, err, err ? failMessage(content) : null]);
-        if (c?.check) c.checked = resultOf(c.check, err, () => textOf(r.content));
+        if (c?.check) c.checked = resultOf(c.check, err, () => textOf(r.content), r.untold);
         ranInto(cid, r.t!);
         // The first call to name it, as the first record of a key wins: the
         // thread that spawned it is read before any copy of it.

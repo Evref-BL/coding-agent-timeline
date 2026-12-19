@@ -39,6 +39,11 @@ each line, and which are required.
 - **`covers` names the types of record the source can tell of.** With `usage`
   in it and no `usage` record, the session made no model request. Without it,
   its cost is unknown, and the timeline says so.
+- **`partial` names the types of record the file may hold only some of**, as
+  `usage` where the host kept some requests' tokens to itself. Each stays
+  unknown, though the file holds some, even where `covers` names it. Without
+  `partial`, a type the file holds counts as told whole, whatever `covers`
+  says. `partial` is in the contract since 1.3.
 - **A session's id is its own**, whatever its host: two files whose sessions
   have one id are one session, and only the first is read. Where a host
   numbers its sessions, put its name before the number. It is made of letters,
@@ -57,6 +62,9 @@ each line, and which are required.
   started it names it in `subagent`. The result of a call that started a
   workflow names its `run`, as each of its agents does in the session's
   `subagents`.
+- **A result whose host does not tell how its command ended**, as when the
+  host stopped waiting for it, says `untold: true` (since 1.3): a check it
+  ran is unclear.
 - **A fork** names its session in `fork`, and holds its own records alone.
 - **A file that holds part of a session** gives each of the person's prompts
   its number in the whole session, in `n`, so that a reference such as

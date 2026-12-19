@@ -138,6 +138,23 @@
    "np": 1
   },
   {
+   "id": "7c0b1001",
+   "uid": "7c0b1001-0000-4000-8000-000000000001",
+   "host": "copilot",
+   "title": "Pear jam on the list",
+   "p": 0,
+   "entry": "vscode-agent-host",
+   "a": 174600,
+   "b": 174668,
+   "cost": 0.01,
+   "lacks": [
+    "usage",
+    "api-error",
+    "link"
+   ],
+   "np": 3
+  },
+  {
    "id": "abcd7777",
    "uid": "abcd7777-0000-4000-8000-000000000007",
    "title": "",
@@ -146,6 +163,55 @@
    "a": 183600,
    "b": 183606,
    "cost": 0.01,
+   "np": 1
+  },
+  {
+   "id": "8a6a0001",
+   "uid": "8a6a0001-0000-4000-8000-000000000001",
+   "host": "antigravity",
+   "title": "Parser tests",
+   "p": 1,
+   "entry": "",
+   "a": 190800,
+   "b": 191102,
+   "cost": 0,
+   "lacks": [
+    "compaction",
+    "link"
+   ],
+   "np": 2
+  },
+  {
+   "id": "7c0b1002",
+   "uid": "7c0b1002-0000-4000-8000-000000000002",
+   "host": "copilot",
+   "title": "",
+   "p": 1,
+   "entry": "",
+   "a": 198000,
+   "b": 198004,
+   "cost": 0,
+   "lacks": [
+    "usage",
+    "api-error",
+    "link"
+   ],
+   "np": 1
+  },
+  {
+   "id": "8a6a0003",
+   "uid": "8a6a0003-0000-4000-8000-000000000003",
+   "host": "antigravity",
+   "title": "",
+   "p": 0,
+   "entry": "",
+   "a": 199800,
+   "b": 199802,
+   "cost": 0,
+   "lacks": [
+    "compaction",
+    "link"
+   ],
    "np": 1
   }
  ],
@@ -713,8 +779,99 @@
    "cx": 4700
   },
   {
-   "id": "abcd7777-u001",
+   "id": "um-3",
    "s": 8,
+   "t": 174601,
+   "e": 174615,
+   "k": 0,
+   "x": "Add the pear jam to the price list",
+   "n": 1,
+   "br": "main",
+   "tk": [
+    6000,
+    460,
+    33000,
+    0,
+    3,
+    100
+   ],
+   "m": "gpt-6-luna",
+   "c": 0.001,
+   "ck": [
+    0.001,
+    0,
+    0,
+    0
+   ],
+   "mr": {
+    "gpt-6-luna": 3
+   },
+   "cx": 14000,
+   "a": "The pear jam is on the list.",
+   "am": [
+    2
+   ],
+   "aa": [
+    14
+   ],
+   "mx": [
+    [
+     2,
+     "I will read the list first."
+    ]
+   ]
+  },
+  {
+   "id": "um-25",
+   "s": 8,
+   "t": 174615,
+   "e": 174615,
+   "k": 0,
+   "x": "Keep the total right",
+   "n": 2,
+   "br": "main",
+   "tk": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "m": "",
+   "c": 0
+  },
+  {
+   "id": "um-26",
+   "s": 8,
+   "t": 174660,
+   "e": 174660,
+   "k": 0,
+   "x": "Make the list shorter",
+   "n": 3,
+   "br": "main",
+   "tk": [
+    42000,
+    500,
+    0,
+    0,
+    1
+   ],
+   "m": "gpt-6-luna",
+   "c": 0.004,
+   "ck": [
+    0.004,
+    0,
+    0,
+    0
+   ],
+   "mr": {
+    "gpt-6-luna": 1
+   },
+   "cx": 42000
+  },
+  {
+   "id": "abcd7777-u001",
+   "s": 9,
    "t": 183600,
    "e": 183605,
    "k": 0,
@@ -740,6 +897,111 @@
     "claude-opus-4-5-20251101": 1
    },
    "cx": 4900
+  },
+  {
+   "id": "s0",
+   "s": 10,
+   "t": 190800,
+   "e": 190836,
+   "k": 0,
+   "x": "Test the parser",
+   "n": 1,
+   "br": "",
+   "tk": [
+    16500,
+    560,
+    35500,
+    0,
+    6
+   ],
+   "m": "gemini-3-pro",
+   "c": 0,
+   "mr": {
+    "gemini-3-pro": 4,
+    "gemini-3-flash": 2
+   },
+   "cx": 13300,
+   "a": "The parser is tested.",
+   "aa": [
+    36
+   ]
+  },
+  {
+   "id": "s11",
+   "s": 10,
+   "t": 191100,
+   "e": 191102,
+   "k": 0,
+   "x": "Thanks",
+   "n": 2,
+   "br": "",
+   "tk": [
+    100,
+    10,
+    13300,
+    0,
+    1
+   ],
+   "m": "gemini-3-pro",
+   "c": 0,
+   "mr": {
+    "gemini-3-pro": 1
+   },
+   "cx": 13400,
+   "a": "You are welcome.",
+   "aa": [
+    2
+   ]
+  },
+  {
+   "id": "ev-2",
+   "s": 11,
+   "t": 198001,
+   "e": 198004,
+   "k": 0,
+   "x": "Which parser is loaded?",
+   "n": 1,
+   "br": "",
+   "tk": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "m": "",
+   "c": 0,
+   "a": "The parser of the lab.",
+   "aa": [
+    3
+   ]
+  },
+  {
+   "id": "s0",
+   "s": 12,
+   "t": 199800,
+   "e": 199802,
+   "k": 0,
+   "x": "What does the shop sell?",
+   "n": 1,
+   "br": "",
+   "tk": [
+    1200,
+    15,
+    0,
+    0,
+    1
+   ],
+   "m": "gemini-3-flash",
+   "c": 0,
+   "mr": {
+    "gemini-3-flash": 1
+   },
+   "cx": 1200,
+   "a": "Tea and jam.",
+   "aa": [
+    2
+   ]
   }
  ],
  "tools": [
@@ -767,7 +1029,18 @@
   "pharo · image_stop",
   "AskUserQuestion",
   "pharo · image_start",
-  "Monitor"
+  "Monitor",
+  "view",
+  "bash",
+  "task",
+  "grep",
+  "edit",
+  "read_file",
+  "run_command",
+  "invoke_subagent",
+  "grep_search",
+  "list_dir",
+  "write_to_file"
  ],
  "details": [
   "",
@@ -804,7 +1077,15 @@
   "glab mr create --fill",
   "rm -rf build",
   "git commit -m 'Add the runner'",
-  "Smalltalk includesKey: #Parser"
+  "git log --oneline -1",
+  "Check the prices",
+  "Smalltalk includesKey: #Parser",
+  "parser.st",
+  "Parser",
+  "Find the parser's tests",
+  "tests",
+  ".",
+  "notes.md"
  ],
  "calls": [
   4,
@@ -1191,14 +1472,118 @@
   24,
   0,
   19,
+  174603,
+  5,
+  1,
+  8,
+  0,
+  25,
+  2,
+  20,
+  174603,
+  10,
+  0,
+  8,
+  2,
+  26,
+  34,
+  20,
+  174605,
+  71,
+  2,
+  8,
+  0,
+  27,
+  35,
+  20,
+  174607,
+  10,
+  1,
+  8,
+  1,
+  28,
+  2,
+  20,
+  174613,
+  5,
+  4,
+  8,
+  2,
+  8,
+  14,
+  20,
+  174614,
+  5,
+  1,
+  8,
+  16,
+  29,
+  2,
+  20,
   183605,
   10,
   4,
-  8,
+  9,
   0,
   18,
+  36,
+  23,
+  190805,
+  0,
+  1,
+  10,
+  0,
+  30,
+  37,
+  24,
+  190806,
+  10,
+  0,
+  10,
+  2,
+  31,
   34,
-  20
+  24,
+  190812,
+  10,
+  4,
+  10,
+  2,
+  8,
+  38,
+  24,
+  190813,
+  190,
+  2,
+  10,
+  0,
+  32,
+  39,
+  24,
+  190822,
+  10,
+  1,
+  10,
+  1,
+  33,
+  40,
+  24,
+  190833,
+  0,
+  1,
+  10,
+  4,
+  34,
+  41,
+  24,
+  190835,
+  0,
+  1,
+  10,
+  16,
+  35,
+  42,
+  24
  ],
  "agents": [
   [
@@ -1210,6 +1595,16 @@
    3,
    20,
    "019a0000-0000-7000-8000-0000000005ab"
+  ],
+  [
+   8,
+   50,
+   "explore-c0b1-1"
+  ],
+  [
+   10,
+   58,
+   "8a6a0002-0000-4000-8000-000000000002"
   ]
  ],
  "callAgents": [
@@ -1261,6 +1656,19 @@
   0,
   0,
   0,
+  0,
+  0,
+  0,
+  3,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  4,
+  0,
   0
  ],
  "touches": [
@@ -1272,6 +1680,27 @@
   2,
   12,
   2,
+  2,
+  48,
+  2,
+  0,
+  51,
+  2,
+  1,
+  53,
+  2,
+  2,
+  55,
+  37,
+  0,
+  59,
+  40,
+  1,
+  60,
+  41,
+  1,
+  61,
+  42,
   2
  ],
  "agentPrompts": [
@@ -1297,6 +1726,28 @@
    "aa": [
     7
    ]
+  },
+  {
+   "g": 2,
+   "t": 174605,
+   "x": "Check that each price in prices.md is a number",
+   "n": 1,
+   "a": "Each price is a number.",
+   "aa": [
+    4
+   ]
+  },
+  {
+   "id": "8a6a0002.s0",
+   "g": 3,
+   "t": 190820,
+   "x": "Find the parser's tests",
+   "n": 1,
+   "a": "The tests are in ParserTest.",
+   "aa": [
+    10
+   ],
+   "cx": 3200
   }
  ],
  "requests": [
@@ -1663,14 +2114,114 @@
    0.0065
   ],
   [
-   183605,
+   174602,
    8,
    20,
+   4000,
+   300,
+   8000,
+   0,
+   0.0006
+  ],
+  [
+   174604,
+   8,
+   20,
+   1000,
+   120,
+   12000,
+   0,
+   0.0003
+  ],
+  [
+   174614,
+   8,
+   20,
+   1000,
+   40,
+   13000,
+   0,
+   0.0003
+  ],
+  [
+   174665,
+   8,
+   22,
+   42000,
+   500,
+   0,
+   0,
+   0.0044
+  ],
+  [
+   183605,
+   9,
+   23,
    300,
    20,
    4000,
    600,
    0.0077
+  ],
+  [
+   190801,
+   10,
+   24,
+   9000,
+   200,
+   0,
+   0,
+   null
+  ],
+  [
+   190810,
+   10,
+   24,
+   2000,
+   150,
+   9000,
+   0,
+   null
+  ],
+  [
+   190833,
+   10,
+   24,
+   1500,
+   120,
+   11000,
+   0,
+   null
+  ],
+  [
+   190836,
+   10,
+   24,
+   800,
+   30,
+   12500,
+   0,
+   null
+  ],
+  [
+   191102,
+   10,
+   25,
+   100,
+   10,
+   13300,
+   0,
+   null
+  ],
+  [
+   199802,
+   12,
+   27,
+   1200,
+   15,
+   0,
+   0,
+   null
   ]
  ],
  "agentRequests": [
@@ -1707,6 +2258,28 @@
    0,
    0.0022,
    1
+  ],
+  [
+   190821,
+   3,
+   3,
+   3000,
+   40,
+   0,
+   0,
+   null,
+   24
+  ],
+  [
+   190830,
+   3,
+   3,
+   200,
+   20,
+   3000,
+   0,
+   null,
+   24
   ]
  ],
  "failClasses": [
@@ -1791,7 +2364,23 @@
   45,
   7,
   14,
-  14
+  14,
+  49,
+  9,
+  15,
+  15,
+  52,
+  3,
+  2,
+  2,
+  56,
+  9,
+  16,
+  16,
+  57,
+  3,
+  17,
+  17
  ],
  "failPats": [
   "Exit code N · npm error Missing script: …",
@@ -1808,7 +2397,10 @@
   "aborted by user",
   "Error: MessageNotUnderstood: <Class>>>tokens",
   "no image is running",
-  "The user doesn't want to proceed with this tool use. the user said: …"
+  "The user doesn't want to proceed with this tool use. the user said: …",
+  "fatal: no commit",
+  "Command exited with code N.",
+  "no class Parser"
  ],
  "failMsgs": [
   "Exit code 1 · npm error Missing script: \"test\"",
@@ -1825,7 +2417,10 @@
   "aborted by user",
   "Error: MessageNotUnderstood: Parser>>tokens",
   "no image is running",
-  "The user doesn't want to proceed with this tool use. the user said: …"
+  "The user doesn't want to proceed with this tool use. the user said: …",
+  "fatal: no commit",
+  "Command exited with code 128.",
+  "no class Parser"
  ],
  "compactions": [
   [
@@ -1849,6 +2444,13 @@
    3,
    0,
    0
+  ],
+  [
+   174665,
+   8,
+   0,
+   42000,
+   0.0044
   ]
  ],
  "apiErrors": [
@@ -1872,6 +2474,13 @@
    1,
    10,
    "ECONNRESET"
+  ],
+  [
+   190808,
+   10,
+   1,
+   0,
+   "503"
   ]
  ],
  "repos": [
@@ -1997,7 +2606,9 @@
       39,
       43,
       44,
-      48
+      52,
+      54,
+      57
      ]
     }
    ],
@@ -2095,6 +2706,18 @@
     1,
     5,
     0.1
+   ],
+   [
+    "gpt-6-luna",
+    0.1,
+    0.5,
+    0.01,
+    272000,
+    [
+     2,
+     1.5,
+     2
+    ]
    ],
    [
     "gpt-5.5",

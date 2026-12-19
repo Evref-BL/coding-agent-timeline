@@ -250,8 +250,9 @@ test("the panel says what came of the person's turns in view, their checks and t
   // Every turn of the fixture is in view once All has drawn.
   await page.waitForFunction(() => document.querySelectorAll("#panel [data-sec='outcomes'] .lbl").length === 4);
   // A turn's last call declined or without a result; no edit; an edit with
-  // no check after it; a test that failed after the last edit.
-  assert.equal(await text("outcomes"), "unfinished4unedited6unchecked1failing1");
+  // no check after it, Claude Code's, Copilot's and agy's; a test that
+  // failed after the last edit.
+  assert.equal(await text("outcomes"), "unfinished4unedited6unchecked3failing1");
   // npm test failed; Pharo's test_run said its tests passed.
   assert.equal(await text("checks"), "test1 passed · 1 failed");
   // The image made in 35 s; the 30 s before the person declined rm -rf are theirs.
@@ -307,9 +308,10 @@ test("a turn and a session list the files their calls touched, and a press on on
     await page.fill("#filter", "file:edit:lib/price.ts");
     await page.press("#filter", "Enter");
     assert.equal(await page.locator("button.filter-count").textContent(), `1 of ${data.sessions.length}`);
+    // Claude Code's sessions and Copilot's touched the price list.
     await page.fill("#filter", "file:prices.md");
     await page.press("#filter", "Enter");
-    assert.equal(await page.locator("button.filter-count").textContent(), `2 of ${data.sessions.length}`);
+    assert.equal(await page.locator("button.filter-count").textContent(), `3 of ${data.sessions.length}`);
     // An export holds the files its calls touched, unless it leaves their
     // details out.
     await press("All");
@@ -331,6 +333,9 @@ test("a turn and a session list the files their calls touched, and a press on on
         "npm test read lib/price.ts",
         "prices.md edit prices.md",
         "prices.md edit prices.md",
+        "prices.md edit prices.md",
+        "prices.md read prices.md",
+        "prices.md search prices.md",
       ],
     );
     if (!(await page.locator("#expPop").isVisible())) await page.click("#expBtn");

@@ -226,14 +226,17 @@ export interface ResultRecord extends RecordBase {
   run: string | null;
   /** Read from a page: the class the page gave its failure. */
   failure?: string;
+  /** Its host does not tell how the command it ran ended, as when it
+   * stopped waiting for it. */
+  untold?: true;
 }
 
 /** What a usage record's counts are of: one model response whole, one so far,
  * as a response written in parts repeats them, growing, or the session so far. */
 export type UsageScope = "response" | "response-so-far" | "session-so-far";
 
-/** What a response id a host made up starts with: for a request its
- * transcript names only by its count of tokens. */
+/** What a response id a reader made up starts with: for a request its
+ * transcript gives no id, but its count of tokens or its place. */
 export const COUNTED = "counted:";
 /** What the id of a request the timeline estimated starts with, then the
  * id of the record it was estimated from. */
@@ -498,8 +501,14 @@ export interface SourceReader {
    * record, as far as the host keeps it: the plugins installed and updated. */
   changes?(): HostChange[];
   /** What the bytes of a line a read can do without, holding `holds`, say
-   * of its calls: a superset of the calls and results its records hold. */
-  lineCalls(line: Buffer, holds: LineHolds): LineCalls;
+   * of its calls: a superset of the calls and results its records hold. The
+   * transcript it is a line of, `locator`, is given where it is known. */
+  lineCalls(line: Buffer, holds: LineHolds, locator?: string): LineCalls;
+  /** The id of the record of a session, or of its subagent `agent`, that a
+   * reference names by another of its names, as a call by the step of its
+   * result where the host names a call by its own step; null where `id` is
+   * no such name. */
+  named?(source: SessionSource, agent: string, id: string): string | null;
   /** A transcript's bytes as the host wrote its lines, where its files hold
    * them otherwise, such as compressed or in several files; of its start
    * only, as far as the first `head` bytes of its file, where given.
@@ -519,6 +528,10 @@ export interface SourceReader {
   /** The types of record a session's history can hold: one named here that a
    * read does not hand on did not happen. */
   covers(source: SessionSource): readonly SourceRecord["type"][];
+  /** The types of record a session of this host may hold whole, where
+   * `covers` differs from one session to another, as Copilot's usage does;
+   * left out, `covers` of any session says it. */
+  mayCover?: readonly SourceRecord["type"][];
   /** The sessions given, in the order a read of them hands them on. */
   order(sources: SessionSource[]): SessionSource[];
   /** The files a session's records are read from, its subagents' included:

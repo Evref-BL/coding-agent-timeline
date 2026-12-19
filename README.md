@@ -13,7 +13,8 @@ You can use it in two ways:
 - **Agents** ask it questions, through commands or an MCP server.
 - **You** open a page that shows everything on one timeline.
 
-It reads Claude Code and Codex sessions, git repositories, GitHub and GitLab.
+It reads the sessions of Claude Code, Codex, Copilot and Antigravity, git
+repositories, GitHub and GitLab.
 It needs Node.js 22.15 or later and git. To read GitHub, it also needs `gh`.
 To read GitLab, it needs `glab`.
 

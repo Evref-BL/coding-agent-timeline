@@ -80,7 +80,7 @@ function byCalls(
     for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) readers.set(loc, [readerOf(s), s.host]);
   return (loc) => {
     const [reader, host] = readers.get(loc) ?? [READERS.claude, "claude"];
-    return (line, holds) => wanted(reader.lineCalls(line, holds), line, holds, host);
+    return (line, holds) => wanted(reader.lineCalls(line, holds, loc), line, holds, host);
   };
 }
 
@@ -583,7 +583,7 @@ function inputsOf(
         const c = want.get(key),
           check = checks.get(key);
         if (c && s.work !== undefined) c.result = resultOfFlags(s.work) ?? undefined;
-        else if (c && check) c.result = resultOf(check, r.outcome === "error", () => textOf(r.content));
+        else if (c && check) c.result = resultOf(check, r.outcome === "error", () => textOf(r.content), r.untold);
       }
     },
     () => (_, holds: LineHolds) => holds === "response" || holds === "result",

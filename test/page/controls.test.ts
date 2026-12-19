@@ -105,6 +105,8 @@ test("the header's Clear takes off what a click or a search left highlighted, wh
   await page.fill("#from", "2026-11-02T09:59");
   await page.fill("#to", "2026-11-02T10:02");
   await page.locator("#to").press("Enter");
+  // The week the page opened on has failed calls of its own.
+  await page.locator("#panel", { hasText: "Mon 2 Nov, 09:59" }).waitFor();
   const clear = page.locator("#clearBtn");
   assert.ok(await clear.isDisabled(), "Clear is on with nothing highlighted");
   await page.locator("#panel [data-fs]").first().click();
@@ -311,7 +313,7 @@ test("the search finds sessions and repositories, and shows only or hides the la
   await page.fill("#q", "shop");
   const sessions = page.locator('#panel [data-sec="q-sessions"]');
   await sessions.waitFor();
-  assert.match(await sessions.innerText(), /^SESSIONS · 4\n/);
+  assert.match(await sessions.innerText(), /^SESSIONS · 6\n/);
   assert.match(await page.locator('#panel [data-sec="q-repos"]').innerText(), /example\/shop · 6 commits/);
   const prompts = (n: number) =>
     page.waitForFunction(
@@ -319,7 +321,7 @@ test("the search finds sessions and repositories, and shows only or hides the la
       n,
     );
   await sessions.locator("[data-act=only]").click();
-  await prompts(13);
+  await prompts(17);
   // A found session's panel offers its lane too; Hide hides it.
   await sessions.locator("[data-go=s]").last().click();
   await page.locator("#panel [data-act=hide]").click();
@@ -335,22 +337,22 @@ test("the search finds sessions and repositories, and shows only or hides the la
   const groupSolo = (await tooltip(starts("Show all the sessions again")))!;
   await page.mouse.click(groupSolo.x, groupSolo.y);
   await page.locator("[data-span=all]").click();
-  await prompts(18);
+  await prompts(25);
   // All found, each group's lanes: the sessions found or holding a prompt or
   // call found, the repository found or holding a pull request or release.
   await page.fill("#q", "shop");
   const all = page.locator("#panel .lanes").first();
   assert.equal(await all.innerText(), "Show only all found\nHide all found");
-  assert.match((await all.locator("[data-act=only]").getAttribute("title"))!, /: 5 sessions, 1 repository;/);
+  assert.match((await all.locator("[data-act=only]").getAttribute("title"))!, /: 7 sessions, 1 repository;/);
   await all.locator("[data-act=only]").click();
-  await prompts(14);
+  await prompts(18);
   // Each group header's S shows its lanes again, the layout moving after each.
   for (const many of ["repositories", "sessions"]) {
     const t = (await tooltip(starts(`Show all the ${many} again`)))!;
     await page.mouse.click(t.x, t.y);
   }
   await page.fill("#q", "");
-  await prompts(18);
+  await prompts(25);
   assert.deepEqual(errors, []);
 });
 
@@ -1264,8 +1266,9 @@ test("Align along tokens or cost lays each session along its requests, its subag
   assert.equal(await page.locator("#cursorAt").innerText(), "0 tokens");
   await page.mouse.move(box.x + box.width * 0.6, box.y + 28 + 12);
   assert.match(await page.locator("#cursorAt").innerText(), /^[\d.]+k? tokens$/);
-  // A session with no request says so, and goes last.
-  assert.equal(totals.filter((x: any) => !x.n).length, 1);
+  // The sessions with no request, an older Copilot's among them, say so,
+  // and go last.
+  assert.equal(totals.filter((x: any) => !x.n).length, 2);
   await page.mouse.move(box.x + 60, box.y + 28 + 12);
   for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 400);
   await page.mouse.move(box.x + 60, box.y + box.height - 20);
@@ -1428,8 +1431,8 @@ test("Align lays the sessions, turns, repositories or resources in view from the
   assert.equal(await page.locator("#panel h2").innerText(), "Price list");
   // Turns, repositories and resources align too.
   assert.deepEqual(await page.locator("#alignBy option").allInnerTexts(), [
-    "Sessions · 9",
-    "Turns · 19",
+    "Sessions · 13",
+    "Turns · 26",
     "Repositories · 4",
     "Images · 1",
   ]);
@@ -1455,17 +1458,17 @@ test("Align follows a project or a range changed while it is open", async () => 
       await page.mouse.move(box.x + 60, box.y + 45);
       return (await page.locator("#tip").innerText()).split("\n")[0];
     };
-  assert.equal((await units())[0], "Sessions · 9");
+  assert.equal((await units())[0], "Sessions · 13");
   assert.equal(await first(), "Price list");
   await page.selectOption("#project", { label: "lab" });
-  await page.waitForFunction(() => document.querySelector("#alignBy option")!.textContent !== "Sessions · 9");
-  assert.equal((await units())[0], "Sessions · 3");
+  await page.waitForFunction(() => document.querySelector("#alignBy option")!.textContent !== "Sessions · 13");
+  assert.equal((await units())[0], "Sessions · 5");
   assert.equal(await first(), "Parser loader");
   await page.selectOption("#project", { index: 0 });
   await page.fill("#from", "2026-11-02T11:00");
   await page.fill("#to", "2026-11-02T13:00");
   await page.locator("#to").press("Enter");
-  await page.waitForFunction(() => document.querySelector("#alignBy option")!.textContent !== "Sessions · 9");
+  await page.waitForFunction(() => document.querySelector("#alignBy option")!.textContent !== "Sessions · 13");
   assert.equal(await first(), "Untitled session");
   await page.locator("#alignBtn").click();
   assert.deepEqual(errors, []);

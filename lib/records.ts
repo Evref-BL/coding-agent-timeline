@@ -250,14 +250,19 @@ export function recordsFileOf(locator: string): string | null {
 /** The hosts of the records files found, whose names references start with. */
 export const recordsHosts = (): string[] => [...new Set([...files.values()].map((f) => f.head.host))];
 
-/** What a session's source does not tell: the types of record it does not
- * cover, of those `covers` are not, and the fields a records file's left
- * out, as `usage.cacheRead`, once read. Turns are no matter: the timeline
- * makes those of a source that tells of none. */
-export const lacksOf = (source: SessionSource, covers: readonly string[]): string[] => [
-  ...RECORD_TYPES.filter((t) => t !== "turn" && !covers.includes(t) && !typesIn.get(source.locator)?.has(t)),
-  ...(left.get(source.locator) ?? []),
-];
+/** What a session's source does not tell: the types of record a records
+ * file calls partial, whatever it covers; the types it does not cover, of
+ * those `covers` are not, but those a records file holds; and the fields a
+ * records file's left out, as `usage.cacheRead`, once read. Turns are no
+ * matter: the timeline makes those of a source that tells of none. */
+export function lacksOf(source: SessionSource, covers: readonly string[]): string[] {
+  const partial = files.get(source.locator)?.head.partial ?? [];
+  const told = (t: string) => covers.includes(t) || typesIn.get(source.locator)?.has(t);
+  return [
+    ...RECORD_TYPES.filter((t) => t !== "turn" && (partial.includes(t) || !told(t))),
+    ...(left.get(source.locator) ?? []),
+  ];
+}
 
 /** What the records files of some sessions do not tell, each with how many
  * sessions, where not all. */
@@ -300,10 +305,13 @@ export function recordsWarnings(place: string, sources: readonly SessionSource[]
     ...noted.filter((r) => read.has(r.file)).map((r) => `${name(r.file)}: ${r.why}`),
     ...sources.flatMap((s) => {
       // One of a later minor version may be a type this one does not know.
-      const odd = headFor(s).covers.filter((t) => !Object.hasOwn(recordLines, t));
-      return odd.length && !laterMinor(headFor(s).contract)
-        ? [`${name(s.locator)}: covers names ${odd.map((t) => JSON.stringify(t)).join(", ")}, no type of record`]
-        : [];
+      if (laterMinor(headFor(s).contract)) return [];
+      return (["covers", "partial"] as const).flatMap((field) => {
+        const odd = (headFor(s)[field] ?? []).filter((t) => !Object.hasOwn(recordLines, t));
+        return odd.length
+          ? [`${name(s.locator)}: ${field} names ${odd.map((t) => JSON.stringify(t)).join(", ")}, no type of record`]
+          : [];
+      });
     }),
     ...sources.flatMap(({ locator }) => {
       const w = wrong.get(locator);
@@ -508,6 +516,7 @@ function readFile(
           turn,
           subagent: r.subagent ?? null,
           run: r.run ?? null,
+          ...(r.untold && { untold: true as const }),
         });
         break;
       case "usage":

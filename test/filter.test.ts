@@ -495,8 +495,11 @@ describe("the commands", () => {
   });
 
   test("read no transcript for the host alone, and keep what a read keeps", () => {
-    assert.deepEqual(refs("host:codex"), refs("host:codex AND cost:>=0"));
-    assert.deepEqual(refs("-host:codex"), refs("-host:codex AND cost:>=0"));
-    assert.deepEqual(refs("id:aaaa1111"), refs("id:aaaa1111 AND cost:>=0"));
+    // Every session read makes calls:>=0 true, as it does not cost:>=0 of
+    // one whose host counted no tokens.
+    assert.deepEqual(refs("host:codex"), refs("host:codex AND calls:>=0"));
+    assert.deepEqual(refs("-host:codex"), refs("-host:codex AND calls:>=0"));
+    assert.deepEqual(refs("id:aaaa1111"), refs("id:aaaa1111 AND calls:>=0"));
+    assert.ok(refs("-host:codex").length > refs("-host:codex AND cost:>=0").length);
   });
 });
