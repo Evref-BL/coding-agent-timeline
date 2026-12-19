@@ -152,7 +152,7 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
       sha.slice(0, 10),
       subj,
       s,
-      c ? shownAt(c.sid, c.t) : -1,
+      c ? shownAt(c.sid, c.t, c.side ? c.turn : null) : -1,
       ...(s >= 0 ? [rewritten, cid === linked ? "hash" : "time"] : rewritten !== null ? [rewritten] : []),
     ] as OutCommit);
   }
@@ -285,7 +285,7 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
     if (cid) {
       const c = calls.get(cid)!;
       s = sidx.get(c.sid) ?? -1;
-      k = shownAt(c.sid, c.t);
+      k = shownAt(c.sid, c.t, c.side ? c.turn : null);
       by = cid === named ? "address" : "time";
     } else if (linkByUrl.has(key)) {
       s = sidx.get(linkByUrl.get(key)![0])!;

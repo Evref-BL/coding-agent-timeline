@@ -59,7 +59,9 @@ export interface Turns {
   plist: Prompt[];
   promptAt: (sid: string, t: number) => number;
   prompts: OutPrompt[];
-  shownAt: (sid: string, t: number) => number;
+  /** The prompt shown whose turn holds a record at `t`, by its index in
+   * prompts, or -1: for a subagent's, `turn`, the turn its reader gives it. */
+  shownAt: (sid: string, t: number, turn?: string | null) => number;
   heldBy: (mid: string) => number;
   costs: number[];
   unpriced: Map<string, number>;
@@ -71,8 +73,8 @@ export interface Turns {
 export function placeTurns(read: Transcripts, placed: Placed): Turns {
   const { sidx, t0, win, clamp, inWin, out: sessions } = placed;
   // Prompts, by session and time; every call and token count belongs to the
-  // last prompt of its session before it, but a subagent's requests, which
-  // belong to the prompt before their turn started.
+  // last prompt of its session before it, but a subagent's calls and
+  // requests, which belong to the prompt before their turn started.
   const plist = [...read.prompts.values()]
     .filter((p) => sidx.has(p.sid))
     .sort((a, b) => sidx.get(a.sid)! - sidx.get(b.sid)! || a.t - b.t);
@@ -104,6 +106,39 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
     const k = bisect(g.ts, t, true) - 1;
     return k >= 0 ? g.idx[k] : -1;
   };
+  // Each session's turns' starts, in order.
+  const turnStarts = new Map<string, number[]>();
+  for (const [key, { t }] of read.turnStarts) {
+    const sid = key.slice(0, key.indexOf("\0"));
+    if (!bySession.has(sid)) continue;
+    const l = turnStarts.get(sid);
+    if (l) l.push(t);
+    else turnStarts.set(sid, [t]);
+  }
+  for (const l of turnStarts.values()) l.sort((a, b) => a - b);
+  // A subagent's call or request is in the turn its reader gives it, which
+  // may have started before the prompt before it: one that still works when
+  // the next prompt comes works for the turn that started it. That turn's
+  // prompt comes at its start or after, before the next turn starts, as
+  // Codex starts a turn just before its prompt; of two at once, the
+  // person's. A turn with none, as one its host opened, is in the prompt
+  // before its start; one that started before the session's first prompt,
+  // as in a session this one continues, in the prompt before the record.
+  const heldAt = (sid: string, t: number, turn: string | null) => {
+    const started = turn ? read.turnStarts.get(`${sid}\0${turn}`)?.t : undefined,
+      g = bySession.get(sid);
+    if (started === undefined || started > t || !g) return promptAt(sid, t);
+    const starts = turnStarts.get(sid)!,
+      next = starts[bisect(starts, started, true)] ?? Infinity;
+    const k = bisect(g.ts, started, false);
+    if (k < g.ts.length && g.ts[k] < next && g.ts[k] <= t) {
+      for (let j = k; j < g.ts.length && g.ts[j] === g.ts[k]; j++)
+        if (PERSON.has(plist[g.idx[j]].kind)) return g.idx[j];
+      return g.idx[k];
+    }
+    const before = promptAt(sid, started);
+    return before >= 0 ? before : promptAt(sid, t);
+  };
 
   const tokens = plist.map((): OutPrompt["tk"] => [0, 0, 0, 0, 0]),
     costs = plist.map(() => 0),
@@ -123,16 +158,8 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
   for (const [mid, [sid, t, i, o, cr, cw, cw1h, web, model, fast, reasoning]] of read.usage) {
     if (model && !model.startsWith("<") && !priced(model)) unpriced.set(model, (unpriced.get(model) ?? 0) + 1);
     if (sidx.has(sid)) sessions[sidx.get(sid)!].cost += costOf(model, i, o, cr, cw, cw1h, web, fast);
-    // A subagent's request is in the turn its reader gives it, which may
-    // have started before the prompt before the request: one that still
-    // works when the next prompt comes works for the turn that started it.
-    const agent = read.usageAgent.get(mid),
-      turn = agent ? read.usageTurn.get(mid) : null,
-      started = turn ? read.turnStarts.get(`${sid}\0${turn}`)?.t : undefined;
-    // A turn that started before the session's first prompt, as a session
-    // continued from another may, leaves the request to the prompt before it.
-    const from = started !== undefined && started <= t ? promptAt(sid, started) : -1;
-    const k = from >= 0 ? from : promptAt(sid, t);
+    const agent = read.usageAgent.get(mid);
+    const k = heldAt(sid, t, agent ? (read.usageTurn.get(mid) ?? null) : null);
     holder.set(mid, k);
     if (k >= 0) {
       const tk = tokens[k];
@@ -199,8 +226,8 @@ export function placeTurns(read: Transcripts, placed: Placed): Turns {
   // The prompts whose turn is in the window, by their index in plist.
   const pmap = plist.map(() => -1),
     prompts: OutPrompt[] = [];
-  const shownAt = (sid: string, t: number) => {
-    const at = promptAt(sid, t);
+  const shownAt = (sid: string, t: number, turn: string | null = null) => {
+    const at = heldAt(sid, t, turn);
     return at >= 0 ? pmap[at] : -1;
   };
   plist.forEach((p, i) => {
@@ -382,7 +409,7 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
         });
       }
     }
-    const k = turns.shownAt(c.sid, c.t);
+    const k = turns.shownAt(c.sid, c.t, c.side ? c.turn : null);
     if (res && res[1]) {
       const msg = res[2]!,
         pat = failPattern(msg);

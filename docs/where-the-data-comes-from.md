@@ -131,9 +131,11 @@
   started it names that transcript: the call's description names its row.
   Older transcripts keep a subagent's records in the session's own file,
   marked as a sidechain; those are one subagent of the session, started by no
-  call. What a subagent was told is each user record of its transcript, and
-  its answer in a turn what it wrote after its last call, as for the main
-  agent. A turn's messages are the agent's text before its last call.
+  call. A subagent's calls and requests count in the turn that started it,
+  even those made after the next prompt. What a subagent was told is each
+  user record of its transcript, and its answer in a turn what it wrote
+  after its last call, as for the main agent. A turn's messages are the
+  agent's text before its last call.
 - **Models and context:** each model request's model, subagents' included;
   the largest context a main-agent request sent in each turn, and a
   subagent's request until its next prompt: its input tokens, with those read

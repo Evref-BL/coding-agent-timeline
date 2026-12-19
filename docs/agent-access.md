@@ -640,8 +640,8 @@ and hours, and the `since` and `until` given, the end left out:
 - `--basis turns` holds the turns started in it, each whole: all its
   requests, its subagents' included, even those made after the window.
 
-A turn holds its subagents' requests, even those made after its next prompt
-started.
+A turn holds its subagents' requests and calls, even those made after its
+next prompt started.
 
 - `--who agent` keeps the sessions' own agents' requests; `--who subagent`,
   their subagents'.

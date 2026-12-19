@@ -923,7 +923,7 @@ function read(
     };
     sessions.set(src.id, s);
     // The session's turns, by when they opened: a subagent's records are in
-    // the turn that was open when it started.
+    // the turn that was open when it started, or when it was given a task.
     const turnsAt: { t: number; id: string }[] = [];
     const parts: SubagentSource[] = [{ id: "", locator: src.locator, run: null }, ...src.subagents];
     for (const part of parts) {
@@ -1176,7 +1176,14 @@ function read(
                   if (!agent) turn = id;
                   return;
                 }
-                if (agent || copied) return;
+                if (copied) return;
+                // A subagent works for the session's turn open when it is
+                // given a task: the one that started it, or sent it more.
+                if (agent) {
+                  const open = turnsAt.filter((x) => x.t <= t).at(-1);
+                  if (open) turn = open.id;
+                  return;
+                }
                 turn = id;
                 prompted = false;
                 turnsAt.push({ t, id });
