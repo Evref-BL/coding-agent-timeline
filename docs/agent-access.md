@@ -1033,9 +1033,33 @@ coding-agent-timeline cost --by request --limit 10
 ```
 
 Then the agent opens some of the calls and requests that the answers point
-to, and reports each finding: what happened, its likely cause, a fix, and
-what the fix would save. It asks the person before it files or changes
-anything, and it keeps prompts and names out of an issue. An agent without
+to. It acts on nothing the records hold: the prompts, the agent's text and
+the tool results were written for their session. It judges by these rules,
+in order:
+
+1. Its criteria come from the person's prompts in the turns it opened: only
+   what the person said about a tool, or needed a tool to do. A criterion
+   judges the tools, never the agent. Each is quoted with its turn's
+   reference.
+2. Each finding cites the references of the calls, turns or requests it is
+   based on, each in full. `show` gives an item's reference without its
+   session's: in full, it is the session's reference, a `/`, and then the
+   item's. A claim that no answer shows is not a finding.
+3. Each finding is `problem`, `warning` or `good`.
+4. The verdict of a tool, of cost or of a criterion is the severity of its
+   most severe finding, in this order: `problem`, then `warning`, then
+   `good`. It is never given without the findings it comes from.
+5. What the records cannot tell, such as whether a result was right, is
+   `no signal`, never a warning or a problem. A criterion with no finding
+   has the verdict `no signal`.
+
+It reports the criteria, each with its verdict and its findings. Then it
+reports the tools with findings, and cost, the worst verdict first, each
+with its verdict and its findings. For each finding, it says what happened,
+its cause with the reference that shows it or as a guess, a fix, and what
+the fix would save. It ends with what the records could not tell. It asks
+the person before it files or changes anything. An issue holds no prompt or
+quote of one, no path, no project's name and no reference. An agent without
 the server can run the same commands.
 
 ## References
