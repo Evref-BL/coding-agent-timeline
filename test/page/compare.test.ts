@@ -38,9 +38,12 @@ test("the filter's count opens the sessions kept against the others", async () =
       "Input read from the cache",
       "Agent's time",
       "Person's reply before it",
+      "Time in slow calls and answers",
       "Turns that ran subagents",
       "Turns that asked the person",
       "Turns with a failed call",
+      "Turns that made a failed call again, unchanged",
+      "Edited turns whose checks passed",
       "Cost at API prices",
       "Cost per 100 changed lines",
       "Agent's time",
@@ -53,11 +56,13 @@ test("the filter's count opens the sessions kept against the others", async () =
   assert.equal(all[0][4], "8 · 4");
   assert.equal(all[1][4], "9 · 4");
   // The others worked on no merged pull request.
-  assert.deepEqual(all[10].slice(1, 3), ["$0.035", "none"]);
+  assert.deepEqual(all[13].slice(1, 3), ["$0.035", "none"]);
   // A dashed tick where too few make no interval: the others' turns, but
-  // for their replies, of which they have none; the five replies kept; the
-  // two pull requests.
-  assert.equal(await sheet().locator("line.tick.few").count(), 9 + 1 + 4);
+  // for their replies and their share verified, as none replied or edited
+  // the work; the five replies kept; the kept turns that edited the work,
+  // too few to share; the two pull requests.
+  assert.deepEqual(all[12].slice(1, 3), ["0%", "none"]);
+  assert.equal(await sheet().locator("line.tick.few").count(), 11 + 1 + 1 + 4);
   assert.equal(await sheet().locator(".cmp-apart").count(), 0);
   // Its field sets the page's filter; Esc in it closes the sheet.
   await sheet().getByRole("searchbox").fill("prompts:>1");

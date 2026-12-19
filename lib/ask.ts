@@ -16,6 +16,9 @@ import { page } from "./page.ts";
 import { compare } from "./compare.ts";
 import { TRIGGERS, cost } from "./spend.ts";
 import { calls, events, prs } from "./work.ts";
+import { checksIn } from "./checks.ts";
+import type { Plugin } from "./types.ts";
+import { SLOW_CALL } from "./outcomes.ts";
 import { files } from "./touched.ts";
 
 /** What an argument takes: a text, a flag, a whole number of 1 or more, a
@@ -69,7 +72,7 @@ const REF = "a reference, such as claude:<session id>/<record id>, as an answer 
 /** The commands, by name. */
 export const COMMANDS = {
   sessions: {
-    help: "The coding agent sessions on this machine, or on a page, the last active first: each one's reference, project, title, start, end and turns.",
+    help: "The coding agent sessions on this machine, or on a page, the last active first: each one's reference, project, title, start, end, turns, and outcome: what came of its work, as the filter's outcome field reads it.",
     args: {
       ...WHERE,
       page: PAGE,
@@ -105,16 +108,24 @@ export const COMMANDS = {
     args: { page: PAGE },
   },
   calls: {
-    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first: each one's reference, tool, arguments in short, seconds until its result, and whether it failed, with its failure class and message; or counts of them, by pattern each with its newest call.",
+    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first: each one's reference, tool, arguments in short, seconds until its result, and whether it failed, with its failure class and message; a check's kind and how it ended, whether it edited the work, and the failed call it makes again; or counts of them, by pattern each with its newest call.",
     args: {
       tool: TOOL,
       args: ARGS,
       who: { type: "string", help: "agent (the session's own calls) or subagent" },
       failed: { type: "boolean", help: "only the calls that failed" },
       file: { ...FILE, help: `calls that read, searched or edited this file: ${FILE.help}` },
+      check: {
+        type: "list",
+        help: "only the checks of these kinds: test, build, lint or types; config.json's checks name a project's own commands",
+      },
+      slow: {
+        type: "boolean",
+        help: `only the slow calls: ${SLOW_CALL} seconds or more until the result, not waiting for the person or for subagents`,
+      },
       by: {
         type: "list",
-        help: "count by tool, day, week, hour, session, who (the sessions' own agents or their subagents), agent, project, failure (its class) or pattern instead; two, as day then tool",
+        help: "count by tool, day, week, hour, session, who (the sessions' own agents or their subagents), agent, project, failure (its class), pattern or check (its kind) instead; two, as day then tool",
       },
       split: { type: "time", help: "count each side of this time apart, with its sessions and turns" },
       ...WHERE,
@@ -193,7 +204,7 @@ export const COMMANDS = {
     },
   },
   compare: {
-    help: "Two ways of working compared, by what one unit of their work took: the sessions a filter keeps against those another keeps, or those it leaves; or the work before a time against the work after it. For each group, its sessions, a person's turns (a prompt and all the agent did up to the next, its subagents' work included) and merged pull requests, with the hosts, models and projects of its turns. For each measure, the median, or the share of units that have it, with its 95% interval from 6 units on and how many units it counts: of a turn, its cost at API list prices, tokens, requests, largest context, share of input read from the cache, the agent's time and the person's reply before it, and the share of turns that ran subagents, asked the person, or had a failed call; of a merged pull request, its cost, cost per 100 changed lines, the agent's time and the person's, and how many lasted 14 days. Costs are in US dollars, times in seconds. `apart` marks the measures whose two intervals share no value. The groups chose themselves: a difference says where to look, not what caused it.",
+    help: "Two ways of working compared, by what one unit of their work took: the sessions a filter keeps against those another keeps, or those it leaves; or the work before a time against the work after it. For each group, its sessions, a person's turns (a prompt and all the agent did up to the next, its subagents' work included) and merged pull requests, with the hosts, models and projects of its turns. For each measure, the median, or the share of units that have it, with its 95% interval from 6 units on and how many units it counts: of a turn, its cost at API list prices, tokens, requests, largest context, share of input read from the cache, the agent's time, the person's reply before it, and its time in slow calls and slow answers; the share of turns that ran subagents, asked the person, had a failed call, or made a failed call again with nothing edited between; and of the turns that edited the work, the share verified, its last check of each kind passed after its last edit; of a merged pull request, its cost, cost per 100 changed lines, the agent's time and the person's, and how many lasted 14 days. Costs are in US dollars, times in seconds. `apart` marks the measures whose two intervals share no value. The groups chose themselves: a difference says where to look, not what caused it.",
     args: {
       group: {
         type: "string",
@@ -350,14 +361,20 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
   );
   if (scopes.length > 1) throw new ArgumentError("each say where to look: give one", scopes[0], scopes[1]);
   const limit = count("limit");
+  // A filter's fields, and an outcome, are read with every plugin's rules
+  // and the checks of config.json here, as a page built here would.
+  const read = <T>(run: (scope: Scope, plugins: Plugin[]) => T): Promise<T> =>
+    shippedPlugins().then((plugins) => run({ ...scope, reads: { plugins, checks: checksIn(from) } }, plugins));
+  const filtered = <T>(run: (scope: Scope) => T): T | Promise<T> =>
+    scope.filter === undefined ? run(scope) : read(run);
   switch (name) {
     case "sessions":
-      return sessions({ ...scope, limit });
+      return read((s) => sessions({ ...s, limit }));
     case "search": {
       const query = wordsOf(given.words);
       if (!query.trim())
         throw new ArgumentError('search takes the words to look for, such as price list or "a phrase"');
-      return search({ ...scope, query, who: list("who"), kinds: list("kind"), limit });
+      return filtered((s) => search({ ...s, query, who: list("who"), kinds: list("kind"), limit }));
     }
     case "calls": {
       const o = {
@@ -367,55 +384,63 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         who: str("who"),
         failed: flag("failed"),
         files: list("file"),
+        checks: list("check"),
+        slow: flag("slow"),
         by: list("by"),
         split: time("split"),
         limit,
       };
-      // Every plugin's failure rules: they read its tools' messages wherever
-      // they appear.
-      return shippedPlugins().then((plugins) => calls({ ...o, plugins }));
+      // Every plugin's failure rules, checks and edits: they read its tools'
+      // calls wherever they appear.
+      return read((s, plugins) => calls({ ...o, ...s, plugins }));
     }
     case "files":
-      return files({ ...scope, files: list("file"), touches: list("touch"), limit });
+      return filtered((s) => files({ ...s, files: list("file"), touches: list("touch"), limit }));
     case "cost":
-      return cost({
-        ...scope,
-        who: str("who"),
-        triggers: list("trigger"),
-        basis: str("basis"),
-        by: list("by"),
-        order: str("order"),
-        of: str("of"),
-        split: time("split"),
-        limit,
-      });
+      return filtered((s) =>
+        cost({
+          ...s,
+          who: str("who"),
+          triggers: list("trigger"),
+          basis: str("basis"),
+          by: list("by"),
+          order: str("order"),
+          of: str("of"),
+          split: time("split"),
+          limit,
+        }),
+      );
     case "events":
       return events({ kinds: list("kind"), since: scope.since, until: scope.until, ...place, limit });
     case "prs":
-      return prs({
-        ...scope,
-        repo: str("repo"),
-        state: str("state"),
-        tools: list("tool"),
-        args: list("args"),
-        refresh: flag("refresh"),
-        order: str("order"),
-        limit,
-      });
+      return filtered((s) =>
+        prs({
+          ...s,
+          repo: str("repo"),
+          state: str("state"),
+          tools: list("tool"),
+          args: list("args"),
+          refresh: flag("refresh"),
+          order: str("order"),
+          limit,
+        }),
+      );
     case "compare":
-      return shippedPlugins().then((plugins) =>
-        compare({ ...scope, group: str("group"), against: str("against"), split: time("split"), plugins }),
+      return read((s, plugins) =>
+        compare({ ...s, group: str("group"), against: str("against"), split: time("split"), plugins }),
       );
     case "page":
-      return page({
-        ...scope,
-        repo: str("repo"),
-        marks: list("mark"),
-        plugins: list("plugin"),
-        depth: flag("depth"),
-        changes: str("changes"),
-        out: str("out"),
-      });
+      return filtered((s) =>
+        page({
+          ...s,
+          repo: str("repo"),
+          marks: list("mark"),
+          plugins: list("plugin"),
+          depth: flag("depth"),
+          changes: str("changes"),
+          out: str("out"),
+        }),
+      );
     case "show":
     case "resolve": {
       const ref = str("ref");

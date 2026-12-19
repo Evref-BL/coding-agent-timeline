@@ -4,6 +4,7 @@
 // and the model requests' usage, keyed by the records' own ids.
 import { baseName, clip, shallow, shellOf, waitsForUser } from "./calls.ts";
 import type { CallReader } from "./calls.ts";
+import { argsKey, resultOf, type WorkRules } from "./checks.ts";
 import { failMessage, textOf } from "./failures.ts";
 import { touchesOf } from "./files.ts";
 import { COMMIT_OUT, GIT_COMMIT } from "./git.ts";
@@ -153,6 +154,8 @@ export interface ReadOptions {
   also?: (r: SourceRecord) => void;
   beside?: SessionSource[];
   window?: readonly [number, number];
+  /** What tells a call's checks and edits; none read without it. */
+  work?: WorkRules;
 }
 
 /** What subagents were told: their session, agent, time and text. */
@@ -186,6 +189,7 @@ export function readTranscripts(
     also,
     beside = [],
     window,
+    work,
   }: ReadOptions = {},
 ) {
   // A deep session's calls and answers are redacted as they are read, before
@@ -249,7 +253,9 @@ export function readTranscripts(
       was = before.get(cid);
     if (!c || !was) return;
     before.delete(cid);
-    if (end >= window![0]) c.files = touchesOf(c.name, was[0], was[1]);
+    if (end < window![0]) return;
+    c.files = touchesOf(c.name, was[0], was[1]);
+    if (work) c.args = argsKey(was[0]);
   };
 
   const message = (m: MessageRecord) => {
@@ -376,6 +382,12 @@ export function readTranscripts(
           t: r.t!,
           seq,
           name,
+          // From what it was given, before anything is blanked or cut.
+          check: r.work === undefined ? (work?.checkOf(name, given, r.cwd) ?? null) : null,
+          checked: null,
+          edits: r.work === undefined && (work?.editsCode(name, given) ?? false),
+          args: work && r.work === undefined && !early ? argsKey(given) : "",
+          work: r.work ?? null,
           side: r.agent !== "",
           detail: detailOf(name, inp),
           plugins: pluginFields(name, inp),
@@ -402,6 +414,7 @@ export function readTranscripts(
           b = c && blank(c.sid),
           content = b ? blankContent(b, r.content) : r.content;
         results.set(cid, [r.t!, err, err ? failMessage(content) : null]);
+        if (c?.check) c.checked = resultOf(c.check, err, () => textOf(r.content));
         ranInto(cid, r.t!);
         // The first call to name it, as the first record of a key wins: the
         // thread that spawned it is read before any copy of it.

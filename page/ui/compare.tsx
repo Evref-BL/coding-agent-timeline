@@ -45,9 +45,12 @@ const TURN: [TurnMeasure, string, (x: number) => string, boolean?][] = [
   ["cached", "Input read from the cache", share, true],
   ["agent", "Agent's time", fmtWork],
   ["reply", "Person's reply before it", fmtWork],
+  ["slow", "Time in slow calls and answers", fmtWork],
   ["subagents", "Turns that ran subagents", share, true],
   ["asked", "Turns that asked the person", share, true],
   ["failed", "Turns with a failed call", share, true],
+  ["loop", "Turns that made a failed call again, unchanged", share, true],
+  ["verified", "Edited turns whose checks passed", share, true],
 ];
 const PR: [PrMeasure, string, (x: number) => string][] = [
   ["cost", "Cost at API prices", usd],

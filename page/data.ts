@@ -5,6 +5,7 @@ import { env } from "./environment.ts";
 import type { AgentRequest, LeftOut, PageData, PluginData, Request } from "../lib/data.ts";
 import { COLOR_TOKEN, PAGE_KEYS, RESOURCE_KEY, USAGE_COST } from "../lib/data-rules.ts";
 import { fmtUsd, lowerBound } from "./format.ts";
+import { AGAIN, declinedOf, editedBy, outcomeOf, repeatsOf, waitsOf, type Outcome } from "../lib/outcomes.ts";
 
 // The shell reads or validates the data before creating this instance.
 export const D: PageData = env.data!;
@@ -39,7 +40,7 @@ export const cS = new Int32Array(N),
   cD = new Float32Array(N),
   cK = new Uint8Array(N),
   cSe = new Int32Array(N),
-  cF = new Uint8Array(N),
+  cF = new Uint16Array(N),
   cT = new Int32Array(N),
   cDe = new Int32Array(N),
   cP = new Int32Array(N);
@@ -367,6 +368,66 @@ for (let j = 0, a = D.fails || []; j < a.length; j += 4) {
   fCls.push(a[j + 1]);
   fPat.push(a[j + 2]);
   fMsg.push(a[j + 3]);
+}
+// What came of each turn's work: its outcome; each failed call made again,
+// 1 after an edit, 2 with nothing edited between; each slow call's seconds,
+// and the seconds of the slow answer before each call.
+const declined = declinedOf(D);
+const agentsKind = KINDS.findIndex((k) => k.n === "Agents");
+// A page built before the work's flags holds none: no outcome, no loop.
+export const WORKS = D.checkKinds !== undefined;
+/** The kinds of checks, as the data names them: a call's flags give the
+ * index of its check's. */
+export const CHECKS: readonly string[] = D.checkKinds ?? [];
+export const pOutcome = pCalls.map((cs) =>
+    WORKS ? outcomeOf(cs.map((i) => ({ flags: cF[i], declined: declined.has(i) }))) : null,
+  ),
+  cRepeat = new Uint8Array(N),
+  cSlow = new Float32Array(N),
+  cAnswer = new Float32Array(N);
+pCalls.forEach((cs, k) => {
+  repeatsOf(
+    cs.map((i) => ({
+      agent: cA[i],
+      turn: k,
+      tool: cT[i],
+      detail: cDe[i],
+      failed: !!(cF[i] & 2),
+      edits: editedBy(cF[i]),
+      again: !!(cF[i] & AGAIN),
+    })),
+  ).forEach((r, n) => r && (cRepeat[cs[n]] = r.edited ? 1 : 2));
+  waitsOf(
+    cs.map((i) => ({
+      agent: cA[i],
+      turn: k,
+      start: cS[i],
+      end: cF[i] & 4 ? null : cS[i] + cD[i],
+      waits: !!(cF[i] & 8) || cK[i] === agentsKind || declined.has(i),
+    })),
+    (agent) => (agent === -1 ? P[k].t : null),
+  ).forEach((w, n) => ((cSlow[cs[n]] = w.call), (cAnswer[cs[n]] = w.answer)));
+});
+// A person's turn, as compare counts them: their prompt, and the
+// notifications and messages that follow it in its session; its outcome by
+// its first prompt.
+export const tOutcome: (Outcome | null)[] = P.map(() => null);
+if (WORKS) {
+  const open = new Map<number, number>(),
+    turnCalls = new Map<number, number[]>();
+  P.forEach((p, k) => {
+    if (p.k <= 2) open.set(p.s, k);
+    const at = open.get(p.s);
+    if (at === undefined) return;
+    const list = turnCalls.get(at);
+    if (list) list.push(...pCalls[k]);
+    else turnCalls.set(at, pCalls[k].slice());
+  });
+  for (const [k, cs] of turnCalls)
+    if (cs.length)
+      tOutcome[k] = outcomeOf(
+        cs.sort((x, y) => cS[x] - cS[y] || x - y).map((i) => ({ flags: cF[i], declined: declined.has(i) })),
+      );
 }
 export const FAIL_TIPS = {
   exception: "The tool raised an error while it ran: an exception, an internal error",

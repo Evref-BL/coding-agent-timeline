@@ -220,14 +220,31 @@ as a page's are. `scope.lacks` names what their source does not tell, such as
 {"scope":{"all":true,"sessions":7},
  "sessions":[{"ref":"claude:bbbb2222-0000-4000-8000-000000000002","project":"shop","title":"Fix the totals",
               "start":"2026-11-02T11:30:00+01:00","end":"2026-11-02T12:40:20+01:00","turns":2,
-              "fork":"claude:aaaa1111-0000-4000-8000-000000000001"},
+              "fork":"claude:aaaa1111-0000-4000-8000-000000000001","outcome":"verified"},
              {"ref":"claude:aaaa1111-0000-4000-8000-000000000001","project":"shop","title":"Price list",
-              "start":"2026-11-02T10:00:00+01:00","end":"2026-11-02T10:21:00+01:00","turns":7,"subagents":1}],
+              "start":"2026-11-02T10:00:00+01:00","end":"2026-11-02T10:21:00+01:00","turns":7,"subagents":1,
+              "outcome":"unchecked"}],
  "more":5}
 ```
 
 Each session's `turns` counts the prompts that opened its turns, `subagents`
-the subagents it ran, and `fork` names the session it was forked from. `end`
+the subagents it ran, and `fork` names the session it was forked from.
+`outcome` says what came of its work, by its calls in the time asked for,
+its subagents' included, as `--filter outcome:` reads it: `unfinished`,
+`unedited`, `unchecked`, `failing`, `unclear` or `verified`, the first of
+these rules that holds:
+
+- `unfinished`: its last call has no result, as when it was stopped or
+  still runs, or the person declined that call.
+- `unedited`: no call edited the work.
+- `unchecked`: no check ran after the last edit.
+- `failing`: after the last edit, the last check of some kind failed.
+- `unclear`: after the last edit, how one of the last checks ended is not
+  told, as when its output went through a pipe.
+- `verified`: after the last edit, the last check of each kind passed.
+
+What edits and what checks the work is said under [`calls`](#calls). A
+page built before outcomes were read gives none. `end`
 is its last activity: its last record with a time, not a line its host
 added later, such as a title. A session whose transcript cannot be read is listed
 with `unreadable`, saying why, and when it last changed; a Codex thread
@@ -361,6 +378,45 @@ take, its tool, its arguments in short, the seconds until its result, and
  "secs":1.2,"error":true,"failure":"exit code","message":"Exit code 1 · rejected"}
 ```
 
+A call that checks the work has `check`, its kind: `test`, `build`, `lint`
+or `types`, and `result`, how it ended: `passed`, `failed`, or `unclear`
+where nothing tells. A call that edited the work has `edit`. A call that
+makes a failed call again has `repeats`, that call's reference, and
+`attempt`, 2 for the first time again; `loop` says that nothing was edited
+between them:
+
+```json
+{"ref":"claude:aaaa…/toolu_b12","t":"2026-11-03T10:04:00+01:00","tool":"Bash","args":"npm test","secs":41.2,
+ "error":true,"failure":"exit code","message":"Exit code 1 · 2 failed","check":"test","result":"failed",
+ "repeats":"claude:aaaa…/toolu_b10","attempt":2,"loop":true}
+```
+
+- A check is a shell command that runs one, as `npm test`, `cargo clippy`
+  or `tsc`, also after `cd DIR &&`, variables, a runner such as `npx` or
+  `uv run`, or a package manager's options, as `pnpm -r test`; or a
+  plugin's tool, as Pharo's `test_run`. A project's own scripts, as
+  `npm run check`, are checks where `checks` in the folder's `config.json`
+  names them: each kind with a list of patterns, each matching a command
+  from its start, with its runner or without. A command that runs several
+  checks counts as the first kind of test, lint, types and build it runs.
+- A check's result is its call's status: it failed where its call failed.
+  Where the command's status is not the check's, how it ended is
+  `unclear`: a pipe after it, as `npm test | tail`, unless `pipefail` is
+  set; a command after it but for `&&`, as `npm test || echo FAIL`; a loop
+  in the command; or a run in the background, asked by its call or after a
+  timeout. A
+  plugin may read how its tool's check ended from its answer, as Pharo's
+  `test_run` says how many tests failed.
+- A call edited the work where it did not fail and either wrote a file in
+  the folder its session started in, wherever the call ran, or is a
+  plugin's tool that changes code. A file
+  outside that folder, as a scratch file or the agent's memory, is not the
+  work.
+- A repeat is a later call of the same agent, in the same turn, among its
+  next five calls: the first with the same tool and the same detail as the
+  failed one, where its arguments are the same too. The detail is what the
+  page shows of a call.
+
 `total` counts the sessions and turns in the
 time asked for, and the calls kept, their failures and seconds. The current
 turn of the session asking, the question itself, is left out, here and in
@@ -376,6 +432,10 @@ where a session's report merges them.
 - `--who agent` keeps the session's own agent's calls; `--who subagent`, its
   subagents'.
 - `--failed` keeps the calls that failed.
+- `--check KIND` keeps the checks of that kind; given again, of either.
+- `--slow` keeps the slow calls: 30 seconds or more until their result,
+  and neither a question to the person, a call the person declined, nor a
+  call that waits for subagents.
 - `--file PATH` keeps the calls that read, searched or edited that file, as
   [`files`](#files) finds them; given again, either. On a page, it needs
   the calls' arguments, which a page holds with `depth`.
@@ -383,9 +443,10 @@ where a session's report merges them.
   from its message.
 - `--by DIM` counts them instead, by `tool`, `day`, `week`, `hour`,
   `session`, `who` (`agent` or `subagent`), `agent` (each agent's
-  reference), `project`, `failure` (the class) or `pattern` (the message
-  without its names and numbers); given twice, by both, as `--by day --by
-tool`. A call that did not fail counts under `ok`. A row by pattern has
+  reference), `project`, `failure` (the class), `pattern` (the message
+  without its names and numbers) or `check` (its kind); given twice, by
+  both, as `--by day --by tool`. A call that did not fail counts under
+  `ok`, and a call that is no check under `none`. A row by pattern has
   `example`, its newest call's reference, which `show` opens. Times come in
   order, the rest the most calls first:
 
@@ -891,10 +952,16 @@ for a share of turns its `share`, with a 95% `interval` from six units on.
 - `turn`: its `cost` at API list prices, left out where a model it used has
   no price; `tokens`, model `requests`, largest `context`, the share of its
   input `cached`, the `agent`'s time in seconds without the person's
-  answers, and the person's `reply` before it, from the end of the turn
-  before. Then the share of turns that ran `subagents`, `asked` the person,
-  or had a `failed` call: most turns have none, so their median would say
-  nothing.
+  answers, the person's `reply` before it, from the end of the turn
+  before, and its `slow` time: its slow calls, of 30 seconds or more, and
+  its slow answers, 60 seconds or more of the model's time before a call,
+  each moment once where calls ran at once.
+  Then the share of turns that ran `subagents`, `asked` the person, had a
+  `failed` call, or made a failed call again with nothing edited between, a
+  `loop`: most turns have none, so their median would say nothing. And of
+  the turns that edited the work, the share `verified`: after the last
+  edit, the last check of each kind passed. A page built before outcomes
+  were read gives neither `loop` nor `verified`.
 - `pr`: its `cost`, its cost per 100 changed lines, `size`, and the `agent`'s
   time and the `person`'s, as `prs` gives them; absent where neither group
   merged one.

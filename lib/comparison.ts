@@ -9,6 +9,7 @@
 import { MIN_UNITS, median, medianInterval, shareInterval } from "./stats.ts";
 import type { PageData, PullRequest } from "./data.ts";
 import { USAGE_COST, USAGE_TOKENS } from "./data-rules.ts";
+import { AGAIN, declinedOf, editedBy, outcomeOf, repeatsOf, waitsOf, wallOf, type Outcome } from "./outcomes.ts";
 
 /** A median and its 95% interval, the interval null for fewer than
  * MIN_UNITS units. */
@@ -64,19 +65,23 @@ export function lasting(prs: readonly PullRequest[], now: number): Lasting {
 
 /** What comparing reads of a page's data. */
 export type CompareData = Pick<PageData, "sessions" | "projects" | "prompts" | "calls"> &
-  Partial<Pick<PageData, "prs">>;
+  Partial<Pick<PageData, "prs" | "kinds" | "callAgents" | "fails" | "failClasses" | "checkKinds">>;
 
 // A call's numbers, eight a call: its start, its duration in tenths of a
 // second, its session, its flags and its prompt.
 const CALL_START = 0,
   CALL_TENTHS = 1,
+  CALL_KIND = 2,
   CALL_SESSION = 3,
   CALL_FLAGS = 4,
+  CALL_TOOL = 5,
+  CALL_DETAIL = 6,
   CALL_PROMPT = 7,
   CALL_SIZE = 8;
-// A call's flags: a subagent's, failed, asked the person.
+// A call's flags: a subagent's, failed, no result, asked the person.
 const SUBAGENT = 1,
   FAILED = 2,
+  NO_RESULT = 4,
   ASKS = 8;
 
 /** A person's turn: their prompt and all the agent did up to their next
@@ -101,6 +106,13 @@ export interface Turn {
   waits: number | null;
   reply: number | null;
   failed: number | null;
+  /** What came of its work; whether an agent made a failed call again with
+   * nothing edited between; and its seconds in slow calls and slow answers. */
+  outcome: Outcome | null;
+  /** Whether a call of it edited the work. */
+  edited: boolean | null;
+  loop: boolean | null;
+  slow: number | null;
 }
 
 /** The kinds of prompt a person sends: typed, a command, a shell line. */
@@ -139,6 +151,60 @@ export function personTurns(d: CompareData, priced: (model: string) => boolean =
     if (flags & ASKS && c[i + CALL_SESSION] === d.prompts[k].s)
       asked.set(k, (asked.get(k) ?? 0) + Math.max(0, end - Math.max(c[i + CALL_START], d.prompts[k].t)));
   }
+  // Each prompt's calls, its subagents' included, in time order.
+  const byPrompt = new Map<number, number[]>();
+  for (let i = 0; i < c.length; i += CALL_SIZE) {
+    const k = c[i + CALL_PROMPT];
+    if (k < 0) continue;
+    const l = byPrompt.get(k);
+    if (l) l.push(i / CALL_SIZE);
+    else byPrompt.set(k, [i / CALL_SIZE]);
+  }
+  const declined = declinedOf(d);
+  const agentsKind = d.kinds?.findIndex((x) => x.n === "Agents") ?? -1;
+  const flagsOf = (j: number) => c[j * CALL_SIZE + CALL_FLAGS];
+  const agentOf = (j: number) => d.callAgents?.[j] ?? (flagsOf(j) & SUBAGENT ? -1 : 0);
+  /** What came of a turn's calls, by its prompts. */
+  const workOf = (prompts: number[]) => {
+    const list = prompts
+      .flatMap((k) => byPrompt.get(k) ?? [])
+      .sort((x, y) => c[x * CALL_SIZE] - c[y * CALL_SIZE] || x - y);
+    const at = (j: number, o: number) => c[j * CALL_SIZE + o];
+    const repeats = repeatsOf(
+      list.map((j) => ({
+        agent: agentOf(j),
+        turn: at(j, CALL_PROMPT),
+        tool: at(j, CALL_TOOL),
+        detail: at(j, CALL_DETAIL),
+        failed: !!(flagsOf(j) & FAILED),
+        edits: editedBy(flagsOf(j)),
+        again: !!(flagsOf(j) & AGAIN),
+      })),
+    );
+    const waited = waitsOf(
+      list.map((j) => ({
+        agent: agentOf(j),
+        turn: at(j, CALL_PROMPT),
+        start: at(j, CALL_START),
+        end: flagsOf(j) & NO_RESULT ? null : at(j, CALL_START) + at(j, CALL_TENTHS) / 10,
+        waits: !!(flagsOf(j) & ASKS) || at(j, CALL_KIND) === agentsKind || declined.has(j),
+      })),
+      // A subagent's task is not on the page's calls: its first answer is unknown.
+      (agent, k) => (agent === 0 ? d.prompts[k as number].t : null),
+    );
+    const spans: [number, number][] = [];
+    waited.forEach((w, n) => {
+      const t = at(list[n], CALL_START);
+      if (w.call) spans.push([t, t + w.call]);
+      if (w.answer) spans.push([t - w.answer, t]);
+    });
+    return {
+      outcome: outcomeOf(list.map((j) => ({ flags: flagsOf(j), declined: declined.has(j) }))),
+      edited: list.some((j) => editedBy(flagsOf(j))),
+      loop: repeats.some((r) => r !== null && !r.edited),
+      slow: wallOf(spans),
+    };
+  };
   const turns: Turn[] = [];
   for (const [s, list] of bySession) {
     list.sort((a, b) => d.prompts[a].t - d.prompts[b].t);
@@ -185,6 +251,10 @@ export function personTurns(d: CompareData, priced: (model: string) => boolean =
         fails += failed.get(i) ?? 0;
         end = Math.max(end, stop);
       });
+      const work = workOf(prompts);
+      const results = tells("call", "result", "result.outcome");
+      // A page built before the work's flags holds none.
+      const works = results && d.checkKinds !== undefined;
       if ((told ? requests > 0 : agent > 0) && byPerson(d.prompts[first].k))
         turns.push({
           s,
@@ -198,7 +268,11 @@ export function personTurns(d: CompareData, priced: (model: string) => boolean =
           agent,
           waits: tells("call", "result") ? waits : null,
           reply: before === null ? null : Math.max(0, d.prompts[first].t - before),
-          failed: tells("call", "result", "result.outcome") ? fails : null,
+          failed: results ? fails : null,
+          outcome: works ? work.outcome : null,
+          edited: works ? work.edited : null,
+          loop: works ? work.loop : null,
+          slow: tells("call", "result") ? work.slow : null,
         });
       before = end;
       j = k;
@@ -218,11 +292,15 @@ export const TURN_MEDIANS = {
   cached: (t: Turn) => t.cached,
   agent: (t: Turn) => t.agent,
   reply: (t: Turn) => t.reply,
+  slow: (t: Turn) => t.slow,
 } as const;
 export const TURN_SHARES = {
   subagents: (t: Turn) => t.subagents,
   asked: (t: Turn) => (t.waits === null ? null : t.waits > 0),
   failed: (t: Turn) => (t.failed === null ? null : t.failed > 0),
+  // Of the turns that edited the work.
+  verified: (t: Turn) => (t.edited ? t.outcome === "verified" : null),
+  loop: (t: Turn) => t.loop,
 } as const;
 export type TurnMeasure = keyof typeof TURN_MEDIANS | keyof typeof TURN_SHARES;
 

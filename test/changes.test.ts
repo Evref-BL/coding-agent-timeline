@@ -495,6 +495,7 @@ test("changes reach every text the contract shows, or one it names as a name", (
   // The texts mapTexts reaches, by their path; those a change leaves are names.
   const NAMES = new Set([
     ".apiErrors[][]",
+    ".checkKinds[]",
     ".evidence[].source",
     ".failClasses[]",
     ".kinds[].n",

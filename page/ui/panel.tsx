@@ -44,6 +44,12 @@ import {
   pKinds,
   pPrs,
   pSide,
+  pOutcome,
+  tOutcome,
+  CHECKS,
+  cRepeat,
+  cSlow,
+  cAnswer,
   prRepo,
   repoNames,
   repoOf,
@@ -77,6 +83,16 @@ import { select, stepPrompt, turnSteps } from "../hover.ts";
 import { pick } from "../picks.ts";
 import { around, clearFails, closeTurn, goTo, pickFails, repoLastAt } from "../panel.ts";
 import { Mixer } from "./mixer.tsx";
+import {
+  CHECK_RESULTS,
+  OUTCOMES,
+  OUTCOME_HELP,
+  REPEAT_WITHIN,
+  SLOW_ANSWER,
+  SLOW_CALL,
+  resultOfFlags,
+  wallOf,
+} from "../../lib/outcomes.ts";
 import { typed } from "../controls.ts";
 import { filterCount } from "../filter.ts";
 import { looksLikeRef, parseRef } from "../refs.ts";
@@ -111,7 +127,17 @@ import {
  * many, why, what came next, which tools, and the error messages that
  * repeat. Each can be picked: its calls are outlined on the timeline and
  * listed, each opening its turn. */
-function Failures({ failed, calls, tools }: { failed: number[]; calls: number; tools: Map<number, number> }) {
+function Failures({
+  failed,
+  calls,
+  tools,
+  again,
+}: {
+  failed: number[];
+  calls: number;
+  tools: Map<number, number>;
+  again: number[];
+}) {
   if (!failed.length)
     return (
       <Section id="failed" title="Failed calls">
@@ -200,6 +226,9 @@ function Failures({ failed, calls, tools }: { failed: number[]; calls: number; t
           )}
         </div>
         <p class="meta">{`${counted(main, "failure")} of the main agent; ${rescued.toLocaleString()} ${noun(rescued, "was", "were")} followed by a call that succeeded.`}</p>
+        {again[0] + again[1] ? (
+          <p class="meta">{`Made again by any agent within ${REPEAT_WITHIN} of its calls, the same arguments: ${again[1].toLocaleString()} after an edit, ${again[0].toLocaleString()} with nothing edited between.`}</p>
+        ) : null}
       </Section>
       <Section id="failtools" title="Failing most">
         <ul class="list">
@@ -404,15 +433,48 @@ function InView() {
   const counts = KINDS.map(() => 0),
     tools = new Map<number, number>(),
     toolTime = new Map<number, number>(),
-    failed: number[] = [];
+    failed: number[] = [],
+    again = [0, 0],
+    checks = CHECKS.map(() => CHECK_RESULTS.map(() => 0)),
+    slow = [0, 0],
+    slowTools = new Map<number, number>(),
+    answers = [0, 0],
+    slowSpans: [number, number][] = [],
+    answerSpans: [number, number][] = [];
   for (let i = lowerBound(cS, a, (v) => v); i < N && cS[i] <= b; i++) {
     if (!shown[cSe[i]]) continue;
     counts[cK[i]]++;
     tools.set(cT[i], (tools.get(cT[i]) || 0) + 1);
     toolTime.set(cT[i], (toolTime.get(cT[i]) || 0) + Math.min(cD[i], b - cS[i]));
     if (cF[i] & 2) failed.push(i);
+    if (cRepeat[i]) again[2 - cRepeat[i]]++;
+    // A check's kind by its index in the data's checkKinds; a check the
+    // person declined did not run.
+    const result = resultOfFlags(cF[i]);
+    if (result && !(cFail[i] >= 0 && FC[fCls[cFail[i]]] === "declined"))
+      checks[(cF[i] >> 6) & 3][CHECK_RESULTS.indexOf(result)]++;
+    if (cSlow[i]) {
+      slow[0]++;
+      slowSpans.push([cS[i], cS[i] + cSlow[i]]);
+      slowTools.set(cT[i], (slowTools.get(cT[i]) || 0) + cSlow[i]);
+    }
+    if (cAnswer[i]) {
+      answers[0]++;
+      answerSpans.push([cS[i] - cAnswer[i], cS[i]]);
+    }
   }
+  // Each moment once: calls made at once and subagents overlap.
+  slow[1] = wallOf(slowSpans);
+  answers[1] = wallOf(answerSpans);
   const calls = counts.reduce((x, y) => x + y, 0);
+  // The person's turns with calls that started in view, as compare counts
+  // them, where the host records the calls' results.
+  const outcomes = OUTCOMES.map(() => 0);
+  P.forEach((p, k) => {
+    const o = tOutcome[k];
+    if (o && p.t >= a && p.t <= b && shown[p.s] && tells(p.s, "call", "result", "result.outcome"))
+      outcomes[OUTCOMES.indexOf(o)]++;
+  });
   const top = [...tools].sort((x, y) => y[1] - x[1]).slice(0, 12);
   const w = work(a, b, isShown);
   return (
@@ -446,10 +508,96 @@ function InView() {
         </ul>
       </Section>
       <Mixer a={a} b={b} />
-      <Failures failed={failed} calls={calls} tools={tools} />
+      <Failures failed={failed} calls={calls} tools={tools} again={again} />
+      <Outcomes outcomes={outcomes} checks={checks} />
+      <Waits slow={slow} tools={slowTools} answers={answers} />
       <Evidence />
       <HowTo />
     </>
+  );
+}
+
+/** What came of the turns in view, by outcome, and their checks by kind,
+ * passed and failed. */
+function Outcomes({ outcomes, checks }: { outcomes: number[]; checks: number[][] }) {
+  const max = Math.max(1, ...outcomes);
+  return (
+    <>
+      {outcomes.some(Boolean) && (
+        <Section
+          id="outcomes"
+          title="Outcomes"
+          tip="What came of each of the person's turns that started in view, by its calls and its subagents', the notifications that follow it included"
+        >
+          <div class="bars wide">
+            {OUTCOMES.map((o, n) =>
+              outcomes[n] ? (
+                <Fragment key={o}>
+                  <span class="lbl" title={OUTCOME_HELP[o]}>
+                    {o}
+                  </span>
+                  <div class="track">
+                    <div class="fill" style={{ width: `${(outcomes[n] / max) * 100}%`, background: "var(--ink-3)" }} />
+                  </div>
+                  <span class="n">{outcomes[n].toLocaleString()}</span>
+                </Fragment>
+              ) : null,
+            )}
+          </div>
+        </Section>
+      )}
+      {checks.some((n) => n.some(Boolean)) && (
+        <Section
+          id="checks"
+          title="Checks"
+          tip="The calls in view that checked the work, by kind: tests, builds, lints and type checks. Unclear: nothing tells how it ended, as when its output went through a pipe"
+        >
+          <ul class="list">
+            {CHECKS.map((kind, n) =>
+              checks[n].some(Boolean) ? (
+                <li key={kind}>
+                  <span class="what">{kind}</span>
+                  <span class="when" style={{ marginLeft: "auto" }}>
+                    {CHECK_RESULTS.flatMap((r, m) =>
+                      checks[n][m] ? [`${checks[n][m].toLocaleString()} ${r}`] : [],
+                    ).join(" · ")}
+                  </span>
+                </li>
+              ) : null,
+            )}
+          </ul>
+        </Section>
+      )}
+    </>
+  );
+}
+
+/** The time in view the agents spent on slow calls, by tool, and waiting
+ * for slow answers. */
+function Waits({ slow, tools, answers }: { slow: number[]; tools: Map<number, number>; answers: number[] }) {
+  if (!slow[0] && !answers[0]) return null;
+  const top = [...tools].sort((x, y) => y[1] - x[1]).slice(0, 6);
+  return (
+    <Section
+      id="waits"
+      title="Waits"
+      tip={`Calls of ${SLOW_CALL} s or more that were the agent's own work, and ${SLOW_ANSWER} s or more of the model's time before a call`}
+    >
+      <div class="facts">
+        <Fact label="Slow calls">{`${slow[0].toLocaleString()} · ${fmtWork(slow[1])}`}</Fact>
+        <Fact label="Slow answers">{`${answers[0].toLocaleString()} · ${fmtWork(answers[1])}`}</Fact>
+      </div>
+      <ul class="list">
+        {top.map(([t, s]) => (
+          <li key={t}>
+            <span class="what">{D.tools[t]}</span>
+            <span class="when" style={{ marginLeft: "auto" }}>
+              {fmtWork(s)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 
@@ -757,6 +905,9 @@ function Turn({ k }: { k: number }) {
           ) : null}
         </div>
         <Fact label="Failed calls">{tells(p.s, "call", "result", "result.outcome") ? pErr[k] : UNTOLD}</Fact>
+        {pOutcome[k] && (
+          <Fact label="Outcome">{tells(p.s, "call", "result", "result.outcome") ? pOutcome[k] : UNTOLD}</Fact>
+        )}
         {oneModel && <Fact label="Model requests">{tk[4].toLocaleString()}</Fact>}
         <div>
           <span>Output tokens</span>

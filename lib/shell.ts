@@ -269,7 +269,7 @@ interface Part {
 
 /** The parts of scanned code (see Part), from the folder `cwd`: cd and
  * pushd followed, and a subshell's own left where its ) ends it. */
-function partsOf(code: string, cwd: string): Part[] {
+function partsOf(code: string, cwd: string): (Part & { after: string })[] {
   const parts: (Part & { after: string })[] = [{ words: [], out: [], docs: [], at: cwd, lost: false, after: "" }];
   const raw = codeWords(code);
   for (let k = 0; k < raw.length; k++) {
@@ -366,6 +366,7 @@ export function commandParts(command: string, cwd: string): readonly CommandPart
           at: p.at,
           lost: p.lost,
           wrappers: words.slice(0, n).filter((w) => WRAPPER.has(w)),
+          op: p.after,
         };
       }),
     };
@@ -381,6 +382,8 @@ export interface CommandPart {
   lost: boolean;
   /** The wrappers that run its command, as xargs or timeout. */
   wrappers: string[];
+  /** The operator before it, as && or |; "" for the first. */
+  op: string;
 }
 let lastParts: { command: string; cwd: string; parts: readonly CommandPart[] } | null = null;
 

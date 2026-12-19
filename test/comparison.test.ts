@@ -99,6 +99,38 @@ test("a turn's cost is unknown where a model it used has no price, and subagents
   assert.equal(c.groups[0].turns, 1);
 });
 
+describe("a turn's work", () => {
+  const TK = { tk: [1, 1, 0, 0, 1] };
+  // A call of tool 1 with detail 1, at t, of these seconds and flags, in prompt p.
+  const work = (t: number, secs: number, flags: number, p: number) => [t, secs * 10, 0, 0, flags, 1, 1, p];
+  const d = data({
+    checkKinds: ["test", "build", "lint", "types"],
+    prompts: [prompt(0, 0, 0, 90, TK), prompt(0, 100, 0, 200, TK)],
+    calls: [
+      // An edit, then a test that passed.
+      work(10, 1, 16, 0),
+      work(20, 1, 32, 0),
+      // A call fails and is made again, nothing edited between.
+      work(110, 1, 2, 1),
+      work(120, 1, 2 | 1024, 1),
+      // Two slow calls at once: 50 seconds, not 80.
+      work(130, 40, 0, 1),
+      work(140, 40, 0, 1),
+    ].flat(),
+  });
+
+  test("says what came of it, whether it made a failed call again, and its slow time once", () => {
+    const [a, b] = personTurns(d);
+    assert.deepEqual([a.outcome, a.edited, a.loop], ["verified", true, false]);
+    assert.deepEqual([b.outcome, b.edited, b.loop, b.slow], ["unedited", false, true, 50]);
+  });
+
+  test("is not read from a page built before the work's flags", () => {
+    const [a] = personTurns({ ...d, checkKinds: undefined });
+    assert.deepEqual([a.outcome, a.edited, a.loop], [null, null, null]);
+  });
+});
+
 describe("two groups compared", () => {
   // Six sessions of cheap turns, six of dear ones, and the second group's
   // four turns of another session.

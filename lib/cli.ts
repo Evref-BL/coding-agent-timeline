@@ -17,6 +17,7 @@ import { fieldNames } from "./filter.ts";
 import { openFile, opener } from "./terminal.ts";
 import { shortId } from "./sources.ts";
 import { cut } from "./text.ts";
+import { SLOW_CALL } from "./outcomes.ts";
 import { findSession, recentSessions } from "./transcripts.ts";
 
 const TIMELINE = "coding-agent-timeline";
@@ -91,8 +92,8 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${" ".repeat(TIMELINE.length)}        [--limit N]
        ${TIMELINE} show REF [--size CHARS] [--page FILE]
        ${TIMELINE} resolve REF [--page FILE]
-       ${TIMELINE} calls [--tool NAME]... [--args WORDS]... [--who WHO] [--failed] [--file PATH]... [--by DIM]...
-       ${" ".repeat(TIMELINE.length)}       [--split TIME] [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME]
+       ${TIMELINE} calls [--tool NAME]... [--args WORDS]... [--who WHO] [--failed] [--file PATH]... [--check KIND]...
+       ${" ".repeat(TIMELINE.length)}       [--slow] [--by DIM]... [--split TIME] [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME]
        ${" ".repeat(TIMELINE.length)}       [--until TIME] [--limit N] [--page FILE]
        ${TIMELINE} files [--file PATH]... [--touch TOUCH]...
        ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
@@ -215,7 +216,7 @@ in scope as records files in the folder --out names: whole, or their records in 
 )}
 
   sessions         the sessions, the last active first: each one's reference,
-                   title, start, end and turns
+                   title, start, end, turns and outcome
   search WORDS...  the messages that hold every word, newest first: a word
                    matches the start of a word, in any case, and "a phrase" in
                    quotes, one argument, matches as written
@@ -245,19 +246,24 @@ ${option(
                    1000 at the least)
   resolve REF      what a reference names, and where, or why it cannot be found
   calls            the calls, newest first: each one's reference, tool,
-                   arguments in short, seconds until its result, and whether
-                   it failed and why
+                   arguments in short, seconds until its result, whether it
+                   failed and why, a check's kind and how it ended, whether
+                   it edited the work, and the failed call it makes again
   --tool NAME      calls of this tool only, in any case, * for any end, such
                    as LSP or mcp__pharo*; may be given again
   --args WORDS     calls whose arguments hold every word, matched as search
                    matches them; given again, those holding either
   --who WHO        calls and cost: agent (the session's own) or subagent
   --failed         only the calls that failed
+  --check KIND     calls: only the checks of this kind, test, build, lint or
+                   types; may be given again
+  --slow           calls: only those of ${SLOW_CALL} seconds or more until their
+                   result, not waiting for the person or for subagents
   --file PATH      calls and files: of this file, by its whole path or the
                    end of one, such as lib/store.ts; may be given again
   --by DIM         count the calls by tool, day, week, hour, session, who,
-                   agent, project, failure (its class) or pattern instead;
-                   may be given twice, as day then tool
+                   agent, project, failure (its class), pattern or check
+                   (its kind) instead; may be given twice, as day then tool
   --split TIME     count each side of a time apart, with its sessions and
                    turns, by tool unless --by says otherwise
   files            the files the calls read, searched or edited, most touched

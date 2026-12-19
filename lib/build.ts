@@ -18,6 +18,8 @@ import type { Depth as InDepth, LeftOut, PageData, PluginData as OutPlugin } fro
 import { ArgumentError, BuildError } from "./errors.ts";
 import { changed, placeOf } from "./changes.ts";
 import { FAIL_CLASSES, failures } from "./failures.ts";
+import { checksIn, checksOf, workRules, type ChecksConfig } from "./checks.ts";
+import { CHECK_KINDS } from "./outcomes.ts";
 import { authorPattern } from "./git.ts";
 import { log, quietly } from "./log.ts";
 import { packData, readPageFile, reportSpan, withProblems } from "./page-file.ts";
@@ -70,6 +72,8 @@ export interface Config {
   plugins?: unknown[];
   /** The service that Copy a link has keep what it shares, or false for none. */
   share?: string | false;
+  /** Each kind of check's patterns of the commands that run it. */
+  checks?: ChecksConfig;
 }
 
 /** config.json in the folder (config.example.json shows one): whose commits,
@@ -92,6 +96,7 @@ export function loadConfig(dir: string): Config {
     github: "object",
     gitlab: "object",
     plugins: "array",
+    checks: "object",
   };
   const is: Record<string, (v: unknown) => boolean> = {
     string: (v) => typeof v === "string",
@@ -129,6 +134,8 @@ export function loadConfig(dir: string): Config {
       throw new BuildError(`config.json: \`${name}\` still holds the example's ${v}: put yours, or remove it`);
     }
   }
+  // Each pattern compiles, of a kind that exists.
+  checksOf(config.checks);
   if ("since" in config && dayNumber(config.since!) === null) {
     throw new BuildError(
       `config.json: \`since\` is to be a day such as 2026-10-01, not ${JSON.stringify(config.since)}`,
@@ -283,8 +290,10 @@ async function written({
   memory = false,
 }: BuildOptions = {}): Promise<string> {
   // A report whose plugins are named, or a page, needs no more of config.json
-  // than where it shares: it may be another tool's in a folder it runs in.
-  const config: Config = (session && pluginNames != null) || asked ? { share: shareIn(dir) } : loadConfig(dir);
+  // than where it shares and its checks: it may be another tool's in a folder
+  // it runs in.
+  const config: Config =
+    (session && pluginNames != null) || asked ? { share: shareIn(dir), checks: checksIn(dir) } : loadConfig(dir);
   const plugins = await loadPlugins(
     pluginNames ?? config.plugins ?? [],
     pluginNames != null ? "--plugin" : "config.json",
@@ -317,6 +326,8 @@ async function written({
   // Every plugin's failure rules, whichever add their lanes: a message gets
   // the same class on a page, in a report and in the agent commands.
   const { failClass, failPattern } = failures(await shippedPlugins());
+  // And their checks and edits, with the config's checks.
+  const work = workRules(await shippedPlugins(), config.checks);
   // A report blanks what identifies the machine and its user.
   const redact = session ? redactor(who ?? identity()) : null;
 
@@ -335,6 +346,7 @@ async function written({
   const read = readTranscripts(sources, reader, {
     keepArgs: spans,
     ...(page && { window: page.window }),
+    work,
     ...(feed && { also: feed.onRecord }),
     ...(feed && page && { beside: feed.sources }),
     ...(session && {
@@ -453,6 +465,7 @@ async function written({
     requests,
     agentRequests,
     failClasses: FAIL_CLASSES,
+    checkKinds: [...CHECK_KINDS],
     fails: calls.fails,
     failPats: calls.failPats,
     failMsgs: calls.failMsgs,

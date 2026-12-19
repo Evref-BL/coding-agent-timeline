@@ -145,6 +145,7 @@ export function compare(o: CompareOptions): CompareAnswer | Missing {
             },
             true,
             o.records,
+            o.reads?.checks,
           );
         });
   // When the figures were taken, in the data's time: what lasted is told

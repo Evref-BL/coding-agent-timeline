@@ -23,6 +23,8 @@ import path from "node:path";
 import { callReader, clipEnds } from "./calls.ts";
 import { ArgumentError, BuildError } from "./errors.ts";
 import { textOf } from "./failures.ts";
+import type { ChecksConfig } from "./checks.ts";
+import type { Outcome } from "./outcomes.ts";
 import { secretsRedactor } from "./redact.ts";
 import type { Redactor } from "./redact.ts";
 import { READERS } from "./hosts/index.ts";
@@ -60,6 +62,7 @@ import { sessionsData } from "./build/sessions-data.ts";
 import { authorPattern } from "./git.ts";
 import { githubUser } from "./forges.ts";
 import { FilterError, facetsOf, fieldsOf, knownData, needsNoTranscript, parseFilter, passes } from "./filter.ts";
+import type { FilterData } from "./filter.ts";
 import type { Facets } from "./filter.ts";
 import { localDay, offsetOf } from "./time.ts";
 import type { Plugin } from "./types.ts";
@@ -427,6 +430,9 @@ export interface Scope extends Place {
   until?: number;
   cwd?: string;
   current?: string;
+  /** What a filter's fields are read with, as a page's build reads them:
+   * the plugins, and the checks of config.json where the commands look. */
+  reads?: { plugins: readonly Plugin[]; checks?: ChecksConfig };
 }
 
 /** The scope an answer names: where it looked, how many sessions it read
@@ -484,6 +490,8 @@ export interface InScope {
   sessions: Found[];
   failed: { source: SessionSource; error: string }[];
   note?: string;
+  /** Each session's fields as the filter read them, where one was given. */
+  facets?: (s: Found) => Facets | undefined;
 }
 
 /**
@@ -502,7 +510,9 @@ export function scoped(scope: Scope, read: ReadInto, found = discover(scope), pl
     const since = scope.since;
     settleEnds(got.sessions, (s) => (s.end ?? -Infinity) < since);
   }
-  return scope.filter === undefined ? got : passing(got, scope, scope.filter, plugins);
+  return scope.filter === undefined
+    ? got
+    : passing(got, scope, scope.filter, plugins.length ? plugins : [...(scope.reads?.plugins ?? [])]);
 }
 
 /** The sessions of a scope that pass a filter, as a page of the scope would
@@ -550,7 +560,23 @@ function passing(got: InScope, scope: Scope, text: string, plugins: Plugin[]): I
               : undefined,
             false,
             scope.records,
+            scope.reads?.checks,
           );
+  const of = facetsBy(data);
+  return {
+    ...got,
+    // A filter that needs no transcript read no outcome.
+    ...((scope.page !== undefined || !needsNoTranscript(filter)) && { facets: of }),
+    scope: { ...got.scope, filter: text },
+    sessions: active.filter((s) => {
+      const f = of(s);
+      return f !== undefined && passes(filter, f);
+    }),
+  };
+}
+
+/** Each session's fields, as a filter reads them, from a page's data. */
+function facetsBy(data: FilterData): (s: Found) => Facets | undefined {
   const facets = new Map<string, Facets>();
   const facetList = facetsOf(data);
   data.sessions.forEach((s, i) => {
@@ -558,15 +584,7 @@ function passing(got: InScope, scope: Scope, text: string, plugins: Plugin[]): I
     facets.set(`${host}:${s.id}`, facetList[i]);
     if (s.uid) facets.set(`${host}:${s.uid}`, facetList[i]);
   });
-  const of = (s: Found) => facets.get(`${s.host}:${s.id}`) ?? facets.get(`${s.host}:${shortId(s.host, s.id)}`);
-  return {
-    ...got,
-    scope: { ...got.scope, filter: text },
-    sessions: active.filter((s) => {
-      const f = of(s);
-      return f !== undefined && passes(filter, f);
-    }),
-  };
+  return (s) => facets.get(`${s.host}:${s.id}`) ?? facets.get(`${s.host}:${shortId(s.host, s.id)}`);
 }
 
 /** A filter given, read: an ArgumentError for one that does not read. */
@@ -992,6 +1010,8 @@ export interface SessionLine {
   /** Why a part of its history that is here cannot be read, as of a thread
    * whose later rollout cannot be. */
   unreadable?: string;
+  /** What came of its work: see OUTCOMES. */
+  outcome?: Outcome;
 }
 
 /** A session whose transcript is here and cannot be read: why, and when it
@@ -1031,6 +1051,7 @@ export function sessions(o: Scope & { limit?: number }): SessionsAnswer | Missin
   };
   try {
     const got = scoped(o, (sources) => readAll(sources, onRecord, () => false, { lean: true }));
+    const foundBy = new Map<string, Found>();
     const inWin = got.sessions.filter((s) => inWindow(s, o));
     const redact = secretsRedactor();
     const lines: { at: number; line: SessionLine | UnreadableLine }[] = inWin.map((s) => ({
@@ -1046,6 +1067,7 @@ export function sessions(o: Scope & { limit?: number }): SessionsAnswer | Missin
         ...(s.fork && { fork: refOf(s.host, s.fork.session) }),
       },
     }));
+    for (const s of inWin) foundBy.set(refOf(s.host, s.id), s);
     const byRef = new Map(lines.map((x) => [x.line.ref, x.line as SessionLine]));
     for (const { source, error } of got.failed) {
       const ref = refOf(source.host, source.id);
@@ -1056,6 +1078,7 @@ export function sessions(o: Scope & { limit?: number }): SessionsAnswer | Missin
     }
     lines.sort((a, b) => b.at - a.at);
     const list = lines.slice(0, limit).map((x) => x.line);
+    outcomesOf(list, foundBy, o, got.facets);
     const evidence = o.page ? readPage(o.page).data.evidence : undefined;
     return {
       scope: scopeAnswer(got, inWin.length, currentOf(o, got.sessions)),
@@ -1073,6 +1096,41 @@ export function sessions(o: Scope & { limit?: number }): SessionsAnswer | Missin
   } catch (e) {
     if (e instanceof NotFound) return e.missing;
     throw e;
+  }
+}
+
+/** Each listed session's outcome, as `--filter outcome:` reads it: from
+ * the page's data, else from what a page of them in the window asked for
+ * would hold. */
+function outcomesOf(
+  list: (SessionLine | UnreadableLine)[],
+  foundBy: Map<string, Found>,
+  o: Scope,
+  filtered?: (s: Found) => Facets | undefined,
+): void {
+  const listed = list.flatMap((l) => foundBy.get(l.ref) ?? []);
+  if (!listed.length) return;
+  // Where a filter read the sessions, its fields: the outcome it kept them by.
+  const of =
+    filtered ??
+    facetsBy(
+      o.page !== undefined
+        ? readPage(o.page).data
+        : sessionsData(
+            new Set(listed.map((s) => s.id)),
+            [o.since ?? null, o.until ?? null],
+            [...(o.reads?.plugins ?? [])],
+            undefined,
+            false,
+            o.records,
+            o.reads?.checks,
+          ),
+    );
+  for (const l of list) {
+    const s = foundBy.get(l.ref),
+      outcome = s && of(s)?.outcome;
+    if (typeof outcome === "string" && !("unreadable" in l && l.unreadable))
+      (l as SessionLine).outcome = outcome as Outcome;
   }
 }
 

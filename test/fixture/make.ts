@@ -548,7 +548,7 @@ function transcripts(config: string, work: string, home: string, sha: { prices: 
     )
     .result("2026-11-03T14:02:01.000Z", "toolu_c03", "Error: MessageNotUnderstood: Parser>>tokens", true)
     .call("2026-11-03T14:03:00.000Z", "toolu_c04", P("test_run"), { classes: ["ParserTest"] }, opus(500, 50))
-    .result("2026-11-03T14:03:09.000Z", "toolu_c04", "3 run, 3 passed")
+    .result("2026-11-03T14:03:09.000Z", "toolu_c04", "Ran 3 tests (3 passed).")
     .call("2026-11-03T14:04:00.000Z", "toolu_c05", "mcp__pharo__evaluate", { code: "1 + 1" }, opus(500, 50))
     .result("2026-11-03T14:04:01.000Z", "toolu_c05", "2")
     .call("2026-11-03T14:10:00.000Z", "toolu_c06", P("image_stop"), { name: "lab-dev" }, opus(500, 50))

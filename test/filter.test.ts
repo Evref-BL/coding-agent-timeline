@@ -43,6 +43,7 @@ const turn = (s: number, extra: object) => ({
 const call = (s: number, flags: number, tool: number) => [0, 10, 0, s, flags, tool, 0, -1];
 const DATA = {
   t0: 1796169600,
+  checkKinds: ["test", "build", "lint", "types"],
   projects: ["shop", "lab"],
   sessions: [
     { id: "aaaa1111", title: "Cart total", p: 0, entry: "cli", a: 0, b: 9, cost: 2.5 },
@@ -98,6 +99,11 @@ const wrong = (query: string) => {
   assert.fail(`${query} read`);
 };
 
+test("a page built before the work's flags gives no outcome", () => {
+  const old = facetsOf({ ...DATA, checkKinds: undefined } as unknown as FilterData);
+  assert.ok(Number.isNaN(old[0].outcome));
+});
+
 describe("a session's fields", () => {
   test("are read from a page's data, text in lower case and names written one way", () => {
     assert.deepEqual(facets[0], {
@@ -112,6 +118,7 @@ describe("a session's fields", () => {
       prompts: 1,
       calls: 3,
       failed: 0,
+      outcome: "unedited",
       subagents: 1,
       compactions: 1,
       cost: 2.5,
@@ -141,6 +148,7 @@ describe("a session's fields", () => {
       prompts: 3,
       calls: 2,
       failed: 1,
+      outcome: "unedited",
       subagents: 0,
       compactions: 0,
       cost: 0.4,

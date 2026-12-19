@@ -18,6 +18,8 @@ import type {
 import { BuildError } from "../errors.ts";
 import { FAIL_CLASSES } from "../failures.ts";
 import { SHELLS, TOUCHES, shownPath } from "../files.ts";
+import { inWork } from "../checks.ts";
+import { AGAIN, editedBy, repeatsOf, workFlags } from "../outcomes.ts";
 import { bisect, roundEven, roundTo, sorted } from "../text.ts";
 import type { SubPrompt, Transcripts } from "../transcripts.ts";
 import type { Plugin, PluginCall, Prompt, PromptKind, Usage } from "../types.ts";
@@ -290,8 +292,8 @@ export interface Calls {
 
 /** The calls of the sessions placed in the window, flattened: start,
  * duration in tenths of a second, the base's kind, session, flags (1
- * subagent, 2 error, 4 no result, 8 waits for the user's answer), tool,
- * detail, prompt. */
+ * subagent, 2 error, 4 no result, 8 waits for the user's answer, and the
+ * work's, see workFlags), tool, detail, prompt. */
 export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: CallsTaken): Calls {
   const { info, sidx, t0, win, clamp, inWin, out: sessions } = placed;
   const { plugins, reader, failClass, failPattern } = o;
@@ -327,6 +329,8 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
     failMsgs: string[] = [];
   const fmidx = new Map<string, number>();
   const ordered = [...read.calls].filter(([, c]) => sidx.has(c.sid)).sort((a, b) => a[1].t - b[1].t);
+  // What tells a call made again: its arguments' key, or a page's flag.
+  const stepOf: { args?: string; again: boolean }[] = [];
   // By plugin: the calls each of its kinds takes, and the calls it kept
   // fields of, which its resources are made from.
   const pkinds = new Map<string, number[][]>(plugins.map((p) => [p.NAME, (p.KINDS ?? []).map(() => [])]));
@@ -336,7 +340,19 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
     const dur = res ? Math.max(0, res[0] - c.t) : 0;
     if (!inWin(c.t, c.t + dur)) continue;
     const [start, end] = win ? [clamp(c.t), clamp(c.t + dur)] : [c.t, c.t + dur];
-    const flags = (c.side ? 1 : 0) | (res && res[1] ? 2 : 0) | (res ? 0 : 4) | (c.asks ? 8 : 0);
+    const cwd = info(c.sid).cwd ?? null;
+    const flags =
+      (c.side ? 1 : 0) |
+      (res && res[1] ? 2 : 0) |
+      (res ? 0 : 4) |
+      (c.asks ? 8 : 0) |
+      (c.work !== null
+        ? c.work & ~AGAIN
+        : workFlags(
+            c.edits || c.files.some((t) => t.touch === "edit" && inWork(t.path, cwd)),
+            c.check?.kind ?? null,
+            c.check && res ? (c.checked ?? "unclear") : null,
+          ));
     const label = reader.toolLabel(c.name);
     if (!tidx.has(label)) {
       tidx.set(label, tools.length);
@@ -395,6 +411,7 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
       for (const f of c.files)
         touches.push(i, detailOf(shownPath(f.path, info(c.sid).cwd ?? null)), TOUCHES.indexOf(f.touch));
     cidx.set(cid, i);
+    stepOf.push({ args: c.args || undefined, again: c.work !== null && (c.work & AGAIN) !== 0 });
     if (c.side && c.agent) {
       const key = `${c.sid}\0${c.agent}`;
       if (!aidx.has(key)) {
@@ -411,6 +428,30 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
       inDepth.answers.push(read.answers.has(cid) ? clipEnds(read.answers.get(cid)!) : null);
     }
   }
+  // A failed call made again with the same arguments, as the page finds
+  // repeats: by prompt, among each agent's calls.
+  const byPrompt = new Map<number, number[]>();
+  for (let i = 0; i < flat.length / 8; i++) {
+    const k = flat[i * 8 + 7];
+    if (k < 0) continue;
+    const list = byPrompt.get(k);
+    if (list) list.push(i);
+    else byPrompt.set(k, [i]);
+  }
+  for (const [k, cs] of byPrompt)
+    repeatsOf(
+      cs.map((i) => ({
+        agent: callAgents[i],
+        turn: k,
+        tool: flat[i * 8 + 5],
+        detail: flat[i * 8 + 6],
+        failed: (flat[i * 8 + 4] & 2) !== 0,
+        edits: editedBy(flat[i * 8 + 4]),
+        ...stepOf[i],
+      })),
+    ).forEach((r, n) => {
+      if (r) flat[cs[n] * 8 + 4] |= AGAIN;
+    });
   // A subagent that made requests in the window and no call is among the
   // agents too, with no call to draw.
   for (const [mid, [sid, at]] of read.usage) {

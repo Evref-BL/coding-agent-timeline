@@ -189,6 +189,35 @@ by what the agent did next, by tool, and by error message when the same one
 repeats. Click one to outline its calls and list them. A section's heading
 folds it.
 
+Three sections say what came of the work in view:
+
+- **Outcomes** counts the person's turns that started in view and made
+  calls, by what came of them: a prompt with the notifications that follow
+  it, its subagents' calls included. The first rule that holds
+  names it: `unfinished`, its last call has no result, as when it was
+  stopped or still runs, or the person declined that call; `unedited`, no
+  call edited the work; `unchecked`, no check ran after the last edit;
+  `failing`, after the last edit the last check of some kind failed;
+  `unclear`, after the last edit how one of the last checks ended is not
+  told; `verified`, after the last edit the last check of each kind passed.
+- **Checks** counts the calls that checked the work, by kind: `test`,
+  `build`, `lint` and `types`, each passed, failed or unclear. A check is a
+  command that runs one, as `npm test` or `cargo clippy`, a plugin's tool,
+  as Pharo's `test_run`, or a project's own command that `checks` in
+  `config.json` names. A check is unclear where its command's status is not
+  its own, as when its output went through a pipe or a loop ran it.
+- **Waits** gives the time in slow calls, 30 seconds or more of the agent's
+  own work, by tool, and in slow answers, 60 seconds or more of the model's
+  time before a call; each moment once where calls ran at once. A question
+  to the person, a call they declined and a subagent's task are not the
+  agent's own work.
+
+Under **After a failure**, a line counts the failed calls an agent made again
+within its next five calls, with the same tool and the same arguments:
+after an edit, or with nothing edited between. A turn's facts give its
+outcome, by its own calls. A page built before outcomes were read shows
+none of these.
+
 What a click or a search lights stays lit while you move around: the failed
 calls outlined, what is open in the panel, the search's matches. **Clear**,
 beside the search, or Esc takes them all off; its tooltip names what it will
@@ -338,7 +367,9 @@ on. A line for each group says what it holds: its turns, sessions and pull
 requests, and the hosts, models and projects of its turns.
 
 Each row is a measure: its median in each group, or the share of turns that
-ran subagents, asked the person or had a failed call, with its 95% interval
+ran subagents, asked the person, had a failed call or made one again with
+nothing changed, or of the edited turns those whose checks passed, with its
+95% interval
 from six units on. Beside them, both groups on one scale from 0: a band for
 the interval and a tick for the median, dashed where too few units make no
 interval. ≠ marks the measures whose two intervals do not overlap. The sheet

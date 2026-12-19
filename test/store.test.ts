@@ -408,7 +408,7 @@ describe("the store", () => {
     );
   });
 
-  test("leaves out what a result that succeeded says, unless it names a pull request or a commit", () => {
+  test("leaves out what a result that succeeded says, unless it names a pull request or a commit, or opens an MCP tool's answer", () => {
     const N = "9999ffff-0000-4000-8000-000000000009";
     const url = "https://github.com/acme/shop/pull/12";
     const s = session(N, shop, { tag: "lean" })
@@ -418,14 +418,35 @@ describe("the store", () => {
       .call("2026-11-06T09:00:03.000Z", "toolu_b", "Bash", { command: "gh pr create" })
       .result("2026-11-06T09:00:04.000Z", "toolu_b", url)
       .call("2026-11-06T09:00:05.000Z", "toolu_c", "Bash", { command: "false" })
-      .result("2026-11-06T09:00:06.000Z", "toolu_c", "Exit code 1", true);
+      .result("2026-11-06T09:00:06.000Z", "toolu_c", "Exit code 1", true)
+      .call("2026-11-06T09:00:07.000Z", "toolu_d", "mcp__lab__test_run", { classes: ["JamTest"] })
+      .result("2026-11-06T09:00:08.000Z", "toolu_d", "Ran 2 tests (2 passed).\nJamTest>>#testFig")
+      .call("2026-11-06T09:00:09.000Z", "toolu_e", "Bash", { command: "npm test" })
+      .result(
+        "2026-11-06T09:00:10.000Z",
+        "toolu_e",
+        "Command was moved to the background (ID: b1).\nOutput is in b1.log",
+      )
+      .call("2026-11-06T09:00:11.000Z", "toolu_f", "Bash", { command: "npm test" })
+      .result(
+        "2026-11-06T09:00:12.000Z",
+        "toolu_f",
+        "Command did not complete within its 120s timeout and was moved to the background (ID: b2).\nOutput is in b2.log",
+      );
     const file = add(N, s.lines);
     try {
       const { records } = storeSays("claude", [N]).get(N)!;
       const said = records
         .map((r) => JSON.parse(r) as SourceRecord)
         .flatMap((r) => (r.type === "result" ? [r.content] : []));
-      assert.deepEqual(said, [null, url, "Exit code 1"]);
+      assert.deepEqual(said, [
+        null,
+        url,
+        "Exit code 1",
+        "Ran 2 tests (2 passed).",
+        "Command was moved to the background (ID: b1).",
+        "Command did not complete within its 120s timeout and was moved to the background (ID: b2).",
+      ]);
       assert.ok(
         records.some((r) => r.includes("cat jams")),
         "a call keeps its arguments",

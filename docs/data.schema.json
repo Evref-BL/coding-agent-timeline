@@ -388,7 +388,7 @@
       "items": {
         "type": "integer"
       },
-      "description": "the tool calls in time order, 8 integers each: start (within 2147483647 seconds of t0), duration in tenths of a second, base kind (into kinds), session, flags (1 a subagent's, 2 failed, 4 no result, 8 waits for the user's answer), tool, detail, prompt (or -1)"
+      "description": "the tool calls in time order, 8 integers each: start (within 2147483647 seconds of t0), duration in tenths of a second, base kind (into kinds), session, flags (1 a subagent's, 2 failed, 4 no result, 8 waits for the user's answer, 16 edits the work, 32 a check, its kind's index in checkKinds times 64, 256 the check failed, 512 how it ended is unclear, 1024 a failed call made again with the same arguments), tool, detail, prompt (or -1)"
     },
     "agents": {
       "type": "array",
@@ -664,6 +664,13 @@
         "type": "string"
       },
       "description": "the classes of failure, which fails name by index"
+    },
+    "checkKinds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "the kinds of check, which a call's flags name by index; a page without them holds flags 0 to 15 only"
     },
     "fails": {
       "type": "array",

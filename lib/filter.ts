@@ -10,13 +10,26 @@ import type { PageData } from "./data.ts";
 import { sessionWork } from "./session-work.ts";
 import { TOUCHES, USAGE_COST, shortId } from "./data-rules.ts";
 import { toolName } from "./tool-names.ts";
+import { OUTCOMES, OUTCOME_HELP, declinedOf, outcomeOf } from "./outcomes.ts";
 
 /** What the fields are read from: a page's sessions, turns and calls. */
 export type FilterData = Pick<PageData, "t0" | "sessions" | "projects" | "prompts" | "tools" | "calls"> &
   Partial<
     Pick<
       PageData,
-      "agents" | "callAgents" | "compactions" | "apiErrors" | "commits" | "prs" | "repos" | "details" | "touches"
+      | "agents"
+      | "callAgents"
+      | "compactions"
+      | "apiErrors"
+      | "commits"
+      | "prs"
+      | "repos"
+      | "fails"
+      | "failClasses"
+      | "kinds"
+      | "checkKinds"
+      | "details"
+      | "touches"
     >
   >;
 
@@ -34,6 +47,8 @@ interface Of {
   /** By session, the files its calls touched, each as touch:path; null
    * where the data holds no touches. */
   files: string[][] | null;
+  /** The calls the person declined, by index. */
+  declined: Set<number>;
 }
 
 /** A field of a session: its name, what it holds, for the help, and its
@@ -134,6 +149,18 @@ export const FIELDS: readonly Field[] = [
     from: ["call", "result", "result.outcome"],
     help: "how many of its tool calls failed",
     of: (x, s) => x.calls[s].filter((i) => x.d.calls[i * 8 + 4] & 2).length,
+  },
+  {
+    name: "outcome",
+    type: "text",
+    from: ["call", "result", "result.outcome"],
+    help: `what came of its work, by its calls, its subagents' included: ${OUTCOMES.map((o) => `${o} (${OUTCOME_HELP[o]})`).join(", ")}`,
+    norm: dashed,
+    // A page built before the work's flags holds none: unknown there.
+    of: (x, s) =>
+      x.d.checkKinds === undefined
+        ? NaN
+        : outcomeOf(x.calls[s].map((i) => ({ flags: x.d.calls[i * 8 + 4], declined: x.declined.has(i) }))),
   },
   {
     name: "subagents",
@@ -349,7 +376,8 @@ export function facetsOf(d: FilterData): Facets[] {
     const p = d.details?.[t![j + 1]];
     if (p) files[d.calls[t![j] * 8 + 3]]?.push(`${TOUCHES[t![j + 2]]}:${p}`);
   }
-  const x: Of = { d, turns, calls, agents, compactions, work, files };
+  const declined = declinedOf(d);
+  const x: Of = { d, turns, calls, agents, compactions, work, files, declined };
   const written = (f: Field, v: string | string[] | number | boolean) =>
     typeof v === "number" || typeof v === "boolean" ? v : Array.isArray(v) ? distinct(v.map(normOf(f))) : normOf(f)(v);
   return d.sessions.map((_, s) =>

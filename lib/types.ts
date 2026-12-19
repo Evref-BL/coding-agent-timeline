@@ -3,6 +3,8 @@
 // lib/data.ts's contract, which a plugin's kinds and resources are part of.
 import type { Kind, ResourceItem, ResourceType } from "./data.ts";
 import type { Touched } from "./files.ts";
+import type { Check } from "./checks.ts";
+import type { CheckKind, CheckResult } from "./outcomes.ts";
 import type { PromptKind, Session } from "./sources.ts";
 import type { Dict } from "./text.ts";
 
@@ -33,6 +35,16 @@ export interface Plugin<F = unknown> {
   SKIP_DIRS?: string[];
   callDetail?(name: string, inp: Dict): string | null;
   callFields?(name: string, inp: unknown): F | null;
+  /** The kind of check a call of its tools is, as a test run; null for none.
+   * Its call's own status says how it ended, unless checkPassed reads it. */
+  checkOf?(name: string, inp: unknown): CheckKind | null;
+  /** How a check of its tools ended, read from its answer's text, where its
+   * call did not fail: true passed, false failed, null where it does not say.
+   * It is given the answer's opening (lib/failures.ts, openingOf), which
+   * is all the store keeps of it. */
+  checkPassed?(name: string, inp: unknown, text: string): boolean | null;
+  /** Whether a call of its tools changes the code, where it touches no file. */
+  editsCode?(name: string, inp: unknown): boolean;
   resources?(calls: PluginCall<F>[], t0: number): ResourceType[];
   /** The state of its resources now, by their type's key, for the live page;
    * null where it cannot tell. */
@@ -92,6 +104,18 @@ export interface Call {
   /** The files its arguments name, each by its whole path where its folder
    * is known, and how it touched them. */
   files: Touched[];
+  /** The check it runs, as a test run, or null. */
+  check: Check | null;
+  /** How its check ended, once its result is read. */
+  checked: CheckResult | null;
+  /** Whether a plugin says it edits the work; a file it edits in its
+   * session's folder says so too, from `files`. */
+  edits: boolean;
+  /** A key of its whole arguments, to tell a call made again unchanged; ""
+   * where they are not read. */
+  args: string;
+  /** Its work flags as a page holds them, where it was read from a page. */
+  work: number | null;
 }
 
 /** A call's result: when it came, whether it failed, and why. */
