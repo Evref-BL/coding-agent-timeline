@@ -98,6 +98,12 @@ const ABOUT_SUBAGENTS = new Set([
   "resume_agent",
   "wait_agent",
   "close_agent",
+  "task",
+  "read_agent",
+  "write_agent",
+  "list_agents",
+  "invoke_subagent",
+  "manage_subagents",
 ]);
 
 /** The hosts that write a request's usage after its response, as Codex

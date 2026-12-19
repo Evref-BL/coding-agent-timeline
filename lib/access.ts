@@ -459,9 +459,11 @@ const under = (cwd: string | null, dir: string) =>
   cwd !== null && (cwd === dir || cwd.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep));
 
 /** What the source of a page's session did not tell, but what its host's
- * transcripts never do. */
+ * transcripts never do: the page's session is no file of the host's, so
+ * what one of them may tell is the host's to say, not the session's. */
 const pageLacks = (src: SessionSource) => {
-  const known = Object.hasOwn(READERS, src.host) ? READERS[src.host].covers(src) : null;
+  const reader = Object.hasOwn(READERS, src.host) ? READERS[src.host] : null;
+  const known = reader ? (reader.mayCover ?? reader.covers(src)) : null;
   return lacksOnPage(src).filter((k) => !known || k.includes(".") || (known as readonly string[]).includes(k));
 };
 
@@ -1460,7 +1462,9 @@ function locate(
   if (ref.at) return locate(callNamed(src, ref, given), { depth: depth + 1, ...place });
   const [a, b] = ref.rest;
   const agentId = b !== undefined ? a : a !== undefined && isAgent(src, a) ? a : "";
-  const id = b ?? (agentId ? "" : (a ?? ""));
+  const written = b ?? (agentId ? "" : (a ?? ""));
+  // A record the host names by another of its names too, by its own.
+  const id = (written && readerOf(src).named?.(src, agentId, written)) || written;
   const part = src.subagents.find((s) => s.id === agentId) ?? null;
   if (agentId && !part && agentId !== "sidechain")
     throw new NotFound({ ref: given, error: "no-record", message: `session ${src.id} has no subagent ${agentId}` });

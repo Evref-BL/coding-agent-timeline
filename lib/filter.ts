@@ -9,6 +9,7 @@ import { parse, test, type ExpressionToken, type LiqeQuery, type TagToken } from
 import type { PageData } from "./data.ts";
 import { sessionWork } from "./session-work.ts";
 import { TOUCHES, USAGE_COST, shortId } from "./data-rules.ts";
+import { HOST_LABELS, hostLabel } from "./host-labels.ts";
 import { toolName } from "./tool-names.ts";
 import { OUTCOMES, OUTCOME_HELP, declinedOf, outcomeOf } from "./outcomes.ts";
 
@@ -72,25 +73,24 @@ export interface Field {
  * dashes: Opus 5.5, opus-5.5 and claude-opus-5-5 meet as opus-5-5. */
 const dashed = (s: string) => s.toLowerCase().replace(/[\s._/]+/g, "-");
 const distinct = (list: Iterable<string>) => [...new Set([...list].filter(Boolean))].sort();
-const HOSTS: Record<string, string> = { claude: "Claude Code", codex: "Codex" };
 
 /** The fields, in the order the help lists them. */
 export const FIELDS: readonly Field[] = [
   {
     name: "host",
     type: "text",
-    help: "the agent it ran in: claude (Claude Code) or codex (Codex)",
+    help: `the agent it ran in: ${Object.entries(HOST_LABELS)
+      .map(([k, v]) => `${k} (${v})`)
+      .join(", ")
+      .replace(/, ([^,]*)$/, " or $1")}`,
     norm: dashed,
     known: true,
-    of: (x, s) => {
-      const host = x.d.sessions[s].host ?? "claude";
-      return Object.hasOwn(HOSTS, host) ? HOSTS[host] : host;
-    },
+    of: (x, s) => hostLabel(x.d.sessions[s].host ?? "claude"),
   },
   {
     name: "app",
     type: "text",
-    help: "what it was started from: Claude Code's entrypoint, such as cli or claude-vscode, or Codex's client",
+    help: "what it was started from: Claude Code's entrypoint, such as cli or claude-vscode, or the client of Codex or Copilot",
     of: (x, s) => x.d.sessions[s].entry,
   },
   { name: "project", type: "text", help: "its project", of: (x, s) => x.d.projects[x.d.sessions[s].p] ?? "" },

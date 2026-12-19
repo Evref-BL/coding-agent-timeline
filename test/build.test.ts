@@ -48,7 +48,7 @@ test("the page, its data and the spans stay what they were", () => {
       .map((rs) => {
         const service = rs.resource.attributes.find((a: { key: string }) => a.key === "service.name").value.stringValue;
         const chat = rs.scopeSpans[0].spans.find((x: { name: string }) => x.name.startsWith("chat"));
-        const provider = chat?.attributes.find((a: { key: string }) => a.key === "gen_ai.provider.name").value
+        const provider = chat?.attributes.find((a: { key: string }) => a.key === "gen_ai.provider.name")?.value
           .stringValue;
         return `${service} ${provider ?? ""}`.trim();
       }),

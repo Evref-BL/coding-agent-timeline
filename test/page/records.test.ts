@@ -38,7 +38,9 @@ test("a session whose source tells of no request or result has an unknown cost a
     d.compactions = d.compactions!.filter((c) => c[1] !== 0);
     d.apiErrors = d.apiErrors!.filter((e) => e[1] !== 0);
   });
-  assert.match(await page.locator("#sub").innerText(), /at API prices \(not recorded for 1 session\)/);
+  // It, an older Copilot's session, which counts no tokens, and a Copilot
+  // session whose subagent's tokens Copilot kept to itself.
+  assert.match(await page.locator("#sub").innerText(), /at API prices \(not recorded for 3 sessions\)/);
   await press("All");
   // One session of them tells of no compaction: what the others' tell is all
   // that can be said.

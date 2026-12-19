@@ -38,7 +38,8 @@ Fix what Oxlint finds; turn a rule off only on its line, with the reason after
 The build reads the sessions through one boundary, `lib/sources.ts`, which
 each host's reader implements in `lib/hosts/`, listed by host in
 `lib/hosts/index.ts`: Claude Code's is `lib/hosts/claude.ts`, Codex's
-`lib/hosts/codex.ts`. A session's
+`lib/hosts/codex.ts`, Copilot's `lib/hosts/copilot.ts` and Antigravity's
+`lib/hosts/antigravity.ts`. A session's
 host is a field of it, and a host's format stays in its reader, so that
 another host's reader feeds the same build. A reader finds the host's
 sessions, `discover`: each with its host, its id whole, its transcript, its

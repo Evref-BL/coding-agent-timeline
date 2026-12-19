@@ -11,9 +11,10 @@ import type { Missing } from "./discovery.ts";
 import { BuildError } from "./errors.ts";
 import { packageVersion } from "./package-version.ts";
 import { SESSION_ID } from "./data-rules.ts";
-import { CONTRACT } from "./record-format.ts";
+import { CONTRACT, RECORD_TYPES } from "./record-format.ts";
 import type { RecordLine, SessionLine } from "./record-format.ts";
 import type { SourceRecord } from "./sources.ts";
+import { lacksOf } from "./records.ts";
 import { firstText, floatText } from "./text.ts";
 
 /** What records answers: the folder written to, how many sessions and
@@ -95,6 +96,13 @@ class SessionFile {
   private readonly session: Found;
   private lines: RecordLine[] = [];
   private written = false;
+  /** The types of record it holds, and those its first line says its
+   * source does not tell whole. */
+  private readonly types = new Set<string>();
+  private partial: string[] = [];
+  /** The types of record its source tells, as a records file's own does
+   * those it holds, and those it does not tell whole. */
+  private told?: { covers: string[]; lacking: Set<string> };
   /** Its requests, by their response, so that each is written once. */
   private readonly requests = new Map<string, RecordLine & { type: "usage" }>();
   /** Its calls, and those answered, by their ids: a host may write one
@@ -148,6 +156,7 @@ class SessionFile {
       this.requests.set(line.response, line);
     }
     this.records += 1;
+    this.types.add(line.type);
     this.lines.push(line);
   }
 
@@ -162,12 +171,32 @@ class SessionFile {
 
   private append(): void {
     const text = (xs: readonly object[]) => xs.map((x) => JSON.stringify(x) + "\n").join("");
+    if (!this.told) {
+      const s = this.session.source;
+      const covers = readerOf(s).covers(s);
+      const lacking = new Set(lacksOf(s, covers));
+      this.told = {
+        covers: RECORD_TYPES.filter((t) => covers.includes(t) || (t !== "turn" && !lacking.has(t))),
+        lacking,
+      };
+    }
+    // A type its source does not tell whole stays unknown where the file
+    // covers it, or holds some of it.
+    const { covers, lacking } = this.told;
+    const partial = RECORD_TYPES.filter((t) => lacking.has(t) && (covers.includes(t) || this.types.has(t)));
     if (!this.written) {
       fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
       fs.rmSync(this.file, { force: true });
-      fs.writeFileSync(this.file, text([this.head()]), { mode: 0o600 });
+      fs.writeFileSync(this.file, text([this.head(covers, partial)]), { mode: 0o600 });
       this.written = true;
+    } else if (partial.join() !== this.partial.join()) {
+      // A type its first line did not name came later: it names it now.
+      const had = fs.readFileSync(this.file, "utf8");
+      fs.writeFileSync(this.file, text([this.head(covers, partial)]) + had.slice(had.indexOf("\n") + 1), {
+        mode: 0o600,
+      });
     }
+    this.partial = partial;
     // A window's prompts keep their numbers in the whole session.
     if (this.cut) {
       const numbers = numbered([...(this.sent.get(this.session.id) ?? [])].map(([key, p]) => [key, p.t, p.n]));
@@ -185,7 +214,7 @@ class SessionFile {
     return this.window.since !== undefined || this.window.until !== undefined;
   }
 
-  private head(): SessionLine {
+  private head(covers: readonly string[], partial: readonly string[]): SessionLine {
     const s = this.session;
     // A window's file starts and ends with its records.
     const start = this.cut && this.first !== Infinity ? this.first : s.start;
@@ -198,7 +227,8 @@ class SessionFile {
       producer: { name: "coding-agent-timeline", version: packageVersion() },
       host: s.host,
       id: s.id,
-      covers: [...readerOf(s.source).covers(s.source)],
+      covers: [...covers],
+      ...(partial.length && { partial: [...partial] }),
       project: s.project,
       ...(title && { title }),
       ...(s.cwd && { cwd: s.cwd }),
@@ -251,6 +281,7 @@ function lineOf(r: SourceRecord): RecordLine | null {
         outcome: r.outcome,
         ...(r.content !== null && r.content !== undefined && { content: r.content }),
         ...given({ turn, subagent, run }),
+        ...(r.untold && { untold: true }),
       };
     }
     case "usage": {

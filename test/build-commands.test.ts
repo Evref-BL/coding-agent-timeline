@@ -20,6 +20,7 @@ import {
   ROOT,
   STUBS,
   alone,
+  atHome,
   expect,
   parse,
   run,
@@ -81,7 +82,10 @@ test("what the CLI says when it cannot build", async (t) => {
   await t.test("no sessions", () => {
     const r = run([], { env: alone(path.join(tmp, "nowhere")) });
     assert.equal(r.status, 1);
-    assert.equal(r.last, `no sessions in ${path.join(tmp, "nowhere", "projects")} or ${path.join(tmp, "no-codex")}`);
+    assert.equal(
+      r.last,
+      `no sessions in ${path.join(tmp, "nowhere", "projects")}, ${path.join(tmp, "no-codex")}, ${path.join(tmp, "no-copilot")} or ${path.join(tmp, "no-home", ".gemini", "antigravity-cli")}`,
+    );
   });
   // A mistake in the arguments answers in one line; --help gives the usage.
   await t.test("an option it does not know", () => {
@@ -348,18 +352,21 @@ test("the main agent's compactions and the API's errors keep their numbers and c
   assert.equal(r.status, 0, r.log);
   const data = parse(r.data);
   // A's compaction, not its subagent's; C's, asked for; the Codex thread's,
-  // which says no size. A's errors, its subagent's among them, and C's.
-  // Claude Code's, with what their summaries' requests would cost,
-  // estimated: their transcripts do not count them.
+  // which says no size; Copilot's, which Copilot started. A's errors, its
+  // subagent's among them, C's, and Antigravity's, which count no retries. Claude Code's compactions, with what their summaries'
+  // requests would cost, estimated: their transcripts do not count them.
+  // Copilot's counts its own.
   assert.deepEqual(data.compactions, [
     [901, 0, 0, 168000, 1.0599, 1],
     [105090, 5, 1, 120000, 0.7302, 1],
     [169206, 3, 0, 0],
+    [174665, 8, 0, 42000, 0.0044],
   ]);
   assert.deepEqual(data.apiErrors, [
     [43, 0, 1, 10, "ENOTFOUND"],
     [320, 0, 2, 10, "529"],
     [105630, 5, 1, 10, "ECONNRESET"],
+    [190808, 10, 1, 0, "503"],
   ]);
   assert.equal(r.data!.includes("The words of the compacted turn"), false);
   assert.equal(r.data!.includes("private host"), false);
@@ -379,12 +386,15 @@ test("each call says which subagent made it, and each subagent the call that sta
   const data = parse(r.data),
     call = (i: number, f: number) => data.calls[i * 8 + f];
   assert.equal(data.callAgents.length, data.calls.length / 8);
-  // A's subagent, started by the Agent call whose answer names its transcript.
+  // A's subagent, started by the Agent call whose answer names its
+  // transcript, and each other host's.
   assert.deepEqual(
     data.agents.map(([s, c]) => [data.sessions[s].id, data.tools[call(c, 5)], data.details[call(c, 6)]]),
     [
       ["aaaa1111", "Agent", "Look around"],
       ["0000c0de", "spawn_agent", "Check the marmalade"],
+      ["7c0b1001", "task", "Check the prices"],
+      ["8a6a0001", "invoke_subagent", "Find the parser's tests"],
     ],
   );
   assert.deepEqual(
@@ -392,6 +402,8 @@ test("each call says which subagent made it, and each subagent the call that sta
     [
       [0, "Grep"],
       [1, "exec_command"],
+      [2, "grep"],
+      [3, "grep_search"],
     ],
   );
   // A subagent's calls are those flagged as a subagent's, and no others.
@@ -402,6 +414,8 @@ test("each call says which subagent made it, and each subagent the call that sta
     [
       [0, "Find the totals", "The totals are in prices.md.", undefined],
       [1, "Check the marmalade", "Marmalade is listed.", undefined],
+      [2, "Check that each price in prices.md is a number", "Each price is a number.", undefined],
+      [3, "Find the parser's tests", "The tests are in ParserTest.", undefined],
     ],
   );
   // Its prompt is not the user's.
@@ -706,7 +720,7 @@ test("a report blanks secrets and emails, and writes the home folder ~", () => {
     .result("2026-11-05T10:00:06.000Z", "toolu_s01", `GITHUB_TOKEN=${token}\nDB_PASSWORD=hunter22`)
     .say("2026-11-05T10:00:10.000Z", [text(`Read ${env}.`)]);
   write(path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`), s.lines);
-  const r = run(["report", "--session", "latest"], { config: null, env: alone(config) });
+  const r = run(["report", "--session", "latest"], { config: null, env: { ...alone(config), ...atHome() } });
   assert.equal(r.status, 0, r.log);
   const packed = unpack(fs.readFileSync(path.join(r.dir, "report-eeee9999.html"), "utf8"))[0];
   for (const secret of [token, "jane.doe@", "hunter22", machine.HOME, JSON.stringify(machine.HOME).slice(1, -1)])
@@ -954,7 +968,10 @@ test("what report says when it cannot build", async (t) => {
       env: alone(path.join(tmp, "nowhere")),
     });
     assert.equal(r.status, 1);
-    assert.equal(r.last, `no sessions in ${path.join(tmp, "nowhere", "projects")} or ${path.join(tmp, "no-codex")}`);
+    assert.equal(
+      r.last,
+      `no sessions in ${path.join(tmp, "nowhere", "projects")}, ${path.join(tmp, "no-codex")}, ${path.join(tmp, "no-copilot")} or ${path.join(tmp, "no-home", ".gemini", "antigravity-cli")}`,
+    );
   });
 });
 
@@ -1241,7 +1258,7 @@ test("page keeps the calls whole when asked, blanked as a report's, and the rest
   );
   fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('"DEEP"', deep));
   const args = ["--session", sid],
-    env = alone(config);
+    env = { ...alone(config), ...atHome() };
   const plain = pageOf(args, env).data,
     { depth, ...whole } = pageOf([...args, "--depth"], env).data;
   assert.equal(plain.depth, undefined);

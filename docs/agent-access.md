@@ -37,8 +37,9 @@ in `lib/touched.ts`;
 
 ## Hosts
 
-The commands read Claude Code's sessions and Codex's threads alike, each
-named by a reference that starts with its host, `claude:` or `codex:`.
+The commands read the sessions of Claude Code, Codex, Copilot and
+Antigravity alike, each named by a reference that starts with its host:
+`claude:`, `codex:`, `copilot:` or `antigravity:`.
 Codex keeps its threads in `~/.codex`, or the folder `CODEX_HOME` names:
 `sessions/` and `archived_sessions/`, one rollout of JSON lines per
 thread, compressed with zstd or not, a long thread in several. A thread's
@@ -65,6 +66,52 @@ What Codex records is read as Claude Code's is:
   MCP call that Codex marked failed.
 - Codex names to the tools it runs no thread, so a Codex session's current
   turn is not left out of `calls` and `prs`.
+
+Copilot, as VS Code's agent host and the Copilot CLI run it, keeps a
+folder for each session in `~/.copilot/session-state`, or under
+`COPILOT_HOME`: its events, one JSON line each, and `workspace.yaml`, which
+gives its folder, its client and its title. An older Copilot wrote one
+`ID.jsonl` file a session. What Copilot records is read as Claude Code's
+is:
+
+- A turn is Copilot's interaction. A message sent to steer the agent as it
+  works is queued in its turn. What Copilot sends in the person's place, as
+  an autopilot's nudge, is the host's context.
+- A subagent is the one a `task` call started. Its records are in its
+  session's file; what it was told is the call's prompt.
+- A call failed where Copilot says so: a tool that did not succeed, or a
+  shell's exit code other than 0.
+- A request's tokens are those Copilot recorded of it. An older Copilot
+  recorded none, and a Copilot may keep a subagent's to itself: the
+  subagent's end then tells that it spent tokens. Such a session's cost is
+  unknown, not 0.
+- Copilot's background requests on a small model, such as to name a
+  session, are not counted: Copilot's own totals leave them out.
+- Copilot writes no failed request in its file.
+
+Antigravity's CLI, `agy`, keeps each conversation's steps in
+`~/.gemini/antigravity-cli/brain`, and the folder each worked in, its title
+and the conversation that started it in `conversation_summaries.db` beside
+it, which the commands read with Node's SQLite. A conversation that agy's
+summaries do not name has no folder, so no project. What agy records is
+read as Claude Code's is:
+
+- agy names no turn, call or request, and the commands name each by its
+  step. A turn is named by its prompt's step, such as
+  `antigravity:CONVERSATION/s0`. A call is named by the step that made it
+  and its place there, such as `s8.1`, from when it is made. A call's
+  result is the next result after it, in the order of the steps. In agy's
+  own files, the step of a call's result names the call too: a page and
+  records files keep no steps.
+- A subagent is a conversation of its own, started by an `invoke_subagent`
+  call whose result names it; its records are in the turn that was open
+  when it started. Its records' ids start with the first 8 characters of
+  its own id and a dot, as `antigravity:CONVERSATION/SUBAGENT/8a6a0002.s1.0`.
+- A call failed where agy says so: an error, or a command's exit code other
+  than 0. Its time is to the second, when its tool started; its result's,
+  when it ended.
+- agy writes no compaction, and does not say how many tokens a model
+  reasoned with.
 
 ## Where it looks
 
@@ -118,7 +165,8 @@ Where no session started in the folder or under it, `scope` says so in
     no filter.
   - A number that a session's source does not tell is unknown, not 0, and
     passes no comparison: Codex's transcripts tell of no API error, so
-    `errors:0` keeps none of its threads.
+    `errors:0` keeps none of its threads; an older Copilot counts no
+    tokens, so `cost:>=0` keeps none of its sessions.
   - A filter of `host` alone reads no transcript. Any other field reads
     the sessions' transcripts as a page does: `--since` makes it read
     fewer.
@@ -403,13 +451,16 @@ between them:
   Where the command's status is not the check's, how it ended is
   `unclear`: a pipe after it, as `npm test | tail`, unless `pipefail` is
   set; a command after it but for `&&`, as `npm test || echo FAIL`; a loop
-  in the command; or a run in the background, asked by its call or after a
-  timeout. A
-  plugin may read how its tool's check ended from its answer, as Pharo's
-  `test_run` says how many tests failed.
+  in the command; a run in the background, asked by its call or after a
+  timeout; or a command whose host does not tell how it ended: Copilot's
+  without an exit code, agy's it stopped waiting for. A later call that
+  reads how such a command ended, as agy's `command_status`, does not settle
+  the check. A plugin may read how its tool's check ended from its answer,
+  as Pharo's `test_run` says how many tests failed.
 - A call edited the work where it did not fail and either wrote a file in
   the folder its session started in, wherever the call ran, or is a
-  plugin's tool that changes code. A file
+  plugin's tool that changes code. Where that folder is not known, any file
+  is the work but the hosts' own, as their plans and memory. A file
   outside that folder, as a scratch file or the agent's memory, is not the
   work.
 - A repeat is a later call of the same agent, in the same turn, among its
@@ -495,7 +546,9 @@ reads and reads again kept.
 A call's files are those its arguments name:
 
 - a file tool's: Claude Code's Read, Edit, Write, Grep and the like, Codex's
-  patches, a moved file's new name too, and the tools of the MCP servers of
+  patches, a moved file's new name too, Copilot's `view`, `edit` and
+  `grep`, Antigravity's `read_file`, `write_to_file` and `grep_search`, and
+  the tools of the MCP servers of
   this machine's files, such as `filesystem`'s `read_file`;
 - a shell command's, where its words name them plainly: `cat`, `head`,
   `sed -n` and the like read; `rg`, `grep`, `find` and `ls` search the paths
@@ -558,7 +611,7 @@ tell why some work cost what it did. Each row and the total give:
   and `webSearch` where the requests searched the web. A kind with no tokens
   is left out;
 - `reasoning`: of the output, the tokens the model reasoned with, where the
-  host says how many, as Codex and Claude Code do;
+  host says how many, as Claude Code, Codex and Copilot do;
 - `context`: the mean and the largest input a request sent, in tokens: what
   it read from the cache, wrote to it, and the rest;
 - `agents`: how many made them, the sessions' own agents and their
@@ -988,7 +1041,7 @@ Writes the timeline page of the sessions in scope and answers where it is,
 the address that opens it, the window it holds and what it holds. Give the
 person the address: the page holds their prompts, and is theirs to open.
 
-- **Sessions**: the sessions in scope, Claude Code's and Codex's, as
+- **Sessions**: the sessions in scope, of every host, as
   `sessions` finds them; with `--repo NAME`, owner/name or name, those whose
   calls ran on that repository's pull requests, or created one, as `prs`
   places them; `unanswered` names the folders that did not answer, as
@@ -1155,6 +1208,11 @@ subagent, `codex:THREAD/SUBAGENT/RECORD`, its id the subagent thread's.
 Where Codex gave a message no id, as it did before version 0.142, the
 message is named by `o` and its ordinal, the number Codex gives each item
 of a thread's history, such as `codex:019a…/o31`.
+
+Copilot's sessions are named from `copilot:`, their records by the ids
+Copilot gives them, a turn by its interaction's, and a subagent by the id
+Copilot gives it. Antigravity's are named from `antigravity:`, their
+records by their steps: see [Hosts](#hosts).
 
 A fork's transcript copies its parent's records with their ids. A copied
 record is the session's that wrote it first: its reference names that

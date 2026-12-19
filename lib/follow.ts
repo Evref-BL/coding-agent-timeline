@@ -90,7 +90,14 @@ export const same = (looked: Looked, at: Position): boolean =>
 
 /** How many bytes before where a file was read to must be as they were for
  * the file to have only grown. */
-const TAIL = 4096;
+export const TAIL = 4096;
+
+/** The hash tailOf gives of the bytes before a place in a file: `bytes`,
+ * the last TAIL of them, or all where the file has fewer. */
+export const tailHash = (bytes: Buffer): string =>
+  createHash("sha1")
+    .update(bytes.subarray(Math.max(0, bytes.length - TAIL)))
+    .digest("base64url");
 
 /** A hash of the bytes of a file before `upto`, its last few thousand: the
  * same where the file only grew since. */
@@ -105,7 +112,7 @@ export function tailOf(file: string, upto: number): string {
       if (got === 0) break;
       n += got;
     }
-    return createHash("sha1").update(buf.subarray(0, n)).digest("base64url");
+    return tailHash(buf.subarray(0, n));
   } finally {
     fs.closeSync(fd);
   }

@@ -93,8 +93,8 @@ test("a valid filter counts its kept sessions, without changing the field size",
   await page.fill("#filter", "host:codex");
   await page.locator("#filter").press("Enter");
   const count = page.locator(".filter-count");
-  assert.equal(await count.innerText(), "2 of 9");
-  assert.equal(await page.locator("#filter").getAttribute("title"), "2 of 9 sessions kept");
+  assert.equal(await count.innerText(), "2 of 13");
+  assert.equal(await page.locator("#filter").getAttribute("title"), "2 of 13 sessions kept");
   assert.equal(await page.locator("#filter").evaluate((el) => el.getBoundingClientRect().width), width);
   // The query's text stops before the count.
   const room = await page.locator("#filter").evaluate((el) => {
@@ -391,7 +391,7 @@ test("an export is a page of its own, holding only what its view shows", async (
   usePage(await open(file));
   try {
     await expectView("export");
-    assert.match((await view()).sub, /^4 sessions · /);
+    assert.match((await view()).sub, /^6 sessions · /);
   } finally {
     await page.close();
     usePage(main);

@@ -1,11 +1,13 @@
 // The machine the build's tests run on: a home with git repositories and the
-// Claude Code transcripts of the sessions that worked in them, holding every
+// transcripts of the sessions of each host that worked in them, holding every
 // kind of record the build reads. Paths stay out of the calls' arguments and
 // results, so that the build's output is the same wherever the fixture is.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { makeAntigravity } from "./antigravity.ts";
 import { makeCodex } from "./codex.ts";
+import { makeCopilot } from "./copilot.ts";
 
 /** A transcript's record, or a line of it that is not JSON. */
 type Rec = Record<string, unknown>;
@@ -28,6 +30,7 @@ export function makeFixture(root: string): Record<string, string> {
     USERPROFILE: home,
     CLAUDE_CONFIG_DIR: config,
     CODEX_HOME: path.join(root, "codex"),
+    COPILOT_HOME: path.join(root, "copilot"),
     XDG_CACHE_HOME: path.join(root, "cache"),
     TZ: "Europe/Paris",
     GIT_CONFIG_GLOBAL: gitconfig,
@@ -39,6 +42,8 @@ export function makeFixture(root: string): Record<string, string> {
   fs.writeFileSync(path.join(work, "lab", ".pharo-agent", "config.json"), JSON.stringify({ defaultImage: "lab-dev" }));
   transcripts(config, work, home, sha);
   makeCodex(env.CODEX_HOME, work, sha.quince);
+  makeCopilot(env.COPILOT_HOME, work);
+  makeAntigravity(path.join(home, ".gemini", "antigravity-cli"), work);
   toolEvidence(root, home);
   return env;
 }

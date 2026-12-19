@@ -30,6 +30,7 @@ import { COUNTED } from "../sources.ts";
 import { compareStrings, isDict, lstrip } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
+import { eachLine, mtime, reasonOf, str, valueAt } from "./lines.ts";
 
 /** Where Codex keeps its threads. */
 const home = (): string => process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
@@ -101,7 +102,6 @@ function bytes(locator: string, head?: number): Buffer {
   return pages.length === 1 ? bytesOfFile(pages[0]) : Buffer.concat(pages.map((p) => bytesOfFile(p)));
 }
 
-const str = (v: unknown) => (typeof v === "string" && v ? v : null);
 /** The thread a call that starts a subagent started, which its output names:
  * null for another call, or an output that names none. */
 function spawned(tool: string | null, output: unknown): string | null {
@@ -176,14 +176,6 @@ function rollouts(dir: string, into: string[] = []): string[] {
   }
   return into;
 }
-
-const mtime = (file: string) => {
-  try {
-    return fs.statSync(file).mtimeMs / 1000;
-  } catch {
-    return 0;
-  }
-};
 
 const FORMAT_NAME = "codex-rollout-jsonl";
 
@@ -526,16 +518,6 @@ const TIME_KEY = Buffer.from('"timestamp":"'),
   ROLE_KEY = Buffer.from('"role":"');
 const HEAD_BYTES = 600;
 
-/** The value of the key `key` that starts at or after `from` in the first
- * bytes of a line, and where it ends; "" and -1 where none does. */
-function valueAt(line: Buffer, key: Buffer, from: number): [string, number] {
-  const i = line.subarray(0, HEAD_BYTES + key.length).indexOf(key, from);
-  if (i < 0) return ["", -1];
-  const start = i + key.length,
-    end = line.indexOf(34, start);
-  return end < 0 ? ["", -1] : [line.toString("latin1", start, end), end];
-}
-
 /** A line's type, its payload's, and a message's role, read from its first
  * bytes without parsing it. */
 type Kinds = [string, string, string];
@@ -690,18 +672,6 @@ function noteFailed(line: Buffer, into: Set<string>): void {
     if (item && typeof item.id === "string" && nestedCall(item)?.failed) into.add(item.id);
   } catch {
     // Not JSON: its own read counts it.
-  }
-}
-
-/** Each line of a buffer, with its number from 1, until `fn` answers false. */
-function eachLine(buf: Buffer, fn: (line: Buffer, n: number) => void | boolean): void {
-  for (let at = 0, n = 1; at < buf.length; n++) {
-    let end = buf.indexOf(10, at);
-    if (end < 0) end = buf.length;
-    let to = end;
-    if (to > at && buf[to - 1] === 13) to--;
-    if (to > at && fn(buf.subarray(at, to), n) === false) return;
-    at = end + 1;
   }
 }
 
@@ -910,9 +880,6 @@ function firstWritten(copies: Copies, ordinal: number, depth = 0): number | null
   const up = depth < 16 ? copiesOf(copies.from, depth + 1) : null;
   return up && ordinal <= up.until ? firstWritten(up, ordinal, depth + 1) : copies.writtenAt(ordinal);
 }
-
-/** Why a file could not be read: its error's code, else its message. */
-const reasonOf = (e: unknown) => (e as NodeJS.ErrnoException).code ?? (e as Error).message;
 
 /** The order threads are read and handed on in: by creation, a fork after
  * the thread it was forked from. */

@@ -11,7 +11,7 @@ export const KINDS: Kind[] = [
   { n: "Web", c: "k4" },
   { n: "Other", c: "k5" },
 ];
-// Claude Code's tools, and Codex's after them.
+// Claude Code's tools, then Codex's, Copilot's and Antigravity's.
 const SHELL = new Set([
   "Bash",
   "BashOutput",
@@ -22,6 +22,16 @@ const SHELL = new Set([
   "write_stdin",
   "shell",
   "local_shell",
+  "bash",
+  "powershell",
+  "read_bash",
+  "write_bash",
+  "stop_bash",
+  "list_bash",
+  "run_command",
+  "command_status",
+  "send_command_input",
+  "read_terminal",
 ]);
 export const FILES = new Set([
   "Read",
@@ -35,6 +45,25 @@ export const FILES = new Set([
   "LS",
   "apply_patch",
   "view_image",
+  "view",
+  "edit",
+  "create",
+  "str_replace_editor",
+  "glob",
+  "grep",
+  "rg",
+  "read_file",
+  "view_file",
+  "view_file_outline",
+  "view_code_item",
+  "write_to_file",
+  "write_file",
+  "edit_file",
+  "replace_file_content",
+  "multi_replace_file_content",
+  "grep_search",
+  "find_by_name",
+  "list_dir",
 ]);
 const AGENTS = new Set([
   "Agent",
@@ -49,8 +78,14 @@ const AGENTS = new Set([
   "resume_agent",
   "wait_agent",
   "close_agent",
+  "task",
+  "read_agent",
+  "write_agent",
+  "list_agents",
+  "invoke_subagent",
+  "manage_subagents",
 ]);
-const WEB = new Set(["WebFetch", "WebSearch", "web_search"]);
+const WEB = new Set(["WebFetch", "WebSearch", "web_search", "web_fetch", "read_url_content", "search_web"]);
 // The calls that wait for the user's answer: a question, Codex's included, a
 // plan's approval, a branch the desktop app proposes.
 const ASKS = new Set(["AskUserQuestion", "request_user_input", "ExitPlanMode", "mcp__ccd_directory__propose_branch"]);
@@ -142,11 +177,28 @@ export function callReader(plugins: Plugin[]): CallReader {
       if (d != null) return d;
     }
     if (name === "Bash") return brief(inp.command);
+    if (Object.hasOwn(COMMANDS, name)) return brief(shellOf(name, inp) ?? "");
     if (FILES.has(name)) {
-      const p = show(or(inp.file_path, inp.path, inp.pattern, ""));
+      // Antigravity names its files' arguments in capitals.
+      const p = show(
+        or(
+          inp.file_path,
+          inp.path,
+          inp.Path,
+          inp.AbsolutePath,
+          inp.TargetFile,
+          inp.SearchPath,
+          inp.SearchDirectory,
+          inp.DirectoryPath,
+          inp.pattern,
+          inp.Pattern,
+          "",
+        ),
+      );
       return p.includes("/") ? baseName(p) : cut(p, 60) + (cut(p, 60).length < p.length ? "…" : "");
     }
-    if (name === "Agent" || name === "Task") return brief(inp.description, 60);
+    if (name === "Agent" || name === "Task" || name === "task") return brief(inp.description, 60);
+    if (name === "invoke_subagent") return brief(or(inp.Prompt, inp.TypeName, ""), 60);
     if (name === "exec_command") return brief(inp.cmd);
     if (name === "shell" || name === "local_shell")
       return brief(Array.isArray(inp.command) ? inp.command.at(-1) : inp.command);
@@ -159,8 +211,10 @@ export function callReader(plugins: Plugin[]): CallReader {
     if (name === "request_user_input")
       return brief(Array.isArray(inp.questions) && isDict(inp.questions[0]) ? inp.questions[0].question : "", 60);
     if (name === "Skill") return typeof inp.skill === "string" ? inp.skill : "";
-    if (name === "WebFetch") return brief(inp.url, 70);
+    if (name === "WebFetch" || name === "web_fetch") return brief(inp.url, 70);
+    if (name === "read_url_content") return brief(inp.Url, 70);
     if (name === "WebSearch") return brief(inp.query, 70);
+    if (name === "search_web") return brief(or(inp.Query, inp.query, ""), 70);
     // Codex's web search: what it searched for, else the page it opened or
     // what it looked for in one.
     if (name === "web_search")
@@ -187,12 +241,25 @@ export function callReader(plugins: Plugin[]): CallReader {
   return { toolLabel, detailOf, pluginFields };
 }
 
-/** The shell command a call ran: a Bash call's, Codex's exec_command's, or
- * the argument vector of a command Codex's exec tool ran, its script where
- * a shell was given one; null for any other call. */
+/** The argument that holds the command of the tools of Copilot and
+ * Antigravity that run one shell command. */
+const COMMANDS: Readonly<Record<string, string>> = {
+  bash: "command",
+  powershell: "command",
+  run_command: "CommandLine",
+};
+
+/** The shell command a call ran: a Bash call's, Codex's exec_command's, the
+ * argument vector of a command Codex's exec tool ran, its script where a
+ * shell was given one, or the command of another host's tool that runs one;
+ * null for any other call. */
 export function shellOf(name: string | null, input: unknown): string | null {
-  if (name !== "Bash" && name !== "exec_command") return null;
   const inp = (input !== null && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  if (name !== null && Object.hasOwn(COMMANDS, name)) {
+    const command = inp[COMMANDS[name]];
+    return typeof command === "string" ? command : null;
+  }
+  if (name !== "Bash" && name !== "exec_command") return null;
   if (typeof inp.command === "string") return inp.command;
   if (typeof inp.cmd === "string") return inp.cmd;
   const argv = Array.isArray(inp.cmd) ? inp.cmd : Array.isArray(inp.command) ? inp.command : null;

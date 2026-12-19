@@ -18,6 +18,7 @@ import { calls, events } from "../lib/work.ts";
 import type { CallsAnswer } from "../lib/work.ts";
 import { makeFixture } from "./fixture/make.ts";
 import { packData, unpackData } from "../lib/page-file.ts";
+import { readPage } from "../lib/page-source.ts";
 
 // The machine's answers come from the CLI, run in the fixture's zone; the
 // page's are read here, so this process takes the same zone.
@@ -126,10 +127,24 @@ test("a report's turn shows as the machine shows it, its messages named by their
   );
 });
 
+test("a whole timeline lacks the usage its Copilot sessions' transcripts lack", () => {
+  const lacking = readPage(timeline).data.sessions.filter((s) => s.lacks?.includes("usage"));
+  assert.deepEqual(
+    lacking.map((s) => s.host),
+    ["copilot", "copilot"],
+  );
+  const a = found<SessionsAnswer>(sessions({ page: timeline }));
+  assert.ok(a.scope.lacks?.includes("usage of 2 sessions"), JSON.stringify(a.scope));
+});
+
 test("a whole timeline holds no call ids: its calls are numbered in the page", () => {
   const a = found<CallsAnswer>(calls({ page: timeline, limit: 100 }));
   const all = a.calls!;
-  assert.deepEqual(a.scope, { page: timeline, sessions: a.scope.sessions, lacks: ["depth", "ids"] });
+  assert.deepEqual(a.scope, {
+    page: timeline,
+    sessions: a.scope.sessions,
+    lacks: ["depth", "ids", "usage of 2 sessions"],
+  });
   assert.equal(all.length, a.total!.calls);
   assert.ok(all.every((c) => /\/call-\d+$/.test(c.ref)));
   const numbers = all.map((c) => Number(c.ref.split("-").at(-1)));

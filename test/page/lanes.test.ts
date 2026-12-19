@@ -606,8 +606,8 @@ test("the panel's Lanes lists the lanes in view, busiest first, with their S and
   assert.match(await mixer.innerText(), /28 min · 13 calls · 3 failed · \$0\.88/);
   await mixer.locator("[data-mg=sessions]").nth(1).click();
   await page.waitForFunction(() => document.querySelector<HTMLElement>("#stats")!.innerText.includes("10TOOL CALLS"));
-  assert.equal(await page.locator("[data-sec=mixer] .mix.off").count(), 8, "the others are not dimmed");
+  assert.equal(await page.locator("[data-sec=mixer] .mix.off").count(), 9, "the others are not dimmed");
   await page.locator("[data-sec=mixer] [data-mg=sessions]").nth(1).click();
-  await page.waitForFunction(() => document.querySelector<HTMLElement>("#stats")!.innerText.includes("49TOOL CALLS"));
+  await page.waitForFunction(() => document.querySelector<HTMLElement>("#stats")!.innerText.includes("62TOOL CALLS"));
   assert.deepEqual(errors, []);
 });

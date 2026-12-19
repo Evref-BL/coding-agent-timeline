@@ -59,7 +59,7 @@ const A = "aaaa1111-0000-4000-8000-000000000001",
 const sid = (n: number) => `${(0xc0de0000 + n).toString(16)}-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ref = (id: string, ...rest: string[]) => [`claude:${id}`, ...rest].join("/");
 
-let tmp: string, home: string, proj: string, projects: string, codexHome: string;
+let tmp: string, home: string, proj: string, projects: string, codexHome: string, copilotHome: string;
 const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 const transcript = (cwd: string, id: string) => path.join(projects, folderOf(cwd), `${id}.jsonl`);
 const at = (...parts: string[]) => path.join(home, ...parts);
@@ -86,10 +86,13 @@ before(() => {
   const env = makeFixture(path.join(tmp, "machine"));
   projects = path.join(env.CLAUDE_CONFIG_DIR, "projects");
   process.env.CLAUDE_CONFIG_DIR = env.CLAUDE_CONFIG_DIR;
-  // The fixture's Codex threads are codex.test.ts's: these read Claude
-  // Code's alone.
+  // The fixture's other hosts' sessions are their own tests': these read
+  // Claude Code's alone. Antigravity keeps its own in the home folder.
   process.env.CODEX_HOME = path.join(tmp, "no-codex");
+  process.env.COPILOT_HOME = path.join(tmp, "no-copilot");
+  process.env.HOME = process.env.USERPROFILE = path.join(tmp, "no-home");
   codexHome = env.CODEX_HOME;
+  copilotHome = env.COPILOT_HOME;
   home = env.HOME;
   proj = at("proj");
   for (const d of ["proj/sub", "proj/deeper/nowhere", "proj-old", "empty/inner"])
@@ -1179,8 +1182,8 @@ interface Numbered {
 /** Checks that show numbers the prompts of `data` as the page does, and
  * names each by its number, with the transcripts of `homes`; how many it
  * checked. */
-function numbersAgree(data: Numbered, homes: { CLAUDE_CONFIG_DIR: string; CODEX_HOME: string }): number {
-  const kept = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
+function numbersAgree(data: Numbered, homes: Record<string, string>): number {
+  const kept = Object.fromEntries(Object.keys(homes).map((k) => [k, process.env[k]]));
   Object.assign(process.env, homes);
   try {
     return agreeing(data);
@@ -1232,7 +1235,13 @@ describe("prompt numbers", () => {
     const data = JSON.parse(
       fs.readFileSync(path.join(import.meta.dirname, "fixture", "expected", "local", "data.json"), "utf8"),
     ) as Numbered;
-    const checked = numbersAgree(data, { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR!, CODEX_HOME: codexHome });
+    const checked = numbersAgree(data, {
+      CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR!,
+      CODEX_HOME: codexHome,
+      COPILOT_HOME: copilotHome,
+      HOME: home,
+      USERPROFILE: home,
+    });
     assert(checked > 5, `only ${checked} prompts checked`);
   });
 
@@ -1323,8 +1332,9 @@ describe("prompt numbers", () => {
     });
     assert.equal(r.status, 0, r.stderr);
     const data = JSON.parse(fs.readFileSync(path.join(out, ".data.json"), "utf8").replace(/^[^{]*/, "")) as Numbered;
-    const kept = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
-    Object.assign(process.env, { CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR, CODEX_HOME: env.CODEX_HOME });
+    const homes = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "HOME", "USERPROFILE"];
+    const kept = Object.fromEntries(homes.map((k) => [k, process.env[k]]));
+    Object.assign(process.env, Object.fromEntries(homes.map((k) => [k, env[k]])));
     try {
       const ns = found<OutlineAnswer>(show(ref(named))).items.map((x) => x.n);
       assert.deepEqual(ns, [1, 2]);

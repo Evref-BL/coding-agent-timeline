@@ -1,12 +1,13 @@
 The recent sessions, the last active first:
   0000f0f0  2026-11-05 11:00  lab                       Try the jam in the lab
+  8a6a0003  2026-11-04 17:30  shop                      What does the shop sell?
+  7c0b1002  2026-11-04 17:00  lab                       Which parser is loaded?
+  8a6a0001  2026-11-04 15:05  lab                       Parser tests
   abcd7777  2026-11-04 13:00  lab                       Is the parser still there?
+  7c0b1001  2026-11-04 10:31  shop                      Pear jam on the list
   eeee5555  2026-11-04 10:00  Probe · work              Run the tools
   dddd4444  2026-11-04 09:05  Chat scratch 2026-11-04   What does the shop sell?
   0000c0de  2026-11-04 09:00  shop                      Price the jams and damsons
   cccc3333  2026-11-03 15:32  lab                       Parser loader
-  ffff6666  2026-11-02 13:00  shop                      Another way to list the prices
-  bbbb2222  2026-11-02 12:40  shop                      Fix the totals �
-  aaaa1111  2026-11-02 10:21  shop                      Price list
 
 Build one's report: coding-agent-timeline report --session <id>

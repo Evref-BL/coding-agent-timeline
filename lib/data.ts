@@ -90,11 +90,13 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       host: z
         .string()
         .regex(HOST_NAME, { error: "expected a host's name: lower-case letters, digits and -" })
-        .describe("the host it ran in, whose name its references start with: codex for Codex; claude where absent")
+        .describe(
+          "the host it ran in, whose name its references start with: codex for Codex, copilot for Copilot, antigravity for Antigravity; claude where absent",
+        )
         .optional(),
       title: text("its title, as its host names it, or empty"),
       p: index("projects", "its project"),
-      entry: text("what it was started from: Claude Code's entrypoint, such as cli, or Codex's client"),
+      entry: text("what it was started from: Claude Code's entrypoint, such as cli, or Codex's or Copilot's client"),
       a: time("when it started"),
       b: time("when it ended: its last record"),
       cost: z.number().min(0).describe("what its model requests would cost at API list prices, in US dollars"),
@@ -110,7 +112,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         "what its source does not tell: types of record, such as usage, or api-error of a Codex thread, and a records file's fields, such as usage.cacheRead; unknown, not 0",
       ).optional(),
     })
-    .describe("a session of Claude Code, or a thread of Codex");
+    .describe("a session of an agent host: Claude Code's, a thread of Codex, Copilot's, a conversation of Antigravity");
 
   const agentText = {
     a: text("the agent's answer: what it wrote after its last call in the turn").optional(),
@@ -384,7 +386,7 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
       host: z
         .string()
         .regex(HOST_NAME, { error: "expected a host's name: lower-case letters, digits and -" })
-        .describe("the session's host: codex for Codex; claude where absent")
+        .describe("the session's host: codex, copilot or antigravity; claude where absent")
         .optional(),
       g: recordId("a subagent of the session, by its id").optional(),
       p: recordId("a turn, or a subagent's prompt, by its prompt's id").optional(),

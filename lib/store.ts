@@ -33,6 +33,7 @@ import { told } from "./sources.ts";
 import { tailOf } from "./follow.ts";
 import type { Following } from "./follow.ts";
 import type { Coverage, ReadResult, Session, SessionSource, SourceReader, SourceRecord } from "./sources.ts";
+import { sqlite } from "./sqlite.ts";
 import { compactionRequests } from "./telemetry.ts";
 import { compareStrings } from "./text.ts";
 
@@ -94,7 +95,10 @@ export function keepsContent(content: unknown): boolean {
 export function lean(r: SourceRecord): SourceRecord {
   if (r.type !== "result" || r.outcome !== "ok" || r.content == null || keepsContent(r.content)) return r;
   const opening = openingOf(textOf(r.content));
-  return { ...r, content: (r.tool?.startsWith("mcp__") || BACKGROUND.test(opening)) && opening ? opening : null };
+  return {
+    ...r,
+    content: (r.tool?.startsWith("mcp__") || BACKGROUND.test(opening)) && opening ? opening : null,
+  };
 }
 
 // --- Records, small ----------------------------------------------------------
@@ -192,20 +196,6 @@ function unpack(part: Uint8Array, locator: string, n: number): SourceRecord[] {
 }
 
 // --- The database ------------------------------------------------------------
-
-/** SQLite as this Node has it, or null. Node 22 warns on each run that it
- * is new, on the error output of every command; that warning is left out. */
-function sqlite(): typeof import("node:sqlite") | null {
-  const was = Object.getOwnPropertyDescriptor(process, "emitWarning")!;
-  process.emitWarning = () => {};
-  try {
-    return process.getBuiltinModule?.("node:sqlite") ?? null;
-  } catch {
-    return null;
-  } finally {
-    Object.defineProperty(process, "emitWarning", was);
-  }
-}
 
 // A file's number, `ino`, is kept as a real: Windows gives some larger than
 // those SQLite gives back from an integer.
@@ -638,9 +628,17 @@ const STORE = /^sessions-[\w.+-]+\.db$/;
  * commands. Each version of this package has its own, which another that
  * runs on the machine, as in a plugin, would else read anew each time. */
 export function storeFile(): string | null {
+  const dir = keptFolder();
+  return dir && path.join(dir, `sessions-${packageVersion()}.db`);
+}
+
+/** The folder a command keeps what the next may use in: the store, and
+ * what a reader learned of its files; null where nothing is kept between
+ * commands. */
+export function keptFolder(): string | null {
   const given = process.env[CACHE_ENV];
   if (given === "off") return null;
-  return path.join(given ? path.resolve(given) : cacheDir(), `sessions-${packageVersion()}.db`);
+  return given ? path.resolve(given) : cacheDir();
 }
 
 const inodeOf = (file: string): number | null => {

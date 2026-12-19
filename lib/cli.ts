@@ -174,9 +174,9 @@ blanked, as a best effort. Its export, in the page, saves what you tick of it as
 
 const timelineHelp = () => `${timelineSynopsis()}
 
-Builds timeline.html in the current folder: every Claude Code session and
-Codex thread on this machine, the commits, pull requests and releases they led
-to, and what the plugins named in the folder's config.json add. The page and .data.json hold
+Builds timeline.html in the current folder: every session of Claude Code,
+Codex, Copilot and Antigravity on this machine, the commits, pull requests and
+releases they led to, and what the plugins named in the folder's config.json add. The page and .data.json hold
 your prompts: keep them on this machine.
 
 options:

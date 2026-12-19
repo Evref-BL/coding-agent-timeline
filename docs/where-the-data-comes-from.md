@@ -21,15 +21,53 @@
   only its running counts, and a request is each count where the thread's
   total grew. A call the user stopped ends when Codex says it did, not when
   its output was written.
-- **What is kept of both:** what each transcript holds, in
+- **Copilot sessions:** the events Copilot writes for each session, as VS
+  Code's agent host and the Copilot CLI run it, in
+  `~/.copilot/session-state`, or under `COPILOT_HOME`, read as Claude Code's
+  transcripts are: see [Hosts](agent-access.md#hosts). Each session's
+  `workspace.yaml` gives its folder, its client and its title. A subagent is
+  the one a `task` call started, the call's description naming its row; its
+  events are in its session's file, and what it was told is the call's
+  prompt. A model request's tokens are those Copilot recorded of it. An
+  older Copilot recorded none, and a Copilot may keep a subagent's to
+  itself, which the subagent's end then tells: such a session's cost is
+  unknown, not 0.
+  Copilot's background requests on a small model, such as to name a
+  session, are not counted, as Copilot's own totals leave them out. A
+  compaction counts its own request, unless a usage record counts it too,
+  and says the tokens before it. It says it was asked for where Copilot
+  says what started it, or where it was asked for with words of focus.
+  Copilot writes no failed request. What Copilot writes only to show
+  progress, and a checkpoint's copies of earlier events, are not read.
+- **Antigravity conversations:** the steps that Antigravity's CLI, `agy`,
+  writes for each conversation, in `~/.gemini/antigravity-cli/brain`. The
+  folder each worked in, its title and the conversation that started it are
+  read from agy's `conversation_summaries.db`, with Node's SQLite; a
+  conversation it does not name has no folder, so no project. The commands
+  write nothing beside that database. While agy writes it, they read a copy
+  of it, in a temporary folder only your user can read, and delete the copy
+  at once. A command stopped as it read leaves its copy: a command that
+  reads the database some minutes later deletes it. agy names no turn, call
+  or request: each is named by its step, a call by the step that made it and
+  its place there. A call's result is the next result after it, in the order
+  of the steps. A subagent is a conversation of its own, which an
+  `invoke_subagent` call started and its result names; its records are in
+  the turn open when it started. A step's time is to the second. A result
+  starts with when its tool started and ended, which are its call's times,
+  not its output. agy counts each request's input, cache reads and output,
+  not its reasoning, and writes no compaction.
+- **What is kept of every host's:** what each transcript holds, in
   `sessions-<version>.db` in the cache folder
   (`~/.cache/coding-agent-timeline`, `XDG_CACHE_HOME` or `LOCALAPPDATA` where
   set). The first command reads the transcripts; the next ones read again
   only those that changed. It holds prompts and calls, so only your user can
   read it, and its size follows your transcripts'. The transcripts stay the
   source: delete it at any time, and the next command makes it again.
-  `CODING_AGENT_TIMELINE_CACHE` names another folder for it, or is `off` to
-  keep none.
+  Beside it, `copilot-scans.json` keeps what discovery found in each Copilot
+  file, its subagents and whether it counts their tokens, so that the next
+  command reads only what was added to a file since.
+  `CODING_AGENT_TIMELINE_CACHE` names another folder for both, or is `off`
+  to keep neither.
 - **A report's evidence:** read when the report is built, so it says how the
   machine is then: the system and processor, and the agent's version from the
   transcript. The rest is what the tools that ran give it, which the timeline
@@ -62,14 +100,15 @@
   `lib/cost.ts`), added to its session and to the turn it belongs to, which
   keeps it by kind (input, written to the cache, read from it, output) and
   its subagents' part apart. The output holds the reasoning, as it is billed;
-  where the host says how much, as Codex and Claude Code do, the turn keeps
-  that too. A response written in several parts is counted once, at the
+  where the host says how much, as Claude Code, Codex and Copilot do, the
+  turn keeps that too. A response written in several parts is counted once, at the
   largest of each count. Claude
   Code's own counter (`cost-state`) carries a parent's cost into its forks and
   resumes, so it is not read; on unforked sessions the two agree within a few
   percent. OpenAI's models are priced at its standard tier, a prompt past
   its long-prompt threshold at its long-prompt rates; a model its page does
-  not list has no price: its requests show, its cost does not. The page
+  not list has no price: its requests show, its cost does not. So has any
+  other provider's model, such as the Gemini models Antigravity runs. The page
   holds the prices of the models the data names, and their sources,
   [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing)
   and [OpenAI's](https://developers.openai.com/api/docs/pricing).
@@ -118,8 +157,10 @@
 - **Compactions and API errors:** Claude Code's `compact_boundary` records of
   the main agent, their time, whether asked for and the tokens before; and its
   `api_error` records, their time, attempt, retries allowed and reason, the
-  HTTP status or the connection's error code. The text they hold, the
-  compacted turn's prompt or an error's message, is not kept.
+  HTTP status or the connection's error code. Copilot's compactions, and
+  Antigravity's failed requests, the same where they say it; Antigravity
+  does not say how many retries were allowed. The text they hold,
+  the compacted turn's prompt or an error's message, is not kept.
 - **Call details:** one short label a call, what it acts on: a shell
   command, a file's name, a subagent's description; for another
   tool, the first text among its common arguments (a name, a class, a path, a
@@ -142,10 +183,13 @@ time`, `Output:`); the message is read after them, and a shell's exit code
 `--spans` also writes the calls and model requests as an agent host's
 OpenTelemetry spans, by the GenAI conventions, in `spans/host.jsonl`, for any
 tool that reads OTLP JSON. Each session's spans name its host as their
-service, `claude-code` or `codex`, and its models' provider. The spans hold each call's arguments, long strings
-cut: keep the file on your machine like the page.
+service, `claude-code`, `codex`, `copilot` or `antigravity`, and its models'
+provider where the host has one: Anthropic for Claude Code, OpenAI for
+Codex. The spans hold each call's arguments, long strings cut: keep the
+file on your machine like the page.
 
-Not read yet: OpenCode sessions.
+Not read yet: OpenCode sessions, the chats VS Code keeps itself, outside
+its agent host, and the conversations of the Antigravity editor.
 
 ## How sure each link is
 
