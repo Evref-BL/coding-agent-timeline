@@ -114,7 +114,8 @@ test("a story tells what each session and subagent said, called and made", () =>
   const story = storyOf(data);
   assert.deepEqual(story.actors, [
     { name: "Fix the basket", host: "claude", project: "shop" },
-    { name: "Review the basket", of: 0, host: "claude", project: "shop" },
+    // Done when the call that started it was answered.
+    { name: "Review the basket", of: 0, done: (t0 + 16) * 1000, host: "claude", project: "shop" },
     { name: "Session", host: "codex", project: "shop" },
   ]);
   assert.deepEqual(
@@ -327,6 +328,12 @@ test("captions keep up with the film, however much was said", () => {
   const film = filmOf({ ...many, said, to: 400 * 60_000 });
   assert.equal(film.captions.at(-1)?.text, "Step 399 is done.");
   for (const { at, from } of film.captions) assert.ok(timeOf(film, from - 4100) <= at, "a caption comes soon after");
+});
+
+test("a subagent whose starting call is not answered is not done", () => {
+  const d = shop();
+  d.calls[1 * 8 + 4] = 4;
+  assert.equal(storyOf(d as unknown as PageData).actors[1].done, null);
 });
 
 test("a subagent's answer comes after its work, where the data do not say when", () => {

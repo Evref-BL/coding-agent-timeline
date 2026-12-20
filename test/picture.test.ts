@@ -191,3 +191,58 @@ test("a session and its resource leave the stage after an hour of rest, and come
   // Two cards fit: the stage does not scroll.
   assert.equal(stageEnd(film, frame, positionOf(film, t0 + 2 * hour)), frame.bottom);
 });
+
+test("a subagent stays while the call that started it runs, and a call of hours keeps its session", () => {
+  const hour = 3_600_000;
+  const film = filmOf({
+    from: t0,
+    to: t0 + 3 * hour,
+    actors: [
+      { name: "Session 0", host: "claude", project: "shop" },
+      { name: "Helper", of: 0, done: null, host: "claude", project: "shop" },
+    ],
+    things: [{ name: "image-0", one: "image", life: [] }],
+    kinds: ["images"],
+    calls: [
+      { actor: 0, tool: "Agent", from: t0, to: undefined },
+      { actor: 1, tool: "Bash", from: t0 + 1000, to: t0 + 2000 },
+      { actor: 0, tool: "evaluate", thing: 0, from: t0 + 3000, to: t0 + 2 * hour },
+    ],
+    said: [],
+    made: [],
+  });
+  const frame = frameOf();
+  const at = (time: number) => {
+    const page = writing();
+    drawPart(page.canvas, "stage", film, positionOf(film, time), look, frame, frame.bottom);
+    return page.texts;
+  };
+  // Between its calls, and at the end, the subagent works: the call that started it is not answered.
+  for (const time of [t0 + 1.5 * hour, t0 + 3 * hour]) {
+    const texts = at(time);
+    assert.ok(texts.includes("Helper"), String(time - t0));
+    assert.ok(!texts.some((text) => text.endsWith("done")));
+  }
+  // An hour and a half into a call of two hours, its session and its image are there.
+  const during = at(t0 + 1.5 * hour);
+  assert.ok(during.includes("Session 0") && during.includes("image-0"));
+});
+
+test("a resource fades out as it leaves, and is not drawn once gone", () => {
+  const hour = 3_600_000;
+  const film = filmOf({
+    ...story(1),
+    to: t0 + 3 * hour,
+    calls: [{ actor: 0, tool: "evaluate", thing: 0, from: t0, to: t0 + 500 }],
+    made: [],
+  });
+  const frame = frameOf();
+  const leaves = positionOf(film, t0 + 500 + hour);
+  const drawn = (position: number) => {
+    const page = writing();
+    drawPart(page.canvas, "stage", film, position, look, frame, frame.bottom);
+    return page.texts.includes("image-0");
+  };
+  assert.ok(drawn(leaves - 100));
+  for (const after of [100, 200, 300]) assert.ok(!drawn(leaves + after), `${after} ms after`);
+});

@@ -408,10 +408,12 @@ export function Player({
   // Live, from when it reaches its end until it is moved or paused: what comes
   // in the meantime plays faster, the further it is behind.
   const [chasing, setChasing] = useState(livesFirst);
-  const live = chasing && playing;
+  const live = chasing && playing && follows;
   useEffect(() => {
-    if (ended && follows && playing) setChasing(true);
-  }, [ended, follows, playing]);
+    if (ended && follows && playing && !chasing) setChasing(true);
+    // A film that no longer follows the present is no longer live.
+    if (!follows && chasing) setChasing(false);
+  }, [ended, follows, playing, chasing]);
   useEffect(() => onState?.(playing, speed, live), [onState, playing, speed, live]);
   useEffect(() => {
     if (!playing) return;
@@ -421,9 +423,11 @@ export function Player({
       if (!going) return;
       const passed = Math.min(now - before, 250);
       before = now;
+      // The film shown, which may be newer than this loop until its effects run.
+      const { length } = latestRef.current.film;
       setPosition((p) => {
-        const behind = film.length - p;
-        return Math.min(p + passed * speed * (chasing ? Math.max(1, behind / CATCH_MS) : 1), film.length);
+        const behind = length - p;
+        return Math.min(p + passed * speed * (chasing && follows ? Math.max(1, behind / CATCH_MS) : 1), length);
       });
       env.requestAnimationFrame(next);
     };
@@ -431,7 +435,7 @@ export function Player({
     return () => {
       going = false;
     };
-  }, [playing, speed, film, chasing]);
+  }, [playing, speed, chasing, follows]);
   // Where it follows the present, it waits at its end for what comes; a live one always does.
   useEffect(() => {
     if (ended && !follows && !chasing) setPlaying(false);
@@ -441,7 +445,8 @@ export function Player({
     paint(parts.current, film, look, position);
   }, [film, look, position]);
   // Only a move tells the time: a cut that does not reach the time keeps it, for the next.
-  useEffect(() => {
+  // It tells it as it is shown, for new data that comes before the next frame.
+  useLayoutEffect(() => {
     if (position !== cut.start) onAt?.(timeOf(film, position));
   }, [film, position, onAt, cut]);
   const repaint = () => {

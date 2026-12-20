@@ -148,6 +148,6 @@ test("Film… saves what the replay shows, at the time it shows", async () => {
   assert.ok(Number(await film.getByLabel("Position").inputValue()) > 0, `from ${shown}`);
   await film.locator("[data-a=close]").click();
   await page.waitForFunction(() => !document.querySelector<HTMLDialogElement>("dialog.filmView")?.open);
-  assert.equal(await page.evaluate(() => document.activeElement!.id), "replayBtn");
+  assert.equal(await page.evaluate(() => document.activeElement!.getAttribute("data-a")), "film");
   assert.deepEqual(errors, []);
 });

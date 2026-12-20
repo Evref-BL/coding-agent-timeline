@@ -37,7 +37,8 @@ export function openReplay(time?: number) {
     playing: follows,
     speed: 1,
     live: follows,
-    focus: true,
+    focus: PLAY,
+    scroll: 0,
   });
 }
 /** Gives the timeline its place back, and the focus the button, where the replay had it. */
@@ -47,6 +48,15 @@ export function leaveReplay() {
   if (inside) $("replayBtn").focus();
 }
 export const toggleReplay = (time?: number) => (replayShown.value === null ? openReplay(time) : leaveReplay());
+
+/** The replay's controls that can have the focus, the first the one it opens on. */
+const CONTROLS = ["[data-a=play]", "[data-a=film]", "[type=range]", "select", ".parts"];
+const PLAY = CONTROLS[0];
+/** Which of them has the focus, if one does. */
+function focused(): string | null {
+  const active = env.active();
+  return active && $("replay").contains(active) ? (CONTROLS.find((control) => active.matches(control)) ?? null) : null;
+}
 
 /** Where the replay is, as its player tells it. */
 const now = { at: 0, playing: false, speed: 1, live: false };
@@ -59,9 +69,15 @@ export interface CarriedReplay {
   live: boolean;
   /** When this core's data was built, in milliseconds since 1970. */
   built: number;
-  focus: boolean;
+  focus: string | null;
+  scroll: number;
 }
-const where = (): CarriedReplay => ({ ...now, built: built * 1000, focus: $("replay").contains(env.active()) });
+const where = (): CarriedReplay => ({
+  ...now,
+  built: built * 1000,
+  focus: focused(),
+  scroll: env.query<HTMLElement>("#replay .parts")?.scrollTop ?? 0,
+});
 /** Where it was as the core last put away what it had open, which comes before it hands over. */
 let left: CarriedReplay | null = null;
 export function carryReplay(): CarriedReplay | null {
@@ -71,8 +87,8 @@ export function carryReplay(): CarriedReplay | null {
  * from when that core's data was built, at the latest: what came since is
  * seen to happen. */
 export function resumeReplay(carried: CarriedReplay) {
-  const { at, playing, speed, live, built: before, focus } = carried;
-  showReplay({ at: live && Number.isFinite(before) ? Math.min(at, before) : at, playing, speed, live, focus });
+  const { at, playing, speed, live, built: before, focus, scroll } = carried;
+  showReplay({ at: live && Number.isFinite(before) ? Math.min(at, before) : at, playing, speed, live, focus, scroll });
 }
 
 function ReplayView() {
@@ -82,8 +98,12 @@ function ReplayView() {
     $("replay").hidden = opening === null;
     // The counts and the legend are the timeline's: the replay takes their room.
     env.rootClass("replaying", opening !== null);
-    // The replay takes the timeline's place, and the focus with it.
-    if (opening?.focus) env.query<HTMLElement>("#replay .play")?.focus();
+    // The replay takes the timeline's place, and the focus with it; the
+    // replay of new data, the focus and the scroll the one before had. The
+    // picture has painted its parts, as tall as they are, before.
+    if (opening?.focus) env.query<HTMLElement>(`#replay ${opening.focus}`)?.focus();
+    const parts = opening?.scroll ? env.query<HTMLElement>("#replay .parts") : null;
+    if (parts) parts.scrollTop = opening!.scroll;
   }, [opening]);
   return opening && <Replay key={opening.id} opening={opening} />;
 }
@@ -127,7 +147,7 @@ function Replay({ opening }: { opening: Opening }) {
         data-a="film"
         aria-haspopup="dialog"
         title="Save what is in view as a video or a page, or share it by a link. It holds what Export keeps"
-        onClick={() => openFilm(makeExport().data, $("replayBtn"), false, timeRef.current)}
+        onClick={(e) => openFilm(makeExport().data, e.currentTarget, false, timeRef.current)}
       >
         Film…
       </button>

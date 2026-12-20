@@ -187,32 +187,34 @@ function indexOf(film: Film): Index {
   }
   const said = actors.map((): number[] => []);
   for (const { at, actor } of film.story.said) said[actor].push(at);
+  // A call that is not answered runs to the end.
+  const usedBy = ({ from, to = film.story.to }: StoryCall) => [from, to] as const;
   for (const [place, actor] of actors.entries()) {
     const calls = index.byActor[place].map((call) => film.calls[call]);
-    const times = [...calls.flatMap(({ from, to = from }) => [from, to]), ...said[place]].sort((a, b) => a - b);
+    const used = [...calls.map(usedBy), ...said[place].map((at) => [at, at] as const)];
     const spans: [number, number][] = [];
     index.spans.push(spans);
-    if (times.length === 0) continue;
-    const last = calls.at(-1);
+    if (used.length === 0) continue;
     if (actor.of !== undefined) {
-      // A subagent whose last call is not answered still works.
+      // A subagent works until the call that started it is answered; where
+      // the data does not say, until its calls are.
+      const first = Math.min(...used.map(([from]) => from)),
+        last = Math.max(...used.map(([, to]) => to));
       const leaves =
-        last && last.to === undefined
+        actor.done === null || (actor.done === undefined && calls.some(({ to }) => to === undefined))
           ? Infinity
-          : Math.max(last?.shown[1] ?? 0, positionOf(film, times.at(-1)!)) + STAYS_MS;
-      spans.push([Math.min(calls[0]?.shown[0] ?? Infinity, positionOf(film, times[0])), leaves]);
+          : Math.max(positionOf(film, last), positionOf(film, actor.done ?? 0)) + STAYS_MS;
+      spans.push([Math.min(calls[0]?.shown[0] ?? Infinity, positionOf(film, first)), leaves]);
       if (leaves < Infinity) index.done[actor.of].push(leaves);
       continue;
     }
-    spans.push(...whileUsed(film, times));
+    spans.push(...whileUsed(film, used));
   }
   for (const places of index.byThing)
     index.thingSpans.push(
       whileUsed(
         film,
-        places
-          .flatMap((place) => [film.calls[place].from, film.calls[place].to ?? film.story.to])
-          .sort((a, b) => a - b),
+        places.map((place) => usedBy(film.calls[place])),
       ),
     );
   for (const each of index.done) each.sort((a, b) => a - b);
@@ -220,21 +222,21 @@ function indexOf(film: Film): Index {
   return index;
 }
 
-/** When what is used at these times of the story, in order, is on the stage, as
- * positions: while it is used, and an hour after, as long as the film lasts. */
-function whileUsed(film: Film, times: readonly number[]): [number, number][] {
+/** When what is used from and to these times of the story is on the stage,
+ * as positions: while it is used, and an hour after, as long as the film lasts. */
+function whileUsed(film: Film, used: readonly (readonly [from: number, to: number])[]): [number, number][] {
   const spans: [number, number][] = [];
   const close = (start: number, end: number) =>
     spans.push([positionOf(film, start), end + REST_MS >= film.story.to ? Infinity : positionOf(film, end + REST_MS)]);
-  if (times.length === 0) return spans;
-  let start = times[0],
-    end = times[0];
-  for (const time of times) {
-    if (time - end > REST_MS) {
+  const sorted = [...used].sort(([a], [b]) => a - b);
+  if (sorted.length === 0) return spans;
+  let [start, end] = sorted[0];
+  for (const [from, to] of sorted) {
+    if (from - end > REST_MS) {
       close(start, end);
-      start = time;
+      start = from;
     }
-    end = Math.max(end, time);
+    end = Math.max(end, to);
   }
   close(start, end);
   return spans;
@@ -309,6 +311,10 @@ export function drawPart(
 }
 
 /** How tall `count` cards are with their headers alone, at the smallest they get. */
+/** How much of a card shows: it fades in as it comes and out as it leaves. */
+const alphaOf = ({ since, until }: Card, position: number) =>
+  Math.max(0, Math.min(since === 0 ? 1 : (position - since) / MOVE_MS, (until - position) / MOVE_MS, 1));
+
 const leastFor = (count: number) => (count === 0 ? 0 : (count * (LEAST + GAP) - GAP) * FLOOR);
 
 /** Where the stage of a picture of `frame`'s size ends at a position: at the
@@ -319,10 +325,11 @@ export function stageEnd(film: Film, frame: Frame, position: number): number {
     spans.reduce((sum, each) => sum + (spanAt(each, position) ? 1 : 0), 0);
   const actors = there(index.spans),
     things = there(index.thingSpans);
-  // Under the resources, the last commits and pull requests that are listed at least.
+  // The last commits and pull requests that are listed at least: under the
+  // resources, else from the top of their column.
   const made = upTo(film.story.made, timeOf(film, position), ({ at }) => at),
     listed = Math.min(made, LISTED),
-    list = things && listed && MORE + 4 + listHeight(listed);
+    list = listed && (things ? MORE + 4 + listHeight(listed) : listHeight(listed) - 9);
   return Math.ceil(Math.max(frame.bottom, STAGE.top + leastFor(actors), STAGE.top + leastFor(things) + list));
 }
 
@@ -621,7 +628,8 @@ function drawStage(canvas: Canvas, film: Film, at: Moment, c: Colours, bottom: n
     heading(story.actors.length > 1 ? "Agents" : "Agent", columns.left.x, STAGE.top - 9);
   if (things.length > 0) heading(story.kinds.join(", "), columns.right.x, STAGE.top - 9);
   const cards = [...placedActors.cards, ...placedThings.cards];
-  for (const { card, box } of cards) card.place(box);
+  // What has faded out has no place to wire to.
+  for (const { card, box } of cards) if (alphaOf(card, position) > 0) card.place(box);
   drawWires(
     canvas,
     index.wires.filter(({ from }) => from <= position),
@@ -632,12 +640,10 @@ function drawStage(canvas: Canvas, film: Film, at: Moment, c: Colours, bottom: n
     c,
   );
   for (const { card, box, scale } of cards) {
+    const alpha = alphaOf(card, position);
+    if (alpha <= 0) continue;
     canvas.save();
-    canvas.globalAlpha = Math.min(
-      card.since === 0 ? 1 : (position - card.since) / MOVE_MS,
-      (card.until - position) / MOVE_MS,
-      1,
-    );
+    canvas.globalAlpha = alpha;
     round(canvas, box, 10 * scale);
     canvas.fillStyle = c.card;
     canvas.fill();
