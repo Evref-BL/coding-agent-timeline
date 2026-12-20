@@ -2,14 +2,14 @@
 // dimension and either side of a time, the same of a page as of the
 // machine, and what it says of arguments it cannot take.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { sessions } from "../lib/access.ts";
 import type { SessionsAnswer } from "../lib/access.ts";
-import { report } from "../lib/cli.ts";
-import { compare } from "../lib/compare.ts";
+import { compare, scopeWork } from "../lib/compare.ts";
 import type { CompareAnswer } from "../lib/compare.ts";
 import { ArgumentError } from "../lib/errors.ts";
 import { page } from "../lib/page.ts";
@@ -177,7 +177,7 @@ describe("summary", { skip: scripts }, () => {
     assert.equal(projects.length, all.total!.projects);
   });
 
-  test("answers of a page as of this machine, whatever the scope", async () => {
+  test("answers of a page as of this machine, whatever the scope, but for git and GitHub", async () => {
     const written = (await page({ all: true, out: path.join(tmp, "page.html") })) as PageAnswer;
     for (const o of [
       { all: true },
@@ -188,23 +188,205 @@ describe("summary", { skip: scripts }, () => {
       { all: true, until: at("2026-11-03T12:00:00Z") },
       { all: true, since: at("2026-11-02T10:00:00Z"), until: at("2026-11-04T00:00:00Z") },
     ] as SummaryOptions[]) {
+      const turns = (a: SummaryAnswer) =>
+        [a.total!, ...a.rows!.filter((r) => r.sessions > 0)].map((x) => {
+          const { commits: _c, prs: _p, merged: _m, releases: _r, ...rest } = x;
+          return rest;
+        });
       const mine = answer({ ...o, by: ["project"] }),
         paged = answer({ ...o, all: undefined, page: written.page, by: ["project"] });
-      assert.deepEqual(paged.total, mine.total, JSON.stringify(o));
-      assert.deepEqual(paged.rows, mine.rows, JSON.stringify(o));
+      assert.deepEqual(turns(paged), turns(mine), JSON.stringify(o));
+      // A page holds what its build kept, of its own repositories and time.
+      assert.ok(mine.total!.commits! > 0, JSON.stringify(o));
+      for (const k of ["commits", "prs", "merged", "releases"])
+        assert.ok(!(k in paged.total!), `${k} ${JSON.stringify(o)}`);
     }
   });
 
-  test("says nothing of what git or GitHub did not answer", async () => {
-    const without = (await page({ all: true, github: false, out: path.join(tmp, "no-github.html") })) as PageAnswer;
-    const paged = answer({ page: without.page }).total!;
-    assert.ok(paged.commits! > 0);
-    assert.ok(!("prs" in paged) && !("merged" in paged) && !("releases" in paged));
-    const file = path.join(tmp, "report.html");
-    assert.equal(await report(["--session", "aaaa1111", "--out", file]), 0);
-    const reported = answer({ page: file }).total!;
-    assert.ok(reported.prompts > 0);
-    assert.ok(!("commits" in reported) && !("prs" in reported) && !("releases" in reported));
+  test("counts a turn whose requests went unrecorded, its cost unknown", async () => {
+    const codex = answer({ all: true, filter: "host:codex" }).total!;
+    // Codex's two turns: one with its requests, one with none recorded.
+    assert.deepEqual([codex.prompts, codex.requests, codex.unknown], [2, 1, 1]);
+    // Each call of the fixture is in a person's turn.
+    const written = (await page({ all: true, out: path.join(tmp, "every-call.html") })) as PageAnswer;
+    assert.equal(answer({ all: true }).total!.calls, written.calls);
+  });
+
+  test("says nothing of commits and pull requests where no session of the time read them", () => {
+    const empty = answer({ all: true, since: at("2026-11-02T13:30:00Z"), until: at("2026-11-02T16:30:00Z") }).total!;
+    assert.equal(empty.sessions, 0);
+    assert.ok(!("commits" in empty) && !("prs" in empty) && !("merged" in empty) && !("releases" in empty));
+  });
+
+  test("counts the merge, in the asking session's current turn, of a pull request it opened before", () => {
+    const until = at("2026-11-03T00:00:00Z");
+    const all = answer({ all: true, until }).total!,
+      asked = answer({ all: true, until, current: "aaaa1111-0000-4000-8000-000000000001" }).total!;
+    // #8, opened in that turn, is left out; #7, opened before it and merged
+    // during it, counts.
+    assert.deepEqual([asked.prs, asked.merged], [all.prs! - 1, all.merged]);
+  });
+
+  test("counts the releases of the repositories a narrower scope worked in, in the time", () => {
+    const until = at("2026-11-03T00:00:00Z");
+    const releases = (o: SummaryOptions) => answer({ ...o, until }).total!.releases;
+    // example/shop's release, the afternoon #7 was merged.
+    assert.equal(releases({ session: "aaaa1111" }), 1);
+    // A session of the shop that worked then, but made no commit or pull
+    // request, made none of it.
+    const since = at("2026-11-02T10:00:00Z");
+    assert.equal(releases({ all: true, since }), 1);
+    assert.equal(releases({ session: "ffff6666", since }), 0);
+  });
+
+  test("counts every pull request of the person with --all, in a repository no folder holds too", () => {
+    // example/tea#3, opened on the 10th, has no checkout on the machine.
+    const since = at("2026-11-04T00:00:00Z");
+    const prs = (until: string) => answer({ all: true, since, until: at(until) }).total!.prs;
+    assert.equal(prs("2026-11-12T00:00:00Z"), prs("2026-11-10T00:00:00Z")! + 1);
+    // compare keeps those of the repositories git holds, as a page does.
+    const tea = (whole: boolean) => {
+      const work = scopeWork({ all: true, since }, true, whole);
+      return "data" in work && (work.data.prs ?? []).some((p) => p.r === "example/tea");
+    };
+    assert.deepEqual([tea(false), tea(true)], [false, true]);
+    // And git in the folders of the sessions active then: "tools" is
+    // worked in the day after.
+    const repos = (whole: boolean) => {
+      const work = scopeWork(
+        { all: true, since: at("2026-11-03T13:59:00Z"), until: at("2026-11-03T14:01:00Z") },
+        true,
+        whole,
+      );
+      return "data" in work ? work.data.repos?.includes("tools") : undefined;
+    };
+    assert.deepEqual([repos(false), repos(true)], [false, true]);
+  });
+
+  test("counts a release once where git and GitHub name its repository in two cases", () => {
+    const until = at("2026-11-03T00:00:00Z");
+    const before = answer({ all: true, until }).total!.releases;
+    // The shop's origin as one may type it; GitHub answers any case.
+    const shop = path.join(process.env.HOME!, "work", "shop");
+    const origin = execFileSync("git", ["remote", "get-url", "origin"], { cwd: shop, encoding: "utf8" }).trim();
+    const forges = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "fixture", "forges.json"), "utf8"));
+    forges.github.releases["Example/Shop"] = forges.github.releases["example/shop"];
+    const file = path.join(tmp, "forges-case.json");
+    fs.writeFileSync(file, JSON.stringify(forges));
+    const env = { FIXTURE_FORGES: process.env.FIXTURE_FORGES, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME };
+    execFileSync("git", ["remote", "set-url", "origin", "git@github.com:Example/Shop.git"], { cwd: shop });
+    Object.assign(process.env, { FIXTURE_FORGES: file, XDG_CACHE_HOME: fs.mkdtempSync(path.join(tmp, "cache-")) });
+    try {
+      assert.equal(answer({ all: true, until }).total!.releases, before);
+    } finally {
+      execFileSync("git", ["remote", "set-url", "origin", origin], { cwd: shop });
+      for (const [k, v] of Object.entries(env))
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    }
+  });
+
+  test("counts a release once, under any name of a repository renamed", () => {
+    const until = at("2026-11-03T00:00:00Z"),
+      since = at("2026-11-02T10:00:00Z");
+    const releases = (o: SummaryOptions) => answer({ ...o, until }).total!.releases;
+    // The shop's clone names it as it was called; GitHub answers both names.
+    const shop = path.join(process.env.HOME!, "work", "shop");
+    const origin = execFileSync("git", ["remote", "get-url", "origin"], { cwd: shop, encoding: "utf8" }).trim();
+    const forges = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "fixture", "forges.json"), "utf8"));
+    forges.github.releases["example/shop-old"] = forges.github.releases["example/shop"];
+    const file = path.join(tmp, "forges-renamed.json");
+    fs.writeFileSync(file, JSON.stringify(forges));
+    const env = { FIXTURE_FORGES: process.env.FIXTURE_FORGES, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME };
+    execFileSync("git", ["remote", "set-url", "origin", "git@github.com:example/shop-old.git"], { cwd: shop });
+    Object.assign(process.env, { FIXTURE_FORGES: file, XDG_CACHE_HOME: fs.mkdtempSync(path.join(tmp, "cache-")) });
+    try {
+      assert.equal(releases({ all: true }), 1);
+      // A session that made commits only, in the clone of the old name.
+      assert.equal(releases({ session: "bbbb2222", since }), 1);
+    } finally {
+      execFileSync("git", ["remote", "set-url", "origin", origin], { cwd: shop });
+      for (const [k, v] of Object.entries(env))
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    }
+  });
+
+  test("counts the same commits, pull requests and releases in every time zone", () => {
+    // Pull requests and releases about midnight in Tokyo (15:00Z), Paris
+    // (23:00Z) and Los Angeles (08:00Z), and one opened the day before.
+    const forges = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "fixture", "forges.json"), "utf8"));
+    const pr = (number: number, createdAt: string, mergedAt: string) => ({
+      ...forges.github.prs[0],
+      id: `PR_zone${number}`,
+      number,
+      url: `https://github.com/example/shop/pull/${number}`,
+      createdAt,
+      mergedAt,
+      closedAt: mergedAt,
+      state: "MERGED",
+      repository: { nameWithOwner: "example/shop" },
+    });
+    forges.github.prs.push(
+      pr(201, "2026-11-02T15:30:00Z", "2026-11-02T16:30:00Z"),
+      pr(202, "2026-11-02T23:30:00Z", "2026-11-03T00:30:00Z"),
+      pr(203, "2026-11-03T07:30:00Z", "2026-11-03T08:30:00Z"),
+      pr(204, "2026-11-01T22:00:00Z", "2026-11-03T09:00:00Z"),
+    );
+    const release = (tag: string, at: string) => ({
+      ...forges.github.releases["example/shop"][0],
+      tag_name: tag,
+      published_at: at,
+      html_url: `https://github.com/example/shop/releases/tag/${tag}`,
+    });
+    forges.github.releases["example/shop"].push(
+      release("z1", "2026-11-02T23:30:00Z"),
+      release("z2", "2026-11-03T07:30:00Z"),
+    );
+    const file = path.join(tmp, "forges-zones.json");
+    fs.writeFileSync(file, JSON.stringify(forges));
+    const env = {
+      FIXTURE_FORGES: process.env.FIXTURE_FORGES,
+      XDG_CACHE_HOME: process.env.XDG_CACHE_HOME,
+      TZ: process.env.TZ,
+    };
+    process.env.FIXTURE_FORGES = file;
+    try {
+      const counted = (tz: string, since: string) => {
+        Object.assign(process.env, { TZ: tz, XDG_CACHE_HOME: fs.mkdtempSync(path.join(tmp, "cache-")) });
+        const t = answer({ all: true, since: at(since), until: at("2026-11-05T00:00:00Z") }).total!;
+        return [t.commits, t.prs, t.merged, t.releases];
+      };
+      for (const since of ["2026-11-02T15:00:00Z", "2026-11-02T23:00:00Z", "2026-11-03T08:00:00Z"]) {
+        const utc = counted("UTC", since);
+        for (const tz of ["Asia/Tokyo", "Europe/Paris", "America/Los_Angeles"])
+          assert.deepEqual(counted(tz, since), utc, `${tz} from ${since}`);
+      }
+    } finally {
+      for (const [k, v] of Object.entries(env))
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    }
+  });
+
+  test("says nothing of commits and releases where git did not answer", () => {
+    const bin = fs.mkdtempSync(path.join(tmp, "bin-")),
+      cache = fs.mkdtempSync(path.join(tmp, "cache-"));
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\n[ "$1" = log ] && exit 128\nexec "${real}" "$@"\n`, {
+      mode: 0o755,
+    });
+    const env = { PATH: process.env.PATH, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME };
+    Object.assign(process.env, { PATH: [bin, env.PATH].join(path.delimiter), XDG_CACHE_HOME: cache });
+    try {
+      const total = answer({ all: true }).total!;
+      assert.ok(total.prompts > 0 && total.prs! > 0);
+      assert.ok(!("commits" in total) && !("releases" in total));
+    } finally {
+      for (const [k, v] of Object.entries(env))
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    }
   });
 
   test("says nothing of pull requests and releases where GitHub could not be read on this machine", () => {

@@ -49,8 +49,17 @@ export function sessionsData(
     ...(feed && { also: feed.onRecord, beside: feed.sources }),
   });
   // A session that holds no prompt or call is in no page.
+  // Then nothing places git's commits or the forges': none is read.
   if (![...read.sessions.values()].some((s) => ids.has(s.id) && s.start !== null))
-    return { t0: 0, projects: [], sessions: [], prompts: [], tools: [], calls: [] };
+    return {
+      t0: 0,
+      projects: [],
+      sessions: [],
+      prompts: [],
+      tools: [],
+      calls: [],
+      ...(forges && { unread: ["git", "github"] }),
+    };
   const placed = placeSessions(read.sessions, { session: null, page, from: null, to: null });
   const turns = placeTurns(read, placed);
   const calls = placeCalls(read, placed, turns, {
@@ -89,7 +98,7 @@ export function sessionsData(
     data.commits = joined.commits;
     data.prs = joined.prs;
     data.releases = joined.releases;
-    if (joined.unread.length) data.unread = joined.unread;
+    data.unread = joined.unread;
     if (feed) addEffort(data.prs, placed, fed(feed, read.known));
   }
   return data;

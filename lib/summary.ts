@@ -29,8 +29,8 @@ export interface SummaryOptions extends Scope {
 }
 
 /** What the work of a time came to: times in seconds, to the tenth, and
- * costs in US dollars at API list prices, to the hundredth of a cent, so
- * that rows and sides add up to their total. `unknown` counts the turns
+ * costs in US dollars at API list prices, each prompt's to the tenth of a
+ * cent, so that rows and sides add up to their total. `unknown` counts the turns
  * whose cost, tokens or requests are not known, which count as 0: a model
  * with no price, or a source that does not tell them. */
 export interface Figures {
@@ -107,7 +107,7 @@ export function summary(o: SummaryOptions): SummaryAnswer | Missing {
     if (o.since !== undefined && o.split <= o.since) throw new ArgumentError("takes a time after --since", "split");
     if (o.until !== undefined && o.split >= o.until) throw new ArgumentError("takes a time before --until", "split");
   }
-  const work = scopeWork(o, false);
+  const work = scopeWork(o, false, true);
   if ("missing" in work) return work.missing;
   const { got, active, data, inSessions, inScope, asking, asker, askedAt } = work;
   const t0 = data.t0;
@@ -144,38 +144,52 @@ export function summary(o: SummaryOptions): SummaryAnswer | Missing {
     if (turn) units.push({ what: "subagent", s: turn.s, t: startOf(turn) });
   }
   // The person's commits and pull requests, and the releases, each by its
-  // own time: from the time asked for, or else from the first session's
-  // start, as the forges are read from then. Where the scope is every
+  // own time, as git and GitHub answer on this machine now: a page holds
+  // only what its build kept of its own repositories and time, so none is
+  // counted from one. In the time asked for, from the first session's start
+  // and to the last one's end where it is not. Where the scope is every
   // session, all of them, under the session in scope that made one; else
-  // those its sessions made, and the releases of the repositories where they
-  // made a commit or opened a pull request. Not those of the asking
-  // session's current turn, which has not ended.
-  const every = (o.all || o.page !== undefined) && !o.project && !o.session && !o.filter;
-  const first = Math.min(...data.sessions.flatMap((s, i) => (inSessions[i] ? [s.a] : [])));
-  const lo = o.since === undefined ? first : o.since - t0,
-    hi = o.until === undefined ? Infinity : o.until - t0;
+  // those its sessions made. Then the releases of the repositories where
+  // those counted are. Not those the asking session made in its current
+  // turn, which has not ended, nor the merge of a pull request it opened
+  // then.
+  const every = o.all && !o.project && !o.session && !o.filter;
+  const own = data.sessions.filter((_, i) => inSessions[i]);
+  const lo = o.since === undefined ? Math.min(...own.map((s) => s.a)) : o.since - t0,
+    hi = o.until === undefined ? Math.max(...own.map((s) => s.b)) + 1 : o.until - t0;
   const inTime = (t: number | null | undefined): t is number => t !== null && t !== undefined && t >= lo && t < hi;
   const mine = (s: number) => s >= 0 && inSessions[s];
-  const counts = (s: number, t: number | null | undefined): t is number =>
-    inTime(t) && !(s >= 0 && s === asker && t >= askedAt) && (every || mine(s));
+  const current = (s: number, t: number) => s >= 0 && s === asker && t >= askedAt;
+  const counts = (s: number, t: number | null | undefined, opened = t): t is number =>
+    inTime(t) && !current(s, opened!) && (every || mine(s));
   const madeBy = (s: number) => (mine(s) ? s : -1);
-  const worked = new Set([
-    ...(data.commits ?? []).flatMap((c) => (mine(c[4]) ? [(data.repos?.[c[1]] ?? "").toLowerCase()] : [])),
-    ...(data.prs ?? []).flatMap((p) => (mine(p.s) ? [p.r.toLowerCase()] : [])),
-  ]);
-  // What git or GitHub did not answer is not known.
+  const worked = new Set(
+    [
+      ...(data.commits ?? []).flatMap((c) => (counts(c[4], c[0]) ? [data.repos?.[c[1]] ?? ""] : [])),
+      ...(data.prs ?? []).flatMap((p) => (counts(p.s, p.a) || counts(p.s, p.m, p.a) ? [p.r] : [])),
+    ].map((r) => r.toLowerCase()),
+  );
+  // What git or GitHub did not answer is not known, nor the releases where
+  // either did not: they follow both.
   const unread = new Set(data.unread ?? []);
-  if (!unread.has("git"))
+  const read = o.page === undefined && Number.isFinite(lo) && Number.isFinite(hi);
+  const known = { commits: read && !unread.has("git"), prs: read && !unread.has("github") };
+  const releasesKnown = known.commits && known.prs;
+  if (known.commits)
     for (const c of data.commits ?? [])
       if (counts(c[4], c[0])) units.push({ what: "commit", s: madeBy(c[4]), t: c[0] });
-  if (!unread.has("github")) {
+  if (known.prs) {
     for (const p of data.prs ?? []) {
       if (counts(p.s, p.a)) units.push({ what: "opened", s: madeBy(p.s), t: p.a });
-      if (counts(p.s, p.m)) units.push({ what: "merged", s: madeBy(p.s), t: p.m });
+      if (counts(p.s, p.m, p.a)) units.push({ what: "merged", s: madeBy(p.s), t: p.m });
     }
-    for (const r of data.releases ?? [])
-      if (inTime(r.t) && (every || worked.has(r.r.toLowerCase()))) units.push({ what: "release", s: -1, t: r.t });
   }
+  // A release once, under any name of its repository worked in.
+  const released = new Set<string>();
+  if (releasesKnown)
+    for (const r of data.releases ?? [])
+      if (inTime(r.t) && worked.has(r.r.toLowerCase()) && !released.has(r.u) && released.add(r.u))
+        units.push({ what: "release", s: -1, t: r.t });
 
   const projectOf = (s: number) => data.projects[data.sessions[s].p] ?? "";
   const keyOf = (u: Unit): string | null => {
@@ -238,8 +252,9 @@ export function summary(o: SummaryOptions): SummaryAnswer | Missing {
       tokens,
       cost: cost / BASIS,
       ...(unknown && { unknown }),
-      ...(!unread.has("git") && { commits: n.commit }),
-      ...(!unread.has("github") && { prs: n.opened, merged: n.merged, releases: n.release }),
+      ...(known.commits && { commits: n.commit }),
+      ...(known.prs && { prs: n.opened, merged: n.merged }),
+      ...(releasesKnown && { releases: n.release }),
     };
   };
   const side = (at: number[]): Side => {

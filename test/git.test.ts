@@ -575,3 +575,27 @@ test("a repository's commits are asked of git only where its refs moved", (t) =>
     syncBuiltinESMExports();
   }
 });
+
+test("the walk for repositories says it missed a worktree whose repository does not answer", (t) => {
+  if (spawnSync("git", ["--version"]).error) return t.skip("no git");
+  if (process.platform === "win32") return t.skip("Windows asks no folder");
+  const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "cat-git-far-")));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const far = path.join(tmp, "far", "main"),
+    wt = path.join(tmp, "near", "wt");
+  fs.mkdirSync(far, { recursive: true });
+  gitIn(far, "init", "-q");
+  gitIn(far, "commit", "-q", "--allow-empty", "-m", "a");
+  fs.mkdirSync(path.dirname(wt), { recursive: true });
+  gitIn(far, "worktree", "add", "-q", wt);
+  const answer = (far: boolean) => (dirs: string[]) =>
+    new Map(dirs.map((d) => [d, far || !d.startsWith(path.join(tmp, "far"))]));
+  assert.equal(quietly(() => findRepos([wt], new Set(), new Set(), answer(true))).missed, 0);
+  // The worktree's git folder is in the repository's, which does not answer.
+  const found = quietly(() => findRepos([wt], new Set(), new Set(), answer(false)));
+  assert.deepEqual([found.size, found.missed > 0], [0, true]);
+  // Found below a folder worked in, it is not: it is left out, as a folder
+  // the walk finds that does not answer.
+  const below = quietly(() => findRepos([path.dirname(wt)], new Set(), new Set(), answer(false)));
+  assert.deepEqual([below.size, below.missed], [0, 0]);
+});

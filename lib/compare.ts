@@ -98,14 +98,17 @@ const pairs = (of: Record<string, Both>): Record<string, Pair> =>
 /** The work of a scope, as compare and summary read it: its sessions read,
  * those active in its time, and their data, whole, with the person's commits
  * and pull requests in their repositories, a page's own with `--page`;
- * `effort` adds what each pull request took. Then the time the figures were
+ * `effort` adds what each pull request took; `whole` reads git in every
+ * folder of the scope's sessions and keeps every pull request of the
+ * person, in a repository with no checkout too, as summary counts them. Then the time the figures were
  * taken, in the data's time, whether a session's work at a time is in scope,
  * and the asking session, with its current turn: its session, by index, and
- * its start. The data's `unread` says what of git and GitHub was not
- * read. */
+ * its start. The data's `unread` says what of git and GitHub this machine
+ * did not read whole. */
 export function scopeWork(
   o: Scope & { plugins?: Plugin[] },
   effort: boolean,
+  whole = false,
 ):
   | { missing: Missing }
   | {
@@ -137,8 +140,8 @@ export function scopeWork(
     o.page !== undefined
       ? readPage(o.page).data
       : quietly(() => {
-          const user = githubUser();
-          const page = { sessions: new Set(active.map((s) => s.id)), window, id: "", ...(user && { github: user }) };
+          const github = githubUser();
+          const page = { sessions: new Set(active.map((s) => s.id)), window, id: "", ...(github && { github }) };
           return sessionsData(
             page.sessions,
             [...window],
@@ -155,9 +158,7 @@ export function scopeWork(
               refresh: false,
               dir,
               window: [o.since ?? null, null],
-              // Git's commits in every folder of the scope's sessions, as a
-              // page of them all holds them.
-              cwds: got.sessions.flatMap((s) => [...s.cwds]),
+              ...(whole && { cwds: got.sessions.flatMap((s) => [...s.cwds]), allRepos: true }),
             },
             effort,
             o.records,

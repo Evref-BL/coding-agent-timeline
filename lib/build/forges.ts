@@ -4,7 +4,8 @@
 // pull request tied to the session that opened it or named it. Each tie says
 // what made it: see docs/where-the-data-comes-from.md.
 import path from "node:path";
-import type { Commit as OutCommit, PageData, PullRequest as OutPr, Unread } from "../data.ts";
+import type { Commit as OutCommit, PageData, PullRequest as OutPr } from "../data.ts";
+import type { Unread } from "../filter.ts";
 import { PR_URL, couldOpen, openedWhileRan, readGithub, readGitlab } from "../forges.ts";
 import type { GithubPr, MergeRequest, Release } from "../forges.ts";
 import { GIT_COMMIT, GIT_OPTS, commitUrl, readGit, sameRepo } from "../git.ts";
@@ -12,7 +13,7 @@ import type { Commit, Repo } from "../git.ts";
 import { log } from "../log.ts";
 import { opener } from "../shell.ts";
 import { Pattern, bisect, compare, sorted } from "../text.ts";
-import { when } from "../time.ts";
+import { utcDayOf, when } from "../time.ts";
 import type { Transcripts } from "../transcripts.ts";
 import type { Plugin } from "../types.ts";
 import type { PageScope } from "./scope.ts";
@@ -52,6 +53,10 @@ export interface ForgesTaken {
   /** More folders whose git is read: those of sessions the data does not
    * hold, which a page of them all would read. */
   cwds?: Iterable<string>;
+  /** Keep the pull requests of every repository GitHub answers, as a
+   * timeline does, not only of those git found: those opened from a fork,
+   * or in a repository not committed to since `since`. */
+  allRepos?: boolean;
 }
 
 /** The repositories, their projects, commits, pull requests and releases,
@@ -63,7 +68,7 @@ export interface Forges {
   commits: OutCommit[];
   prs: OutPr[];
   releases: PageData["releases"];
-  /** What was not read, whole: git, or GitHub. */
+  /** What of git and GitHub was not read whole. */
   unread: Unread[];
 }
 
@@ -87,7 +92,9 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
   const skipDirs = new Set(["node_modules", "Library", ...o.plugins.flatMap((p) => [...(p.SKIP_DIRS ?? [])])]);
   const isRepo = (name: string) => !page?.repo || sameRepo(name, page.repo);
   const inWindow = (t: number) => !page || (t >= pageWin[0] && t <= pageWin[1]);
-  let [repos, commits]: [Repo[], Commit[]] = o.session ? [[], []] : readGit(cwds, since, o.me!, skipDirs, o.refresh);
+  let [repos, commits, gitMissed]: [Repo[], Commit[], boolean] = o.session
+    ? [[], [], true]
+    : readGit(cwds, since, o.me!, skipDirs, o.refresh);
   if (page) {
     const kept = repos.map((r, i) => (isRepo(r.name) ? i : -1)).filter((i) => i >= 0);
     const at = new Map(kept.map((i, j) => [i, j]));
@@ -169,17 +176,26 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
 
   // Each forge is read when it is named; a page reads GitHub as the user it
   // is given: the pull requests open in its window and the releases in it,
-  // of its repositories.
+  // of its repositories. Git answers from the local day `since`, GitHub by
+  // days in UTC: from the one that holds its start. A timeline takes what
+  // GitHub answers from the local day or the day in UTC, whichever is first.
+  const relTime = (x: Release) => (typeof x.t === "string" ? when(x.t) : x.t);
   let [ghPrs, ghReleases, lacking]: [GithubPr[], Release[], boolean] =
-    o.ghUser && o.github && !o.session ? readGithub(since, repos, o.ghUser, !!page, o.refresh) : [[], [], true];
+    o.ghUser && o.github && !o.session
+      ? readGithub(utcDayOf(since), repos, o.ghUser, !!page, o.refresh)
+      : [[], [], true];
   if (page) {
     const held = new Set(repos.map((r) => r.name.toLowerCase()));
-    const ours = (name: string) => (page.repo ? sameRepo(name, page.repo) : held.has(name.toLowerCase()));
+    const ours = (name: string) => (page.repo ? sameRepo(name, page.repo) : o.allRepos || held.has(name.toLowerCase()));
     const shut = (p: GithubPr) => ((p.mergedAt ?? p.closedAt) ? when(p.mergedAt ?? p.closedAt!) : Infinity);
     ghPrs = ghPrs.filter(
       (p) => ours(p.repository.nameWithOwner) && when(p.createdAt) <= pageWin[1] && shut(p) >= pageWin[0],
     );
-    ghReleases = ghReleases.filter((x) => ours(x.repo) && inWindow(typeof x.t === "string" ? when(x.t) : x.t));
+    ghReleases = ghReleases.filter((x) => ours(x.repo) && inWindow(relTime(x)));
+  } else {
+    const from = Math.min(new Date(`${since}T00:00:00`).getTime(), Date.parse(`${since}T00:00:00Z`)) / 1000;
+    ghPrs = ghPrs.filter((p) => when(p.createdAt) >= from);
+    ghReleases = ghReleases.filter((x) => relTime(x) >= from);
   }
   const prs: PullRequest[] = ghPrs.map((p) => ({
     repo: p.repository.nameWithOwner,
@@ -334,6 +350,6 @@ export function joinForges(read: Transcripts, placed: Placed, turns: Turns, o: F
     commits: commitOut,
     prs: outPrs,
     releases: outRel,
-    unread: [...(o.session ? (["git"] as const) : []), ...(lacking ? (["github"] as const) : [])],
+    unread: [...(gitMissed ? (["git"] as const) : []), ...(lacking ? (["github"] as const) : [])],
   };
 }

@@ -1198,17 +1198,6 @@
       },
       "description": "the releases"
     },
-    "unread": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "enum": [
-          "git",
-          "github"
-        ]
-      },
-      "description": "what the build did not read, whole: git, so the commits are not known; GitHub, so some of its pull requests and releases are not"
-    },
     "plugins": {
       "type": "object",
       "propertyNames": {

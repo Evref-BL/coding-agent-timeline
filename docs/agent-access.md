@@ -643,8 +643,8 @@ and hours, and the `since` and `until` given, the end left out:
 - `--basis turns` holds the turns started in it, each whole: all its
   requests, its subagents' included, even those made after the window.
 
-A turn holds its subagents' requests and calls, even those made after its
-next prompt started.
+A turn holds its subagents' requests, even those made after its next
+prompt started.
 
 - `--who agent` keeps the sessions' own agents' requests; `--who subagent`,
   their subagents'.
@@ -991,7 +991,9 @@ coding-agent-timeline compare --all --split 2026-12-01
 
 There are two units. A person's turn runs from their prompt to their next,
 with the notifications between and its subagents' work; a turn that made no
-model request, such as `/clear`, counts for nothing, and the asking
+model request and no call, such as `/clear`, counts for nothing. A turn
+that made calls but whose requests were not recorded counts, with its cost
+unknown. The asking
 session's current turn is left out. A turn is in the time asked for, or on a
 side of `--split`, by its start, and counts whole. A merged pull request is
 a group's when one of its sessions worked on it, so one may be in both; its
@@ -1041,23 +1043,30 @@ the sessions as `compare` does, and counts:
   the `sessions` and `projects` they were in; the `subagents` they ran;
   their tool `calls` and the `failed` ones; the agent's `worktime` and its
   `waiting` for the person's answers, in seconds to the tenth; their model
-  `requests`, `tokens`, and `cost` at API list prices, in US dollars to the
-  hundredth of a cent. `unknown` counts the turns whose cost, tokens or
-  requests are not known, a model with no price or a source that does not
-  tell them, which count as 0. Work outside a person's turn, such as a
-  session that another session's message opened, is left out: `calls` and
-  `cost` count it;
+  `requests`, `tokens`, and `cost` at API list prices, in US dollars, the
+  sum of each prompt's cost to the tenth of a cent. `unknown` counts the
+  turns whose cost, tokens or requests are not known, a model with no price
+  or a source that does not tell them, which count as 0. Work outside a
+  person's turn, such as a session that another session's message opened,
+  is left out: `calls` and `cost` count it;
 - each by its own time, the person's `commits`, pull requests opened
-  (`prs`) and `merged`, and the `releases`, without `--since` from the first
-  session's start. With `--all`, or a whole page, all of them: those no
-  session made too, in every folder of the sessions. A narrower scope counts
-  those its sessions made in the time, and the releases of the repositories
-  where they made a commit or opened a pull request. The commits are git's
-  on every branch, so a pull request's commits count, and its squashed
-  commit too. On this machine the pull requests are GitHub's; a page holds
-  what its build read, GitLab's merge requests too. Where git was not read,
-  as for a report, `commits` is absent; where GitHub was not read, or did
-  not answer, `prs`, `merged` and `releases` are.
+  (`prs`) and `merged`, and the `releases`, as git and GitHub answer on
+  this machine when it runs: from `--since`, else the first session's
+  start, to `--until`, else the last session's end. With `--all`, all of
+  them: the commits in every folder of the sessions, those no session made
+  too, and every pull request of the person on GitHub, one opened from a
+  fork too. A narrower scope counts those its sessions made. The releases
+  are those of the repositories where the commits and pull requests counted
+  are. The commits are git's on every branch, so a pull request's commits
+  count, and its squashed commit too. GitLab is not read.
+
+  A figure that is not known is absent. `commits` is absent where a folder
+  worked in, or git in its repository, did not answer; `prs` and `merged`
+  where GitHub was not read, as without gh, or did not answer, or answered
+  only with an old copy of what could have changed since; `releases` where
+  either is absent. All four are absent with `--page`, as a page holds only
+  what its build kept, of its own repositories and time, and for a time in
+  which no session in scope worked, as then neither is read.
 
 ```sh
 coding-agent-timeline summary --all --since 2026-12-05T21:00 --until 2026-12-12T21:00
@@ -1066,7 +1075,7 @@ coding-agent-timeline summary --all --since 2026-12-05T21:00 --until 2026-12-12T
 ```json
 {"scope":{"all":true,"sessions":12},"window":{"since":"2026-12-05T21:00:00+01:00","until":"2026-12-12T21:00:00+01:00"},
  "total":{"projects":3,"sessions":12,"prompts":140,"subagents":21,"calls":3912,"failed":88,"worktime":61200.4,"waiting":540,
-          "requests":4100,"tokens":410000000,"cost":402.5137,"commits":61,"prs":30,"merged":28,"releases":2}}
+          "requests":4100,"tokens":410000000,"cost":402.514,"commits":61,"prs":30,"merged":28,"releases":2}}
 ```
 
 - `--by DIM` counts rows too, by `project`, `host`, `day` or `week`, given
@@ -1078,9 +1087,13 @@ coding-agent-timeline summary --all --since 2026-12-05T21:00 --until 2026-12-12T
 - `--split TIME` counts each side of a time apart, `before` and `after`,
   each with its figures and rows, such as this week against the one before;
   the two add up to the whole time, but `sessions` and `projects`.
-- The scope is that of `search`, with `--page` for a page's sessions. The
-  asking session's current turn is left out, with the commits and pull
-  requests it made, and `scope.current` names it.
+- The scope is that of `search`, with `--page` for a page's sessions: all
+  that the page holds counts, whatever scope it was built for. A page built
+  for a time holds that time's calls alone, so a turn that runs past its end
+  counts its calls and worktime up to it, and its cost whole. The asking
+  session's current turn is left out, with the commits and pull requests it
+  made, and the merges of the pull requests it opened then. `scope.current`
+  names it.
 
 ## page
 

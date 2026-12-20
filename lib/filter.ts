@@ -25,7 +25,6 @@ export type FilterData = Pick<PageData, "t0" | "sessions" | "projects" | "prompt
       | "commits"
       | "prs"
       | "releases"
-      | "unread"
       | "repos"
       | "fails"
       | "failClasses"
@@ -34,7 +33,14 @@ export type FilterData = Pick<PageData, "t0" | "sessions" | "projects" | "prompt
       | "details"
       | "touches"
     >
-  >;
+  > & {
+    /** What of git and GitHub a read on this machine did not read whole,
+     * where it read them; a page says nothing of it. */
+    unread?: readonly Unread[];
+  };
+
+/** What a read of git and GitHub may miss. */
+export type Unread = "git" | "github";
 
 /** A session's fields, by name, as a filter tests them. */
 export type Facets = Record<string, string | string[] | number | boolean>;

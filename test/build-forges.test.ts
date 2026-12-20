@@ -441,3 +441,50 @@ test("--since bounds the commits, before config.json's `since`", () => {
     "Add the runner",
   ]);
 });
+
+test(
+  "a timeline takes GitHub's answers from the start of its first day, or of that day in UTC",
+  { skip: scripts },
+  () => {
+    // Pull requests and releases the evening before in UTC, after midnight in
+    // Paris, and the night before in Los Angeles.
+    const forges = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "forges.json"), "utf8"));
+    const at = ["2026-11-01T01:00:00Z", "2026-11-01T23:30:00Z", "2026-11-02T03:00:00Z"];
+    forges.github.prs.push(
+      ...at.map((createdAt, i) => ({
+        ...forges.github.prs[0],
+        id: `PR_night${i}`,
+        number: 301 + i,
+        url: `https://github.com/example/shop/pull/${301 + i}`,
+        createdAt,
+      })),
+    );
+    forges.github.releases["example/shop"].push(
+      ...at.map((published_at, i) => ({
+        ...forges.github.releases["example/shop"][0],
+        tag_name: `n${i}`,
+        published_at,
+        html_url: `https://github.com/example/shop/releases/tag/n${i}`,
+      })),
+    );
+    const file = path.join(tmp, "forges-night.json");
+    fs.writeFileSync(file, JSON.stringify(forges));
+    const night = (TZ: string) => {
+      const r = run([], { config: { ...FORGES, since: "2026-11-02" }, env: { TZ, FIXTURE_FORGES: file } });
+      assert.equal(r.status, 0, r.log);
+      const d = parse(r.data);
+      return [
+        ...d.prs
+          .filter((p) => p.n > 300)
+          .map((p) => `#${p.n}`)
+          .sort(),
+        ...d.releases.filter((x) => x.u.includes("/n")).map((x) => x.u.slice(-2)),
+      ];
+    };
+    assert.deepEqual(night("Europe/Paris"), ["#302", "#303", "n1", "n2"]);
+    assert.deepEqual(night("Asia/Tokyo"), ["#302", "#303", "n1", "n2"]);
+    // West of UTC, the day in UTC starts first.
+    assert.deepEqual(night("America/Los_Angeles"), ["#303", "n2"]);
+    assert.deepEqual(night("UTC"), ["#303", "n2"]);
+  },
+);

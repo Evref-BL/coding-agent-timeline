@@ -2585,9 +2585,6 @@
  ],
  "prs": [],
  "releases": [],
- "unread": [
-  "github"
- ],
  "plugins": {
   "pharo": {
    "label": "Pharo",

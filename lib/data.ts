@@ -31,9 +31,6 @@ export const LEFT_OUT = [
 ] as const;
 /** What a view can have picked, as its `init.pick` names it. */
 export const PICKS = ["session", "call", "aprompt", "commit", "pr", "release", "item"] as const;
-/** What a build may leave unread, whole: git, or GitHub. */
-export const UNREAD = ["git", "github"] as const;
-export type Unread = (typeof UNREAD)[number];
 /** The positions in a call's 8 integers. */
 export const CALL = { start: 0, tenths: 1, kind: 2, session: 3, flags: 4, tool: 5, detail: 6, prompt: 7, size: 8 };
 /** How far a time may be from t0, in seconds: about 3,000 years, each a date
@@ -581,12 +578,6 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
         )
         .optional(),
       releases: z.array(release).describe("the releases"),
-      unread: z
-        .array(z.enum(UNREAD))
-        .describe(
-          "what the build did not read, whole: git, so the commits are not known; GitHub, so some of its pull requests and releases are not",
-        )
-        .optional(),
       plugins: z.record(z.string(), plugin).describe("what each plugin adds, by its name"),
       prices: z
         .object({

@@ -65,3 +65,9 @@ export function dayNumber(s: string): number | null {
 }
 
 export const dayText = (n: number) => new Date(n * 86400000).toISOString().slice(0, 10);
+
+/** The day in UTC that holds the start of the local day `day`, such as
+ * 2026-11-02: the day before, east of UTC. */
+export function utcDayOf(day: string): string {
+  return dayText(Math.floor(new Date(`${day}T00:00:00`).getTime() / 86400000));
+}
