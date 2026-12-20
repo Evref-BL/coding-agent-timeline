@@ -120,16 +120,20 @@ function write(result: esbuild.BuildResult): string {
   return page;
 }
 
-/** Bundle the existing module graph inside one statically scoped instance. */
-async function core(after = "", minify = true): Promise<{ source: string; files: string[] }> {
-  const result = await esbuild.build({
+/** Bundles the page's modules, from entry.ts, `after` added, into one
+ * statically scoped instance: the core, with its metafile. */
+export const coreBuild = (after = "", minify = true) =>
+  esbuild.build({
     ...options,
     minify,
     format: "iife",
     globalName: "CATCore",
     stdin: { contents: `export * from "./entry.ts";\n${after}`, resolveDir: PAGE, sourcefile: "core.ts", loader: "ts" },
   });
-  checked(result);
+
+/** The core as the viewer's module holds it, and the files it is built from. */
+async function core(after = "", minify = true): Promise<{ source: string; files: string[] }> {
+  const result = checked(await coreBuild(after, minify));
   return {
     source: `export function createCore(catEnvironment) {\n${result.outputFiles![0].text}\nreturn CATCore;\n}`,
     files: [
