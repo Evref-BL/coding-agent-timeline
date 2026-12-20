@@ -67,33 +67,26 @@ before(() => {
   // second that reads it again and writes notes.
   const a = session(A, shop)
     .prompt(T(9), "Fix the total")
-    .call(T(9, 0, 5), "toolu_a1", "Read", { file_path: path.join(shop, "lib/price.ts") })
-    .result(T(9, 0, 6), "toolu_a1", "export const total = 1;")
-    .call(T(9, 1), "toolu_a2", "Bash", { command: "rg -n total lib" })
-    .result(T(9, 1, 1), "toolu_a2", "lib/price.ts:1")
-    .call(T(9, 2), "toolu_a3", "Read", { file_path: path.join(shop, "lib/tax.ts") })
-    .result(T(9, 2, 1), "toolu_a3", "export const tax = 1;")
+    .ran(T(9, 0, 5), "toolu_a1", "Read", { file_path: path.join(shop, "lib/price.ts") }, "export const total = 1;")
+    .ran(T(9, 1), "toolu_a2", "Bash", { command: "rg -n total lib" }, "lib/price.ts:1")
+    .ran(T(9, 2), "toolu_a3", "Read", { file_path: path.join(shop, "lib/tax.ts") }, "export const tax = 1;")
     .call(T(9, 3), "toolu_a4", "Edit", { file_path: path.join(shop, "lib/price.ts"), old_string: "1", new_string: "2" })
     .result(T(9, 3, 1), "toolu_a4", "ok")
     .prompt(T(10), "Write it down")
-    .call(T(10, 0, 5), "toolu_a5", "Bash", { command: "sed -n '1,20p' lib/price.ts" })
-    .result(T(10, 0, 6), "toolu_a5", "export const total = 2;")
-    .call(T(10, 1), "toolu_a6", "Write", { file_path: path.join(shop, "notes.md"), content: "Total fixed." })
-    .result(T(10, 1, 1), "toolu_a6", "ok");
+    .ran(T(10, 0, 5), "toolu_a5", "Bash", { command: "sed -n '1,20p' lib/price.ts" }, "export const total = 2;")
+    .ran(T(10, 1), "toolu_a6", "Write", { file_path: path.join(shop, "notes.md"), content: "Total fixed." }, "ok");
   put(home, shop, A, a.lines);
 
   // B: the same project later, reading the price alone.
   const b = session(B, shop)
     .prompt(T(12), "What is the total?")
-    .call(T(12, 0, 5), "toolu_b1", "Bash", { command: "cd lib && cat price.ts" })
-    .result(T(12, 0, 6), "toolu_b1", "export const total = 2;");
+    .ran(T(12, 0, 5), "toolu_b1", "Bash", { command: "cd lib && cat price.ts" }, "export const total = 2;");
   put(home, shop, B, b.lines);
 
   // C: another project with a file of the same name.
   const c = session(C, other)
     .prompt(T(14), "Look")
-    .call(T(14, 0, 5), "toolu_c1", "Read", { file_path: path.join(other, "lib/price.ts") })
-    .result(T(14, 0, 6), "toolu_c1", "x");
+    .ran(T(14, 0, 5), "toolu_c1", "Read", { file_path: path.join(other, "lib/price.ts") }, "x");
   put(home, other, C, c.lines);
 
   // D: a subagent reads before the agent edits, in the same turn; a write
@@ -122,18 +115,12 @@ before(() => {
   const plan = path.join(desk, "plan.md");
   const e = session(E, desk)
     .prompt(D2(11), "Plan")
-    .call(D2(11, 0, 5), "toolu_e1", "Read", { file_path: plan })
-    .result(D2(11, 0, 6), "toolu_e1", "a")
-    .call(D2(11, 1), "toolu_e2", "Bash", { command: "cat plan.md" })
-    .result(D2(11, 1, 1), "toolu_e2", "a")
-    .call(D2(11, 2), "toolu_e3", "Edit", { file_path: plan, old_string: "a", new_string: "b" })
-    .result(D2(11, 2, 1), "toolu_e3", "ok")
-    .call(D2(11, 3), "toolu_e4", "Read", { file_path: plan })
-    .result(D2(11, 3, 1), "toolu_e4", "b")
-    .call(D2(11, 4), "toolu_e5", "Read", { file_path: plan })
-    .result(D2(11, 4, 1), "toolu_e5", "b")
-    .call(D2(11, 6), "toolu_e6", "Read", { file_path: plan })
-    .result(D2(11, 6, 1), "toolu_e6", "c");
+    .ran(D2(11, 0, 5), "toolu_e1", "Read", { file_path: plan }, "a")
+    .ran(D2(11, 1), "toolu_e2", "Bash", { command: "cat plan.md" }, "a")
+    .ran(D2(11, 2), "toolu_e3", "Edit", { file_path: plan, old_string: "a", new_string: "b" }, "ok")
+    .ran(D2(11, 3), "toolu_e4", "Read", { file_path: plan }, "b")
+    .ran(D2(11, 4), "toolu_e5", "Read", { file_path: plan }, "b")
+    .ran(D2(11, 6), "toolu_e6", "Read", { file_path: plan }, "c");
   put(home, desk, E, e.lines);
   const tidy = session(E, desk, { tag: "t" })
     .prompt(D2(11, 5), "Tidy the plan", { isSidechain: true })

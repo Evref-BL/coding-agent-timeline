@@ -41,6 +41,8 @@ const ref = (id: string, ...rest: string[]) => [`claude:${id}`, ...rest].join("/
 const T = (h: number, m = 0, s = 0) =>
   `2026-12-01T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.000Z`;
 const at = (h: number, m = 0) => Date.parse(T(h, m)) / 1000;
+/** An Edit's arguments: in `file`, `from` made `to`. */
+const edit = (file: string, from = "a", to = "b") => ({ file_path: file, old_string: from, new_string: to });
 
 let tmp: string, home: string, projects: string, repo: string;
 const saved = {
@@ -134,36 +136,21 @@ before(() => {
   // written, on host version 2.1.0.
   const a = session(A, repo)
     .prompt(T(9), "Find the parser")
-    .call(T(9, 0, 5), "toolu_a1", "Bash", { command: "grep -rn parse lib/" })
-    .result(T(9, 0, 7), "toolu_a1", "lib/x.ts:1: parse")
-    .call(T(9, 1), "toolu_a2", "LSP", { operation: "findReferences", filePath: "lib/x.ts" })
-    .result(T(9, 1, 1), "toolu_a2", "2 references")
-    .call(T(9, 2), "toolu_a3", "Read", { file_path: "missing.md" })
-    .result(T(9, 2, 1), "toolu_a3", "File does not exist", true)
+    .ran(T(9, 0, 5), "toolu_a1", "Bash", { command: "grep -rn parse lib/" }, "lib/x.ts:1: parse", { secs: 2 })
+    .ran(T(9, 1), "toolu_a2", "LSP", { operation: "findReferences", filePath: "lib/x.ts" }, "2 references")
+    .ran(T(9, 2), "toolu_a3", "Read", { file_path: "missing.md" }, "File does not exist", { failed: true })
     .call(T(9, 3), "toolu_a4", "Agent", { description: "Look", prompt: "Look around" })
     .result(T(9, 6), "toolu_a4", [text("Done.")], false, { toolUseResult: { status: "completed", agentId: "look" } })
     .prompt(T(11), "Write the guidance")
-    .call(T(11, 0, 5), "toolu_a5", "Edit", {
-      file_path: path.join(repo, "CLAUDE.md"),
-      old_string: "a",
-      new_string: "b",
-    })
-    .result(T(11, 0, 6), "toolu_a5", "ok")
-    .call(T(11, 0, 8), "toolu_a6", "Edit", {
-      file_path: path.join(repo, "CLAUDE.md"),
-      old_string: "b",
-      new_string: "c",
-    })
-    .result(T(11, 0, 9), "toolu_a6", "ok")
-    .call(T(11, 1), "toolu_a7", "Edit", { file_path: path.join(repo, "AGENTS.md"), old_string: "x", new_string: "y" })
+    .ran(T(11, 0, 5), "toolu_a5", "Edit", edit(path.join(repo, "CLAUDE.md")), "ok")
+    .ran(T(11, 0, 8), "toolu_a6", "Edit", edit(path.join(repo, "CLAUDE.md"), "b", "c"), "ok")
+    .call(T(11, 1), "toolu_a7", "Edit", edit(path.join(repo, "AGENTS.md"), "x", "y"))
     .result(T(11, 1, 1), "toolu_a7", "String to replace not found", true)
-    .call(T(11, 2), "toolu_a8", "Write", { file_path: path.join(repo, ".mcp.json"), content: "{}" })
-    .result(T(11, 2, 1), "toolu_a8", "ok");
+    .ran(T(11, 2), "toolu_a8", "Write", { file_path: path.join(repo, ".mcp.json"), content: "{}" }, "ok");
   put(path.join(projects, folderOf(repo), `${A}.jsonl`), a.lines);
   const sub = session(A, repo, { tag: "s" })
     .prompt(T(9, 3, 10), "Look around", { isSidechain: true })
-    .call(T(9, 3, 20), "toolu_s1", "Bash", { command: "rg parse" }, { sidechain: true })
-    .result(T(9, 3, 30), "toolu_s1", "x", false, { isSidechain: true })
+    .ran(T(9, 3, 20), "toolu_s1", "Bash", { command: "rg parse" }, "x", { sidechain: true, secs: 10 })
     .say(T(9, 5), [text("Done.")], { sidechain: true });
   put(path.join(projects, folderOf(repo), A, "subagents", "agent-look.jsonl"), sub.lines);
 
@@ -172,15 +159,13 @@ before(() => {
   const k = session(K, repo, { version: "2.2.0" })
     .raw(...a.lines.slice(0, 3))
     .prompt(T(14), "Go on")
-    .call(T(14, 0, 5), "toolu_k1", "lsp", { operation: "hover" })
-    .result(T(14, 0, 6), "toolu_k1", "a type");
+    .ran(T(14, 0, 5), "toolu_k1", "lsp", { operation: "hover" }, "a type");
   put(path.join(projects, folderOf(repo), `${K}.jsonl`), k.lines);
 
   // B: another project, a day later.
   const b = session(B, path.join(home, "other"), { version: "2.2.0" })
     .prompt("2026-12-02T09:00:00.000Z", "Hello")
-    .call("2026-12-02T09:00:05.000Z", "toolu_b1", "mcp__plugin_pharo_x__evaluate", { code: "3 + 4" })
-    .result("2026-12-02T09:00:06.000Z", "toolu_b1", "7");
+    .ran("2026-12-02T09:00:05.000Z", "toolu_b1", "mcp__plugin_pharo_x__evaluate", { code: "3 + 4" }, "7");
   put(path.join(projects, folderOf(path.join(home, "other")), `${B}.jsonl`), b.lines);
 
   fs.mkdirSync(path.join(home, ".claude", "plugins"), { recursive: true });
@@ -461,39 +446,22 @@ describe("prs", () => {
     // folder: its calls act in the checkout by path, cd or git -C.
     const s = session(S, root)
       .prompt(T(10, 30), "Add the feature")
-      .call(T(10, 31), "toolu_p1", "Edit", {
-        file_path: path.join(shop, "lib", "x.ts"),
-        old_string: "a",
-        new_string: "b",
-      })
-      .result(T(10, 31, 1), "toolu_p1", "ok")
-      .call(T(10, 32), "toolu_p2", "Bash", { command: `cd ${shop} && npm test` })
-      .result(T(10, 32, 5), "toolu_p2", "1 failing", true)
+      .ran(T(10, 31), "toolu_p1", "Edit", edit(path.join(shop, "lib", "x.ts")), "ok")
+      .ran(T(10, 32), "toolu_p2", "Bash", { command: `cd ${shop} && npm test` }, "1 failing", { secs: 5, failed: true })
       // A later step of its command failing, the call opened #7 all the same.
       .call(T(10, 40), "toolu_p3", "Bash", {
         command: "gh pr create --repo example/shop --fill && gh pr edit --add-label ready",
       })
       .result(T(10, 40, 2), "toolu_p3", "https://github.com/example/shop/pull/7\nlabel not found", true)
       .prompt(T(11), "Another feature, in a worktree")
-      .call(T(11, 0, 5), "toolu_p4", "Bash", { command: `git -C ${shop} worktree add --detach ${gone}` })
-      .result(T(11, 0, 6), "toolu_p4", "")
-      .call(T(11, 0, 8), "toolu_p5", "Bash", { command: `cd ${gone} && git checkout -b feature-y` })
-      .result(T(11, 0, 9), "toolu_p5", "")
-      .call(T(11, 10), "toolu_p6", "Write", { file_path: path.join(gone, "y.ts"), content: "y" })
-      .result(T(11, 10, 1), "toolu_p6", "ok")
-      .call(T(11, 19), "toolu_p9", "Bash", { command: `cd ${lost} && git status` })
-      .result(T(11, 19, 1), "toolu_p9", "")
-      .call(T(11, 20), "toolu_p7", "Write", { file_path: path.join(lost, "z.ts"), content: "z" })
-      .result(T(11, 20, 1), "toolu_p7", "ok")
-      .call(T(11, 21), "toolu_p10", "Write", { file_path: path.join(root, "scratch", "s.ts"), content: "s" })
-      .result(T(11, 21, 1), "toolu_p10", "ok")
+      .ran(T(11, 0, 5), "toolu_p4", "Bash", { command: `git -C ${shop} worktree add --detach ${gone}` }, "")
+      .ran(T(11, 0, 8), "toolu_p5", "Bash", { command: `cd ${gone} && git checkout -b feature-y` }, "")
+      .ran(T(11, 10), "toolu_p6", "Write", { file_path: path.join(gone, "y.ts"), content: "y" }, "ok")
+      .ran(T(11, 19), "toolu_p9", "Bash", { command: `cd ${lost} && git status` }, "")
+      .ran(T(11, 20), "toolu_p7", "Write", { file_path: path.join(lost, "z.ts"), content: "z" }, "ok")
+      .ran(T(11, 21), "toolu_p10", "Write", { file_path: path.join(root, "scratch", "s.ts"), content: "s" }, "ok")
       .prompt(T(13, 30), "Back on main")
-      .call(T(13, 31), "toolu_p8", "Edit", {
-        file_path: path.join(shop, "README.md"),
-        old_string: "a",
-        new_string: "b",
-      })
-      .result(T(13, 31, 1), "toolu_p8", "ok")
+      .ran(T(13, 31), "toolu_p8", "Edit", edit(path.join(shop, "README.md")), "ok")
       // On main: a word that could name a file.
       .call(T(13, 40), "toolu_p11", "Bash", { command: `git -C ${shop} checkout feature-z` })
       .result(T(13, 40, 1), "toolu_p11", "error: pathspec 'feature-z' did not match", true);
@@ -663,8 +631,7 @@ describe("prs", () => {
         command: `> "${file}" cat <<'EOF'\ngit -C ${shop} worktree add -b feat-s ${wt}\nEOF`,
       })
       .result(T(11, 1, 1), "toolu_s1", "")
-      .call(T(11, 2), "toolu_s2", "Bash", { command: `bash "${file}"` })
-      .result(T(11, 2, 1), "toolu_s2", "");
+      .ran(T(11, 2), "toolu_s2", "Bash", { command: `bash "${file}"` }, "");
     put(path.join(other, ".claude", "projects", folderOf(other), `${S3}.jsonl`), s.lines);
     process.env.CLAUDE_CONFIG_DIR = path.join(other, ".claude");
     process.env.PATH = path.join(root, "nowhere");
@@ -998,25 +965,10 @@ describe("prs, what each pull request took and whether it lasted", () => {
     // The session works from the folder above the checkout, which is none.
     const s = session(E, root)
       .prompt(N(9, 30), "Make B")
-      .call(
-        N(9, 31),
-        "toolu_e1",
-        "Edit",
-        { file_path: path.join(mill, "b.ts"), old_string: "a", new_string: "b" },
-        opus(900_000, 10_000),
-      )
-      .result(N(9, 31, 1), "toolu_e1", "ok")
+      .ran(N(9, 31), "toolu_e1", "Edit", edit(path.join(mill, "b.ts")), "ok", opus(900_000, 10_000))
       .prompt(N(10, 10), "Fix A")
-      .call(
-        N(10, 11),
-        "toolu_e2",
-        "Edit",
-        { file_path: path.join(mill, "a.ts"), old_string: "a", new_string: "b" },
-        opus(1000, 100),
-      )
-      .result(N(10, 11, 10), "toolu_e2", "ok")
-      .call(N(10, 12), "toolu_e3", "Bash", { command: `cd ${mill} && npm test` }, opus(2000, 100))
-      .result(N(10, 12, 30), "toolu_e3", "ok")
+      .ran(N(10, 11), "toolu_e2", "Edit", edit(path.join(mill, "a.ts")), "ok", { ...opus(1000, 100), secs: 10 })
+      .ran(N(10, 12), "toolu_e3", "Bash", { command: `cd ${mill} && npm test` }, "ok", { ...opus(2000, 100), secs: 30 })
       // A request that makes no call goes with the call whose result it read.
       .say(N(10, 13), [text("Tests pass.")], opus(3000, 50))
       // A question asked from no checkout: its request goes with no pull
@@ -1423,16 +1375,13 @@ describe("prs, by what places each call", () => {
     // removed.
     const a = session(A, big)
       .prompt(T(10), "Shared")
-      .call(T(10, 1), "toolu_a1", "Bash", { command: `git worktree add -b shared ${gone}` })
-      .result(T(10, 1, 1), "toolu_a1", "")
-      .call(T(10, 5), "toolu_a2", "Write", { file_path: path.join(gone, "s.ts"), content: "s" })
-      .result(T(10, 5, 1), "toolu_a2", "ok");
+      .ran(T(10, 1), "toolu_a1", "Bash", { command: `git worktree add -b shared ${gone}` }, "")
+      .ran(T(10, 5), "toolu_a2", "Write", { file_path: path.join(gone, "s.ts"), content: "s" }, "ok");
     put(path.join(projects, folderOf(big), `${A}.jsonl`), a.lines);
     // B and C: in the checkout with no reflog; C names the pull request.
     const b = session(B, nolog)
       .prompt(T(11), "Headless")
-      .call(T(11, 1), "toolu_b1", "Edit", { file_path: path.join(nolog, "a.ts"), old_string: "a", new_string: "b" })
-      .result(T(11, 1, 1), "toolu_b1", "ok")
+      .ran(T(11, 1), "toolu_b1", "Edit", edit(path.join(nolog, "a.ts")), "ok")
       // A list names none of its pull requests in particular.
       .call(T(11, 2), "toolu_b2", "Bash", { command: "gh pr list --json url" })
       .result(
@@ -1443,8 +1392,7 @@ describe("prs, by what places each call", () => {
     put(path.join(projects, folderOf(nolog), `${B}.jsonl`), b.lines);
     const c = session(C, nolog)
       .prompt(T(11, 10), "Headless again")
-      .call(T(11, 11), "toolu_c1", "Edit", { file_path: path.join(nolog, "b.ts"), old_string: "a", new_string: "b" })
-      .result(T(11, 11, 1), "toolu_c1", "ok")
+      .ran(T(11, 11), "toolu_c1", "Edit", edit(path.join(nolog, "b.ts")), "ok")
       .call(T(11, 20), "toolu_c2", "Bash", { command: "gh pr view 21 --json url" })
       .result(T(11, 20, 1), "toolu_c2", '{"url":"https://github.com/Example/Big/pull/21"}');
     put(path.join(projects, folderOf(nolog), `${C}.jsonl`), c.lines);
@@ -1452,24 +1400,19 @@ describe("prs, by what places each call", () => {
     // branch another fork's pull request has too.
     const d = session(D, fork)
       .prompt(T(12), "Forked")
-      .call(T(12, 1), "toolu_d1", "Edit", { file_path: path.join(fork, "f.ts"), old_string: "a", new_string: "b" })
-      .result(T(12, 1, 1), "toolu_d1", "ok")
-      .call(T(12, 35), "toolu_d2", "Edit", { file_path: path.join(fork, "g.ts"), old_string: "a", new_string: "b" })
-      .result(T(12, 35, 1), "toolu_d2", "ok");
+      .ran(T(12, 1), "toolu_d1", "Edit", edit(path.join(fork, "f.ts")), "ok")
+      .ran(T(12, 35), "toolu_d2", "Edit", edit(path.join(fork, "g.ts")), "ok");
     put(path.join(projects, folderOf(fork), `${D}.jsonl`), d.lines);
     // G: in late before its reflog, on the branch its first move left, and
     // on it again after; H: only before.
     const g = session(G, late)
       .prompt(T(8, 20), "Early")
-      .call(T(8, 30), "toolu_g1", "Edit", { file_path: path.join(late, "e.ts"), old_string: "a", new_string: "b" })
-      .result(T(8, 30, 1), "toolu_g1", "ok")
-      .call(T(9, 40), "toolu_g2", "Edit", { file_path: path.join(late, "e.ts"), old_string: "b", new_string: "c" })
-      .result(T(9, 40, 1), "toolu_g2", "ok");
+      .ran(T(8, 30), "toolu_g1", "Edit", edit(path.join(late, "e.ts")), "ok")
+      .ran(T(9, 40), "toolu_g2", "Edit", edit(path.join(late, "e.ts"), "b", "c"), "ok");
     put(path.join(projects, folderOf(late), `${G}.jsonl`), g.lines);
     const h = session(H, late)
       .prompt(T(8, 35), "Early too")
-      .call(T(8, 40), "toolu_h1", "Edit", { file_path: path.join(late, "f.ts"), old_string: "a", new_string: "b" })
-      .result(T(8, 40, 1), "toolu_h1", "ok");
+      .ran(T(8, 40), "toolu_h1", "Edit", edit(path.join(late, "f.ts")), "ok");
     put(path.join(projects, folderOf(late), `${H}.jsonl`), h.lines);
     // K: a worktree added from big with git's own branch, the folder's name,
     // then checked out on a pull request's branch, which the host records;
@@ -1477,16 +1420,13 @@ describe("prs, by what places each call", () => {
     const review = path.join(root, "review-12");
     const k = session(K, review, { branch: "feature-12" })
       .prompt(T(12, 40), "Review")
-      .call(T(12, 41), "toolu_k1", "Bash", { command: `git -C ${big} worktree add ${review} && gh pr checkout 25` })
-      .result(T(12, 41, 1), "toolu_k1", "")
-      .call(T(12, 45), "toolu_k2", "Edit", { file_path: path.join(review, "r.ts"), old_string: "a", new_string: "b" })
-      .result(T(12, 45, 1), "toolu_k2", "ok");
+      .ran(T(12, 41), "toolu_k1", "Bash", { command: `git -C ${big} worktree add ${review} && gh pr checkout 25` }, "")
+      .ran(T(12, 45), "toolu_k2", "Edit", edit(path.join(review, "r.ts")), "ok");
     put(path.join(projects, folderOf(review), `${K}.jsonl`), k.lines);
     // U: in another fork, whose pull request's head GitHub no longer names.
     const u = session(U, fork2)
       .prompt(T(12, 50), "Unknown")
-      .call(T(12, 51), "toolu_u1", "Edit", { file_path: path.join(fork2, "u.ts"), old_string: "a", new_string: "b" })
-      .result(T(12, 51, 1), "toolu_u1", "ok");
+      .ran(T(12, 51), "toolu_u1", "Edit", edit(path.join(fork2, "u.ts")), "ok");
     put(path.join(projects, folderOf(fork2), `${U}.jsonl`), u.lines);
     // E: creates the other repository's pull request of the shared branch.
     const elsewhere = path.join(root, "else");
@@ -1625,23 +1565,16 @@ describe("prs, in harder cases", () => {
       .prompt(T(8, 45), "Start")
       // In big-wt's place before any folder was there: on no branch, not on
       // the branch a command put it on later.
-      .call(T(8, 46), "toolu_c00", "Write", { file_path: path.join(wt, "early.ts"), content: "e" })
-      .result(T(8, 46, 1), "toolu_c00", "ok")
+      .ran(T(8, 46), "toolu_c00", "Write", { file_path: path.join(wt, "early.ts"), content: "e" }, "ok")
       // Before the first move: on main, not on the branch big is on now.
-      .call(T(8, 50), "toolu_c0", "Edit", { file_path: path.join(big, "c.ts"), old_string: "a", new_string: "b" })
-      .result(T(8, 50, 1), "toolu_c0", "ok")
-      .call(T(9, 10), "toolu_c1", "Edit", { file_path: path.join(big, "a.ts"), old_string: "a", new_string: "b" })
-      .result(T(9, 10, 1), "toolu_c1", "ok")
-      .call(T(10, 10), "toolu_c2", "Edit", { file_path: path.join(big, "b.ts"), old_string: "a", new_string: "b" })
-      .result(T(10, 10, 1), "toolu_c2", "ok")
+      .ran(T(8, 50), "toolu_c0", "Edit", edit(path.join(big, "c.ts")), "ok")
+      .ran(T(9, 10), "toolu_c1", "Edit", edit(path.join(big, "a.ts")), "ok")
+      .ran(T(10, 10), "toolu_c2", "Edit", edit(path.join(big, "b.ts")), "ok")
       // Within the hour after #160 merged.
-      .call(T(10, 50), "toolu_c3", "Edit", { file_path: path.join(big, "b.ts"), old_string: "b", new_string: "c" })
-      .result(T(10, 50, 1), "toolu_c3", "ok")
+      .ran(T(10, 50), "toolu_c3", "Edit", edit(path.join(big, "b.ts"), "b", "c"), "ok")
       .prompt(T(12), "Go on")
-      .call(T(12, 10), "toolu_c4", "Edit", { file_path: path.join(big, "b.ts"), old_string: "c", new_string: "d" })
-      .result(T(12, 10, 1), "toolu_c4", "ok")
-      .call(T(12, 20), "toolu_c5", "Read", { file_path: path.join(big, "b.ts") })
-      .result(T(12, 20, 1), "toolu_c5", "d")
+      .ran(T(12, 10), "toolu_c4", "Edit", edit(path.join(big, "b.ts"), "c", "d"), "ok")
+      .ran(T(12, 20), "toolu_c5", "Read", { file_path: path.join(big, "b.ts") }, "d")
       .call(T(12, 25), "toolu_c6", "Bash", { command: "gh pr create --fill" })
       .result(
         T(12, 25, 1),
@@ -1663,23 +1596,17 @@ describe("prs, in harder cases", () => {
     // the branch it made.
     const n = session(N, nested, { branch: "nested" })
       .prompt(T(11), "Nested")
-      .call(T(11, 0, 5), "toolu_n1", "Bash", { command: "git checkout -b nested" })
-      .result(T(11, 0, 6), "toolu_n1", "")
-      .call(T(11, 5), "toolu_n2", "Write", { file_path: path.join(nested, "n.ts"), content: "n" })
-      .result(T(11, 5, 1), "toolu_n2", "ok");
+      .ran(T(11, 0, 5), "toolu_n1", "Bash", { command: "git checkout -b nested" }, "")
+      .ran(T(11, 5), "toolu_n2", "Write", { file_path: path.join(nested, "n.ts"), content: "n" }, "ok");
     put(path.join(projects2, folderOf(nested), `${N}.jsonl`), n.lines);
 
     // R: big-wt on fa, removed, then made again on fc.
     const r = session(R, big)
       .prompt(T(11, 30), "Two worktrees")
-      .call(T(11, 30, 5), "toolu_r1", "Bash", { command: `git worktree add ${wt} -b fa` })
-      .result(T(11, 30, 6), "toolu_r1", "")
-      .call(T(11, 35), "toolu_r2", "Write", { file_path: path.join(wt, "x.ts"), content: "x" })
-      .result(T(11, 35, 1), "toolu_r2", "ok")
-      .call(T(12, 40), "toolu_r3", "Bash", { command: `git worktree add ${wt} -b fc` })
-      .result(T(12, 40, 1), "toolu_r3", "")
-      .call(T(14, 5), "toolu_r4", "Write", { file_path: path.join(wt, "y.ts"), content: "y" })
-      .result(T(14, 5, 1), "toolu_r4", "ok");
+      .ran(T(11, 30, 5), "toolu_r1", "Bash", { command: `git worktree add ${wt} -b fa` }, "")
+      .ran(T(11, 35), "toolu_r2", "Write", { file_path: path.join(wt, "x.ts"), content: "x" }, "ok")
+      .ran(T(12, 40), "toolu_r3", "Bash", { command: `git worktree add ${wt} -b fc` }, "")
+      .ran(T(14, 5), "toolu_r4", "Write", { file_path: path.join(wt, "y.ts"), content: "y" }, "ok");
     put(path.join(projects2, folderOf(big), `${R}.jsonl`), r.lines);
 
     // D: a worktree beside big named through $PWD, removed since, and a
@@ -1689,8 +1616,7 @@ describe("prs, in harder cases", () => {
       .prompt(T(13), "Dollar")
       .call(T(13, 0, 1), "toolu_d1", "Bash", { command: `cd ${big} && git worktree add -b dollar $PWD/../dollar-wt` })
       .result(T(13, 0, 2), "toolu_d1", "")
-      .call(T(13, 0, 10), "toolu_d2", "Write", { file_path: path.join(dollar, "d.ts"), content: "d" })
-      .result(T(13, 0, 11), "toolu_d2", "ok")
+      .ran(T(13, 0, 10), "toolu_d2", "Write", { file_path: path.join(dollar, "d.ts"), content: "d" }, "ok")
       .call(T(13, 0, 20), "toolu_d3", "Bash", { command: `cd ${dollar} && gh pr create --fill 2>&1 | tail -1` })
       .result(T(13, 0, 40), "toolu_d3", "  - See gh event listen --help for other event types.")
       // Its gh pr create failing behind the pipe while a bot opens another
@@ -1707,12 +1633,8 @@ describe("prs, in harder cases", () => {
     // F: a failed read, then many calls; and a memory written on Windows.
     let f = session(F, path.join(root, "else"))
       .prompt(T(14, 40), "Many")
-      .call(T(14, 50), "toolu_f0", "Read", { file_path: "missing.md" })
-      .result(T(14, 50, 1), "toolu_f0", "File does not exist", true);
-    for (let i = 0; i < 30; i++)
-      f = f
-        .call(T(15, i), `toolu_f${i + 1}`, "Bash", { command: `echo ${i}` })
-        .result(T(15, i, 1), `toolu_f${i + 1}`, String(i));
+      .ran(T(14, 50), "toolu_f0", "Read", { file_path: "missing.md" }, "File does not exist", { failed: true });
+    for (let i = 0; i < 30; i++) f = f.ran(T(15, i), `toolu_f${i + 1}`, "Bash", { command: `echo ${i}` }, String(i));
     f = f
       .call(T(16), "toolu_fw", "Write", {
         file_path: "C:\\Users\\x\\.claude\\projects\\-w\\memory\\fact.md",
@@ -2071,8 +1993,7 @@ describe("prs asks GitHub again only what may have changed", () => {
     );
     const s = session(F, mill)
       .prompt(ago(72), "Fix A")
-      .call(ago(71.9), "toolu_g1", "Edit", { file_path: path.join(mill, "a.ts"), old_string: "a", new_string: "b" })
-      .result(ago(71.8), "toolu_g1", "ok");
+      .ran(ago(71.9), "toolu_g1", "Edit", edit(path.join(mill, "a.ts")), "ok", { secs: 360 });
     put(path.join(root, ".claude", "projects", folderOf(mill), `${F}.jsonl`), s.lines);
     bin = path.join(root, "bin");
     forge = path.join(root, "forge.json");

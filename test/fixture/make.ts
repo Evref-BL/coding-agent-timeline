@@ -250,6 +250,11 @@ export function session(
       });
       return s;
     },
+    ran(t, id, name, input, answer, { secs = 1, failed = false, extra, ...say } = {}) {
+      const done = new Date(Date.parse(t) + secs * 1000).toISOString();
+      if (say.sidechain) extra = { isSidechain: true, ...extra };
+      return s.call(t, id, name, input, say).result(done, id, answer, failed, extra);
+    },
     raw(...records) {
       lines.push(...records);
       return s;
@@ -269,6 +274,15 @@ interface SayOptions {
   effort?: string;
 }
 
+/** How a call ran: the seconds from the call to its result, 1 unless said;
+ * whether it failed; the result record's own fields; and how the agent's
+ * message is written. A subagent's result is the subagent's too. */
+interface RanOptions extends SayOptions {
+  secs?: number;
+  failed?: boolean;
+  extra?: Rec;
+}
+
 /** A session's records, and how to add to them. */
 export interface SessionWriter {
   lines: Line[];
@@ -276,6 +290,8 @@ export interface SessionWriter {
   say(t: string, blocks: Rec[], opts?: SayOptions): SessionWriter;
   call(t: string, id: string, name: string, input: unknown, opts?: SayOptions): SessionWriter;
   result(t: string, id: string, content: unknown, isError?: boolean, extra?: Rec): SessionWriter;
+  /** A call and then its result. */
+  ran(t: string, id: string, name: string, input: unknown, answer: unknown, opts?: RanOptions): SessionWriter;
   raw(...records: Line[]): SessionWriter;
 }
 
@@ -554,8 +570,7 @@ function transcripts(config: string, work: string, home: string, sha: { prices: 
     .result("2026-11-03T14:02:01.000Z", "toolu_c03", "Error: MessageNotUnderstood: Parser>>tokens", true)
     .call("2026-11-03T14:03:00.000Z", "toolu_c04", P("test_run"), { classes: ["ParserTest"] }, opus(500, 50))
     .result("2026-11-03T14:03:09.000Z", "toolu_c04", "Ran 3 tests (3 passed).")
-    .call("2026-11-03T14:04:00.000Z", "toolu_c05", "mcp__pharo__evaluate", { code: "1 + 1" }, opus(500, 50))
-    .result("2026-11-03T14:04:01.000Z", "toolu_c05", "2")
+    .ran("2026-11-03T14:04:00.000Z", "toolu_c05", "mcp__pharo__evaluate", { code: "1 + 1" }, "2", opus(500, 50))
     .call("2026-11-03T14:10:00.000Z", "toolu_c06", P("image_stop"), { name: "lab-dev" }, opus(500, 50))
     .result("2026-11-03T14:10:03.000Z", "toolu_c06", "stopped")
     .call(

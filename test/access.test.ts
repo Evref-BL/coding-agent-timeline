@@ -245,8 +245,7 @@ describe("search", () => {
       session(sid(1), dir)
         .prompt("2026-11-01T09:00:00.000Z", "Book a flight to İstanbul")
         .say("2026-11-01T09:00:05.000Z", [text("The flight to İstanbul is booked.")])
-        .call("2026-11-01T09:00:06.000Z", "toolu_u1", "Bash", { command: "book" })
-        .result("2026-11-01T09:00:07.000Z", "toolu_u1", "booked: İstanbul, seat 4K")
+        .ran("2026-11-01T09:00:06.000Z", "toolu_u1", "Bash", { command: "book" }, "booked: İstanbul, seat 4K")
         .say("2026-11-01T09:00:08.000Z", [text("At 300 K the ſtate is fine.")]).lines,
     );
     const q = (query: string) => kinds(find(query, { cwd: dir, who: ["user", "agent", "tool"] }).hits).sort();
@@ -575,12 +574,10 @@ describe("a call by its time and tool", () => {
     const id2 = sid(91);
     const w = session(id2, dir)
       .prompt("2026-11-05T10:00:00.000Z", "Grep twice")
-      .call("2026-11-05T10:00:09.100Z", "toolu_t1", "Grep", { pattern: "a" })
-      .result("2026-11-05T10:00:09.200Z", "toolu_t1", "a")
+      .ran("2026-11-05T10:00:09.100Z", "toolu_t1", "Grep", { pattern: "a" }, "a", { secs: 0.1 })
       .prompt("2026-11-05T10:00:09.300Z", "Now the other")
       .call("2026-11-05T10:00:09.500Z", "toolu_t2", "Grep", { pattern: "s" }, { sidechain: true })
-      .call("2026-11-05T10:00:09.800Z", "toolu_t3", "Grep", { pattern: "b" })
-      .result("2026-11-05T10:00:09.900Z", "toolu_t3", "b")
+      .ran("2026-11-05T10:00:09.800Z", "toolu_t3", "Grep", { pattern: "b" }, "b", { secs: 0.1 })
       .call("2026-11-05T10:00:20.000Z", "toolu_t4", "mcp__srv__get__all", {})
       .call("2026-11-05T10:00:21.000Z", "toolu_t5", "mcp__srv__do it", {})
       .call("2026-11-05T10:00:22.000Z", "toolu_t6", "mcp__srv__", {})
@@ -1285,8 +1282,7 @@ describe("prompt numbers", () => {
       session(forked, fork, { tag: "f" })
         .raw({ type: "fork-context-ref", agentId: "f01", parentSessionId: forked })
         .say(T(3), [text("Counting.")], { sidechain: true })
-        .call(T(4), "toolu_fc1", "Bash", { command: "wc -l" }, { sidechain: true })
-        .result(T(5), "toolu_fc1", "42", false, { isSidechain: true })
+        .ran(T(4), "toolu_fc1", "Bash", { command: "wc -l" }, "42", { sidechain: true })
         .prompt(T(10), "Also the tests", { isSidechain: true })
         .say(T(12), [text("ok")], { sidechain: true }).lines,
       "f01",
@@ -1307,8 +1303,7 @@ describe("prompt numbers", () => {
       session(summed, summ, { tag: "g" })
         .prompt(T(3), "Work", { isSidechain: true })
         .say(T(4), [text("working")], { sidechain: true })
-        .call(T(5), "toolu_gc1", "Bash", { command: "ls" }, { sidechain: true })
-        .result(T(6), "toolu_gc1", "x", false, { isSidechain: true })
+        .ran(T(5), "toolu_gc1", "Bash", { command: "ls" }, "x", { sidechain: true })
         .prompt(T(20), "This session is being continued from a previous conversation.", {
           isSidechain: true,
           isCompactSummary: true,

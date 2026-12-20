@@ -38,14 +38,11 @@ before(() => {
       new_string: "b",
     })
     .result("2026-12-01T09:01:36.000Z", "toolu_e1", "ok")
-    .call("2026-12-01T09:01:40.000Z", "toolu_t3", "Bash", { command: "cd lib && npm test" })
-    .result("2026-12-01T09:01:45.000Z", "toolu_t3", "1 passed")
-    .call("2026-12-01T09:01:50.000Z", "toolu_l1", "Bash", { command: "npx --no-install eslint ." })
-    .result("2026-12-01T09:01:52.000Z", "toolu_l1", "ok")
+    .ran("2026-12-01T09:01:40.000Z", "toolu_t3", "Bash", { command: "cd lib && npm test" }, "1 passed", { secs: 5 })
+    .ran("2026-12-01T09:01:50.000Z", "toolu_l1", "Bash", { command: "npx --no-install eslint ." }, "ok", { secs: 2 })
     .call("2026-12-01T09:01:55.000Z", "toolu_t4", "Bash", { command: "npm test 2>&1 | tail -5" })
     .result("2026-12-01T09:01:58.000Z", "toolu_t4", "1 passed")
-    .call("2026-12-01T09:02:00.000Z", "toolu_w1", "Write", { file_path: "/tmp/scratch.txt", content: "x" })
-    .result("2026-12-01T09:02:01.000Z", "toolu_w1", "ok")
+    .ran("2026-12-01T09:02:00.000Z", "toolu_w1", "Write", { file_path: "/tmp/scratch.txt", content: "x" }, "ok")
     .call("2026-12-01T09:02:05.000Z", "toolu_e2", "Edit", {
       file_path: path.join(repo, "total.ts"),
       old_string: "zzz",

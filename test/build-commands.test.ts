@@ -1250,8 +1250,7 @@ test("page keeps the calls whole when asked, blanked as a report's, and the rest
     file,
     session(sid, cwd)
       .prompt("2026-11-05T10:00:00.000Z", "Read it")
-      .call("2026-11-05T10:00:05.000Z", "toolu_w01", "Bash", { command: script })
-      .result("2026-11-05T10:00:06.000Z", "toolu_w01", answer)
+      .ran("2026-11-05T10:00:05.000Z", "toolu_w01", "Bash", { command: script }, answer)
       .call("2026-11-05T10:00:07.000Z", "toolu_w02", "Write", { content: long, list: Array(201).fill(1), [token]: 2 })
       .call("2026-11-05T10:00:08.000Z", "toolu_w03", "mcp__x__y", { deep: "DEEP" })
       .say("2026-11-05T10:00:10.000Z", [text("Done.")]).lines,
