@@ -28,10 +28,15 @@
   `workspace.yaml` gives its folder, its client and its title. A subagent is
   the one a `task` call started, the call's description naming its row; its
   events are in its session's file, and what it was told is the call's
-  prompt. A model request's tokens are those Copilot recorded of it. An
-  older Copilot recorded none, and a Copilot may keep a subagent's to
-  itself, which the subagent's end then tells: such a session's cost is
-  unknown, not 0.
+  prompt. It starts where that call was last requested: in the folder, on
+  the branch and with the model and effort of the agent that requested it,
+  at that time. Its own events, its starts and its configuration then change
+  its model and effort, the one written last counting. One the file does not
+  say it started works in the main agent's. The events of each change only
+  its own. The session's folders are the main agent's. A model request's
+  tokens are those Copilot recorded of it. An older Copilot recorded none,
+  and a Copilot may keep a subagent's to itself, which the subagent's end
+  then tells: such a session's cost is unknown, not 0.
   Copilot's background requests on a small model, such as to name a
   session, are not counted, as Copilot's own totals leave them out. A
   compaction counts its own request, unless a usage record counts it too,
@@ -66,9 +71,10 @@
   checkout that runs from its sources keeps its own,
   `sessions-<version>+<checkout>.db`, read again after each edit of them;
   one unused for three days is deleted.
-  Beside it, `copilot-scans.json` keeps what discovery found in each Copilot
-  file, its subagents and whether it counts their tokens, so that the next
-  command reads only what was added to a file since.
+  Beside it, `copilot-scans-<format>.json` keeps what discovery found in
+  each Copilot file, its subagents and whether it counts their tokens, so
+  that the next command reads only what was added to a file since; one of
+  another format unused for three days is deleted.
   `CODING_AGENT_TIMELINE_CACHE` names another folder for both, or is `off`
   to keep neither.
 - **A report's evidence:** read when the report is built, so it says how the

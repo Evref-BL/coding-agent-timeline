@@ -121,14 +121,17 @@ export function readAll(
 }
 
 /** What the store gives of a host's sessions, read with every session of
- * the host; null, having read nothing, for a page's or a records file's, or
- * where one given is not among the host's, or there is no store. */
+ * the host; null, having read nothing, for a page's or a records file's, a
+ * read of some of a session's subagents, which the store does not keep
+ * apart, or where one given is not among the host's, or there is no
+ * store. */
 export function stored(
   reader: SourceReader,
   sources: SessionSource[],
   onRecord: ((r: SourceRecord) => void) | null,
 ): ReturnType<typeof readStored> {
-  if (reader === pageReader || reader === recordsReader || !sources.length) return null;
+  if (reader === pageReader || reader === recordsReader || !sources.length || sources.some((s) => s.narrowed))
+    return null;
   const all = reader.discover(reader.home());
   const found = new Set(all.map((s) => s.locator));
   if (!sources.every((s) => found.has(s.locator))) return null;
@@ -265,6 +268,7 @@ export function forksHolding(found: SessionSource[], ref: SessionSpec): SessionS
 export const narrowed = (src: SessionSource, part: SubagentSource | null): SessionSource => ({
   ...src,
   subagents: part ? [part] : [],
+  narrowed: true,
 });
 
 /** The sources to read for the sessions of `ids` among those found: a

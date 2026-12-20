@@ -262,13 +262,13 @@ function prepare(db: DatabaseSync, file: string): void {
   }
 }
 
-/** Removes the stores other versions of this package kept beside `file`,
- * where none has used them for days. */
-function removeUnused(file: string): void {
+/** Removes what other versions of this package kept beside `file`, the
+ * files `kind` names, where none has used them for days. */
+export function removeUnused(file: string, kind: RegExp = STORE): void {
   const dir = path.dirname(file);
   for (const name of fs.readdirSync(dir)) {
     const other = path.join(dir, name);
-    if (!STORE.test(name) || other === file) continue;
+    if (!kind.test(name) || other === file) continue;
     const used = Math.max(mtimeOf(other) ?? 0, mtimeOf(`${other}-wal`) ?? 0);
     if (Date.now() - used > UNUSED * 1000)
       try {
