@@ -6,10 +6,7 @@ import type { Scope, ScopeAnswer } from "./access.ts";
 import { scopeWork } from "./compare.ts";
 import { personTurns } from "./comparison.ts";
 import type { Turn } from "./comparison.ts";
-import { priced } from "./cost.ts";
-import { priceRowOf } from "./data-rules.ts";
 import { CALL } from "./data.ts";
-import type { PageData } from "./data.ts";
 import type { Missing } from "./discovery.ts";
 import { ArgumentError } from "./errors.ts";
 import { localDay } from "./time.ts";
@@ -109,14 +106,12 @@ export function summary(o: SummaryOptions): SummaryAnswer | Missing {
   }
   const work = scopeWork(o, false, true);
   if ("missing" in work) return work.missing;
-  const { got, active, data, inSessions, inScope, asking, asker, askedAt } = work;
+  const { got, active, data, inSessions, inScope, asking, current, priced, window } = work;
   const t0 = data.t0;
-  const prices = "prices" in data ? (data as PageData).prices : undefined;
-  // A page's costs rest on the prices it was built with.
-  const turns = personTurns(data, prices ? (m) => !!priceRowOf(prices.rows, m) : priced).filter((turn) => {
+  const turns = personTurns(data, priced).filter((turn) => {
     const t = data.prompts[turn.prompts[0]].t;
     // The asking session's current turn has not ended.
-    return inScope(turn.s, t) && !(turn.s === asker && t >= askedAt);
+    return inScope(turn.s, t) && !current(turn.s, t);
   });
 
   // Each unit of work, where it goes: by its turn, or by its own time.
@@ -159,7 +154,6 @@ export function summary(o: SummaryOptions): SummaryAnswer | Missing {
     hi = o.until === undefined ? Math.max(...own.map((s) => s.b)) + 1 : o.until - t0;
   const inTime = (t: number | null | undefined): t is number => t !== null && t !== undefined && t >= lo && t < hi;
   const mine = (s: number) => s >= 0 && inSessions[s];
-  const current = (s: number, t: number) => s >= 0 && s === asker && t >= askedAt;
   const counts = (s: number, t: number | null | undefined, opened = t): t is number =>
     inTime(t) && !current(s, opened!) && (every || mine(s));
   const madeBy = (s: number) => (mine(s) ? s : -1);
@@ -284,10 +278,7 @@ export function summary(o: SummaryOptions): SummaryAnswer | Missing {
   const all = units.map((_, i) => i);
   const answer: SummaryAnswer = {
     scope: scopeAnswer(got, active.length, asking),
-    window: {
-      ...(o.since !== undefined && { since: stamp(o.since) }),
-      ...(o.until !== undefined && { until: stamp(o.until) }),
-    },
+    window,
   };
   if (o.split === undefined) {
     const { rows, ...total } = side(all);

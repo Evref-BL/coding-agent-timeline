@@ -28,12 +28,11 @@
   `workspace.yaml` gives its folder, its client and its title. A subagent is
   the one a `task` call started, the call's description naming its row; its
   events are in its session's file, and what it was told is the call's
-  prompt. It starts where that call was last requested: in the folder, on
-  the branch and with the model and effort of the agent that requested it,
-  at that time. Its own events, its starts and its configuration then change
-  its model and effort, the one written last counting. One the file does not
-  say it started works in the main agent's. The events of each change only
-  its own. The session's folders are the main agent's. A model request's
+  prompt. It works where that call was made: in the folder, on the branch
+  and with the model and effort of the agent that made it. Its starts, its
+  configuration and its own model changes change its model and effort, the
+  one written last counting. One the file does not say it started works where the main agent
+  is. The session's folders are the main agent's. A model request's
   tokens are those Copilot recorded of it. An older Copilot recorded none,
   and a Copilot may keep a subagent's to itself, which the subagent's end
   then tells: such a session's cost is unknown, not 0.
