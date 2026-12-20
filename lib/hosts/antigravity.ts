@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { baseName } from "../calls.ts";
 import { textOf } from "../failures.ts";
 import type {
@@ -25,10 +25,38 @@ import type {
 } from "../sources.ts";
 import { COUNTED } from "../sources.ts";
 import { sqlite } from "../sqlite.ts";
-import { compareStrings, isDict } from "../text.ts";
+import { isDict } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
-import { eachLine, mtime, reasonOf, str, valueAt } from "./lines.ts";
+import {
+  addTo,
+  count,
+  eachLine,
+  folder,
+  jsonOr,
+  lastChangedFirst,
+  malformed,
+  messageRecord,
+  mtime,
+  nest,
+  newCoverage,
+  newSession,
+  notRead,
+  openAt,
+  order,
+  parsed,
+  partsOf,
+  placesBy,
+  projectName,
+  reasonOf,
+  resultRecord,
+  saw,
+  sessionOf,
+  str,
+  usageRecord,
+  valueAt,
+  wanting,
+} from "./lines.ts";
 
 /** Where agy keeps its conversations, on every system. */
 const home = (): string => path.join(os.homedir(), ".gemini", "antigravity-cli");
@@ -48,28 +76,12 @@ interface Summary {
 // The summaries last read, by home, while its database has not changed.
 const summarized = new Map<string, { stamp: string; byId: Map<string, Summary> }>();
 
-/** A folder as agy names one: a file: URL, or a path; null for one that is
- * no absolute path. */
-function folder(v: unknown): string | null {
-  let f = str(v);
-  if (f?.startsWith("file:"))
-    try {
-      f = fileURLToPath(f);
-    } catch {
-      return null;
-    }
-  return f && path.isAbsolute(f) ? f : null;
-}
-
-/** The first folder of a summary's workspaces, a JSON list of them. */
+/** The first folder of a summary's workspaces, a JSON list of them, each a
+ * file: URL or a path. */
 function firstFolder(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  try {
-    const list: unknown = JSON.parse(v);
-    return Array.isArray(list) ? (list.map(folder).find((f) => f !== null) ?? null) : folder(list);
-  } catch {
-    return folder(v);
-  }
+  const list = jsonOr(v);
+  return Array.isArray(list) ? (list.map(folder).find((f) => f !== null) ?? null) : folder(list);
 }
 
 /** The summaries in agy's database `file`, a path or a file: URI, of the
@@ -302,21 +314,11 @@ function discover(root = home()): SessionSource[] {
     const locator = path.join(brain, e.name, LOG);
     if (fs.existsSync(locator)) byId.set(e.name, locator);
   }
-  // The session a subagent's conversation is of: its parent's, up to a
-  // conversation that is no subagent found here.
-  const sessionOf = (id: string): string | null => {
-    let up = sums.get(id)?.parent ?? null;
-    for (let depth = 0; up && byId.has(up) && depth < 16; depth++) {
-      const next = sums.get(up)?.parent ?? null;
-      if (!next || !byId.has(next)) return up;
-      up = next;
-    }
-    return null;
-  };
+  const parentOf = (id: string) => sums.get(id)?.parent ?? null;
   const sources = new Map<string, SessionSource>();
   const subagentsOf = new Map<string, SubagentSource[]>();
   for (const [id, locator] of byId) {
-    const session = sessionOf(id);
+    const session = sessionOf(parentOf(id), parentOf, (up) => byId.has(up));
     const summary = sums.get(id) ?? null;
     const t = firstTime(locator);
     conversations.set(locator, {
@@ -326,15 +328,9 @@ function discover(root = home()): SessionSource[] {
       summary,
       root,
     });
-    if (summary?.parent && byId.has(summary.parent)) {
-      const list = childrenOf.get(summary.parent) ?? [];
-      list.push(id);
-      childrenOf.set(summary.parent, list);
-    }
+    if (summary?.parent && byId.has(summary.parent)) addTo(childrenOf, summary.parent, id);
     if (session) {
-      const list = subagentsOf.get(session) ?? [];
-      list.push({ id, locator, run: null });
-      subagentsOf.set(session, list);
+      addTo(subagentsOf, session, { id, locator, run: null });
       continue;
     }
     sources.set(id, {
@@ -350,14 +346,8 @@ function discover(root = home()): SessionSource[] {
     });
   }
   const startOf = (p: SubagentSource) => conversations.get(p.locator)?.t ?? 0;
-  for (const [id, list] of subagentsOf) {
-    const s = sources.get(id);
-    if (!s) continue;
-    list.sort((a, b) => startOf(a) - startOf(b) || compareStrings(a.id, b.id));
-    s.subagents = list;
-    s.updated = Math.max(s.updated, ...list.map((p) => mtime(p.locator)));
-  }
-  return [...sources.values()].sort((a, b) => b.updated - a.updated || compareStrings(a.id, b.id));
+  nest(sources, subagentsOf, startOf, (p) => mtime(p.locator));
+  return lastChangedFirst(sources.values());
 }
 
 /** A found conversation, its summary read again where discovery did not
@@ -378,63 +368,18 @@ function conversationOf(source: SessionSource | SubagentSource): Conversation {
   return c;
 }
 
-const within = (dir: string, d: string) => {
-  const rel = path.relative(d, dir);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-};
-
-/** A conversation's project: the name of the folder it worked in. */
-const projectName = (cwd: string) => {
-  const dir = cwd.replace(/[/\\]+$/, "");
-  return dir ? baseName(dir) : "";
-};
-
-function mayHaveStartedIn(source: SessionSource, dir: string): boolean {
-  const cwd = conversationOf(source).summary?.cwd;
-  return !!cwd && within(path.resolve(cwd), path.resolve(dir));
-}
-
-function projectOf(source: SessionSource): string | null {
-  const cwd = conversationOf(source).summary?.cwd;
-  return cwd ? projectName(cwd) : null;
-}
-
-/** Whether a conversation is of the project `project`, in any case. */
-function mayBelongTo(source: SessionSource, project: string): boolean {
-  return (projectOf(source) ?? "").toLowerCase() === project.toLowerCase();
-}
-
 // --- Reading -----------------------------------------------------------------
-
-/** The JSON object a line holds; null for one that holds none. */
-function parsed(line: Buffer): Dict | null {
-  try {
-    const o: unknown = JSON.parse(line.toString("utf8"));
-    return isDict(o) ? o : null;
-  } catch {
-    return null;
-  }
-}
 
 /** A call as a step gives it: its tool, an MCP server's as Claude Code
  * names one, and its arguments, an MCP tool's those it passes on. */
 function callOf(c: Dict): { name: string | null; input: unknown } {
-  const args = isDict(c.args) ? c.args : typeof c.args === "string" ? parsedText(c.args) : c.args;
+  const args = isDict(c.args) ? c.args : typeof c.args === "string" ? jsonOr(c.args) : c.args;
   if (c.name === "call_mcp_tool" && isDict(args) && str(args.ServerName) && str(args.ToolName))
     return {
       name: `mcp__${args.ServerName as string}__${args.ToolName as string}`,
-      input: typeof args.Arguments === "string" ? parsedText(args.Arguments) : (args.Arguments ?? null),
+      input: typeof args.Arguments === "string" ? jsonOr(args.Arguments) : (args.Arguments ?? null),
     };
   return { name: str(c.name), input: args ?? null };
-}
-
-/** A JSON text's value, else the text. */
-function parsedText(s: string): unknown {
-  try {
-    return JSON.parse(s);
-  } catch {
-    return s;
-  }
 }
 
 const toolCalls = (o: Dict): Dict[] => (Array.isArray(o.tool_calls) ? o.tool_calls.filter(isDict) : []);
@@ -623,13 +568,6 @@ function failed(o: Dict, exit: number | null): boolean {
   return o.status === "ERROR" || !!str(o.error) || (exit !== null && exit !== 0);
 }
 
-/** A count of tokens, a whole number of at least 0. */
-const count = (v: unknown): number => (typeof v === "number" && v >= 0 ? Math.trunc(v) : 0);
-
-/** The order conversations are read and handed on in: by creation. */
-const order = (sources: SessionSource[]): SessionSource[] =>
-  [...sources].sort((a, b) => (a.created ?? a.updated) - (b.created ?? b.updated));
-
 /** Reads the conversations given, each with its subagents' after it. */
 function read(
   sources: SessionSource[],
@@ -641,52 +579,24 @@ function read(
   for (const src of order(sources)) {
     const own = conversationOf(src);
     const started = own.summary?.cwd ?? null;
-    const s: Session = {
-      host: "antigravity",
-      id: src.id,
-      source: src,
-      folder: null,
+    const s = newSession("antigravity", src.id, src, {
       project: projectName(started ?? ""),
-      start: null,
-      end: null,
       cwd: started,
       cwds: new Set(started ? [started] : []),
-      client: null,
-      version: null,
       title: own.summary?.title ?? null,
-      name: null,
-      copiedTitle: null,
-      copiedName: null,
-      fork: null,
-    };
+    });
     sessions.set(src.id, s);
     // The session's turns, by when they opened: a subagent's records are in
     // the turn that was open when it started.
     const turnsAt: { t: number; id: string }[] = [];
-    for (const part of [{ id: "", locator: src.locator, run: null }, ...src.subagents]) {
+    for (const part of partsOf(src)) {
       const agent = part.id;
       const idOf = idsOf(agent);
       const c = agent ? conversationOf(part) : own;
       const cwd = c.summary?.cwd ?? started;
       if (cwd && !agent) s.cwds.add(cwd);
-      let turn: string | null = null;
-      if (agent) {
-        const t = c.t ?? 0;
-        turn = turnsAt.filter((x) => x.t <= t).at(-1)?.id ?? null;
-      }
-      const cov: Coverage = {
-        locator: part.locator,
-        session: src.id,
-        agent,
-        lines: 0,
-        malformed: { count: 0, lines: [] },
-        unread: {},
-        unknown: {},
-        untimed: 0,
-        unwanted: 0,
-        byLastChange: false,
-        error: null,
-      };
+      let turn = agent ? openAt(turnsAt, c.t ?? 0) : null;
+      const cov = newCoverage(part.locator, src.id, agent);
       coverage.push(cov);
       let buf: Buffer;
       try {
@@ -701,41 +611,28 @@ function read(
       if (steps.superseded.size) cov.unread.rewritten = steps.superseded.size;
       let plan: Plan | null = null;
       const planned = () => (plan ??= planOf(steps));
-      const choice = select(part.locator);
-      const wants = (line: Buffer, holds: LineHolds | null) =>
-        holds === null || choice === true ? true : choice === false ? false : choice(line, holds);
+      const wants = wanting(select(part.locator));
       // The subagents this conversation started, which a result may name.
       const children = childrenOf.get(c.id) ?? src.subagents.map((p) => p.id);
       let told = false;
       const each = (line: Buffer, n: number) => {
         const head = headOf(line);
-        if (!Object.hasOwn(HOLDS, head.type)) {
-          if (head.type) cov.unknown[head.type] = (cov.unknown[head.type] ?? 0) + 1;
-          else if (!parsed(line)) {
-            cov.malformed.count++;
-            if (cov.malformed.lines.length < 5) cov.malformed.lines.push(n);
-          } else cov.unknown["?"] = (cov.unknown["?"] ?? 0) + 1;
-          return;
-        }
+        if (!Object.hasOwn(HOLDS, head.type)) return notRead(cov, head.type, line, n);
         if (!wants(line, HOLDS[head.type])) {
           cov.unwanted++;
           return;
         }
         const o = parsed(line);
-        if (!o) {
-          cov.malformed.count++;
-          if (cov.malformed.lines.length < 5) cov.malformed.lines.push(n);
-          return;
-        }
+        if (!o) return malformed(cov, n);
         const t = timeOf(o.created_at);
         if (t === null) {
           cov.untimed++;
           return;
         }
         if (s.folder === null && !agent) s.folder = src.folder;
-        s.start = s.start === null ? t : Math.min(s.start, t);
-        s.end = s.end === null ? t : Math.max(s.end, t);
+        saw(s, t);
         const step = typeof o.step_index === "number" ? o.step_index : n;
+        const stepId = idOf(`s${step}`);
         const base = { session: src.id, agent, t, locator: part.locator, line: n, copied: false };
         const text = typeof o.content === "string" ? o.content : "";
         switch (head.type) {
@@ -745,76 +642,37 @@ function read(
               turnsAt.push({ t, id: turn });
               onRecord({ ...base, type: "turn", id: turn, inferred: true, prompt: null });
               // A subagent given more work works for the turn open then.
-            } else turn = turnsAt.filter((x) => x.t <= t).at(-1)?.id ?? turn;
-            onRecord({
-              ...base,
-              type: "message",
-              id: idOf(`s${step}`),
-              role: "user",
-              kind: agent ? "task" : "human",
-              text: promptOf(text),
-              turn,
-              queued: false,
-              response: null,
-              cwd,
-              branch: null,
-            });
+            } else turn = openAt(turnsAt, t) ?? turn;
+            const kind = agent ? "task" : "human";
+            onRecord(messageRecord(base, { id: stepId, role: "user", kind, text: promptOf(text), turn, cwd }));
             told = true;
             return;
           }
-          case "SYSTEM_MESSAGE":
+          case "SYSTEM_MESSAGE": {
             // A subagent's conversation opens with its task; any other is
             // what agy gave the agent to read.
-            onRecord({
-              ...base,
-              type: "message",
-              id: idOf(`s${step}`),
-              role: "user",
-              kind: agent && !told ? "task" : "context",
-              text,
-              turn,
-              queued: false,
-              response: null,
-              cwd,
-              branch: null,
-            });
+            const kind = agent && !told ? "task" : "context";
+            onRecord(messageRecord(base, { id: stepId, role: "user", kind, text, turn, cwd }));
             told = true;
             return;
+          }
           case "PLANNER_RESPONSE": {
             // agy names no request: its step does.
             const response = `${COUNTED}${src.id}/${agent}/s${step}`;
             if (["input_tokens", "output_tokens", "cache_read_tokens"].some((k) => typeof o[k] === "number"))
-              onRecord({
-                ...base,
-                type: "usage",
-                response,
-                scope: "response",
-                model: str(o.model),
-                // agy's input does not count what was read from the cache.
-                input: count(o.input_tokens),
-                output: count(o.output_tokens),
-                cacheRead: count(o.cache_read_tokens),
-                cacheWrite: 0,
-                cacheWrite1h: 0,
-                webSearches: 0,
-                reasoning: 0,
-                fast: false,
-                turn,
-              });
+              onRecord(
+                usageRecord(base, {
+                  response,
+                  model: str(o.model),
+                  // agy's input does not count what was read from the cache.
+                  input: count(o.input_tokens),
+                  output: count(o.output_tokens),
+                  cacheRead: count(o.cache_read_tokens),
+                  turn,
+                }),
+              );
             if (text)
-              onRecord({
-                ...base,
-                type: "message",
-                id: idOf(`s${step}`),
-                role: "agent",
-                kind: "text",
-                text,
-                turn,
-                queued: false,
-                response,
-                cwd,
-                branch: null,
-              });
+              onRecord(messageRecord(base, { id: stepId, role: "agent", kind: "text", text, turn, response, cwd }));
             for (const call of planned().made.get(n) ?? []) {
               const ran = call.name === "run_command" && isDict(call.input) ? folder(call.input.Cwd) : null;
               onRecord({
@@ -824,7 +682,7 @@ function read(
                 id: idOf(call.id),
                 name: call.name,
                 input: call.input,
-                message: text ? idOf(`s${step}`) : null,
+                message: text ? stepId : null,
                 turn,
                 cwd: ran ?? cwd,
                 branch: null,
@@ -841,21 +699,24 @@ function read(
             const said = body || (str(o.error) ?? "");
             const exit = exitOf(o, body, call?.name ?? null);
             const end = timeOf(head?.[2]);
-            if (end !== null && end > t) s.end = Math.max(s.end, end);
-            onRecord({
-              ...base,
-              t: end !== null && end >= t ? end : t,
-              type: "result",
-              call: call ? idOf(call.id) : null,
-              tool: call?.name ?? null,
-              outcome: failed(o, exit) ? "error" : "ok",
-              content: body || (o.error ?? null),
-              turn,
-              subagent: call?.name === "invoke_subagent" ? (children.find((id) => said.includes(id)) ?? null) : null,
-              run: null,
-              // agy waited no longer than WaitMsBeforeAsync for it.
-              ...(call?.name === "run_command" && exit === null && !failed(o, exit) && { untold: true as const }),
-            });
+            if (end !== null && end > t) saw(s, end);
+            const started =
+              call?.name === "invoke_subagent" ? (children.find((id) => said.includes(id)) ?? null) : null;
+            onRecord(
+              resultRecord(
+                { ...base, t: end !== null && end >= t ? end : t },
+                {
+                  call: call ? idOf(call.id) : null,
+                  tool: call?.name ?? null,
+                  outcome: failed(o, exit) ? "error" : "ok",
+                  content: body || (o.error ?? null),
+                  turn,
+                  subagent: started,
+                  // agy waited no longer than WaitMsBeforeAsync for it.
+                  untold: call?.name === "run_command" && exit === null && !failed(o, exit),
+                },
+              ),
+            );
             return;
           }
           case "ERROR_MESSAGE": {
@@ -864,7 +725,7 @@ function read(
             onRecord({
               ...base,
               type: "api-error",
-              id: idOf(`s${step}`),
+              id: stepId,
               attempt: Number(/\battempt (\d+)/i.exec(error)?.[1] ?? 0),
               retries: 0,
               reason: /\bHTTP (\d{3})\b/.exec(error)?.[1] ?? "",
@@ -885,9 +746,8 @@ export const antigravity: SourceReader = {
   home,
   writes: () => [path.join(home(), "brain")],
   discover,
-  mayHaveStartedIn,
-  mayBelongTo,
-  projectOf,
+  // A conversation's project is the folder it worked in.
+  ...placesBy((source) => conversationOf(source).summary?.cwd),
   // agy names to the tools it runs no conversation of theirs known here.
   current: () => null,
   covers: () => ["turn", "message", "call", "result", "usage", "api-error"],

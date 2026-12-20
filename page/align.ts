@@ -1,4 +1,4 @@
-import { env } from "./environment.ts";
+import { env, keep, kept } from "./environment.ts";
 // Align at start: what is in view, each from its own start.
 
 import {
@@ -36,14 +36,14 @@ import {
   wEnd,
 } from "./data.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
-import { dateOf, dfDay, fmt, fmtAmount, fmtDur, fmtN, fmtUsd, fmtWork } from "./format.ts";
+import { dateOf, dfDay, fmt, fmtAmount, fmtDur, fmtN, fmtUsd, fmtWork, nearest } from "./format.ts";
 import { colors, markOn, settleView, state, view, type Range } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $, actx, alignC, tip } from "./dom.ts";
 import { opens } from "./open.ts";
 import { AXIS, GUTTER, VK, dpr, kRow, sessionLane } from "./layout.ts";
 import { itemKey, repoBusy, repoFirst, repoKey, repoLast, shownItem, shownRepo, shownSession } from "./lanes.ts";
-import { PALETTE, fitText, laneColors } from "./draw.ts";
+import { PALETTE, fitText, font, laneColors } from "./draw.ts";
 import { select } from "./hover.ts";
 import { hideTip, placeTip, showTip } from "./ui/tip.tsx";
 import { alignTip } from "./ui/align.tsx";
@@ -58,13 +58,7 @@ import { closeMoment } from "./moment.ts";
 // so that the timeline's range, counts and export stay as they were.
 const ALIGN_KEY = "usage-timeline.align";
 export let align = null,
-  alignPref = (() => {
-    try {
-      return JSON.parse(env.storage.getItem(ALIGN_KEY) || "null") || {};
-    } catch {
-      return {};
-    }
-  })();
+  alignPref = kept(ALIGN_KEY) || {};
 const AH_STEPS = [
   1,
   2,
@@ -165,16 +159,8 @@ const ALIGN_UNITS = {
     },
     hit(R, el, dy, tol) {
       if (dy < 12) {
-        let best = -1,
-          d0 = tol;
-        for (const k of R.prompts || sessPrompts[R.s]) {
-          const d = Math.abs(R.at(P[k].t) - el);
-          if (d <= d0) {
-            d0 = d;
-            best = k;
-          }
-        }
-        if (best >= 0) return { kind: "prompt", k: best };
+        const [k] = nearest(R.prompts || sessPrompts[R.s], (p) => R.at(P[p].t), el, tol, true);
+        if (k >= 0) return { kind: "prompt", k };
       }
       const i = callAt(R.calls || sessCalls[R.s], R, el, tol, Math.floor((dy - 16) / 4));
       return i >= 0 ? { kind: "call", i } : null;
@@ -284,18 +270,7 @@ const ALIGN_UNITS = {
     },
     hit(R, el, dy, tol) {
       const r = R.r,
-        near = (list, at) => {
-          let best = -1,
-            d0 = tol;
-          for (const i of list) {
-            const d = Math.abs(R.at(at(i)) - el);
-            if (d <= d0) {
-              d0 = d;
-              best = i;
-            }
-          }
-          return best;
-        };
+        near = (list, at) => nearest(list, (i) => R.at(at(i)), el, tol, true)[0];
       if (dy < 19) {
         const l = near(R.related ? [] : relBy[R.r] || [], (i) => D.releases[i].t);
         if (l >= 0) return { kind: "release", i: l };
@@ -365,16 +340,8 @@ RT.forEach((t, rt) => {
     },
     hit(R, el, dy, tol) {
       if (dy >= 17) {
-        let best = -1,
-          d0 = tol;
-        for (const i of R.calls || t.itemCalls[R.i]) {
-          const d = Math.abs(R.at(cS[i]) - el);
-          if (d <= d0) {
-            d0 = d;
-            best = i;
-          }
-        }
-        return best >= 0 ? { kind: "call", i: best } : null;
+        const [i] = nearest(R.calls || t.itemCalls[R.i], (c) => R.at(cS[c]), el, tol, true);
+        return i >= 0 ? { kind: "call", i } : null;
       }
       const r = R.related ? null : t.items[R.i].r.find((r) => R.at(r[0]) - tol <= el && R.at(r[1]) + tol >= el);
       return r ? { kind: "run", r } : null;
@@ -515,6 +482,11 @@ function rowsOf(by) {
   const subjects = rows.map((R) => ({ ...R, U: ALIGN_UNITS[by] }));
   return alignPref.related ? relatedRows(by, subjects) : subjects;
 }
+/** What `map` holds under `key`, which `make` makes the first time. */
+function groupOf(map, key, make) {
+  if (!map.has(key)) map.set(key, make());
+  return map.get(key);
+}
 function relatedRows(by, subjects) {
   const out = [];
   function* callTimes(calls) {
@@ -547,6 +519,48 @@ function relatedRows(by, subjects) {
     row.outside = outside;
     out.push(row);
   };
+  // A related row of each kind: a resource's item with the calls on it, a
+  // repository with the commits and pull requests in it, and a session with
+  // its turns and calls.
+  const resourceRow = (t, i, calls) => ({
+    i,
+    key: itemKey(t, i),
+    name: `${cap(t.one)} · ${t.items[i].n}`,
+    meta: `${t.name} · related calls`,
+    U: ALIGN_UNITS[`rt:${t.key}`],
+    calls,
+  });
+  const repoRow = (r, group) => ({
+    r,
+    key: repoKey(r),
+    name: `Repository · ${repoNames[r]}`,
+    meta: "Related commits and pull requests",
+    U: ALIGN_UNITS.repos,
+    commits: group.commits,
+    prs: group.prs,
+  });
+  const sessionRow = (s, calls, prompts) => ({
+    s,
+    key: `s:${S[s].id}`,
+    name: `Session · ${sessionName(s)}`,
+    meta: "Related turns and calls",
+    U: ALIGN_UNITS.sessions,
+    calls,
+    prompts,
+  });
+  // A resource's item's calls, and a repository's commits and pull requests
+  // with their times, gathered by what they are tied to.
+  const mapOf = (map, key) => groupOf(map, key, () => new Map()),
+    itemGroup = (map, t, i) => groupOf(map, `${t.key}:${i}`, () => ({ t, i, calls: [] })),
+    repoGroup = (map, r) => groupOf(map, r, () => ({ commits: [], prs: [], times: [] })),
+    withCommit = (group, i) => {
+      group.commits.push(i);
+      group.times.push(D.commits[i][0]);
+    },
+    withPr = (group, i) => {
+      group.prs.push(i);
+      group.times.push(D.prs[i].a, prEnd(D.prs[i]));
+    };
   const resourcesBySession = new Map(),
     reposBySession = new Map(),
     sessionsByRepo = new Map();
@@ -554,153 +568,51 @@ function relatedRows(by, subjects) {
     for (const t of RT)
       t.itemCalls.forEach((calls, i) => {
         if (!shownItem(t, i)) return;
-        for (const c of calls) {
-          const s = cSe[c],
-            key = `${t.key}:${i}`;
-          if (!resourcesBySession.has(s)) resourcesBySession.set(s, new Map());
-          const items = resourcesBySession.get(s);
-          let item = items.get(key);
-          if (!item) items.set(key, (item = { t, i, calls: [] }));
-          item.calls.push(c);
-        }
+        for (const c of calls) itemGroup(mapOf(resourcesBySession, cSe[c]), t, i).calls.push(c);
       });
   if (by === "sessions" || by === "repos") {
     D.commits.forEach((c, i) => {
       if (c[4] < 0 || !shownRepo(c[1])) return;
-      if (!reposBySession.has(c[4])) reposBySession.set(c[4], new Map());
-      const map = reposBySession.get(c[4]);
-      if (!map.has(c[1])) map.set(c[1], { commits: [], prs: [], times: [] });
-      map.get(c[1]).commits.push(i);
-      map.get(c[1]).times.push(c[0]);
-      if (!sessionsByRepo.has(c[1])) sessionsByRepo.set(c[1], new Map());
-      sessionsByRepo.get(c[1]).set(c[4], true);
+      withCommit(repoGroup(mapOf(reposBySession, c[4]), c[1]), i);
+      mapOf(sessionsByRepo, c[1]).set(c[4], true);
     });
     D.prs.forEach((p, i) => {
       const r = prRepo[i];
       if (p.s < 0 || !shownRepo(r)) return;
-      if (!reposBySession.has(p.s)) reposBySession.set(p.s, new Map());
-      const map = reposBySession.get(p.s);
-      if (!map.has(r)) map.set(r, { commits: [], prs: [], times: [] });
-      map.get(r).prs.push(i);
-      map.get(r).times.push(p.a, prEnd(p));
-      if (!sessionsByRepo.has(r)) sessionsByRepo.set(r, new Map());
-      sessionsByRepo.get(r).set(p.s, true);
+      withPr(repoGroup(mapOf(reposBySession, p.s), r), i);
+      mapOf(sessionsByRepo, r).set(p.s, true);
     });
   }
   for (const subject of subjects) {
     out.push(subject);
     if (by === "sessions") {
       for (const { t, i, calls } of resourcesBySession.get(subject.s)?.values() || [])
-        add(
-          subject,
-          {
-            i,
-            key: itemKey(t, i),
-            name: `${cap(t.one)} · ${t.items[i].n}`,
-            meta: `${t.name} · related calls`,
-            U: ALIGN_UNITS[`rt:${t.key}`],
-            calls,
-          },
-          t.key,
-          callTimes(calls),
-          "Calls tied to this session",
-        );
-      for (const [r, group] of reposBySession.get(subject.s) || []) {
-        const row = {
-          r,
-          key: repoKey(r),
-          name: `Repository · ${repoNames[r]}`,
-          meta: "Related commits and pull requests",
-          U: ALIGN_UNITS.repos,
-          commits: group.commits,
-          prs: group.prs,
-        };
-        add(subject, row, "repos", group.times, "Commits and pull requests tied to this session");
-      }
+        add(subject, resourceRow(t, i, calls), t.key, callTimes(calls), "Calls tied to this session");
+      for (const [r, group] of reposBySession.get(subject.s) || [])
+        add(subject, repoRow(r, group), "repos", group.times, "Commits and pull requests tied to this session");
     } else if (by === "turns") {
       const byItem = new Map();
       for (const c of pCalls[subject.k])
         for (const t of RT) {
           const i = t.callItem[c];
           if (i < 0 || !shownItem(t, i)) continue;
-          const key = `${t.key}:${i}`;
-          if (!byItem.has(key)) byItem.set(key, { t, i, calls: [] });
-          byItem.get(key).calls.push(c);
+          itemGroup(byItem, t, i).calls.push(c);
         }
       for (const { t, i, calls } of byItem.values())
-        add(
-          subject,
-          {
-            i,
-            key: itemKey(t, i),
-            name: `${cap(t.one)} · ${t.items[i].n}`,
-            meta: `${t.name} · related calls`,
-            U: ALIGN_UNITS[`rt:${t.key}`],
-            calls,
-          },
-          t.key,
-          callTimes(calls),
-          "Calls tied to this turn",
-        );
+        add(subject, resourceRow(t, i, calls), t.key, callTimes(calls), "Calls tied to this turn");
       const byRepo = new Map();
-      for (const i of pCommits[subject.k]) {
-        const c = D.commits[i],
-          r = c[1];
-        if (!shownRepo(r)) continue;
-        if (!byRepo.has(r)) byRepo.set(r, { commits: [], prs: [], times: [] });
-        byRepo.get(r).commits.push(i);
-        byRepo.get(r).times.push(c[0]);
-      }
-      for (const i of pPrs[subject.k]) {
-        const p = D.prs[i],
-          r = prRepo[i];
-        if (!shownRepo(r)) continue;
-        if (!byRepo.has(r)) byRepo.set(r, { commits: [], prs: [], times: [] });
-        byRepo.get(r).prs.push(i);
-        byRepo.get(r).times.push(p.a, prEnd(p));
-      }
+      for (const i of pCommits[subject.k])
+        if (shownRepo(D.commits[i][1])) withCommit(repoGroup(byRepo, D.commits[i][1]), i);
+      for (const i of pPrs[subject.k]) if (shownRepo(prRepo[i])) withPr(repoGroup(byRepo, prRepo[i]), i);
       for (const [r, group] of byRepo)
-        add(
-          subject,
-          {
-            r,
-            key: repoKey(r),
-            name: `Repository · ${repoNames[r]}`,
-            meta: "Related commits and pull requests",
-            U: ALIGN_UNITS.repos,
-            commits: group.commits,
-            prs: group.prs,
-          },
-          "repos",
-          group.times,
-          "Commits and pull requests tied to this turn",
-        );
+        add(subject, repoRow(r, group), "repos", group.times, "Commits and pull requests tied to this turn");
     } else if (by.startsWith("rt:")) {
       const t = RT.find((x) => `rt:${x.key}` === by);
       const bySession = new Map();
-      for (const c of t.itemCalls[subject.i]) {
-        const s = cSe[c];
-        if (!shownSession(s)) continue;
-        if (!bySession.has(s)) bySession.set(s, []);
-        bySession.get(s).push(c);
-      }
+      for (const c of t.itemCalls[subject.i]) if (shownSession(cSe[c])) groupOf(bySession, cSe[c], () => []).push(c);
       for (const [s, calls] of bySession) {
         const prompts = [...new Set(calls.map((i) => cP[i]).filter((k) => k >= 0))];
-        add(
-          subject,
-          {
-            s,
-            key: `s:${S[s].id}`,
-            name: `Session · ${sessionName(s)}`,
-            meta: "Related turns and calls",
-            U: ALIGN_UNITS.sessions,
-            calls,
-            prompts,
-          },
-          "sessions",
-          callTimes(calls),
-          "Calls tied to this resource",
-        );
+        add(subject, sessionRow(s, calls, prompts), "sessions", callTimes(calls), "Calls tied to this resource");
       }
     } else if (by === "repos") {
       for (const s of (sessionsByRepo.get(subject.r) || new Map()).keys()) {
@@ -713,15 +625,7 @@ function relatedRows(by, subjects) {
             calls = [...new Set(prompts.flatMap((k) => pCalls[k]))];
           add(
             subject,
-            {
-              s,
-              key: `s:${S[s].id}`,
-              name: `Session · ${sessionName(s)}`,
-              meta: "Related turns and calls",
-              U: ALIGN_UNITS.sessions,
-              prompts,
-              calls,
-            },
+            sessionRow(s, calls, prompts),
             "sessions",
             turns.size ? [...prompts.flatMap((k) => [P[k].t, wEnd[k]]), ...callTimes(calls)] : group.times,
             "Commits or pull requests tied to this session",
@@ -786,9 +690,7 @@ function openAlign(by = alignPref.by) {
   hideTip();
   if (!ALIGN_UNITS[by]) by = "sessions";
   alignPref.by = by;
-  try {
-    env.storage.setItem(ALIGN_KEY, JSON.stringify(alignPref));
-  } catch {}
+  keep(ALIGN_KEY, alignPref);
   alignC.hidden = false;
   $("alignBtn").setAttribute("aria-pressed", "true");
   // Its bar counts what is in view as it settled: the view as it opens.
@@ -837,9 +739,7 @@ export function sortAlign(sort: string) {
 export function showRelated(related: boolean) {
   if (!align || !aligned.value) return;
   alignPref.related = related;
-  try {
-    env.storage.setItem(ALIGN_KEY, JSON.stringify(alignPref));
-  } catch {}
+  keep(ALIGN_KEY, alignPref);
   aligned.value = Object.freeze({ ...aligned.value, related });
   layAlign(align.by, rowsOf(align.by));
 }
@@ -903,7 +803,7 @@ function drawAlign() {
   c.textBaseline = "middle";
   if (!align.rows.length) {
     c.fillStyle = colors["ink-3"];
-    c.font = "12px system-ui, -apple-system, sans-serif";
+    c.font = font(12);
     c.fillText(`No ${align.U.name.toLowerCase()} in view.`, GUTTER, AXIS + 20);
   }
   const colours = laneColors.value;
@@ -927,10 +827,10 @@ function drawAlign() {
     }
     c.textAlign = "left";
     c.fillStyle = colors.ink;
-    c.font = "12px system-ui, -apple-system, sans-serif";
+    c.font = font(12);
     c.fillText(fitText(c, R.name, GUTTER - 20), 10, y + 10);
     c.fillStyle = colors["ink-3"];
-    c.font = "11px system-ui, -apple-system, sans-serif";
+    c.font = font(11);
     c.fillText(fitText(c, R.meta, GUTTER - 20), 10, y + 24);
     c.save();
     c.beginPath();
@@ -939,7 +839,7 @@ function drawAlign() {
     if (align.along !== "time" && !R.use?.n) {
       // Nothing to lay along usage: no place for its marks.
       c.fillStyle = colors["ink-3"];
-      c.font = "11px system-ui, -apple-system, sans-serif";
+      c.font = font(11);
       c.fillText("No model requests recorded", Math.max(GUTTER, axOf(0)) + 6, y + h0 / 2);
     } else {
       const a0 = Math.max(GUTTER, axOf(R.at(R.a))),
@@ -958,7 +858,7 @@ function drawAlign() {
   c.fillStyle = colors.axis;
   c.fillRect(0, AXIS - 1, w, 1);
   c.textAlign = "left";
-  c.font = "11px system-ui, -apple-system, sans-serif";
+  c.font = font(11);
   for (let n = Math.ceil(align.x0 / step); n * step <= align.x0 + align.span; n++) {
     const t = n * step,
       x = axOf(t);

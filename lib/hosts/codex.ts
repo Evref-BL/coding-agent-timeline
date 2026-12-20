@@ -9,7 +9,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { baseName } from "../calls.ts";
 import { textOf } from "../failures.ts";
@@ -30,7 +29,34 @@ import { COUNTED } from "../sources.ts";
 import { compareStrings, isDict, lstrip } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
-import { eachLine, mtime, reasonOf, str, valueAt } from "./lines.ts";
+import {
+  addTo,
+  count,
+  eachLine,
+  folder,
+  jsonOr,
+  lastChangedFirst,
+  malformed,
+  messageRecord,
+  mtime,
+  nest,
+  newCoverage,
+  newSession,
+  openAt,
+  order,
+  parsed,
+  partsOf,
+  placesBy,
+  reasonOf,
+  resultRecord,
+  saw,
+  sessionOf,
+  str,
+  tally,
+  usageRecord,
+  valueAt,
+  wanting,
+} from "./lines.ts";
 
 /** Where Codex keeps its threads. */
 const home = (): string => process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
@@ -106,43 +132,22 @@ function bytes(locator: string, head?: number): Buffer {
  * null for another call, or an output that names none. */
 function spawned(tool: string | null, output: unknown): string | null {
   if (!tool || !/(?:^|\W)spawn_agent$/.test(tool) || typeof output !== "string") return null;
-  try {
-    const o: unknown = JSON.parse(output);
-    return isDict(o) ? str(o.agent_id) : null;
-  } catch {
-    return null;
-  }
-}
-/** A folder as Codex wrote it: a path, or a file: URL in older versions;
- * null for none, or one that is no absolute path. */
-function folder(v: unknown): string | null {
-  let f = str(v);
-  if (f?.startsWith("file:"))
-    try {
-      f = fileURLToPath(f);
-    } catch {
-      return null;
-    }
-  return f && path.isAbsolute(f) ? f : null;
+  const o = jsonOr(output);
+  return isDict(o) ? str(o.agent_id) : null;
 }
 
-/** What a rollout's first line says of its thread; null where it says none. */
+/** What a rollout's first line says of its thread; null where it says none.
+ * Its folder is a path, or a file: URL in older versions. */
 function metaOf(file: string): Meta | null {
-  let line: string;
+  let o: Dict | null;
   try {
     const b = bytesOfFile(file, 1 << 18);
     const nl = b.indexOf(10);
-    line = b.subarray(0, nl < 0 ? b.length : nl).toString("utf8");
+    o = parsed(b.subarray(0, nl < 0 ? b.length : nl));
   } catch {
     return null;
   }
-  let o: unknown;
-  try {
-    o = JSON.parse(line);
-  } catch {
-    return null;
-  }
-  if (!isDict(o) || o.type !== "session_meta" || !isDict(o.payload)) return null;
+  if (!o || o.type !== "session_meta" || !isDict(o.payload)) return null;
   const p = o.payload;
   const id = str(p.id);
   const t = timeOf(p.timestamp) ?? timeOf(o.timestamp);
@@ -197,10 +202,7 @@ function discover(root = home()): SessionSource[] {
   for (const file of [...rollouts(path.join(root, "sessions")), ...rollouts(path.join(root, "archived_sessions"))]) {
     const meta = metaOf(file);
     const id = meta?.id ?? ROLLOUT_ID.exec(baseName(file))?.[1];
-    if (!id) continue;
-    const list = pagesOf.get(id);
-    if (list) list.push({ file, meta });
-    else pagesOf.set(id, [{ file, meta }]);
+    if (id) addTo(pagesOf, id, { file, meta });
   }
   // Pages in the order they were written, their names starting with their
   // time; a thread is what its first readable page says.
@@ -219,22 +221,12 @@ function discover(root = home()): SessionSource[] {
     };
     byId.set(id, { meta, files: list.map((x) => x.file) });
   }
-  // The session a subagent's thread is of: its parent's, up to a thread
-  // that is no subagent found here.
-  const sessionOf = (meta: Meta): string | null => {
-    let up = meta.spawnedBy;
-    for (let depth = 0; up && byId.has(up) && depth < 16; depth++) {
-      const next = byId.get(up)!.meta.spawnedBy;
-      if (!next || !byId.has(next)) return up;
-      up = next;
-    }
-    return null;
-  };
+  const parentOf = (id: string) => byId.get(id)?.meta.spawnedBy ?? null;
   const sources = new Map<string, SessionSource>();
   const subagentsOf = new Map<string, SubagentSource[]>();
   for (const { meta, files } of byId.values()) {
     const locator = files[0];
-    const session = sessionOf(meta);
+    const session = sessionOf(meta.spawnedBy, parentOf, (up) => byId.has(up));
     threads.set(locator, {
       meta,
       pages: files,
@@ -243,9 +235,7 @@ function discover(root = home()): SessionSource[] {
     });
     threadIds.set(meta.id, locator);
     if (session) {
-      const list = subagentsOf.get(session) ?? [];
-      list.push({ id: meta.id, locator, run: null });
-      subagentsOf.set(session, list);
+      addTo(subagentsOf, session, { id: meta.id, locator, run: null });
       continue;
     }
     sources.set(meta.id, {
@@ -260,16 +250,11 @@ function discover(root = home()): SessionSource[] {
       subagents: [],
     });
   }
-  for (const [id, list] of subagentsOf) {
-    const s = sources.get(id);
-    if (!s) continue;
-    list.sort((a, b) => threads.get(a.locator)!.meta.t - threads.get(b.locator)!.meta.t || compareStrings(a.id, b.id));
-    s.subagents = list;
-    s.updated = Math.max(s.updated, ...list.flatMap((p) => threads.get(p.locator)!.pages.map(mtime)));
-  }
+  const startOf = (p: SubagentSource) => threads.get(p.locator)!.meta.t;
+  nest(sources, subagentsOf, startOf, (p) => Math.max(...threads.get(p.locator)!.pages.map(mtime)));
   forkParents.clear();
   for (const t of threads.values()) if (t.meta.forkedFrom) forkParents.add(t.meta.forkedFrom);
-  return [...sources.values()].sort((a, b) => b.updated - a.updated || compareStrings(a.id, b.id));
+  return lastChangedFirst(sources.values());
 }
 
 /** A found thread's first line, read again where discovery did not run. */
@@ -289,11 +274,6 @@ function threadOf(source: SessionSource | SubagentSource): Thread | null {
   return t;
 }
 
-const within = (dir: string, d: string) => {
-  const rel = path.relative(d, dir);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-};
-
 // A chat Codex's app started outside any project gets a folder of its own,
 // named after its first words, in a folder of the day under the app's chats
 // folder: ~/Documents/Codex/2026-12-09/what-screen-do-i-have. The app takes
@@ -306,22 +286,6 @@ const projectName = (cwd: string) => {
   const dir = cwd.replace(/[/\\]+$/, "");
   return dir ? baseName(CHAT.exec(dir)?.[1] ?? dir) : "";
 };
-
-/** Whether a thread started in `dir` or under it, as its first line says. */
-function mayHaveStartedIn(source: SessionSource, dir: string): boolean {
-  const cwd = threadOf(source)?.meta.cwd;
-  return !!cwd && within(path.resolve(cwd), path.resolve(dir));
-}
-
-function projectOf(source: SessionSource): string | null {
-  const cwd = threadOf(source)?.meta.cwd;
-  return cwd ? projectName(cwd) : null;
-}
-
-/** Whether a thread is of the project `project`, in any case. */
-function mayBelongTo(source: SessionSource, project: string): boolean {
-  return (projectOf(source) ?? "").toLowerCase() === project.toLowerCase();
-}
 
 // The threads' names last read, each home's while its index has not changed.
 const named = new Map<string, { stamp: string; titles: Map<string, string> }>();
@@ -341,12 +305,7 @@ function titles(root = home()): Map<string, string> {
     return new Map();
   }
   for (const line of text.split("\n")) {
-    let o: unknown;
-    try {
-      o = JSON.parse(line);
-    } catch {
-      continue;
-    }
+    const o = jsonOr(line);
     if (!isDict(o) || typeof o.id !== "string" || typeof o.thread_name !== "string" || !o.thread_name) continue;
     const at = timeOf(o.updated_at) ?? 0;
     const had = out.get(o.id);
@@ -380,15 +339,13 @@ const REQUEST = "## My request for Codex:";
  * from the JSON Codex writes in it; else its text. */
 function notice(s: string): string {
   const inner = s.replace(/^<subagent_notification>|<\/subagent_notification>\s*$/g, "").trim();
-  try {
-    const o: unknown = JSON.parse(inner);
-    const status = isDict(o) ? o.status : null;
-    if (typeof status === "string") return `Subagent ${status}`;
-    if (isDict(status)) {
-      const [state, said] = Object.entries(status)[0] ?? [];
-      if (state) return `Subagent ${state}${typeof said === "string" && said.trim() ? `: ${said.trim()}` : ""}`;
-    }
-  } catch {}
+  const o = jsonOr(inner);
+  const status = isDict(o) ? o.status : null;
+  if (typeof status === "string") return `Subagent ${status}`;
+  if (isDict(status)) {
+    const [state, said] = Object.entries(status)[0] ?? [];
+    if (state) return `Subagent ${state}${typeof said === "string" && said.trim() ? `: ${said.trim()}` : ""}`;
+  }
   return inner;
 }
 
@@ -435,6 +392,20 @@ const secondsOf = (d: unknown): number | null =>
     : typeof d === "number" && Number.isFinite(d)
       ? d / 1000
       : null;
+
+/** A request's tokens, as Codex counts them: its input counts what was read
+ * from the cache and written to it. */
+function tokensOf(u: Dict) {
+  const cacheRead = count(u.cached_input_tokens),
+    cacheWrite = count(u.cache_write_input_tokens);
+  return {
+    input: Math.max(0, count(u.input_tokens) - cacheRead - cacheWrite),
+    output: count(u.output_tokens),
+    cacheRead,
+    cacheWrite,
+    reasoning: count(u.reasoning_output_tokens),
+  };
+}
 
 // How Codex starts the output of a call of a tool that failed, by the tool.
 const FAILED_LEADS: Readonly<Record<string, readonly string[]>> = {
@@ -553,15 +524,26 @@ const CALL_KEY = Buffer.from('"call_id":"');
 // What Codex writes of a call the user stopped, and after how long.
 const ABORTED_AFTER = /^aborted by \w+ after (\d+(?:\.\d+)?)s\b/;
 
-/** When the model made the call `id`, as a rollout's bytes say: for a read
- * that leaves the call unparsed. */
-function callTimeIn(buf: Buffer, id: string): number | undefined {
-  const key = Buffer.from(`"call_id":${JSON.stringify(id)}`);
+/** The tool of a call of the item type `ptype`: a search by its type, any
+ * other call by its name. */
+const callTool = (ptype: unknown, name: unknown, ns: unknown): string | null =>
+  ptype === "web_search_call" ? "web_search" : ptype === "tool_search_call" ? "tool_search" : toolName(name, ns);
+
+/** Each line of a rollout's bytes that holds `key`, each time it does, with
+ * where it holds it. */
+function* linesHolding(buf: Buffer, key: Buffer): Generator<[line: Buffer, at: number]> {
   for (let at = buf.indexOf(key); at >= 0; at = buf.indexOf(key, at + key.length)) {
     const start = buf.lastIndexOf(10, at) + 1;
     let end = buf.indexOf(10, at);
     if (end < 0) end = buf.length;
-    const line = buf.subarray(start, end);
+    yield [buf.subarray(start, end), at];
+  }
+}
+
+/** When the model made the call `id`, as a rollout's bytes say: for a read
+ * that leaves the call unparsed. */
+function callTimeIn(buf: Buffer, id: string): number | undefined {
+  for (const [line] of linesHolding(buf, Buffer.from(`"call_id":${JSON.stringify(id)}`))) {
     const [type, ptype] = kindsOf(line);
     if (type === "response_item" && ptype.endsWith("_call")) return timeOf(valueAt(line, TIME_KEY, 0)[0]) ?? undefined;
   }
@@ -571,25 +553,13 @@ function callTimeIn(buf: Buffer, id: string): number | undefined {
 /** The model's calls in a rollout's bytes, by their ids, with their tools. */
 function callsIn(buf: Buffer): Map<string, string | null> {
   const out = new Map<string, string | null>();
-  for (let at = buf.indexOf(CALL_KEY); at >= 0; at = buf.indexOf(CALL_KEY, at + CALL_KEY.length)) {
-    const start = buf.lastIndexOf(10, at) + 1;
-    let end = buf.indexOf(10, at);
-    if (end < 0) end = buf.length;
-    const line = buf.subarray(start, end);
+  for (const [line, at] of linesHolding(buf, CALL_KEY)) {
     const [type, ptype] = kindsOf(line);
     if (type !== "response_item" || !ptype.endsWith("_call")) continue;
-    const idEnd = buf.indexOf(34, at + CALL_KEY.length);
-    const id = buf.toString("utf8", at + CALL_KEY.length, idEnd);
+    const id = buf.toString("utf8", at + CALL_KEY.length, buf.indexOf(34, at + CALL_KEY.length));
     if (out.has(id)) continue;
     const head = line.toString("utf8", 0, 4096);
-    out.set(
-      id,
-      ptype === "web_search_call"
-        ? "web_search"
-        : ptype === "tool_search_call"
-          ? "tool_search"
-          : toolName(NAME.exec(head)?.[1], NAMESPACE.exec(head)?.[1]),
-    );
+    out.set(id, callTool(ptype, NAME.exec(head)?.[1], NAMESPACE.exec(head)?.[1]));
   }
   return out;
 }
@@ -615,12 +585,7 @@ function lineCalls(line: Buffer, holds: LineHolds): LineCalls {
       at >= 0
         ? line.toString("utf8", at + CALL_KEY.length, line.indexOf(34, at + CALL_KEY.length))
         : (/"id":"([^"]+)"/.exec(head)?.[1] ?? (ordinal !== null ? `o${ordinal}` : null));
-    const name =
-      ptype === "web_search_call"
-        ? "web_search"
-        : ptype === "tool_search_call"
-          ? "tool_search"
-          : toolName(NAME.exec(head)?.[1], NAMESPACE.exec(head)?.[1]);
+    const name = callTool(ptype, NAME.exec(head)?.[1], NAMESPACE.exec(head)?.[1]);
     return { calls: [{ id, name }], results: [] };
   }
   if (type === "response_item" && ptype.endsWith("_output")) {
@@ -666,13 +631,10 @@ function noteFailed(line: Buffer, into: Set<string>): void {
   const [, payload] = end < 0 ? ["", -1] : valueAt(line, TYPE_KEY, end);
   if (payload < 0 || !CALL_ITEMS.has(valueAt(line, TYPE_KEY, payload)[0])) return;
   if (!line.includes(FAILED_ITEM)) return;
-  try {
-    const p = (JSON.parse(line.toString("utf8")) as Dict).payload;
-    const item = isDict(p) && isDict(p.item) ? p.item : null;
-    if (item && typeof item.id === "string" && nestedCall(item)?.failed) into.add(item.id);
-  } catch {
-    // Not JSON: its own read counts it.
-  }
+  // A line that is no JSON its own read counts.
+  const p = parsed(line)?.payload;
+  const item = isDict(p) && isDict(p.item) ? p.item : null;
+  if (item && typeof item.id === "string" && nestedCall(item)?.failed) into.add(item.id);
 }
 
 const ORDINAL_KEY = Buffer.from('"ordinal":');
@@ -867,30 +829,21 @@ function copiesOf(thread: Thread, depth = 0): Copies | null {
   return copies;
 }
 
-/** Who wrote a line a fork copied, by its ordinal: the thread it was forked
- * from, or, for a line that thread copied in turn, whoever wrote that. */
-function writerOf(copies: Copies, ordinal: number, depth = 0): Owner {
+/** Who wrote a line a fork copied, by its ordinal, and when it was first
+ * written: the thread it was forked from, or, for a line that thread copied
+ * in turn, whoever wrote that. Codex writes the copy at the time of the
+ * fork. */
+function originOf(copies: Copies, ordinal: number, depth = 0): { by: Owner; t: number | null } {
   const up = depth < 16 ? copiesOf(copies.from, depth + 1) : null;
-  return up && ordinal <= up.until ? writerOf(up, ordinal, depth + 1) : copies.from.owner;
+  if (up && ordinal <= up.until) return originOf(up, ordinal, depth + 1);
+  return { by: copies.from.owner, t: copies.writtenAt(ordinal) };
 }
 
-/** When a line a fork copied was first written, by its ordinal: Codex
- * writes the copy at the time of the fork. */
-function firstWritten(copies: Copies, ordinal: number, depth = 0): number | null {
-  const up = depth < 16 ? copiesOf(copies.from, depth + 1) : null;
-  return up && ordinal <= up.until ? firstWritten(up, ordinal, depth + 1) : copies.writtenAt(ordinal);
-}
-
-/** The order threads are read and handed on in: by creation, a fork after
- * the thread it was forked from. */
-const order = (sources: SessionSource[]): SessionSource[] =>
-  [...sources].sort((a, b) => (a.created ?? a.updated) - (b.created ?? b.updated));
-
-/** Reads the threads given, each with its subagents' after it. The lines a
- * fork copied from the thread it was forked from are that thread's records,
- * copies, which a read that selects lines leaves out, the originals being
- * here; where that thread is not here, they cannot be told from the fork's
- * own. */
+/** Reads the threads given, by creation, so a fork after the thread it was
+ * forked from, each with its subagents' after it. The lines a fork copied
+ * from the thread it was forked from are that thread's records, copies,
+ * which a read that selects lines leaves out, the originals being here;
+ * where that thread is not here, they cannot be told from the fork's own. */
 function read(
   sources: SessionSource[],
   onRecord: (record: SourceRecord) => void,
@@ -903,30 +856,19 @@ function read(
     const own = threadOf(src);
     const root = own?.root ?? home();
     if (!names.has(root)) names.set(root, titles(root));
-    const s: Session = {
-      host: "codex",
-      id: src.id,
-      source: src,
-      folder: null,
+    const s = newSession("codex", src.id, src, {
       project: projectName(own?.meta.cwd ?? ""),
-      start: null,
-      end: null,
       cwd: own?.meta.cwd || null,
       cwds: new Set(own?.meta.cwd ? [own.meta.cwd] : []),
       client: own?.meta.client ?? null,
-      version: null,
       title: names.get(root)!.get(src.id) ?? null,
-      name: null,
-      copiedTitle: null,
-      copiedName: null,
       fork: own?.meta.forkedFrom ? { session: own.meta.forkedFrom, t: own.meta.t } : null,
-    };
+    });
     sessions.set(src.id, s);
     // The session's turns, by when they opened: a subagent's records are in
     // the turn that was open when it started, or when it was given a task.
     const turnsAt: { t: number; id: string }[] = [];
-    const parts: SubagentSource[] = [{ id: "", locator: src.locator, run: null }, ...src.subagents];
-    for (const part of parts) {
+    for (const part of partsOf(src)) {
       const thread = part.id ? threadOf(part) : own;
       const agent = part.id;
       let turn: string | null = null;
@@ -938,10 +880,7 @@ function read(
       const parent = thread ? parentOf(thread) : null;
       const copies = parent ? (copiesFound.get(thread!.pages[0]) ?? new Copies(parent)) : null;
       const marks = thread && forkParents.has(thread.meta.id) ? newMarks(thread) : null;
-      if (agent && thread) {
-        const open = turnsAt.filter((x) => x.t <= thread.meta.t).at(-1);
-        turn = open ? open.id : null;
-      }
+      if (agent && thread) turn = openAt(turnsAt, thread.meta.t);
       let cwd = thread?.meta.cwd || null;
       let model: string | null = null;
       // How hard the turn's model was asked to reason, as its context says.
@@ -962,22 +901,9 @@ function read(
       let total = -1,
         recorded = false;
       for (const page of thread?.pages ?? [part.locator]) {
-        const cov: Coverage = {
-          locator: page,
-          session: src.id,
-          agent,
-          lines: 0,
-          malformed: { count: 0, lines: [] },
-          unread: {},
-          unknown: {},
-          untimed: 0,
-          unwanted: 0,
-          byLastChange: false,
-          error: null,
-        };
+        const cov = newCoverage(page, src.id, agent);
         coverage.push(cov);
-        const unread = (what: string) => (cov.unread[what] = (cov.unread[what] ?? 0) + 1);
-        const unknown = (what: string) => (cov.unknown[what] = (cov.unknown[what] ?? 0) + 1);
+        const unread = (what: string) => tally(cov.unread, what);
         let buf: Buffer;
         try {
           buf = bytesOfFile(page);
@@ -990,8 +916,7 @@ function read(
         // What the fork copied, known before its records are.
         copies?.scan(buf);
         const choice = select(part.locator);
-        const wants = (line: Buffer, holds: LineHolds | null) =>
-          holds === null || choice === true ? true : choice === false ? false : choice(line, holds);
+        const wants = wanting(choice);
         // The calls of this rollout, by their ids, with their tools: read
         // from their bytes once a result or an item needs them, which a
         // read may leave unparsed.
@@ -1007,7 +932,7 @@ function read(
           const ordinal = ordinalOf(line);
           if (marks && ordinal !== null && ordinal > lastOrdinal && type !== "session_meta")
             keepMark(marks, line, ordinal, kinds);
-          if (!KNOWN_LINES.has(type)) return void unknown(type || "?");
+          if (!KNOWN_LINES.has(type)) return void tally(cov.unknown, type || "?");
           // The item that says a model's call failed comes before its output,
           // which a read that may parse outputs may parse without it.
           if (choice !== false && type === "event_msg" && ptype === "item_completed" && !isNested(line))
@@ -1039,18 +964,11 @@ function read(
             cov.unwanted++;
             return;
           }
-          let o: Dict;
-          try {
-            const v: unknown = JSON.parse(line.toString("utf8"));
-            if (!isDict(v)) throw new Error("no object");
-            o = v;
-          } catch {
-            cov.malformed.count++;
-            if (cov.malformed.lines.length < 5) cov.malformed.lines.push(n);
-            return;
-          }
+          const o = parsed(line);
+          if (!o) return malformed(cov, n);
           // A copy is when its original was written.
-          const t = (forkCopy ? firstWritten(copies, ordinal) : null) ?? timeOf(o.timestamp);
+          const origin = forkCopy ? originOf(copies, ordinal) : null;
+          const t = origin?.t ?? timeOf(o.timestamp);
           if (t === null) {
             cov.untimed++;
             return;
@@ -1060,12 +978,11 @@ function read(
           // is opened again.
           if (!copied && ptype !== "token_count") {
             if (s.folder === null && !agent) s.folder = path.dirname(page);
-            s.start = s.start === null ? t : Math.min(s.start, t);
-            s.end = s.end === null ? t : Math.max(s.end, t);
+            saw(s, t);
           }
           // Who wrote the record, and the turn it is in: a copy's are those of
           // the thread it was copied from.
-          const by = forkCopy ? writerOf(copies, ordinal) : { session: src.id, agent };
+          const by = origin?.by ?? { session: src.id, agent };
           const inTurn = forkCopy ? copyTurn : turn;
           const base = { session: by.session, agent: by.agent, t, locator: page, line: n, copied };
           const ownId = (id: unknown) => str(id) ?? (ordinal !== null ? `o${ordinal}` : null);
@@ -1093,42 +1010,23 @@ function read(
                 request: str(p.compaction_response_id),
               });
               if (str(p.message))
-                onRecord({
-                  ...base,
-                  type: "message",
-                  id: ownId(null),
-                  role: "user",
-                  kind: "summary",
-                  text: p.message as string,
-                  turn: inTurn,
-                  queued: false,
-                  response: null,
-                  cwd,
-                  branch: null,
-                });
+                onRecord(
+                  messageRecord(base, {
+                    id: ownId(null),
+                    role: "user",
+                    kind: "summary",
+                    text: p.message as string,
+                    turn: inTurn,
+                    cwd,
+                  }),
+                );
               return;
             case "token_usage_record": {
               const u = isDict(p.usage) ? p.usage : {};
-              const n = (k: string) => (typeof u[k] === "number" && u[k] >= 0 ? Math.trunc(u[k]) : 0);
-              const cacheRead = n("cached_input_tokens"),
-                cacheWrite = n("cache_write_input_tokens");
-              onRecord({
-                ...base,
-                type: "usage",
-                response: str(p.response_id),
-                scope: "response",
-                model: str(p.model) ?? model,
-                input: Math.max(0, n("input_tokens") - cacheRead - cacheWrite),
-                output: n("output_tokens"),
-                cacheRead,
-                cacheWrite,
-                cacheWrite1h: 0,
-                webSearches: 0,
-                reasoning: n("reasoning_output_tokens"),
-                ...(effort && { effort }),
-                fast: false,
-                turn: inTurn,
-              });
+              const response = str(p.response_id);
+              onRecord(
+                usageRecord(base, { response, model: str(p.model) ?? model, ...tokensOf(u), effort, turn: inTurn }),
+              );
               return;
             }
             case "event_msg": {
@@ -1140,30 +1038,12 @@ function read(
                 const sum = info && isDict(info.total_token_usage) ? info.total_token_usage.total_tokens : null;
                 const u = info && isDict(info.last_token_usage) ? info.last_token_usage : null;
                 if (typeof sum !== "number" || !u) return;
-                const n = (k: string) => (typeof u[k] === "number" && u[k] >= 0 ? Math.trunc(u[k]) : 0);
                 const was = total;
                 total = sum;
-                if (sum === was || n("input_tokens") + n("output_tokens") === 0) return;
-                const cacheRead = n("cached_input_tokens"),
-                  cacheWrite = n("cache_write_input_tokens");
-                onRecord({
-                  ...base,
-                  type: "usage",
-                  // Its thread's total names it, the same in a copy.
-                  response: `${COUNTED}${by.session}/${by.agent}/${sum}`,
-                  scope: "response",
-                  model,
-                  input: Math.max(0, n("input_tokens") - cacheRead - cacheWrite),
-                  output: n("output_tokens"),
-                  cacheRead,
-                  cacheWrite,
-                  cacheWrite1h: 0,
-                  webSearches: 0,
-                  reasoning: n("reasoning_output_tokens"),
-                  ...(effort && { effort }),
-                  fast: false,
-                  turn: inTurn,
-                });
+                if (sum === was || count(u.input_tokens) + count(u.output_tokens) === 0) return;
+                // Its thread's total names it, the same in a copy.
+                const response = `${COUNTED}${by.session}/${by.agent}/${sum}`;
+                onRecord(usageRecord(base, { response, model, ...tokensOf(u), effort, turn: inTurn }));
                 return;
               }
               if (ptype === "task_started") {
@@ -1180,8 +1060,7 @@ function read(
                 // A subagent works for the session's turn open when it is
                 // given a task: the one that started it, or sent it more.
                 if (agent) {
-                  const open = turnsAt.filter((x) => x.t <= t).at(-1);
-                  if (open) turn = open.id;
+                  turn = openAt(turnsAt, t) ?? turn;
                   return;
                 }
                 turn = id;
@@ -1212,18 +1091,11 @@ function read(
                 cwd: call.cwd ?? cwd,
                 branch: null,
               });
-              onRecord({
-                ...base,
-                t: done,
-                type: "result",
-                call: id,
-                tool: call.name,
-                outcome: call.failed ? "error" : "ok",
-                content: item.result ?? item.error ?? commandOutput(item) ?? null,
-                turn: inTurn,
-                subagent: null,
-                run: null,
-              });
+              const outcome = call.failed ? "error" : "ok";
+              const content = item.result ?? item.error ?? commandOutput(item) ?? null;
+              onRecord(
+                resultRecord({ ...base, t: done }, { call: id, tool: call.name, outcome, content, turn: inTurn }),
+              );
               return;
             }
           }
@@ -1232,20 +1104,10 @@ function read(
             case "message": {
               const text = textOfContent(p.content);
               const role = p.role;
+              const id = ownId(p.id);
               if (role === "assistant") {
-                onRecord({
-                  ...base,
-                  type: "message",
-                  id: ownId(p.id),
-                  role: "agent",
-                  kind: "text",
-                  text,
-                  turn: inTurn,
-                  queued: false,
-                  response: str(p.id),
-                  cwd,
-                  branch: null,
-                });
+                const response = str(p.id);
+                onRecord(messageRecord(base, { id, role: "agent", kind: "text", text, turn: inTurn, response, cwd }));
                 return;
               }
               let [kind, said] = role === "developer" ? (["context", text] as [MessageKind, string]) : classify(text);
@@ -1253,19 +1115,7 @@ function read(
               const ownPrompt = !forkCopy && !agent && kind === "human";
               const queued = ownPrompt && prompted;
               if (ownPrompt) prompted = true;
-              onRecord({
-                ...base,
-                type: "message",
-                id: ownId(p.id),
-                role: "user",
-                kind,
-                text: said,
-                turn: inTurn,
-                queued,
-                response: null,
-                cwd,
-                branch: null,
-              });
+              onRecord(messageRecord(base, { id, role: "user", kind, text: said, turn: inTurn, queued, cwd }));
               return;
             }
             case "function_call":
@@ -1275,19 +1125,10 @@ function read(
               // A web search has no call_id, and none of Codex's records an
               // id of its own: its place in the thread names it.
               const id = str(p.call_id) ?? ownId(p.id) ?? `l${n}`;
-              const name =
-                ptype === "web_search_call"
-                  ? "web_search"
-                  : ptype === "tool_search_call"
-                    ? "tool_search"
-                    : toolName(p.name, p.namespace);
+              const name = callTool(ptype, p.name, p.namespace);
+              // Arguments as recorded, parsed where they are a JSON text.
               let input: unknown = ptype === "custom_tool_call" ? p.input : (p.arguments ?? p.action ?? null);
-              if (typeof input === "string" && ptype !== "custom_tool_call")
-                try {
-                  input = JSON.parse(input);
-                } catch {
-                  // Arguments as recorded.
-                }
+              if (typeof input === "string" && ptype !== "custom_tool_call") input = jsonOr(input);
               if (id) {
                 tools.set(id, name);
                 started.set(id, t);
@@ -1298,18 +1139,10 @@ function read(
                   : cwd;
               onRecord({ ...base, type: "call", id, name, input, message: null, turn: inTurn, cwd: at, branch: null });
               // A web search is answered in its own record, by its status.
-              if (ptype === "web_search_call" && str(p.status) && p.status !== "in_progress")
-                onRecord({
-                  ...base,
-                  type: "result",
-                  call: id,
-                  tool: name,
-                  outcome: p.status === "completed" ? "ok" : "error",
-                  content: null,
-                  turn: inTurn,
-                  subagent: null,
-                  run: null,
-                });
+              if (ptype === "web_search_call" && str(p.status) && p.status !== "in_progress") {
+                const outcome = p.status === "completed" ? "ok" : "error";
+                onRecord(resultRecord(base, { call: id, tool: name, outcome, content: null, turn: inTurn }));
+              }
               return;
             }
             case "function_call_output":
@@ -1325,18 +1158,9 @@ function read(
                 ? (started.get(id) ?? (stopped && !forkCopy ? callTimeIn(buf, id) : undefined))
                 : undefined;
               const end = stopped && from !== undefined ? Math.min(t, from + Number(stopped[1])) : t;
-              onRecord({
-                ...base,
-                t: end,
-                type: "result",
-                call: id,
-                tool,
-                outcome: (id && failed.has(id)) || failedOutput(tool, content) ? "error" : "ok",
-                content,
-                turn: inTurn,
-                subagent: spawned(tool, content),
-                run: null,
-              });
+              const outcome = (id && failed.has(id)) || failedOutput(tool, content) ? "error" : "ok";
+              const subagent = spawned(tool, content);
+              onRecord(resultRecord({ ...base, t: end }, { call: id, tool, outcome, content, turn: inTurn, subagent }));
               return;
             }
             default:
@@ -1365,9 +1189,8 @@ export const codex: SourceReader = {
   // Not its logs, caches and history, which it writes all the time.
   writes: () => [path.join(home(), "sessions")],
   discover,
-  mayHaveStartedIn,
-  mayBelongTo,
-  projectOf,
+  // Where a thread started, as its first line says.
+  ...placesBy((source) => threadOf(source)?.meta.cwd, projectName),
   current,
   covers: () => ["turn", "message", "call", "result", "usage", "compaction"],
   order,

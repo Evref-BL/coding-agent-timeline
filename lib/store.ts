@@ -29,6 +29,7 @@ import { cacheDir } from "./forge-cache.ts";
 import { ALREADY_OPEN, MR_URL, PR_URL } from "./forges.ts";
 import { COMMIT_OUT } from "./git.ts";
 import { packageVersion } from "./package-version.ts";
+import { readable } from "./probe.ts";
 import { told } from "./sources.ts";
 import { tailOf } from "./follow.ts";
 import type { Following } from "./follow.ts";
@@ -796,15 +797,6 @@ const mtimeOf = (f: string): number | null => {
     return fs.statSync(f).mtimeMs;
   } catch {
     return null;
-  }
-};
-
-const readable = (f: string): boolean => {
-  try {
-    fs.accessSync(f, fs.constants.R_OK);
-    return true;
-  } catch {
-    return false;
   }
 };
 

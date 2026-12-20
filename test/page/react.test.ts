@@ -3,10 +3,9 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { createServer, type Server } from "node:http";
-import esbuild from "esbuild";
 import { test, expect } from "@playwright/test";
 import { generate, END } from "../../scripts/probe/generate.ts";
+import { bundle, ROOT, serveHost } from "./helpers.ts";
 
 declare global {
   interface Window {
@@ -15,8 +14,7 @@ declare global {
     unmountHost: () => void;
   }
 }
-const ROOT = path.resolve(import.meta.dirname, "../..");
-let server: Server, url: string;
+let url: string, close: () => Promise<void>;
 
 /** The documentation's React component, as its reader would copy it. */
 function documented(): string {
@@ -27,19 +25,8 @@ function documented(): string {
 }
 
 test.beforeAll(async () => {
-  const bundled = await esbuild.build({
-    absWorkingDir: ROOT,
-    bundle: true,
-    write: false,
-    format: "esm",
-    platform: "browser",
-    target: "esnext",
-    jsx: "automatic",
-    define: { "process.env.NODE_ENV": '"development"' },
-    stdin: {
-      resolveDir: ROOT,
-      loader: "tsx",
-      contents: `
+  const host = await bundle(
+    `
       import { Component, StrictMode, useEffect, useRef, useState } from "react";
       import { createRoot } from "react-dom/client";
       import { createTimeline, type Timeline } from "@evref-bl/coding-agent-timeline/viewer";
@@ -64,9 +51,9 @@ test.beforeAll(async () => {
       root.render(<StrictMode><Host /></StrictMode>);
       window.reactReady = true;
     `,
-    },
-  });
-  const documents: Record<string, [string, string]> = {
+    { loader: "tsx", jsx: "automatic", define: { "process.env.NODE_ENV": '"development"' } },
+  );
+  ({ url, close } = await serveHost({
     "/": [
       "text/html",
       `<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><link rel="stylesheet" href="/host.css"><div id="app"></div><script type="module" src="/host.js"></script>`,
@@ -75,34 +62,15 @@ test.beforeAll(async () => {
       "text/css",
       "body{margin:0} .split{display:flex;height:800px} .split>div{flex:1;min-width:0} .split>div:last-child{flex:0 0 420px}",
     ],
-    "/host.js": ["text/javascript", bundled.outputFiles[0].text],
+    "/host.js": ["text/javascript", host],
     "/fixture": [
       "application/json",
       fs.readFileSync(path.join(ROOT, "test/fixture/expected/forges/data.json"), "utf8"),
     ],
     "/generated": ["application/json", JSON.stringify(generate({ sessions: 40, seed: 3 }))],
-  };
-  server = createServer((request, response) => {
-    const resource = documents[request.url ?? "/"];
-    if (!resource) {
-      response.writeHead(404).end();
-      return;
-    }
-    response.setHeader(
-      "Content-Security-Policy",
-      "default-src 'self'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'",
-    );
-    response.setHeader("content-type", resource[0]);
-    response.end(resource[1]);
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  assert(address && typeof address !== "string");
-  url = `http://127.0.0.1:${address.port}`;
+  }));
 });
-test.afterAll(async () => {
-  await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-});
+test.afterAll(() => close());
 
 test("the documented React component mounts, takes new data and unmounts in Strict Mode", async ({ page }) => {
   const errors: string[] = [];

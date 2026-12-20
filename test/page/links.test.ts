@@ -8,7 +8,7 @@ import { opened } from "../../browser/share.ts";
 import { writePage } from "../../lib/build.ts";
 import type { PageData } from "../../lib/data.ts";
 import { SHARE } from "../../lib/share-rules.ts";
-import { errors, open, page, press, ROOT, saveExport, setUp, tmp, usePage } from "./helpers.ts";
+import { errors, fixtureData, open, openData, page, press, ROOT, saveExport, setUp, tmp, usePage } from "./helpers.ts";
 
 setUp();
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
@@ -166,7 +166,7 @@ test("a report is blanked again, for what was typed in its page", async () => {
   const key = `ghp_${"aB3".repeat(12)}`;
   data.init = { markers: [{ t: data.t0 + data.span![0] + 60, n: `With ${key}`, c: "Ask ada@example.org" }] };
   const first = page;
-  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "report.html"))));
+  await openData(data, "report");
   const { fetch } = globalThis;
   try {
     const asked = await service();
@@ -193,14 +193,11 @@ test("a report is blanked again, for what was typed in its page", async () => {
 });
 
 test("a link keeps your name where Export keeps it, and blanks the machine's", async () => {
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as PageData;
-  data.built = "2026-11-05T12:00:00+00:00";
+  const data = fixtureData();
   data.prompts[0].x = "Push ada-lovelace/engines from engine-7 as Ada Lovelace, in /Users/ada.lovel…";
   Object.assign(data, { who: { users: ["Ada Lovelace"], host: "engine-7", home: "/Users/ada.lovelace" } });
   const first = page;
-  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "named.html"))));
+  await openData(data, "named");
   const { fetch } = globalThis;
   try {
     const asked = await service();
@@ -235,12 +232,10 @@ test("a link keeps your name where Export keeps it, and blanks the machine's", a
 });
 
 test("an export says nothing of who it is from", async () => {
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as PageData;
-  Object.assign(data, { built: "2026-11-05T12:00:00+00:00", who: { users: ["Ada Lovelace"], host: "engine" } });
+  const data = fixtureData();
+  Object.assign(data, { who: { users: ["Ada Lovelace"], host: "engine" } });
   const first = page;
-  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "whose.html"))));
+  await openData(data, "whose");
   try {
     await page.locator("#expBtn").click();
     const [saved] = await saveExport("saved.html");
@@ -280,10 +275,7 @@ test("a browser that lets nothing be copied has the link in the list", async () 
 });
 
 test("a page without a service has no link to give", async () => {
-  const data = JSON.parse(
-    fs.readFileSync(new URL("../fixture/expected/forges/data.json", import.meta.url), "utf8"),
-  ) as PageData;
-  data.built = "2026-11-05T12:00:00+00:00";
+  const data = fixtureData();
   const file = writePage(tmp, JSON.stringify(data), path.join(tmp, "alone.html"), undefined, false);
   assert.doesNotMatch(fs.readFileSync(file, "utf8"), /<meta http-equiv[^>]*connect-src/);
   await service();

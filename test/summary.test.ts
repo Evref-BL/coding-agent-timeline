@@ -17,23 +17,19 @@ import type { PageAnswer } from "../lib/page.ts";
 import { summary } from "../lib/summary.ts";
 import type { Figures, SummaryAnswer, SummaryOptions, SummaryRow } from "../lib/summary.ts";
 import { makeFixture } from "./fixture/make.ts";
+import { fixturePath, useEnv, withEnv } from "./fixture/env.ts";
 
 // gh is a script here, which Windows does not run as a command.
 const scripts =
   process.platform === "win32" && "the gh of the fixture is a script, which Windows runs only through a shell";
 
-let tmp: string, saved: NodeJS.ProcessEnv;
+let tmp: string, env: Record<string, string>;
 before(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cat-summary-"));
-  saved = { ...process.env };
-  Object.assign(process.env, makeFixture(tmp), {
-    PATH: [path.join(import.meta.dirname, "fixture", "bin"), process.env.PATH].filter(Boolean).join(path.delimiter),
-  });
+  env = makeFixture(tmp);
 });
-after(() => {
-  process.env = saved;
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+useEnv(() => ({ ...env, PATH: fixturePath() }));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const answer = (o: SummaryOptions) => {
   const a = summary(o);
@@ -273,16 +269,13 @@ describe("summary", { skip: scripts }, () => {
     forges.github.releases["Example/Shop"] = forges.github.releases["example/shop"];
     const file = path.join(tmp, "forges-case.json");
     fs.writeFileSync(file, JSON.stringify(forges));
-    const env = { FIXTURE_FORGES: process.env.FIXTURE_FORGES, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME };
     execFileSync("git", ["remote", "set-url", "origin", "git@github.com:Example/Shop.git"], { cwd: shop });
-    Object.assign(process.env, { FIXTURE_FORGES: file, XDG_CACHE_HOME: fs.mkdtempSync(path.join(tmp, "cache-")) });
     try {
-      assert.equal(answer({ all: true, until }).total!.releases, before);
+      withEnv({ FIXTURE_FORGES: file, XDG_CACHE_HOME: fs.mkdtempSync(path.join(tmp, "cache-")) }, () =>
+        assert.equal(answer({ all: true, until }).total!.releases, before),
+      );
     } finally {
       execFileSync("git", ["remote", "set-url", "origin", origin], { cwd: shop });
-      for (const [k, v] of Object.entries(env))
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
     }
   });
 
@@ -297,18 +290,15 @@ describe("summary", { skip: scripts }, () => {
     forges.github.releases["example/shop-old"] = forges.github.releases["example/shop"];
     const file = path.join(tmp, "forges-renamed.json");
     fs.writeFileSync(file, JSON.stringify(forges));
-    const env = { FIXTURE_FORGES: process.env.FIXTURE_FORGES, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME };
     execFileSync("git", ["remote", "set-url", "origin", "git@github.com:example/shop-old.git"], { cwd: shop });
-    Object.assign(process.env, { FIXTURE_FORGES: file, XDG_CACHE_HOME: fs.mkdtempSync(path.join(tmp, "cache-")) });
     try {
-      assert.equal(releases({ all: true }), 1);
-      // A session that made commits only, in the clone of the old name.
-      assert.equal(releases({ session: "bbbb2222", since }), 1);
+      withEnv({ FIXTURE_FORGES: file, XDG_CACHE_HOME: fs.mkdtempSync(path.join(tmp, "cache-")) }, () => {
+        assert.equal(releases({ all: true }), 1);
+        // A session that made commits only, in the clone of the old name.
+        assert.equal(releases({ session: "bbbb2222", since }), 1);
+      });
     } finally {
       execFileSync("git", ["remote", "set-url", "origin", origin], { cwd: shop });
-      for (const [k, v] of Object.entries(env))
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
     }
   });
 
@@ -345,13 +335,9 @@ describe("summary", { skip: scripts }, () => {
     );
     const file = path.join(tmp, "forges-zones.json");
     fs.writeFileSync(file, JSON.stringify(forges));
-    const env = {
-      FIXTURE_FORGES: process.env.FIXTURE_FORGES,
-      XDG_CACHE_HOME: process.env.XDG_CACHE_HOME,
-      TZ: process.env.TZ,
-    };
-    process.env.FIXTURE_FORGES = file;
-    try {
+    // The time zone and the cache change for each count, and are put back.
+    const { TZ, XDG_CACHE_HOME } = process.env;
+    withEnv({ FIXTURE_FORGES: file, TZ, XDG_CACHE_HOME }, () => {
       const counted = (tz: string, since: string) => {
         Object.assign(process.env, { TZ: tz, XDG_CACHE_HOME: fs.mkdtempSync(path.join(tmp, "cache-")) });
         const t = answer({ all: true, since: at(since), until: at("2026-11-05T00:00:00Z") }).total!;
@@ -362,11 +348,7 @@ describe("summary", { skip: scripts }, () => {
         for (const tz of ["Asia/Tokyo", "Europe/Paris", "America/Los_Angeles"])
           assert.deepEqual(counted(tz, since), utc, `${tz} from ${since}`);
       }
-    } finally {
-      for (const [k, v] of Object.entries(env))
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
-    }
+    });
   });
 
   test("says nothing of commits and releases where git did not answer", () => {
@@ -376,31 +358,21 @@ describe("summary", { skip: scripts }, () => {
     fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\n[ "$1" = log ] && exit 128\nexec "${real}" "$@"\n`, {
       mode: 0o755,
     });
-    const env = { PATH: process.env.PATH, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME };
-    Object.assign(process.env, { PATH: [bin, env.PATH].join(path.delimiter), XDG_CACHE_HOME: cache });
-    try {
+    withEnv({ PATH: [bin, process.env.PATH].join(path.delimiter), XDG_CACHE_HOME: cache }, () => {
       const total = answer({ all: true }).total!;
       assert.ok(total.prompts > 0 && total.prs! > 0);
       assert.ok(!("commits" in total) && !("releases" in total));
-    } finally {
-      for (const [k, v] of Object.entries(env))
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
-    }
+    });
   });
 
   test("says nothing of pull requests and releases where GitHub could not be read on this machine", () => {
     const bin = fs.mkdtempSync(path.join(tmp, "bin-"));
     fs.writeFileSync(path.join(bin, "gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-    const PATH = process.env.PATH;
-    process.env.PATH = [bin, PATH].join(path.delimiter);
-    try {
+    withEnv({ PATH: [bin, process.env.PATH].join(path.delimiter) }, () => {
       const total = answer({ all: true }).total!;
       assert.ok(total.commits! > 0);
       assert.ok(!("prs" in total) && !("merged" in total) && !("releases" in total));
-    } finally {
-      process.env.PATH = PATH;
-    }
+    });
   });
 
   test("takes its dimension in any case, given again or with commas", () => {

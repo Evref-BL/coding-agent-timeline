@@ -35,7 +35,8 @@ import type {
   UnreadableLine,
 } from "../lib/access.ts";
 import { BuildError } from "../lib/errors.ts";
-import { makeFixture, session, text, write } from "./fixture/make.ts";
+import { folderOf, makeFixture, put, session, text, write } from "./fixture/make.ts";
+import { withEnv } from "./fixture/env.ts";
 
 process.env.TZ = "Europe/Paris";
 const BIN = path.join(import.meta.dirname, "..", "bin", "coding-agent-timeline.ts");
@@ -60,17 +61,8 @@ const sid = (n: number) => `${(0xc0de0000 + n).toString(16)}-0000-4000-8000-${St
 const ref = (id: string, ...rest: string[]) => [`claude:${id}`, ...rest].join("/");
 
 let tmp: string, home: string, proj: string, projects: string, codexHome: string, copilotHome: string;
-const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 const transcript = (cwd: string, id: string) => path.join(projects, folderOf(cwd), `${id}.jsonl`);
 const at = (...parts: string[]) => path.join(home, ...parts);
-
-/** Writes a transcript last changed when its last record was, as a host's is. */
-function put(file: string, lines: Parameters<typeof write>[1]): void {
-  write(file, lines);
-  const times = lines.map((l) => (l as { timestamp?: string }).timestamp).filter((t) => t !== undefined);
-  const last = new Date(times.sort().at(-1)!);
-  fs.utimesSync(file, last, last);
-}
 
 /** A session's transcript in the folder it started in. */
 const putIn = (cwd: string, id: string, lines: Parameters<typeof write>[1]) => {
@@ -245,8 +237,7 @@ describe("search", () => {
       session(sid(1), dir)
         .prompt("2026-11-01T09:00:00.000Z", "Book a flight to İstanbul")
         .say("2026-11-01T09:00:05.000Z", [text("The flight to İstanbul is booked.")])
-        .call("2026-11-01T09:00:06.000Z", "toolu_u1", "Bash", { command: "book" })
-        .result("2026-11-01T09:00:07.000Z", "toolu_u1", "booked: İstanbul, seat 4K")
+        .ran("2026-11-01T09:00:06.000Z", "toolu_u1", "Bash", { command: "book" }, "booked: İstanbul, seat 4K")
         .say("2026-11-01T09:00:08.000Z", [text("At 300 K the ſtate is fine.")]).lines,
     );
     const q = (query: string) => kinds(find(query, { cwd: dir, who: ["user", "agent", "tool"] }).hits).sort();
@@ -297,9 +288,7 @@ describe("search", () => {
   });
 
   test("never looks above the folder under the home folder, and in it only at what started there", () => {
-    const was = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-    Object.assign(process.env, { HOME: home, USERPROFILE: home });
-    try {
+    withEnv({ HOME: home, USERPROFILE: home }, () => {
       putIn(home, sid(4), session(sid(4), home).prompt("2026-11-01T09:00:00.000Z", "a quick question at home").lines);
       const none = find("marmalade", { cwd: at("empty", "inner") });
       assert.equal(none.hits.length, 0);
@@ -308,12 +297,7 @@ describe("search", () => {
       const there = find("question", { cwd: home });
       assert.deepEqual([there.scope, said(there)], [{ dir: home, sessions: 1 }, ["a quick question at home"]]);
       assert.deepEqual(find("marmalade", { cwd: home }).hits, []);
-    } finally {
-      for (const [k, v] of Object.entries(was)) {
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
-      }
-    }
+    });
   });
 
   test("finds a project whose folder name the host cut", () => {
@@ -575,12 +559,10 @@ describe("a call by its time and tool", () => {
     const id2 = sid(91);
     const w = session(id2, dir)
       .prompt("2026-11-05T10:00:00.000Z", "Grep twice")
-      .call("2026-11-05T10:00:09.100Z", "toolu_t1", "Grep", { pattern: "a" })
-      .result("2026-11-05T10:00:09.200Z", "toolu_t1", "a")
+      .ran("2026-11-05T10:00:09.100Z", "toolu_t1", "Grep", { pattern: "a" }, "a", { secs: 0.1 })
       .prompt("2026-11-05T10:00:09.300Z", "Now the other")
       .call("2026-11-05T10:00:09.500Z", "toolu_t2", "Grep", { pattern: "s" }, { sidechain: true })
-      .call("2026-11-05T10:00:09.800Z", "toolu_t3", "Grep", { pattern: "b" })
-      .result("2026-11-05T10:00:09.900Z", "toolu_t3", "b")
+      .ran("2026-11-05T10:00:09.800Z", "toolu_t3", "Grep", { pattern: "b" }, "b", { secs: 0.1 })
       .call("2026-11-05T10:00:20.000Z", "toolu_t4", "mcp__srv__get__all", {})
       .call("2026-11-05T10:00:21.000Z", "toolu_t5", "mcp__srv__do it", {})
       .call("2026-11-05T10:00:22.000Z", "toolu_t6", "mcp__srv__", {})
@@ -1183,13 +1165,7 @@ interface Numbered {
  * names each by its number, with the transcripts of `homes`; how many it
  * checked. */
 function numbersAgree(data: Numbered, homes: Record<string, string>): number {
-  const kept = Object.fromEntries(Object.keys(homes).map((k) => [k, process.env[k]]));
-  Object.assign(process.env, homes);
-  try {
-    return agreeing(data);
-  } finally {
-    Object.assign(process.env, kept);
-  }
+  return withEnv(homes, () => agreeing(data));
 }
 function agreeing(data: Numbered): number {
   let checked = 0;
@@ -1285,8 +1261,7 @@ describe("prompt numbers", () => {
       session(forked, fork, { tag: "f" })
         .raw({ type: "fork-context-ref", agentId: "f01", parentSessionId: forked })
         .say(T(3), [text("Counting.")], { sidechain: true })
-        .call(T(4), "toolu_fc1", "Bash", { command: "wc -l" }, { sidechain: true })
-        .result(T(5), "toolu_fc1", "42", false, { isSidechain: true })
+        .ran(T(4), "toolu_fc1", "Bash", { command: "wc -l" }, "42", { sidechain: true })
         .prompt(T(10), "Also the tests", { isSidechain: true })
         .say(T(12), [text("ok")], { sidechain: true }).lines,
       "f01",
@@ -1307,8 +1282,7 @@ describe("prompt numbers", () => {
       session(summed, summ, { tag: "g" })
         .prompt(T(3), "Work", { isSidechain: true })
         .say(T(4), [text("working")], { sidechain: true })
-        .call(T(5), "toolu_gc1", "Bash", { command: "ls" }, { sidechain: true })
-        .result(T(6), "toolu_gc1", "x", false, { isSidechain: true })
+        .ran(T(5), "toolu_gc1", "Bash", { command: "ls" }, "x", { sidechain: true })
         .prompt(T(20), "This session is being continued from a previous conversation.", {
           isSidechain: true,
           isCompactSummary: true,
@@ -1333,9 +1307,7 @@ describe("prompt numbers", () => {
     assert.equal(r.status, 0, r.stderr);
     const data = JSON.parse(fs.readFileSync(path.join(out, ".data.json"), "utf8").replace(/^[^{]*/, "")) as Numbered;
     const homes = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "HOME", "USERPROFILE"];
-    const kept = Object.fromEntries(homes.map((k) => [k, process.env[k]]));
-    Object.assign(process.env, Object.fromEntries(homes.map((k) => [k, env[k]])));
-    try {
+    withEnv(Object.fromEntries(homes.map((k) => [k, env[k]])), () => {
       const ns = found<OutlineAnswer>(show(ref(named))).items.map((x) => x.n);
       assert.deepEqual(ns, [1, 2]);
       const told = (sid: string, agent: string) =>
@@ -1351,9 +1323,7 @@ describe("prompt numbers", () => {
         [2, "And the docs"],
       ]);
       assert(agreeing(data) >= 8);
-    } finally {
-      Object.assign(process.env, kept);
-    }
+    });
   });
 });
 

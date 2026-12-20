@@ -12,8 +12,9 @@ import { ArgumentError } from "../lib/errors.ts";
 import { cost } from "../lib/spend.ts";
 import type { CostAnswer, CostOptions, CostRow, RequestRow } from "../lib/spend.ts";
 import { localHour, localZone } from "../lib/time.ts";
-import { session, text } from "./fixture/make.ts";
+import { folderOf, put, session, text } from "./fixture/make.ts";
 import { makeCountsOnly } from "./fixture/codex.ts";
+import { homeIn, useEnv, withEnv } from "./fixture/env.ts";
 
 const A = "cccc0001-0000-4000-8000-000000000001",
   K = "cccc0002-0000-4000-8000-000000000002",
@@ -27,22 +28,6 @@ const T = (h: number, m = 0, s = 0) =>
 const at = (h: number, m = 0) => Date.parse(T(h, m)) / 1000;
 
 let tmp: string;
-const saved = {
-  HOME: process.env.HOME,
-  USERPROFILE: process.env.USERPROFILE,
-  CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
-  CODEX_HOME: process.env.CODEX_HOME,
-};
-const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
-
-/** Writes a transcript last changed when its last record was. */
-function put(file: string, lines: readonly unknown[]): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l) + "\n").join(""));
-  const times = lines.map((l) => (l as { timestamp?: string }).timestamp).filter((t) => t !== undefined);
-  const last = new Date(times.sort().at(-1)!);
-  fs.utimesSync(file, last, last);
-}
 
 // Opus 4.5: $5 a million input tokens, $25 output, $0.50 read from the
 // cache; a write costs 1.25 times input for five minutes, twice for an hour.
@@ -59,10 +44,6 @@ const usage = (i: number, o: number, cr: number, cw: number, cw1h = 0) => ({
 before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-cost-")));
   const home = path.join(tmp, "home");
-  process.env.HOME = home;
-  process.env.USERPROFILE = home;
-  process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
-  process.env.CODEX_HOME = path.join(home, ".codex");
   const projects = path.join(home, ".claude", "projects"),
     repo = path.join(home, "repo"),
     other = path.join(home, "other");
@@ -193,23 +174,12 @@ before(() => {
 /** Runs `f` on the sessions written in `config`: C alone elsewhere, D alone
  * in clock, E alone in triggers. */
 function under<T>(config: "elsewhere" | "clock" | "triggers", f: () => T): T {
-  const was = process.env.CLAUDE_CONFIG_DIR;
-  process.env.CLAUDE_CONFIG_DIR = path.join(tmp, config, ".claude");
-  try {
-    return f();
-  } finally {
-    process.env.CLAUDE_CONFIG_DIR = was;
-  }
+  return withEnv({ CLAUDE_CONFIG_DIR: path.join(tmp, config, ".claude") }, f);
 }
 const elsewhere = <T>(f: () => T) => under("elsewhere", f);
 
-after(() => {
-  for (const [k, v] of Object.entries(saved)) {
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  }
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+useEnv(() => homeIn(path.join(tmp, "home")));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 /** What cost answers, rows of R: CostRow, or RequestRow by request. */
 const got = <R = CostRow>(o: CostOptions = {}) => {
@@ -518,45 +488,34 @@ test("splits and counts by time at each turn's start, on turns", () => {
 });
 
 test("orders hours by when they were, the hour a clock change repeats included", () => {
-  const was = process.env.TZ;
-  process.env.TZ = "Europe/Paris";
-  try {
+  withEnv({ TZ: "Europe/Paris" }, () =>
     assert.deepEqual(
       under("clock", () => got({ by: ["hour"] })).rows!.map((r) => [r.hour, r.requests]),
       [
         ["2026-10-25T02+02:00", 1],
         ["2026-10-25T02+01:00", 1],
       ],
-    );
-  } finally {
-    if (was === undefined) delete process.env.TZ;
-    else process.env.TZ = was;
-  }
+    ),
+  );
 });
 
 test("names an hour with its offset, so a clock change's repeated hour is two", () => {
   assert.ok(got({ by: ["hour"] }).rows!.every((r) => /T\d\d[+-]\d\d:\d\d$/.test(r.hour!)));
-  const was = process.env.TZ;
-  process.env.TZ = "America/New_York";
-  try {
-    // 1:30 on 1 Nov 2026, before and after the clocks go back.
+  // 1:30 on 1 Nov 2026, before and after the clocks go back.
+  withEnv({ TZ: "America/New_York" }, () =>
     assert.deepEqual(
       [Date.parse("2026-11-01T05:30:00Z") / 1000, Date.parse("2026-11-01T06:30:00Z") / 1000].map(localHour),
       ["2026-11-01T01-04:00", "2026-11-01T01-05:00"],
-    );
-  } finally {
-    if (was === undefined) delete process.env.TZ;
-    else process.env.TZ = was;
-  }
+    ),
+  );
 });
 
 test("says how much of the output was reasoning, where the host says", () => {
-  const was = process.env.CODEX_HOME;
-  process.env.CODEX_HOME = path.join(tmp, "codex-counts");
-  try {
+  const codex = path.join(tmp, "codex-counts");
+  withEnv({ CODEX_HOME: codex }, () => {
     const orchard = path.join(tmp, "home", "orchard");
     fs.mkdirSync(orchard, { recursive: true });
-    makeCountsOnly(process.env.CODEX_HOME, orchard);
+    makeCountsOnly(codex, orchard);
     const a = got({ all: false, project: "orchard" });
     assert.deepEqual(
       [a.total!.requests, a.total!.tokens, a.total!.reasoning, a.total!.cost],
@@ -564,9 +523,7 @@ test("says how much of the output was reasoning, where the host says", () => {
     );
     // A host that does not say has none.
     assert.equal(got({ all: false, project: "repo" }).total!.reasoning, undefined);
-  } finally {
-    process.env.CODEX_HOME = was;
-  }
+  });
 });
 
 test("tells how hard each request's model was asked to reason, and how much of its output it reasoned in", () => {

@@ -30,9 +30,11 @@ import type { CallsAnswer, CallsOptions, EventsAnswer, PrLine, PrsAnswer } from 
 import { ALREADY_OPEN, couldOpen, openedWhileRan } from "../lib/forges.ts";
 import { cost } from "../lib/spend.ts";
 import type { CostAnswer } from "../lib/spend.ts";
-import { session, text } from "./fixture/make.ts";
+import { folderOf, put, session, text } from "./fixture/make.ts";
 import { Rollout, meta, write } from "./fixture/codex.ts";
 import { silentAt, touching } from "./fixture/touching.ts";
+import { homeIn, useEnv, withEnv } from "./fixture/env.ts";
+import type { Env } from "./fixture/env.ts";
 
 const A = "aaaa0001-0000-4000-8000-000000000001",
   K = "aaaa0002-0000-4000-8000-000000000002",
@@ -41,30 +43,20 @@ const ref = (id: string, ...rest: string[]) => [`claude:${id}`, ...rest].join("/
 const T = (h: number, m = 0, s = 0) =>
   `2026-12-01T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.000Z`;
 const at = (h: number, m = 0) => Date.parse(T(h, m)) / 1000;
+/** An Edit's arguments: in `file`, `from` made `to`. */
+const edit = (file: string, from = "a", to = "b") => ({ file_path: file, old_string: from, new_string: to });
 
 let tmp: string, home: string, projects: string, repo: string;
-const saved = {
-  HOME: process.env.HOME,
-  USERPROFILE: process.env.USERPROFILE,
-  CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
-};
-const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 
-/** Writes a transcript last changed when its last record was. */
-function put(file: string, lines: readonly unknown[]): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l) + "\n").join(""));
-  const times = lines.map((l) => (l as { timestamp?: string }).timestamp).filter((t) => t !== undefined);
-  const last = new Date(times.sort().at(-1)!);
-  fs.utimesSync(file, last, last);
-}
-
-/** A gh, in `dir`, that answers GraphQL from the forge in `forge`, by
- * repository: the pull requests, the last updated first, a page at a time,
- * and each one's checks and reviews, none where FAKE_GH_DETAILS is "none";
- * it logs each query, one a line, and fails those FAKE_GH_FAIL_ONCE and
- * FAKE_GH_FAIL_PAGES say. */
-function fakeGh(dir: string, forge: string, log: string): void {
+/** A gh, in the bin folder of `root`, that answers GraphQL from the forge in
+ * its forge.json, by repository: the pull requests, the last updated first,
+ * a page at a time, and each one's checks and reviews, none where
+ * FAKE_GH_DETAILS is "none"; it logs each query, one a line, to its gh.log,
+ * and fails those FAKE_GH_FAIL_ONCE and FAKE_GH_FAIL_PAGES say. */
+function fakeGh(root: string): void {
+  const dir = path.join(root, "bin"),
+    forge = path.join(root, "forge.json"),
+    log = path.join(root, "gh.log");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
     path.join(dir, "gh"),
@@ -105,6 +97,44 @@ process.stdout.write(JSON.stringify({ data }));
   fs.chmodSync(path.join(dir, "gh"), 0o755);
 }
 
+// The fake gh is a script, which Windows does not run as a command.
+const scripts = process.platform === "win32" && "the fake gh is a script";
+
+/** The environment of the tests of pull requests on the machine in `root`:
+ * its sessions, its cache, and the fake gh in its bin folder. */
+const machine = (root: string): Env => ({
+  CLAUDE_CONFIG_DIR: path.join(root, ".claude"),
+  XDG_CACHE_HOME: path.join(root, "cache"),
+  PATH: path.join(root, "bin") + path.delimiter + process.env.PATH,
+});
+
+/** A checkout in `dir` of example/`name` on GitHub, with one commit on main;
+ * answers git run in it. */
+function checkout(dir: string, name: string) {
+  fs.mkdirSync(dir, { recursive: true });
+  const g = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: dir });
+  g("init", "-q", "-b", "main");
+  g("remote", "add", "origin", `https://github.com/example/${name}.git`);
+  g("commit", "-q", "--allow-empty", "-m", "one");
+  return g;
+}
+
+const z = "0".repeat(40);
+/** A line of a reflog: what HEAD did at `t`, a time or seconds. */
+const reflogLine = (t: string | number, what: string) =>
+  `${z} ${z} T <t@example.com> ${typeof t === "string" ? Date.parse(t) / 1000 : t} +0000\t${what}\n`;
+
+/** Writes the reflog of the checkout in `dir`: each move a time, the branch
+ * it left and the one it went to. */
+function reflog(dir: string, ...moves: [string | number, string, string][]): void {
+  fs.mkdirSync(path.join(dir, ".git", "logs"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, ".git", "logs", "HEAD"),
+    moves.map(([t, from, to]) => reflogLine(t, `checkout: moving from ${from} to ${to}`)).join(""),
+  );
+}
+
 const got = (o: CallsOptions = {}) => {
   const a = calls({ all: true, ...o });
   assert.ok(!isMissing(a), JSON.stringify(a));
@@ -114,10 +144,10 @@ const got = (o: CallsOptions = {}) => {
 before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-work-")));
   home = path.join(tmp, "home");
-  process.env.HOME = home;
-  process.env.USERPROFILE = home;
-  process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
-  process.env.CODEX_HOME = path.join(home, ".codex");
+});
+// git, below, reads its configuration in this home too.
+useEnv(() => homeIn(home));
+before(() => {
   projects = path.join(home, ".claude", "projects");
   repo = path.join(home, "repo");
   fs.mkdirSync(repo, { recursive: true });
@@ -134,36 +164,21 @@ before(() => {
   // written, on host version 2.1.0.
   const a = session(A, repo)
     .prompt(T(9), "Find the parser")
-    .call(T(9, 0, 5), "toolu_a1", "Bash", { command: "grep -rn parse lib/" })
-    .result(T(9, 0, 7), "toolu_a1", "lib/x.ts:1: parse")
-    .call(T(9, 1), "toolu_a2", "LSP", { operation: "findReferences", filePath: "lib/x.ts" })
-    .result(T(9, 1, 1), "toolu_a2", "2 references")
-    .call(T(9, 2), "toolu_a3", "Read", { file_path: "missing.md" })
-    .result(T(9, 2, 1), "toolu_a3", "File does not exist", true)
+    .ran(T(9, 0, 5), "toolu_a1", "Bash", { command: "grep -rn parse lib/" }, "lib/x.ts:1: parse", { secs: 2 })
+    .ran(T(9, 1), "toolu_a2", "LSP", { operation: "findReferences", filePath: "lib/x.ts" }, "2 references")
+    .ran(T(9, 2), "toolu_a3", "Read", { file_path: "missing.md" }, "File does not exist", { failed: true })
     .call(T(9, 3), "toolu_a4", "Agent", { description: "Look", prompt: "Look around" })
     .result(T(9, 6), "toolu_a4", [text("Done.")], false, { toolUseResult: { status: "completed", agentId: "look" } })
     .prompt(T(11), "Write the guidance")
-    .call(T(11, 0, 5), "toolu_a5", "Edit", {
-      file_path: path.join(repo, "CLAUDE.md"),
-      old_string: "a",
-      new_string: "b",
-    })
-    .result(T(11, 0, 6), "toolu_a5", "ok")
-    .call(T(11, 0, 8), "toolu_a6", "Edit", {
-      file_path: path.join(repo, "CLAUDE.md"),
-      old_string: "b",
-      new_string: "c",
-    })
-    .result(T(11, 0, 9), "toolu_a6", "ok")
-    .call(T(11, 1), "toolu_a7", "Edit", { file_path: path.join(repo, "AGENTS.md"), old_string: "x", new_string: "y" })
+    .ran(T(11, 0, 5), "toolu_a5", "Edit", edit(path.join(repo, "CLAUDE.md")), "ok")
+    .ran(T(11, 0, 8), "toolu_a6", "Edit", edit(path.join(repo, "CLAUDE.md"), "b", "c"), "ok")
+    .call(T(11, 1), "toolu_a7", "Edit", edit(path.join(repo, "AGENTS.md"), "x", "y"))
     .result(T(11, 1, 1), "toolu_a7", "String to replace not found", true)
-    .call(T(11, 2), "toolu_a8", "Write", { file_path: path.join(repo, ".mcp.json"), content: "{}" })
-    .result(T(11, 2, 1), "toolu_a8", "ok");
+    .ran(T(11, 2), "toolu_a8", "Write", { file_path: path.join(repo, ".mcp.json"), content: "{}" }, "ok");
   put(path.join(projects, folderOf(repo), `${A}.jsonl`), a.lines);
   const sub = session(A, repo, { tag: "s" })
     .prompt(T(9, 3, 10), "Look around", { isSidechain: true })
-    .call(T(9, 3, 20), "toolu_s1", "Bash", { command: "rg parse" }, { sidechain: true })
-    .result(T(9, 3, 30), "toolu_s1", "x", false, { isSidechain: true })
+    .ran(T(9, 3, 20), "toolu_s1", "Bash", { command: "rg parse" }, "x", { sidechain: true, secs: 10 })
     .say(T(9, 5), [text("Done.")], { sidechain: true });
   put(path.join(projects, folderOf(repo), A, "subagents", "agent-look.jsonl"), sub.lines);
 
@@ -172,15 +187,13 @@ before(() => {
   const k = session(K, repo, { version: "2.2.0" })
     .raw(...a.lines.slice(0, 3))
     .prompt(T(14), "Go on")
-    .call(T(14, 0, 5), "toolu_k1", "lsp", { operation: "hover" })
-    .result(T(14, 0, 6), "toolu_k1", "a type");
+    .ran(T(14, 0, 5), "toolu_k1", "lsp", { operation: "hover" }, "a type");
   put(path.join(projects, folderOf(repo), `${K}.jsonl`), k.lines);
 
   // B: another project, a day later.
   const b = session(B, path.join(home, "other"), { version: "2.2.0" })
     .prompt("2026-12-02T09:00:00.000Z", "Hello")
-    .call("2026-12-02T09:00:05.000Z", "toolu_b1", "mcp__plugin_pharo_x__evaluate", { code: "3 + 4" })
-    .result("2026-12-02T09:00:06.000Z", "toolu_b1", "7");
+    .ran("2026-12-02T09:00:05.000Z", "toolu_b1", "mcp__plugin_pharo_x__evaluate", { code: "3 + 4" }, "7");
   put(path.join(projects, folderOf(path.join(home, "other")), `${B}.jsonl`), b.lines);
 
   fs.mkdirSync(path.join(home, ".claude", "plugins"), { recursive: true });
@@ -196,13 +209,7 @@ before(() => {
   );
 });
 
-after(() => {
-  for (const [k, v] of Object.entries(saved)) {
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  }
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 describe("calls", () => {
   test("lists the calls newest first, each with its reference, arguments, seconds and outcome", () => {
@@ -424,83 +431,60 @@ describe("events", () => {
 
 describe("prs", () => {
   const S = "bbbb0001-0000-4000-8000-000000000001";
-  const was = { config: "", path: "", cache: undefined as string | undefined };
-  let root: string, shop: string, bin: string, log: string;
+  let root: string, shop: string, log: string;
   const ghRuns = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean).length : 0);
   const answer = (o: Parameters<typeof prs>[0] = {}) => {
     const a = prs({ all: true, ...o });
     assert.ok(!isMissing(a), JSON.stringify(a));
     return a as PrsAnswer;
   };
+  /** The places prs asks about at once, batch by batch, of the sessions in
+   * `other`, with no gh. */
+  const askedIn = (other: string) => {
+    const batches: string[][] = [];
+    withEnv({ CLAUDE_CONFIG_DIR: path.join(other, ".claude"), PATH: path.join(root, "nowhere") }, () =>
+      prs({ all: true }, (dirs) => {
+        batches.push(dirs);
+        return new Map(dirs.map((d) => [d, true]));
+      }),
+    );
+    return batches;
+  };
 
   before(() => {
-    was.config = process.env.CLAUDE_CONFIG_DIR!;
-    was.path = process.env.PATH!;
-    was.cache = process.env.XDG_CACHE_HOME;
     root = path.join(tmp, "prs");
-    process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
-    process.env.XDG_CACHE_HOME = path.join(root, "cache");
     shop = path.join(root, "shop");
-    fs.mkdirSync(shop, { recursive: true });
-    const g = (...args: string[]) =>
-      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: shop });
-    g("init", "-q", "-b", "main");
-    g("remote", "add", "origin", "https://github.com/example/shop.git");
-    g("commit", "-q", "--allow-empty", "-m", "one");
+    checkout(shop, "shop");
     // On feature-x from 10:00 to 13:00.
-    const z = "0".repeat(40);
-    const move = (t: number, from: string, to: string) =>
-      `${z} ${z} T <t@example.com> ${t} +0000\tcheckout: moving from ${from} to ${to}\n`;
-    fs.writeFileSync(
-      path.join(shop, ".git", "logs", "HEAD"),
-      move(at(10), "main", "feature-x") + move(at(13), "feature-x", "main"),
-    );
+    reflog(shop, [at(10), "main", "feature-x"], [at(13), "feature-x", "main"]);
     const gone = path.join(root, "gone-wt"),
       lost = path.join(root, "lost");
     // The workspace above the checkout is no checkout, as the session's
     // folder: its calls act in the checkout by path, cd or git -C.
     const s = session(S, root)
       .prompt(T(10, 30), "Add the feature")
-      .call(T(10, 31), "toolu_p1", "Edit", {
-        file_path: path.join(shop, "lib", "x.ts"),
-        old_string: "a",
-        new_string: "b",
-      })
-      .result(T(10, 31, 1), "toolu_p1", "ok")
-      .call(T(10, 32), "toolu_p2", "Bash", { command: `cd ${shop} && npm test` })
-      .result(T(10, 32, 5), "toolu_p2", "1 failing", true)
+      .ran(T(10, 31), "toolu_p1", "Edit", edit(path.join(shop, "lib", "x.ts")), "ok")
+      .ran(T(10, 32), "toolu_p2", "Bash", { command: `cd ${shop} && npm test` }, "1 failing", { secs: 5, failed: true })
       // A later step of its command failing, the call opened #7 all the same.
       .call(T(10, 40), "toolu_p3", "Bash", {
         command: "gh pr create --repo example/shop --fill && gh pr edit --add-label ready",
       })
       .result(T(10, 40, 2), "toolu_p3", "https://github.com/example/shop/pull/7\nlabel not found", true)
       .prompt(T(11), "Another feature, in a worktree")
-      .call(T(11, 0, 5), "toolu_p4", "Bash", { command: `git -C ${shop} worktree add --detach ${gone}` })
-      .result(T(11, 0, 6), "toolu_p4", "")
-      .call(T(11, 0, 8), "toolu_p5", "Bash", { command: `cd ${gone} && git checkout -b feature-y` })
-      .result(T(11, 0, 9), "toolu_p5", "")
-      .call(T(11, 10), "toolu_p6", "Write", { file_path: path.join(gone, "y.ts"), content: "y" })
-      .result(T(11, 10, 1), "toolu_p6", "ok")
-      .call(T(11, 19), "toolu_p9", "Bash", { command: `cd ${lost} && git status` })
-      .result(T(11, 19, 1), "toolu_p9", "")
-      .call(T(11, 20), "toolu_p7", "Write", { file_path: path.join(lost, "z.ts"), content: "z" })
-      .result(T(11, 20, 1), "toolu_p7", "ok")
-      .call(T(11, 21), "toolu_p10", "Write", { file_path: path.join(root, "scratch", "s.ts"), content: "s" })
-      .result(T(11, 21, 1), "toolu_p10", "ok")
+      .ran(T(11, 0, 5), "toolu_p4", "Bash", { command: `git -C ${shop} worktree add --detach ${gone}` }, "")
+      .ran(T(11, 0, 8), "toolu_p5", "Bash", { command: `cd ${gone} && git checkout -b feature-y` }, "")
+      .ran(T(11, 10), "toolu_p6", "Write", { file_path: path.join(gone, "y.ts"), content: "y" }, "ok")
+      .ran(T(11, 19), "toolu_p9", "Bash", { command: `cd ${lost} && git status` }, "")
+      .ran(T(11, 20), "toolu_p7", "Write", { file_path: path.join(lost, "z.ts"), content: "z" }, "ok")
+      .ran(T(11, 21), "toolu_p10", "Write", { file_path: path.join(root, "scratch", "s.ts"), content: "s" }, "ok")
       .prompt(T(13, 30), "Back on main")
-      .call(T(13, 31), "toolu_p8", "Edit", {
-        file_path: path.join(shop, "README.md"),
-        old_string: "a",
-        new_string: "b",
-      })
-      .result(T(13, 31, 1), "toolu_p8", "ok")
+      .ran(T(13, 31), "toolu_p8", "Edit", edit(path.join(shop, "README.md")), "ok")
       // On main: a word that could name a file.
       .call(T(13, 40), "toolu_p11", "Bash", { command: `git -C ${shop} checkout feature-z` })
       .result(T(13, 40, 1), "toolu_p11", "error: pathspec 'feature-z' did not match", true);
     put(path.join(root, ".claude", "projects", folderOf(root), `${S}.jsonl`), s.lines);
 
     // A gh that answers from a file, and logs each run.
-    bin = path.join(root, "bin");
     log = path.join(root, "gh.log");
     const forge = path.join(root, "forge.json");
     fs.writeFileSync(
@@ -540,19 +524,11 @@ describe("prs", () => {
         ],
       }),
     );
-    fakeGh(bin, forge, log);
+    fakeGh(root);
   });
+  useEnv(() => machine(root));
 
-  after(() => {
-    process.env.CLAUDE_CONFIG_DIR = was.config;
-    process.env.PATH = was.path;
-    if (was.cache === undefined) delete process.env.XDG_CACHE_HOME;
-    else process.env.XDG_CACHE_HOME = was.cache;
-  });
-
-  test("lists each pull request with the calls on its branch, in the checkout each acted in", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
+  test("lists each pull request with the calls on its branch, in the checkout each acted in", { skip: scripts }, () => {
     const a = answer();
     assert.deepEqual(
       a.prs.map((p) => [p.pr, p.state, p.calls, p.failed, p.secs, p.turns, p.created ?? null]),
@@ -591,9 +567,7 @@ describe("prs", () => {
     );
   });
 
-  test("looks into no place that does not answer, and names it", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
+  test("looks into no place that does not answer, and names it", { skip: scripts }, () => {
     const [a, touched] = touching(shop, () => prs({ all: true }, silentAt(shop)) as PrsAnswer);
     assert.deepEqual([a.unanswered, touched], [[shop], []]);
     // The calls in the checkout are on no branch known; the worktree added
@@ -631,17 +605,7 @@ describe("prs", () => {
       .call(T(10, 40), "toolu_h2", "Bash", { command: `bash <<'EOF'\ncd ${out} && gh pr create --fill\nEOF` })
       .result(T(10, 40, 2), "toolu_h2", "https://github.com/example/shop/pull/9");
     put(path.join(other, ".claude", "projects", folderOf(other), `${S2}.jsonl`), s.lines);
-    process.env.CLAUDE_CONFIG_DIR = path.join(other, ".claude");
-    process.env.PATH = path.join(root, "nowhere");
-    const batches: string[][] = [];
-    try {
-      prs({ all: true }, (dirs) => {
-        batches.push(dirs);
-        return new Map(dirs.map((d) => [d, true]));
-      });
-    } finally {
-      process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
-    }
+    const batches = askedIn(other);
     // The places are asked in one go: the checkout the worktree is added
     // from and where gh ran with the call's own.
     const places = batches.find((b) => b.includes(other)) ?? [];
@@ -663,20 +627,9 @@ describe("prs", () => {
         command: `> "${file}" cat <<'EOF'\ngit -C ${shop} worktree add -b feat-s ${wt}\nEOF`,
       })
       .result(T(11, 1, 1), "toolu_s1", "")
-      .call(T(11, 2), "toolu_s2", "Bash", { command: `bash "${file}"` })
-      .result(T(11, 2, 1), "toolu_s2", "");
+      .ran(T(11, 2), "toolu_s2", "Bash", { command: `bash "${file}"` }, "");
     put(path.join(other, ".claude", "projects", folderOf(other), `${S3}.jsonl`), s.lines);
-    process.env.CLAUDE_CONFIG_DIR = path.join(other, ".claude");
-    process.env.PATH = path.join(root, "nowhere");
-    const batches: string[][] = [];
-    try {
-      prs({ all: true }, (dirs) => {
-        batches.push(dirs);
-        return new Map(dirs.map((d) => [d, true]));
-      });
-    } finally {
-      process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
-    }
+    const batches = askedIn(other);
     // The script, once run, adds a worktree from the checkout: it is asked.
     assert.ok(
       batches.some((b) => b.includes(shop)),
@@ -685,37 +638,25 @@ describe("prs", () => {
   });
 
   test("says which repositories the forge could not be asked about", () => {
-    process.env.PATH = path.join(root, "nowhere");
-    process.env.XDG_CACHE_HOME = path.join(root, "cache-empty");
-    const a = answer();
+    const a = withEnv({ PATH: path.join(root, "nowhere"), XDG_CACHE_HOME: path.join(root, "cache-empty") }, answer);
     assert.deepEqual(a.unasked, ["example/shop"]);
     // What a session created is listed all the same.
     assert.deepEqual(
       a.prs.map((p) => [p.pr, p.state ?? null]),
       [["example/shop#7", null]],
     );
-    process.env.XDG_CACHE_HOME = path.join(root, "cache");
   });
 
-  test("says how many pull requests the forge gave no checks or reviews of", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
-    process.env.XDG_CACHE_HOME = path.join(root, "cache-unchecked");
-    process.env.FAKE_GH_DETAILS = "none";
-    try {
-      const a = answer();
-      assert.deepEqual(
-        a.prs.map((p) => [p.pr, p.checks ?? null]),
-        [
-          ["example/shop#8", null],
-          ["example/shop#7", null],
-        ],
-      );
-      assert.equal(a.unchecked, 2);
-    } finally {
-      delete process.env.FAKE_GH_DETAILS;
-      process.env.XDG_CACHE_HOME = path.join(root, "cache");
-    }
+  test("says how many pull requests the forge gave no checks or reviews of", { skip: scripts }, () => {
+    const a = withEnv({ XDG_CACHE_HOME: path.join(root, "cache-unchecked"), FAKE_GH_DETAILS: "none" }, answer);
+    assert.deepEqual(
+      a.prs.map((p) => [p.pr, p.checks ?? null]),
+      [
+        ["example/shop#8", null],
+        ["example/shop#7", null],
+      ],
+    );
+    assert.equal(a.unchecked, 2);
   });
 
   test("reads where a call acts: its file, its folder, where its command goes", () => {
@@ -963,60 +904,28 @@ describe("prs", () => {
   });
 });
 
-describe("prs, what each pull request took and whether it lasted", () => {
+describe("prs, what each pull request took and whether it lasted", { skip: scripts }, () => {
   // Two weeks and more before any run of the tests: every merge has had
   // its time to be followed up.
   const N = (h: number, m = 0, s = 0) =>
     `2026-11-10T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.000Z`;
   const E = "eeee0001-0000-4000-8000-000000000001";
-  const was = { config: "", path: "", cache: undefined as string | undefined };
-  let root: string, mill: string, bin: string;
+  let root: string, mill: string;
   const opus = (input: number, output: number) => ({ usage: { input_tokens: input, output_tokens: output } });
 
   before(() => {
-    was.config = process.env.CLAUDE_CONFIG_DIR!;
-    was.path = process.env.PATH!;
-    was.cache = process.env.XDG_CACHE_HOME;
     root = path.join(tmp, "prs-effort");
-    process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
-    process.env.XDG_CACHE_HOME = path.join(root, "cache");
     mill = path.join(root, "mill");
-    fs.mkdirSync(mill, { recursive: true });
-    const g = (...args: string[]) =>
-      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: mill });
-    g("init", "-q", "-b", "main");
-    g("remote", "add", "origin", "https://github.com/example/mill.git");
-    g("commit", "-q", "--allow-empty", "-m", "one");
+    checkout(mill, "mill");
     // On fix-b from 9:00, fix-a from 10:00, main from 11:00.
-    const z = "0".repeat(40);
-    const move = (t: string, from: string, to: string) =>
-      `${z} ${z} T <t@example.com> ${Date.parse(t) / 1000} +0000\tcheckout: moving from ${from} to ${to}\n`;
-    fs.writeFileSync(
-      path.join(mill, ".git", "logs", "HEAD"),
-      move(N(9), "main", "fix-b") + move(N(10), "fix-b", "fix-a") + move(N(11), "fix-a", "main"),
-    );
+    reflog(mill, [N(9), "main", "fix-b"], [N(10), "fix-b", "fix-a"], [N(11), "fix-a", "main"]);
     // The session works from the folder above the checkout, which is none.
     const s = session(E, root)
       .prompt(N(9, 30), "Make B")
-      .call(
-        N(9, 31),
-        "toolu_e1",
-        "Edit",
-        { file_path: path.join(mill, "b.ts"), old_string: "a", new_string: "b" },
-        opus(900_000, 10_000),
-      )
-      .result(N(9, 31, 1), "toolu_e1", "ok")
+      .ran(N(9, 31), "toolu_e1", "Edit", edit(path.join(mill, "b.ts")), "ok", opus(900_000, 10_000))
       .prompt(N(10, 10), "Fix A")
-      .call(
-        N(10, 11),
-        "toolu_e2",
-        "Edit",
-        { file_path: path.join(mill, "a.ts"), old_string: "a", new_string: "b" },
-        opus(1000, 100),
-      )
-      .result(N(10, 11, 10), "toolu_e2", "ok")
-      .call(N(10, 12), "toolu_e3", "Bash", { command: `cd ${mill} && npm test` }, opus(2000, 100))
-      .result(N(10, 12, 30), "toolu_e3", "ok")
+      .ran(N(10, 11), "toolu_e2", "Edit", edit(path.join(mill, "a.ts")), "ok", { ...opus(1000, 100), secs: 10 })
+      .ran(N(10, 12), "toolu_e3", "Bash", { command: `cd ${mill} && npm test` }, "ok", { ...opus(2000, 100), secs: 30 })
       // A request that makes no call goes with the call whose result it read.
       .say(N(10, 13), [text("Tests pass.")], opus(3000, 50))
       // A question asked from no checkout: its request goes with no pull
@@ -1041,7 +950,6 @@ describe("prs, what each pull request took and whether it lasted", () => {
       })
       .prompt(N(10, 40), "This session is being continued from a previous conversation.", { isCompactSummary: true });
     put(path.join(root, ".claude", "projects", folderOf(root), `${E}.jsonl`), s.lines);
-    bin = path.join(root, "bin");
     const forge = path.join(root, "forge.json");
     const pr = (number: number, title: string, branch: string, created: string, merged: string | null, extra = {}) => ({
       number,
@@ -1080,19 +988,11 @@ describe("prs, what each pull request took and whether it lasted", () => {
         ],
       }),
     );
-    fakeGh(bin, forge, path.join(root, "gh.log"));
+    fakeGh(root);
   });
+  useEnv(() => machine(root));
 
-  after(() => {
-    process.env.CLAUDE_CONFIG_DIR = was.config;
-    process.env.PATH = was.path;
-    if (was.cache === undefined) delete process.env.XDG_CACHE_HOME;
-    else process.env.XDG_CACHE_HOME = was.cache;
-  });
-
-  test("places each request, and splits the turns' time among the pull requests", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
+  test("places each request, and splits the turns' time among the pull requests", () => {
     const a = prs({ all: true }) as PrsAnswer;
     assert.ok(!isMissing(a), JSON.stringify(a));
     const one = a.prs.find((p) => p.pr === "example/mill#1")!,
@@ -1145,9 +1045,7 @@ describe("prs, what each pull request took and whether it lasted", () => {
     assert.throws(() => prs({ all: true, order: "price" }), /takes active, cost, worktime, size/);
   });
 
-  test("reads the same from another read, as it goes, as from its own read", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
+  test("reads the same from another read, as it goes, as from its own read", () => {
     const found = discoverAll();
     // All the sessions, and all but the one changed first.
     const second = found.map((s) => s.updated).sort((a, b) => a - b)[1];
@@ -1165,9 +1063,7 @@ describe("prs, what each pull request took and whether it lasted", () => {
     }
   });
 
-  test("says its size, and whether it was reverted or followed up", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
+  test("says its size, and whether it was reverted or followed up", () => {
     const a = prs({ all: true }) as PrsAnswer;
     assert.deepEqual(
       a.prs.map((p) => [p.pr, p.additions, p.deletions, p.files, p.reverted ?? null, p.followedUp ?? null, p.lasted]),
@@ -1181,39 +1077,18 @@ describe("prs, what each pull request took and whether it lasted", () => {
   });
 });
 
-describe("prs, the model's time before a call, and a window's edge", () => {
+describe("prs, the model's time before a call, and a window's edge", { skip: scripts }, () => {
   const N = (m: number, sec = 0) => `2026-11-10T10:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}.000Z`;
   const C = "eeee0002-0000-4000-8000-000000000002",
     X = "019a0000-0000-7000-8000-0000000000aa";
-  const was = { config: "", codex: "", path: "", cache: undefined as string | undefined };
-  let bin: string;
+  let root: string;
 
   before(async () => {
-    Object.assign(was, {
-      config: process.env.CLAUDE_CONFIG_DIR!,
-      codex: process.env.CODEX_HOME!,
-      path: process.env.PATH!,
-      cache: process.env.XDG_CACHE_HOME,
-    });
-    const root = path.join(tmp, "prs-before-a-call");
-    process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
-    process.env.CODEX_HOME = path.join(root, ".codex");
-    process.env.XDG_CACHE_HOME = path.join(root, "cache");
+    root = path.join(tmp, "prs-before-a-call");
     const mill = path.join(root, "mill");
-    fs.mkdirSync(mill, { recursive: true });
-    const g = (...args: string[]) =>
-      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: mill });
-    g("init", "-q", "-b", "main");
-    g("remote", "add", "origin", "https://github.com/example/mill.git");
-    g("commit", "-q", "--allow-empty", "-m", "one");
+    checkout(mill, "mill");
     // On fix-a from 9:00, fix-c from 10:03.
-    const z = "0".repeat(40);
-    const move = (t: string, from: string, to: string) =>
-      `${z} ${z} T <t@example.com> ${Date.parse(t) / 1000} +0000\tcheckout: moving from ${from} to ${to}\n`;
-    fs.writeFileSync(
-      path.join(mill, ".git", "logs", "HEAD"),
-      move("2026-11-10T09:00:00Z", "main", "fix-a") + move(N(3), "fix-a", "fix-c"),
-    );
+    reflog(mill, ["2026-11-10T09:00:00Z", "main", "fix-a"], [N(3), "fix-a", "fix-c"]);
     // Claude Code writes one response a line per block: it thinks for 5 s,
     // writes a file for 55 s, then answers.
     const usage = (input: number, output: number, id: string) => ({
@@ -1256,8 +1131,7 @@ describe("prs, the model's time before a call, and a window's edge", () => {
     r.output(N(5, 25), "call_1", "ok").agent(N(5, 40), "Done.");
     used(N(5, 40).replace(".000Z", ".100Z"), "resp_2");
     r.event(N(5, 41), { type: "task_complete", turn_id: "turn-1" });
-    write(process.env.CODEX_HOME, X, N(5), r.lines, false);
-    bin = path.join(root, "bin");
+    write(path.join(root, ".codex"), X, N(5), r.lines, false);
     const forge = path.join(root, "forge.json");
     const pr = (number: number, branch: string) => ({
       number,
@@ -1270,20 +1144,11 @@ describe("prs, the model's time before a call, and a window's edge", () => {
       headRefName: branch,
     });
     fs.writeFileSync(forge, JSON.stringify({ "example/mill": [pr(1, "fix-a"), pr(2, "fix-c")] }));
-    fakeGh(bin, forge, path.join(root, "gh.log"));
+    fakeGh(root);
   });
+  useEnv(() => ({ ...machine(root), CODEX_HOME: path.join(root, ".codex") }));
 
-  after(() => {
-    process.env.CLAUDE_CONFIG_DIR = was.config;
-    process.env.CODEX_HOME = was.codex;
-    process.env.PATH = was.path;
-    if (was.cache === undefined) delete process.env.XDG_CACHE_HOME;
-    else process.env.XDG_CACHE_HOME = was.cache;
-  });
-
-  test("the time the model takes to write a call is the call's pull request's, in either host", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
+  test("the time the model takes to write a call is the call's pull request's, in either host", () => {
     const a = prs({ all: true }) as PrsAnswer;
     assert.ok(!isMissing(a), JSON.stringify(a));
     assert.deepEqual(
@@ -1292,9 +1157,7 @@ describe("prs, the model's time before a call, and a window's edge", () => {
     );
   });
 
-  test("a response cut by the window's start counts as cost counts it", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
+  test("a response cut by the window's start counts as cost counts it", () => {
     // Between the response's thinking and its call.
     const since = Date.parse(N(0, 30)) / 1000;
     const a = prs({ all: true, since }) as PrsAnswer,
@@ -1306,9 +1169,7 @@ describe("prs, the model's time before a call, and a window's edge", () => {
     );
   });
 
-  test("the build's read gives prs a Codex thread's later rollouts too", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
+  test("the build's read gives prs a Codex thread's later rollouts too", () => {
     // A thread in two rollouts, a request in each.
     const Y = "019a0000-0000-7000-8000-0000000000bb",
       mill = path.join(tmp, "prs-before-a-call", "mill");
@@ -1349,7 +1210,7 @@ describe("prs, the model's time before a call, and a window's edge", () => {
   });
 });
 
-describe("prs, by what places each call", () => {
+describe("prs, by what places each call", { skip: scripts }, () => {
   const A = "dddd0001-0000-4000-8000-000000000001",
     B = "dddd0002-0000-4000-8000-000000000002",
     C = "dddd0003-0000-4000-8000-000000000003",
@@ -1359,8 +1220,7 @@ describe("prs, by what places each call", () => {
     H = "dddd0007-0000-4000-8000-000000000007",
     K = "dddd0008-0000-4000-8000-000000000008",
     U = "dddd0009-0000-4000-8000-000000000009";
-  const was = { config: "", path: "", cache: undefined as string | undefined };
-  let root: string, bin: string;
+  let root: string;
   const pr = (repo: string, number: number, headRefName: string, head: string | null = repo) => ({
     number,
     title: `PR ${number}`,
@@ -1374,13 +1234,8 @@ describe("prs, by what places each call", () => {
   });
 
   before(() => {
-    was.config = process.env.CLAUDE_CONFIG_DIR!;
-    was.path = process.env.PATH!;
-    was.cache = process.env.XDG_CACHE_HOME;
     root = path.join(tmp, "prs3");
     const projects = path.join(root, ".claude", "projects");
-    process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
-    process.env.XDG_CACHE_HOME = path.join(root, "cache");
     const repo = (name: string, branch: string, origin: string) => {
       const dir = path.join(root, name);
       fs.mkdirSync(dir, { recursive: true });
@@ -1397,25 +1252,10 @@ describe("prs, by what places each call", () => {
     // on unknown from 9:00.
     const late = repo("late", "main", "example/big");
     const fork2 = repo("fork2", "main", "example/fork2");
-    const z = "0".repeat(40);
-    const reflog = (dir: string, ...moves: [number, string, string][]) => {
-      fs.mkdirSync(path.join(dir, ".git", "logs"), { recursive: true });
-      fs.writeFileSync(
-        path.join(dir, ".git", "logs", "HEAD"),
-        moves
-          .map(([t, from, to]) => `${z} ${z} T <t@example.com> ${t} +0000\tcheckout: moving from ${from} to ${to}\n`)
-          .join(""),
-      );
-    };
     reflog(late, [at(9), "early", "main"], [at(9, 30), "main", "early"], [at(10), "early", "main"]);
     reflog(fork2, [at(9), "main", "unknown"]);
     fs.writeFileSync(path.join(fork2, ".git", "HEAD"), "ref: refs/heads/unknown\n");
-    fs.mkdirSync(path.join(fork, ".git", "logs"), { recursive: true });
-    fs.writeFileSync(
-      path.join(fork, ".git", "logs", "HEAD"),
-      `${z} ${z} T <t@example.com> ${at(9)} +0000\tcheckout: moving from main to forked\n` +
-        `${z} ${z} T <t@example.com> ${at(12, 30)} +0000\tcheckout: moving from forked to elsewhere\n`,
-    );
+    reflog(fork, [at(9), "main", "forked"], [at(12, 30), "forked", "elsewhere"]);
     fs.writeFileSync(path.join(fork, ".git", "HEAD"), "ref: refs/heads/elsewhere\n");
     const gone = path.join(root, "gone-shared");
 
@@ -1423,16 +1263,13 @@ describe("prs, by what places each call", () => {
     // removed.
     const a = session(A, big)
       .prompt(T(10), "Shared")
-      .call(T(10, 1), "toolu_a1", "Bash", { command: `git worktree add -b shared ${gone}` })
-      .result(T(10, 1, 1), "toolu_a1", "")
-      .call(T(10, 5), "toolu_a2", "Write", { file_path: path.join(gone, "s.ts"), content: "s" })
-      .result(T(10, 5, 1), "toolu_a2", "ok");
+      .ran(T(10, 1), "toolu_a1", "Bash", { command: `git worktree add -b shared ${gone}` }, "")
+      .ran(T(10, 5), "toolu_a2", "Write", { file_path: path.join(gone, "s.ts"), content: "s" }, "ok");
     put(path.join(projects, folderOf(big), `${A}.jsonl`), a.lines);
     // B and C: in the checkout with no reflog; C names the pull request.
     const b = session(B, nolog)
       .prompt(T(11), "Headless")
-      .call(T(11, 1), "toolu_b1", "Edit", { file_path: path.join(nolog, "a.ts"), old_string: "a", new_string: "b" })
-      .result(T(11, 1, 1), "toolu_b1", "ok")
+      .ran(T(11, 1), "toolu_b1", "Edit", edit(path.join(nolog, "a.ts")), "ok")
       // A list names none of its pull requests in particular.
       .call(T(11, 2), "toolu_b2", "Bash", { command: "gh pr list --json url" })
       .result(
@@ -1443,8 +1280,7 @@ describe("prs, by what places each call", () => {
     put(path.join(projects, folderOf(nolog), `${B}.jsonl`), b.lines);
     const c = session(C, nolog)
       .prompt(T(11, 10), "Headless again")
-      .call(T(11, 11), "toolu_c1", "Edit", { file_path: path.join(nolog, "b.ts"), old_string: "a", new_string: "b" })
-      .result(T(11, 11, 1), "toolu_c1", "ok")
+      .ran(T(11, 11), "toolu_c1", "Edit", edit(path.join(nolog, "b.ts")), "ok")
       .call(T(11, 20), "toolu_c2", "Bash", { command: "gh pr view 21 --json url" })
       .result(T(11, 20, 1), "toolu_c2", '{"url":"https://github.com/Example/Big/pull/21"}');
     put(path.join(projects, folderOf(nolog), `${C}.jsonl`), c.lines);
@@ -1452,24 +1288,19 @@ describe("prs, by what places each call", () => {
     // branch another fork's pull request has too.
     const d = session(D, fork)
       .prompt(T(12), "Forked")
-      .call(T(12, 1), "toolu_d1", "Edit", { file_path: path.join(fork, "f.ts"), old_string: "a", new_string: "b" })
-      .result(T(12, 1, 1), "toolu_d1", "ok")
-      .call(T(12, 35), "toolu_d2", "Edit", { file_path: path.join(fork, "g.ts"), old_string: "a", new_string: "b" })
-      .result(T(12, 35, 1), "toolu_d2", "ok");
+      .ran(T(12, 1), "toolu_d1", "Edit", edit(path.join(fork, "f.ts")), "ok")
+      .ran(T(12, 35), "toolu_d2", "Edit", edit(path.join(fork, "g.ts")), "ok");
     put(path.join(projects, folderOf(fork), `${D}.jsonl`), d.lines);
     // G: in late before its reflog, on the branch its first move left, and
     // on it again after; H: only before.
     const g = session(G, late)
       .prompt(T(8, 20), "Early")
-      .call(T(8, 30), "toolu_g1", "Edit", { file_path: path.join(late, "e.ts"), old_string: "a", new_string: "b" })
-      .result(T(8, 30, 1), "toolu_g1", "ok")
-      .call(T(9, 40), "toolu_g2", "Edit", { file_path: path.join(late, "e.ts"), old_string: "b", new_string: "c" })
-      .result(T(9, 40, 1), "toolu_g2", "ok");
+      .ran(T(8, 30), "toolu_g1", "Edit", edit(path.join(late, "e.ts")), "ok")
+      .ran(T(9, 40), "toolu_g2", "Edit", edit(path.join(late, "e.ts"), "b", "c"), "ok");
     put(path.join(projects, folderOf(late), `${G}.jsonl`), g.lines);
     const h = session(H, late)
       .prompt(T(8, 35), "Early too")
-      .call(T(8, 40), "toolu_h1", "Edit", { file_path: path.join(late, "f.ts"), old_string: "a", new_string: "b" })
-      .result(T(8, 40, 1), "toolu_h1", "ok");
+      .ran(T(8, 40), "toolu_h1", "Edit", edit(path.join(late, "f.ts")), "ok");
     put(path.join(projects, folderOf(late), `${H}.jsonl`), h.lines);
     // K: a worktree added from big with git's own branch, the folder's name,
     // then checked out on a pull request's branch, which the host records;
@@ -1477,16 +1308,13 @@ describe("prs, by what places each call", () => {
     const review = path.join(root, "review-12");
     const k = session(K, review, { branch: "feature-12" })
       .prompt(T(12, 40), "Review")
-      .call(T(12, 41), "toolu_k1", "Bash", { command: `git -C ${big} worktree add ${review} && gh pr checkout 25` })
-      .result(T(12, 41, 1), "toolu_k1", "")
-      .call(T(12, 45), "toolu_k2", "Edit", { file_path: path.join(review, "r.ts"), old_string: "a", new_string: "b" })
-      .result(T(12, 45, 1), "toolu_k2", "ok");
+      .ran(T(12, 41), "toolu_k1", "Bash", { command: `git -C ${big} worktree add ${review} && gh pr checkout 25` }, "")
+      .ran(T(12, 45), "toolu_k2", "Edit", edit(path.join(review, "r.ts")), "ok");
     put(path.join(projects, folderOf(review), `${K}.jsonl`), k.lines);
     // U: in another fork, whose pull request's head GitHub no longer names.
     const u = session(U, fork2)
       .prompt(T(12, 50), "Unknown")
-      .call(T(12, 51), "toolu_u1", "Edit", { file_path: path.join(fork2, "u.ts"), old_string: "a", new_string: "b" })
-      .result(T(12, 51, 1), "toolu_u1", "ok");
+      .ran(T(12, 51), "toolu_u1", "Edit", edit(path.join(fork2, "u.ts")), "ok");
     put(path.join(projects, folderOf(fork2), `${U}.jsonl`), u.lines);
     // E: creates the other repository's pull request of the shared branch.
     const elsewhere = path.join(root, "else");
@@ -1515,20 +1343,11 @@ describe("prs, by what places each call", () => {
         "example/fork": [],
       }),
     );
-    bin = path.join(root, "bin");
-    fakeGh(bin, forge, path.join(root, "gh.log"));
+    fakeGh(root);
   });
+  useEnv(() => machine(root));
 
-  after(() => {
-    process.env.CLAUDE_CONFIG_DIR = was.config;
-    process.env.PATH = was.path;
-    if (was.cache === undefined) delete process.env.XDG_CACHE_HOME;
-    else process.env.XDG_CACHE_HOME = was.cache;
-  });
-
-  test("names what places the calls, and those resting on one weak clue", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
+  test("names what places the calls, and those resting on one weak clue", () => {
     const a = prs({ all: true }) as PrsAnswer;
     assert.ok(!isMissing(a), JSON.stringify(a));
     assert.deepEqual(
@@ -1563,8 +1382,7 @@ describe("prs, in harder cases", () => {
     R = "cccc0003-0000-4000-8000-000000000003",
     F = "cccc0004-0000-4000-8000-000000000004",
     D = "cccc0005-0000-4000-8000-000000000005";
-  const was = { config: "", path: "", cache: undefined as string | undefined };
-  let root: string, big: string, bin: string, log: string;
+  let root: string, big: string, log: string;
   const queries = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
   const answer = (o: Parameters<typeof prs>[0] = {}) => {
     const a = prs({ all: true, ...o });
@@ -1584,40 +1402,27 @@ describe("prs, in harder cases", () => {
   });
 
   before(() => {
-    was.config = process.env.CLAUDE_CONFIG_DIR!;
-    was.path = process.env.PATH!;
-    was.cache = process.env.XDG_CACHE_HOME;
     root = path.join(tmp, "prs2");
     const projects2 = path.join(root, ".claude", "projects");
-    process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
-    process.env.XDG_CACHE_HOME = path.join(root, "cache");
     big = path.join(root, "big");
-    fs.mkdirSync(big, { recursive: true });
-    const g = (...args: string[]) =>
-      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: big });
-    g("init", "-q", "-b", "main");
-    g("remote", "add", "origin", "https://github.com/example/big.git");
-    g("commit", "-q", "--allow-empty", "-m", "one");
     const wt = path.join(root, "big-wt");
-    g("worktree", "add", "-q", "-b", "fc", wt);
-    const z = "0".repeat(40);
-    const line = (t: number, msg: string) => `${z} ${z} T <t@example.com> ${t} +0000\t${msg}\n`;
-    const move = (t: number, from: string, to: string) => line(t, `checkout: moving from ${from} to ${to}`);
+    const git = checkout(big, "big");
+    git("worktree", "add", "-q", "-b", "fc", wt);
     // big: on old-one from 9:00 to 9:30, on again from 10:00 to 13:00, on
     // later now.
-    fs.writeFileSync(
-      path.join(big, ".git", "logs", "HEAD"),
-      move(at(9), "main", "old-one") +
-        move(at(9, 30), "old-one", "main") +
-        move(at(10), "main", "again") +
-        move(at(13), "again", "later"),
+    reflog(
+      big,
+      [at(9), "main", "old-one"],
+      [at(9, 30), "old-one", "main"],
+      [at(10), "main", "again"],
+      [at(13), "again", "later"],
     );
     fs.writeFileSync(path.join(big, ".git", "HEAD"), "ref: refs/heads/later\n");
     // big-wt: made again at 14:00, on fc; a folder of that place was made
     // at 11:30 on fa, and removed.
     fs.writeFileSync(
       path.join(big, ".git", "worktrees", "big-wt", "logs", "HEAD"),
-      line(at(14), "reset: moving to HEAD"),
+      reflogLine(at(14), "reset: moving to HEAD"),
     );
     const nested = path.join(big, ".claude", "worktrees", "wt");
 
@@ -1625,23 +1430,16 @@ describe("prs, in harder cases", () => {
       .prompt(T(8, 45), "Start")
       // In big-wt's place before any folder was there: on no branch, not on
       // the branch a command put it on later.
-      .call(T(8, 46), "toolu_c00", "Write", { file_path: path.join(wt, "early.ts"), content: "e" })
-      .result(T(8, 46, 1), "toolu_c00", "ok")
+      .ran(T(8, 46), "toolu_c00", "Write", { file_path: path.join(wt, "early.ts"), content: "e" }, "ok")
       // Before the first move: on main, not on the branch big is on now.
-      .call(T(8, 50), "toolu_c0", "Edit", { file_path: path.join(big, "c.ts"), old_string: "a", new_string: "b" })
-      .result(T(8, 50, 1), "toolu_c0", "ok")
-      .call(T(9, 10), "toolu_c1", "Edit", { file_path: path.join(big, "a.ts"), old_string: "a", new_string: "b" })
-      .result(T(9, 10, 1), "toolu_c1", "ok")
-      .call(T(10, 10), "toolu_c2", "Edit", { file_path: path.join(big, "b.ts"), old_string: "a", new_string: "b" })
-      .result(T(10, 10, 1), "toolu_c2", "ok")
+      .ran(T(8, 50), "toolu_c0", "Edit", edit(path.join(big, "c.ts")), "ok")
+      .ran(T(9, 10), "toolu_c1", "Edit", edit(path.join(big, "a.ts")), "ok")
+      .ran(T(10, 10), "toolu_c2", "Edit", edit(path.join(big, "b.ts")), "ok")
       // Within the hour after #160 merged.
-      .call(T(10, 50), "toolu_c3", "Edit", { file_path: path.join(big, "b.ts"), old_string: "b", new_string: "c" })
-      .result(T(10, 50, 1), "toolu_c3", "ok")
+      .ran(T(10, 50), "toolu_c3", "Edit", edit(path.join(big, "b.ts"), "b", "c"), "ok")
       .prompt(T(12), "Go on")
-      .call(T(12, 10), "toolu_c4", "Edit", { file_path: path.join(big, "b.ts"), old_string: "c", new_string: "d" })
-      .result(T(12, 10, 1), "toolu_c4", "ok")
-      .call(T(12, 20), "toolu_c5", "Read", { file_path: path.join(big, "b.ts") })
-      .result(T(12, 20, 1), "toolu_c5", "d")
+      .ran(T(12, 10), "toolu_c4", "Edit", edit(path.join(big, "b.ts"), "c", "d"), "ok")
+      .ran(T(12, 20), "toolu_c5", "Read", { file_path: path.join(big, "b.ts") }, "d")
       .call(T(12, 25), "toolu_c6", "Bash", { command: "gh pr create --fill" })
       .result(
         T(12, 25, 1),
@@ -1663,23 +1461,17 @@ describe("prs, in harder cases", () => {
     // the branch it made.
     const n = session(N, nested, { branch: "nested" })
       .prompt(T(11), "Nested")
-      .call(T(11, 0, 5), "toolu_n1", "Bash", { command: "git checkout -b nested" })
-      .result(T(11, 0, 6), "toolu_n1", "")
-      .call(T(11, 5), "toolu_n2", "Write", { file_path: path.join(nested, "n.ts"), content: "n" })
-      .result(T(11, 5, 1), "toolu_n2", "ok");
+      .ran(T(11, 0, 5), "toolu_n1", "Bash", { command: "git checkout -b nested" }, "")
+      .ran(T(11, 5), "toolu_n2", "Write", { file_path: path.join(nested, "n.ts"), content: "n" }, "ok");
     put(path.join(projects2, folderOf(nested), `${N}.jsonl`), n.lines);
 
     // R: big-wt on fa, removed, then made again on fc.
     const r = session(R, big)
       .prompt(T(11, 30), "Two worktrees")
-      .call(T(11, 30, 5), "toolu_r1", "Bash", { command: `git worktree add ${wt} -b fa` })
-      .result(T(11, 30, 6), "toolu_r1", "")
-      .call(T(11, 35), "toolu_r2", "Write", { file_path: path.join(wt, "x.ts"), content: "x" })
-      .result(T(11, 35, 1), "toolu_r2", "ok")
-      .call(T(12, 40), "toolu_r3", "Bash", { command: `git worktree add ${wt} -b fc` })
-      .result(T(12, 40, 1), "toolu_r3", "")
-      .call(T(14, 5), "toolu_r4", "Write", { file_path: path.join(wt, "y.ts"), content: "y" })
-      .result(T(14, 5, 1), "toolu_r4", "ok");
+      .ran(T(11, 30, 5), "toolu_r1", "Bash", { command: `git worktree add ${wt} -b fa` }, "")
+      .ran(T(11, 35), "toolu_r2", "Write", { file_path: path.join(wt, "x.ts"), content: "x" }, "ok")
+      .ran(T(12, 40), "toolu_r3", "Bash", { command: `git worktree add ${wt} -b fc` }, "")
+      .ran(T(14, 5), "toolu_r4", "Write", { file_path: path.join(wt, "y.ts"), content: "y" }, "ok");
     put(path.join(projects2, folderOf(big), `${R}.jsonl`), r.lines);
 
     // D: a worktree beside big named through $PWD, removed since, and a
@@ -1689,8 +1481,7 @@ describe("prs, in harder cases", () => {
       .prompt(T(13), "Dollar")
       .call(T(13, 0, 1), "toolu_d1", "Bash", { command: `cd ${big} && git worktree add -b dollar $PWD/../dollar-wt` })
       .result(T(13, 0, 2), "toolu_d1", "")
-      .call(T(13, 0, 10), "toolu_d2", "Write", { file_path: path.join(dollar, "d.ts"), content: "d" })
-      .result(T(13, 0, 11), "toolu_d2", "ok")
+      .ran(T(13, 0, 10), "toolu_d2", "Write", { file_path: path.join(dollar, "d.ts"), content: "d" }, "ok")
       .call(T(13, 0, 20), "toolu_d3", "Bash", { command: `cd ${dollar} && gh pr create --fill 2>&1 | tail -1` })
       .result(T(13, 0, 40), "toolu_d3", "  - See gh event listen --help for other event types.")
       // Its gh pr create failing behind the pipe while a bot opens another
@@ -1707,12 +1498,8 @@ describe("prs, in harder cases", () => {
     // F: a failed read, then many calls; and a memory written on Windows.
     let f = session(F, path.join(root, "else"))
       .prompt(T(14, 40), "Many")
-      .call(T(14, 50), "toolu_f0", "Read", { file_path: "missing.md" })
-      .result(T(14, 50, 1), "toolu_f0", "File does not exist", true);
-    for (let i = 0; i < 30; i++)
-      f = f
-        .call(T(15, i), `toolu_f${i + 1}`, "Bash", { command: `echo ${i}` })
-        .result(T(15, i, 1), `toolu_f${i + 1}`, String(i));
+      .ran(T(14, 50), "toolu_f0", "Read", { file_path: "missing.md" }, "File does not exist", { failed: true });
+    for (let i = 0; i < 30; i++) f = f.ran(T(15, i), `toolu_f${i + 1}`, "Bash", { command: `echo ${i}` }, String(i));
     f = f
       .call(T(16), "toolu_fw", "Write", {
         file_path: "C:\\Users\\x\\.claude\\projects\\-w\\memory\\fact.md",
@@ -1750,21 +1537,13 @@ describe("prs, in harder cases", () => {
         ],
       }),
     );
-    bin = path.join(root, "bin");
     log = path.join(root, "gh.log");
-    fakeGh(bin, forge, log);
+    fakeGh(root);
   });
-
-  after(() => {
-    process.env.CLAUDE_CONFIG_DIR = was.config;
-    process.env.PATH = was.path;
-    if (was.cache === undefined) delete process.env.XDG_CACHE_HOME;
-    else process.env.XDG_CACHE_HOME = was.cache;
-  });
+  useEnv(() => machine(root));
 
   test("finds each call's pull request, however many came after it, and wherever its worktree was", (t) => {
     if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
     const a = answer({ limit: 20 });
     assert.deepEqual(
       a.prs
@@ -1837,13 +1616,12 @@ describe("prs, in harder cases", () => {
 
   test("asks the forge again once what it kept is old, only what changed since, but the details of a pull request merged", (t) => {
     if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
     const lists = (qs: string[]) => qs.filter((q) => q.includes("pullRequests(")).length;
     const start = queries().length;
-    const first = withEnv("cache-again", {}, () => answer({ limit: 20 }));
+    const first = inCache("cache-again", {}, () => answer({ limit: 20 }));
     const cold = lists(queries().slice(start));
     const before = queries().length;
-    withEnv("cache-again", {}, () => answer({ limit: 20 }));
+    inCache("cache-again", {}, () => answer({ limit: 20 }));
     assert.equal(queries().length, before);
     const file = path.join(root, "cache-again", "coding-agent-timeline", "forges.json");
     const all = JSON.parse(fs.readFileSync(file, "utf8")) as {
@@ -1854,7 +1632,7 @@ describe("prs, in harder cases", () => {
     fs.writeFileSync(file, JSON.stringify(all));
     // What changed since, ten minutes before the latest it kept, by
     // GitHub's clock; the rest as kept.
-    assert.deepEqual(withEnv("cache-again", {}, () => answer({ limit: 20 })).prs, first.prs);
+    assert.deepEqual(inCache("cache-again", {}, () => answer({ limit: 20 })).prs, first.prs);
     const asked = queries().slice(before);
     assert.ok(lists(asked) < cold, `${lists(asked)} of ${cold}`);
     assert.match(asked.find((q) => q.includes("pullRequests(")) ?? "", /pullRequests\(first:20,/);
@@ -1866,11 +1644,8 @@ describe("prs, in harder cases", () => {
     );
   });
 
-  test("asks the forge further back for a question further back than what it kept", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
-    process.env.XDG_CACHE_HOME = path.join(root, "cache-reach");
-    try {
+  test("asks the forge further back for a question further back than what it kept", { skip: scripts }, () =>
+    inCache("cache-reach", {}, () => {
       const before = queries().length;
       // From noon, two pages reach back to the mids.
       assert.deepEqual(
@@ -1887,15 +1662,11 @@ describe("prs, in harder cases", () => {
       );
       const all = answer({ limit: 20 }).prs.map((p) => p.pr);
       assert.ok(all.includes("example/big#1") && all.includes("example/big#160"), all.join(" "));
-    } finally {
-      process.env.XDG_CACHE_HOME = path.join(root, "cache");
-    }
-  });
+    }),
+  );
 
-  test("a question not as far back as what it kept leaves the kept answer whole", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
-    const whole = withEnv("cache-narrow", {}, () => answer({ limit: 20 }));
+  test("a question not as far back as what it kept leaves the kept answer whole", { skip: scripts }, () => {
+    const whole = inCache("cache-narrow", {}, () => answer({ limit: 20 }));
     const file = path.join(root, "cache-narrow", "coding-agent-timeline", "forges.json");
     type Kept = { prs: { repos: Record<string, { at: number; reach: number | null; newest?: number }> } };
     const all = JSON.parse(fs.readFileSync(file, "utf8")) as Kept;
@@ -1905,32 +1676,22 @@ describe("prs, in harder cases", () => {
     big.at -= 86_400;
     big.newest = (big.newest ?? 0) - 86_400;
     fs.writeFileSync(file, JSON.stringify(all));
-    withEnv("cache-narrow", {}, () => answer({ limit: 20, since: at(12) }));
+    inCache("cache-narrow", {}, () => answer({ limit: 20, since: at(12) }));
     const after = (JSON.parse(fs.readFileSync(file, "utf8")) as Kept).prs.repos["example/big"];
     assert.deepEqual([after.at, after.reach, after.newest], [big.at, big.reach, big.newest]);
     // The whole question then asks what changed since, and answers the same.
-    assert.deepEqual(withEnv("cache-narrow", {}, () => answer({ limit: 20 })).prs, whole.prs);
+    assert.deepEqual(inCache("cache-narrow", {}, () => answer({ limit: 20 })).prs, whole.prs);
   });
 
   /** What `f` answers with the cache in `dir` of root, and `env` set. */
-  const withEnv = <T>(dir: string, env: Record<string, string>, f: () => T): T => {
-    process.env.XDG_CACHE_HOME = path.join(root, dir);
-    Object.assign(process.env, env);
-    try {
-      return f();
-    } finally {
-      for (const k of Object.keys(env)) delete process.env[k];
-      process.env.XDG_CACHE_HOME = path.join(root, "cache");
-    }
-  };
+  const inCache = <T>(dir: string, env: Env, f: () => T): T =>
+    withEnv({ XDG_CACHE_HOME: path.join(root, dir), ...env }, f);
   const bigPrs = (a: PrsAnswer) => a.prs.map((p) => p.pr).filter((p) => p.startsWith("example/big#"));
 
-  test("asks once more a query GitHub did not answer", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
-    const whole = withEnv("cache-whole", {}, () => answer({ limit: 200 }));
+  test("asks once more a query GitHub did not answer", { skip: scripts }, () => {
+    const whole = inCache("cache-whole", {}, () => answer({ limit: 200 }));
     const before = queries().length;
-    const again = withEnv("cache-retry", { FAKE_GH_FAIL_ONCE: path.join(root, "failed-once") }, () =>
+    const again = inCache("cache-retry", { FAKE_GH_FAIL_ONCE: path.join(root, "failed-once") }, () =>
       answer({ limit: 200 }),
     );
     assert.deepEqual(bigPrs(again), bigPrs(whole));
@@ -1939,12 +1700,10 @@ describe("prs, in harder cases", () => {
     assert.equal(asked[0], asked[1]);
   });
 
-  test("names a repository GitHub answered in part, and adds what it kept", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
-    const whole = withEnv("cache-part", {}, () => answer({ limit: 200 }));
+  test("names a repository GitHub answered in part, and adds what it kept", { skip: scripts }, () => {
+    const whole = inCache("cache-part", {}, () => answer({ limit: 200 }));
     // Nothing kept: the first page alone, named.
-    const cold = withEnv("cache-part-cold", { FAKE_GH_FAIL_PAGES: "1" }, () => answer({ limit: 200 }));
+    const cold = inCache("cache-part-cold", { FAKE_GH_FAIL_PAGES: "1" }, () => answer({ limit: 200 }));
     assert.deepEqual(
       cold.partial?.map((p) => p.repo),
       ["example/big"],
@@ -1952,7 +1711,7 @@ describe("prs, in harder cases", () => {
     assert.ok(cold.partial![0].since > "2026");
     assert.ok(bigPrs(cold).length < bigPrs(whole).length);
     // Asked again, failing: what was kept fills it, named all the same.
-    const kept = withEnv("cache-part", { FAKE_GH_FAIL_PAGES: "1" }, () => answer({ limit: 200, refresh: true }));
+    const kept = inCache("cache-part", { FAKE_GH_FAIL_PAGES: "1" }, () => answer({ limit: 200, refresh: true }));
     assert.deepEqual(bigPrs(kept), bigPrs(whole));
     assert.deepEqual(
       kept.partial?.map((p) => p.repo),
@@ -1960,11 +1719,9 @@ describe("prs, in harder cases", () => {
     );
   });
 
-  test("takes an answer the page cap stopped while it is fresh, and names it", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
+  test("takes an answer the page cap stopped while it is fresh, and names it", { skip: scripts }, () => {
     const file = path.join(root, "cache-capped", "coding-agent-timeline", "forges.json");
-    const whole = withEnv("cache-capped", {}, () => answer({ limit: 200 }));
+    const whole = inCache("cache-capped", {}, () => answer({ limit: 200 }));
     const all = JSON.parse(fs.readFileSync(file, "utf8")) as {
       prs: { repos: Record<string, { reach?: number | null; capped?: boolean }> };
     };
@@ -1973,7 +1730,7 @@ describe("prs, in harder cases", () => {
     Object.assign(all.prs.repos["example/big"], { reach, capped: true });
     fs.writeFileSync(file, JSON.stringify(all));
     const before = queries().length;
-    const capped = withEnv("cache-capped", {}, () => answer({ limit: 200 }));
+    const capped = inCache("cache-capped", {}, () => answer({ limit: 200 }));
     assert.equal(
       queries()
         .slice(before)
@@ -2017,11 +1774,10 @@ test("a revert reverts one pull request: the last merged of its title, else the 
   assert.equal(target([pr(1, "Fix A", 1), pr(2, "Fix B", 2)]), null);
 });
 
-describe("prs asks GitHub again only what may have changed", () => {
+describe("prs asks GitHub again only what may have changed", { skip: scripts }, () => {
   const F = "eeee0003-0000-4000-8000-000000000003";
-  const was = { config: "", path: "", cache: undefined as string | undefined };
   const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
-  let root: string, bin: string, forge: string, log: string;
+  let root: string, forge: string, log: string;
   const pr = (number: number, branch: string, created: string, merged: string, extra = {}) => ({
     number,
     title: `Fix ${number}`,
@@ -2051,47 +1807,23 @@ describe("prs asks GitHub again only what may have changed", () => {
       .filter((q) => q.includes(`pullRequest(number:${n})`) && q.includes("timelineItems")).length;
 
   before(() => {
-    was.config = process.env.CLAUDE_CONFIG_DIR!;
-    was.path = process.env.PATH!;
-    was.cache = process.env.XDG_CACHE_HOME;
     root = path.join(tmp, "prs-asks-again");
-    process.env.CLAUDE_CONFIG_DIR = path.join(root, ".claude");
-    process.env.XDG_CACHE_HOME = path.join(root, "cache");
     const mill = path.join(root, "mill");
-    fs.mkdirSync(mill, { recursive: true });
-    const g = (...args: string[]) =>
-      execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: mill });
-    g("init", "-q", "-b", "main");
-    g("remote", "add", "origin", "https://github.com/example/mill.git");
-    g("commit", "-q", "--allow-empty", "-m", "one");
-    const z = "0".repeat(40);
-    fs.writeFileSync(
-      path.join(mill, ".git", "logs", "HEAD"),
-      `${z} ${z} T <t@example.com> ${Math.round(Date.now() / 1000) - 80 * 3600} +0000\tcheckout: moving from main to fix-a\n`,
-    );
+    checkout(mill, "mill");
+    reflog(mill, [Math.round(Date.now() / 1000) - 80 * 3600, "main", "fix-a"]);
     const s = session(F, mill)
       .prompt(ago(72), "Fix A")
-      .call(ago(71.9), "toolu_g1", "Edit", { file_path: path.join(mill, "a.ts"), old_string: "a", new_string: "b" })
-      .result(ago(71.8), "toolu_g1", "ok");
+      .ran(ago(71.9), "toolu_g1", "Edit", edit(path.join(mill, "a.ts")), "ok", { secs: 360 });
     put(path.join(root, ".claude", "projects", folderOf(mill), `${F}.jsonl`), s.lines);
-    bin = path.join(root, "bin");
     forge = path.join(root, "forge.json");
     log = path.join(root, "gh.log");
     // Merged two days ago: what follows it may still come.
     fs.writeFileSync(forge, JSON.stringify({ "example/mill": [pr(1, "fix-a", ago(70), ago(48))] }));
-    fakeGh(bin, forge, log);
+    fakeGh(root);
   });
+  useEnv(() => machine(root));
 
-  after(() => {
-    process.env.CLAUDE_CONFIG_DIR = was.config;
-    process.env.PATH = was.path;
-    if (was.cache === undefined) delete process.env.XDG_CACHE_HOME;
-    else process.env.XDG_CACHE_HOME = was.cache;
-  });
-
-  test("a merged pull request's facts are asked again once a pull request that may follow it up merged", (t) => {
-    if (process.platform === "win32") return t.skip("the fake gh is a script");
-    process.env.PATH = bin + path.delimiter + was.path;
+  test("a merged pull request's facts are asked again once a pull request that may follow it up merged", () => {
     const one = () => (prs({ all: true }) as PrsAnswer).prs.find((p) => p.pr === "example/mill#1")!;
     assert.equal(one().followedUp, undefined);
     assert.equal(askedOf(1), 1);
@@ -2115,24 +1847,19 @@ describe("prs asks GitHub again only what may have changed", () => {
   });
 });
 
-test("asks GitHub no more once a batch of facts got no answer", (t) => {
-  if (process.platform === "win32") return t.skip("the fake gh is a script");
+test("asks GitHub no more once a batch of facts got no answer", { skip: scripts }, () => {
   const dir = path.join(tmp, "facts-unanswered"),
     log = path.join(dir, "gh.log");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "gh"), `#!/bin/sh\necho asked >> ${JSON.stringify(log)}\nexit 1\n`);
   fs.chmodSync(path.join(dir, "gh"), 0o755);
-  const was = process.env.PATH;
-  process.env.PATH = dir + path.delimiter + was;
-  try {
-    // Two batches: the first is asked, then once more, and the second not.
-    const keys = Array.from({ length: 51 }, (_, i) => `example/mill#${i + 1}`);
-    const got = forgeFacts(keys, { repos: {}, details: {}, facts: {} }, false);
-    assert.deepEqual(
-      [got.facts.size, got.unsized.length, fs.readFileSync(log, "utf8").split("\n").length - 1],
-      [0, 51, 2],
-    );
-  } finally {
-    process.env.PATH = was;
-  }
+  // Two batches: the first is asked, then once more, and the second not.
+  const keys = Array.from({ length: 51 }, (_, i) => `example/mill#${i + 1}`);
+  const got = withEnv({ PATH: dir + path.delimiter + process.env.PATH }, () =>
+    forgeFacts(keys, { repos: {}, details: {}, facts: {} }, false),
+  );
+  assert.deepEqual(
+    [got.facts.size, got.unsized.length, fs.readFileSync(log, "utf8").split("\n").length - 1],
+    [0, 51, 2],
+  );
 });

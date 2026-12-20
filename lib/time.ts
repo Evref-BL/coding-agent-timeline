@@ -31,7 +31,8 @@ export function timeOf(s: unknown): number | null {
   }
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
+/** A number of two digits at least: 09. */
+export const pad = (n: number) => String(n).padStart(2, "0");
 
 /** The local time's offset from UTC at a time in seconds: +01:00. */
 export function offsetOf(seconds: number): string {
@@ -52,6 +53,17 @@ export const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function localDay(seconds: number): string {
   const d = new Date(seconds * 1000);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** A time's ISO week, local, such as 2026-W49. */
+export function isoWeek(t: number): string {
+  const d = new Date(t * 1000);
+  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const dow = (day.getDay() + 6) % 7;
+  day.setDate(day.getDate() - dow + 3); // the week's Thursday names its year
+  const first = new Date(day.getFullYear(), 0, 4);
+  const week = 1 + Math.round(((day.getTime() - first.getTime()) / 86400000 - 3 + ((first.getDay() + 6) % 7)) / 7);
+  return `${day.getFullYear()}-W${pad(week)}`;
 }
 
 /** A day such as 2026-10-01 as a count of days, or null when it is none. */

@@ -10,37 +10,27 @@ import path from "node:path";
 import { isMissing, resolve } from "../lib/access.ts";
 import { cost } from "../lib/spend.ts";
 import type { CostAnswer, RequestRow } from "../lib/spend.ts";
-import { session, text } from "./fixture/make.ts";
+import { folderOf, put, session, text } from "./fixture/make.ts";
 import { Rollout, meta, write } from "./fixture/codex.ts";
+import { withEnv } from "./fixture/env.ts";
 
 const T = (h: number, m = 0, s = 0) =>
   `2026-12-01T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.000Z`;
-const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 const usage = {
   usage: { input_tokens: 10, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
 };
 
 let tmp: string;
-const saved = { ...process.env };
-
-/** Writes a transcript last changed when its last record was. */
-function put(file: string, lines: readonly unknown[]): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l) + "\n").join(""));
-  const times = lines.map((l) => (l as { timestamp?: string }).timestamp).filter((t) => t !== undefined);
-  const last = new Date(times.sort().at(-1)!);
-  fs.utimesSync(file, last, last);
-}
 
 /** The requests in `place`, the earliest first: who made each, its trigger
  * and gap; and whether every `after` opens. */
 function requests(place: string) {
-  process.env.HOME = path.join(tmp, place, "home");
-  process.env.CLAUDE_CONFIG_DIR = path.join(tmp, place, "claude");
-  process.env.CODEX_HOME = path.join(tmp, place, "codex");
-  const got = cost({ all: true, by: ["request"], order: "time" }) as CostAnswer<RequestRow>;
-  for (const r of got.rows!) if (r.after) assert.ok(!isMissing(resolve(r.after)), `${r.trigger}: ${r.after}`);
-  return got.rows!.map((r) => [r.agent ? "subagent" : "agent", r.trigger, r.gap ?? null]);
+  const at = (folder: string) => path.join(tmp, place, folder);
+  return withEnv({ HOME: at("home"), CLAUDE_CONFIG_DIR: at("claude"), CODEX_HOME: at("codex") }, () => {
+    const got = cost({ all: true, by: ["request"], order: "time" }) as CostAnswer<RequestRow>;
+    for (const r of got.rows!) if (r.after) assert.ok(!isMissing(resolve(r.after)), `${r.trigger}: ${r.after}`);
+    return got.rows!.map((r) => [r.agent ? "subagent" : "agent", r.trigger, r.gap ?? null]);
+  });
 }
 
 before(() => {
@@ -208,12 +198,7 @@ before(() => {
   write(codex, SUB, T(9, 10), [...head, ...s2.lines], false);
 });
 
-after(() => {
-  for (const k of ["HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"] as const)
-    if (saved[k] === undefined) delete process.env[k];
-    else process.env[k] = saved[k];
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 test("a fork whose parent is gone: its copies keep what they read, and its own first request no gap across them", () => {
   assert.deepEqual(requests("fork"), [

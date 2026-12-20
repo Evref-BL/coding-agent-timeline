@@ -9,6 +9,7 @@ import { baseName } from "./calls.ts";
 import { BuildError } from "./errors.ts";
 import { readPart, writePart } from "./forge-cache.ts";
 import { log } from "./log.ts";
+import { isDir } from "./probe.ts";
 import { when } from "./time.ts";
 import { Pattern, cut, escapePattern, sorted, strip, stripChars } from "./text.ts";
 
@@ -38,14 +39,6 @@ export function git(args: string[], cwd: string): string {
   const r = run("git", args, { cwd });
   return r.error ? "" : r.stdout;
 }
-
-const isDir = (p: string) => {
-  try {
-    return fs.statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-};
 
 const REMOTE_NAME = new Pattern(String.raw`[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$`);
 

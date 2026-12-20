@@ -13,7 +13,7 @@ import { compare } from "../lib/text.ts";
 import { errorReason } from "../lib/hosts/claude.ts";
 import { requestsOf } from "../lib/build/turns.ts";
 import { readGithub } from "../lib/forges.ts";
-import { session, text, write } from "./fixture/make.ts";
+import { folderOf, session, text, write } from "./fixture/make.ts";
 import {
   EXPECTED,
   LOCAL,
@@ -32,6 +32,7 @@ import {
   machine,
 } from "./fixture/build.ts";
 import type { Data, RunResult } from "./fixture/build.ts";
+import { withEnv } from "./fixture/env.ts";
 import { packData } from "../lib/page-file.ts";
 
 setUpBuild();
@@ -1156,9 +1157,7 @@ test("page holds the pull requests and releases of its own repositories alone", 
 });
 
 test("a page reads the pull requests opened before its window and open in it", { skip: scripts }, () => {
-  const was = process.env.PATH;
-  process.env.PATH = STUBS + path.delimiter + was;
-  try {
+  withEnv({ PATH: STUBS + path.delimiter + process.env.PATH }, () => {
     const urls = (opened: boolean) => readGithub("2026-11-03", [], "tester", opened)[0].map((p) => p.url);
     const since = [11, 12, 10].map((n) => `https://github.com/example/shop/pull/${n}`);
     assert.deepEqual(urls(false), [...since, "https://github.com/example/tea/pull/3"]);
@@ -1168,9 +1167,7 @@ test("a page reads the pull requests opened before its window and open in it", {
       "https://github.com/example/tea/pull/3",
       "https://github.com/example/shop/pull/8",
     ]);
-  } finally {
-    process.env.PATH = was;
-  }
+  });
 });
 
 test("page looks from the folder it runs in, and writes each folder a page of its own", { skip: scripts }, () => {
@@ -1180,7 +1177,7 @@ test("page looks from the folder it runs in, and writes each folder a page of it
       sid = `c0c0c0c${i}-0000-4000-8000-00000000000${i}`;
     fs.mkdirSync(cwd, { recursive: true });
     write(
-      path.join(config, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${sid}.jsonl`),
+      path.join(config, "projects", folderOf(cwd), `${sid}.jsonl`),
       session(sid, cwd)
         .prompt("2026-11-05T10:00:00.000Z", `Work in ${name}`)
         .say("2026-11-05T10:00:05.000Z", [text("Done.")]).lines,
@@ -1250,8 +1247,7 @@ test("page keeps the calls whole when asked, blanked as a report's, and the rest
     file,
     session(sid, cwd)
       .prompt("2026-11-05T10:00:00.000Z", "Read it")
-      .call("2026-11-05T10:00:05.000Z", "toolu_w01", "Bash", { command: script })
-      .result("2026-11-05T10:00:06.000Z", "toolu_w01", answer)
+      .ran("2026-11-05T10:00:05.000Z", "toolu_w01", "Bash", { command: script }, answer)
       .call("2026-11-05T10:00:07.000Z", "toolu_w02", "Write", { content: long, list: Array(201).fill(1), [token]: 2 })
       .call("2026-11-05T10:00:08.000Z", "toolu_w03", "mcp__x__y", { deep: "DEEP" })
       .say("2026-11-05T10:00:10.000Z", [text("Done.")]).lines,

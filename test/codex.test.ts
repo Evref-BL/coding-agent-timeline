@@ -18,17 +18,13 @@ import { codex } from "../lib/hosts/codex.ts";
 import { closeStore } from "../lib/store.ts";
 import type { CallRecord, MessageRecord, ResultRecord, SourceRecord, UsageRecord } from "../lib/sources.ts";
 import { CODEX, Rollout, makeCodex, makeCountsOnly, meta, write } from "./fixture/codex.ts";
+import { setEnv, useEnv, withEnv } from "./fixture/env.ts";
 
 process.env.TZ = "Europe/Paris";
 const M = CODEX.main,
   SUB = CODEX.sub,
   FORK = CODEX.fork;
 const NESTED = (n: number) => `exec-11111111-0000-4000-8000-00000000000${n}`;
-const saved = {
-  HOME: process.env.HOME,
-  CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
-  CODEX_HOME: process.env.CODEX_HOME,
-};
 let tmp: string, shop: string, lab: string;
 
 before(() => {
@@ -38,17 +34,10 @@ before(() => {
   lab = path.join(work, "lab");
   fs.mkdirSync(shop, { recursive: true });
   fs.mkdirSync(lab, { recursive: true });
-  process.env.HOME = tmp;
-  process.env.CLAUDE_CONFIG_DIR = path.join(tmp, "claude");
-  process.env.CODEX_HOME = path.join(tmp, "codex");
-  makeCodex(process.env.CODEX_HOME, work);
+  makeCodex(path.join(tmp, "codex"), work);
 });
-after(() => {
-  for (const [k, v] of Object.entries(saved))
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+useEnv(() => ({ HOME: tmp, CLAUDE_CONFIG_DIR: path.join(tmp, "claude"), CODEX_HOME: path.join(tmp, "codex") }));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const found = <T extends object>(a: T | Missing): T => {
   assert.ok(!("error" in a && typeof a.error === "string"), JSON.stringify(a));
@@ -100,9 +89,7 @@ describe("Codex's threads", () => {
     ids.forEach((id, i) =>
       write(root, id, at, [{ timestamp: at, type: "session_meta", payload: meta(id, at, folders[i]) }], i > 0),
     );
-    const home = process.env.CODEX_HOME;
-    process.env.CODEX_HOME = root;
-    try {
+    withEnv({ CODEX_HOME: root }, () => {
       const all = codex.discover();
       assert.deepEqual(
         all.map((s) => [codex.projectOf(s), codex.mayBelongTo(s, "codex")]),
@@ -111,9 +98,7 @@ describe("Codex's threads", () => {
           ["Codex", true],
         ],
       );
-    } finally {
-      process.env.CODEX_HOME = home;
-    }
+    });
   });
 
   // Read before its parent is: what it copied is found from the parent's rollouts.
@@ -163,8 +148,7 @@ describe("Codex's threads", () => {
     const end = lines.findIndex((l) => l.includes('"task_complete"'));
     lines[end] = lines[end].replace('"turn_id":"turn-1"', '"turn_id":"turn-1","last_agent_message":"The plum jam."');
     fs.writeFileSync(file, zlib.zstdCompressSync(Buffer.from(lines.join("\n"))));
-    process.env.CODEX_HOME = home;
-    try {
+    withEnv({ CODEX_HOME: home }, () => {
       const { out, got } = records([FORK]);
       assert.deepEqual(
         out.filter((r) => r.type === "message").map((r) => [r.id?.replace(/^o\d+$/, "o#"), r.copied]),
@@ -179,9 +163,7 @@ describe("Codex's threads", () => {
         ],
       );
       assert.deepEqual(got.sessions.get(FORK)!.fork, { session: M, t: Date.parse("2026-11-03T09:00:13.100Z") / 1000 });
-    } finally {
-      process.env.CODEX_HOME = path.join(tmp, "codex");
-    }
+    });
   });
 
   test("are read as the history the model was given: turns, prompts, context, calls and their results", () => {
@@ -537,8 +519,7 @@ describe("the agent commands, on Codex's threads", () => {
     const file = path.join(home, "sessions", "2026", "11", "22", `rollout-2026-11-22T09-00-00-${id}.jsonl`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
-    process.env.CODEX_HOME = home;
-    try {
+    withEnv({ CODEX_HOME: home }, () => {
       const out: SourceRecord[] = [];
       codex.read(codex.discover(), (r) => out.push(r));
       assert.equal(out.find((r): r is CallRecord => r.type === "call")!.cwd, shop);
@@ -548,9 +529,7 @@ describe("the agent commands, on Codex's threads", () => {
         [`codex:${id}`],
       );
       assert.deepEqual(found<SessionsAnswer>(sessions({ cwd: process.cwd() })).sessions, []);
-    } finally {
-      process.env.CODEX_HOME = path.join(tmp, "codex");
-    }
+    });
   });
 
   test("place a Codex shell call where its command goes", () => {
@@ -619,9 +598,9 @@ test("a subagent is the call's that spawned it, whatever copy of that call is re
   // A copy of the main thread under another id, a day later, that nothing
   // marks as a fork: its spawn names the same subagent.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "timeline-codex-copy-")),
-    home = path.join(root, "codex"),
-    was = process.env.CODEX_HOME;
+    home = path.join(root, "codex");
   const COPY = "019a0000-0000-7000-8000-00000000c0b1";
+  const putBack = setEnv({ CODEX_HOME: home });
   try {
     makeCodex(home, path.join(root, "work"));
     const day = (d: string) => path.join(home, "sessions", "2026", "11", d);
@@ -634,7 +613,6 @@ test("a subagent is the call's that spawned it, whatever copy of that call is re
         text.replaceAll(M, COPY).replaceAll("2026-11-03", "2026-11-04"),
       );
     }
-    process.env.CODEX_HOME = home;
     const all = codex.discover();
     const of = (ids: string[]) =>
       readTranscripts(
@@ -645,8 +623,7 @@ test("a subagent is the call's that spawned it, whatever copy of that call is re
     assert.ok(own);
     assert.equal(of([M, COPY]), own);
   } finally {
-    if (was === undefined) delete process.env.CODEX_HOME;
-    else process.env.CODEX_HOME = was;
+    putBack();
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
@@ -655,12 +632,12 @@ test("subagents whose messages Codex wrote on the same line of their threads kee
   // Codex writes no id on a message: its line in its thread names it, and
   // each subagent's thread is a file of its own.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "timeline-codex-lines-")),
-    home = path.join(root, "codex"),
-    was = process.env.CODEX_HOME;
+    home = path.join(root, "codex");
   const P = "019a0000-0000-7000-8000-0000000001a1",
     A = "019a0000-0000-7000-8000-0000000001a2",
     B = "019a0000-0000-7000-8000-0000000001a3";
   const at = (s: number) => `2026-11-05T10:00:0${s}.000Z`;
+  const putBack = setEnv({ CODEX_HOME: home });
   try {
     write(
       home,
@@ -680,7 +657,6 @@ test("subagents whose messages Codex wrote on the same line of their threads kee
         .agent(at(s + 1), said);
       write(home, id, at(s), r.lines, false);
     }
-    process.env.CODEX_HOME = home;
     const read = readTranscripts(codex.discover(), { detailOf: () => "", pluginFields: () => null });
     assert.deepEqual(
       new Map([...read.subPrompts.values()].map((p) => [p.agent, p.text])),
@@ -697,19 +673,18 @@ test("subagents whose messages Codex wrote on the same line of their threads kee
       ]),
     );
   } finally {
-    if (was === undefined) delete process.env.CODEX_HOME;
-    else process.env.CODEX_HOME = was;
+    putBack();
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
 test("a subagent given more work in a later turn works for that turn", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "timeline-codex-tasks-")),
-    home = path.join(root, "codex"),
-    was = process.env.CODEX_HOME;
+    home = path.join(root, "codex");
   const P = "019a0000-0000-7000-8000-0000000001b1",
     A = "019a0000-0000-7000-8000-0000000001b2";
   const at = (m: number, s = 0) => `2026-11-05T10:${String(m).padStart(2, "0")}:0${s}.000Z`;
+  const putBack = setEnv({ CODEX_HOME: home });
   try {
     const main = new Rollout(P).add(at(0), "session_meta", meta(P, at(0), root));
     for (const [m, turn, said] of [
@@ -731,7 +706,6 @@ test("a subagent given more work in a later turn works for that turn", () => {
       .user(at(10, 2), "Read the prices")
       .call(at(10, 3), "call_a2", "exec_command", { cmd: "cat prices.md", workdir: "." });
     write(home, A, at(0, 2), sub.lines, false);
-    process.env.CODEX_HOME = home;
     const out: SourceRecord[] = [];
     codex.read(
       codex.discover().filter((s) => s.id === P),
@@ -745,8 +719,7 @@ test("a subagent given more work in a later turn works for that turn", () => {
       ],
     );
   } finally {
-    if (was === undefined) delete process.env.CODEX_HOME;
-    else process.env.CODEX_HOME = was;
+    putBack();
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

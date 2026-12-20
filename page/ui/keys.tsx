@@ -3,27 +3,13 @@
 // closes it.
 
 import { Fragment, type ComponentChildren } from "preact";
-import { render } from "./render.ts";
-import { useLayoutEffect, useRef } from "preact/hooks";
-import { signal } from "@preact/signals";
 import { $, MAC } from "../dom.ts";
-import { opens } from "../open.ts";
+import { sheet } from "./sheet.tsx";
 import { env } from "../environment.ts";
 
-// Whether the sheet shows.
-const open = signal(false);
-opens(open);
-export function openKeys(from: Element | null = env.active()) {
-  // Its dialog opens in the surface the key or the button was in.
-  env.adopt($("keysSheet"), from);
-  open.value = true;
-}
-// A surface taken out takes the sheet with it, closed.
-env.onLeave(() => {
-  const dialog = $("keys") as HTMLDialogElement | null;
-  if (dialog?.open) dialog.close();
-  open.value = false;
-});
+const keysSheet = sheet("keys", Sheet, "keys");
+export const openKeys = keysSheet.open,
+  mountKeys = keysSheet.mount;
 
 /** Keys, each in its cap, a space apart. */
 const k = (...keys: string[]) =>
@@ -183,43 +169,6 @@ function Sheet() {
       </div>
     </>
   );
-}
-
-// The dialog shows while `open` is set, with the keys in it. Esc closes it by
-// itself, and `open` follows at once, on `cancel`: `close` comes later, after
-// the next key, and is ignored if that key opened the sheet again. A click
-// beside it unsets `open`.
-function KeysSheet() {
-  const dialog = useRef<HTMLDialogElement>(null),
-    shown = open.value;
-  useLayoutEffect(() => {
-    // A sheet left open where the dialog was not modal opens again as one.
-    if (shown && dialog.current.open && !dialog.current.matches(":modal")) dialog.current.close();
-    if (shown && !dialog.current.open) dialog.current.showModal();
-    else if (!shown && dialog.current.open) dialog.current.close();
-  }, [shown]);
-  return (
-    <dialog
-      class="keys"
-      id="keys"
-      aria-labelledby="keysTitle"
-      ref={dialog}
-      onCancel={() => (open.value = false)}
-      onClose={(e) => {
-        if (!e.currentTarget.open) open.value = false;
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) open.value = false;
-      }}
-    >
-      {shown && <Sheet />}
-    </dialog>
-  );
-}
-
-/** Puts the sheet, closed, in its place in the page. */
-export function mountKeys() {
-  render(<KeysSheet />, $("keysSheet"));
 }
 
 $("keysBtn").onclick = (e) => openKeys(e.currentTarget as Element);

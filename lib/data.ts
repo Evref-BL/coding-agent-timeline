@@ -15,7 +15,8 @@
 // empty when it is not a string, and everything that keeps the page whole
 // (indexes, ids, URLs, keys, times) is as strict as in the other.
 import { z } from "zod";
-import { COLOR_TOKEN, HOST_NAME, PAGE_KEYS, RECORD_ID, RESOURCE_KEY, SESSION_ID, VERSION } from "./data-rules.ts";
+import { CALL, COLOR_TOKEN, HOST_NAME, PAGE_KEYS, RECORD_ID, RESOURCE_KEY, SESSION_ID, VERSION } from "./data-rules.ts";
+export { CALL, FLAG } from "./data-rules.ts";
 /** What an export may leave out, as its `left` names them. */
 export const LEFT_OUT = [
   "prompts",
@@ -31,8 +32,6 @@ export const LEFT_OUT = [
 ] as const;
 /** What a view can have picked, as its `init.pick` names it. */
 export const PICKS = ["session", "call", "aprompt", "commit", "pr", "release", "item"] as const;
-/** The positions in a call's 8 integers. */
-export const CALL = { start: 0, tenths: 1, kind: 2, session: 3, flags: 4, tool: 5, detail: 6, prompt: 7, size: 8 };
 /** How far a time may be from t0, in seconds: about 3,000 years, each a date
  * the page can show and draw. A call's start, which the page holds in 32
  * bits, may be about 68 years from it. */

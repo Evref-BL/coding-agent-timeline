@@ -21,12 +21,35 @@ import type {
 } from "../sources.ts";
 import { COUNTED } from "../sources.ts";
 import { baseName } from "../calls.ts";
-import { compareStrings, isDict } from "../text.ts";
+import { isDict } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
 import { TAIL, tailHash } from "../follow.ts";
 import { keptFolder, removeUnused } from "../store.ts";
-import { eachLine, mtime, reasonOf, str, valueAt } from "./lines.ts";
+import {
+  count,
+  eachLine,
+  jsonOr,
+  lastChangedFirst,
+  malformed,
+  messageRecord,
+  mtime,
+  newCoverage,
+  newSession,
+  notRead,
+  order,
+  parsed,
+  placesBy,
+  projectName,
+  reasonOf,
+  resultRecord,
+  saw,
+  str,
+  tally,
+  usageRecord,
+  valueAt,
+  wanting,
+} from "./lines.ts";
 
 /** Where Copilot keeps its sessions, on every system. */
 const home = (): string => process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot");
@@ -83,16 +106,6 @@ interface Scan {
 const TYPE_KEY = Buffer.from('"type":"');
 /** An event's type, which Copilot writes first, read without parsing it. */
 const typeOf = (line: Buffer): string => valueAt(line, TYPE_KEY, 0, 16)[0];
-
-/** The JSON object a line holds; null for one that holds none. */
-function parsed(line: Buffer): Dict | null {
-  try {
-    const o: unknown = JSON.parse(line.toString("utf8"));
-    return isDict(o) ? o : null;
-  } catch {
-    return null;
-  }
-}
 
 const dataOf = (o: Dict): Dict => (isDict(o.data) ? o.data : {});
 
@@ -403,7 +416,7 @@ function discover(root = home()): SessionSource[] {
       scansChanged = true;
     }
   keepScans();
-  return out.sort((a, b) => b.updated - a.updated || compareStrings(a.id, b.id));
+  return lastChangedFirst(out);
 }
 
 /** A found session's first event and workspace, read again where discovery
@@ -428,32 +441,6 @@ const cwdOf = (source: SessionSource): string => {
   return f.meta?.cwd || f.workspace.cwd || "";
 };
 
-const within = (dir: string, d: string) => {
-  const rel = path.relative(d, dir);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-};
-
-/** A session's project: the name of the folder it started in. */
-const projectName = (cwd: string) => {
-  const dir = cwd.replace(/[/\\]+$/, "");
-  return dir ? baseName(dir) : "";
-};
-
-function mayHaveStartedIn(source: SessionSource, dir: string): boolean {
-  const cwd = cwdOf(source);
-  return !!cwd && within(path.resolve(cwd), path.resolve(dir));
-}
-
-function projectOf(source: SessionSource): string | null {
-  const cwd = cwdOf(source);
-  return cwd ? projectName(cwd) : null;
-}
-
-/** Whether a session is of the project `project`, in any case. */
-function mayBelongTo(source: SessionSource, project: string): boolean {
-  return (projectOf(source) ?? "").toLowerCase() === project.toLowerCase();
-}
-
 // --- Reading -----------------------------------------------------------------
 
 /** A tool's name as a call gives it: an MCP tool's as Claude Code names
@@ -465,14 +452,7 @@ function toolName(name: unknown, server: unknown, tool: unknown): string | null 
 }
 
 /** A call's arguments, parsed where they are a JSON text. */
-function argumentsOf(v: unknown): unknown {
-  if (typeof v !== "string") return v ?? null;
-  try {
-    return JSON.parse(v);
-  } catch {
-    return v;
-  }
-}
+const argumentsOf = (v: unknown): unknown => (typeof v === "string" ? jsonOr(v) : (v ?? null));
 
 // The events of the kinds Copilot writes that the reader knows, by their
 // namespace: those it does not read are counted as unread, and an event of
@@ -592,13 +572,6 @@ function recordedIn(buf: Buffer, session: string): Map<string, string> {
   return out;
 }
 
-/** A count of tokens, a whole number of at least 0. */
-const count = (v: unknown): number => (typeof v === "number" && v >= 0 ? Math.trunc(v) : 0);
-
-/** The order sessions are read and handed on in: by creation. */
-const order = (sources: SessionSource[]): SessionSource[] =>
-  [...sources].sort((a, b) => (a.created ?? a.updated) - (b.created ?? b.updated));
-
 /** Reads the sessions given, each with the subagents its file names. */
 function read(
   sources: SessionSource[],
@@ -610,43 +583,20 @@ function read(
   for (const src of order(sources)) {
     const f = foundOf(src);
     const started = f.meta?.cwd || f.workspace.cwd || null;
-    const s: Session = {
-      host: "copilot",
-      id: src.id,
-      source: src,
-      folder: null,
+    const s = newSession("copilot", src.id, src, {
       project: projectName(started ?? ""),
-      start: null,
-      end: null,
       cwd: started,
       cwds: new Set(started ? [started] : []),
       client: f.workspace.client,
-      version: null,
       title: f.workspace.title,
-      name: null,
-      copiedTitle: null,
-      copiedName: null,
-      fork: null,
-    };
+    });
     sessions.set(src.id, s);
-    const cov: Coverage = {
-      locator: src.locator,
-      session: src.id,
-      agent: "",
-      lines: 0,
-      malformed: { count: 0, lines: [] },
-      unread: {},
-      unknown: {},
-      untimed: 0,
-      unwanted: 0,
-      byLastChange: false,
-      error: null,
-    };
+    const cov = newCoverage(src.locator, src.id, "");
     coverage.push(cov);
     // Whether the line being read is one the read leaves, read only for
     // what it places.
     let quiet = false;
-    const unread = (what: string) => quiet || (cov.unread[what] = (cov.unread[what] ?? 0) + 1);
+    const unread = (what: string) => quiet || tally(cov.unread, what);
     let buf: Buffer;
     try {
       buf = fs.readFileSync(src.locator);
@@ -661,8 +611,7 @@ function read(
     const listed = new Set(scan.agents.map((a) => a.id));
     const handsOn = (agent: string) => agent === "" || !src.narrowed || given.has(agent) || !listed.has(agent);
     const choice = select(src.locator);
-    const wants = (line: Buffer, holds: LineHolds | null) =>
-      holds === null || choice === true ? true : choice === false ? false : choice(line, holds);
+    const wants = wanting(choice);
     // The calls of the file, read from their bytes once a result or an
     // execution needs them, which a read may leave unparsed.
     let index: ReturnType<typeof callsIn> | null = null;
@@ -747,17 +696,9 @@ function read(
       cov.lines = n;
       quiet = false;
       const type = typeOf(line);
-      if (!Object.hasOwn(HOLDS, type)) {
-        if (KNOWN.test(type)) unread(type);
-        else if (type) cov.unknown[type] = (cov.unknown[type] ?? 0) + 1;
-        // A line whose type is not where Copilot writes it is read to say
-        // whether it is an event at all.
-        else if (!parsed(line)) {
-          cov.malformed.count++;
-          if (cov.malformed.lines.length < 5) cov.malformed.lines.push(n);
-        } else cov.unknown["?"] = (cov.unknown["?"] ?? 0) + 1;
-        return;
-      }
+      // A line whose type is not where Copilot writes it is read to say
+      // whether it is an event at all.
+      if (!Object.hasOwn(HOLDS, type)) return notRead(cov, type, line, n, (t) => KNOWN.test(t));
       if (!wants(line, HOLDS[type])) {
         cov.unwanted++;
         if (!placing || (type !== "assistant.message" && type !== "tool.execution_start")) return;
@@ -765,9 +706,7 @@ function read(
       }
       const o = parsed(line);
       if (!o) {
-        if (quiet) return;
-        cov.malformed.count++;
-        if (cov.malformed.lines.length < 5) cov.malformed.lines.push(n);
+        if (!quiet) malformed(cov, n);
         return;
       }
       // An event only shown as it happened, or a copy of history a
@@ -806,24 +745,8 @@ function read(
         if (!text || !handsOn(id)) return;
         tasksOf.set(id, [...(tasksOf.get(id) ?? []), text]);
         use(id);
-        emit({
-          session: src.id,
-          agent: id,
-          t: by?.t ?? t,
-          locator: src.locator,
-          line: n,
-          copied: false,
-          type: "message",
-          id: null,
-          role: "user",
-          kind: "task",
-          text,
-          turn: inTurn,
-          queued: false,
-          response: null,
-          cwd,
-          branch,
-        });
+        const at = { session: src.id, agent: id, t: by?.t ?? t, locator: src.locator, line: n, copied: false };
+        emit(messageRecord(at, { id: null, role: "user", kind: "task", text, turn: inTurn, cwd, branch }));
         return;
       }
       const agent = str(o.agentId) ?? str(d.parentToolCallId) ?? "";
@@ -843,8 +766,7 @@ function read(
       }
       if (!quiet) {
         if (s.folder === null) s.folder = path.dirname(src.locator);
-        s.start = s.start === null ? t : Math.min(s.start, t);
-        s.end = s.end === null ? t : Math.max(s.end, t);
+        saw(s, t);
       }
       // An event of a subagent given more work later may be written after
       // that: it names the call it works for, in whose turn its start set
@@ -858,26 +780,21 @@ function read(
           : turnIn(turnOfAgent, agent, turn);
       const base = { session: src.id, agent, t, locator: src.locator, line: n, copied: false };
       const usage = (u: Dict, response: string) => {
-        const asked = str(u.reasoningEffort) ?? effort;
-        emit({
-          ...base,
-          type: "usage",
-          response,
-          scope: "response",
-          model: str(u.responseModel) ?? str(u.model) ?? model,
-          // Copilot's input counts what was read from the cache and
-          // written to it.
-          input: Math.max(0, count(u.inputTokens) - count(u.cacheReadTokens) - count(u.cacheWriteTokens)),
-          output: count(u.outputTokens),
-          cacheRead: count(u.cacheReadTokens),
-          cacheWrite: count(u.cacheWriteTokens),
-          cacheWrite1h: 0,
-          webSearches: 0,
-          reasoning: count(u.reasoningTokens),
-          ...(asked && { effort: asked }),
-          fast: false,
-          turn: inTurn,
-        });
+        emit(
+          usageRecord(base, {
+            response,
+            model: str(u.responseModel) ?? str(u.model) ?? model,
+            // Copilot's input counts what was read from the cache and
+            // written to it.
+            input: Math.max(0, count(u.inputTokens) - count(u.cacheReadTokens) - count(u.cacheWriteTokens)),
+            output: count(u.outputTokens),
+            cacheRead: count(u.cacheReadTokens),
+            cacheWrite: count(u.cacheWriteTokens),
+            reasoning: count(u.reasoningTokens),
+            effort: str(u.reasoningEffort) ?? effort,
+            turn: inTurn,
+          }),
+        );
       };
       switch (type) {
         case "session.start":
@@ -913,19 +830,7 @@ function read(
             // forwarded event may write late.
             const tasks = tasksOf.get(agent) ?? [];
             if (tasks.includes(text)) return void (tasks.splice(tasks.indexOf(text), 1), unread(type));
-            emit({
-              ...base,
-              type: "message",
-              id,
-              role: "user",
-              kind: "task",
-              text,
-              turn: inTurn,
-              queued: false,
-              response: null,
-              cwd,
-              branch,
-            });
+            emit(messageRecord(base, { id, role: "user", kind: "task", text, turn: inTurn, cwd, branch }));
             return;
           }
           // The person's words; what the host sent in their place, an
@@ -944,38 +849,26 @@ function read(
             turn = named ?? id ?? `l${n}`;
             emit({ ...base, type: "turn", id: turn, inferred: named === null, prompt: null });
           }
-          emit({
-            ...base,
-            type: "message",
-            id,
-            role: "user",
-            kind,
-            text,
-            turn,
-            queued: !opens && kind === "human",
-            response: null,
-            cwd,
-            branch,
-          });
+          const queued = !opens && kind === "human";
+          emit(messageRecord(base, { id, role: "user", kind, text, turn, queued, cwd, branch }));
           return;
         }
         case "assistant.message": {
           const id = str(d.messageId) ?? str(o.id);
           const response = str(d.apiCallId) ?? id;
           if (str(d.content))
-            emit({
-              ...base,
-              type: "message",
-              id,
-              role: "agent",
-              kind: "text",
-              text: d.content as string,
-              turn: inTurn,
-              queued: false,
-              response,
-              cwd,
-              branch,
-            });
+            emit(
+              messageRecord(base, {
+                id,
+                role: "agent",
+                kind: "text",
+                text: d.content as string,
+                turn: inTurn,
+                response,
+                cwd,
+                branch,
+              }),
+            );
           for (const r of Array.isArray(d.toolRequests) ? d.toolRequests.filter(isDict) : []) {
             const call = str(r.toolCallId);
             const name = toolName(r.name, r.mcpServerName, r.mcpToolName);
@@ -1032,18 +925,17 @@ function read(
             : isDict(d.error)
               ? (d.error.message ?? null)
               : null;
-          emit({
-            ...base,
-            type: "result",
-            call,
-            tool,
-            outcome: failed ? "error" : "ok",
-            content,
-            ...(untold && { untold: true as const }),
-            turn: inTurn,
-            subagent: call ? (agentOfCall.get(call) ?? scan.agents.find((a) => a.call === call)?.id ?? null) : null,
-            run: null,
-          });
+          emit(
+            resultRecord(base, {
+              call,
+              tool,
+              outcome: failed ? "error" : "ok",
+              content,
+              untold,
+              turn: inTurn,
+              subagent: call ? (agentOfCall.get(call) ?? scan.agents.find((a) => a.call === call)?.id ?? null) : null,
+            }),
+          );
           return;
         }
         case "session.usage_record": {
@@ -1076,38 +968,34 @@ function read(
             tokensBefore: count(d.preCompactionTokens),
           });
           if (str(d.summaryContent))
-            emit({
-              ...base,
-              type: "message",
-              id: id && `${id}.summary`,
-              role: "user",
-              kind: "summary",
-              text: d.summaryContent as string,
-              turn: inTurn,
-              queued: false,
-              response: null,
-              cwd,
-              branch,
-            });
+            emit(
+              messageRecord(base, {
+                id: id && `${id}.summary`,
+                role: "user",
+                kind: "summary",
+                text: d.summaryContent as string,
+                turn: inTurn,
+                cwd,
+                branch,
+              }),
+            );
           // A usage record of the request counts its tokens already.
           if (u && spent && request && recorded === undefined)
             usage({ ...u, model: str(u.model) ?? str(d.model) }, request);
           return;
         }
         case "abort":
-          emit({
-            ...base,
-            type: "message",
-            id: str(o.id),
-            role: "user",
-            kind: "interruption",
-            text: `Aborted: ${str(d.reason) ?? "unknown reason"}`,
-            turn: inTurn,
-            queued: false,
-            response: null,
-            cwd,
-            branch,
-          });
+          emit(
+            messageRecord(base, {
+              id: str(o.id),
+              role: "user",
+              kind: "interruption",
+              text: `Aborted: ${str(d.reason) ?? "unknown reason"}`,
+              turn: inTurn,
+              cwd,
+              branch,
+            }),
+          );
           return;
       }
     });
@@ -1121,9 +1009,7 @@ export const copilot: SourceReader = {
   home,
   writes: () => [path.join(home(), "session-state")],
   discover,
-  mayHaveStartedIn,
-  mayBelongTo,
-  projectOf,
+  ...placesBy(cwdOf),
   // Copilot names to the tools it runs no session of theirs.
   current: () => null,
   // An older Copilot keeps no request's usage in its file, and one may keep

@@ -4,7 +4,7 @@ import { env } from "./environment.ts";
 
 import { settleView, state, toggled } from "./state.ts";
 import { refilter } from "./controls.ts";
-import { HIDDEN_KEY } from "./lanes.ts";
+import { keepHidden } from "./lanes.ts";
 import { hideTip } from "./ui/tip.tsx";
 import { panning } from "./pointer.ts";
 
@@ -26,9 +26,7 @@ export function updateStats() {
 export const setHidden = (key, hide) => setHiddenMany([key], hide);
 export function setHiddenMany(keys, hide) {
   state.hiddenLanes = toggled(state.hiddenLanes, keys, hide);
-  try {
-    env.storage.setItem(HIDDEN_KEY, JSON.stringify([...state.hiddenLanes]));
-  } catch {}
+  keepHidden();
   state.gut = state.head = -1;
   state.hover = null;
   hideTip();

@@ -1,4 +1,4 @@
-import { env } from "../environment.ts";
+import { env, keep, kept } from "../environment.ts";
 // The parts the panel's views share: sections that fold, facts, bars, the
 // buttons that solo or hide lanes, the rows a press acts on, the lists of a
 // turn's messages, subagents and calls, Copy, references and markers.
@@ -6,7 +6,7 @@ import { env } from "../environment.ts";
 import { Fragment, type ComponentChildren } from "preact";
 import type { AgentPrompt, Prompt } from "../../lib/data.ts";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { signal, type ReadonlySignal } from "@preact/signals";
+import { signal } from "@preact/signals";
 import {
   AP,
   D,
@@ -29,6 +29,7 @@ import {
   pEnd,
   UNTOLD,
   allUntold,
+  leftOut,
   none,
 } from "../data.ts";
 import { apiReason, dateOf, dfFull, dfSec, fmtN, fmtWork } from "../format.ts";
@@ -59,26 +60,12 @@ import { anchorOf, anchorText, refOf, sameTarget, targetName, type Target } from
 // ---- Sections ---------------------------------------------------------------
 // The sections shut, by id, which the page keeps.
 const SHUT_KEY = "usage-timeline.shut";
-const shut = signal<ReadonlySet<string>>(
-  new Set(
-    (() => {
-      try {
-        const v = JSON.parse(env.storage.getItem(SHUT_KEY) || "[]");
-        return Array.isArray(v) ? v : [];
-      } catch {
-        return [];
-      }
-    })(),
-  ),
-);
-/** The panel's sections shut, by id. */
-export const shutSections: ReadonlySignal<ReadonlySet<string>> = shut;
+const shutKept = kept(SHUT_KEY);
+const shut = signal<ReadonlySet<string>>(new Set(Array.isArray(shutKept) ? shutKept : []));
 /** Shuts the section `id`, or opens it, and keeps it so. */
 export function toggleSection(id: string) {
   shut.value = toggled(shut.peek(), [id], !shut.peek().has(id));
-  try {
-    env.storage.setItem(SHUT_KEY, JSON.stringify([...shut.peek()]));
-  } catch {}
+  keep(SHUT_KEY, [...shut.peek()]);
 }
 
 /** Opens the section `id`, where it is shut, and keeps it so. */
@@ -147,6 +134,39 @@ export const Fact = ({ label, tip, children }: { label: string; tip?: string; ch
     <span>{label}</span>
     <b>{children}</b>
   </div>
+);
+/** The end of a row of a list: its figures, at its right. */
+export const End = ({ title, children }: { title?: string; children: ComponentChildren }) => (
+  <span class="when" style={{ marginLeft: "auto" }} title={title}>
+    {children}
+  </span>
+);
+/** A row of a list: what it counts, and its figures at its end. */
+export const Count = ({ what, n }: { what: ComponentChildren; n: ComponentChildren }) => (
+  <li>
+    <span class="what">{what}</span>
+    <End>{n}</End>
+  </li>
+);
+/** A row of bars: its label, then its bar, `n` of `max` long, and `n`. */
+export const BarRow = ({
+  label,
+  n,
+  max,
+  color,
+}: {
+  label: ComponentChildren;
+  n: number;
+  max: number;
+  color: string;
+}) => (
+  <>
+    {label}
+    <div class="track">
+      <div class="fill" style={{ width: `${(n / max) * 100}%`, background: color }} />
+    </div>
+    <span class="n">{n.toLocaleString()}</span>
+  </>
 );
 
 /** What `work` in data.ts found, as facts. A turn's, given its length,
@@ -268,13 +288,7 @@ export function KindBars({ counts }: { counts: number[] }) {
   return (
     <div class="bars">
       {KINDS.map((k, i) => (
-        <Fragment key={i}>
-          <span>{k.n}</span>
-          <div class="track">
-            <div class="fill" style={{ width: `${(counts[i] / max) * 100}%`, background: kindColour(i) }} />
-          </div>
-          <span class="n">{counts[i].toLocaleString()}</span>
-        </Fragment>
+        <BarRow key={i} label={<span>{k.n}</span>} n={counts[i]} max={max} color={kindColour(i)} />
       ))}
     </div>
   );
@@ -579,6 +593,35 @@ export function Answer({ p, kind, k }: { p: Prompt | AgentPrompt; kind: "msg" | 
     </div>
   );
 }
+/** The section of the answer to `p`, the agent's or a subagent's as `kind`
+ * says: what it wrote after its last call in the turn, or why there is none. */
+export const AnswerSection = ({
+  id,
+  p,
+  kind,
+  k,
+}: {
+  id: string;
+  p: Prompt | AgentPrompt;
+  kind: "msg" | "amsg";
+  k: number;
+}) => (
+  <Section
+    id={id}
+    title="Answer"
+    tip={`What the ${kind === "msg" ? "agent" : "subagent"} wrote after its last call in the turn`}
+  >
+    {p.a ? (
+      <Answer key={k} p={p} kind={kind} k={k} />
+    ) : (
+      <p class="meta">
+        {leftOut("answers")
+          ? "Left out of this export."
+          : `None: ${kind === "msg" ? "the agent" : "it"} wrote nothing after its last call.`}
+      </p>
+    )}
+  </Section>
+);
 
 /** The subagents a turn told, `js` their first prompts, each opening its
  * turn. */
@@ -671,11 +714,11 @@ export function Files({ id, calls }: { id: string; calls: number[] }) {
         >
           <span class="line">
             <span class="what mono">{D.details[f]}</span>
-            <span class="when" style={{ marginLeft: "auto" }}>
+            <End>
               {[counted(n[0], "read"), counted(n[1], "search", "searches"), counted(n[2], "edit")]
                 .filter((_, k) => n[k])
                 .join(" · ")}
-            </span>
+            </End>
           </span>
         </ClickRow>
       )}

@@ -1,4 +1,4 @@
-import { env } from "./environment.ts";
+import { env, keep, kept } from "./environment.ts";
 // Which lanes there are and in what order: hidden lanes, solo, sorting,
 // and how much runs at once.
 
@@ -49,10 +49,12 @@ export function buildRunning() {
 // r:<repository>, x:<resource type>/<project>/<item>, g:<group>.
 // An export keeps its own, under the id it was made with, and only those
 // naming one of its lanes.
-export const HIDDEN_KEY = D.span ? "usage-timeline.export.hidden." + EXPORT_ID : "usage-timeline.hidden";
+const HIDDEN_KEY = D.span ? "usage-timeline.export.hidden." + EXPORT_ID : "usage-timeline.hidden";
 try {
-  state.hiddenLanes = new Set(JSON.parse(env.storage.getItem(HIDDEN_KEY) || "[]"));
+  state.hiddenLanes = new Set(kept(HIDDEN_KEY) ?? []);
 } catch {}
+/** Keeps the lanes hidden by hand. */
+export const keepHidden = () => keep(HIDDEN_KEY, [...state.hiddenLanes]);
 export const itemKey = (t, i) => "x:" + t.key + "/" + D.projects[t.items[i].p] + "/" + t.items[i].n;
 export const repoKey = (r) => "r:" + repoNames[r].toLowerCase();
 // Lanes soloed, by group ("repos", a resource type's key, "sessions"), in
@@ -66,21 +68,9 @@ export const soloed = (g) => !!(state.solo[g] && state.solo[g].size);
 const SAFE_KEY = D.span
   ? "usage-timeline.export.soloSafe." + (D.id || `${D.span[0]}-${D.span[1]}`)
   : "usage-timeline.soloSafe";
-state.soloSafe = new Set(
-  (() => {
-    try {
-      const v = JSON.parse(env.storage.getItem(SAFE_KEY) || "null");
-      return Array.isArray(v) ? v : init.soloSafe || [];
-    } catch {
-      return init.soloSafe || [];
-    }
-  })(),
-);
-const keepSafe = () => {
-  try {
-    env.storage.setItem(SAFE_KEY, JSON.stringify([...state.soloSafe]));
-  } catch {}
-};
+const safeKept = kept(SAFE_KEY);
+state.soloSafe = new Set(Array.isArray(safeKept) ? safeKept : init.soloSafe || []);
+const keepSafe = () => keep(SAFE_KEY, [...state.soloSafe]);
 export const soloOn = (g, key) => !soloed(g) || state.solo[g].has(key) || state.soloSafe.has(key);
 // While ⌘ (ctrl off a Mac) or ⇧ is held, a soloed group lays out its other
 // lanes again, dimmed, for more to be picked.
@@ -140,15 +130,7 @@ function readOrder(o: unknown): Order {
     ),
   );
 }
-const orderSignal = signal<Order>(
-  (() => {
-    let o: unknown;
-    try {
-      o = JSON.parse(env.storage.getItem(ORDER_KEY) || "null");
-    } catch {}
-    return readOrder(o || init.order);
-  })(),
-);
+const orderSignal = signal<Order>(readOrder(kept(ORDER_KEY) || init.order));
 /** The lanes' order, which the layout follows and Order shows. */
 export const order: ReadonlySignal<Order> = orderSignal;
 // Each group's lanes in an order picked from these, the first being the
@@ -275,9 +257,7 @@ function setOrder(next: Order) {
   storeOrder();
 }
 function storeOrder() {
-  try {
-    env.storage.setItem(ORDER_KEY, JSON.stringify(order.value));
-  } catch {}
+  keep(ORDER_KEY, order.value);
 }
 /** Whether the lanes are in an order of their own: some moved by hand, or a
  * group sorted otherwise than by its default. Order's button shows it. */

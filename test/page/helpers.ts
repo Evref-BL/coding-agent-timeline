@@ -5,9 +5,11 @@
 // sets the context's viewport, locale and time zone.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test, type BrowserContext, type Page } from "@playwright/test";
+import esbuild, { type BuildOptions, type Loader } from "esbuild";
 import { writePage } from "../../lib/build.ts";
 import { pageData, readData } from "../../lib/data.ts";
 import type { PageData } from "../../lib/data.ts";
@@ -17,6 +19,16 @@ export const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const EXPECTED = path.join(ROOT, "test", "fixture", "expected", "page.json");
 const UPDATE = process.env.UPDATE_EXPECTED === "1";
 export const NOW = new Date("2026-11-05T12:00:00Z");
+
+/** The fixture's data, as the page tests' page holds it: built at NOW. Its
+ * type is the one a test reads it as. */
+export function fixtureData<T = PageData>(): T {
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as { built: string };
+  data.built = "2026-11-05T12:00:00+00:00";
+  return data as T;
+}
 
 /** What `view` reads off the page. */
 export interface View {
@@ -48,11 +60,7 @@ export const usePage = (p: Page) => {
 export function setUp() {
   test.beforeAll(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-page-"));
-    const data = JSON.parse(
-      fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-    ) as { built: string };
-    data.built = "2026-11-05T12:00:00+00:00";
-    writePage(tmp, JSON.stringify(data));
+    writePage(tmp, JSON.stringify(fixtureData()));
   });
   test.beforeEach(async ({ context: fresh }) => {
     context = fresh;
@@ -81,6 +89,21 @@ export async function open(file: string) {
   await p.goto("file://" + file);
   await p.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
   return p;
+}
+
+/** Writes `data` as the page `name`.html, opens it at `address`, and makes
+ * it the page the helpers and the tests act on. Answers the page's file. */
+export async function openData(data: unknown, name: string, address = ""): Promise<string> {
+  const file = writePage(tmp, JSON.stringify(data), path.join(tmp, `${name}.html`));
+  usePage(await open(file + address));
+  return file;
+}
+
+/** Shows the range from `from` to `to`, as typed in its two fields. */
+export async function showRange(from: string, to: string) {
+  await page.fill("#from", from);
+  await page.fill("#to", to);
+  await page.locator("#to").press("Enter");
 }
 
 /** What the page shows outside its canvases, once the counts and search it
@@ -264,4 +287,51 @@ export async function fitsHeld(box: string, height: number, row?: string): Promi
       () => true,
       () => false,
     );
+}
+
+/** `contents` bundled for the browser, as a host's build bundles it: the
+ * package's own name resolves from ROOT. `options` adds to esbuild's. */
+export async function bundle(
+  contents: string,
+  { loader = "ts", ...options }: Pick<BuildOptions, "jsx" | "define"> & { loader?: Loader } = {},
+): Promise<string> {
+  const built = await esbuild.build({
+    absWorkingDir: ROOT,
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "browser",
+    target: "esnext",
+    ...options,
+    stdin: { resolveDir: ROOT, loader, contents },
+  });
+  return built.outputFiles[0].text;
+}
+
+/** A host serving `documents`, each its type and text by its path, under the
+ * strict content security policy a host may set. Answers its address, and
+ * how to stop it. */
+export async function serveHost(
+  documents: Record<string, [type: string, text: string]>,
+): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = createServer((request, response) => {
+    const resource = documents[request.url ?? "/"];
+    if (!resource) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.setHeader(
+      "Content-Security-Policy",
+      "default-src 'self'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'",
+    );
+    response.setHeader("content-type", resource[0]);
+    response.end(resource[1]);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    close: () => new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
+  };
 }

@@ -2,7 +2,7 @@
 // releases, costs and a call's panel.
 import assert from "node:assert/strict";
 import { test } from "@playwright/test";
-import { setUp, page, errors, context, view, accentNear, tooltips, tooltip, starts } from "./helpers.ts";
+import { setUp, page, errors, context, view, accentNear, showRange, tooltips, tooltip, starts } from "./helpers.ts";
 
 setUp();
 
@@ -13,11 +13,7 @@ const mark = (name: string) => page.locator(`#legend [data-mark]`, { hasText: ne
 const off = () => page.locator("#legend .off").evaluateAll((ms) => ms.map((m) => m.dataset.mark));
 const OFF = ["+notification", "+context", "+cost", "+input", "+output"];
 // Three minutes of session A, a Shell call and a prompt in them.
-const minutes = async () => {
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
-};
+const minutes = () => showRange("2026-11-02T09:59", "2026-11-02T10:02");
 
 test("the legend hides a mark on the timeline, or a group's, and shows it again", async () => {
   await minutes();
@@ -53,9 +49,7 @@ test("the legend hides a mark on the timeline, or a group's, and shows it again"
 });
 
 test("the joined repositories' lane counts only the pull requests the legend shows", async () => {
-  await page.fill("#from", "2026-11-02T09:58");
-  await page.fill("#to", "2026-11-02T18:30");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:58", "2026-11-02T18:30");
   // To the joined lane, from whichever level the tests before left.
   for (let n = 0; n < 3 && !(await has(/pull requests? open/)); n++) {
     const step = await tooltip(/^(Expand this group|(Collapse|Expand) · one lane for all the repositories)/);
@@ -125,9 +119,7 @@ test("the keyboard presses the legend's marks and groups, and the focus stays on
 
 test("a release lights the commits and merges it holds, and they name their release", async () => {
   await page.keyboard.press("Escape");
-  await page.fill("#from", "2026-11-02T09:58");
-  await page.fill("#to", "2026-11-02T18:30");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:58", "2026-11-02T18:30");
   // A lane for each repository, where its PRs are bars.
   const each = await tooltip(starts("Expand · a lane for each repository"));
   assert.ok(each, "no group header expands the repositories");
@@ -170,9 +162,7 @@ test("a release lights the commits and merges it holds, and they name their rele
 });
 
 test("the panel's messages, answer and subagents select what they name", async () => {
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   const tips = await tooltips(),
     said = tips.find((h) => h.t.startsWith("Agent message"))!,
     answer = tips.find((h) => h.t.startsWith("Answer"))!;
@@ -188,9 +178,7 @@ test("the panel's messages, answer and subagents select what they name", async (
   assert.ok((await accentNear([said], 3))[0] === 0, "the message is still ringed");
   // The turn that told a subagent lists it; it opens the subagent's prompt,
   // then what it answered.
-  await page.fill("#from", "2026-11-02T10:04");
-  await page.fill("#to", "2026-11-02T10:07");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T10:04", "2026-11-02T10:07");
   const command = (await tooltip(starts("Prompt 2 · Command")))!;
   await page.mouse.click(command.x, command.y);
   const subs = page.locator('#panel [data-pk^="aprompt:"]');
@@ -225,9 +213,7 @@ test("a cost at API prices says the list prices it rests on, and where they come
 
 test("a turn steps to every turn of its session, or to your prompts only", async () => {
   await page.keyboard.press("Escape");
-  await page.fill("#from", "2026-11-02T10:14");
-  await page.fill("#to", "2026-11-02T10:23");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T10:14", "2026-11-02T10:23");
   const coffee = await tooltip(/^Prompt[^]*and the coffee/);
   assert.ok(coffee, "no prompt's tooltip names and the coffee");
   await page.mouse.click(coffee.x, coffee.y);
@@ -248,9 +234,7 @@ test("a turn steps to every turn of its session, or to your prompts only", async
 });
 
 test("an agent's message and its answer read on the timeline, and open their turn", async () => {
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   const tips = await tooltips(),
     said = tips.find((h) => h.t.startsWith("Agent message"));
   assert.ok(said, "no message's tooltip");
@@ -268,9 +252,7 @@ test("an agent's message and its answer read on the timeline, and open their tur
 
 test("a call's panel says the page keeps its summary only, and a session's lane header copies its reference", async () => {
   await page.keyboard.press("Escape");
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   const bash = (await tooltip(starts("Bash · Shell")))!;
   await page.mouse.click(bash.x, bash.y);
   const text = await page.locator("#panel").innerText();

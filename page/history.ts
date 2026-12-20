@@ -1,4 +1,4 @@
-import { env } from "./environment.ts";
+import { env, keep, kept } from "./environment.ts";
 // The exact range, the selection history and the folds.
 
 import { D, P, T0 } from "./data.ts";
@@ -194,14 +194,8 @@ env.listen(
 // ---- Folds -------------------------------------------------------------------
 // The panel folds away, its button left on the timeline's right edge, naming
 // what is open in it; the header folds into its title. The page keeps both.
-export const folds = (() => {
-  try {
-    const v = JSON.parse(env.storage.getItem("usage-timeline.folds") || "{}");
-    return { panel: v.panel === true, top: v.top === true };
-  } catch {
-    return { panel: false, top: false };
-  }
-})();
+const foldsKept = kept("usage-timeline.folds") ?? {};
+export const folds = { panel: foldsKept.panel === true, top: foldsKept.top === true };
 export function foldTip() {
   const b = $("foldPanel"),
     name = panelName();
@@ -242,7 +236,5 @@ export function applyFolds() {
 export function setFold(k, v) {
   folds[k] = v;
   applyFolds();
-  try {
-    env.storage.setItem("usage-timeline.folds", JSON.stringify(folds));
-  } catch {}
+  keep("usage-timeline.folds", folds);
 }

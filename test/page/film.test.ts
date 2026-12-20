@@ -6,10 +6,9 @@ import path from "node:path";
 import { test, type Route } from "@playwright/test";
 import { BufferSource, Input, MP4 } from "mediabunny";
 import { opened } from "../../browser/share.ts";
-import { writePage } from "../../lib/build.ts";
 import type { PageData } from "../../lib/data.ts";
 import { SHARE } from "../../lib/share-rules.ts";
-import { errors, exported, fitsHeld, open, page, press, ROOT, setUp, tmp, usePage } from "./helpers.ts";
+import { errors, exported, fitsHeld, open, openData, page, press, ROOT, setUp, tmp, usePage } from "./helpers.ts";
 
 setUp();
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
@@ -454,7 +453,7 @@ test("a film blanks emails, keys and names, as a link does", async () => {
   data.prompts[0].x = `Write to ada.lovelace@example.org about the jam, as Grace Hopper on engine-7, with ${key}`;
   Object.assign(data, { who: { users: ["Grace Hopper"], host: "engine-7" } });
   const first = page;
-  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "email.html"))));
+  await openData(data, "email");
   try {
     await playing();
     await film().locator(".words summary").click();
@@ -478,7 +477,7 @@ test("a film keeps your name where Export keeps it, and blanks the rest", async 
   data.prompts[0].x = `Write to ada.lovelace@example.org about the jam, as Grace Hopper on engine-7, with ${key}`;
   Object.assign(data, { who: { users: ["Grace Hopper"], host: "engine-7" } });
   const first = page;
-  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "named.html"))));
+  await openData(data, "named");
   try {
     await press("All");
     await page.locator("#expBtn").click();

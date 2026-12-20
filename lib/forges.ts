@@ -111,16 +111,11 @@ export interface GithubPr {
 }
 
 /** A merge request, in the form the build reads pull requests in. */
-export interface MergeRequest {
+export interface MergeRequest extends Pick<
+  GithubPr,
+  "number" | "title" | "url" | "createdAt" | "mergedAt" | "closedAt" | "state" | "isDraft"
+> {
   repo: string;
-  number: number;
-  title: string;
-  url: string;
-  createdAt: string;
-  mergedAt: string | null;
-  closedAt: string | null;
-  state: "OPEN" | "CLOSED" | "MERGED";
-  isDraft: boolean;
   /** The branch it merges, where GitLab's answer gives it. */
   headRefName?: string;
   gitlab: true;

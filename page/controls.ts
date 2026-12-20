@@ -1,10 +1,10 @@
-import { env } from "./environment.ts";
+import { env, keep } from "./environment.ts";
 // The header's controls: the project, the filter, the search and its scope,
 // and the legend.
 
 import { signal, type ReadonlySignal } from "@preact/signals";
 import { dataStart, nowRel } from "./data.ts";
-import { MARKS_KEY, SCOPES, SCOPE_KEY, setMark, state, toggled, view } from "./state.ts";
+import { SCOPES, SCOPE_KEY, keepMarks, setMark, state, toggled, view } from "./state.ts";
 import { $ } from "./dom.ts";
 import { buildPrSteps, fitLanes, fitted, relayout, restoreLayout, setCompact, vzoom } from "./layout.ts";
 import { buildRunning } from "./lanes.ts";
@@ -126,9 +126,10 @@ export function goToRef(text: string) {
 /** Searches in the kinds `scope` names, and keeps them. */
 export function setScope(scope: ReadonlySet<string>) {
   state.scope = scope;
-  try {
-    env.storage.setItem(SCOPE_KEY, JSON.stringify(Object.keys(SCOPES).filter((k) => !state.scope.has(k))));
-  } catch {}
+  keep(
+    SCOPE_KEY,
+    Object.keys(SCOPES).filter((k) => !state.scope.has(k)),
+  );
   if (state.q) {
     drawAll();
     renderPanel();
@@ -167,9 +168,7 @@ $("zout").onclick = () => zoomAt((view.a + view.b) / 2, 2);
  * marks hidden. */
 export function setMarks(keys: string[], on: boolean) {
   for (const k of keys) setMark(k, on);
-  try {
-    env.storage.setItem(MARKS_KEY, JSON.stringify([...state.hiddenMarks]));
-  } catch {}
+  keepMarks();
   state.hover = null;
   hideTip();
   buildPrSteps();

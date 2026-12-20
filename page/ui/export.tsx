@@ -31,6 +31,7 @@ import {
 import { searchNow } from "../controls.ts";
 import { copyLink, keepName, linking, nameKnown, readLinks, setKeepName } from "../links.ts";
 import { Links } from "./links.tsx";
+import { Count } from "./parts.tsx";
 import { Popover, closePopover } from "./popover.tsx";
 import { openFilm } from "./film.tsx";
 import { changes, changeText, edits, setChanges } from "../changes.ts";
@@ -91,14 +92,8 @@ type Snapshot = ReturnType<typeof snapshot>;
 // for that page only.
 const packed = signal<{ file: Promise<string>; size: number } | null>(null);
 
-const Count = ({ n, what }: { n: number; what: string }) => (
-  <li>
-    <span class="what">{what}</span>
-    <span class="when" style={{ marginLeft: "auto" }}>
-      {n.toLocaleString()}
-    </span>
-  </li>
-);
+/** A row of what the export holds: what it counts, and how many. */
+const Held = ({ n, what }: { n: number; what: string }) => <Count what={what} n={n.toLocaleString()} />;
 
 // Update makes the export again: Contents starts again, with the focus on
 // Save, as Update goes.
@@ -145,20 +140,20 @@ function Contents() {
       )}
       {/* A report holds one session, and no commits, pull requests or releases. */}
       <ul class="list">
-        {!REPORT && <Count n={d.sessions.length} what="Sessions" />}
-        <Count n={d.prompts.length} what="Prompts" />
-        <Count n={d.calls.length / 8} what="Tool calls" />
+        {!REPORT && <Held n={d.sessions.length} what="Sessions" />}
+        <Held n={d.prompts.length} what="Prompts" />
+        <Held n={d.calls.length / 8} what="Tool calls" />
         {!REPORT && (
           <>
-            <Count n={d.commits.length} what="Commits" />
-            <Count n={d.prs.length} what="Pull requests" />
-            <Count n={d.releases.length} what="Releases" />
+            <Held n={d.commits.length} what="Commits" />
+            <Held n={d.prs.length} what="Pull requests" />
+            <Held n={d.releases.length} what="Releases" />
           </>
         )}
         {Object.values<any>(d.plugins)
           .flatMap((p) => p.resources)
           .map((t) => (
-            <Count key={t.key} n={t.items.length} what={t.name} />
+            <Held key={t.key} n={t.items.length} what={t.name} />
           ))}
       </ul>
       <p class="note">{`Projects: ${d.projects.join(", ") || "none"}${d.repos.length || d.prs.length ? ` · Repositories: ${[...new Set([...d.repos, ...d.prs.map((p) => p.r), ...d.releases.map((r) => r.r)])].map((r) => r.split("/").pop()).join(", ")}` : ""}`}</p>

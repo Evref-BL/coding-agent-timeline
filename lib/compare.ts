@@ -2,24 +2,19 @@
 // took. The groups are the sessions two filters keep, or the work either
 // side of a time; the units, a person's turns and the merged pull requests.
 // See comparison.ts, which the page runs too.
-import { currentOf, inWindow, scopeAnswer, scoped, stamp } from "./access.ts";
+import { currentOf, inWindow, isMissing, orMissing, scopeAnswer, scopeData, scoped, stamp } from "./access.ts";
 import type { Found, InScope, Scope, ScopeAnswer } from "./access.ts";
-import { sessionsData } from "./build/sessions-data.ts";
 import { TURN_SHARES, compare as compareData } from "./comparison.ts";
 import { priced } from "./cost.ts";
 import { priceRowOf } from "./data-rules.ts";
 import type { Both, Comparison, GroupFacts, Keeps, Lasting, Middle } from "./comparison.ts";
 import type { PageData } from "./data.ts";
-import { NotFound, readAll } from "./discovery.ts";
+import { readAll } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
 import type { FilterData } from "./filter.ts";
 import { ArgumentError } from "./errors.ts";
 import { FilterError, facetsOf, parseFilter, passes } from "./filter.ts";
-import { githubUser } from "./forges.ts";
-import { authorPattern } from "./git.ts";
-import { quietly } from "./log.ts";
 import { shortId } from "./sources.ts";
-import { readPage } from "./page-source.ts";
 import { roundTo } from "./text.ts";
 import type { Plugin } from "./types.ts";
 
@@ -124,49 +119,25 @@ export function scopeWork(
       priced: (model: string) => boolean;
       window: { since?: string; until?: string };
     } {
-  let got;
-  try {
-    got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }), undefined, o.plugins);
-  } catch (e) {
-    if (e instanceof NotFound) return { missing: e.missing };
-    throw e;
-  }
+  const got = orMissing(() =>
+    scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }), undefined, o.plugins),
+  );
+  if (isMissing(got)) return { missing: got };
   const active = got.sessions.filter((s) => inWindow(s, o));
   // The sessions whole, so that a turn across an end of the time asked for
   // keeps all it took, and up to now, so that a pull request opened after
   // them is theirs too: the time asked for keeps turns by their start, and
   // pull requests by their merge, so none merged before it is read.
-  const window = [null, Date.now() / 1000] as const;
-  const dir = o.cwd ?? process.cwd();
-  const data: FilterData & Partial<Pick<PageData, "built" | "span">> =
-    o.page !== undefined
-      ? readPage(o.page).data
-      : quietly(() => {
-          const github = githubUser();
-          const page = { sessions: new Set(active.map((s) => s.id)), window, id: "", ...(github && { github }) };
-          return sessionsData(
-            page.sessions,
-            [...window],
-            o.plugins ?? [],
-            {
-              session: false,
-              page,
-              since: "",
-              me: authorPattern({}, dir, true),
-              plugins: o.plugins ?? [],
-              ghUser: page.github,
-              gitlabHost: undefined,
-              github: true,
-              refresh: false,
-              dir,
-              window: [o.since ?? null, null],
-              ...(whole && { cwds: got.sessions.flatMap((s) => [...s.cwds]), allRepos: true }),
-            },
-            effort,
-            o.records,
-            o.reads?.checks,
-          );
-        });
+  const data = scopeData(o, new Set(active.map((s) => s.id)), {
+    window: [null, Date.now() / 1000],
+    plugins: o.plugins ?? [],
+    forges: {
+      window: [o.since ?? null, null],
+      ...(whole && { cwds: got.sessions.flatMap((s) => [...s.cwds]), allRepos: true }),
+    },
+    effort,
+    quiet: true,
+  });
   // When the figures were taken, in the data's time: what lasted is told
   // from it. A page's build, or for an export the end of its span; else now.
   const now = data.built

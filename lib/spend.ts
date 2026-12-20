@@ -2,21 +2,38 @@
 // by the kind of token they were billed for, and by who made them, where,
 // when and on what model, or one by one, so that an agent can say why some
 // work cost what it did, and check it.
-import { currentOf, inWindow, isMissing, parseRef, partOf, resolve, scopeAnswer, scoped, stamp } from "./access.ts";
+import {
+  currentTurn,
+  inTimeOf,
+  inWindow,
+  isMissing,
+  orMissing,
+  parseRef,
+  partOf,
+  readingOf,
+  resolve,
+  scopeAnswer,
+  scopeOf,
+  scoped,
+  stamp,
+  unreadableOf,
+} from "./access.ts";
 import type { Scope, ScopeAnswer } from "./access.ts";
-import { NotFound, discover, readAll, refOf } from "./discovery.ts";
+import { discover, readAll, refOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
+import { AGENTS } from "./calls.ts";
 import { costParts, priced } from "./cost.ts";
 import { priceRowOf } from "./data-rules.ts";
-import { ArgumentError, BuildError } from "./errors.ts";
+import { ArgumentError, BuildError, listArg, oneOf } from "./errors.ts";
 import { agentIdsOf, promptTurn, readPage } from "./page-source.ts";
 import type { PageRead } from "./page-source.ts";
 import type { AgentRequest, Request } from "./data.ts";
 import { madeUp, responseName } from "./sources.ts";
 import type { HostName, MessageKind, SourceRecord, UsageRecord } from "./sources.ts";
 import { roundTo } from "./text.ts";
-import { localDay, localHour, localZone } from "./time.ts";
-import { byName, currentTurn, holders, isoWeek, originals } from "./work.ts";
+import { isoWeek, localDay, localHour, localZone } from "./time.ts";
+import { rowsOf } from "./rows.ts";
+import type { Rows } from "./rows.ts";
 
 /** What cost takes: whose requests; which a window holds, `basis`, one of
  * COST_BASES; how to count them, `by` one or two of COST_DIMS, and in what
@@ -86,25 +103,9 @@ const MESSAGE_TRIGGERS: Partial<Record<MessageKind, Trigger>> = {
 };
 
 /** The tools whose calls are about a subagent: start it, send it a
- * message, wait for it or close it. */
-const ABOUT_SUBAGENTS = new Set([
-  "Agent",
-  "Task",
-  "Workflow",
-  "SendMessage",
-  "ListAgents",
-  "spawn_agent",
-  "send_input",
-  "resume_agent",
-  "wait_agent",
-  "close_agent",
-  "task",
-  "read_agent",
-  "write_agent",
-  "list_agents",
-  "invoke_subagent",
-  "manage_subagents",
-]);
+ * message, wait for it or close it. These are the agents' tools but
+ * TaskStop and TaskOutput, which act on any background task, a shell's too. */
+const ABOUT_SUBAGENTS = new Set([...AGENTS].filter((n) => n !== "TaskStop" && n !== "TaskOutput"));
 
 /** The hosts that write a request's usage after its response, as Codex
  * does: a call's result written before it is part of that response, as a
@@ -329,15 +330,6 @@ function ofRef(given: string, page: string | undefined): Of | Missing {
   throw new ArgumentError(`${takes}, not a ${r.type}'s${r.turn ? `: its turn is ${r.turn}` : ""}`, "of");
 }
 
-/** One word of `words`, as given in any case, or `fallback`. */
-function oneOf<T extends string>(words: readonly T[], given: string | undefined, arg: string, fallback: T): T {
-  if (given === undefined) return fallback;
-  const v = given.trim().toLowerCase(),
-    hit = words.find((w) => w.toLowerCase() === v);
-  if (!hit) throw new ArgumentError(`takes ${words.join(", ")}, not ${JSON.stringify(given)}`, arg);
-  return hit;
-}
-
 /** Whether a model is one with no price: a model's name no price matches,
  * not a host's mark such as <synthetic>. */
 const noPriceOf = (model: string) => !!model && !model.startsWith("<") && !priced(model);
@@ -358,14 +350,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
   const who = o.who === undefined ? null : o.who.trim().toLowerCase();
   if (who !== null && who !== "agent" && who !== "subagent")
     throw new ArgumentError(`takes agent or subagent, not ${JSON.stringify(o.who)}`, "who");
-  const by = (o.by ?? [])
-    .flatMap((b) => b.split(","))
-    .map((b) => b.trim().toLowerCase())
-    .filter(Boolean);
-  for (const b of by)
-    if (!(COST_DIMS as readonly string[]).includes(b))
-      throw new ArgumentError(`takes ${COST_DIMS.join(", ")}, not ${JSON.stringify(b)}`, "by");
-  if (by.length > 2) throw new ArgumentError("takes one or two of them", "by");
+  const by = listArg(COST_DIMS, o.by, "by", { max: 2 });
   if (by.includes("request") && by.length > 1)
     throw new ArgumentError("takes request alone: each request is a row of its own", "by");
   const order = oneOf(COST_ORDERS, o.order, "order", "cost");
@@ -383,7 +368,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
     of = found;
     o = { ...o, all: undefined, project: undefined, session: `${of.host}:${of.session}` };
   }
-  const inTime = (t: number) => (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+  const inTime = inTimeOf(o);
   const windowOf = (basis: Basis): CostWindow => ({
     basis,
     zone: localZone(),
@@ -421,9 +406,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
   const dims = (by.length ? by : ["who"]) as CostDim[];
 
   const found = discover(o);
-  const present = new Set(found.map((s) => s.id));
-  const hostOf = new Map(found.map((s) => [s.id, s.host]));
-  const original = originals(present, holders(found));
+  const { hostOf, original } = readingOf(found);
   const asking = currentTurn(o);
   const reqs = new Map<string, Req>();
   // When each turn started, its session's own record of it first; and the
@@ -514,7 +497,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
     const q = takeUsage(reqs, { ...r, t: r.t }, host, holder);
     if (q) Object.assign(q, take({ ...r, t: r.t }, holder));
   };
-  try {
+  return orMissing(() => {
     const got = scoped(
       o,
       (sources, want) => readAll(sources, want ? onRecord : null, () => want, { lean: true }),
@@ -547,13 +530,11 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
     );
     const unpriced: Record<string, number> = {};
     for (const q of kept) if (noPriceOf(q.model)) unpriced[q.model] = (unpriced[q.model] ?? 0) + 1;
-    const current = currentOf(o, got.sessions);
-    const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
     const base = {
-      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, current),
+      scope: scopeOf(got, o),
       window: windowOf(basis),
       ...(Object.keys(unpriced).length && { unpriced }),
-      ...(unreadable && { unreadable }),
+      ...unreadableOf(got),
     };
     const counting: Counting = {
       dims,
@@ -566,10 +547,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
       kinds: true,
     };
     return { ...base, ...countRequests(kept, counting) };
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  });
 }
 
 const cents = (x: number) => Math.round(x * 100) / 100;
@@ -650,14 +628,8 @@ export function costPart(list: Req[]): CostPart {
 
 /** The triggers asked for, or null for every request. */
 function triggersOf(asked: readonly string[] | undefined): Set<Trigger> | null {
-  const list = (asked ?? [])
-    .flatMap((t) => t.split(","))
-    .map((t) => t.trim().toLowerCase())
-    .filter(Boolean);
-  for (const t of list)
-    if (!(TRIGGERS as readonly string[]).includes(t))
-      throw new ArgumentError(`takes ${TRIGGERS.join(", ")}, not ${JSON.stringify(t)}`, "trigger");
-  return list.length ? new Set(list as Trigger[]) : null;
+  const list = listArg(TRIGGERS, asked, "trigger");
+  return list.length ? new Set(list) : null;
 }
 
 /** A request's agent, by the reference `show` takes. */
@@ -723,7 +695,7 @@ function countRequests(
     const byRequest = dims[0] === "request";
     const { rows, more, left } = byRequest
       ? requestRows(list, limit, measure, isFirst)
-      : rowsOf(list, dims, limit, keyOf, totals, measure, when);
+      : costRows(list, dims, limit, { keyOf, totals, measure, when });
     // Requests one by one keep tenths of a cent and less; so does what
     // they leave out.
     const rest = more ? restOf(totals(left)) : undefined;
@@ -735,15 +707,24 @@ function countRequests(
       ...(rest && { more, rest }),
     };
   };
-  if (c.split !== undefined) {
-    const at = c.split;
+  return sides<Req, CostRow | RequestRow>(kept, c.split, when, side);
+}
+
+/** What `side` counts of `list`, whole or either side of `split`, each item
+ * at the time `when` gives it, as cost answers it. */
+function sides<T, R>(
+  list: T[],
+  split: number | undefined,
+  when: (x: T) => number,
+  side: (list: T[]) => CostSide<R>,
+): Pick<CostAnswer<R>, "total" | "rows" | "more" | "rest" | "split" | "before" | "after"> {
+  if (split !== undefined)
     return {
-      split: stamp(at),
-      before: side(kept.filter((q) => when(q) < at)),
-      after: side(kept.filter((q) => when(q) >= at)),
+      split: stamp(split),
+      before: side(list.filter((x) => when(x) < split)),
+      after: side(list.filter((x) => when(x) >= split)),
     };
-  }
-  const { sessions, rows, more, rest, ...total } = side(kept);
+  const { sessions, rows, more, rest, ...total } = side(list);
   return { total: { sessions, ...total }, rows, ...(more && { more, rest }) };
 }
 
@@ -914,60 +895,19 @@ function requestRows(
   return { rows, more: Math.max(0, ranked.length - limit), left: ranked.slice(limit) };
 }
 
-/** The requests, or a page's turns, counted by each value of `dims`: times
- * in order, the others ranked by `measure`, the most first; and those the
- * rows `limit` leaves out hold. */
-function rowsOf<T>(
+/** The requests, or a page's turns, counted by each value of `dims`, as
+ * rowsOf ranks them, each row its values and then its totals. */
+const costRows = <T>(
   list: T[],
   dims: CostDim[],
   limit: number,
-  keyOf: (d: CostDim, q: T) => string,
-  totals: (list: T[]) => CostTotals,
-  measure: (list: T[]) => number,
-  when: (q: T) => number,
-): { rows: CostRow[]; more: number; left: T[] } {
-  const groups = new Map<string, { keys: string[]; list: T[] }>();
-  // Each value of each dimension, with all it holds, to rank by.
-  const byValue = dims.map(() => new Map<string, T[]>());
-  for (const q of list) {
-    const keys = dims.map((d) => keyOf(d, q));
-    keys.forEach((k, i) => {
-      const l = byValue[i].get(k);
-      if (l) l.push(q);
-      else byValue[i].set(k, [q]);
-    });
-    const k = keys.join("\0");
-    let g = groups.get(k);
-    if (!g) groups.set(k, (g = { keys, list: [] }));
-    g.list.push(q);
-  }
-  // A time's rank is how early it is: an hour a clock change repeats sorts
-  // by when it was, not by its offset.
-  const sizes = dims.map(
-    (d, i) =>
-      new Map(
-        [...byValue[i]].map(([k, l]) => [
-          k,
-          TIMES.has(d) ? -l.reduce((m, q) => Math.min(m, when(q)), Infinity) : measure(l),
-        ]),
-      ),
-  );
-  const ranked = [...groups.values()].sort((a, b) => {
-    for (const i of dims.keys()) {
-      const x = a.keys[i],
-        y = b.keys[i];
-      if (x === y) continue;
-      return sizes[i].get(y)! - sizes[i].get(x)! || byName(x, y);
-    }
-    return 0;
+  how: Omit<Rows<T, CostDim, CostRow>, "times" | "row"> & { totals: (list: T[]) => CostTotals },
+) =>
+  rowsOf(list, dims, limit, {
+    ...how,
+    times: TIMES,
+    row: (keys, l) => Object.assign(Object.fromEntries(dims.map((d, i) => [d, keys[i]])), how.totals(l)) as CostRow,
   });
-  const rows = ranked
-    .slice(0, limit)
-    .map(
-      ({ keys, list }) => Object.assign(Object.fromEntries(dims.map((d, i) => [d, keys[i]])), totals(list)) as CostRow,
-    );
-  return { rows, more: Math.max(0, ranked.length - limit), left: ranked.slice(limit).flatMap((g) => g.list) };
-}
 
 /** What a page's turns are counted by: all but who made each request and
  * with which model, as a turn's usage is one, whoever made its requests. */
@@ -1045,14 +985,11 @@ function pageRequestCost(
   basis: Basis,
   window: CostWindow,
 ): CostAnswer<CostRow | RequestRow> | Missing {
-  try {
-    const page = readPage(o.page!);
-    const got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }));
+  return orMissing(() => {
+    const { page, inScope, scope } = onPage(o);
     const d = page.data;
     const when = (q: Req) => (basis === "turns" ? (q.start ?? q.t) : q.t);
-    const kept = pageRequests(page, new Set(got.sessions.map((s) => s.id))).filter(
-      (q) => inTime(when(q)) && keeps(q, who, of),
-    );
+    const kept = pageRequests(page, inScope).filter((q) => inTime(when(q)) && keeps(q, who, of));
     const projects = new Map(page.sources.map((src, i) => [src.id, d.projects[d.sessions[i].p] ?? ""]));
     const counting: Counting = {
       dims,
@@ -1064,15 +1001,20 @@ function pageRequestCost(
       project: (sid) => projects.get(sid) ?? "",
       kinds: false,
     };
-    return {
-      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, undefined),
-      window,
-      ...countRequests(kept, counting),
-    };
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+    return { scope, window, ...countRequests(kept, counting) };
+  });
+}
+
+/** What cost reads of a page: the page, the sessions of it in scope, by id,
+ * and the scope as its answer names it. */
+function onPage(o: CostOptions) {
+  const page = readPage(o.page!);
+  const got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }));
+  return {
+    page,
+    inScope: new Set(got.sessions.map((s) => s.id)),
+    scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, undefined),
+  };
 }
 
 /** A page's turn, as cost counts it: its figures, as the page holds them. */
@@ -1105,11 +1047,9 @@ function pageCost(
   of: Of | null,
   window: CostWindow,
 ): CostAnswer | Missing {
-  try {
-    const page = readPage(o.page!);
-    const got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }));
+  return orMissing((): CostAnswer => {
+    const { page, inScope, scope } = onPage(o);
     const d = page.data;
-    const inScope = new Set(got.sessions.map((s) => s.id));
     // The prices the page was built with, which this machine's may have
     // changed since; this machine's for a page that holds none.
     const unpricedOnPage = (m: string) =>
@@ -1205,7 +1145,7 @@ function pageCost(
       context: (list: PageTurn[]) => list.reduce((m, x) => Math.max(m, x.context), 0),
     }[order];
     const side = (list: PageTurn[]) => {
-      const { rows, more, left } = rowsOf(list, dims, limit, keyOf, totals, measure, (x) => x.t);
+      const { rows, more, left } = costRows(list, dims, limit, { keyOf, totals, measure, when: (x) => x.t });
       return {
         sessions: new Set(list.map((x) => x.session)).size,
         ...totals(list),
@@ -1215,24 +1155,11 @@ function pageCost(
     };
     const unpriced: Record<string, number> = {};
     for (const x of turns) for (const [m, k] of x.unpriced) unpriced[m] = (unpriced[m] ?? 0) + k;
-    const base = {
-      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, undefined),
+    return {
+      scope,
       window,
       ...(Object.keys(unpriced).length && { unpriced }),
+      ...sides(turns, o.split, (x) => x.t, side),
     };
-    if (o.split !== undefined) {
-      const at = o.split;
-      return {
-        ...base,
-        split: stamp(at),
-        before: side(turns.filter((x) => x.t < at)),
-        after: side(turns.filter((x) => x.t >= at)),
-      };
-    }
-    const { sessions, rows, more, rest, ...total } = side(turns);
-    return { ...base, total: { sessions, ...total }, rows, ...(more && { more, rest }) };
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  });
 }

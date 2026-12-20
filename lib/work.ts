@@ -11,19 +11,22 @@ import path from "node:path";
 import {
   Firsts,
   argsOf,
-  currentOf,
-  inWindow,
+  currentTurn,
+  inTimeOf,
+  isMissing,
   lineFilter,
   matchesAll,
+  orMissing,
   parseQuery,
-  parseRef,
   partOf,
-  scopeAnswer,
+  readingOf,
+  scopeOf,
   scoped,
   stamp,
+  unreadableOf,
 } from "./access.ts";
-import type { Found, InScope, Scope, ScopeAnswer } from "./access.ts";
-import { NotFound, discover, filesOf, labelOf, readAll, readerOf, refOf } from "./discovery.ts";
+import type { Found, InScope, RecordPlace, Scope, ScopeAnswer } from "./access.ts";
+import { discover, filesOf, labelOf, readAll, readerOf, refOf } from "./discovery.ts";
 import type { Missing, Place } from "./discovery.ts";
 import { callReader, kindOf, shellOf, waitsForUser } from "./calls.ts";
 import {
@@ -38,8 +41,9 @@ import {
   type Step,
 } from "./outcomes.ts";
 import { argsKey, resultOf, workRules, type Check, type WorkRules } from "./checks.ts";
+import { FOLLOW_UP } from "./comparison.ts";
 import { touchesAsked, touchesOf, type Touched } from "./files.ts";
-import { ArgumentError } from "./errors.ts";
+import { ArgumentError, listArg, oneOf } from "./errors.ts";
 import { failMessage, failures, textOf } from "./failures.ts";
 import { FRESH, readPart, writePart } from "./forge-cache.ts";
 import { ALREADY_OPEN, LISTS, askGithub, couldOpen, openedWhileRan, ownerName } from "./forges.ts";
@@ -47,6 +51,7 @@ import { answering, checkoutsOf, folderCheck, git, leftOut, repoAt, repoName, sa
 import type { Answer, FolderCheck, Held } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
 import { readPage } from "./page-source.ts";
+import { isDir, isFile, readOrEmpty } from "./probe.ts";
 import { secretsRedactor } from "./redact.ts";
 import { commandParts, gitAt, opener, placeOf, scriptEvents, shellPath } from "./shell.ts";
 import type {
@@ -64,8 +69,9 @@ import { MIN_UNITS, interval, median, medianInterval, timeTo } from "./stats.ts"
 import type { Observed } from "./stats.ts";
 import { USAGE_AFTER, costPart, takeUsage } from "./spend.ts";
 import type { CostPart, Req } from "./spend.ts";
+import { rowsOf } from "./rows.ts";
 import { roundTo } from "./text.ts";
-import { localDay, when } from "./time.ts";
+import { isoWeek, localDay, pad, when } from "./time.ts";
 
 // --- Lines read --------------------------------------------------------------
 
@@ -110,38 +116,6 @@ export function toolMatcher(given: readonly string[] = []): ((name: string) => b
     const l = name.toLowerCase();
     return tests.some((t) => t(l));
   };
-}
-
-/** The records of a read that are not copies, or that stand for an original
- * no longer on this machine, each with the session whose transcript holds
- * it, which says whether it is in the scope. */
-export function originals(present: Set<string>, holderOf: Map<string, string>) {
-  return (r: SourceRecord): string | null => {
-    if (!r.copied) return r.session;
-    return present.has(r.session) ? null : (holderOf.get(r.locator) ?? r.session);
-  };
-}
-
-/** The asking session's current turn, the question itself, which the
- * answers leave out: `see` each turn as it is read, then `asks` says
- * whether a record of a session, by its holder, at a time is in it. */
-export function currentTurn(o: Scope) {
-  const id = o.current ? (o.current.includes(":") ? parseRef(o.current).session : o.current) : null;
-  let from = Infinity;
-  return {
-    see(r: SourceRecord) {
-      if (id !== null && r.type === "turn" && r.session === id && r.agent === "" && !r.copied && r.t !== null)
-        from = from === Infinity ? r.t : Math.max(from, r.t);
-    },
-    asks: (holder: string, t: number) => holder === id && t >= from,
-  };
-}
-
-/** Where each transcript is, by the session it is of. */
-export function holders(found: readonly SessionSource[]) {
-  const holderOf = new Map<string, string>();
-  for (const s of found) for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) holderOf.set(loc, s.id);
-  return holderOf;
 }
 
 // --- calls ------------------------------------------------------------------
@@ -248,15 +222,9 @@ export interface CallsAnswer {
   unreadable?: number;
 }
 
-interface Call {
-  host: HostName;
-  /** The session that made it, and the one whose transcript holds it. */
-  session: string;
+interface Call extends RecordPlace {
+  /** The session whose transcript holds it. */
   holder: string;
-  agent: string;
-  id: string | null;
-  turn: string | null;
-  t: number;
   tool: string;
   /** Its arguments, read again for the calls listed only. */
   input?: unknown;
@@ -288,19 +256,6 @@ function whyOf(plugins: readonly Plugin[]): Why {
   };
 }
 
-export const pad = (n: number) => String(n).padStart(2, "0");
-
-/** A time's ISO week, local, such as 2026-W49. */
-export function isoWeek(t: number): string {
-  const d = new Date(t * 1000);
-  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const dow = (day.getDay() + 6) % 7;
-  day.setDate(day.getDate() - dow + 3); // the week's Thursday names its year
-  const first = new Date(day.getFullYear(), 0, 4);
-  const week = 1 + Math.round(((day.getTime() - first.getTime()) / 86400000 - 3 + ((first.getDay() + 6) % 7)) / 7);
-  return `${day.getFullYear()}-W${pad(week)}`;
-}
-
 const secs = (n: number) => Math.round(n * 10) / 10;
 
 /**
@@ -319,38 +274,21 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     return queries.some((q) => matchesAll(q, text));
   };
   const fileAsk = touchesAsked(o.files);
-  const kinds = (o.checks ?? [])
-    .flatMap((k) => k.split(","))
-    .map((k) => k.trim().toLowerCase())
-    .filter(Boolean);
-  for (const k of kinds)
-    if (!(CHECK_KINDS as readonly string[]).includes(k))
-      throw new ArgumentError(`takes ${CHECK_KINDS.join(", ")}, not ${JSON.stringify(k)}`, "check");
+  const kinds = listArg(CHECK_KINDS, o.checks, "check");
   const work = workRules(o.plugins ?? [], o.reads?.checks);
   const who = o.who === undefined ? null : o.who.trim().toLowerCase();
   if (who !== null && who !== "agent" && who !== "subagent")
     throw new ArgumentError(`takes agent or subagent, not ${JSON.stringify(o.who)}`, "who");
-  const by = (o.by ?? [])
-    .flatMap((b) => b.split(","))
-    .map((b) => b.trim().toLowerCase())
-    .filter(Boolean)
-    .map((b) => (b === "class" ? "failure" : b));
-  for (const b of by)
-    if (!(DIMS as readonly string[]).includes(b))
-      throw new ArgumentError(`takes ${DIMS.join(", ")}, not ${JSON.stringify(b)}`, "by");
-  if (by.length > 2) throw new ArgumentError("takes one or two of them", "by");
-  const dims = (by.length ? by : o.split !== undefined ? ["tool"] : []) as Dim[];
+  const by = listArg(DIMS, o.by, "by", { alias: { class: "failure" }, max: 2 });
+  const dims: Dim[] = by.length ? by : o.split !== undefined ? ["tool"] : [];
   // A check's kind costs a read of its command: read for every call only
   // where it filters or counts them.
   const needsCheck = kinds.length > 0 || dims.includes("check");
   const limit = o.limit ?? (dims.length ? 50 : 20);
-  const inTime = (t: number | null): t is number =>
-    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+  const inTime = inTimeOf(o);
 
   const found = discover(o);
-  const present = new Set(found.map((s) => s.id));
-  const hostOf = new Map(found.map((s) => [s.id, s.host]));
-  const original = originals(present, holders(found));
+  const { hostOf, original } = readingOf(found);
   const wantedCalls = new Set<string>();
   const wanted = byCalls(found, (c, line, holds) => {
     if (holds === "response")
@@ -425,7 +363,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       }
     }
   };
-  try {
+  return orMissing((): CallsAnswer => {
     const got = scoped(
       o,
       (sources, want) => readAll(sources, want ? onRecord : null, want ? wanted : () => false, { lean: true }),
@@ -441,12 +379,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
         !asking.asks(c.holder, c.t),
     );
     const keptTurns = turns.filter((t) => ids.has(t.holder) && !asking.asks(t.holder, t.t));
-    const current = currentOf(o, got.sessions);
-    const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
-    const base = {
-      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, current),
-      ...(unreadable && { unreadable }),
-    };
+    const base = { scope: scopeOf(got, o), ...unreadableOf(got) };
     const project = (sid: string) => got.known.get(sid)?.project ?? "";
     if (o.split !== undefined) {
       const at = o.split;
@@ -463,7 +396,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     }
     const total = totalsOf(kept, keptTurns);
     if (dims.length) {
-      const { rows, more } = rowsOf(kept, dims, limit, project, why);
+      const { rows, more } = callRows(kept, dims, limit, project, why);
       return { ...base, total, rows, ...(more && { more }) };
     }
     const newest = kept.sort((a, b) => b.t - a.t).slice(0, limit);
@@ -485,10 +418,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       };
     });
     return { ...base, total, calls: lines, ...(kept.length > lines.length && { more: kept.length - lines.length }) };
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  });
 }
 
 /** Whether a call is slow: SLOW_CALL seconds or more until its result, and
@@ -619,7 +549,7 @@ function totalsOf(list: Call[], turns: { holder: string }[]): Totals {
 
 /** The calls counted by each value of `dims`: times in order, the others
  * by how many calls each holds, the most first. */
-function rowsOf(
+function callRows(
   list: Call[],
   dims: Dim[],
   limit: number,
@@ -653,45 +583,31 @@ function rowsOf(
     }
   };
   const byPattern = dims.includes("pattern");
-  const newest = new Map<CallRow, Call>();
-  const rows = new Map<string, CallRow>();
-  const sizes = dims.map(() => new Map<string, number>());
-  for (const c of list) {
-    const keys = dims.map((d) => keyOf(d, c));
-    const k = keys.join("\0");
-    let row = rows.get(k);
-    if (!row) {
-      row = { calls: 0, failed: 0, secs: 0 };
-      dims.forEach((d, i) => (row![d] = keys[i]));
-      rows.set(k, row);
+  // A row holds its counts first, then its values; counted by a pattern,
+  // the newest of its failed calls.
+  const row = (keys: string[], calls: Call[]): CallRow => {
+    let failed = 0,
+      took = 0,
+      newest: Call | null = null;
+    for (const c of calls) {
+      if (c.error) failed += 1;
+      if (byPattern && c.error && c.t >= (newest?.t ?? -Infinity)) newest = c;
+      if (c.end !== null) took += c.end - c.t;
     }
-    row.calls += 1;
-    if (c.error) row.failed += 1;
-    if (byPattern && c.error && c.t >= (newest.get(row)?.t ?? -Infinity)) newest.set(row, c);
-    if (c.end !== null) row.secs += c.end - c.t;
-    keys.forEach((key, i) => sizes[i].set(key, (sizes[i].get(key) ?? 0) + 1));
-  }
-  const order = [...rows.values()].sort((a, b) => {
-    for (const [i, d] of dims.entries()) {
-      const x = a[d]!,
-        y = b[d]!;
-      if (x === y) continue;
-      if (TIMES.has(d)) return x < y ? -1 : 1;
-      return sizes[i].get(y)! - sizes[i].get(x)! || byName(x, y);
-    }
-    return 0;
+    const r: CallRow = { calls: calls.length, failed, secs: secs(took) };
+    dims.forEach((d, i) => (r[d] = keys[i]));
+    if (newest) r.example = refOf(newest.host, newest.session, newest.agent, partOf(newest.id));
+    return r;
+  };
+  const { rows, more } = rowsOf(list, dims, limit, {
+    keyOf,
+    times: TIMES,
+    when: (c) => c.t,
+    measure: (calls) => calls.length,
+    row,
   });
-  for (const r of order) r.secs = secs(r.secs);
-  for (const [r, c] of newest) r.example = refOf(c.host, c.session, c.agent, partOf(c.id));
-  return { rows: order.slice(0, limit), more: Math.max(0, order.length - limit) };
+  return { rows, more };
 }
-
-/** Names in order, in any case first. */
-export const byName = (x: string, y: string) => {
-  const a = x.toLowerCase(),
-    b = y.toLowerCase();
-  return a < b ? -1 : a > b ? 1 : x < y ? -1 : x > y ? 1 : 0;
-};
 
 /** One side of a split: its totals and its rows. */
 function sideOf(
@@ -702,7 +618,7 @@ function sideOf(
   project: (sid: string) => string,
   why: Why,
 ): Side {
-  const { rows, more } = rowsOf(list, dims, limit, project, why);
+  const { rows, more } = callRows(list, dims, limit, project, why);
   return { ...totalsOf(list, turns), rows, ...(more && { more }) };
 }
 
@@ -794,19 +710,10 @@ function homeShort(file: string): string {
  * a look as `answer` tells (`answering`).
  */
 export function events(o: EventsOptions = {}, answer: Answer = answering): EventsAnswer {
-  const kinds = new Set<EventKind>();
-  for (const k of (o.kinds ?? [])
-    .flatMap((x) => x.split(","))
-    .map((x) => x.trim().toLowerCase())
-    .filter(Boolean)) {
-    if (!(EVENT_KINDS as readonly string[]).includes(k))
-      throw new ArgumentError(`takes ${EVENT_KINDS.join(", ")}, not ${JSON.stringify(k)}`, "kind");
-    kinds.add(k as EventKind);
-  }
+  const kinds = new Set(listArg(EVENT_KINDS, o.kinds, "kind"));
   const wants = (k: EventKind) => !kinds.size || kinds.has(k);
   const limit = o.limit ?? 30;
-  const inTime = (t: number | null): t is number =>
-    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+  const inTime = inTimeOf(o);
   const out: (Omit<ChangeEvent, "t"> & { t: number })[] = [];
   const unanswered: string[] = [];
 
@@ -819,9 +726,7 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
 
   if (wants("host") || wants("config") || wants("guidance") || wants("release")) {
     const found = discover(o);
-    const present = new Set(found.map((s) => s.id));
-    const hostOf = new Map(found.map((s) => [s.id, s.host]));
-    const original = originals(present, holders(found));
+    const { hostOf, original } = readingOf(found);
     const writes = wants("config") || wants("guidance");
     const wantedCalls = new Set<string>();
     const wanted = byCalls(found, (c, line, holds) => {
@@ -830,13 +735,7 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
         return c.calls.length > 0 && line.includes(FILE_KEY) && NEEDLES.some((n) => line.includes(n));
       return holds === "result" && c.results.some((id) => wantedCalls.has(id));
     });
-    interface Write {
-      host: HostName;
-      session: string;
-      agent: string;
-      id: string | null;
-      turn: string | null;
-      t: number;
+    interface Write extends RecordPlace {
       kind: "config" | "guidance";
       file: string;
       failed: boolean;
@@ -1010,10 +909,6 @@ export interface PrsOptions extends Scope {
 /** What prs ranks the pull requests by: the last active first, the
  * costliest, the longest the agent worked on, or the largest change. */
 export const PR_ORDERS = ["active", "cost", "worktime", "size"] as const;
-
-/** How long after a pull request merged another that changes one of its
- * files follows it up, in seconds. */
-export const FOLLOW_UP = 14 * 86400;
 
 /** What says a call's branch: the reflog of the checkout it acted in; a
  * command of the sessions that put its folder on the branch; the host's
@@ -1383,51 +1278,86 @@ function forgeDetails(
   kept: Kept,
   refresh: boolean,
 ): { details: Map<string, Details>; unchecked: string[] } {
+  const { out, missing } = askEach(keys, kept.details, {
+    alias: "p",
+    fields:
+      "state reviews{totalCount} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{...on CheckRun{conclusion} ...on StatusContext{state}}}}}}}",
+    holds: (had, _, now) => had.final || (!refresh && now - had.at < FRESH),
+    keep: (had): Details => ({ checks: had.checks, reviews: had.reviews }),
+    read: (pr) => {
+      const ctx = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
+      const nodes: { conclusion?: string | null; state?: string | null }[] = Array.isArray(ctx?.nodes) ? ctx.nodes : [];
+      const d: Details = {
+        checks: {
+          runs: Number(ctx?.totalCount ?? 0),
+          failed: nodes.filter((c) => FAILED.has((c.conclusion ?? c.state ?? "").toUpperCase())).length,
+        },
+        reviews: Number(pr.reviews?.totalCount ?? 0),
+      };
+      return { value: d, final: pr.state !== "OPEN" };
+    },
+  });
+  return { details: out, unchecked: missing };
+}
+
+/** What the forge says of each pull request `keys`, owner/name#number, with
+ * `store`, what is kept of its answers: what `holds` says still holds, as
+ * `keep` takes it, else `fields` of each asked DETAILS at a time, under
+ * `alias` and its place in the query, and `read` into what is kept, with
+ * whether it is kept for good. A pull request GitHub did not answer is
+ * taken as kept, else listed in `missing`. With `stop`, GitHub that answers
+ * a query nothing, as when gh is not signed in, answers none of the rest
+ * either: they are not asked. */
+function askEach<V extends object>(
+  keys: string[],
+  store: Record<string, { at: number; final: boolean } & V>,
+  how: {
+    alias: string;
+    fields: string;
+    holds: (had: { at: number; final: boolean } & V, key: string, now: number) => boolean;
+    keep: (had: V) => V;
+    read: (pr: Record<string, any>, now: number) => { value: V; final: boolean };
+    stop?: boolean;
+  },
+): { out: Map<string, V>; missing: string[] } {
   const now = Date.now() / 1000;
-  const out = new Map<string, Details>();
-  const unchecked: string[] = [];
+  const out = new Map<string, V>();
+  const missing: string[] = [];
+  const kept = (key: string) => (Object.hasOwn(store, key) ? store[key] : undefined);
   const ask = keys.filter((key) => {
-    const had = Object.hasOwn(kept.details, key) ? kept.details[key] : undefined;
-    if (had && (had.final || (!refresh && now - had.at < FRESH)))
-      out.set(key, { checks: had.checks, reviews: had.reviews });
+    const had = kept(key);
+    if (had && how.holds(had, key, now)) out.set(key, how.keep(had));
     return !out.has(key);
   });
-  for (let from = 0; from < ask.length; from += DETAILS) answerDetails(ask.slice(from, from + DETAILS));
-  return { details: out, unchecked };
-
-  function answerDetails(batch: string[]) {
+  // Not answered: what was kept, else nothing.
+  const old = (key: string) => {
+    const had = kept(key);
+    if (had) out.set(key, how.keep(had));
+    else missing.push(key);
+  };
+  for (let from = 0; from < ask.length; from += DETAILS) {
+    const batch = ask.slice(from, from + DETAILS);
     const got = askGithub(
       `{${batch
         .map((key, i) => {
           const [repo, n] = key.split("#");
-          return `p${i}:repository(${ownerName(repo)}){pullRequest(number:${Number(n)}){state reviews{totalCount} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{...on CheckRun{conclusion} ...on StatusContext{state}}}}}}}}}`;
+          return `${how.alias}${i}:repository(${ownerName(repo)}){pullRequest(number:${Number(n)}){${how.fields}}}`;
         })
         .join(" ")}}`,
     );
-    batch.forEach((key, i) =>
-      answerOne(key, (got?.[`p${i}`] as { pullRequest?: Record<string, any> } | null)?.pullRequest),
-    );
-  }
-
-  function answerOne(key: string, pr: Record<string, any> | null | undefined) {
-    if (!pr) {
-      const had = Object.hasOwn(kept.details, key) ? kept.details[key] : undefined;
-      if (had) out.set(key, { checks: had.checks, reviews: had.reviews });
-      else unchecked.push(key);
-      return;
+    if (!got && how.stop) {
+      ask.slice(from).forEach(old);
+      break;
     }
-    const ctx = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
-    const nodes: { conclusion?: string | null; state?: string | null }[] = Array.isArray(ctx?.nodes) ? ctx.nodes : [];
-    const d: Details = {
-      checks: {
-        runs: Number(ctx?.totalCount ?? 0),
-        failed: nodes.filter((c) => FAILED.has((c.conclusion ?? c.state ?? "").toUpperCase())).length,
-      },
-      reviews: Number(pr.reviews?.totalCount ?? 0),
-    };
-    kept.details[key] = { at: now, final: pr.state !== "OPEN", ...d };
-    out.set(key, d);
+    batch.forEach((key, i) => {
+      const pr = (got?.[`${how.alias}${i}`] as { pullRequest?: Record<string, any> } | null)?.pullRequest;
+      if (!pr) return old(key);
+      const { value, final } = how.read(pr, now);
+      store[key] = { at: now, final, ...value };
+      out.set(key, value);
+    });
   }
+  return { out, missing };
 }
 
 // How many files of a pull request are asked, and how many pull requests
@@ -1447,54 +1377,23 @@ export function forgeFacts(
   refresh: boolean,
   changed: (key: string) => number | null = () => null,
 ): { facts: Map<string, Facts>; unsized: string[] } {
-  const now = Date.now() / 1000;
-  const out = new Map<string, Facts>();
-  const unsized: string[] = [];
-  const keep = ({ additions, deletions, changed, files, refs }: Facts): Facts => ({
-    additions,
-    deletions,
-    changed,
-    files,
-    refs: refs ?? [],
-  });
   // What was kept holds while nothing that may change it happened since.
-  const holds = (key: string, at: number) => {
+  const since = (key: string, at: number, now: number) => {
     const c = changed(key);
     return now - at < FRESH || (c !== null && at >= c);
   };
-  const ask = keys.filter((key) => {
-    const had = Object.hasOwn(kept.facts, key) ? kept.facts[key] : undefined;
-    if (had && Array.isArray(had.refs) && (had.final || (!refresh && holds(key, had.at)))) out.set(key, keep(had));
-    return !out.has(key);
-  });
-  // Not answered: what was kept, else nothing.
-  const old = (key: string) => {
-    const had = Object.hasOwn(kept.facts, key) ? kept.facts[key] : undefined;
-    if (had) out.set(key, keep(had));
-    else unsized.push(key);
-  };
-  for (let from = 0; from < ask.length; from += DETAILS) {
-    const batch = ask.slice(from, from + DETAILS);
-    const got = askGithub(
-      `{${batch
-        .map((key, i) => {
-          const [repo, n] = key.split("#");
-          return `f${i}:repository(${ownerName(repo)}){pullRequest(number:${Number(n)}){state mergedAt additions deletions changedFiles files(first:${FILES}){nodes{path}} timelineItems(itemTypes:[CROSS_REFERENCED_EVENT],first:${REFS}){nodes{...on CrossReferencedEvent{source{...on PullRequest{number repository{nameWithOwner}}}}}}}}`;
-        })
-        .join(" ")}}`,
-    );
-    // GitHub that answers nothing, as when gh is not signed in, answers
-    // none of the rest either: they are not asked.
-    if (!got) {
-      ask.slice(from).forEach(old);
-      break;
-    }
-    batch.forEach((key, i) => {
-      const pr = (got[`f${i}`] as { pullRequest?: Record<string, any> } | null)?.pullRequest;
-      if (!pr) {
-        old(key);
-        return;
-      }
+  const { out, missing } = askEach(keys, kept.facts, {
+    alias: "f",
+    fields: `state mergedAt additions deletions changedFiles files(first:${FILES}){nodes{path}} timelineItems(itemTypes:[CROSS_REFERENCED_EVENT],first:${REFS}){nodes{...on CrossReferencedEvent{source{...on PullRequest{number repository{nameWithOwner}}}}}}`,
+    holds: (had, key, now) => Array.isArray(had.refs) && (had.final || (!refresh && since(key, had.at, now))),
+    keep: ({ additions, deletions, changed, files, refs }): Facts => ({
+      additions,
+      deletions,
+      changed,
+      files,
+      refs: refs ?? [],
+    }),
+    read: (pr, now) => {
       const nodes: { path?: unknown }[] = Array.isArray(pr.files?.nodes) ? pr.files.nodes : [];
       const items: { source?: { number?: unknown; repository?: { nameWithOwner?: unknown } } }[] = Array.isArray(
         pr.timelineItems?.nodes,
@@ -1517,12 +1416,11 @@ export function forgeFacts(
         ],
       };
       const merged = timeOrNull(typeof pr.mergedAt === "string" ? pr.mergedAt : null);
-      const final = pr.state === "CLOSED" || (merged !== null && now - merged > FOLLOW_UP);
-      kept.facts[key] = { at: now, final, ...f };
-      out.set(key, f);
-    });
-  }
-  return { facts: out, unsized };
+      return { value: f, final: pr.state === "CLOSED" || (merged !== null && now - merged > FOLLOW_UP) };
+    },
+    stop: true,
+  });
+  return { facts: out, unsized: missing };
 }
 
 /** The title a revert gives the change it reverts: GitHub's `Revert
@@ -1597,18 +1495,11 @@ function checkoutOf(
  * its HEAD and reflog read from its git folder. */
 function readCheckout(top: string): Checkout {
   const [name, url] = repoName(top);
-  const read = (f: string) => {
-    try {
-      return fs.readFileSync(f, "utf8");
-    } catch {
-      return "";
-    }
-  };
   let dir = path.join(top, ".git");
-  const link = /^gitdir: (.+)$/m.exec(read(dir));
+  const link = /^gitdir: (.+)$/m.exec(readOrEmpty(dir));
   if (link) dir = path.resolve(top, link[1].trim());
-  const now = /^ref: refs\/heads\/(.+)$/m.exec(read(path.join(dir, "HEAD")))?.[1].trim() ?? null;
-  const log = read(path.join(dir, "logs", "HEAD"));
+  const now = /^ref: refs\/heads\/(.+)$/m.exec(readOrEmpty(path.join(dir, "HEAD")))?.[1].trim() ?? null;
+  const log = readOrEmpty(path.join(dir, "logs", "HEAD"));
   const moves = log
     .split("\n")
     .map((l) => MOVE.exec(l))
@@ -1691,21 +1582,6 @@ export function branchMoves(
   return out;
 }
 
-const isFile = (f: string) => {
-  try {
-    return fs.statSync(f).isFile();
-  } catch {
-    return false;
-  }
-};
-const isDir = (d: string) => {
-  try {
-    return fs.statSync(d).isDirectory();
-  } catch {
-    return false;
-  }
-};
-
 /** The folders a shell command runs git in, cd and -C followed. */
 export function gitPlaces(command: string, cwd: string): string[] {
   const out: string[] = [];
@@ -1759,13 +1635,8 @@ export function prSessions(
       unanswered: string[];
     }
   | Missing {
-  let work: PrWork;
-  try {
-    work = prWork(o, answer);
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  const work = orMissing(() => prWork(o, answer));
+  if (isMissing(work)) return work;
   writeKept(work.kept);
   const all = work.lines.flatMap((l) => l.work);
   const sessions = new Map(all.map((w) => [w.holder, { host: w.host, id: w.holder }]));
@@ -1785,13 +1656,8 @@ export function prPlacements(
   o: PrsOptions,
   answer: Answer = answering,
 ): { pr: string; sessions: { ref: string; weak: boolean }[] }[] | Missing {
-  let work: PrWork;
-  try {
-    work = prWork(o, answer);
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  const work = orMissing(() => prWork(o, answer));
+  if (isMissing(work)) return work;
   writeKept(work.kept);
   return work.lines.map((l) => ({
     pr: l.line.pr,
@@ -1964,16 +1830,9 @@ export function summaryOf(lines: readonly PrLine[], endOf: (l: PrLine) => number
  */
 export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Missing {
   const limit = o.limit ?? 10;
-  const order = o.order === undefined ? "active" : o.order.trim().toLowerCase();
-  if (!(PR_ORDERS as readonly string[]).includes(order))
-    throw new ArgumentError(`takes ${PR_ORDERS.join(", ")}, not ${JSON.stringify(o.order)}`, "order");
-  let work: PrWork;
-  try {
-    work = prWork(o, answer, true);
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  const order = oneOf(PR_ORDERS, o.order, "order", "active");
+  const work = orMissing(() => prWork(o, answer, true));
+  if (isMissing(work)) return work;
   const { got, lines, forge, kept, unplaced, unanswered } = work;
   const { spend, unsized } = effortLines(work, o.refresh === true);
   const measure = (l: PrLine) =>
@@ -1997,9 +1856,8 @@ export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Miss
   // it came earlier, as one kept from before.
   const end = Math.min(o.until ?? Infinity, Date.now() / 1000);
   const answeredAt = new Map(lines.flatMap((l) => (l.answered === null ? [] : [[l.line.pr, l.answered] as const])));
-  const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
   return {
-    scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, currentOf(o, got.sessions)),
+    scope: scopeOf(got, o),
     ...(lines.length && {
       summary: summaryOf(
         lines.map((l) => l.line),
@@ -2014,7 +1872,7 @@ export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Miss
     ...(forge.partial.length && { partial: forge.partial }),
     ...(unchecked.length && { unchecked: unchecked.length }),
     ...(unsized && { unsized }),
-    ...(unreadable && { unreadable }),
+    ...unreadableOf(got),
     ...(unplaced && { unplaced }),
     ...(unanswered.length && { unanswered }),
   };
@@ -2323,12 +2181,9 @@ function* prWorkSteps(
   if (state !== undefined && !["open", "merged", "closed"].includes(state))
     throw new ArgumentError(`takes open, merged or closed, not ${JSON.stringify(o.state)}`, "state");
   const repoWanted = o.repo?.trim().toLowerCase();
-  const inTime = (t: number | null): t is number =>
-    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+  const inTime = inTimeOf(o);
 
-  const present = new Set(found.map((s) => s.id));
-  const hostOf = new Map(found.map((s) => [s.id, s.host]));
-  const original = originals(present, holders(found));
+  const { hostOf, original } = readingOf(found);
   const wantedCalls = new Set<string>();
   // Claude Code writes each request's usage on its response's lines, which
   // read alone: those an hour or more out of time hold no request in it.
@@ -2343,14 +2198,8 @@ function* prWorkSteps(
     if (holds === "response") return c.calls.length > 0 || line.includes(PULL) || (effort && near(host, line));
     return holds === "result" && (c.results.some((id) => wantedCalls.has(id)) || line.includes(PULL));
   });
-  interface Work {
-    host: HostName;
-    session: string;
+  interface Work extends RecordPlace {
     holder: string;
-    agent: string;
-    id: string | null;
-    turn: string | null;
-    t: number;
     cwd: string;
     place: string;
     recorded: string | null;

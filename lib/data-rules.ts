@@ -24,6 +24,11 @@ export const USAGE_TOKENS = ["usage", "usage.input", "usage.output"] as const;
 export const USAGE_COST = [...USAGE_TOKENS, "usage.model"] as const;
 /** How a call touched a file, as the data's touches number them. */
 export const TOUCHES = ["read", "search", "edit"] as const;
+/** The positions in a call's 8 integers. */
+export const CALL = { start: 0, tenths: 1, kind: 2, session: 3, flags: 4, tool: 5, detail: 6, prompt: 7, size: 8 };
+/** Bits of a call's flags: a subagent's, failed, no result, and waits for
+ * the person's answer. */
+export const FLAG = { subagent: 1, failed: 2, noResult: 4, waits: 8 };
 /** A colour's token: the name of one of the page's colours, such as k1. */
 export const COLOR_TOKEN = /^[\w-]+$/;
 /** A resource type's key: a word of its own, which names lanes, storage and markup. */

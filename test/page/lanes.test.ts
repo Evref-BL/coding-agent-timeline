@@ -1,10 +1,7 @@
 // The lanes, their lane headers and group headers: groups stepped, solo,
 // solo safe, heights, colours, meters, the context row and the panel's Lanes.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import { test } from "@playwright/test";
-import { writePage } from "../../lib/build.ts";
 import {
   setUp,
   page,
@@ -12,10 +9,9 @@ import {
   view,
   press,
   saveExport,
-  open,
-  usePage,
-  tmp,
-  ROOT,
+  fixtureData,
+  openData,
+  showRange,
   type Tip,
   tooltips,
   tooltip,
@@ -36,11 +32,7 @@ const tap = async (said: string) => {
   await page.mouse.click(at.x, at.y);
 };
 // Session A's first hour, its subagent's call among its own.
-const firstHour = async () => {
-  await page.fill("#from", "2026-11-02T09:58");
-  await page.fill("#to", "2026-11-02T10:30");
-  await page.locator("#to").press("Enter");
-};
+const firstHour = () => showRange("2026-11-02T09:58", "2026-11-02T10:30");
 
 test("a lane header's button opens a session's subagents in rows of their own, which the exports keep", async () => {
   await firstHour();
@@ -217,9 +209,7 @@ test("the legend keeps each mark with what it belongs to", async () => {
 });
 
 test("a group header's tooltip follows the click that changes it", async () => {
-  await page.fill("#from", "2026-11-02T09:58");
-  await page.fill("#to", "2026-11-02T10:30");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:58", "2026-11-02T10:30");
   const at = await page.evaluate(() => {
     const tl = document.querySelector<HTMLCanvasElement>("#tl")!,
       tip = document.querySelector<HTMLElement>("#tip")!,
@@ -242,9 +232,7 @@ test("a group header's tooltip follows the click that changes it", async () => {
 });
 
 test("a tooltip stays hidden when the pointer leaves after a lane button click", async () => {
-  await page.fill("#from", "2026-11-02T09:58");
-  await page.fill("#to", "2026-11-02T10:30");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:58", "2026-11-02T10:30");
   const at = await tooltip(holds("Open its subagents' rows"), { width: 200 });
   assert.ok(at, "no session has a subagents button in view");
   await page.evaluate(({ x, y }) => {
@@ -261,9 +249,7 @@ test("a tooltip stays hidden when the pointer leaves after a lane button click",
 
 test("a lane header's solo button shows its lane alone in its group, ⌘ or ctrl adds one, and the group header shows them all again", async () => {
   await page.keyboard.press("Escape");
-  await page.fill("#from", "2026-11-02T09:58");
-  await page.fill("#to", "2026-11-02T18:30");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:58", "2026-11-02T18:30");
   const mod = await page.evaluate(() => (/Mac|iP/.test(navigator.platform) ? "Meta" : "Control"));
   const headers = () =>
     page.evaluate(() => {
@@ -329,9 +315,7 @@ test("a lane header's solo button shows its lane alone in its group, ⌘ or ctrl
 });
 
 test("a lane's row with nothing shown leaves: how many images ran, once the legend hides their runs", async () => {
-  await page.fill("#from", "2026-11-03T14:55");
-  await page.fill("#to", "2026-11-03T16:45");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-03T14:55", "2026-11-03T16:45");
   const join = await tooltip(/^(Collapse|Expand) · one lane for all the images/);
   if (join) await page.mouse.click(join.x, join.y);
   const running = async () => !!(await tooltip(/^\d+ (image|images) running/));
@@ -346,9 +330,7 @@ test("a lane's row with nothing shown leaves: how many images ran, once the lege
 test("Context adds a row of each session's context; a lane header meters its calls, takes a colour, a height and solo safe", async () => {
   await page.locator("[data-span=all]").click();
   await page.locator('[data-mark="+context"]').click();
-  await page.fill("#from", "2026-11-02T09:58");
-  await page.fill("#to", "2026-11-02T10:25");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:58", "2026-11-02T10:25");
   const tips = await tooltips();
   assert.ok(
     tips.some((h) => h.t.startsWith("5,800 tokens of context · ")),
@@ -469,12 +451,9 @@ test("the colours keep to the palette's: a lane's other colour is none, from the
   assert.deepEqual(errors, []);
   // The same, sent in a page's data, which the storage would win over.
   await page.evaluate(() => localStorage.clear());
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as { built: string; init?: unknown };
-  data.built = "2026-11-05T12:00:00+00:00";
+  const data = fixtureData<{ init?: unknown }>();
   data.init = { colors: { "s:aaaa1111": "brown", "s:bbbb2222": "toString" } };
-  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "colours.html"))));
+  await openData(data, "colours");
   const sent = await header();
   await page.mouse.click(sent.x, sent.y, { button: "right" });
   assert.deepEqual(await pressed(), ["None"]);

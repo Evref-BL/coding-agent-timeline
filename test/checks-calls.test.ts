@@ -1,5 +1,6 @@
 // What calls tells of the work: which calls check it, of which kind, which
-// edit it, which make a failed call again, and which are slow.
+// edit it, which make a failed call again, and which are slow; and why calls
+// failed, a secret in what a call answered redacted.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,22 +10,18 @@ import { calls } from "../lib/work.ts";
 import { sessionsData } from "../lib/build/sessions-data.ts";
 import { AGAIN, checkOfFlags, editedBy, resultOfFlags } from "../lib/outcomes.ts";
 import type { CallLine, CallsAnswer } from "../lib/work.ts";
-import { session, write } from "./fixture/make.ts";
+import { folderOf, session, write } from "./fixture/make.ts";
+import { homeIn, useEnv, withEnv } from "./fixture/env.ts";
 
 const S = "eeee0002-0000-4000-8000-000000000002";
-const saved = {
-  HOME: process.env.HOME,
-  CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
-  CODEX_HOME: process.env.CODEX_HOME,
-};
+// The session of another machine, whose failed call answered a secret.
+const F = "eeee0001-0000-4000-8000-000000000001";
+const TOKEN = "ghp_" + "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2Y";
 let tmp: string;
 
 before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-checks-")));
   const home = path.join(tmp, "home");
-  process.env.HOME = home;
-  process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
-  process.env.CODEX_HOME = path.join(home, ".codex");
   const repo = path.join(home, "repo");
   const s = session(S, repo)
     .prompt("2026-12-01T09:00:00.000Z", "Fix the total")
@@ -38,14 +35,11 @@ before(() => {
       new_string: "b",
     })
     .result("2026-12-01T09:01:36.000Z", "toolu_e1", "ok")
-    .call("2026-12-01T09:01:40.000Z", "toolu_t3", "Bash", { command: "cd lib && npm test" })
-    .result("2026-12-01T09:01:45.000Z", "toolu_t3", "1 passed")
-    .call("2026-12-01T09:01:50.000Z", "toolu_l1", "Bash", { command: "npx --no-install eslint ." })
-    .result("2026-12-01T09:01:52.000Z", "toolu_l1", "ok")
+    .ran("2026-12-01T09:01:40.000Z", "toolu_t3", "Bash", { command: "cd lib && npm test" }, "1 passed", { secs: 5 })
+    .ran("2026-12-01T09:01:50.000Z", "toolu_l1", "Bash", { command: "npx --no-install eslint ." }, "ok", { secs: 2 })
     .call("2026-12-01T09:01:55.000Z", "toolu_t4", "Bash", { command: "npm test 2>&1 | tail -5" })
     .result("2026-12-01T09:01:58.000Z", "toolu_t4", "1 passed")
-    .call("2026-12-01T09:02:00.000Z", "toolu_w1", "Write", { file_path: "/tmp/scratch.txt", content: "x" })
-    .result("2026-12-01T09:02:01.000Z", "toolu_w1", "ok")
+    .ran("2026-12-01T09:02:00.000Z", "toolu_w1", "Write", { file_path: "/tmp/scratch.txt", content: "x" }, "ok")
     .call("2026-12-01T09:02:05.000Z", "toolu_e2", "Edit", {
       file_path: path.join(repo, "total.ts"),
       old_string: "zzz",
@@ -77,15 +71,18 @@ before(() => {
     );
   at("toolu_s1", path.join(repo, "lib"));
   at("toolu_s2", path.join(home, "scratch"));
-  write(path.join(home, ".claude", "projects", repo.replace(/[^a-zA-Z0-9]/g, "-"), `${S}.jsonl`), s.lines);
+  write(path.join(home, ".claude", "projects", folderOf(repo), `${S}.jsonl`), s.lines);
+  const other = path.join(tmp, "other"),
+    pushed = path.join(other, "repo");
+  const f = session(F, pushed)
+    .prompt("2026-12-01T09:00:00.000Z", "Push it")
+    .call("2026-12-01T09:00:05.000Z", "toolu_p1", "Bash", { command: "git push" })
+    .result("2026-12-01T09:00:06.000Z", "toolu_p1", `Exit code 1\nbad credentials for token ${TOKEN}`, true);
+  write(path.join(other, ".claude", "projects", folderOf(pushed), `${F}.jsonl`), f.lines);
 });
 
-after(() => {
-  for (const [k, v] of Object.entries(saved))
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+useEnv(() => homeIn(path.join(tmp, "home")));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const byId = (list: CallLine[]) => new Map(list.map((c) => [c.ref.split("/").at(-1)!, c]));
 
@@ -165,3 +162,14 @@ test("a page built from the sessions says of each call what calls says", () => {
     assert.equal((flags & AGAIN) !== 0, line.repeats !== undefined, line.ref);
   }
 });
+
+test("a secret a failed call answered is redacted in its message and in its pattern", () =>
+  withEnv(homeIn(path.join(tmp, "other")), () => {
+    const listed = calls({ all: true, failed: true }) as CallsAnswer;
+    const byPattern = calls({ all: true, by: ["pattern"] }) as CallsAnswer;
+    const said = JSON.stringify([listed, byPattern]);
+    assert.ok(!said.includes(TOKEN.slice(4, 12)) && !said.includes("AbNCdN"), said);
+    assert.match(listed.calls![0].message!, /^Exit code 1 · bad credentials for token \[redacted/);
+    assert.equal(byPattern.rows![0].failure, undefined);
+    assert.match(byPattern.rows![0].pattern!, /^Exit code N · bad credentials for token \[redacted/);
+  }));

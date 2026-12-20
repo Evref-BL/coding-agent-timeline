@@ -179,8 +179,14 @@ const SID = {
 
 let order = 0;
 
-/** Writes a transcript, its creation after those written before it. */
-export function write(file: string, lines: (Line | Buffer)[], eol = "\n"): void {
+/** Writes a transcript, its creation after those written before it, its
+ * lines ended with `eol`. Its last change is `changed` where given, or its
+ * last record's for "last", as a host's transcript is. */
+export function write(
+  file: string,
+  lines: (Line | Buffer)[],
+  { eol = "\n", changed }: { eol?: string; changed?: Date | "last" } = {},
+): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const parts = lines.map((l) => (Buffer.isBuffer(l) ? l : Buffer.from(typeof l === "string" ? l : JSON.stringify(l))));
   fs.writeFileSync(file, Buffer.concat(parts.flatMap((p) => [p, Buffer.from(eol)])));
@@ -191,7 +197,19 @@ export function write(file: string, lines: (Line | Buffer)[], eol = "\n"): void 
   fs.utimesSync(file, t, t);
   const until = Date.now() + 5;
   while (Date.now() < until); // a creation time of its own
+  if (changed === "last") {
+    const times = lines.map((l) => (l as { timestamp?: string }).timestamp).filter((x) => x !== undefined);
+    changed = new Date(times.sort().at(-1)!);
+  }
+  if (changed) fs.utimesSync(file, changed, changed);
 }
+
+/** Writes a transcript last changed when its last record was. */
+export const put = (file: string, lines: (Line | Buffer)[]) => write(file, lines, { changed: "last" });
+
+/** The folder Claude Code keeps the transcripts of the sessions started in
+ * `cwd` in, under its projects folder. */
+export const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 
 /** A session's records, in the order its agent wrote them. */
 export function session(
@@ -250,6 +268,11 @@ export function session(
       });
       return s;
     },
+    ran(t, id, name, input, answer, { secs = 1, failed = false, extra, ...say } = {}) {
+      const done = new Date(Date.parse(t) + secs * 1000).toISOString();
+      if (say.sidechain) extra = { isSidechain: true, ...extra };
+      return s.call(t, id, name, input, say).result(done, id, answer, failed, extra);
+    },
     raw(...records) {
       lines.push(...records);
       return s;
@@ -269,6 +292,15 @@ interface SayOptions {
   effort?: string;
 }
 
+/** How a call ran: the seconds from the call to its result, 1 unless said;
+ * whether it failed; the result record's own fields; and how the agent's
+ * message is written. A subagent's result is the subagent's too. */
+interface RanOptions extends SayOptions {
+  secs?: number;
+  failed?: boolean;
+  extra?: Rec;
+}
+
 /** A session's records, and how to add to them. */
 export interface SessionWriter {
   lines: Line[];
@@ -276,6 +308,8 @@ export interface SessionWriter {
   say(t: string, blocks: Rec[], opts?: SayOptions): SessionWriter;
   call(t: string, id: string, name: string, input: unknown, opts?: SayOptions): SessionWriter;
   result(t: string, id: string, content: unknown, isError?: boolean, extra?: Rec): SessionWriter;
+  /** A call and then its result. */
+  ran(t: string, id: string, name: string, input: unknown, answer: unknown, opts?: RanOptions): SessionWriter;
   raw(...records: Line[]): SessionWriter;
 }
 
@@ -497,7 +531,7 @@ function transcripts(config: string, work: string, home: string, sha: { prices: 
     if (at < 0 || typeof l === "string" || l.type !== "user") return json;
     return Buffer.concat([Buffer.from(json.slice(0, at + 15)), Buffer.from([0xff]), Buffer.from(json.slice(at + 15))]);
   });
-  write(path.join(projects, dirOf(shop), `${SID.b}.jsonl`), bLines, "\r\n");
+  write(path.join(projects, dirOf(shop), `${SID.b}.jsonl`), bLines, { eol: "\r\n" });
 
   // F: a fork whose copies of A's records were given its own session id:
   // their uuids, which A wrote first, say they are A's.
@@ -554,8 +588,7 @@ function transcripts(config: string, work: string, home: string, sha: { prices: 
     .result("2026-11-03T14:02:01.000Z", "toolu_c03", "Error: MessageNotUnderstood: Parser>>tokens", true)
     .call("2026-11-03T14:03:00.000Z", "toolu_c04", P("test_run"), { classes: ["ParserTest"] }, opus(500, 50))
     .result("2026-11-03T14:03:09.000Z", "toolu_c04", "Ran 3 tests (3 passed).")
-    .call("2026-11-03T14:04:00.000Z", "toolu_c05", "mcp__pharo__evaluate", { code: "1 + 1" }, opus(500, 50))
-    .result("2026-11-03T14:04:01.000Z", "toolu_c05", "2")
+    .ran("2026-11-03T14:04:00.000Z", "toolu_c05", "mcp__pharo__evaluate", { code: "1 + 1" }, "2", opus(500, 50))
     .call("2026-11-03T14:10:00.000Z", "toolu_c06", P("image_stop"), { name: "lab-dev" }, opus(500, 50))
     .result("2026-11-03T14:10:03.000Z", "toolu_c06", "stopped")
     .call(
@@ -609,7 +642,9 @@ function transcripts(config: string, work: string, home: string, sha: { prices: 
     .prompt("2026-11-04T08:00:00.000Z", "What does the shop sell?")
     .say("2026-11-04T08:00:03.000Z", [text("Tea.")], opus(100, 10))
     .prompt("2026-11-04T08:05:00.000Z", "The build is green on my side.", { origin: { kind: "peer" } });
-  write(path.join(projects, "-Users-x-scratch-workspaces-scratch-2026-11-04-k2", `${SID.d}.jsonl`), d.lines, "\r");
+  write(path.join(projects, "-Users-x-scratch-workspaces-scratch-2026-11-04-k2", `${SID.d}.jsonl`), d.lines, {
+    eol: "\r",
+  });
 
   // E: a probe in a temporary folder that held the work folder, which finds
   // every repository under it.

@@ -6,12 +6,12 @@ import type { Scope, ScopeAnswer } from "./access.ts";
 import { scopeWork } from "./compare.ts";
 import { personTurns } from "./comparison.ts";
 import type { Turn } from "./comparison.ts";
-import { CALL } from "./data.ts";
+import { CALL, FLAG } from "./data.ts";
 import type { Missing } from "./discovery.ts";
-import { ArgumentError } from "./errors.ts";
-import { localDay } from "./time.ts";
+import { ArgumentError, listArg } from "./errors.ts";
+import { isoWeek, localDay } from "./time.ts";
 import type { Plugin } from "./types.ts";
-import { byName, isoWeek } from "./work.ts";
+import { byName } from "./text.ts";
 
 /** What rows can count by. */
 export const SUMMARY_DIMS = ["project", "host", "day", "week"] as const;
@@ -68,9 +68,6 @@ export interface SummaryAnswer {
   after?: Side;
 }
 
-// A failed call's flag.
-const FAILED = 2;
-
 /** What a unit of work counts: a turn, a prompt, a call, a subagent, a
  * commit, a pull request opened or merged, a release. */
 type What = "turn" | "prompt" | "call" | "failed" | "subagent" | "commit" | "opened" | "merged" | "release";
@@ -91,15 +88,10 @@ const TENTHS = 10,
 /** What the work of a scope came to, in total, or by a dimension, or either
  * side of a time. */
 export function summary(o: SummaryOptions): SummaryAnswer | Missing {
-  const by = (o.by ?? [])
-    .flatMap((b) => b.split(","))
-    .map((b) => b.trim().toLowerCase())
-    .filter(Boolean);
-  for (const b of by)
-    if (!(SUMMARY_DIMS as readonly string[]).includes(b))
-      throw new ArgumentError(`takes ${SUMMARY_DIMS.join(", ")}, not ${JSON.stringify(b)}`, "by");
+  // One dimension, which may be given more than once.
+  const by = listArg(SUMMARY_DIMS, o.by, "by");
   if (new Set(by).size > 1) throw new ArgumentError(`takes one of ${SUMMARY_DIMS.join(", ")}`, "by");
-  const dim = by[0] as Dim | undefined;
+  const dim: Dim | undefined = by[0];
   if (o.split !== undefined) {
     if (o.since !== undefined && o.split <= o.since) throw new ArgumentError("takes a time after --since", "split");
     if (o.until !== undefined && o.split >= o.until) throw new ArgumentError("takes a time before --until", "split");
@@ -132,7 +124,7 @@ export function summary(o: SummaryOptions): SummaryAnswer | Missing {
     callTurn.push(turn);
     if (!turn) continue;
     units.push({ what: "call", s: turn.s, t: startOf(turn) });
-    if (data.calls[i + CALL.flags] & FAILED) units.push({ what: "failed", s: turn.s, t: startOf(turn) });
+    if (data.calls[i + CALL.flags] & FLAG.failed) units.push({ what: "failed", s: turn.s, t: startOf(turn) });
   }
   for (const [, call] of data.agents ?? []) {
     const turn = call >= 0 ? callTurn[call] : undefined;

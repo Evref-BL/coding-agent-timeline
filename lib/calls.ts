@@ -65,7 +65,7 @@ export const FILES = new Set([
   "find_by_name",
   "list_dir",
 ]);
-const AGENTS = new Set([
+export const AGENTS = new Set([
   "Agent",
   "Task",
   "Workflow",

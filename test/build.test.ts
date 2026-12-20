@@ -197,12 +197,9 @@ test("records holding what the transcripts never write are read as empty, and th
   // folder, a branch, a title and times that are not what Claude Code writes.
   const s = session(sid, cwd)
     .prompt("2026-11-05T10:00:00.000Z", "Look at the odd records")
-    .call("2026-11-05T10:00:05.000Z", "toolu_o01", "Skill", { skill: 5 })
-    .result("2026-11-05T10:00:06.000Z", "toolu_o01", "Loaded")
-    .call("2026-11-05T10:00:07.000Z", "toolu_o02", 7 as unknown as string, {})
-    .result("2026-11-05T10:00:08.000Z", "toolu_o02", "Done")
-    .call("2026-11-05T10:00:09.000Z", "toolu_o03", "Bash", { command: ["git", "commit"] })
-    .result("2026-11-05T10:00:10.000Z", "toolu_o03", "[main 1234567] x")
+    .ran("2026-11-05T10:00:05.000Z", "toolu_o01", "Skill", { skill: 5 }, "Loaded")
+    .ran("2026-11-05T10:00:07.000Z", "toolu_o02", 7 as unknown as string, {}, "Done")
+    .ran("2026-11-05T10:00:09.000Z", "toolu_o03", "Bash", { command: ["git", "commit"] }, "[main 1234567] x")
     .say("2026-11-05T10:00:12.000Z", [text("Done.")], {
       model: 5 as unknown as string,
       usage: { input_tokens: "100", output_tokens: 20 },

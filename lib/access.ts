@@ -59,12 +59,16 @@ import type {
 import { shortId } from "./sources.ts";
 import { cut, dumps, firstText, floatText, oneLine, strip } from "./text.ts";
 import { sessionsData } from "./build/sessions-data.ts";
+import type { ForgesTaken } from "./build/forges.ts";
+import type { PageData } from "./data.ts";
 import { authorPattern } from "./git.ts";
 import { githubUser } from "./forges.ts";
+import { quietly } from "./log.ts";
+import { readable } from "./probe.ts";
 import { FilterError, facetsOf, fieldsOf, knownData, needsNoTranscript, parseFilter, passes } from "./filter.ts";
 import type { FilterData } from "./filter.ts";
 import type { Facets } from "./filter.ts";
-import { localDay, offsetOf } from "./time.ts";
+import { localDay, offsetOf, pad } from "./time.ts";
 import type { Plugin } from "./types.ts";
 
 export type { Missing } from "./discovery.ts";
@@ -394,8 +398,6 @@ function shares(lengths: number[], budget: number): number[] {
   return out;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
 /** A time in seconds, as local ISO 8601 with its offset. */
 export function stamp(t: number): string {
   return clock(t, "") + offsetOf(t);
@@ -529,41 +531,14 @@ function passing(got: InScope, scope: Scope, text: string, plugins: Plugin[]): I
   const active = got.sessions.filter((s) => inWindow(s, scope));
   const readsForges =
     scope.page === undefined && [...fieldsOf(filter)].some((name) => ["repo", "commits", "prs"].includes(name));
-  const dir = scope.cwd ?? process.cwd();
-  const github = readsForges ? githubUser() : null;
-  const page = {
-    sessions: new Set(active.map((s) => s.id)),
-    window: [scope.since ?? null, scope.until ?? null] as const,
-    id: "",
-    ...(github && { github }),
-  };
   const data =
-    scope.page !== undefined
-      ? readPage(scope.page).data
-      : needsNoTranscript(filter)
-        ? knownData(active)
-        : sessionsData(
-            new Set(active.map((s) => s.id)),
-            [scope.since ?? null, scope.until ?? null],
-            plugins,
-            readsForges
-              ? {
-                  session: false,
-                  page,
-                  since: "",
-                  me: authorPattern({}, dir, true),
-                  plugins,
-                  ghUser: page.github,
-                  gitlabHost: undefined,
-                  github: true,
-                  refresh: false,
-                  dir,
-                }
-              : undefined,
-            false,
-            scope.records,
-            scope.reads?.checks,
-          );
+    scope.page === undefined && needsNoTranscript(filter)
+      ? knownData(active)
+      : scopeData(scope, new Set(active.map((s) => s.id)), {
+          window: [scope.since ?? null, scope.until ?? null],
+          plugins,
+          ...(readsForges && { forges: {} }),
+        });
   const of = facetsBy(data);
   return {
     ...got,
@@ -575,6 +550,59 @@ function passing(got: InScope, scope: Scope, text: string, plugins: Plugin[]): I
       return f !== undefined && passes(filter, f);
     }),
   };
+}
+
+/** The data of the sessions `ids` of a scope, as a page of them holds it:
+ * the page's own with `--page`, else what the build makes of them in
+ * `window`, their tools named by `plugins`. With `forges`, the person's
+ * commits and pull requests too, asked as these options of the build's
+ * say; with `effort`, what each pull request took; `quiet`, without a word
+ * on the terminal. */
+export function scopeData(
+  o: Scope,
+  ids: Set<string>,
+  {
+    window,
+    plugins,
+    forges,
+    effort = false,
+    quiet = false,
+  }: {
+    window: readonly [number | null, number | null];
+    plugins: Plugin[];
+    forges?: Pick<ForgesTaken, "window" | "cwds" | "allRepos">;
+    effort?: boolean;
+    quiet?: boolean;
+  },
+): FilterData & Partial<Pick<PageData, "built" | "span">> {
+  if (o.page !== undefined) return readPage(o.page).data;
+  const build = () => {
+    const dir = o.cwd ?? process.cwd();
+    const github = forges ? githubUser() : null;
+    const page = { sessions: ids, window, id: "", ...(github && { github }) };
+    return sessionsData(
+      ids,
+      [...window],
+      plugins,
+      forges && {
+        session: false,
+        page,
+        since: "",
+        me: authorPattern({}, dir, true),
+        plugins,
+        ghUser: page.github,
+        gitlabHost: undefined,
+        github: true,
+        refresh: false,
+        dir,
+        ...forges,
+      },
+      effort,
+      o.records,
+      o.reads?.checks,
+    );
+  };
+  return quiet ? quietly(build) : build();
 }
 
 /** Each session's fields, as a filter reads them, from a page's data. */
@@ -771,6 +799,78 @@ export function scopeAnswer(got: InScope, sessions: number, current: Found | und
   };
 }
 
+/** The scope as a command's answer names it: the sessions active in the
+ * time asked for, and the session asking where it is one of them. */
+export const scopeOf = (got: InScope, o: Scope): ScopeAnswer =>
+  scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, currentOf(o, got.sessions));
+
+/** How many sessions of a scope have a transcript that could not be read,
+ * where some have, as an answer gives it. */
+export function unreadableOf(got: InScope): { unreadable?: number } {
+  const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
+  return unreadable ? { unreadable } : {};
+}
+
+/** What `work` answers, or the Missing that a NotFound it throws says. */
+export function orMissing<T>(work: () => T): T | Missing {
+  try {
+    return work();
+  } catch (e) {
+    if (e instanceof NotFound) return e.missing;
+    throw e;
+  }
+}
+
+// --- What a command reads ---------------------------------------------------
+
+/** Whether a time is in the time asked for, `since` on and before `until`;
+ * no time is. */
+export const inTimeOf =
+  (o: { since?: number; until?: number }) =>
+  (t: number | null): t is number =>
+    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+
+/** The records of a read that are not copies, or that stand for an original
+ * no longer on this machine, each with the session whose transcript holds
+ * it, which says whether it is in the scope. */
+export function originals(present: Set<string>, holderOf: Map<string, string>) {
+  return (r: SourceRecord): string | null => {
+    if (!r.copied) return r.session;
+    return present.has(r.session) ? null : (holderOf.get(r.locator) ?? r.session);
+  };
+}
+
+/** Where each transcript is, by the session it is of. */
+export function holders(found: readonly SessionSource[]) {
+  const holderOf = new Map<string, string>();
+  for (const s of found) for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) holderOf.set(loc, s.id);
+  return holderOf;
+}
+
+/** What a command reads the sessions `found` with: each one's host, by its
+ * id, and the session each record is of, as `originals` tells it. */
+export function readingOf(found: readonly SessionSource[]) {
+  return {
+    hostOf: new Map(found.map((s) => [s.id, s.host])),
+    original: originals(new Set(found.map((s) => s.id)), holders(found)),
+  };
+}
+
+/** The asking session's current turn, the question itself, which the
+ * answers leave out: `see` each turn as it is read, then `asks` says
+ * whether a record of a session, by its holder, at a time is in it. */
+export function currentTurn(o: Scope) {
+  const id = o.current ? (o.current.includes(":") ? parseRef(o.current).session : o.current) : null;
+  let from = Infinity;
+  return {
+    see(r: SourceRecord) {
+      if (id !== null && r.type === "turn" && r.session === id && r.agent === "" && !r.copied && r.t !== null)
+        from = from === Infinity ? r.t : Math.max(from, r.t);
+    },
+    asks: (holder: string, t: number) => holder === id && t >= from,
+  };
+}
+
 /** Each session's first prompt, the person's own words, which titles it
  * where it has no title: from its own transcript, else from a fork's
  * copies. Every operation titles a session with it. */
@@ -830,17 +930,22 @@ export interface SearchAnswer {
   unreadable?: number;
 }
 
-/** A hit before it is printed: its whole text, as read. */
-interface Match {
-  t: number;
+/** What a command lists of a record: its host, the session and agent that
+ * wrote it, its id and turn, where they are known, and when. */
+export interface RecordPlace {
   host: HostName;
-  /** The session that wrote it, and the one whose transcript it was read
-   * from, which differ for a copy. */
   session: string;
-  holder: string;
   agent: string;
   id: string | null;
   turn: string | null;
+  t: number;
+}
+
+/** A hit before it is printed: its whole text, as read. */
+interface Match extends RecordPlace {
+  /** The session whose transcript it was read from, which differs from its
+   * own for a copy. */
+  holder: string;
   who: Who;
   kind: string;
   call: string | null;
@@ -871,13 +976,9 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
       ? tools
       : holds === "response" && (responses || (tools && reader.lineCalls(line, holds).results.length > 0))) &&
     words(line);
-  const inTime = (t: number | null): t is number =>
-    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+  const inTime = inTimeOf(o);
   const found = discover(o);
-  const present = new Set(found.map((s) => s.id));
-  const hostOf = new Map(found.map((s) => [s.id, s.host]));
-  const holderOf = new Map<string, string>();
-  for (const s of found) for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) holderOf.set(loc, s.id);
+  const { hostOf, original } = readingOf(found);
   const currentId = o.current ? (o.current.includes(":") ? parseRef(o.current).session : o.current) : null;
   // Each session's newest hits, `limit` at most but the asking session's,
   // whose current turn is known only once read; and how many matched.
@@ -904,20 +1005,18 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
     return true;
   };
   const firsts = new Firsts();
-  let currentTurn = -Infinity;
+  // When the asking session's current turn started. Where no turn of it is
+  // read, all its hits are left out, which `currentTurn` would keep.
+  let askedFrom = -Infinity;
   const onRecord = (r: SourceRecord) => {
     firsts.add(r);
     if (r.type === "turn") {
-      if (r.session === currentId && r.agent === "" && !r.copied && r.t !== null)
-        currentTurn = Math.max(currentTurn, r.t);
+      if (r.session === currentId && r.agent === "" && !r.copied && r.t !== null) askedFrom = Math.max(askedFrom, r.t);
       return;
     }
-    let holder = r.session;
-    if (r.copied) {
-      // The original is read where it is; a copy stands for it where gone.
-      if (present.has(r.session)) return;
-      holder = holderOf.get(r.locator) ?? r.session;
-    }
+    // The original is read where it is; a copy stands for it where gone.
+    const holder = original(r);
+    if (holder === null) return;
     const base = {
       host: hostOf.get(holder) ?? "claude",
       session: r.session,
@@ -937,7 +1036,7 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
       add({ ...base, t: r.t, id: r.call, turn: r.turn, who: "tool", kind, call: r.call, tool: r.tool, text });
     }
   };
-  try {
+  return orMissing(() => {
     const byReader = new Map<SourceReader, ReturnType<typeof wanted>>();
     const partOfReader = new Map<string, ReturnType<typeof wanted>>();
     for (const s of found) {
@@ -951,10 +1050,9 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
         readAll(sources, onRecord, want ? (loc) => partOfReader.get(loc) ?? wanted(READERS.claude) : () => false),
       found,
     );
-    const current = currentOf(o, got.sessions);
     const ids = new Set(got.sessions.map((s) => s.id));
     // The asking session's current turn is the question itself.
-    const kept = (m: Match) => !(m.holder === currentId && m.t >= currentTurn);
+    const kept = (m: Match) => !(m.holder === currentId && m.t >= askedFrom);
     const lists = [...ids].map((id) => (best.get(id) ?? []).filter(kept));
     const all = lists.flat().sort((a, b) => b.t - a.t);
     const total = [...ids].reduce((n, id, i) => n + (id === currentId ? lists[i].length : (counts.get(id) ?? 0)), 0);
@@ -979,18 +1077,8 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
         excerpt: excerpt(redact(m.text), terms),
       };
     });
-    const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
-    return {
-      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, current),
-      sessions,
-      hits,
-      more: total - hits.length,
-      ...(unreadable && { unreadable }),
-    };
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+    return { scope: scopeOf(got, o), sessions, hits, more: total - hits.length, ...unreadableOf(got) };
+  });
 }
 
 // --- sessions ---------------------------------------------------------------
@@ -1051,7 +1139,7 @@ export function sessions(o: Scope & { limit?: number }): SessionsAnswer | Missin
     seen.add(`${r.session}\0${r.id}`);
     turns.set(r.session, (turns.get(r.session) ?? 0) + 1);
   };
-  try {
+  return orMissing(() => {
     const got = scoped(o, (sources) => readAll(sources, onRecord, () => false, { lean: true }));
     const foundBy = new Map<string, Found>();
     const inWin = got.sessions.filter((s) => inWindow(s, o));
@@ -1095,10 +1183,7 @@ export function sessions(o: Scope & { limit?: number }): SessionsAnswer | Missin
         })),
       }),
     };
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  });
 }
 
 /** Each listed session's outcome, as `--filter outcome:` reads it: from
@@ -1116,17 +1201,10 @@ function outcomesOf(
   const of =
     filtered ??
     facetsBy(
-      o.page !== undefined
-        ? readPage(o.page).data
-        : sessionsData(
-            new Set(listed.map((s) => s.id)),
-            [o.since ?? null, o.until ?? null],
-            [...(o.reads?.plugins ?? [])],
-            undefined,
-            false,
-            o.records,
-            o.reads?.checks,
-          ),
+      scopeData(o, new Set(listed.map((s) => s.id)), {
+        window: [o.since ?? null, o.until ?? null],
+        plugins: [...(o.reads?.plugins ?? [])],
+      }),
     );
   for (const l of list) {
     const s = foundBy.get(l.ref),
@@ -1497,14 +1575,6 @@ function locate(
   // holds as bytes: a session whose files, all read, hold none of it has no
   // record. One that cannot be read is read, to say so.
   const files = [src.locator, ...src.subagents.map((s) => s.locator)];
-  const readable = (f: string) => {
-    try {
-      fs.accessSync(f, fs.constants.R_OK);
-      return true;
-    } catch {
-      return false;
-    }
-  };
   if (/^[\w-]{8,}$/.test(id) && files.every(readable) && !holding(files, [id], src.host).length)
     throw new NotFound({
       ref: given,
@@ -1748,14 +1818,10 @@ export function show(
 ): TurnAnswer | OutlineAnswer | Missing {
   // Less than a turn's prompt, record and final answer take, cut short.
   size = Math.max(size, MIN_SIZE);
-  try {
+  return orMissing(() => {
     const at = locate(given, { firstTurn: true, ...place });
-    if (!at.turn) return outline(at, size);
-    return turnAnswer(at, at.turn, size);
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+    return at.turn ? turnAnswer(at, at.turn, size) : outline(at, size);
+  });
 }
 
 /** The turns of a session or a subagent, each by its prompt: the first and
@@ -1998,7 +2064,7 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
     if (all) {
       // Every item is shown: what is left goes to the texts still cut,
       // shared evenly.
-      const cells = drafts.flatMap((d, i) => d.fields.map((f, k) => [i, k] as const));
+      const cells = drafts.flatMap((d, i) => d.fields.map((_, k) => [i, k] as const));
       const more = shares(
         cells.map(([i, k]) => drafts[i].fields[k].length - allot[i][k]),
         budget,
@@ -2089,7 +2155,7 @@ const fileOf = (locator: string) => recordsFileOf(locator) ?? locator;
 
 /** What a reference names, or why it cannot be found. */
 export function resolve(given: string, o: Place = {}): ResolveAnswer | Missing {
-  try {
+  return orMissing(() => {
     const at = locate(given, o);
     const host = at.src.host;
     const redact = secretsRedactor();
@@ -2143,10 +2209,7 @@ export function resolve(given: string, o: Place = {}): ResolveAnswer | Missing {
       line: t.line,
       ...(at.copy && { copy: refOf(host, at.copy.id) }),
     };
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  });
 }
 
 /** Whether an answer is a Missing. */

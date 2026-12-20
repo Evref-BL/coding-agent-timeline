@@ -5,15 +5,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
-import { writePage } from "../../lib/build.ts";
 import {
   setUp,
   page,
   errors,
-  ROOT,
   exported,
+  fixtureData,
   open,
+  openData,
   saveExport,
+  showRange,
   markup,
   tmp,
   usePage,
@@ -57,10 +58,7 @@ test("the keys sheet keeps each section visible in its own grid area", async () 
 });
 
 test("a repository's related session row spans its linked turn, not the session's other work", async () => {
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as any;
-  data.built = "2026-11-05T12:00:00+00:00";
+  const data = fixtureData<any>();
   data.repos = [data.repos[1]];
   data.repoProjects = [data.repoProjects[1]];
   data.commitUrls = { "example/shop": data.commitUrls["example/shop"] };
@@ -69,7 +67,7 @@ test("a repository's related session row spans its linked turn, not the session'
   data.prs = [];
   data.releases = [];
   data.sessions[0].b = 86400;
-  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "related-span.html"))));
+  await openData(data, "related-span");
   await page.locator("[data-span=all]").click();
   await page.locator("#alignBtn").click();
   await page.selectOption("#alignBy", "repos");
@@ -102,9 +100,7 @@ test("a repository's related session row spans its linked turn, not the session'
 
 test("the header's Clear takes off what a click or a search left highlighted, wherever the panel is", async () => {
   await page.keyboard.press("Escape");
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   // The week the page opened on has failed calls of its own.
   await page.locator("#panel", { hasText: "Mon 2 Nov, 09:59" }).waitFor();
   const clear = page.locator("#clearBtn");
@@ -136,9 +132,7 @@ test("the header's Clear takes off what a click or a search left highlighted, wh
 
 test("back and forward go through what was selected, ‹ › as the browser's own", async () => {
   await page.keyboard.press("Escape");
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   const title = () => page.locator("#panel h2").first().innerText();
   const tips = await tooltips();
   const bash = tips.find((h) => h.t.startsWith("Bash · Shell"))!,
@@ -163,9 +157,7 @@ test("back and forward go through what was selected, ‹ › as the browser's ow
 });
 
 test("Alt-scroll over the panel steps selection history once per burst", async () => {
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   const title = () => page.locator("#panel h2").first().innerText(),
     tips = await tooltips(),
     bash = tips.find((h) => h.t.startsWith("Bash · Shell"))!,
@@ -264,9 +256,7 @@ test("the panel folds away, its button on the timeline naming what is open, and 
           ),
         ),
     );
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   const [w, h] = await size();
   const home = () => page.evaluate(() => document.querySelector<HTMLElement>("#foldPanel")!.parentElement!.className);
   assert.equal(await home(), "panel-box", "the fold is not in the panel's corner");
@@ -295,9 +285,7 @@ test("the buttons that have a gesture or a key say it", async () => {
   const mod = await page.evaluate(() => (/Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl"));
   assert.match((await page.locator("#zin").getAttribute("title"))!, new RegExp(`^Zoom in \\(${mod}-scroll or pinch`));
   assert.match((await page.locator("#zout").getAttribute("title"))!, new RegExp(`^Zoom out \\(${mod}-scroll or pinch`));
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   const tips = await tooltips();
   const read = tips.find((t) => t.t.startsWith("Read"))!;
   await page.mouse.click(read.x, read.y);
@@ -358,9 +346,7 @@ test("the search finds sessions and repositories, and shows only or hides the la
 
 test("a cursor line follows the pointer down the lanes, its time on the axis", async () => {
   await page.keyboard.press("Escape");
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   const box = (await page.locator("#tl").boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.6, box.y + 200);
   assert.ok(await page.locator("#cursor").isVisible());
@@ -377,13 +363,9 @@ test("Z and ⇧Z go back and forth through the ranges looked at", async () => {
       document.querySelector<HTMLInputElement>("#to")!.value,
     ]);
   const settle = () => page.waitForTimeout(650);
-  await page.fill("#from", "2026-11-02T09:00");
-  await page.fill("#to", "2026-11-02T12:00");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:00", "2026-11-02T12:00");
   await settle();
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   await settle();
   assert.match((await page.locator("#zback").getAttribute("title"))!, /^Back to .* \(Z\)$/);
   await page.locator("#tl").focus();
@@ -437,9 +419,7 @@ test("M drops a marker where the pointer is; Locations names it, and saves views
 
 test("a click on a marker's flag centres the view on it, keeping its width, and ↶ goes back", async () => {
   const range = async () => [await page.inputValue("#from"), await page.inputValue("#to")];
-  await page.fill("#from", "2026-11-02T09:00");
-  await page.fill("#to", "2026-11-02T11:00");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:00", "2026-11-02T11:00");
   const box = (await page.locator("#tl").boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.8, box.y + 200);
   await page.keyboard.press("m");
@@ -532,9 +512,7 @@ test("Locations' buttons act on their row as it is when pressed, renamed a momen
   await page.locator("#locBtn").click();
   await page.locator("#vsave").click();
   const [saved] = await stored("usage-timeline.views");
-  await page.fill("#from", "2026-11-02T09:00");
-  await page.fill("#to", "2026-11-02T12:00");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:00", "2026-11-02T12:00");
   // The name entered and Update pressed in one go, before Locations renders
   // again: Update keeps the view as it is now, under the new name.
   await page.locator("#locPop [data-vw] input").fill("Morning");
@@ -709,12 +687,9 @@ test("an order stored or sent that is not one loads as no order", async () => {
     await unordered(JSON.stringify(order));
   }
   // The same, sent in a page's data.
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as { built: string; init?: unknown };
-  data.built = "2026-11-05T12:00:00+00:00";
+  const data = fixtureData<{ init?: unknown }>();
   data.init = { order: { sort: null, sessions: "s:bbbb2222" } };
-  usePage(await open(writePage(tmp, JSON.stringify(data), path.join(tmp, "sent.html"))));
+  await openData(data, "sent");
   await unordered("sent");
 });
 
@@ -1168,13 +1143,9 @@ test("the page's keys wait while the sheet shows, and work again as soon as Esc 
     ]);
   const sheet = page.locator("#keys");
   // Two ranges looked at, for Z to step back from the second to the first.
-  await page.fill("#from", "2026-11-02T09:00");
-  await page.fill("#to", "2026-11-02T12:00");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:00", "2026-11-02T12:00");
   await page.waitForTimeout(650);
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   await page.waitForTimeout(650);
   await page.locator("#tl").focus();
   // While it shows, M drops no marker and Z steps back through no range.
@@ -1196,9 +1167,7 @@ test("the page's keys wait while the sheet shows, and work again as soon as Esc 
 
 test("Align's view stops at its rows' start and end, however far it is dragged or scrolled", async () => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   await page.locator("#alignBtn").click();
   const box = (await page.locator("#align").boundingBox())!,
     at = async (x: number) => {
@@ -1230,9 +1199,7 @@ test("Align's view stops at its rows' start and end, however far it is dragged o
 });
 
 test("Align along tokens or cost lays each session along its requests, its subagents' included, the most first", async () => {
-  const d = JSON.parse(
-      fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-    ) as Record<string, any>,
+  const d = fixtureData<Record<string, any>>(),
     tokens = (r: number[]) => r[3] + r[4] + r[5] + r[6],
     totals = d.sessions.map((_: unknown, s: number) => {
       const main = d.requests.filter((r: number[]) => r[1] === s),
@@ -1344,9 +1311,7 @@ test("Align along tokens or cost lays each session along its requests, its subag
 
 test("Align's inspection cursor shows signed elapsed time and follows its changing view", async () => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   await page.locator("#alignBtn").click();
   const alignBox = (await page.locator("#align").boundingBox())!,
     cursor = page.locator("#cursor"),
@@ -1465,9 +1430,7 @@ test("Align follows a project or a range changed while it is open", async () => 
   assert.equal((await units())[0], "Sessions · 5");
   assert.equal(await first(), "Parser loader");
   await page.selectOption("#project", { index: 0 });
-  await page.fill("#from", "2026-11-02T11:00");
-  await page.fill("#to", "2026-11-02T13:00");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T11:00", "2026-11-02T13:00");
   await page.waitForFunction(() => document.querySelector("#alignBy option")!.textContent !== "Sessions · 13");
   assert.equal(await first(), "Untitled session");
   await page.locator("#alignBtn").click();
@@ -1560,9 +1523,7 @@ test("Align shows linked lanes under each subject at that subject's start", asyn
 test("Space presses the control that has the focus, as Enter does, and the page takes it for nothing else", async () => {
   assert.equal(await page.locator("#play, #playhead").count(), 0);
   const span = async () => Date.parse(await page.inputValue("#to")) - Date.parse(await page.inputValue("#from"));
-  await page.fill("#from", "2026-11-02T09:00");
-  await page.fill("#to", "2026-11-02T11:00");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:00", "2026-11-02T11:00");
   // Zoom +, a click pressed: Space presses it again.
   await page.click("#zin");
   const once = await span();

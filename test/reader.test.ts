@@ -23,6 +23,7 @@ import type {
 import { length } from "../lib/text.ts";
 import { coverageLine, projectLabel, readTranscripts, shownPrompt } from "../lib/transcripts.ts";
 import { makeFixture, session, text, write } from "./fixture/make.ts";
+import { withEnv } from "./fixture/env.ts";
 
 const A = "aaaa1111-0000-4000-8000-000000000001",
   B = "bbbb2222-0000-4000-8000-000000000002",
@@ -894,13 +895,10 @@ test("the files a call touched are read where it ran in the window, though it st
   const c = readCase({
     [`-work-w/${S}.jsonl`]: session(S, "/work/w")
       .prompt(T(0), "Look")
-      .call(T(1), "toolu_w1", "Read", { file_path: "/work/w/a.md" })
-      .result(T(2), "toolu_w1", "a")
-      .call(T(3), "toolu_w2", "Bash", { command: "sleep 9; cat b.md" })
-      .result(T(12), "toolu_w2", "b")
+      .ran(T(1), "toolu_w1", "Read", { file_path: "/work/w/a.md" }, "a")
+      .ran(T(3), "toolu_w2", "Bash", { command: "sleep 9; cat b.md" }, "b", { secs: 9 })
       .call(T(13), "toolu_w3", "Edit", { file_path: "c.md" })
-      .call(T(20), "toolu_w4", "Read", { file_path: "/work/w/d.md" })
-      .result(T(21), "toolu_w4", "d").lines,
+      .ran(T(20), "toolu_w4", "Read", { file_path: "/work/w/d.md" }, "d").lines,
   });
   const files = (window?: [number, number]) =>
     [...readTranscripts(c.found, { detailOf: () => "", pluginFields: () => null }, { window }).calls.values()].map(
@@ -1099,16 +1097,9 @@ test("discovery tells which sessions may be of a project, and the host which ses
   ] as const)
     assert.equal(claude.mayBelongTo(a, project), may, project);
   assert.equal(claude.mayBelongTo({ ...a, folder: "-Users-x-" + "deep-".repeat(40) + "-k3h9x2" }, "work"), true);
-  const was = process.env.CLAUDE_CODE_SESSION_ID;
-  try {
-    process.env.CLAUDE_CODE_SESSION_ID = A;
-    assert.equal(claude.current(), A);
-    delete process.env.CLAUDE_CODE_SESSION_ID;
-    assert.equal(claude.current(), null);
-  } finally {
-    if (was === undefined) delete process.env.CLAUDE_CODE_SESSION_ID;
-    else process.env.CLAUDE_CODE_SESSION_ID = was;
-  }
+  const current = (id?: string) => withEnv({ CLAUDE_CODE_SESSION_ID: id }, () => claude.current());
+  assert.equal(current(A), A);
+  assert.equal(current(), null);
 });
 
 test("a compaction hands on its request: telemetry's where it counts it, else estimated", () => {

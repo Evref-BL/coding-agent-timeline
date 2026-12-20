@@ -4,9 +4,9 @@
 // and paths included, with nothing blanked.
 import fs from "node:fs";
 import path from "node:path";
-import { inWindow, numbered, personPrompt, scoped } from "./access.ts";
+import { inWindow, isMissing, numbered, orMissing, personPrompt, scoped } from "./access.ts";
 import type { Found, Scope } from "./access.ts";
-import { NotFound, discover, neededFor, readAll, readerOf } from "./discovery.ts";
+import { discover, neededFor, readAll, readerOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
 import { BuildError } from "./errors.ts";
 import { packageVersion } from "./package-version.ts";
@@ -34,13 +34,8 @@ export interface RecordsAnswer {
  * scope names what cannot be found; a BuildError where it holds no session,
  * or `out` cannot be written to. */
 export function exportRecords(o: Scope & { out: string }): RecordsAnswer | Missing {
-  let got;
-  try {
-    got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }));
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  const got = orMissing(() => scoped(o, (sources) => readAll(sources, null, () => false, { lean: true })));
+  if (isMissing(got)) return got;
   const inScope = got.sessions.filter((s) => inWindow(s, o));
   if (!inScope.length) throw new BuildError(got.note ?? "no session in scope");
   // An id is a file's name here: one that is no id of the contract's, read

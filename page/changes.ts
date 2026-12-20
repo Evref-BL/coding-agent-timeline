@@ -5,18 +5,14 @@
 import { computed, signal } from "@preact/signals";
 import { editsOf, type Change } from "../lib/changes.ts";
 import { D } from "./data.ts";
-import { env } from "./environment.ts";
+import { keep, kept } from "./environment.ts";
 import { EXPORT_ID } from "./state.ts";
 
 const KEY = D.span ? "usage-timeline.export.changes." + EXPORT_ID : "usage-timeline.changes";
 
 function load(): Change[] {
-  try {
-    const v = JSON.parse(env.storage.getItem(KEY) || "null");
-    return Array.isArray(v) ? v.filter((c) => c && typeof c.ref === "string") : [];
-  } catch {
-    return [];
-  }
+  const v = kept(KEY);
+  return Array.isArray(v) ? v.filter((c) => c && typeof c.ref === "string") : [];
 }
 
 /** The changes, in the order they were made. */
@@ -30,9 +26,7 @@ export const UNCHANGED = editsOf(D, []);
 /** Sets an item's changes, in place of those it had. */
 export function setChanges(ref: string, list: readonly Change[]) {
   changes.value = [...changes.peek().filter((c) => c.ref !== ref), ...list];
-  try {
-    env.storage.setItem(KEY, JSON.stringify(changes.peek()));
-  } catch {}
+  keep(KEY, changes.peek());
 }
 
 /** An item's changes. */

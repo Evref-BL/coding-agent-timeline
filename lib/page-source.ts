@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { BuildError } from "./errors.ts";
-import { CALL, LEFT_OUT } from "./data.ts";
+import { CALL, FLAG, LEFT_OUT } from "./data.ts";
 import type { LeftOut, PageData } from "./data.ts";
 import { WORK_BITS, workIn } from "./outcomes.ts";
 import { readPageFile } from "./page-file.ts";
@@ -300,7 +300,7 @@ function recordsOf(page: PageRead, i: number): SourceRecord[] {
     // A call of another session's subagent is none of this session's.
     const given = d.callAgents?.[j] ?? 0;
     const g = given > 0 && d.agents?.[given - 1]?.[0] === i ? given : 0;
-    const agent = g > 0 ? agentIds[g - 1] : d.callAgents || !(c("flags") & 1) ? "" : "sidechain";
+    const agent = g > 0 ? agentIds[g - 1] : d.callAgents || !(c("flags") & FLAG.subagent) ? "" : "sidechain";
     const locator = g > 0 ? subOf(g - 1) : own;
     const id = d.callIds?.[j] || `call-${j + 1}`;
     const name = d.tools[c("tool")];
@@ -322,8 +322,8 @@ function recordsOf(page: PageRead, i: number): SourceRecord[] {
       branch: null,
       ...(d.checkKinds && { work: workIn(c("flags") & WORK_BITS, d.checkKinds) }),
     });
-    if (c("flags") & 4) continue;
-    const failed = (c("flags") & 2) !== 0;
+    if (c("flags") & FLAG.noResult) continue;
+    const failed = (c("flags") & FLAG.failed) !== 0;
     push({
       ...at(locator),
       type: "result",

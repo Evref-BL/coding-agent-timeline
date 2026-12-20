@@ -6,13 +6,9 @@
 // beside it, closes it.
 
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
 import { signal } from "@preact/signals";
-import { render } from "./render.ts";
-import { $ } from "../dom.ts";
-import { opens } from "../open.ts";
-import { env } from "../environment.ts";
-import { D, cap, noun } from "../data.ts";
+import { sheet } from "./sheet.tsx";
+import { D, cap, counted, noun } from "../data.ts";
 import { dfDay, dateOf, fmtUsd, fmtWork, prNum } from "../format.ts";
 import { filterCount, filterProblem, keptByFilter } from "../filter.ts";
 import { FilterInput } from "./filter.tsx";
@@ -34,24 +30,16 @@ import {
 } from "../prs-data.ts";
 import { MIN_UNITS } from "../../lib/stats.ts";
 
-const open = signal(false),
-  view = signal<"list" | "weeks" | "groups">("list"),
+const prsSheet = sheet("prs", Sheet, "keys prs", true);
+export const openPrs = prsSheet.open,
+  mountPrs = prsSheet.mount;
+const view = signal<"list" | "weeks" | "groups">("list"),
   order = signal<"cost" | "time" | "date">("cost"),
   asTable = signal(false),
   // What Over time draws: a pull request's cost, its cost by size, or the
   // week's whole spend by pull request; Two groups the first two.
   measure = signal<"cost" | "size" | "all">("cost"),
   groupMeasure = signal<"cost" | "size">("cost");
-opens(open);
-export function openPrs(from: Element | null = env.active()) {
-  env.adopt($("prsSheet"), from);
-  open.value = true;
-}
-env.onLeave(() => {
-  const dialog = $("prs") as HTMLDialogElement | null;
-  if (dialog?.open) dialog.close();
-  open.value = false;
-});
 
 // The kinds of token a request's cost splits into, in the page's first
 // colours, in their fixed order.
@@ -62,7 +50,7 @@ const DAYS = FOLLOW_UP / 86400;
 /** The pull request on the timeline: picked, its work and its life in
  * view, its lane shown. */
 function go(i: number) {
-  open.value = false;
+  prsSheet.close();
   const p = D.prs[i],
     end = p.m ?? p.c ?? p.a,
     a = Math.min(p.a, p.w?.[0] ?? p.a),
@@ -238,8 +226,6 @@ function List() {
     </>
   );
 }
-
-const counted = (n: number, one: string) => `${n.toLocaleString()} ${noun(n, one)}`;
 
 /** A table of figures: its head, and rows whose first cell names them. */
 const Figures = ({ head, rows }: { head: string[]; rows: [key: number | string, cells: ComponentChildren[]][] }) => (
@@ -582,44 +568,4 @@ function Sheet() {
       {body[v]}
     </>
   );
-}
-
-function PrsSheet() {
-  const dialog = useRef<HTMLDialogElement>(null),
-    shown = open.value;
-  useLayoutEffect(() => {
-    if (shown && dialog.current.open && !dialog.current.matches(":modal")) dialog.current.close();
-    if (shown && !dialog.current.open) dialog.current.showModal();
-    else if (!shown && dialog.current.open) dialog.current.close();
-  }, [shown]);
-  return (
-    <dialog
-      class="keys prs"
-      id="prs"
-      aria-labelledby="prsTitle"
-      ref={dialog}
-      onCancel={() => (open.value = false)}
-      onClose={(e) => {
-        if (!e.currentTarget.open) open.value = false;
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) open.value = false;
-      }}
-      // Esc in its filter field closes it too, instead of emptying the field
-      // and with it the page's filter.
-      onKeyDownCapture={(e) => {
-        if (e.key === "Escape" && e.target instanceof HTMLInputElement) {
-          e.preventDefault();
-          open.value = false;
-        }
-      }}
-    >
-      {shown && <Sheet />}
-    </dialog>
-  );
-}
-
-/** Puts the sheet, closed, in its place in the page. */
-export function mountPrs() {
-  render(<PrsSheet />, $("prsSheet"));
 }

@@ -1,5 +1,5 @@
 import { applyTheme } from "./theme.ts";
-import { env } from "./environment.ts";
+import { env, keep, kept } from "./environment.ts";
 // What the page shows and keeps: the view, the filters, the marks and the
 // colours, some of it kept in storage.
 
@@ -196,13 +196,13 @@ export function toggled<T>(s: ReadonlySet<T>, ks: Iterable<T>, on: boolean): Rea
 // Marks the legend hides on the timeline, by key: prompt, msg, kind:<name>,
 // commit, run:<resource type>... An export keeps its own, starting from those
 // hidden when it was made.
-export const MARKS_KEY = D.span
+const MARKS_KEY = D.span
   ? "usage-timeline.export.marks." + (D.id || `${D.span[0]}-${D.span[1]}`)
   : "usage-timeline.marks";
-try {
-  const v = JSON.parse(env.storage.getItem(MARKS_KEY) || "null");
-  if (Array.isArray(v)) state.hiddenMarks = new Set(v);
-} catch {}
+const marksKept = kept(MARKS_KEY);
+if (Array.isArray(marksKept)) state.hiddenMarks = new Set(marksKept);
+/** Keeps the marks hidden. */
+export const keepMarks = () => keep(MARKS_KEY, [...state.hiddenMarks]);
 // A mark is on unless the legend hides it; one whose key starts with "+" is
 // off until the legend shows it, kept in the same set.
 export const markOn = (k) => (k[0] === "+" ? state.hiddenMarks.has(k) : !state.hiddenMarks.has(k));
@@ -218,11 +218,9 @@ export const prMark = (i) => {
 export const SCOPE_KEY = D.span
   ? "usage-timeline.export.scopeOff." + (D.id || `${D.span[0]}-${D.span[1]}`)
   : "usage-timeline.scopeOff";
-try {
-  if (Array.isArray(init.scope)) state.scope = new Set(init.scope.filter((k) => k in SCOPES));
-  const off = JSON.parse(env.storage.getItem(SCOPE_KEY) || "null");
-  if (Array.isArray(off)) state.scope = new Set(Object.keys(SCOPES).filter((k) => !off.includes(k)));
-} catch {}
+if (Array.isArray(init.scope)) state.scope = new Set(init.scope.filter((k) => k in SCOPES));
+const scopeOff = kept(SCOPE_KEY);
+if (Array.isArray(scopeOff)) state.scope = new Set(Object.keys(SCOPES).filter((k) => !scopeOff.includes(k)));
 export let colors: Record<string, any> = {};
 export function readColors() {
   const cs = getComputedStyle(env.styleRoot());

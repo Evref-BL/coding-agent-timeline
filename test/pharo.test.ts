@@ -7,6 +7,7 @@ import type { Plugin } from "../lib/types.ts";
 import * as pharo from "../plugins/pharo.ts";
 import { callDetail, callFields, imagesNow, listing, now, resources, selectorOf } from "../plugins/pharo.ts";
 import type { PharoFields } from "../plugins/pharo.ts";
+import { withEnv } from "./fixture/env.ts";
 
 const tool = (name: string) => `mcp__plugin_pharo-agent_pharo__${name}`;
 
@@ -93,13 +94,9 @@ test("the images now are PLexus's, by the names calls give them, with the sessio
   );
   // From PLexus's own home: none in a new one.
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "cat-plexus-"));
-  const was = process.env.PLEXUS_HOME;
-  process.env.PLEXUS_HOME = home;
   try {
-    assert.deepEqual(await now(), { images: [] });
+    assert.deepEqual(await withEnv({ PLEXUS_HOME: home }, now), { images: [] });
   } finally {
-    if (was === undefined) delete process.env.PLEXUS_HOME;
-    else process.env.PLEXUS_HOME = was;
     fs.rmSync(home, { recursive: true, force: true });
   }
 });

@@ -35,6 +35,19 @@ import { FIVE_MINUTES, HOUR, estimate } from "./compaction.ts";
 import { Claims, Diverged, compare, cursorOf, grown, same } from "../follow.ts";
 import type { Cursor, FollowedRead, Following, Looked, Position } from "../follow.ts";
 import type { Boundary, Prior } from "./compaction.ts";
+import {
+  count,
+  malformed,
+  messageRecord,
+  newCoverage,
+  newSession,
+  partsOf,
+  resultRecord,
+  saw,
+  str,
+  tally,
+  usageRecord,
+} from "./lines.ts";
 
 const FORMAT: SourceFormat = { name: "claude-code-jsonl", version: null };
 
@@ -574,11 +587,8 @@ export function errorReason(e: unknown): string {
   return typeof code === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(code) ? code : "error";
 }
 
-/** A count as the transcripts hold it: a whole number, 0 for anything else. */
-const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0);
+/** The count an object holds at `key`; 0 where it holds none. */
 const of = (v: unknown, key: string) => (isDict(v) ? count(v[key]) : 0);
-/** A string as the transcripts hold it, or null for anything else or none. */
-const str = (v: unknown) => (typeof v === "string" && v ? v : null);
 /** An id as the transcripts hold it: a string, or what any other value that
  * says something reads as; null for none. */
 const idOf = (v: unknown) => (typeof v === "string" ? v : truthy(v) ? show(v) : null);
@@ -935,30 +945,8 @@ interface Waiting {
  * characters long, unknown where null. */
 function estimated(p: PartRead, w: Waiting, summary: number | null): SourceRecord {
   const e = estimate(p.priors.get(w.key) ?? null, w.boundary, summary);
-  return {
-    type: "usage",
-    ...w.base,
-    response: w.response,
-    scope: "response",
-    model: e.model,
-    input: e.input,
-    output: e.output,
-    cacheRead: e.cacheRead,
-    cacheWrite: e.cacheWrite,
-    cacheWrite1h: 0,
-    webSearches: 0,
-    reasoning: 0,
-    fast: false,
-    turn: w.turn,
-    estimated: true,
-  };
+  return usageRecord(w.base, { response: w.response, ...e, turn: w.turn, estimated: true });
 }
-
-/** A session's own transcript, then its subagents'. */
-const partsOf = (src: SessionSource): SubagentSource[] => [
-  { id: "", locator: src.locator, run: null },
-  ...src.subagents,
-];
 
 /** What a read knows of a file before reading it. */
 function partRead(sr: SourceRead, part: SubagentSource): PartRead {
@@ -968,19 +956,7 @@ function partRead(sr: SourceRead, part: SubagentSource): PartRead {
   return {
     part,
     pos,
-    cov: {
-      locator: part.locator,
-      session: sr.fileSid,
-      agent: part.id,
-      lines: 0,
-      malformed: { count: 0, lines: [] },
-      unread: {},
-      unknown: {},
-      untimed: 0,
-      unwanted: 0,
-      byLastChange: sr.src.created === null,
-      error: null,
-    },
+    cov: newCoverage(part.locator, sr.fileSid, part.id, sr.src.created === null),
     line: 0,
     ownTurn: !sidechainFile
       ? null
@@ -1266,33 +1242,11 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
   const sidechainFile = part.id !== "";
   const locator = part.locator;
   const cov = p.cov;
-  const unread = (what: string) => (cov.unread[what] = (cov.unread[what] ?? 0) + 1);
-  const unknown = (what: string) => (cov.unknown[what] = (cov.unknown[what] ?? 0) + 1);
+  const unread = (what: string) => tally(cov.unread, what);
+  const unknown = (what: string) => tally(cov.unknown, what);
   const session = (sid: string) => {
     let s = sr.view.get(sid);
-    if (s === undefined) {
-      sr.view.set(
-        sid,
-        (s = {
-          host: "claude",
-          id: sid,
-          source: run.byId.get(sid) ?? null,
-          folder: null,
-          project: "",
-          start: null,
-          end: null,
-          cwd: null,
-          cwds: new Set(),
-          client: null,
-          version: null,
-          title: null,
-          name: null,
-          copiedTitle: null,
-          copiedName: null,
-          fork: null,
-        }),
-      );
-    }
+    if (s === undefined) sr.view.set(sid, (s = newSession("claude", sid, run.byId.get(sid) ?? null)));
     return s;
   };
   /** Whether a title or a name read here is the one a whole read keeps:
@@ -1475,24 +1429,12 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
     queued = false,
     response: string | null = null,
   ) =>
-    emit({
-      type: "message",
-      session: rsid,
-      agent,
-      t: at,
-      locator,
-      line: p.line,
-      copied,
-      id: idOf(o.uuid),
-      role,
-      kind,
-      text,
-      turn,
-      queued,
-      response,
-      cwd: str(o.cwd),
-      branch: str(o.gitBranch),
-    });
+    emit(
+      messageRecord(
+        { session: rsid, agent, t: at, locator, line: p.line, copied },
+        { id: idOf(o.uuid), role, kind, text, turn, queued, response, cwd: str(o.cwd), branch: str(o.gitBranch) },
+      ),
+    );
   const readLine = (text: string | null, skipped: number) => {
     const line = (p.line += 1);
     cov.lines += 1;
@@ -1507,10 +1449,7 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
     } catch {
       o = null;
     }
-    if (!isDict(o)) {
-      if (cov.malformed.count++ < 10) cov.malformed.lines.push(line);
-      return;
-    }
+    if (!isDict(o)) return malformed(cov, line, 10);
     const typ = o.type;
     // When it was written; a record whose time is no time is read as one
     // with none.
@@ -1634,25 +1573,11 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
           tokensBefore: boundary.before,
           request,
         });
-        if (exact)
-          emit({
-            type: "usage",
-            ...base,
-            t: exact.t,
-            response: request!,
-            scope: "response",
-            model: exact.model,
-            input: exact.input,
-            output: exact.output,
-            cacheRead: exact.cacheRead,
-            cacheWrite: exact.cacheWrite,
-            cacheWrite1h: exact.cacheWrite1h,
-            webSearches: 0,
-            reasoning: 0,
-            fast: exact.fast,
-            turn,
-          });
-        else if (request !== null) p.waiting = { key: agent, boundary, base, response: request, turn };
+        if (exact) {
+          const { model, input, output, cacheRead, cacheWrite, cacheWrite1h, fast } = exact;
+          const counts = { model, input, output, cacheRead, cacheWrite, cacheWrite1h, fast };
+          emit(usageRecord({ ...base, t: exact.t }, { response: request!, ...counts, turn }));
+        } else if (request !== null) p.waiting = { key: agent, boundary, base, response: request, turn };
       } else if (o.subtype === "api_error") {
         emit({
           type: "api-error",
@@ -1685,8 +1610,7 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
     s.folder ??= src.folder;
     // A record read again tells nothing of its session that the first
     // read did not, and a copy's folder may be the copier's.
-    s.start = s.start === null ? t : Math.min(s.start, t);
-    s.end = s.end === null ? t : Math.max(s.end, t);
+    saw(s, t);
     if (!again) {
       if (typeof o.cwd === "string" && o.cwd && !sidechainFile) {
         s.cwd ??= o.cwd;
@@ -1699,6 +1623,7 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
     if (typeof o.version === "string" && o.version && !sidechainFile && own) s.version = o.version;
     const m = or(o.message, {}) as Dict;
     const content = m.content;
+    const base = { session: rsid, agent, t, locator, line, copied };
     if (typ === "assistant") {
       const turn = place(o, rsid, agent, t, copied, false, id);
       const response = idOf(or(m.id, o.requestId, o.uuid));
@@ -1709,28 +1634,23 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
         // usage so far.
         const tok = use as Dict;
         notePrior(agent, t, str(m.model), tok);
-        emit({
-          type: "usage",
-          session: rsid,
-          agent,
-          t,
-          locator,
-          line,
-          copied,
-          response,
-          scope: "response-so-far",
-          model: str(m.model),
-          input: count(tok.input_tokens),
-          output: count(tok.output_tokens),
-          cacheRead: count(tok.cache_read_input_tokens),
-          cacheWrite: count(tok.cache_creation_input_tokens),
-          cacheWrite1h: of(tok.cache_creation, "ephemeral_1h_input_tokens"),
-          webSearches: of(tok.server_tool_use, "web_search_requests"),
-          reasoning: of(tok.output_tokens_details, "thinking_tokens"),
-          ...(str(o.effort) && { effort: str(o.effort)! }),
-          fast: tok.speed === "fast",
-          turn,
-        });
+        emit(
+          usageRecord(base, {
+            response,
+            scope: "response-so-far",
+            model: str(m.model),
+            input: count(tok.input_tokens),
+            output: count(tok.output_tokens),
+            cacheRead: count(tok.cache_read_input_tokens),
+            cacheWrite: count(tok.cache_creation_input_tokens),
+            cacheWrite1h: of(tok.cache_creation, "ephemeral_1h_input_tokens"),
+            webSearches: of(tok.server_tool_use, "web_search_requests"),
+            reasoning: of(tok.output_tokens_details, "thinking_tokens"),
+            effort: str(o.effort),
+            fast: tok.speed === "fast",
+            turn,
+          }),
+        );
       }
       // Its message, with or without text: its calls are its.
       const words = Array.isArray(content)
@@ -1751,12 +1671,7 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
           noteTask(x, t);
           emit({
             type: "call",
-            session: rsid,
-            agent,
-            t,
-            locator,
-            line,
-            copied,
+            ...base,
             id: cid,
             name,
             input: x.input,
@@ -1785,22 +1700,8 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
           p.callTurns.delete(call);
         }
         noteStarted(r, call, turn);
-        emit({
-          type: "result",
-          session: rsid,
-          agent,
-          t,
-          locator,
-          line,
-          copied,
-          call,
-          outcome: truthy(x.is_error) ? "error" : "ok",
-          content: x.content ?? null,
-          tool,
-          turn,
-          subagent,
-          run: runId,
-        });
+        const outcome = truthy(x.is_error) ? "error" : "ok";
+        emit(resultRecord(base, { call, tool, outcome, content: x.content ?? null, turn, subagent, run: runId }));
       }
       return;
     }

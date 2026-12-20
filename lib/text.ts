@@ -141,6 +141,13 @@ export function compareStrings(a: string, b: string): number {
   return a.length - b.length;
 }
 
+/** Names in order, in any case first. */
+export const byName = (x: string, y: string) => {
+  const a = x.toLowerCase(),
+    b = y.toLowerCase();
+  return a < b ? -1 : a > b ? 1 : x < y ? -1 : x > y ? 1 : 0;
+};
+
 /** What `compare` orders: strings, numbers, and lists of them. */
 export type Comparable = string | number | boolean | null | readonly Comparable[];
 
