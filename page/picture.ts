@@ -18,6 +18,7 @@ import {
   type StoryCall,
   type Thing,
 } from "./film.ts";
+import { durationInWords } from "./duration.ts";
 
 /** A video's picture's size, which its canvas can be any multiple of. */
 export const SIZE = { width: 1280, height: 720 };
@@ -388,14 +389,7 @@ function formatsIn(zone?: string): Formats {
 const count = (n: number, thing: string, { number }: Formats) => `${number.format(n)} ${thing}${n === 1 ? "" : "s"}`;
 
 /** A length of time, to the second. */
-export function inWords(ms: number): string {
-  const s = Math.round(ms / 1000);
-  return s < 60
-    ? `${s} s`
-    : s < 3600
-      ? `${Math.floor(s / 60)} min ${s % 60} s`
-      : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
-}
+export const inWords = (ms: number): string => durationInWords(Math.round(ms / 1000));
 
 /** How long a call took, as long as it is told. */
 const took = (ms: number) =>

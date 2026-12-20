@@ -1,6 +1,7 @@
 // How the page writes dates, durations, counts, costs and links.
 
 import { D, T0 } from "./data.ts";
+import { durationInWords } from "./duration.ts";
 import { priceRefOf, priceRowOf } from "../lib/data-rules.ts";
 
 // ---- Formatting -----------------------------------------------------------
@@ -42,18 +43,7 @@ export const fmt = (t) => dfFull.format(dateOf(t));
 // In an export, a time at the edge of its range was clipped to it.
 export const fmtIn = (t) =>
   D.span && t <= D.span[0] ? "before this view" : D.span && t >= D.span[1] ? "after this view" : fmt(t);
-export const fmtDur = (s) => {
-  if (s < 1) return s.toFixed(1) + " s";
-  if (s < 60) return Math.round(s) + " s";
-  if (s < 3600) {
-    const m = Math.floor(s / 60),
-      r = Math.round(s % 60);
-    return r ? `${m} min ${r} s` : `${m} min`;
-  }
-  const h = Math.floor(s / 3600),
-    m = Math.round((s % 3600) / 60);
-  return m ? `${h} h ${m} min` : `${h} h`;
-};
+export const fmtDur = durationInWords;
 export const fmtWork = (s) => (s > 0 ? fmtDur(s) : "0 s");
 export const fmtUsd = (c) => "$" + ((c = +c || 0) >= 100 ? Math.round(c).toLocaleString() : c.toFixed(c >= 10 ? 1 : 2));
 // What a cost at API prices rests on: the list prices of the models named,
