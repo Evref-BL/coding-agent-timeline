@@ -25,6 +25,7 @@ declare global {
     fixtureData: unknown;
     generatedData: unknown;
     liveData?: unknown;
+    manyData?: unknown;
     retiredCanvas: WeakRef<HTMLCanvasElement>;
     hostKeys: string[];
     cspErrors: string[];
@@ -1418,32 +1419,67 @@ test("the replay stays open with new data, where it was", async ({ page }) => {
   await expect(position).toBeFocused();
 });
 
-test("the replay's picture keeps its scroll with new data", async ({ page }) => {
-  await page.evaluate(() => {
-    const host = document.getElementById("one")!;
-    host.style.width = "900px";
-    host.style.height = "420px";
-    window.embeddedOne = window.embeddedCreate({ data: window.generatedData });
-    window.embeddedOne.mount("page", document.getElementById("one")!);
-  });
+test("the replay's picture keeps its scroll with new data, however far down", async ({ page }) => {
+  await page.evaluate(
+    (data) => {
+      const host = document.getElementById("one")!;
+      host.style.width = "600px";
+      host.style.height = "420px";
+      window.manyData = data;
+      window.embeddedOne = window.embeddedCreate({ data });
+      window.embeddedOne.mount("page", host);
+    },
+    generate({ sessions: 400, seed: 7 }),
+  );
   const one = page.locator("#one"),
     position = one.locator("#replay").getByLabel("Position"),
     parts = one.locator("#replay .parts");
   await one.locator("#replayBtn").click();
-  // Many sessions at once, in a low holder: somewhere, its picture scrolls.
+  // Many sessions at once, in a low holder: somewhere, its picture scrolls
+  // further than its parts are tall before they are painted.
   const max = Number(await position.getAttribute("max"));
   let at = "";
   for (let k = 1; k < 10 && !at; k++) {
     await position.fill(String(Math.round((max * k) / 1000) * 100));
-    if (await parts.evaluate((box) => box.scrollHeight > box.clientHeight + 30)) at = await position.inputValue();
+    if (await parts.evaluate((box) => box.scrollHeight - box.clientHeight > 600)) at = await position.inputValue();
   }
-  assert.ok(at, "Its picture never scrolls");
-  await parts.evaluate((box) => box.scrollTo(0, 30));
+  assert.ok(at, "Its picture never scrolls that far");
+  const down = await parts.evaluate((box) => {
+    box.scrollTo(0, box.scrollHeight);
+    return box.scrollTop;
+  });
   await parts.focus();
-  await page.evaluate(() => window.embeddedOne.replaceData(window.generatedData));
+  await page.evaluate(() => window.embeddedOne.replaceData(window.manyData!));
   await expect(position).toHaveValue(at);
-  expect(await parts.evaluate((box) => box.scrollTop)).toBe(30);
+  await expect.poll(() => parts.evaluate((box) => box.scrollTop)).toBe(down);
   await expect(parts).toBeFocused();
+});
+
+test("a live replay whose range ends before its data stops at its end", async ({ page }) => {
+  await page.evaluate(() => {
+    window.embeddedOne = window.embeddedCreate({ data: window.fixtureData, live: true });
+    window.embeddedOne.mount("page", document.getElementById("one")!);
+    const { to } = window.embeddedOne.getView();
+    window.embeddedOne.replaceData({
+      ...(window.fixtureData as object),
+      built: new Date((to - 60) * 1000).toISOString(),
+    });
+  });
+  const one = page.locator("#one"),
+    length = one.locator("#replay .length");
+  await one.locator("#replayBtn").click();
+  await expect(length).toHaveText("Live");
+  // Data built after the range ends comes, and the range stays: the person
+  // moved it back from the present.
+  await page.evaluate(() => {
+    const { to } = window.embeddedOne.getView();
+    window.embeddedOne.replaceData({
+      ...(window.fixtureData as object),
+      built: new Date((to + 60) * 1000).toISOString(),
+    });
+  });
+  await expect(one.locator('#replay [data-a="play"]')).toHaveText("Play", { timeout: 10_000 });
+  await expect(length).not.toHaveText("Live");
 });
 
 test("a live replay keeps up with the present, through new data", async ({ page }) => {

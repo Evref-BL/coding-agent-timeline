@@ -187,8 +187,10 @@ function indexOf(film: Film): Index {
   }
   const said = actors.map((): number[] => []);
   for (const { at, actor } of film.story.said) said[actor].push(at);
-  // A call that is not answered runs to the end.
-  const usedBy = ({ from, to = film.story.to }: StoryCall) => [from, to] as const;
+  // A call that is not answered runs to the end where that is the present;
+  // elsewhere, it is seen as it starts.
+  const { present = false } = film.story;
+  const usedBy = ({ from, to = present ? film.story.to : from }: StoryCall) => [from, to] as const;
   for (const [place, actor] of actors.entries()) {
     const calls = index.byActor[place].map((call) => film.calls[call]);
     const used = [...calls.map(usedBy), ...said[place].map((at) => [at, at] as const)];
@@ -196,12 +198,13 @@ function indexOf(film: Film): Index {
     index.spans.push(spans);
     if (used.length === 0) continue;
     if (actor.of !== undefined) {
-      // A subagent works until the call that started it is answered; where
-      // the data does not say, until its calls are.
+      // A subagent works until the call that started it is answered, and
+      // its own calls are: one started in the background is answered at once.
+      // Where the present ends the story, a call not answered still runs.
       const first = Math.min(...used.map(([from]) => from)),
         last = Math.max(...used.map(([, to]) => to));
       const leaves =
-        actor.done === null || (actor.done === undefined && calls.some(({ to }) => to === undefined))
+        present && (actor.done === null || calls.some(({ to }) => to === undefined))
           ? Infinity
           : Math.max(positionOf(film, last), positionOf(film, actor.done ?? 0)) + STAYS_MS;
       spans.push([Math.min(calls[0]?.shown[0] ?? Infinity, positionOf(film, first)), leaves]);

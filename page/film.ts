@@ -72,6 +72,9 @@ export interface Story {
   said: Said[];
   /** In the order it was made. */
   made: Made[];
+  /** Whether it ends at the present, where a call not answered still runs.
+   * Elsewhere, such a call was stopped, or its answer is not known. */
+  present?: boolean;
 }
 
 export const hostName = hostLabel;

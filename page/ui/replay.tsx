@@ -99,11 +99,9 @@ function ReplayView() {
     // The counts and the legend are the timeline's: the replay takes their room.
     env.rootClass("replaying", opening !== null);
     // The replay takes the timeline's place, and the focus with it; the
-    // replay of new data, the focus and the scroll the one before had. The
-    // picture has painted its parts, as tall as they are, before.
+    // replay of new data, the focus the one before had. Its picture takes
+    // the scroll it had once it has its room.
     if (opening?.focus) env.query<HTMLElement>(`#replay ${opening.focus}`)?.focus();
-    const parts = opening?.scroll ? env.query<HTMLElement>("#replay .parts") : null;
-    if (parts) parts.scrollTop = opening!.scroll;
   }, [opening]);
   return opening && <Replay key={opening.id} opening={opening} />;
 }
@@ -141,6 +139,7 @@ function Replay({ opening }: { opening: Opening }) {
       speed={opening.speed}
       live={opening.live}
       follows={follows}
+      scroll={opening.scroll}
     >
       <button
         class="btn"
@@ -166,7 +165,11 @@ function inView(follows: boolean, ..._shown: unknown[]) {
     const story = storyOf(data),
       [from, to] = data.span.map((t: number) => (data.t0 + t) * 1000);
     return {
-      film: filmOf({ ...story, from: Math.min(story.from, from), to: Math.max(story.to, to) }, undefined, follows),
+      film: filmOf(
+        { ...story, from: Math.min(story.from, from), to: Math.max(story.to, to), present: follows },
+        undefined,
+        follows,
+      ),
       title: titleOf(data),
     };
   });

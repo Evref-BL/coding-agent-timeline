@@ -192,44 +192,77 @@ test("a session and its resource leave the stage after an hour of rest, and come
   assert.equal(stageEnd(film, frame, positionOf(film, t0 + 2 * hour)), frame.bottom);
 });
 
-test("a subagent stays while the call that started it runs, and a call of hours keeps its session", () => {
-  const hour = 3_600_000;
+const hour = 3_600_000;
+
+/** A session that starts a subagent and calls an image, as a story of
+ * `hours`, and what its stage says at a time: at Infinity, its last picture. */
+function helped(hours: number, present: boolean, done: number | null, ...calls: Story["calls"]) {
   const film = filmOf({
     from: t0,
-    to: t0 + 3 * hour,
+    to: t0 + hours * hour,
+    present,
     actors: [
       { name: "Session 0", host: "claude", project: "shop" },
-      { name: "Helper", of: 0, done: null, host: "claude", project: "shop" },
+      { name: "Helper", of: 0, done, host: "claude", project: "shop" },
     ],
     things: [{ name: "image-0", one: "image", life: [] }],
     kinds: ["images"],
-    calls: [
-      { actor: 0, tool: "Agent", from: t0, to: undefined },
-      { actor: 1, tool: "Bash", from: t0 + 1000, to: t0 + 2000 },
-      { actor: 0, tool: "evaluate", thing: 0, from: t0 + 3000, to: t0 + 2 * hour },
-    ],
+    calls,
     said: [],
     made: [],
   });
   const frame = frameOf();
-  const at = (time: number) => {
+  return (time: number) => {
     const page = writing();
-    drawPart(page.canvas, "stage", film, positionOf(film, time), look, frame, frame.bottom);
+    const position = time === Infinity ? film.length : positionOf(film, time);
+    drawPart(page.canvas, "stage", film, position, look, frame, frame.bottom);
     return page.texts;
   };
-  // Between its calls, and at the end, the subagent works: the call that started it is not answered.
-  for (const time of [t0 + 1.5 * hour, t0 + 3 * hour]) {
-    const texts = at(time);
+}
+
+test("at the present, a subagent stays while its start or a call of its own runs, and a call of hours keeps its session", () => {
+  // The call that started it is not answered.
+  const started = helped(
+    3,
+    true,
+    null,
+    { actor: 0, tool: "Agent", from: t0, to: undefined },
+    { actor: 1, tool: "Bash", from: t0 + 1000, to: t0 + 2000 },
+    { actor: 0, tool: "evaluate", thing: 0, from: t0 + 3000, to: t0 + 2 * hour },
+  );
+  for (const time of [t0 + 1.5 * hour, Infinity]) {
+    const texts = started(time);
     assert.ok(texts.includes("Helper"), String(time - t0));
     assert.ok(!texts.some((text) => text.endsWith("done")));
   }
   // An hour and a half into a call of two hours, its session and its image are there.
-  const during = at(t0 + 1.5 * hour);
+  const during = started(t0 + 1.5 * hour);
   assert.ok(during.includes("Session 0") && during.includes("image-0"));
+  // Started in the background, answered at once: a call of its own runs.
+  const background = helped(
+    3,
+    true,
+    t0 + 500,
+    { actor: 0, tool: "Agent", from: t0, to: t0 + 500 },
+    { actor: 1, tool: "Bash", from: t0 + 1000, to: undefined },
+  );
+  assert.ok(background(Infinity).includes("Helper"));
+});
+
+test("elsewhere, a call not answered was stopped: its subagent and its session leave", () => {
+  const stopped = helped(
+    5,
+    false,
+    null,
+    { actor: 0, tool: "Agent", from: t0, to: undefined },
+    { actor: 1, tool: "Bash", from: t0 + 1000, to: undefined },
+  );
+  assert.ok(stopped(t0 + 1500).includes("Helper"));
+  const end = stopped(Infinity);
+  assert.ok(!end.includes("Helper") && !end.includes("Session 0"));
 });
 
 test("a resource fades out as it leaves, and is not drawn once gone", () => {
-  const hour = 3_600_000;
   const film = filmOf({
     ...story(1),
     to: t0 + 3 * hour,

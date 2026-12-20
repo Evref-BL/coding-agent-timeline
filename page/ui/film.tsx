@@ -357,6 +357,8 @@ interface Played {
   live?: boolean;
   /** Takes whether it plays, how fast, and whether it is live, as they change. */
   onState?: (playing: boolean, speed: number, live: boolean) => void;
+  /** Where its picture is scrolled to first, once it has its room. */
+  scroll?: number;
   /** More controls, after its own. */
   children?: ComponentChildren;
 }
@@ -375,6 +377,7 @@ export function Player({
   follows = false,
   live: livesFirst = false,
   onState,
+  scroll = 0,
   children,
 }: Played) {
   const startOf = (of: Film) => (at === undefined ? 0 : positionOf(of, at()));
@@ -409,16 +412,19 @@ export function Player({
   // in the meantime plays faster, the further it is behind.
   const [chasing, setChasing] = useState(livesFirst);
   const live = chasing && playing && follows;
-  // A range moved back from the present ends the chase. A film that starts
-  // behind it, where new data comes before the range moves to the present,
-  // keeps it.
-  const followedRef = useRef(follows);
+  // Where it follows the present, it waits at its end for what comes, and is
+  // live once there. Elsewhere it stops there: a range moved back from the
+  // present ends the chase. One that does not follow it for a moment, as new
+  // data comes before the range moves on, keeps it: it is behind its end.
   useEffect(() => {
     if (ended && follows && playing && !chasing) setChasing(true);
-    if (followedRef.current && !follows && chasing) setChasing(false);
-    followedRef.current = follows;
+    if (ended && !follows && (playing || chasing)) {
+      setChasing(false);
+      setPlaying(false);
+    }
   }, [ended, follows, playing, chasing]);
-  useEffect(() => onState?.(playing, speed, live), [onState, playing, speed, live]);
+  // Told as it is shown, for new data that comes before the next frame.
+  useLayoutEffect(() => onState?.(playing, speed, live), [onState, playing, speed, live]);
   useEffect(() => {
     if (!playing) return;
     let before = performance.now(),
@@ -440,28 +446,32 @@ export function Player({
       going = false;
     };
   }, [playing, speed, chasing, follows]);
-  // Where it follows the present, it waits at its end for what comes; a live one always does.
-  useEffect(() => {
-    if (ended && !follows && !chasing) setPlaying(false);
-  }, [ended, follows, chasing]);
+  // The scroll it is to take, until its parts have their height: hidden, they have none.
+  const scrollRef = useRef(scroll);
+  const repaint = useCallback(() => {
+    const { film, look, position } = latestRef.current,
+      box = parts.current;
+    paint(box, film, look, position);
+    if (box?.clientHeight && scrollRef.current) {
+      box.scrollTo({ top: scrollRef.current, behavior: "instant" });
+      scrollRef.current = 0;
+      paint(box, film, look, position);
+    }
+  }, []);
   useLayoutEffect(() => {
     latestRef.current = { film, look, position };
-    paint(parts.current, film, look, position);
-  }, [film, look, position]);
+    repaint();
+  }, [film, look, position, repaint]);
   // Only a move tells the time: a cut that does not reach the time keeps it, for the next.
   // It tells it as it is shown, for new data that comes before the next frame.
   useLayoutEffect(() => {
     if (position !== cut.start) onAt?.(timeOf(film, position));
   }, [film, position, onAt, cut]);
-  const repaint = () => {
-    const { film, look, position } = latestRef.current;
-    paint(parts.current, film, look, position);
-  };
   useLayoutEffect(() => {
     const observer = new env.ResizeObserver(repaint);
     observer.observe(parts.current!);
     return () => observer.disconnect();
-  }, []);
+  }, [repaint]);
   const play = () => {
     if (ended && !follows) setPosition(0);
     if (playing) setChasing(false);
