@@ -6,7 +6,7 @@ import { env } from "../environment.ts";
 import { Fragment, type ComponentChildren } from "preact";
 import type { AgentPrompt, Prompt } from "../../lib/data.ts";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { signal, type ReadonlySignal } from "@preact/signals";
+import { signal } from "@preact/signals";
 import {
   AP,
   D,
@@ -71,8 +71,6 @@ const shut = signal<ReadonlySet<string>>(
     })(),
   ),
 );
-/** The panel's sections shut, by id. */
-export const shutSections: ReadonlySignal<ReadonlySet<string>> = shut;
 /** Shuts the section `id`, or opens it, and keeps it so. */
 export function toggleSection(id: string) {
   shut.value = toggled(shut.peek(), [id], !shut.peek().has(id));

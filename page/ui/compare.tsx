@@ -5,7 +5,7 @@
 
 import { useMemo } from "preact/hooks";
 import { sheet } from "./sheet.tsx";
-import { D } from "../data.ts";
+import { D, counted } from "../data.ts";
 import { fmtN, fmtUsd, fmtWork, noPrice } from "../format.ts";
 import { filterCount, filterProblem, keptByFilter } from "../filter.ts";
 import { NOW } from "../prs-data.ts";
@@ -111,7 +111,6 @@ function Rows({ rows, of }: { rows: [string, string, (x: number) => string, bool
 }
 
 const top = (xs: [string, number][]) => xs.map(([x, s]) => `${x || "none"} ${share(s)}`).join(", ");
-const counted = (n: number, what: string) => `${n.toLocaleString()} ${what}${n === 1 ? "" : "s"}`;
 
 /** What a group holds, in a line. */
 function Holds({ g, name, r }: { g: GroupFacts; name: string; r: number }) {

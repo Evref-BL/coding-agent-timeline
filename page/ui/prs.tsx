@@ -8,7 +8,7 @@
 import type { ComponentChildren } from "preact";
 import { signal } from "@preact/signals";
 import { sheet } from "./sheet.tsx";
-import { D, cap, noun } from "../data.ts";
+import { D, cap, counted, noun } from "../data.ts";
 import { dfDay, dateOf, fmtUsd, fmtWork, prNum } from "../format.ts";
 import { filterCount, filterProblem, keptByFilter } from "../filter.ts";
 import { FilterInput } from "./filter.tsx";
@@ -226,8 +226,6 @@ function List() {
     </>
   );
 }
-
-const counted = (n: number, one: string) => `${n.toLocaleString()} ${noun(n, one)}`;
 
 /** A table of figures: its head, and rows whose first cell names them. */
 const Figures = ({ head, rows }: { head: string[]; rows: [key: number | string, cells: ComponentChildren[]][] }) => (

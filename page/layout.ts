@@ -93,9 +93,6 @@ export let BAND = 4;
 const byKind = new Set<string>();
 /** A session's or a subagent's lane's key, which Compact keeps by kind. */
 export const actorKey = (L) => (L.type === "agent" ? `a:${S[L.s].id}/${AG[L.a][2]}` : `s:${S[L.s].id}`);
-/** Whether the session's or subagent's lane `L` keeps a row per kind while
- * the page is compact. */
-export const keptByKind = (L) => byKind.has(actorKey(L));
 /** Gives the lane `L` a row per kind while the page is compact, or its band
  * again. */
 export function keepByKind(L, on: boolean) {
