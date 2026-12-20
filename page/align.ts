@@ -43,7 +43,7 @@ import { $, actx, alignC, tip } from "./dom.ts";
 import { opens } from "./open.ts";
 import { AXIS, GUTTER, VK, dpr, kRow, sessionLane } from "./layout.ts";
 import { itemKey, repoBusy, repoFirst, repoKey, repoLast, shownItem, shownRepo, shownSession } from "./lanes.ts";
-import { PALETTE, fitText, laneColors } from "./draw.ts";
+import { PALETTE, fitText, font, laneColors } from "./draw.ts";
 import { select } from "./hover.ts";
 import { hideTip, placeTip, showTip } from "./ui/tip.tsx";
 import { alignTip } from "./ui/align.tsx";
@@ -803,7 +803,7 @@ function drawAlign() {
   c.textBaseline = "middle";
   if (!align.rows.length) {
     c.fillStyle = colors["ink-3"];
-    c.font = "12px system-ui, -apple-system, sans-serif";
+    c.font = font(12);
     c.fillText(`No ${align.U.name.toLowerCase()} in view.`, GUTTER, AXIS + 20);
   }
   const colours = laneColors.value;
@@ -827,10 +827,10 @@ function drawAlign() {
     }
     c.textAlign = "left";
     c.fillStyle = colors.ink;
-    c.font = "12px system-ui, -apple-system, sans-serif";
+    c.font = font(12);
     c.fillText(fitText(c, R.name, GUTTER - 20), 10, y + 10);
     c.fillStyle = colors["ink-3"];
-    c.font = "11px system-ui, -apple-system, sans-serif";
+    c.font = font(11);
     c.fillText(fitText(c, R.meta, GUTTER - 20), 10, y + 24);
     c.save();
     c.beginPath();
@@ -839,7 +839,7 @@ function drawAlign() {
     if (align.along !== "time" && !R.use?.n) {
       // Nothing to lay along usage: no place for its marks.
       c.fillStyle = colors["ink-3"];
-      c.font = "11px system-ui, -apple-system, sans-serif";
+      c.font = font(11);
       c.fillText("No model requests recorded", Math.max(GUTTER, axOf(0)) + 6, y + h0 / 2);
     } else {
       const a0 = Math.max(GUTTER, axOf(R.at(R.a))),
@@ -858,7 +858,7 @@ function drawAlign() {
   c.fillStyle = colors.axis;
   c.fillRect(0, AXIS - 1, w, 1);
   c.textAlign = "left";
-  c.font = "11px system-ui, -apple-system, sans-serif";
+  c.font = font(11);
   for (let n = Math.ceil(align.x0 / step); n * step <= align.x0 + align.span; n++) {
     const t = n * step,
       x = axOf(t);

@@ -136,31 +136,19 @@ export function hit(e) {
   if (!got) return null;
   const { L, dy } = got,
     t = tOf(x),
-    tol = (5 / (W - GUTTER - 10)) * (view.b - view.a);
-  if (state.compact && (L.type === "session" || L.type === "agent") && x < GUTTER) {
-    const [kx, ky] = kindsBox(L, L.y + AXIS),
-      yy = dy + L.y + AXIS;
-    if (x >= kx - 2 && x <= kx + HIDE + 2 && yy >= ky - 2 && yy <= ky + HIDE + 2)
-      return { kind: "kinds", li: lanes.indexOf(L), one: !!L.one };
-  }
+    tol = (5 / (W - GUTTER - 10)) * (view.b - view.a),
+    yy = dy + L.y + AXIS,
+    // A lane header's button at [bx, by], with 2 px around it.
+    inButton = ([bx, by]: number[]) => x >= bx - 2 && x <= bx + HIDE + 2 && yy >= by - 2 && yy <= by + HIDE + 2;
+  if (state.compact && (L.type === "session" || L.type === "agent") && x < GUTTER && inButton(kindsBox(L, L.y + AXIS)))
+    return { kind: "kinds", li: lanes.indexOf(L), one: !!L.one };
   if (laneKey(L) && x < headerEnd(L)) {
-    const [bx, by] = hideBox(L, L.y + AXIS),
-      yy = dy + L.y + AXIS;
-    if (x >= bx - 2 && x <= bx + HIDE + 2 && yy >= by - 2 && yy <= by + HIDE + 2)
-      return { kind: "hide", key: laneKey(L) };
-    if (L.type === "session") {
-      const [rx, ry] = copyBtnBox(L, L.y + AXIS);
-      if (x >= rx - 2 && x <= rx + HIDE + 2 && yy >= ry - 2 && yy <= ry + HIDE + 2) return { kind: "copyRef", s: L.s };
-    }
+    if (inButton(hideBox(L, L.y + AXIS))) return { kind: "hide", key: laneKey(L) };
+    if (L.type === "session" && inButton(copyBtnBox(L, L.y + AXIS))) return { kind: "copyRef", s: L.s };
     const g = L.type === "group" ? (L.solo ? L.key : null) : laneGroup(L);
-    if (g) {
-      const [sx, sy] = soloBox(L, L.y + AXIS);
-      if (x >= sx - 2 && x <= sx + HIDE + 2 && yy >= sy - 2 && yy <= sy + HIDE + 2)
-        return { kind: "solo", g, key: L.type === "group" ? null : laneKey(L) };
-    }
+    if (g && inButton(soloBox(L, L.y + AXIS))) return { kind: "solo", g, key: L.type === "group" ? null : laneKey(L) };
   }
-  const yy = dy + L.y + AXIS,
-    inBox = (bx, by, w, h) => x >= bx - 1 && x <= bx + w + 1 && yy >= by - 2 && yy <= by + h + 2;
+  const inBox = (bx, by, w, h) => x >= bx - 1 && x <= bx + w + 1 && yy >= by - 2 && yy <= by + h + 2;
   if (L.type === "group") {
     if (x < headerEnd(L))
       for (const d of [-1, 1])

@@ -106,8 +106,32 @@ export const tOf = (x) => drawn.a + ((x - GUTTER) / (W - GUTTER - 10)) * (drawn.
 
 // ---- Drawing --------------------------------------------------------------
 const STEPS = [60, 300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 2 * 86400, 7 * 86400];
-function ellipsize(text, max) {
-  return fitText(ctx, text, max);
+/** The canvas font the timeline writes in, `px` high, of the weight `weight`
+ * where one is given. */
+export const font = (px: number, weight?: number) =>
+  `${weight ? weight + " " : ""}${px}px system-ui, -apple-system, sans-serif`;
+/** A line from x1, y1 to x2, y2, in the stroke set before. */
+function segment(x1, y1, x2, y2) {
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+}
+/** A rectangle's border, `width` wide in `color`; the line width goes back
+ * to 1 after it. */
+function outline(color, width, x, y, w, h) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.strokeRect(x, y, w, h);
+  ctx.lineWidth = 1;
+}
+/** A turn's band across a lane at y, h high, from the time a to the time b:
+ * at least 2 px wide, and never over the lane header. */
+function band(a, b, y, h) {
+  const x1 = Math.max(GUTTER, xOf(a)),
+    x2 = Math.max(x1 + 2, xOf(b));
+  ctx.fillStyle = colors.band;
+  ctx.fillRect(x1, y + 1, x2 - x1, h - 2);
 }
 export function fitText(ctx, text, max) {
   if (ctx.measureText(text).width <= max) return text;
@@ -284,7 +308,7 @@ export function draw() {
   if (filterCount.value?.kept === 0) {
     ctx.save();
     ctx.fillStyle = colors["ink-2"];
-    ctx.font = "13px system-ui, -apple-system, sans-serif";
+    ctx.font = font(13);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("No session matches the filter", (GUTTER + W) / 2, AXIS + (H - AXIS) / 2);
@@ -313,25 +337,22 @@ export function draw() {
   ctx.fillStyle = colors.surface;
   ctx.fillRect(0, 0, W, AXIS);
   ctx.strokeStyle = colors.axis;
-  ctx.beginPath();
-  ctx.moveTo(0, AXIS - 0.5);
-  ctx.lineTo(W, AXIS - 0.5);
-  ctx.stroke();
+  segment(0, AXIS - 0.5, W, AXIS - 0.5);
   // The markers' flags on the axis, numbered in time order: a time's label
   // steps past one rather than hide under it.
-  ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+  ctx.font = font(11, 600);
   const flags = markers.value.flatMap((m, i) => {
     const x = Math.round(markerX(m));
     return x < GUTTER || x > W - (folds.panel ? FOLD_W : 12) ? [] : [{ x, w: flagW(i), n: String(i + 1) }];
   });
-  ctx.font = "11px system-ui, -apple-system, sans-serif";
+  ctx.font = font(11);
   ctx.textBaseline = "middle";
   out.forEach((t) => {
     const x = xOf(t),
       d = dateOf(t),
       midnight = d.getHours() === 0 && d.getMinutes() === 0;
     ctx.fillStyle = midnight ? colors.ink : colors["ink-2"];
-    ctx.font = (midnight ? "600 " : "") + "11px system-ui, -apple-system, sans-serif";
+    ctx.font = font(11, midnight ? 600 : 0);
     // A year's first day says the year.
     const label =
         step >= 86400 || midnight
@@ -346,13 +367,17 @@ export function draw() {
   ctx.fillRect(0, 0, GUTTER - 6, AXIS - 1);
   if (folds.panel) ctx.fillRect(W - FOLD_W, 0, FOLD_W, AXIS - 1);
   ctx.fillStyle = colors["ink-2"];
-  ctx.font = "11px system-ui, -apple-system, sans-serif";
+  ctx.font = font(11);
   ctx.fillText(
-    ellipsize(`${dfDayYear.formatRange(dateOf(drawn.a), dateOf(drawn.b))} · ${fmtDur(drawn.b - drawn.a)}`, GUTTER - 16),
+    fitText(
+      ctx,
+      `${dfDayYear.formatRange(dateOf(drawn.a), dateOf(drawn.b))} · ${fmtDur(drawn.b - drawn.a)}`,
+      GUTTER - 16,
+    ),
     10,
     AXIS / 2,
   );
-  ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+  ctx.font = font(11, 600);
   for (const { x, w, n } of flags) {
     ctx.fillStyle = colors.marker;
     ctx.fillRect(x, 5, w, AXIS - 11);
@@ -402,7 +427,7 @@ function drawSoloButtons(top) {
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = lit ? colors.surface : safe ? colors.accent : on ? colors.ink : colors["ink-2"];
-    ctx.font = "700 10px system-ui, -apple-system, sans-serif";
+    ctx.font = font(10, 700);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("S", x + HIDE / 2 + 0.5, by + HIDE / 2 + 1.5);
@@ -657,6 +682,16 @@ function buttonFace(x, y, w, h, on, fill = colors.surface) {
   ctx.fillStyle = colors.hover;
   ctx.fill();
 }
+/** A header's button at x, y, `size` square: its face and its border, then
+ * a new path begun for its sign, drawn `width` wide, in ink while `on`. */
+function headerButton(x, y, size, on, width) {
+  buttonFace(x + 0.5, y + 0.5, size, size, on);
+  ctx.strokeStyle = colors.border;
+  ctx.stroke();
+  ctx.strokeStyle = on ? colors.ink : colors["ink-2"];
+  ctx.lineWidth = width;
+  ctx.beginPath();
+}
 function drawCopyButton(top) {
   const L = lanes[state.gut];
   if (!L || L.type !== "session") return;
@@ -664,13 +699,8 @@ function drawCopyButton(top) {
     on = state.hover && state.hover.kind === "copyRef";
   ctx.fillStyle = colors.surface;
   ctx.fillRect(x - 6, y - 1, 6, HIDE + 2);
-  buttonFace(x + 0.5, y + 0.5, HIDE, HIDE, on);
-  ctx.strokeStyle = colors.border;
-  ctx.stroke();
+  headerButton(x, y, HIDE, on, 1.2);
   // Two sheets, one over the other: copy.
-  ctx.strokeStyle = on ? colors.ink : colors["ink-2"];
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
   ctx.roundRect(x + 4.5, y + 6.5, 6.5, 6.5, 1);
   ctx.stroke();
   ctx.beginPath();
@@ -686,12 +716,7 @@ function drawHideButton(top) {
   if (!L) return;
   const [x, y] = hideBox(L, L.y - top + AXIS),
     on = state.hover && state.hover.kind === "hide";
-  buttonFace(x + 0.5, y + 0.5, HIDE, HIDE, on);
-  ctx.strokeStyle = colors.border;
-  ctx.stroke();
-  ctx.strokeStyle = on ? colors.ink : colors["ink-2"];
-  ctx.lineWidth = 1.3;
-  ctx.beginPath();
+  headerButton(x, y, HIDE, on, 1.3);
   ctx.moveTo(x + 5.5, y + 5.5);
   ctx.lineTo(x + HIDE - 4.5, y + HIDE - 4.5);
   ctx.moveTo(x + HIDE - 4.5, y + 5.5);
@@ -701,20 +726,20 @@ function drawHideButton(top) {
 }
 function label(text, y, h, color = colors.ink, sub?, room = GUTTER - 18) {
   ctx.fillStyle = color;
-  ctx.font = "12px system-ui, -apple-system, sans-serif";
+  ctx.font = font(12);
   ctx.textBaseline = "middle";
   if (sub) {
-    ctx.fillText(ellipsize(text, room), 10, y + 10);
+    ctx.fillText(fitText(ctx, text, room), 10, y + 10);
     ctx.fillStyle = colors["ink-2"];
-    ctx.font = "11px system-ui, -apple-system, sans-serif";
-    ctx.fillText(ellipsize(sub, room), 10, y + 24);
-  } else ctx.fillText(ellipsize(text, room), 10, y + Math.min(h, CROW) / 2);
+    ctx.font = font(11);
+    ctx.fillText(fitText(ctx, sub, room), 10, y + 24);
+  } else ctx.fillText(fitText(ctx, text, room), 10, y + Math.min(h, CROW) / 2);
 }
 function drawGroup(L, y) {
   ctx.fillStyle = colors["surface-2"];
   ctx.fillRect(0, y, W, L.h);
   ctx.fillStyle = colors["ink-2"];
-  ctx.font = "600 10.5px system-ui, -apple-system, sans-serif";
+  ctx.font = font(10.5, 600);
   ctx.textBaseline = "middle";
   ctx.fillText(L.label.toUpperCase(), 10, y + L.h / 2 + 1);
   for (const d of [-1, 1]) {
@@ -723,12 +748,7 @@ function drawGroup(L, y) {
       h = state.hover;
     const on = can && h && h.kind === "step" && h.key === L.key && h.d === d;
     ctx.globalAlpha = can ? 1 : 0.4;
-    buttonFace(x + 0.5, by + 0.5, STEP, STEP, on);
-    ctx.strokeStyle = colors.border;
-    ctx.stroke();
-    ctx.strokeStyle = on ? colors.ink : colors["ink-2"];
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
+    headerButton(x, by, STEP, on, 1.4);
     const c = STEP / 2 + 0.5;
     ctx.moveTo(x + 4.5, by + c);
     ctx.lineTo(x + STEP - 3.5, by + c);
@@ -746,7 +766,7 @@ function drawGroup(L, y) {
 // the name leaves no room, the × after them.
 export const STEP = 16;
 export function stepBox(L, y, d): [number, number] {
-  ctx.font = "600 10.5px system-ui, -apple-system, sans-serif";
+  ctx.font = font(10.5, 600);
   const minus = Math.max(
     Math.ceil(10 + ctx.measureText(L.label.toUpperCase()).width + 8),
     GUTTER - HIDE - 16 - 2 * STEP - (L.solo ? HIDE + 4 : 0),
@@ -786,10 +806,7 @@ export const stepOk = (h) => {
 };
 function hline(y) {
   ctx.strokeStyle = colors.grid;
-  ctx.beginPath();
-  ctx.moveTo(0, Math.round(y) + 0.5);
-  ctx.lineTo(W, Math.round(y) + 0.5);
-  ctx.stroke();
+  segment(0, Math.round(y) + 0.5, W, Math.round(y) + 0.5);
 }
 export const repoCommits = (L) =>
   L.repos
@@ -908,29 +925,16 @@ function drawRepo(L, y) {
       ctx.setLineDash([]);
     }
     if (h >= 9 && x2 - x1 > 40) {
-      ctx.font = `${Math.min(11, h - 1)}px system-ui, -apple-system, sans-serif`;
+      ctx.font = font(Math.min(11, h - 1));
       ctx.fillStyle = colors.ink;
       const name = (L.repos ? p.r.split("/")[1] : "") + prNum(p) + " " + p.x;
-      ctx.fillText(ellipsize(name, x2 - x1 - 10), x1 + 4, yy + h / 2 + 0.5);
+      ctx.fillText(fitText(ctx, name, x2 - x1 - 10), x1 + 4, yy + h / 2 + 0.5);
     }
-    if ((state.sel >= 0 && p.k === state.sel) || (qm && qm.pr[i]) || (rl && rl.prs.has(i))) {
-      ctx.strokeStyle = colors.accent;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x1 - 2, yy - 2, x2 - x1 + 4, h + 4);
-      ctx.lineWidth = 1;
-    }
-    if (picked("pr", i)) {
-      ctx.strokeStyle = colors.ink;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x1 - 3.5, yy - 3.5, x2 - x1 + 7, h + 7);
-      ctx.lineWidth = 1;
-    }
-    if (state.hover && state.hover.kind === "pr" && state.hover.i === i) {
-      ctx.strokeStyle = colors.ink;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(x1 - 1.5, yy - 1.5, x2 - x1 + 3, h + 3);
-      ctx.lineWidth = 1;
-    }
+    if ((state.sel >= 0 && p.k === state.sel) || (qm && qm.pr[i]) || (rl && rl.prs.has(i)))
+      outline(colors.accent, 2, x1 - 2, yy - 2, x2 - x1 + 4, h + 4);
+    if (picked("pr", i)) outline(colors.ink, 2, x1 - 3.5, yy - 3.5, x2 - x1 + 7, h + 7);
+    if (state.hover && state.hover.kind === "pr" && state.hover.i === i)
+      outline(colors.ink, 1.5, x1 - 1.5, yy - 1.5, x2 - x1 + 3, h + 3);
   }
   // Commits.
   let last = -9;
@@ -945,12 +949,7 @@ function drawRepo(L, y) {
     last = x;
     ctx.fillStyle = selected ? colors.accent : c[4] >= 0 ? colors.ink : colors["ink-3"];
     ctx.fillRect(x - (selected ? 1 : 0.5), y + 4, selected ? 3 : 1.5, CROW - 8);
-    if (mine) {
-      ctx.strokeStyle = colors.ink;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(x - 3.5, y + 1.5, 8, CROW - 3);
-      ctx.lineWidth = 1;
-    }
+    if (mine) outline(colors.ink, 1.5, x - 3.5, y + 1.5, 8, CROW - 3);
   }
   // Releases.
   for (const i of repoRels(L)) {
@@ -1048,10 +1047,7 @@ function drawItem(L, y) {
   const lifeOn = markOn("life:" + t.key);
   if (lifeOn) {
     ctx.strokeStyle = colors.axis;
-    ctx.beginPath();
-    ctx.moveTo(x1, y + L.h / 2 + 0.5);
-    ctx.lineTo(x2, y + L.h / 2 + 0.5);
-    ctx.stroke();
+    segment(x1, y + L.h / 2 + 0.5, x2, y + L.h / 2 + 0.5);
   }
   ctx.fillStyle = colors[t.color];
   ctx.globalAlpha = 0.55;
@@ -1098,7 +1094,7 @@ function drawUsedItem(L, y) {
     if (x < GUTTER) continue;
     ctx.fillStyle = colors.ink;
     ctx.fillRect(x - 0.5, y + 2, 1.5, L.h - 4);
-    ctx.font = "11px system-ui, -apple-system, sans-serif";
+    ctx.font = font(11);
     ctx.textBaseline = "top";
     const w = ctx.measureText(t.items[m].n).width,
       tx = x + 5 + w > W - 4 ? x - 5 - w : x + 5;
@@ -1115,7 +1111,7 @@ const indOf = (s) => (S[s].d ? Math.min(S[s].d - 1, 3) * (GUTTER > 150 ? 10 : 4)
 // room, as its call rows are.
 const measureName = (m, top, h) => {
   if (GUTTER <= 150 || h < 12) return;
-  ctx.font = "10px system-ui, -apple-system, sans-serif";
+  ctx.font = font(10);
   ctx.fillStyle = colors["ink-3"];
   ctx.textAlign = "right";
   ctx.fillText(m[0].toUpperCase() + m.slice(1), GUTTER - 8, top + h / 2);
@@ -1123,7 +1119,7 @@ const measureName = (m, top, h) => {
 };
 const kindNames = (top, rh = RH) => {
   if (rh < 10) return;
-  ctx.font = "10px system-ui, -apple-system, sans-serif";
+  ctx.font = font(10);
   ctx.fillStyle = colors["ink-3"];
   ctx.textAlign = "right";
   VK.forEach((k, r) => ctx.fillText(KINDS[k].n, GUTTER - 8, top + r * rh + rh / 2));
@@ -1133,7 +1129,7 @@ const kindNames = (top, rh = RH) => {
 // their rows, under its name where the lane has room, else beside its
 // project; on a header of one line, left of the header's buttons.
 export function subsBox(L, y) {
-  ctx.font = "10.5px system-ui, -apple-system, sans-serif";
+  ctx.font = font(10.5);
   const text = `${L.open ? "▾" : "▸"} ${counted(L.agents.length, "subagent")}`,
     w = Math.ceil(ctx.measureText(text).width) + 12,
     below = L.h >= 46;
@@ -1187,13 +1183,7 @@ function drawCalls(top) {
         if (b > a && callh) ctx.fillRect(a, y + PROW + 2, b - a, callh + 2);
       }
       hline(y + L.h);
-      if (state.sel >= 0 && L.ss.includes(P[state.sel].s)) {
-        const p = P[state.sel],
-          x1 = Math.max(GUTTER, xOf(p.t)),
-          x2 = Math.max(x1 + 2, xOf(pEnd[state.sel]));
-        ctx.fillStyle = colors.band;
-        ctx.fillRect(x1, y + 1, x2 - x1, L.h - 2);
-      }
+      if (state.sel >= 0 && L.ss.includes(P[state.sel].s)) band(P[state.sel].t, pEnd[state.sel], y, L.h);
       continue;
     }
     if (L.type === "agent") {
@@ -1229,21 +1219,11 @@ function drawCalls(top) {
       }
       hline(y + L.h);
       // The selected turn, where it holds the subagent's calls.
-      if (state.sel >= 0 && P[state.sel].s === L.s && cs.some((i) => cP[i] === state.sel)) {
-        const p = P[state.sel],
-          x1 = Math.max(GUTTER, xOf(p.t)),
-          x2 = Math.max(x1 + 2, xOf(Math.max(pEnd[state.sel], agentEnd[g])));
-        ctx.fillStyle = colors.band;
-        ctx.fillRect(x1, y + 1, x2 - x1, L.h - 2);
-      }
+      if (state.sel >= 0 && P[state.sel].s === L.s && cs.some((i) => cP[i] === state.sel))
+        band(P[state.sel].t, Math.max(pEnd[state.sel], agentEnd[g]), y, L.h);
       // The subagent's turn open in the panel.
-      if (state.pick && state.pick.k === "aprompt" && AP[state.pick.i].g === g) {
-        const j = state.pick.i,
-          x1 = Math.max(GUTTER, xOf(AP[j].t)),
-          x2 = Math.max(x1 + 2, xOf(apEnd[j]));
-        ctx.fillStyle = colors.band;
-        ctx.fillRect(x1, y + 1, x2 - x1, L.h - 2);
-      }
+      if (state.pick && state.pick.k === "aprompt" && AP[state.pick.i].g === g)
+        band(AP[state.pick.i].t, apEnd[state.pick.i], y, L.h);
       continue;
     }
     const s = S[L.s];
@@ -1283,10 +1263,7 @@ function drawCalls(top) {
       ctx.strokeStyle = colors["ink-2"];
       ctx.lineWidth = 1;
       ctx.setLineDash([2, 2]);
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x, y + PROW / 2 - r);
-      ctx.stroke();
+      segment(x, y, x, y + PROW / 2 - r);
       ctx.setLineDash([]);
       ctx.beginPath();
       ctx.arc(x, y + PROW / 2, r, 0, 2 * Math.PI);
@@ -1297,13 +1274,7 @@ function drawCalls(top) {
       ctx.fillStyle = colors.band;
       ctx.fillRect(a, y + 1, Math.max(1, b - a), L.h - 2);
     }
-    if (state.sel >= 0 && P[state.sel].s === L.s) {
-      const p = P[state.sel],
-        x1 = Math.max(GUTTER, xOf(p.t)),
-        x2 = Math.max(x1 + 2, xOf(pEnd[state.sel]));
-      ctx.fillStyle = colors.band;
-      ctx.fillRect(x1, y + 1, x2 - x1, L.h - 2);
-    }
+    if (state.sel >= 0 && P[state.sel].s === L.s) band(P[state.sel].t, pEnd[state.sel], y, L.h);
   }
   const va = drawn.a,
     vb = drawn.b,
@@ -1428,10 +1399,7 @@ function drawSessionOverlay(L, y, s = L.s) {
       const x = Math.round(xOf(t)) + 0.5;
       if (x < GUTTER) continue;
       ctx.setLineDash([2, 2]);
-      ctx.beginPath();
-      ctx.moveTo(x, y + PROW * 0.55);
-      ctx.lineTo(x, y + L.h - 2);
-      ctx.stroke();
+      segment(x, y + PROW * 0.55, x, y + L.h - 2);
       ctx.setLineDash([]);
       ctx.beginPath();
       ctx.moveTo(x - 3.5, y + PROW * 0.2);
@@ -1466,19 +1434,7 @@ function drawSessionOverlay(L, y, s = L.s) {
     if (Math.abs(x - lastX) < 1 && !selected && !match) continue;
     lastX = x;
     if (p.k <= 2) {
-      ctx.strokeStyle = colors.ink;
-      ctx.globalAlpha = selected ? 0.9 : 0.22;
-      ctx.beginPath();
-      ctx.moveTo(Math.round(x) + 0.5, y + PROW);
-      ctx.lineTo(Math.round(x) + 0.5, y + L.h - 2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-      const hw = Math.min(7, PROW * 0.42);
-      ctx.beginPath();
-      ctx.moveTo(x - hw, y + 1);
-      ctx.lineTo(x + hw, y + 1);
-      ctx.lineTo(x, y + PROW - 1);
-      ctx.closePath();
+      promptMark(x, y, L.h, selected);
       if (p.k === 0) {
         ctx.fillStyle = selected ? colors.accent : colors.ink;
         ctx.fill();
@@ -1503,6 +1459,21 @@ function drawSessionOverlay(L, y, s = L.s) {
       ctx.lineWidth = 1;
     }
   }
+}
+// A prompt's mark at x on a lane at y, h high: a faint line down the lane,
+// strong where `on`, and the path of a ▼ on the prompts' row, left for the
+// caller to fill or stroke.
+function promptMark(x, y, h, on) {
+  ctx.strokeStyle = colors.ink;
+  ctx.globalAlpha = on ? 0.9 : 0.22;
+  segment(Math.round(x) + 0.5, y + PROW, Math.round(x) + 0.5, y + h - 2);
+  ctx.globalAlpha = 1;
+  const hw = Math.min(7, PROW * 0.42);
+  ctx.beginPath();
+  ctx.moveTo(x - hw, y + 1);
+  ctx.lineTo(x + hw, y + 1);
+  ctx.lineTo(x, y + PROW - 1);
+  ctx.closePath();
 }
 // The agent's messages, on the prompts' row: a tick each, half the row's
 // height, the row's whole height where it answered. The lane's n prompts in
@@ -1534,26 +1505,14 @@ function drawAgentOverlay(L, y) {
   const js = agentPromptsOf[L.a],
     k0 = lowerBound(js, drawn.a, (j) => AP[j].t);
   drawMessages(js.length, (q) => AP[js[q]], k0, y);
-  const fill = apKind >= 0 ? colors.kinds[apKind] : colors["ink-2"],
-    hw = Math.min(7, PROW * 0.42);
+  const fill = apKind >= 0 ? colors.kinds[apKind] : colors["ink-2"];
   let lastX = -9;
   for (let q = k0; q < js.length && AP[js[q]].t <= drawn.b; q++) {
     const x = xOf(AP[js[q]].t),
       on = picked("aprompt", js[q]);
     if ((Math.abs(x - lastX) < 1 || !markOn("aprompt")) && !on) continue;
     lastX = x;
-    ctx.strokeStyle = colors.ink;
-    ctx.globalAlpha = on ? 0.9 : 0.22;
-    ctx.beginPath();
-    ctx.moveTo(Math.round(x) + 0.5, y + PROW);
-    ctx.lineTo(Math.round(x) + 0.5, y + L.h - 2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.beginPath();
-    ctx.moveTo(x - hw, y + 1);
-    ctx.lineTo(x + hw, y + 1);
-    ctx.lineTo(x, y + PROW - 1);
-    ctx.closePath();
+    promptMark(x, y, L.h, on);
     ctx.fillStyle = on ? colors.accent : fill;
     ctx.fill();
   }
