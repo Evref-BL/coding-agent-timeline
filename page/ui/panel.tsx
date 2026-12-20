@@ -3,7 +3,6 @@ import { env } from "../environment.ts";
 // turn selected, or what a click picked, a commit, a call or a session.
 
 import { Fragment, type ComponentChildren } from "preact";
-import { ChangeButton, ChangedNote } from "./change.tsx";
 import { render } from "./render.ts";
 import {
   D,
@@ -96,10 +95,10 @@ import {
 import { typed } from "../controls.ts";
 import { filterCount } from "../filter.ts";
 import { looksLikeRef, parseRef } from "../refs.ts";
-import { PickView } from "./picks.tsx";
+import { PickView, TargetNotes, TargetTools } from "./picks.tsx";
 import {
   AllFoundLanes,
-  Answer,
+  AnswerSection,
   BarRow,
   Calls,
   ClickRow,
@@ -109,13 +108,9 @@ import {
   Files,
   KindBars,
   LaneSet,
-  MarkButton,
   MarkersInView,
-  MarkersOn,
   Messages,
   OpenRow,
-  RefButton,
-  RefShown,
   Section,
   Subagents,
   failMessage,
@@ -850,35 +845,15 @@ function Turn({ k }: { k: number }) {
         <button class="btn" id="zt" onClick={(e) => keepFocus(e.currentTarget, "same", () => select(k, true))}>
           Zoom to turn
         </button>
-        <MarkButton t={here} />
-        <RefButton t={here} />
-        <ChangeButton t={here} />
-        <button
-          class="btn"
-          id="cl"
-          title="Close it (Esc, which clears the other highlights too)"
-          onClick={(e) => keepFocus(e.currentTarget, "other", closeTurn)}
-        >
-          Close
-        </button>
+        <TargetTools t={here} close={closeTurn} />
       </div>
-      <RefShown t={here} />
-      <ChangedNote t={here} />
-      <MarkersOn id="t-markers" t={here} />
+      <TargetNotes id="t-markers" t={here} />
       {/* Its boxes that scroll are the turn's own: another turn's start at their top. */}
       <div class="text" key={k}>
         {p.x ? p.x : leftOut("prompts") ? <span class="meta">Text left out of this export</span> : ""}
       </div>
       <Messages id="t-msgs" p={p} kind="msg" k={k} tip="What the agent wrote before its last call in the turn" />
-      <Section id="t-answer" title="Answer" tip="What the agent wrote after its last call in the turn">
-        {p.a ? (
-          <Answer key={k} p={p} kind="msg" k={k} />
-        ) : (
-          <p class="meta">
-            {leftOut("answers") ? "Left out of this export." : "None: the agent wrote nothing after its last call."}
-          </p>
-        )}
-      </Section>
+      <AnswerSection id="t-answer" p={p} kind="msg" k={k} />
       <div class="facts">
         <Fact label="Turn">{fmtDur(pEnd[k] - p.t)}</Fact>
         <div>

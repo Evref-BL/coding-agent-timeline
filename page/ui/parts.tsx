@@ -29,6 +29,7 @@ import {
   pEnd,
   UNTOLD,
   allUntold,
+  leftOut,
   none,
 } from "../data.ts";
 import { apiReason, dateOf, dfFull, dfSec, fmtN, fmtWork } from "../format.ts";
@@ -592,6 +593,35 @@ export function Answer({ p, kind, k }: { p: Prompt | AgentPrompt; kind: "msg" | 
     </div>
   );
 }
+/** The section of the answer to `p`, the agent's or a subagent's as `kind`
+ * says: what it wrote after its last call in the turn, or why there is none. */
+export const AnswerSection = ({
+  id,
+  p,
+  kind,
+  k,
+}: {
+  id: string;
+  p: Prompt | AgentPrompt;
+  kind: "msg" | "amsg";
+  k: number;
+}) => (
+  <Section
+    id={id}
+    title="Answer"
+    tip={`What the ${kind === "msg" ? "agent" : "subagent"} wrote after its last call in the turn`}
+  >
+    {p.a ? (
+      <Answer key={k} p={p} kind={kind} k={k} />
+    ) : (
+      <p class="meta">
+        {leftOut("answers")
+          ? "Left out of this export."
+          : `None: ${kind === "msg" ? "the agent" : "it"} wrote nothing after its last call.`}
+      </p>
+    )}
+  </Section>
+);
 
 /** The subagents a turn told, `js` their first prompts, each opening its
  * turn. */

@@ -6,6 +6,7 @@
 import { Fragment, type ComponentChildren } from "preact";
 import { ChangeButton, ChangedNote } from "./change.tsx";
 import type { Picked } from "../../lib/data.ts";
+import type { Target } from "../refs.ts";
 import {
   AG,
   AP,
@@ -64,7 +65,7 @@ import { releaseOf, releaseParts } from "../draw.ts";
 import { PICK_STEPS, REPORTS, closePick, pick, pickSiblings, pickTurn, reportCommand, stepPick } from "../picks.ts";
 import { fitLanes, sessionLane } from "../layout.ts";
 import {
-  Answer,
+  AnswerSection,
   Calls,
   Copy,
   Count,
@@ -502,15 +503,7 @@ function apromptShown(q: Picked, turn: number): Shown {
           k={q.i}
           tip="What the subagent wrote before its last call in the turn"
         />
-        <Section id="v-aanswer" title="Answer" tip="What the subagent wrote after its last call in the turn">
-          {p.a ? (
-            <Answer p={p} kind="amsg" k={q.i} />
-          ) : (
-            <p class="meta">
-              {leftOut("answers") ? "Left out of this export." : "None: it wrote nothing after its last call."}
-            </p>
-          )}
-        </Section>
+        <AnswerSection id="v-aanswer" p={p} kind="amsg" k={q.i} />
         <Calls id="v-acalls" calls={calls} />
         {turn >= 0 && <TurnSection k={turn} title="The session's turn" />}
       </>
@@ -706,6 +699,35 @@ function PickLanes({ q }: { q: Picked }) {
 
 const forgeOf = (u: string) => (u.startsWith("https://github.com/") ? "GitHub" : "GitLab");
 
+// What the view of a pick or of a turn offers of its target `t`, here beside
+// what imports change.tsx already: parts.tsx importing it would run it first.
+/** The buttons at the end of the view's row: a marker, a reference, a change
+ * and Close, which `close` does. */
+export const TargetTools = ({ t, close }: { t: Target; close: () => void }) => (
+  <>
+    <MarkButton t={t} />
+    <RefButton t={t} />
+    <ChangeButton t={t} />
+    <button
+      class="btn"
+      id="cl"
+      title="Close it (Esc, which clears the other highlights too)"
+      onClick={(e) => keepFocus(e.currentTarget, "other", close)}
+    >
+      Close
+    </button>
+  </>
+);
+/** What the view says under its row of the target `t`: its reference, its
+ * change and its markers, in the section `id`. */
+export const TargetNotes = ({ id, t }: { id: string; t: Target }) => (
+  <>
+    <RefShown t={t} />
+    <ChangedNote t={t} />
+    <MarkersOn id={id} t={t} />
+  </>
+);
+
 /** The view of what `q` picks: its title, its steps to the one before and
  * after, its link, turn, zoom and Close, its lanes, figures and the rest. */
 export function PickView({ q }: { q: Picked }) {
@@ -787,21 +809,9 @@ export function PickView({ q }: { q: Picked }) {
             Fit session
           </button>
         )}
-        <MarkButton t={q} />
-        <RefButton t={q} />
-        <ChangeButton t={q} />
-        <button
-          class="btn"
-          id="cl"
-          title="Close it (Esc, which clears the other highlights too)"
-          onClick={(e) => keepFocus(e.currentTarget, "other", closePick)}
-        >
-          Close
-        </button>
+        <TargetTools t={q} close={closePick} />
       </div>
-      <RefShown t={q} />
-      <ChangedNote t={q} />
-      <MarkersOn id="v-markers" t={q} />
+      <TargetNotes id="v-markers" t={q} />
       <PickLanes q={q} />
       <div class="facts">{shown.facts}</div>
       {/* The pick's own: its boxes that scroll start at their top on another. */}
