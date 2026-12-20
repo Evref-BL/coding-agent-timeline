@@ -22,9 +22,12 @@ export interface TimelineOptions {
    * seconds since 1970. The line moves as the host gives it to `setTime`. */
   onTime?: (time: number) => void;
   /** Takes whether the person has something open that new data would close:
-   * a popover, a dialog, Align, the film or the picture of a moment. A host
-   * that replaces the data waits for false. */
+   * a popover, a dialog, Align or the film. A host that replaces the data
+   * waits for false. The replay stays open with new data. */
   onBusy?: (busy: boolean) => void;
+  /** Whether the data grows with the present, as the live page's does: while
+   * the range ends after the data was built, the replay follows the present. */
+  live?: boolean;
   /** Empty elements to show surfaces in from the start; a surface given no
    * element is left out. */
   surfaces?: Partial<Record<TimelineSurface, HTMLElement | null | undefined>>;
@@ -59,4 +62,4 @@ export interface Core {
   resume(carried: Carried): void;
 }
 /** @internal What a core hands the one replacing it. */
-export type Carried = { readonly view: object; readonly q: string };
+export type Carried = { readonly view: object; readonly q: string; readonly replay?: object | null };

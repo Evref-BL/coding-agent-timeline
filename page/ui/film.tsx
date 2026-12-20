@@ -5,16 +5,26 @@ import { env } from "../environment.ts";
 
 import type { ComponentChildren } from "preact";
 import { signal } from "@preact/signals";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PageData } from "../../lib/data.ts";
 import { blankedWhole } from "../../lib/redact.ts";
 import { REPORT } from "../data.ts";
 import { $ } from "../dom.ts";
 import { opens } from "../open.ts";
-import { exportHtml, makeExport, saveExport } from "../export.ts";
+import { exportHtml, saveExport } from "../export.ts";
 import { filmOf, positionOf, storyOf, timeOf, type Film } from "../film.ts";
 import { copyLink, keepName, linking, nameKnown, sharedRedactor } from "../links.ts";
-import { coloursOf, drawPart, heightOf, pictureInWords, SIZE, stageEnd, type Look, type Part } from "../picture.ts";
+import {
+  coloursOf,
+  drawPart,
+  frameOf,
+  heightOf,
+  pictureInWords,
+  SIZE,
+  stageEnd,
+  type Look,
+  type Part,
+} from "../picture.ts";
 import { colorsRead } from "../state.ts";
 import { videoOf } from "../video.ts";
 import { render } from "./render.ts";
@@ -29,6 +39,8 @@ interface Shown {
   length?: number;
   /** Whether it plays as it opens. */
   play?: boolean;
+  /** The time it opens at, in milliseconds since 1970, else its start. */
+  at?: number;
 }
 const shown = signal<Shown | null>(null);
 opens(shown);
@@ -37,8 +49,8 @@ let back: HTMLElement | null = null;
 /** The video being made, which closing the film stops. */
 let making: AbortController | null = null;
 
-/** Shows the film of `data`, an export, over the page, playing where `play` says. */
-export function openFilm(data: PageData, from: HTMLElement | null = null, play = false) {
+/** Shows the film of `data`, an export, over the page, at `at`, playing where `play` says. */
+export function openFilm(data: PageData, from: HTMLElement | null = null, play = false, at?: number) {
   env.adopt($("filmView"), from);
   closePopover("exp");
   back = from;
@@ -46,7 +58,7 @@ export function openFilm(data: PageData, from: HTMLElement | null = null, play =
   // shows the film does not tell whose it is either.
   const { who: _who, ...blanked } = blankedWhole(data, sharedRedactor());
   const film = blanked.init?.film;
-  shown.value = { id: ++opened, data: blanked, title: film?.title || titleOf(blanked), length: film?.length, play };
+  shown.value = { id: ++opened, data: blanked, title: film?.title || titleOf(blanked), length: film?.length, play, at };
 }
 
 /** Takes the film away, and stops the video being made. */
@@ -144,6 +156,7 @@ function FilmDialog({ s }: { s: Shown }) {
     }
   }, [saving]);
   const story = useMemo(() => storyOf(s.data), [s]);
+  const startAt = useMemo(() => (s.at === undefined ? undefined : () => s.at!), [s]);
   const film = useMemo(() => filmOf(story, length && length * 1000), [story, length]);
 
   const done = () => {
@@ -252,30 +265,42 @@ function FilmDialog({ s }: { s: Shown }) {
         label={`The film of ${look.title}, whose transcript is below`}
         told
         playing={s.play}
+        at={startAt}
       />
     </dialog>
   );
 }
 
 const SPEEDS = [0.5, 1, 2, 4];
+/** How far behind its end a live film may be, in milliseconds, before it plays faster to keep up. */
+const CATCH_MS = 3000;
 
 const PARTS: Part[] = ["top", "stage", "bottom"];
 
 /** The player that plays, if one does. */
 const playingNow = signal<symbol | null>(null);
 
+/** How large the picture is drawn in a box `width` pixels wide: at full size
+ * from a video's width, and at 0.7 of it at the least. */
+const scaleIn = (width: number) => Math.min(Math.max(width / SIZE.width, 0.7), 1);
+
 /** Draws a film's picture at a position in the box of its parts, a part on
- * each canvas, with as many pixels as the screen shows of it. The stage's
- * canvas is as tall as what is in view of it, drawn from where the box is
- * scrolled to: a canvas as tall as a long stage would be too large to draw. */
-function paint(box: HTMLElement | null, film: Film, look: Look, position: number, end: number) {
-  const shown = box?.clientWidth;
-  if (!box || !shown) return;
+ * each canvas, with as many pixels as the screen shows of it. The picture is
+ * the box's size: its stage fits in every card there is at that position, and
+ * scrolls only where they do not fit at the smallest they get. The stage's canvas is as tall as what
+ * is in view of it, drawn from where the box is scrolled to: a canvas as tall
+ * as a long stage would be too large to draw. */
+function paint(box: HTMLElement | null, film: Film, look: Look, position: number) {
+  const shown = box?.clientWidth,
+    room = box?.clientHeight;
+  if (!box || !shown || !room) return;
   const [top, stage, bottom] = PARTS.map((part) => box.querySelector<HTMLCanvasElement>(`[data-part="${part}"]`)!);
+  const at = Math.min(position, film.length),
+    css = scaleIn(shown),
+    frame = frameOf(shown / css, room / css),
+    end = stageEnd(film, frame, at);
   const ratio = env.window.devicePixelRatio || 1,
-    width = Math.round(shown * ratio),
-    css = shown / SIZE.width,
-    at = Math.min(position, film.length);
+    width = Math.round(shown * ratio);
   // Each part is a whole number of the page's pixels tall, so that they meet
   // with no seam, and all three no taller than the picture: rounded at their
   // edges, the last one down.
@@ -296,8 +321,8 @@ function paint(box: HTMLElement | null, film: Film, look: Look, position: number
     }
     canvas.style.height = `${high}px`;
     const context = canvas.getContext("2d")!;
-    context.setTransform(width / SIZE.width, 0, 0, (height * css) / high, 0, 0);
-    drawPart(context, part, film, at, look, end, from / css, high / css);
+    context.setTransform(width / frame.width, 0, 0, (height * css) / high, 0, 0);
+    drawPart(context, part, film, at, look, frame, end, from / css, high / css);
   };
   const above = tall("top"),
     below = tall("bottom"),
@@ -323,12 +348,35 @@ interface Played {
   onAt?: (time: number) => void;
   /** Whether its transcript is under it. */
   told?: boolean;
-  /** Whether it plays as it comes. */
+  /** Whether it plays as it comes, and how fast. */
   playing?: boolean;
+  speed?: number;
+  /** Whether it follows the present: at its end, it waits for what comes, rather than stopping. */
+  follows?: boolean;
+  /** Whether it starts live: it keeps up with what comes, as it does once it reaches its end. */
+  live?: boolean;
+  /** Takes whether it plays, how fast, and whether it is live, as they change. */
+  onState?: (playing: boolean, speed: number, live: boolean) => void;
+  /** More controls, after its own. */
+  children?: ComponentChildren;
 }
 
 /** A film's picture, which leaves nothing out, and its controls. */
-export function Player({ film, look, label, said, at, onAt, told, playing: playsFirst = false }: Played) {
+export function Player({
+  film,
+  look,
+  label,
+  said,
+  at,
+  onAt,
+  told,
+  playing: playsFirst = false,
+  speed: first = 1,
+  follows = false,
+  live: livesFirst = false,
+  onState,
+  children,
+}: Played) {
   const startOf = (of: Film) => (at === undefined ? 0 : positionOf(of, at()));
   // Another cut of the same work starts over, or at the time it was at.
   const [cut, setCut] = useState(() => ({ film, start: startOf(film) }));
@@ -339,7 +387,7 @@ export function Player({ film, look, label, said, at, onAt, told, playing: plays
     setPosition(start);
   }
   const [playing, setPlaying] = useState(playsFirst);
-  // One plays at a time: Moment's pauses as the film's plays.
+  // One plays at a time: the replay pauses as the film plays.
   const [me] = useState(() => Symbol("player"));
   const other = playingNow.value;
   useEffect(() => {
@@ -353,41 +401,52 @@ export function Player({ film, look, label, said, at, onAt, told, playing: plays
     const now = playingNow.peek();
     if (playing && now !== null && now !== me) setPlaying(false);
   }, [other, playing, me]);
-  const [speed, setSpeed] = useState(1);
+  const [speed, setSpeed] = useState(first);
   const parts = useRef<HTMLDivElement>(null);
-  const end = useMemo(() => stageEnd(film), [film]);
-  const latestRef = useRef({ film, look, position, end });
+  const latestRef = useRef({ film, look, position });
   const ended = position >= film.length;
+  // Live, from when it reaches its end until it is moved or paused: what comes
+  // in the meantime plays faster, the further it is behind.
+  const [chasing, setChasing] = useState(livesFirst);
+  const live = chasing && playing;
+  useEffect(() => {
+    if (ended && follows && playing) setChasing(true);
+  }, [ended, follows, playing]);
+  useEffect(() => onState?.(playing, speed, live), [onState, playing, speed, live]);
   useEffect(() => {
     if (!playing) return;
     let before = performance.now(),
-      live = true;
+      going = true;
     const next = (now: number) => {
-      if (!live) return;
+      if (!going) return;
       const passed = Math.min(now - before, 250);
       before = now;
-      setPosition((p) => Math.min(p + passed * speed, film.length));
+      setPosition((p) => {
+        const behind = film.length - p;
+        return Math.min(p + passed * speed * (chasing ? Math.max(1, behind / CATCH_MS) : 1), film.length);
+      });
       env.requestAnimationFrame(next);
     };
     env.requestAnimationFrame(next);
     return () => {
-      live = false;
+      going = false;
     };
-  }, [playing, speed, film]);
+  }, [playing, speed, film, chasing]);
+  // Where it follows the present, it waits at its end for what comes; a live one always does.
   useEffect(() => {
-    if (ended) setPlaying(false);
-  }, [ended]);
+    if (ended && !follows && !chasing) setPlaying(false);
+  }, [ended, follows, chasing]);
   useLayoutEffect(() => {
-    latestRef.current = { film, look, position, end };
-    paint(parts.current, film, look, position, end);
-  }, [film, look, position, end]);
+    latestRef.current = { film, look, position };
+    paint(parts.current, film, look, position);
+  }, [film, look, position]);
   // Only a move tells the time: a cut that does not reach the time keeps it, for the next.
   useEffect(() => {
     if (position !== cut.start) onAt?.(timeOf(film, position));
   }, [film, position, onAt, cut]);
   const repaint = () => {
-    const { film, look, position, end } = latestRef.current;
-    paint(parts.current, film, look, position, end);
+    const { film, look, position } = latestRef.current;
+    paint(parts.current, film, look, position);
   };
   useLayoutEffect(() => {
     const observer = new env.ResizeObserver(repaint);
@@ -395,11 +454,17 @@ export function Player({ film, look, label, said, at, onAt, told, playing: plays
     return () => observer.disconnect();
   }, []);
   const play = () => {
-    if (ended) setPosition(0);
+    if (ended && !follows) setPosition(0);
+    if (playing) setChasing(false);
     setPlaying(!playing);
   };
+  // A move by hand leaves the present.
+  const seek = useCallback((to: number) => {
+    setChasing(false);
+    setPosition(to);
+  }, []);
   // The transcript stays as it is while the film plays.
-  const transcript = useMemo(() => told && <Transcript film={film} onSeek={setPosition} />, [film, told]);
+  const transcript = useMemo(() => told && <Transcript film={film} onSeek={seek} />, [film, told, seek]);
   return (
     <div class="film">
       <div class="picture">
@@ -435,9 +500,11 @@ export function Player({ film, look, label, said, at, onAt, told, playing: plays
           max={Math.ceil(film.length)}
           step={100}
           value={position}
-          onInput={(e) => setPosition(Math.min(Number(e.currentTarget.value), film.length))}
+          onInput={(e) => seek(Math.min(Number(e.currentTarget.value), film.length))}
         />
-        <span class="note length">{`${minutes(position)} / ${minutes(film.length)}`}</span>
+        <span class="note length" title={live ? "It keeps up with what comes" : undefined}>
+          {live ? "Live" : `${minutes(position)} / ${minutes(film.length)}`}
+        </span>
         <label>
           {"Speed "}
           <select value={String(speed)} onChange={(e) => setSpeed(Number(e.currentTarget.value))}>
@@ -446,6 +513,7 @@ export function Player({ film, look, label, said, at, onAt, told, playing: plays
             ))}
           </select>
         </label>
+        {children}
       </div>
       {transcript}
     </div>
@@ -563,11 +631,9 @@ function minutes(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/** Puts the film's dialog in its place, shown while there is a film, and Play beside the range. */
+/** Puts the film's dialog in its place, shown while there is a film. */
 export function mountFilm() {
   render(<FilmView />, $("filmView"));
-  // The film of what is in view, as Export would hold it.
-  $("playBtn").onclick = () => openFilm(makeExport().data, $("playBtn"), true);
 }
 // A surface taken out takes the film away, closed, and stops its video.
 env.onLeave(closeFilm);

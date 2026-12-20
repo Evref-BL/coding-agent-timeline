@@ -238,10 +238,11 @@ function Contents() {
           class="btn"
           id="expFilm"
           disabled={changed}
-          title="Play what it holds as a film, to save as a video or share"
+          aria-haspopup="dialog"
+          title="Save what it holds as a film: a video, or a page or a link that opens on it"
           onClick={() => openFilm(d, $("expBtn"))}
         >
-          Play
+          Film…
         </button>
         <button
           class="btn"

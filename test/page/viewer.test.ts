@@ -24,6 +24,7 @@ declare global {
     embeddedCreate: (options: TimelineOptions) => Timeline;
     fixtureData: unknown;
     generatedData: unknown;
+    liveData?: unknown;
     retiredCanvas: WeakRef<HTMLCanvasElement>;
     hostKeys: string[];
     cspErrors: string[];
@@ -1384,20 +1385,63 @@ test.describe("with a finger", () => {
   });
 });
 
-test("a picture of a moment closes as its surface goes", async ({ page }) => {
+test("the replay closes as its surface goes", async ({ page }) => {
   await page.evaluate(() => {
     window.embeddedOne = window.embeddedCreate({ data: window.fixtureData });
     window.embeddedOne.mount("page", document.getElementById("one")!);
   });
   const one = page.locator("#one");
-  await one.locator("#momentBtn").click();
-  await one.locator('#moment [data-a="play"]').click();
+  await one.locator("#replayBtn").click();
+  await one.locator('#replay [data-a="play"]').click();
   await page.evaluate(() => {
     window.embeddedOne.unmount("page");
     window.embeddedOne.mount("page", document.getElementById("one")!);
   });
-  await expect(one.locator("#moment")).toBeHidden();
-  await expect(one.locator("#momentBtn")).toHaveAttribute("aria-pressed", "false");
+  await expect(one.locator("#replay")).toBeHidden();
+  await expect(one.locator("#replayBtn")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("the replay stays open with new data, where it was", async ({ page }) => {
+  await page.evaluate(() => {
+    window.embeddedOne = window.embeddedCreate({ data: window.fixtureData });
+    window.embeddedOne.mount("page", document.getElementById("one")!);
+  });
+  const one = page.locator("#one"),
+    position = one.locator("#replay").getByLabel("Position");
+  await one.locator("#replayBtn").click();
+  await position.fill("4000");
+  await page.evaluate(() => window.embeddedOne.replaceData(window.fixtureData));
+  await expect(one.locator("#replay")).toBeVisible();
+  await expect(one.locator("#replayBtn")).toHaveAttribute("aria-pressed", "true");
+  await expect(position).toHaveValue("4000");
+});
+
+test("a live replay keeps up with the present, through new data", async ({ page }) => {
+  await page.evaluate(() => {
+    window.busy = [];
+    window.embeddedOne = window.embeddedCreate({
+      data: window.fixtureData,
+      live: true,
+      onBusy: (busy) => window.busy.push(busy),
+    });
+    window.embeddedOne.mount("page", document.getElementById("one")!);
+    // Data built a minute before the range ends: the range follows the present.
+    const built = new Date((window.embeddedOne.getView().to - 60) * 1000).toISOString();
+    window.liveData = { ...(window.fixtureData as object), built };
+    window.embeddedOne.replaceData(window.liveData);
+  });
+  const one = page.locator("#one"),
+    length = one.locator("#replay .length");
+  await one.locator("#replayBtn").click();
+  // It opens at the end, playing, and waits there for what comes.
+  await expect(one.locator('#replay [data-a="play"]')).toHaveText("Pause");
+  await expect(length).toHaveText("Live");
+  await page.evaluate(() => window.embeddedOne.replaceData(window.liveData!));
+  await expect(one.locator("#replay")).toBeVisible();
+  // It plays what came since the data before was built, and is live again.
+  await expect(length).toHaveText("Live", { timeout: 10_000 });
+  // It is no one thing open that new data would close.
+  expect(await page.evaluate(() => window.busy)).toEqual([]);
 });
 
 test("a host is told while the person has something open that new data would close", async ({ page }) => {
@@ -1417,14 +1461,12 @@ test("a host is told while the person has something open that new data would clo
   expect(await told()).toEqual([true]);
   await one.locator('#filmView [data-a="close"]').click();
   await expect.poll(told).toEqual([true, false]);
-  // New data closes the picture of a moment, and says nothing is open.
-  await one.locator("#momentBtn").click();
-  await expect.poll(told).toEqual([true, false, true]);
+  // The replay stays open with new data: it is no such thing.
+  await one.locator("#replayBtn").click();
   await page.evaluate(() => window.embeddedOne.replaceData(window.fixtureData));
-  await expect(one.locator("#moment")).toBeHidden();
-  await expect.poll(told).toEqual([true, false, true, false]);
+  await expect(one.locator("#replay")).toBeVisible();
   await one.locator("#alignBtn").click();
-  await expect.poll(told).toEqual([true, false, true, false, true]);
+  await expect.poll(told).toEqual([true, false, true]);
 });
 
 test("a host is told of what the data opens on, as the film it asks for", async ({ page }) => {

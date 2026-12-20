@@ -1,6 +1,7 @@
 // What a person has open that new data would close: a popover, a dialog, the
-// film, the picture of a moment, Align, the chance to bring a marker back. A host that replaces the data waits until
-// none is open, so as not to close it under them.
+// film, Align, the chance to bring a marker back. A host that replaces the
+// data waits until none is open, so as not to close it under them. The
+// replay is not one: the core that shows new data opens it again.
 
 import { computed, signal, type ReadonlySignal } from "@preact/signals";
 

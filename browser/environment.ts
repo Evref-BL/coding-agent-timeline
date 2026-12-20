@@ -57,6 +57,8 @@ export interface Environment {
   /** The service the page may share by a link with; none in an embed, whose
    * host says what it reaches. */
   share: string | null;
+  /** Whether its data grows with the present, as the live page's does. */
+  live: boolean;
   /** An element of the page by its id, wherever its region is. */
   byId(id: string): HTMLElement | null;
   query<E extends Element = HTMLElement>(selector: string): E | null;
@@ -152,6 +154,7 @@ export interface EnvironmentOptions {
   exportPage: (data: PageData) => Promise<string>;
   preview?: (container: HTMLElement, data: PageData) => () => void;
   share?: string | null;
+  live?: boolean;
 }
 
 /** Each core owns its effects; even a partially initialized one can be disposed. */
@@ -212,6 +215,7 @@ export function environment(options: EnvironmentOptions): Environment {
     exportPage: options.exportPage,
     preview: options.preview,
     share: options.share ?? null,
+    live: options.live ?? false,
     byId(id) {
       for (const { root } of roots.all()) {
         const got = root.getElementById(id);

@@ -39,9 +39,9 @@ in its code:
 ## The header
 
 The header holds the title, the line that counts all the data, and the
-controls: the range and **Play** beside it, the zoom, the rows' height, the
+controls: the range and **Replay** beside it, the zoom, the rows' height, the
 project, the filter, the search, and the buttons the sections below detail,
-such as **Locations**, **Align**, **Moment**, **Order** and **Export**. The
+such as **Locations**, **Align**, **Order** and **Export**. The
 button beside ‹ › folds it, and the counts, the legend and the range strip
 under it, into its title line. The page remembers it.
 
@@ -564,22 +564,30 @@ with no known price counts $0 along cost, and the row says how many there
 are. The order then puts the most tokens or the costliest first. It compares
 what like work consumed, and what each had done after the same amount.
 
-## Moment
+## Replay
 
-**Moment** shows a picture of what is in view at one moment, in place of the
-timeline: the sessions and their subagents at work, the resources their calls
-go to, such as Pharo images, the calls that run, and what was just said. It is
-the picture of the [film](#play-it-as-a-film).
+**Replay**, beside the range, shows what is in view as it happened, in place
+of the timeline: the sessions and their subagents at work, the resources their
+calls go to, such as Pharo images, the calls that run, and what was just said.
+The counts and the legend give it their room. It is the picture of the
+[film](#save-it-as-a-film).
 
-- Point at the timeline and press P: the picture shows that moment. The button
-  shows the start of the range.
+- The button opens it at the start of the range. Point at the timeline and
+  press P to open it at that moment.
 - **Play** goes on from there to the end of the range. Waits are cut short, as
   in the film.
 - Move the range, or change the filters, the projects or the lanes shown, and
-  the picture follows, at the same time. The legend's marks are the
-  timeline's: the picture shows every call.
+  the replay follows, at the same time. The legend's marks are the
+  timeline's: the replay shows every call.
+- A session is in the picture while it works, and for an hour after. So is a
+  resource while it is used. A subagent leaves once it is done, and its
+  session counts it. A resource sits beside the sessions that call it.
+- The picture takes all its room. Its cards shrink to fit, down to half their
+  size. Past that, the picture scrolls between its header and its captions.
+- **Film…** saves what it shows as a film.
 
-**Moment**, P or Esc leaves.
+**Replay**, P or Esc leaves. On the [live page](live-page.md), Replay opens at
+the present and plays. Its time says Live while it keeps up with what comes.
 
 ## Order
 
@@ -684,20 +692,19 @@ text, the panel says so.
 An agent makes the same changes with
 [`page --changes`](agent-access.md#page).
 
-### Play it as a film
+### Save it as a film
 
-**Play**, beside the range or in the Export dialog, plays what is in view as a
+**Film…**, in the replay or in the Export dialog, plays what is in view as a
 film: the sessions and their subagents at work, what each one calls, the
 resources the calls go to, such as Pharo images, and the commits and pull
 requests the sessions made. What was said comes as captions, as many as there
 is time to read. The film holds only what the export holds, blanked as a link
 is: a part left out in the dialog is not in the film either.
 
-The page shows every session, subagent and resource, and every commit and
-pull request made so far. Where they do not fit, the picture scrolls between
-its header and its captions, which stay in view. A video has one size: it
-leaves out the sessions and resources that rested the longest, and says how
-many, and lists only the last commits and pull requests.
+The page shows the picture as the [replay](#replay) does: as large as its
+room, with every card on it at that time, and the last commits and pull
+requests, as many as fit. A video has one size: it leaves out the sessions and
+resources that rested the longest, and says how many.
 
 - **Length** makes the film last as long as you choose. By default it takes
   the time needed to read the captions, and 3 minutes at most.

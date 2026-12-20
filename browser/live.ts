@@ -139,7 +139,7 @@ function show(got: LiveAnswer) {
   built = Date.now() / 1000;
   try {
     if (!timeline) {
-      timeline = mountTimeline(host, { data: got.data, onView, onBusy });
+      timeline = mountTimeline(host, { data: got.data, onView, onBusy, live: true });
       // From the time asked for, to now.
       end = Date.now() / 1000;
       timeline.setView({ from: Math.min(got.since, end - 3600), to: end, ref: null });

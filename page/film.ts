@@ -338,8 +338,9 @@ const readMs = (text: string) => Math.min(Math.max(1400 + 38 * text.length, 2200
 /** How long a caption is there at least, for who reads fast. */
 const leastMs = ({ text }: Said) => readMs(text) * 0.55;
 
-/** Tells a story in a time of one's choosing, else in the time it takes to follow it, when that is not too long. */
-export function filmOf(story: Story, length?: number): Film {
+/** Tells a story in a time of one's choosing, else in the time it takes to
+ * follow it: when that is not too long, unless `whole` says to take it all. */
+export function filmOf(story: Story, length?: number, whole = false): Film {
   const said = story.said.map((each) => ({ ...each, text: cut(each.text) }));
   const times = [
     ...new Set([
@@ -380,11 +381,11 @@ export function filmOf(story: Story, length?: number): Film {
   const natural = end + rest;
   // Asked for a time, it all goes faster, or slower, but for the last picture,
   // which stays as long as its captions take to read, and half the film at most.
-  const asked = length ?? Math.min(natural, MOST_MS);
+  const asked = length ?? (whole ? natural : Math.min(natural, MOST_MS));
   const pace = asked === natural || end === 0 ? 1 : (asked - Math.min(rest, asked / 2)) / end;
   const track: Track = { times, positions: positions.map((each) => each * pace), length: end * pace };
   // All at one time, it is one picture, as long as asked.
-  const whole = end === 0 ? (length ?? natural) : asked;
+  const lasts = end === 0 ? (length ?? natural) : asked;
   const at = (time: number) => between(times, track.positions, time);
   return {
     story,
@@ -395,9 +396,9 @@ export function filmOf(story: Story, length?: number): Film {
     }),
     captions: captionsOf(
       said.map((each) => ({ ...each, from: at(each.at) })),
-      whole,
+      lasts,
     ),
-    length: whole,
+    length: lasts,
   };
 }
 

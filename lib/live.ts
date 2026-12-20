@@ -14,7 +14,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
-import { ensureTemplate, loadPlugins } from "./build.ts";
+import { ensureTemplate, loadConfig, loadPlugins } from "./build.ts";
 import type { PageData } from "./data.ts";
 import { READERS } from "./hosts/index.ts";
 import type { BuildAnswer, BuildAsk } from "./live-build.ts";
@@ -23,6 +23,7 @@ import type { Plugin, ResourcesNow } from "./types.ts";
 export interface LiveOptions {
   /** From when, in seconds since 1970; the last 24 hours, as they pass, unless given. */
   since?: number;
+  /** The plugins built in; config.json's, where none is given. */
   plugins?: readonly string[];
   /** Whether it keeps each call's arguments and answer. */
   depth?: boolean;
@@ -104,7 +105,10 @@ const HEADERS = {
 /** Serves the live page, and answers its address once it listens. */
 export async function live(o: LiveOptions): Promise<Live> {
   await ensureTemplate();
-  const plugins = await loadPlugins([...(o.plugins ?? [])], "--plugin");
+  // Those --plugin names, else those of the folder's config.json, as the page's.
+  const plugins = o.plugins?.length
+    ? await loadPlugins([...o.plugins], "--plugin")
+    : await loadPlugins(loadConfig(o.cwd ?? process.cwd()).plugins ?? []);
   const key = o.key ?? crypto.randomBytes(18).toString("base64url");
   const files = Object.fromEntries(
     Object.entries(FILES).map(([at, [file, type]]) => [at, [fs.readFileSync(new URL(file, DIST)), type] as const]),

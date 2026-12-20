@@ -87,8 +87,8 @@ contain the full text of your prompts, so keep them on your machine. To
 share part of the page, use its **Export** button: it saves a page with
 only what you see and the parts you choose, or copies a link to it.
 **Change…**, in the panel, leaves one item out of what you share, or replaces
-its text. **Play**, beside the range, plays what you see as a film, to save as
-a video.
+its text. **Replay**, beside the range, replays what you see in place of the
+timeline, and its **Film…** saves it as a video.
 
 To read GitHub and GitLab, add a `config.json` file to the same folder:
 

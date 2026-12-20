@@ -15,8 +15,11 @@ it in a browser. The page is there until you stop the command with Ctrl+C.
 - **It follows the present.** The range ends now, and moves on as time goes.
 - **Move back in time** and the range stays where you put it.
   **Follow the present** brings it back.
-- **What you open stays open.** While a dialog, Align, the film or the
-  picture of a moment is open, the page shows newer data once you close it.
+- **Replay shows the present.** It opens at the end of the range and plays.
+  Its time says Live while it keeps up with what comes, and newer data does
+  not close it. Move it back in time and it plays on from there.
+- **What you open stays open.** While a dialog, Align or the film is open,
+  the page shows newer data once you close it.
 - **The sessions at work come first.** The command reads them as it starts,
   before the page opens, then the other sessions of the range.
 - **A session at work shows within seconds.** The page is built again a moment
@@ -36,7 +39,8 @@ it in a browser. The page is there until you stop the command with Ctrl+C.
   Without PLexus, the page shows the images as the transcripts tell.
 
 The page takes the same `--plugin`, `--depth`, `--no-github` and `--records`
-options as the timeline. `--port` serves it on another port; `--port 0`
+options as the timeline. Without `--plugin`, it builds in the plugins that the
+folder's `config.json` names, as the timeline does. `--port` serves it on another port; `--port 0`
 takes any free port.
 
 ## Who can open it

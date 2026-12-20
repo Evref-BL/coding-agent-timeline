@@ -568,14 +568,14 @@ input[type="search"] {
   margin: 8px 16px 0;
 }
 /* --room, which the dialog sets, is the height under its bar that leaves the
-   controls in view. */
+   controls in view: the picture takes it all, in its shape. */
 .film {
-  width: min(100% - 32px, (var(--room, 100dvh - 150px)) * 16 / 9, 1280px);
+  width: calc(100% - 32px);
   margin: 12px auto 24px;
 }
 /* Its line is a shadow: a border would take room from a picture that fits. */
 .film .parts {
-  max-height: var(--room, calc(100dvh - 150px));
+  height: var(--room, calc(100dvh - 150px));
   overflow-y: auto;
   box-shadow: 0 0 0 1px var(--border);
   border-radius: 8px;
@@ -1500,8 +1500,8 @@ main.panel-folded .panel-box {
   font-size: 11px;
   padding: 1px 4px;
 }
-/* The picture of a moment, as large as the timeline's place lets it be. */
-.moment {
+/* The replay, as large as the timeline's place: the picture takes its shape. */
+.replay {
   position: absolute;
   inset: 0;
   z-index: 3;
@@ -1509,28 +1509,36 @@ main.panel-folded .panel-box {
   background: var(--surface);
   border-radius: inherit;
 }
-.moment[hidden] {
+.replay[hidden] {
   display: none;
 }
-.moment .film {
+.replay .film {
   display: flex;
   flex-direction: column;
   width: auto;
   height: 100%;
   margin: 0;
 }
-.moment .picture {
+.replay .picture {
   flex: 1;
   min-height: 0;
-  container-type: size;
-  display: grid;
-  place-items: center;
 }
-.moment .parts {
-  width: min(100cqw, 100cqh * 16 / 9);
-  max-height: 100cqh;
+.replay .parts {
+  height: 100%;
+  max-height: none;
 }
-#momentBtn[aria-pressed="true"],
+/* Its controls stay on one line beside the details. */
+.replay .film input[type="range"] {
+  flex-basis: 80px;
+}
+/* The counts and the legend are the timeline's: the replay takes their room. */
+body.replaying .stats,
+.cat-surface-page.replaying .stats,
+body.replaying .legend,
+.cat-surface-page.replaying .legend {
+  display: none;
+}
+#replayBtn[aria-pressed="true"],
 #alignBtn[aria-pressed="true"] {
   color: var(--surface);
   background: var(--accent);

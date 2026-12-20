@@ -1,4 +1,4 @@
-// Play, beside the range and in Export: the export as a film, its controls
+// Film…, in Export and in the replay: the export as a film, its controls
 // and transcript, and what saving or sharing it gives. test/film.test.ts tests its story and time.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -6,6 +6,7 @@ import path from "node:path";
 import { test, type Route } from "@playwright/test";
 import { BufferSource, Input, MP4 } from "mediabunny";
 import { opened } from "../../browser/share.ts";
+import { generate } from "../../scripts/probe/generate.ts";
 import type { PageData } from "../../lib/data.ts";
 import { SHARE } from "../../lib/share-rules.ts";
 import { errors, exported, fitsHeld, open, openData, page, press, ROOT, setUp, tmp, usePage } from "./helpers.ts";
@@ -43,7 +44,7 @@ async function saved(a: string): Promise<[file: string, name: string]> {
   return [file, download.suggestedFilename()];
 }
 
-test("Play plays what Export fitsHeld, and Close gives the page back", async () => {
+test("Film… plays what Export holds, and Close gives the page back", async () => {
   await playing();
   assert.ok(!(await page.locator("#expPop").isVisible()), "Export closes");
   assert.ok(await button("close").evaluate((el) => el === document.activeElement));
@@ -82,31 +83,31 @@ test("Play plays what Export fitsHeld, and Close gives the page back", async () 
   assert.deepEqual(errors, []);
 });
 
-test("Play beside the range plays the film of what is in view, as Export holds it", async () => {
-  await press("All");
-  await page.locator("#playBtn").click();
+/** Opens the film of what the replay shows, with its Film… button. */
+async function fromReplay() {
+  await page.locator("#replayBtn").click();
+  await page.locator("#replay [data-a=film]").click();
   await film().waitFor();
-  // It plays as it opens.
-  await page.waitForFunction(
-    () => Number(document.querySelector<HTMLInputElement>(".filmView [type=range]")!.value) > 0,
-  );
-  assert.equal(await button("play").innerText(), "Pause");
+}
+
+test("the replay's Film… is the film of what is in view, as Export holds it", async () => {
+  await press("All");
+  await fromReplay();
   await film().locator(".words summary").click();
   await film().locator(".words li").first().waitFor();
   assert.equal(await film().locator(".words li.call").count(), fixture.calls.length / 8);
   await button("close").click();
   await page.waitForFunction(() => !document.querySelector<HTMLDialogElement>("dialog.filmView")?.open);
-  assert.equal(await page.evaluate(() => document.activeElement!.id), "playBtn");
+  assert.equal(await page.evaluate(() => document.activeElement!.id), "replayBtn");
   assert.deepEqual(errors, []);
 });
 
-test("Play beside the range leaves out what the Export box leaves out", async () => {
+test("the replay's Film… leaves out what the Export box leaves out", async () => {
   await press("All");
   await page.locator("#expBtn").click();
   await page.locator("#expPop [data-keep=prompts]").uncheck();
   await page.keyboard.press("Escape");
-  await page.locator("#playBtn").click();
-  await film().waitFor();
+  await fromReplay();
   await film().locator(".words summary").click();
   await film().locator(".words li").first().waitFor();
   const shown = await film().innerText();
@@ -150,10 +151,7 @@ const layout = () =>
     });
 
 test("the picture fits under the bar, its stage scrolling between the header and the captions", async () => {
-  await press("All");
-  await page.locator("#playBtn").click();
-  await film().waitFor();
-  await button("play").click();
+  await playing();
   // Its parts alone, the header as wide as the box.
   let at = await layout();
   assert.ok(Math.abs(at.extra) <= 1, `the box holds ${at.extra}px more than its parts`);
@@ -209,42 +207,49 @@ const stageRows = () =>
       return rows;
     });
 
+/** Moves the film to the first tenth of it where its stage scrolls, and answers its layout there. */
+async function scrolling() {
+  const max = Number(await position().getAttribute("max"));
+  for (let k = 1; k < 10; k++) {
+    await position().fill(String(Math.round((max * k) / 10)));
+    await settled();
+    const at = await layout();
+    if (at.scrolls) return at;
+  }
+  throw new Error("Its stage never scrolls");
+}
+
 test("a scrolled stage is drawn where it is scrolled to, paused too", async () => {
-  // The picture 960 pixels wide: half the video's width, a scale floats hold
-  // exactly, so that both draws put each edge on the same pixel.
-  const wide = 992;
-  await page.setViewportSize({ width: wide, height: 1400 });
-  await press("All");
-  await page.locator("#playBtn").click();
-  await film().waitFor();
-  await button("play").click();
-  await position().fill(String(20_000));
-  await settled();
-  const whole = await stageRows();
-  // As wide, lower: the stage scrolls, and is drawn again as it scrolls.
-  await page.setViewportSize({ width: wide, height: 760 });
-  await settled();
-  const at = await layout();
-  assert.ok(at.scrolls);
+  // The picture 960 pixels wide: three quarters of the video's width, a scale
+  // floats hold exactly, so that both draws put each edge on the same pixel.
+  // Many sessions at once, in a low window: the stage scrolls.
+  await openData(generate({ sessions: 100, seed: 7 }), "many");
+  await page.setViewportSize({ width: 992, height: 560 });
+  await playing();
+  const at = await scrolling();
   assert.equal(
     await film()
       .locator(".parts")
       .evaluate((box) => box.clientWidth),
     960,
   );
+  const top = await stageRows();
+  // Scrolled down, it is drawn again from there.
+  const down = Math.floor(Math.min(60, at.overflow) / 3) * 3;
+  assert.ok(down > 0);
   await film()
     .locator(".parts")
-    .evaluate((box) => box.scrollTo(0, 137));
+    .evaluate((box, down) => box.scrollTo(0, down), down);
   await settled();
   const seen = await stageRows();
-  assert.ok(seen.length < whole.length);
-  assert.deepEqual(seen, whole.slice(137, 137 + seen.length));
+  assert.deepEqual(seen.slice(0, seen.length - down), top.slice(down));
   assert.deepEqual(errors, []);
 });
 
 test("a film that fits does not scroll, whatever its height", async () => {
   await press("Day");
-  await page.locator("#playBtn").click();
+  await page.locator("#expBtn").click();
+  await page.locator("#expFilm").click();
   await film().waitFor();
   await button("play").click();
   for (let height = 600; height <= 700; height += 3) {
@@ -256,19 +261,20 @@ test("a film that fits does not scroll, whatever its height", async () => {
   assert.deepEqual(errors, []);
 });
 
-test("one player plays at a time: Moment pauses as the film plays", async () => {
+test("one player plays at a time: the replay pauses as the film plays", async () => {
   await press("All");
-  await page.locator("#momentBtn").click();
-  const moment = page.locator("#moment [data-a=play]");
-  await moment.click();
-  assert.equal(await moment.innerText(), "Pause");
-  await page.locator("#playBtn").click();
+  await page.locator("#replayBtn").click();
+  const replay = page.locator("#replay [data-a=play]");
+  await replay.click();
+  assert.equal(await replay.innerText(), "Pause");
+  await page.locator("#replay [data-a=film]").click();
   await film().waitFor();
+  await button("play").click();
   assert.equal(await button("play").innerText(), "Pause");
   // Its effects run after the next paint.
-  await page.waitForFunction(() => document.querySelector("#moment [data-a=play]")!.textContent === "Play");
+  await page.waitForFunction(() => document.querySelector("#replay [data-a=play]")!.textContent === "Play");
   await button("close").click();
-  assert.equal(await moment.innerText(), "Play");
+  assert.equal(await replay.innerText(), "Play");
   assert.deepEqual(errors, []);
 });
 

@@ -48,7 +48,7 @@ function sections(): [title: string, rows: Row[]][] {
         ["Click or drag in the range strip", "Move the range there, or resize it by an edge; Esc drops the drag"],
         [<>{k("⇧")}-drag in the range strip</>, "Pick another range"],
         [<>{k("Home", "End")}</>, "Move the range to either end"],
-        [<>{k("P")}, Moment</>, "The picture of the moment pointed at"],
+        [<>{k("P")}, Replay</>, "The replay from the moment pointed at"],
       ],
     ],
     [
@@ -114,7 +114,7 @@ function sections(): [title: string, rows: Row[]][] {
         [<>{k("⇧")}-scroll, or scroll sideways</>, "Move in time"],
         [<>{k(mod)}-scroll, pinch</>, "Zoom around the pointer"],
         ["Click a row or mark", "Open it in the panel"],
-        [k("Esc"), "Leave Align, or Moment"],
+        [k("Esc"), "Leave Align, or the replay"],
       ],
     ],
     [

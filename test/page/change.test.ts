@@ -163,7 +163,8 @@ test("a pull request left out is in no export or film, nor named by its marker o
     ["Marker 1"],
   );
   await page.keyboard.press("Escape");
-  await page.locator("#playBtn").click();
+  await page.locator("#expBtn").click();
+  await page.locator("#expFilm").click();
   const film = page.locator("dialog.filmView");
   await film.locator(".words summary").click();
   await film.locator(".words li").first().waitFor();

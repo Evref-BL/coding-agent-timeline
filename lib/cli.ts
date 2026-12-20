@@ -343,7 +343,8 @@ ${option(
   --mark REF       page only: mark what the reference names; may be given
                    again
   --plugin NAME    page and live: build this plugin in, such as pharo; may be
-                   given again
+                   given again. live takes the plugins config.json names where
+                   none is given
   --depth          page and live: keep each call's arguments and answer
   --changes FILE   page only: leave out or replace what this JSON file lists,
                    to share the page; docs/agent-access.md says how
