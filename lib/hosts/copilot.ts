@@ -38,6 +38,8 @@ import {
   notRead,
   order,
   parsed,
+  placesBy,
+  projectName,
   reasonOf,
   resultRecord,
   saw,
@@ -437,32 +439,6 @@ const cwdOf = (source: SessionSource): string => {
   const f = foundOf(source);
   return f.meta?.cwd || f.workspace.cwd || "";
 };
-
-const within = (dir: string, d: string) => {
-  const rel = path.relative(d, dir);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-};
-
-/** A session's project: the name of the folder it started in. */
-const projectName = (cwd: string) => {
-  const dir = cwd.replace(/[/\\]+$/, "");
-  return dir ? baseName(dir) : "";
-};
-
-function mayHaveStartedIn(source: SessionSource, dir: string): boolean {
-  const cwd = cwdOf(source);
-  return !!cwd && within(path.resolve(cwd), path.resolve(dir));
-}
-
-function projectOf(source: SessionSource): string | null {
-  const cwd = cwdOf(source);
-  return cwd ? projectName(cwd) : null;
-}
-
-/** Whether a session is of the project `project`, in any case. */
-function mayBelongTo(source: SessionSource, project: string): boolean {
-  return (projectOf(source) ?? "").toLowerCase() === project.toLowerCase();
-}
 
 // --- Reading -----------------------------------------------------------------
 
@@ -1032,9 +1008,7 @@ export const copilot: SourceReader = {
   home,
   writes: () => [path.join(home(), "session-state")],
   discover,
-  mayHaveStartedIn,
-  mayBelongTo,
-  projectOf,
+  ...placesBy(cwdOf),
   // Copilot names to the tools it runs no session of theirs.
   current: () => null,
   // An older Copilot keeps no request's usage in its file, and one may keep

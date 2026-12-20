@@ -1,8 +1,9 @@
 // What the readers of hosts that write one JSON record a line share: each
 // line of a file's bytes, the value of a key in a line's first bytes, when a
 // file last changed, and why a file could not be read; what a line's values
-// read as; what a read counts of the lines it does not read; and the
-// sessions, coverage and records a read makes, with what most of them say.
+// read as; what a read counts of the lines it does not read; the sessions,
+// coverage and records a read makes, with what most of them say; and where a
+// session found started, from the folder its host names.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,9 +16,11 @@ import type {
   ResultRecord,
   Session,
   SessionSource,
+  SourceReader,
   SubagentSource,
   UsageRecord,
 } from "../sources.ts";
+import { baseName } from "../calls.ts";
 import { isDict } from "../text.ts";
 import type { Dict } from "../text.ts";
 
@@ -101,6 +104,40 @@ export function folder(v: unknown): string | null {
  * last change. */
 export const order = (sources: SessionSource[]): SessionSource[] =>
   [...sources].sort((a, b) => (a.created ?? a.updated) - (b.created ?? b.updated));
+
+/** A session's project: the name of the folder it started in. */
+export const projectName = (cwd: string): string => {
+  const dir = cwd.replace(/[/\\]+$/, "");
+  return dir ? baseName(dir) : "";
+};
+
+/** Whether the folder `dir` is `d` or one under it. */
+const within = (dir: string, d: string) => {
+  const rel = path.relative(d, dir);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+};
+
+/** Where a reader's sessions found started, and of which project each is,
+ * from the folder `cwdOf` says each started in, without reading its
+ * records: a project is named as `name` names that folder. */
+export function placesBy(
+  cwdOf: (source: SessionSource) => string | null | undefined,
+  name: (cwd: string) => string = projectName,
+): Pick<SourceReader, "mayHaveStartedIn" | "mayBelongTo" | "projectOf"> {
+  const projectOf = (source: SessionSource) => {
+    const cwd = cwdOf(source);
+    return cwd ? name(cwd) : null;
+  };
+  return {
+    mayHaveStartedIn: (source, dir) => {
+      const cwd = cwdOf(source);
+      return !!cwd && within(path.resolve(cwd), path.resolve(dir));
+    },
+    // In any case.
+    mayBelongTo: (source, project) => (projectOf(source) ?? "").toLowerCase() === project.toLowerCase(),
+    projectOf,
+  };
+}
 
 /** A session's own transcript, then its subagents'. */
 export const partsOf = (src: SessionSource): SubagentSource[] => [

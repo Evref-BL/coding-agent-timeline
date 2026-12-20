@@ -42,6 +42,8 @@ import {
   order,
   parsed,
   partsOf,
+  placesBy,
+  projectName,
   reasonOf,
   resultRecord,
   saw,
@@ -381,32 +383,6 @@ function conversationOf(source: SessionSource | SubagentSource): Conversation {
   };
   conversations.set(source.locator, c);
   return c;
-}
-
-const within = (dir: string, d: string) => {
-  const rel = path.relative(d, dir);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-};
-
-/** A conversation's project: the name of the folder it worked in. */
-const projectName = (cwd: string) => {
-  const dir = cwd.replace(/[/\\]+$/, "");
-  return dir ? baseName(dir) : "";
-};
-
-function mayHaveStartedIn(source: SessionSource, dir: string): boolean {
-  const cwd = conversationOf(source).summary?.cwd;
-  return !!cwd && within(path.resolve(cwd), path.resolve(dir));
-}
-
-function projectOf(source: SessionSource): string | null {
-  const cwd = conversationOf(source).summary?.cwd;
-  return cwd ? projectName(cwd) : null;
-}
-
-/** Whether a conversation is of the project `project`, in any case. */
-function mayBelongTo(source: SessionSource, project: string): boolean {
-  return (projectOf(source) ?? "").toLowerCase() === project.toLowerCase();
 }
 
 // --- Reading -----------------------------------------------------------------
@@ -791,9 +767,8 @@ export const antigravity: SourceReader = {
   home,
   writes: () => [path.join(home(), "brain")],
   discover,
-  mayHaveStartedIn,
-  mayBelongTo,
-  projectOf,
+  // A conversation's project is the folder it worked in.
+  ...placesBy((source) => conversationOf(source).summary?.cwd),
   // agy names to the tools it runs no conversation of theirs known here.
   current: () => null,
   covers: () => ["turn", "message", "call", "result", "usage", "api-error"],

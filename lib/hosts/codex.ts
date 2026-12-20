@@ -42,6 +42,7 @@ import {
   order,
   parsed,
   partsOf,
+  placesBy,
   reasonOf,
   resultRecord,
   saw,
@@ -288,11 +289,6 @@ function threadOf(source: SessionSource | SubagentSource): Thread | null {
   return t;
 }
 
-const within = (dir: string, d: string) => {
-  const rel = path.relative(d, dir);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-};
-
 // A chat Codex's app started outside any project gets a folder of its own,
 // named after its first words, in a folder of the day under the app's chats
 // folder: ~/Documents/Codex/2026-12-09/what-screen-do-i-have. The app takes
@@ -305,22 +301,6 @@ const projectName = (cwd: string) => {
   const dir = cwd.replace(/[/\\]+$/, "");
   return dir ? baseName(CHAT.exec(dir)?.[1] ?? dir) : "";
 };
-
-/** Whether a thread started in `dir` or under it, as its first line says. */
-function mayHaveStartedIn(source: SessionSource, dir: string): boolean {
-  const cwd = threadOf(source)?.meta.cwd;
-  return !!cwd && within(path.resolve(cwd), path.resolve(dir));
-}
-
-function projectOf(source: SessionSource): string | null {
-  const cwd = threadOf(source)?.meta.cwd;
-  return cwd ? projectName(cwd) : null;
-}
-
-/** Whether a thread is of the project `project`, in any case. */
-function mayBelongTo(source: SessionSource, project: string): boolean {
-  return (projectOf(source) ?? "").toLowerCase() === project.toLowerCase();
-}
 
 // The threads' names last read, each home's while its index has not changed.
 const named = new Map<string, { stamp: string; titles: Map<string, string> }>();
@@ -1242,9 +1222,8 @@ export const codex: SourceReader = {
   // Not its logs, caches and history, which it writes all the time.
   writes: () => [path.join(home(), "sessions")],
   discover,
-  mayHaveStartedIn,
-  mayBelongTo,
-  projectOf,
+  // Where a thread started, as its first line says.
+  ...placesBy((source) => threadOf(source)?.meta.cwd, projectName),
   current,
   covers: () => ["turn", "message", "call", "result", "usage", "compaction"],
   order,
