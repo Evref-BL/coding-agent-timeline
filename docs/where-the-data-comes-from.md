@@ -69,8 +69,8 @@
   read it, and its size follows your transcripts'. The transcripts stay the
   source: delete it at any time, and the next command makes it again. A
   checkout that runs from its sources keeps its own,
-  `sessions-<version>+<checkout>.db`, read again after each edit of them;
-  one unused for three days is deleted.
+  `sessions-<version>+<checkout>.db`, read again after each edit of them.
+  A store of another version or checkout unused for three days is deleted.
   Beside it, `copilot-scans-<format>.json` keeps what discovery found in
   each Copilot file, its subagents and whether it counts their tokens, so
   that the next command reads only what was added to a file since; one of
