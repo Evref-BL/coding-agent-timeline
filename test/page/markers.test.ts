@@ -6,16 +6,18 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
-import { writePage } from "../../lib/build.ts";
 import {
   setUp,
   page,
   context,
   errors,
+  fixtureData,
   ROOT,
   open,
+  openData,
   press,
   saveExport,
+  showRange,
   tmp,
   usePage,
   tooltips,
@@ -30,14 +32,7 @@ const MARKERS_KEY = "usage-timeline.markers";
 const UID0 = "aaaa1111-0000-4000-8000-000000000001",
   UID3 = "cccc3333-0000-4000-8000-000000000003";
 
-/** The fixture's data, as the page tests' page holds it. */
-function fixture() {
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as Record<string, any>;
-  data.built = "2026-11-05T12:00:00+00:00";
-  return data;
-}
+const fixture = () => fixtureData<Record<string, any>>();
 
 /** The fixture's data built again with a session and its prompt before all
  * the others: every session and prompt one place on, each id as it was. */
@@ -137,7 +132,7 @@ test("Mark anchors a marker to the turn open; a page built again in another orde
   ]);
   assert.equal(await page.locator("#panel [data-sec=t-markers] [data-marker]").count(), 1);
   // The same data, another session first: each turn has another place.
-  usePage(await open(writePage(tmp, JSON.stringify(sessionFirst(fixture())), path.join(tmp, "again.html"))));
+  await openData(sessionFirst(fixture()), "again");
   // Its flag opens the turn.
   await press("All");
   const flag = (await tooltip(starts("Marker 1 · marker 1\n"), { dy: 40 }))!;
@@ -189,9 +184,7 @@ test("Shift-click deletes only the hit marker and Undo restores its full saved r
 });
 
 test("M anchors a marker to what the pointer is on, else drops a time marker where it is", async () => {
-  await page.fill("#from", "2026-11-02T10:00");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T10:00", "2026-11-02T10:02");
   const bash = (await tooltip(starts("Bash · Shell")))!;
   await page.mouse.move(bash.x, bash.y);
   await page.keyboard.press("m");
@@ -205,9 +198,7 @@ test("M anchors a marker to what the pointer is on, else drops a time marker whe
   assert.equal((await stored()).filter((x: { at?: unknown }) => !x.at).length, 1);
   // What is under the pointer now, though the view moved and it did not.
   await page.mouse.move(bash.x, bash.y);
-  await page.fill("#from", "2026-11-04T03:00");
-  await page.fill("#to", "2026-11-04T03:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-04T03:00", "2026-11-04T03:02");
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await page.keyboard.press("m");
   assert.deepEqual(
@@ -372,7 +363,7 @@ test("the reference's icon copies what the panel shows, by the keyboard too, and
 test("where the page holds no id of its own for it, the icon says it copies its session's reference", async () => {
   const d = fixture();
   delete d.prompts.find((p: { id: string }) => p.id === "aaaa1111-u031").id;
-  usePage(await open(writePage(tmp, JSON.stringify(d), path.join(tmp, "no-id.html"))));
+  await openData(d, "no-id");
   await find("catalogue", "p");
   const icon = page.locator("#panel [data-ref]");
   assert.equal(await icon.getAttribute("aria-label"), "Copy session reference");
@@ -385,7 +376,7 @@ test("a call's reference counts the calls of its tool started in its second; a r
   const d = fixture();
   // Call 3, a Bash call, starts in the second of call 2, the Bash call before.
   d.calls[3 * 8] = d.calls[2 * 8];
-  usePage(await open(writePage(tmp, JSON.stringify(d), path.join(tmp, "same-second.html"))));
+  await openData(d, "same-second");
   await search("Bash");
   await page.locator("#panel [data-go='x'][data-i='2']").click();
   assert.equal(await ref(), `claude:${UID0}/@2026-11-02T09:00:20Z/Bash`);
@@ -401,7 +392,7 @@ test("a call's reference counts the calls of its tool started in its second; a r
   const report = JSON.parse(
     fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "report", "data.json"), "utf8"),
   ) as Record<string, any>;
-  usePage(await open(writePage(tmp, JSON.stringify(report), path.join(tmp, "report.html"))));
+  await openData(report, "report");
   await find("method_compile", "x");
   assert.equal(await ref(), `claude:${UID3}/toolu_c03`);
   assert.deepEqual(errors, []);
@@ -481,9 +472,7 @@ test("an export keeps the markers in its range with their comments, and leaves t
     pause = { t: 1793613600, n: "Pause", c: "Coffee" },
     later = { t: 1793718000, n: "Later", c: "Out of range" };
   await keep([catalogue, pause, totals, later], ["s:bbbb2222"]);
-  await page.fill("#from", "2026-11-02T10:00");
-  await page.fill("#to", "2026-11-02T12:00");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T10:00", "2026-11-02T12:00");
   await page.click("#expBtn");
   const tick = page.locator("[data-keep=comments]");
   assert.ok(await tick.isChecked(), "Comments is not ticked");
@@ -590,9 +579,7 @@ test("a comment is saved once its typing pauses, and as the page is left", async
 });
 
 test("M over an agent message or a turn's context drops a time marker", async () => {
-  await page.fill("#from", "2026-11-02T10:00");
-  await page.fill("#to", "2026-11-02T10:30");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T10:00", "2026-11-02T10:30");
   const tips = await tooltips();
   const over = [/^(Agent message|Answer) ·/, /^[\d,]+ tokens of context/].map((re) => tips.find((h) => re.test(h.t)));
   assert.ok(over[0], "no agent message on the timeline");
@@ -656,7 +643,7 @@ test("in older data, two sessions sharing an id are named by neither, a session 
   d.sessions[1].id = d.sessions[0].id;
   delete d.prompts.find((p: { id: string }) => p.id === "aaaa1111-u031").id;
   d.commits[1][3] = "";
-  usePage(await open(writePage(tmp, JSON.stringify(d), path.join(tmp, "older.html")) + "#ref=claude:aaaa1111"));
+  await openData(d, "older", "#ref=claude:aaaa1111");
   await page.waitForFunction(() =>
     document.querySelector("#panel")!.textContent!.includes("A reference to nothing on this page"),
   );

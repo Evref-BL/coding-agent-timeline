@@ -14,9 +14,12 @@ import {
   setUp,
   page,
   errors,
+  fixtureData,
   tmp,
   usePage,
   open,
+  openData,
+  showRange,
   view,
   expectView,
   press,
@@ -193,9 +196,7 @@ test("a prompt opens its turn, with the agent's answer", async () => {
 
 test("the calls' tooltips name their tool, what it acted on and why it failed", async () => {
   // The Pharo session's half hour, where each call has room of its own.
-  await page.fill("#from", "2026-11-03T15:00");
-  await page.fill("#to", "2026-11-03T15:35");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-03T15:00", "2026-11-03T15:35");
   const tips = (await tooltips()).map((h) => h.t).join("\n");
   for (const said of [
     "pharo · evaluate · Pharo",
@@ -284,9 +285,7 @@ test("the tooltip says what the pointer is on, reads its size once for each, and
   // Align's view: a row's name, then along its bar, where the tooltip says
   // how far into it the pointer is. Its day alone, which a thread of a day
   // and the next would draw short.
-  await page.fill("#from", "2026-11-02T00:00");
-  await page.fill("#to", "2026-11-03T00:00");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T00:00", "2026-11-03T00:00");
   await page.locator("#panel", { hasText: "Mon 2 Nov, 00:00 – Tue 3 Nov, 00:00" }).first().waitFor();
   await page.locator("#alignBtn").click();
   const box = (await page.locator("#align").boundingBox())!,
@@ -338,17 +337,13 @@ test("the worktime ends a turn at the main agent's work, never past the next pro
   data.calls.push(1890, 11100, 4, 0, 1, 0, 0, 1);
   data.depth.args.push(null);
   data.depth.answers.push(null);
-  const file = path.join(tmp, "report-turns.html");
-  writePage(tmp, JSON.stringify(data), file);
   const main = page;
-  usePage(await open(file));
+  await openData(data, "report-turns");
   try {
     // 600 s, then 1320 s less the 240 s it waited for an answer.
     assert.match((await view()).panel, /Session length\n32 min\nAgent worktime\n28 min\n/);
     // A compaction opens the turn it came in: the second.
-    await page.fill("#from", "2026-11-03T15:10");
-    await page.fill("#to", "2026-11-03T15:14");
-    await page.locator("#to").press("Enter");
+    await showRange("2026-11-03T15:10", "2026-11-03T15:14");
     const at = await tooltip(starts("Context compacted"));
     assert.ok(at, "no tooltip says Context compacted");
     await page.mouse.click(at.x, at.y);
@@ -445,10 +440,7 @@ test("no module reads another's value before that module has run", async () => {
   const built = await probeTemplate("", false);
   const strict = built.replace(/^var /gm, "let ");
   assert.notEqual(strict, built, "the template has no top-level var to make a let");
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as PageData;
-  data.built = "2026-11-05T12:00:00+00:00";
+  const data = fixtureData();
   const file = path.join(tmp, "strict.html");
   writePage(tmp, JSON.stringify(data), file, strict);
   const main = page;
@@ -484,15 +476,10 @@ test("a page whose data is of another version says so, instead of drawing it", a
 test("a commit dated centuries ahead leaves the page as quick to draw", async () => {
   // A commit may carry any date: the range strip's hours and days, and
   // the time axis's ticks, stay as many as the page can draw.
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as PageData;
-  data.built = "2026-11-05T12:00:00+00:00";
+  const data = fixtureData();
   data.commits[0][0] = 9e10;
-  const file = path.join(tmp, "odd-date.html");
-  writePage(tmp, JSON.stringify(data), file);
   const main = page;
-  usePage(await open(file));
+  await openData(data, "odd-date");
   try {
     const ms = await page.evaluate(async () => {
       const start = performance.now();
@@ -514,10 +501,7 @@ test("markup in a page's data shows as text, wherever the page puts it", async (
   // A page someone sent can hold anything, even where the build writes
   // numbers, hashes, keys and ids.
   const MARK = '<b class="injected">x</b>';
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as PageData;
-  data.built = "2026-11-05T12:00:00+00:00";
+  const data = fixtureData();
   Object.assign(
     data.prs.find((p) => p.n === 7)!,
     { n: MARK, ad: MARK, de: MARK, u: "" },
@@ -531,10 +515,8 @@ test("markup in a page's data shows as text, wherever the page puts it", async (
   data.sessions[0].id = "aaaa1111; touch pwned";
   data.sessions[0].title += MARK;
   Object.assign(data.prompts[0], { a: MARK, mx: [[3, MARK]] });
-  const file = path.join(tmp, "sent.html");
-  writePage(tmp, JSON.stringify(data), file);
   const main = page;
-  usePage(await open(file));
+  await openData(data, "sent");
   const none = async (where: string) =>
     assert.equal(await page.locator(".injected").count(), 0, `markup from the data in ${where}`);
   const asText = async (where: string) => {
@@ -583,10 +565,8 @@ test("a report opens on its session, and its call shows its arguments and answer
   ) as Report;
   data.built = "2026-11-05T12:00:00+00:00";
   data.details[7] = "git commit -m '[redacted secret]'";
-  const report = path.join(tmp, "report-cccc3333.html");
-  writePage(tmp, JSON.stringify(data), report);
   const main = page;
-  usePage(await open(report));
+  await openData(data, "report-cccc3333");
   try {
     const opened = await view();
     assert.deepEqual(opened.range, ["2026-11-03T14:59", "2026-11-03T15:33"]);
@@ -655,9 +635,7 @@ test("a report opens on its session, and its call shows its arguments and answer
     assert.ok(plain.details.includes("rm -rf build"));
 
     // Ticked, a call's arguments and answer go with the calls in range.
-    await page.fill("#from", "2026-11-03T15:01");
-    await page.fill("#to", "2026-11-03T15:10");
-    await page.locator("#to").press("Enter");
+    await showRange("2026-11-03T15:01", "2026-11-03T15:10");
     await page.click("#expBtn");
     if (!(await page.locator("#expPop").isVisible())) await page.click("#expBtn");
     await page.check('#expPop [data-keep="depth"]');

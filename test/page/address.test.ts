@@ -2,26 +2,15 @@
 // references to mark, beside the reference to open, as an agent hands them
 // to the person it answers.
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
-import { writePage } from "../../lib/build.ts";
 import { CALL } from "../../lib/data.ts";
-import { setUp, page, errors, open, view, ROOT, tmp, usePage, saveExport } from "./helpers.ts";
+import { setUp, page, errors, fixtureData, open, openData, view, tmp, usePage, saveExport } from "./helpers.ts";
 
 setUp();
 
 const UID0 = "aaaa1111-0000-4000-8000-000000000001";
 const PR = "https://github.com/example/shop/pull/7";
-
-/** The fixture's data, as the page tests' page holds it. */
-function fixture() {
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as Record<string, any>;
-  data.built = "2026-11-05T12:00:00+00:00";
-  return data;
-}
 
 /** The markers the page keeps under `key`: each one's name and time. */
 const stored = (key = "usage-timeline.markers") =>
@@ -64,7 +53,7 @@ test("#mark= marks what each reference names, once however often the address ope
 });
 
 test("the references the data names are marked as the page first opens, and not again", async () => {
-  const d = fixture();
+  const d = fixtureData<Record<string, any>>();
   d.id = "page-test";
   d.span = [0, 4 * 3600];
   // A page holds its calls' ids, which the agent's references name.
@@ -72,8 +61,7 @@ test("the references the data names are marked as the page first opens, and not 
     first = [...Array(n).keys()].find((i) => d.calls[i * CALL.size + CALL.session] === 0)!;
   d.callIds = Array.from({ length: n }, (_, i) => (i === first ? "toolu_first" : ""));
   d.init = { markRefs: [`claude:${UID0}`, PR, `claude:${UID0}/toolu_first`] };
-  const file = writePage(tmp, JSON.stringify(d), path.join(tmp, "page.html"));
-  usePage(await open(file));
+  const file = await openData(d, "page");
   // A page written for a scope keeps its markers apart, by its id, and opens
   // on its window.
   const key = "usage-timeline.export.markers.page-test";

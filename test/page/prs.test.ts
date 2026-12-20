@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
-import { ROOT, setUp, page, errors, open, press, tmp, usePage, view } from "./helpers.ts";
+import { fixtureData, setUp, page, errors, open, press, tmp, usePage, view } from "./helpers.ts";
 
 setUp();
 
@@ -98,9 +98,7 @@ test("over time and in two groups, as charts and as tables", async () => {
 async function openAs(name: string, change: (data: Record<string, unknown>) => void) {
   const dir = path.join(tmp, name);
   fs.mkdirSync(dir, { recursive: true });
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as Record<string, unknown>;
+  const data = fixtureData<Record<string, unknown>>();
   change(data);
   writePage(dir, JSON.stringify(data));
   usePage(await open(path.join(dir, "timeline.html")));

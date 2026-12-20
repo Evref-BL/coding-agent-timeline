@@ -1,23 +1,17 @@
 // A page whose sessions came from partial sources: what a session's source
 // does not tell is said to be not recorded, never shown as 0.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import { test } from "@playwright/test";
-import { writePage } from "../../lib/build.ts";
 import type { PageData } from "../../lib/data.ts";
-import { ROOT, errors, holds, open, page, press, saveExport, setUp, tmp, tooltip, usePage } from "./helpers.ts";
+import { errors, fixtureData, holds, openData, page, press, saveExport, setUp, tooltip } from "./helpers.ts";
 
 setUp();
 
 /** The fixture's page, its data changed by `change`. */
 async function changed(name: string, change: (d: PageData) => void): Promise<void> {
-  const d = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as PageData;
-  d.built = "2026-11-05T12:00:00+00:00";
+  const d = fixtureData();
   change(d);
-  usePage(await open(writePage(tmp, JSON.stringify(d), path.join(tmp, `${name}.html`))));
+  await openData(d, name);
 }
 /** Leaves out of `d` what the model requests of the sessions `of` took. */
 function noUsage(d: PageData, of: (s: number) => boolean): void {
@@ -98,9 +92,7 @@ test("a reference to a session of any host opens it, and other words with a colo
     d.records = true;
     d.sessions[0].host = "my-agent";
   });
-  const { uid, id } = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ).sessions[0] as { uid?: string; id: string };
+  const { uid, id } = fixtureData().sessions[0];
   await page.fill("#q", "TODO:fix");
   assert.doesNotMatch(await panel(), /reference/i);
   await page.fill("#q", `my-agent:${uid ?? id}`);

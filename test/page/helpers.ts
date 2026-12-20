@@ -18,6 +18,16 @@ const EXPECTED = path.join(ROOT, "test", "fixture", "expected", "page.json");
 const UPDATE = process.env.UPDATE_EXPECTED === "1";
 export const NOW = new Date("2026-11-05T12:00:00Z");
 
+/** The fixture's data, as the page tests' page holds it: built at NOW. Its
+ * type is the one a test reads it as. */
+export function fixtureData<T = PageData>(): T {
+  const data = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
+  ) as { built: string };
+  data.built = "2026-11-05T12:00:00+00:00";
+  return data as T;
+}
+
 /** What `view` reads off the page. */
 export interface View {
   sub: string;
@@ -48,11 +58,7 @@ export const usePage = (p: Page) => {
 export function setUp() {
   test.beforeAll(() => {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-page-"));
-    const data = JSON.parse(
-      fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-    ) as { built: string };
-    data.built = "2026-11-05T12:00:00+00:00";
-    writePage(tmp, JSON.stringify(data));
+    writePage(tmp, JSON.stringify(fixtureData()));
   });
   test.beforeEach(async ({ context: fresh }) => {
     context = fresh;
@@ -81,6 +87,21 @@ export async function open(file: string) {
   await p.goto("file://" + file);
   await p.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
   return p;
+}
+
+/** Writes `data` as the page `name`.html, opens it at `address`, and makes
+ * it the page the helpers and the tests act on. Answers the page's file. */
+export async function openData(data: unknown, name: string, address = ""): Promise<string> {
+  const file = writePage(tmp, JSON.stringify(data), path.join(tmp, `${name}.html`));
+  usePage(await open(file + address));
+  return file;
+}
+
+/** Shows the range from `from` to `to`, as typed in its two fields. */
+export async function showRange(from: string, to: string) {
+  await page.fill("#from", from);
+  await page.fill("#to", to);
+  await page.locator("#to").press("Enter");
 }
 
 /** What the page shows outside its canvases, once the counts and search it

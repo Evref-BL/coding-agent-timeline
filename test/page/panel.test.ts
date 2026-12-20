@@ -5,18 +5,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test, type Locator } from "@playwright/test";
-import { writePage } from "../../lib/build.ts";
-import type { PageData } from "../../lib/data.ts";
 import {
-  ROOT,
   context,
   errors,
+  fixtureData,
   markup,
-  open,
+  openData,
   page,
   press,
   saveExport,
   setUp,
+  showRange,
   tmp,
   usePage,
   tooltip,
@@ -182,17 +181,12 @@ test("the panel shows a ring where a key moved the focus to it, not a click", as
 });
 
 test("a turn's boxes that scroll start at their top on another turn", async () => {
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as PageData;
-  data.built = "2026-11-05T12:00:00+00:00";
+  const data = fixtureData();
   const long = (what: string) => Array.from({ length: 80 }, (_, n) => `${what}, line ${n + 1}`).join("\n");
   // Two turns that follow each other.
   data.prompts.slice(3, 5).forEach((p, n) => Object.assign(p, { x: long(`Prompt ${n + 1}`), a: long("Its answer") }));
-  const file = path.join(tmp, "long.html");
-  writePage(tmp, JSON.stringify(data), file);
   const main = page;
-  usePage(await open(file));
+  await openData(data, "long");
   try {
     await press("All");
     await search("Prompt 1, line 1");
@@ -214,10 +208,7 @@ test("a turn's boxes that scroll start at their top on another turn", async () =
 });
 
 test("the Cost panel counts requests on a model with no price, and their tokens", async () => {
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as PageData;
-  data.built = "2026-11-05T12:00:00+00:00";
+  const data = fixtureData();
   // Every request on a model the page has no price of.
   for (const p of data.prompts) {
     if (p.tk[4]) p.mr = { "mystery-1": p.tk[4] };
@@ -225,10 +216,8 @@ test("the Cost panel counts requests on a model with no price, and their tokens"
     delete p.ck;
     delete p.sc;
   }
-  const file = path.join(tmp, "unpriced.html");
-  writePage(tmp, JSON.stringify(data), file);
   const main = page;
-  usePage(await open(file));
+  await openData(data, "unpriced");
   try {
     await press("All");
     const cost = page.locator("#panel [data-sec='cost'] .body");
@@ -264,10 +253,7 @@ test("the panel says what came of the person's turns in view, their checks and t
 });
 
 test("a turn and a session list the files their calls touched, and a press on one finds the calls that did", async () => {
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as PageData;
-  data.built = "2026-11-05T12:00:00+00:00";
+  const data = fixtureData();
   // The first turn's commit edits lib/price.ts, and its tests read it:
   // neither call's detail names the file.
   const [commit, tests] = [2, 4];
@@ -275,10 +261,8 @@ test("a turn and a session list the files their calls touched, and a press on on
   assert.match(data.details[data.calls[tests * 8 + 6]], /^npm test/);
   data.details.push("lib/price.ts");
   data.touches!.push(commit, data.details.length - 1, 2, tests, data.details.length - 1, 0);
-  const file = path.join(tmp, "touched.html");
-  writePage(tmp, JSON.stringify(data), file);
   const main = page;
-  usePage(await open(file));
+  await openData(data, "touched");
   try {
     await press("All");
     await search("price");
@@ -358,17 +342,12 @@ test("a turn's pull request shares its line between its forge path and its title
     [path86, title],
     ["example/shop", title],
   ]) {
-    const data = JSON.parse(
-      fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-    ) as PageData;
-    data.built = "2026-11-05T12:00:00+00:00";
+    const data = fixtureData();
     Object.assign(
       data.prs.find((p) => p.n === 7)!,
       { r, x },
     );
-    const file = path.join(tmp, "long-pr.html");
-    writePage(tmp, JSON.stringify(data), file);
-    usePage(await open(file));
+    await openData(data, "long-pr");
     try {
       await page.setViewportSize({ width: 1400, height: 900 });
       await press("All");
@@ -476,16 +455,11 @@ test("a pick's Copied is its own button's, and a copy the clipboard refuses keep
 });
 
 test("a pick's boxes that scroll start at their top on another pick", async () => {
-  const data = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-  ) as PageData;
-  data.built = "2026-11-05T12:00:00+00:00";
+  const data = fixtureData();
   const long = (what: string) => Array.from({ length: 80 }, (_, n) => `${what}, line ${n + 1}`).join("\n");
   data.details = data.details.map((d, n) => long(`Detail ${n}`));
-  const file = path.join(tmp, "long-details.html");
-  writePage(tmp, JSON.stringify(data), file);
   const main = page;
-  usePage(await open(file));
+  await openData(data, "long-details");
   try {
     await press("All");
     await search("image_start");
@@ -511,9 +485,7 @@ test("a pick's boxes that scroll start at their top on another pick", async () =
 
 test("a message clicked on the timeline scrolls into view in the panel, once", async () => {
   await page.setViewportSize({ width: 1400, height: 560 });
-  await page.fill("#from", "2026-11-02T09:59");
-  await page.fill("#to", "2026-11-02T10:02");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-11-02T09:59", "2026-11-02T10:02");
   const said = (await tooltip(starts("Agent message")))!;
   await page.mouse.click(said.x, said.y);
   const shown = () =>

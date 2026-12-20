@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "@playwright/test";
-import { setUp, page, errors, view, tooltip } from "./helpers.ts";
+import { setUp, page, errors, view, showRange, tooltip } from "./helpers.ts";
 
 setUp();
 
-async function setRange(from = "2026-11-02T10:00", to = "2026-11-02T18:00") {
-  await page.fill("#from", from);
-  await page.fill("#to", to);
-  await page.locator("#to").press("Enter");
-}
+const setRange = (from = "2026-11-02T10:00", to = "2026-11-02T18:00") => showRange(from, to);
 
 async function overviewWindow() {
   return page.locator("#ov").evaluate((canvas: HTMLCanvasElement) => {

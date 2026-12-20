@@ -2,18 +2,13 @@
 // Export, Play and a link hold, and which the page keeps showing as it is.
 // test/changes.test.ts tests the changes themselves.
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import path from "node:path";
 import { test } from "@playwright/test";
-import type { PageData } from "../../lib/data.ts";
-import { writePage } from "../../lib/build.ts";
-import { errors, open, page, press, ROOT, saveExport, setUp, tmp, usePage } from "./helpers.ts";
+import { errors, fixtureData, open, openData, page, press, saveExport, setUp, tmp, usePage } from "./helpers.ts";
 
 setUp();
 
-const fixture = JSON.parse(
-  fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"),
-) as PageData;
+const fixture = fixtureData();
 const UID0 = fixture.sessions[0].uid!;
 const at = async (ref: string, more = "") =>
   usePage(await open(path.join(tmp, "timeline.html") + "#ref=" + encodeURIComponent(ref) + more));
@@ -107,7 +102,6 @@ test("messages of one text are one field, and a session's title left out is said
   const [t, m] = p.mx![0];
   const twice = {
     ...fixture,
-    built: "2026-11-05T12:00:00+00:00",
     prompts: fixture.prompts.map((x) =>
       x === p
         ? {
@@ -119,8 +113,7 @@ test("messages of one text are one field, and a session's title left out is said
         : x,
     ),
   };
-  const file = writePage(tmp, JSON.stringify(twice), path.join(tmp, "messages.html"));
-  usePage(await open(file + "#ref=" + encodeURIComponent(`claude:${UID0}/${p.id}`)));
+  const file = await openData(twice, "messages", "#ref=" + encodeURIComponent(`claude:${UID0}/${p.id}`));
   await page.locator("#panel #change").click();
   await dialog().getByLabel("Messages 1 and 2", { exact: true }).fill("Looking at the store first.");
   // A word changed in two texts is one line, whatever spaces it took with it.

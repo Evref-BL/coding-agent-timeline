@@ -1,22 +1,30 @@
 // Compact lanes and Fit: a session and its many subagents on one screen,
 // each still its own lane, and the layout from before given back.
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import { test } from "@playwright/test";
-import { writePage } from "../../lib/build.ts";
-import { setUp, page, errors, open, view, usePage, tmp, ROOT, tooltips, tooltip, starts, holds } from "./helpers.ts";
+import {
+  setUp,
+  page,
+  errors,
+  fixtureData,
+  openData,
+  showRange,
+  view,
+  tooltips,
+  tooltip,
+  starts,
+  holds,
+} from "./helpers.ts";
 
 setUp();
 
 const UID = "fafa0000-0000-4000-8000-000000000008",
   AGENTS = 33;
 
-/** The fixture's page with one more session, which sent `n` subagents, each
+/** The fixture's data with one more session, which sent `n` subagents, each
  * running a Bash call and a Read at once, the Read failing. */
 function fanOut(n = AGENTS) {
-  const d = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "fixture", "expected", "forges", "data.json"), "utf8"));
-  d.built = "2026-11-05T12:00:00+00:00";
+  const d = fixtureData<any>();
   const s = d.sessions.length,
     a = 200_000,
     p = d.prompts.length;
@@ -33,7 +41,7 @@ function fanOut(n = AGENTS) {
     d.callAgents.push(agent + 1, agent + 1);
     d.agentPrompts.push({ id: `fafa0000-s${g}`, g: agent, t, x: `Look in part ${g + 1}`, n: 1 });
   }
-  return writePage(tmp, JSON.stringify(d), path.join(tmp, "fan-out.html"));
+  return d;
 }
 
 /** The subagents of Fan-out whose lane shows in the timeline's height. */
@@ -46,7 +54,7 @@ const shown = async () =>
 
 const openFanOut = async (height: number, n = AGENTS) => {
   await page.setViewportSize({ width: 1280, height });
-  usePage(await open(fanOut(n) + "#ref=" + encodeURIComponent(`claude:${UID}`)));
+  await openData(fanOut(n), "fan-out", "#ref=" + encodeURIComponent(`claude:${UID}`));
   await page.locator("#zt").click();
 };
 
@@ -148,9 +156,7 @@ test("Fit keeps rows by kind where they fit, and the Compact choice across a rel
   await page.waitForFunction(() => document.querySelector("#stats")!.textContent.length > 0);
   assert.equal(await page.locator("#compact").isChecked(), true);
   // A range with no lane fits nothing, and says nothing.
-  await page.fill("#from", "2026-10-01T00:00");
-  await page.fill("#to", "2026-10-01T01:00");
-  await page.locator("#to").press("Enter");
+  await showRange("2026-10-01T00:00", "2026-10-01T01:00");
   const vz = await page.evaluate(() => localStorage.getItem("usage-timeline.vz"));
   await page.locator("#fitBtn").click();
   assert.equal(await page.locator("#fitNote").textContent(), "");
