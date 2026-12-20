@@ -8,7 +8,7 @@
 import { parse, test, type ExpressionToken, type LiqeQuery, type TagToken } from "liqe";
 import type { PageData } from "./data.ts";
 import { sessionWork } from "./session-work.ts";
-import { TOUCHES, USAGE_COST, shortId } from "./data-rules.ts";
+import { CALL, FLAG, TOUCHES, USAGE_COST, shortId } from "./data-rules.ts";
 import { HOST_LABELS, hostLabel } from "./host-labels.ts";
 import { toolName } from "./tool-names.ts";
 import { OUTCOMES, OUTCOME_HELP, declinedOf, outcomeOf } from "./outcomes.ts";
@@ -121,7 +121,7 @@ export const FIELDS: readonly Field[] = [
     type: "texts",
     help: "the tools it called, its subagents included, as the page names them: Bash, or an MCP server's tool as server · tool, such as github · create_issue, which mcp__github__create_issue names too",
     norm: (s) => toolName(s.toLowerCase()),
-    of: (x, s) => distinct(x.calls[s].map((i) => x.d.tools[x.d.calls[i * 8 + 5]])),
+    of: (x, s) => distinct(x.calls[s].map((i) => x.d.tools[x.d.calls[i * CALL.size + CALL.tool]])),
   },
   {
     name: "file",
@@ -156,7 +156,7 @@ export const FIELDS: readonly Field[] = [
     type: "number",
     from: ["call", "result", "result.outcome"],
     help: "how many of its tool calls failed",
-    of: (x, s) => x.calls[s].filter((i) => x.d.calls[i * 8 + 4] & 2).length,
+    of: (x, s) => x.calls[s].filter((i) => x.d.calls[i * CALL.size + CALL.flags] & FLAG.failed).length,
   },
   {
     name: "outcome",
@@ -168,7 +168,9 @@ export const FIELDS: readonly Field[] = [
     of: (x, s) =>
       x.d.checkKinds === undefined
         ? NaN
-        : outcomeOf(x.calls[s].map((i) => ({ flags: x.d.calls[i * 8 + 4], declined: x.declined.has(i) }))),
+        : outcomeOf(
+            x.calls[s].map((i) => ({ flags: x.d.calls[i * CALL.size + CALL.flags], declined: x.declined.has(i) })),
+          ),
   },
   {
     name: "subagents",
@@ -362,8 +364,8 @@ export function facetsOf(d: FilterData): Facets[] {
     agents = Array.from({ length: n }, () => 0),
     compactions = Array.from({ length: n }, () => 0);
   d.prompts.forEach((p, k) => turns[p.s]?.push(k));
-  const nc = (d.calls.length / 8) | 0;
-  for (let i = 0; i < nc; i++) calls[d.calls[i * 8 + 3]]?.push(i);
+  const nc = (d.calls.length / CALL.size) | 0;
+  for (let i = 0; i < nc; i++) calls[d.calls[i * CALL.size + CALL.session]]?.push(i);
   // A subagent counts where it made a call, as on the page.
   const busy = new Set<number>();
   if (d.callAgents?.length === nc) for (const a of d.callAgents) if (a > 0) busy.add(a - 1);
@@ -374,7 +376,7 @@ export function facetsOf(d: FilterData): Facets[] {
   const promptIndexes = d.sessions.map(() => [] as number[]),
     callIndexes = d.sessions.map(() => [] as number[]);
   d.prompts.forEach((p, i) => promptIndexes[p.s]?.push(i));
-  for (let i = 0; i < d.calls.length; i += 8) callIndexes[d.calls[i + 3]]?.push(i / 8);
+  for (let i = 0; i < d.calls.length; i += CALL.size) callIndexes[d.calls[i + CALL.session]]?.push(i / CALL.size);
   const work = d.sessions.map((session, s) =>
     sessionWork(d as PageData, s, session.a, session.b, promptIndexes[s], callIndexes[s]),
   );
@@ -382,7 +384,7 @@ export function facetsOf(d: FilterData): Facets[] {
     files = t ? d.sessions.map((): string[] => []) : null;
   for (let j = 0; files && j < t!.length; j += 3) {
     const p = d.details?.[t![j + 1]];
-    if (p) files[d.calls[t![j] * 8 + 3]]?.push(`${TOUCHES[t![j + 2]]}:${p}`);
+    if (p) files[d.calls[t![j] * CALL.size + CALL.session]]?.push(`${TOUCHES[t![j + 2]]}:${p}`);
   }
   const declined = declinedOf(d);
   const x: Of = { d, turns, calls, agents, compactions, work, files, declined };

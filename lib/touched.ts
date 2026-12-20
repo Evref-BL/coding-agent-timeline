@@ -19,33 +19,33 @@ export interface FilesOptions extends Scope {
   limit?: number;
 }
 
-/** A file, by its project and its path from its sessions' folder: how many
- * sessions touched it, how many calls read, searched and edited it, of the
- * reads those again, and when one last did. */
-export interface FileRow {
-  project: string;
-  path: string;
-  sessions: number;
+/** How many calls read, searched and edited a file, and of the reads those
+ * again. */
+interface Touches {
   reads: number;
   searches: number;
   edits: number;
   rereads?: number;
+}
+
+/** A file, by its project and its path from its sessions' folder: how many
+ * sessions touched it, its touches, and when one last did. */
+export interface FileRow extends Touches {
+  project: string;
+  path: string;
+  sessions: number;
   last: string;
 }
 
 /** A session that touched a file asked of: its reference, project and
- * title, the file's path, how many of its calls read, searched and edited
- * it and read it again, when it first touched it and first edited it, and
- * the files it read or searched in that turn before that edit, in order. */
-export interface FileSession {
+ * title, the file's path, its touches of it, when it first touched it and
+ * first edited it, and the files it read or searched in that turn before
+ * that edit, in order. */
+export interface FileSession extends Touches {
   session: string;
   project: string;
   title: string;
   path: string;
-  reads: number;
-  searches: number;
-  edits: number;
-  rereads?: number;
   first: string;
   edited?: string;
   before?: string[];

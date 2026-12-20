@@ -21,6 +21,7 @@ import {
 import type { Scope, ScopeAnswer } from "./access.ts";
 import { discover, readAll, refOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
+import { AGENTS } from "./calls.ts";
 import { costParts, priced } from "./cost.ts";
 import { priceRowOf } from "./data-rules.ts";
 import { ArgumentError, BuildError, listArg, oneOf } from "./errors.ts";
@@ -30,10 +31,9 @@ import type { AgentRequest, Request } from "./data.ts";
 import { madeUp, responseName } from "./sources.ts";
 import type { HostName, MessageKind, SourceRecord, UsageRecord } from "./sources.ts";
 import { roundTo } from "./text.ts";
-import { localDay, localHour, localZone } from "./time.ts";
+import { isoWeek, localDay, localHour, localZone } from "./time.ts";
 import { rowsOf } from "./rows.ts";
 import type { Rows } from "./rows.ts";
-import { isoWeek } from "./work.ts";
 
 /** What cost takes: whose requests; which a window holds, `basis`, one of
  * COST_BASES; how to count them, `by` one or two of COST_DIMS, and in what
@@ -103,25 +103,9 @@ const MESSAGE_TRIGGERS: Partial<Record<MessageKind, Trigger>> = {
 };
 
 /** The tools whose calls are about a subagent: start it, send it a
- * message, wait for it or close it. */
-const ABOUT_SUBAGENTS = new Set([
-  "Agent",
-  "Task",
-  "Workflow",
-  "SendMessage",
-  "ListAgents",
-  "spawn_agent",
-  "send_input",
-  "resume_agent",
-  "wait_agent",
-  "close_agent",
-  "task",
-  "read_agent",
-  "write_agent",
-  "list_agents",
-  "invoke_subagent",
-  "manage_subagents",
-]);
+ * message, wait for it or close it. These are the agents' tools but
+ * TaskStop and TaskOutput, which act on any background task, a shell's too. */
+const ABOUT_SUBAGENTS = new Set([...AGENTS].filter((n) => n !== "TaskStop" && n !== "TaskOutput"));
 
 /** The hosts that write a request's usage after its response, as Codex
  * does: a call's result written before it is part of that response, as a

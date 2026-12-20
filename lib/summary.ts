@@ -6,13 +6,12 @@ import type { Scope, ScopeAnswer } from "./access.ts";
 import { scopeWork } from "./compare.ts";
 import { personTurns } from "./comparison.ts";
 import type { Turn } from "./comparison.ts";
-import { CALL } from "./data.ts";
+import { CALL, FLAG } from "./data.ts";
 import type { Missing } from "./discovery.ts";
 import { ArgumentError, listArg } from "./errors.ts";
-import { localDay } from "./time.ts";
+import { isoWeek, localDay } from "./time.ts";
 import type { Plugin } from "./types.ts";
 import { byName } from "./text.ts";
-import { isoWeek } from "./work.ts";
 
 /** What rows can count by. */
 export const SUMMARY_DIMS = ["project", "host", "day", "week"] as const;
@@ -68,9 +67,6 @@ export interface SummaryAnswer {
   before?: Side;
   after?: Side;
 }
-
-// A failed call's flag.
-const FAILED = 2;
 
 /** What a unit of work counts: a turn, a prompt, a call, a subagent, a
  * commit, a pull request opened or merged, a release. */
@@ -128,7 +124,7 @@ export function summary(o: SummaryOptions): SummaryAnswer | Missing {
     callTurn.push(turn);
     if (!turn) continue;
     units.push({ what: "call", s: turn.s, t: startOf(turn) });
-    if (data.calls[i + CALL.flags] & FAILED) units.push({ what: "failed", s: turn.s, t: startOf(turn) });
+    if (data.calls[i + CALL.flags] & FLAG.failed) units.push({ what: "failed", s: turn.s, t: startOf(turn) });
   }
   for (const [, call] of data.agents ?? []) {
     const turn = call >= 0 ? callTurn[call] : undefined;

@@ -8,7 +8,7 @@
 // The page runs this too: nothing here may need Node.
 import { MIN_UNITS, median, medianInterval, shareInterval } from "./stats.ts";
 import type { PageData, PullRequest } from "./data.ts";
-import { USAGE_COST, USAGE_TOKENS } from "./data-rules.ts";
+import { CALL, FLAG, USAGE_COST, USAGE_TOKENS } from "./data-rules.ts";
 import { AGAIN, declinedOf, editedBy, outcomeOf, repeatsOf, waitsOf, wallOf, type Outcome } from "./outcomes.ts";
 
 /** A median and its 95% interval, the interval null for fewer than
@@ -67,23 +67,6 @@ export function lasting(prs: readonly PullRequest[], now: number): Lasting {
 export type CompareData = Pick<PageData, "sessions" | "projects" | "prompts" | "calls"> &
   Partial<Pick<PageData, "prs" | "kinds" | "callAgents" | "fails" | "failClasses" | "checkKinds">>;
 
-// A call's numbers, eight a call: its start, its duration in tenths of a
-// second, its session, its flags and its prompt.
-const CALL_START = 0,
-  CALL_TENTHS = 1,
-  CALL_KIND = 2,
-  CALL_SESSION = 3,
-  CALL_FLAGS = 4,
-  CALL_TOOL = 5,
-  CALL_DETAIL = 6,
-  CALL_PROMPT = 7,
-  CALL_SIZE = 8;
-// A call's flags: a subagent's, failed, no result, asked the person.
-const SUBAGENT = 1,
-  FAILED = 2,
-  NO_RESULT = 4,
-  ASKS = 8;
-
 /** A person's turn: their prompt and all the agent did up to their next
  * one, the notifications and other sessions' messages between included,
  * with its subagents' work. Its session, its prompts, and what it took:
@@ -139,47 +122,47 @@ export function personTurns(d: CompareData, priced: (model: string) => boolean =
     delegated = new Set<number>(),
     called = new Set<number>();
   const c = d.calls;
-  for (let i = 0; i < c.length; i += CALL_SIZE) {
-    const k = c[i + CALL_PROMPT];
+  for (let i = 0; i < c.length; i += CALL.size) {
+    const k = c[i + CALL.prompt];
     if (k < 0) continue;
     called.add(k);
-    const end = c[i + CALL_START] + c[i + CALL_TENTHS] / 10,
-      flags = c[i + CALL_FLAGS];
-    if (flags & FAILED) failed.set(k, (failed.get(k) ?? 0) + 1);
-    if (flags & SUBAGENT) {
+    const end = c[i + CALL.start] + c[i + CALL.tenths] / 10,
+      flags = c[i + CALL.flags];
+    if (flags & FLAG.failed) failed.set(k, (failed.get(k) ?? 0) + 1);
+    if (flags & FLAG.subagent) {
       delegated.add(k);
       continue;
     }
     callEnd.set(k, Math.max(callEnd.get(k) ?? 0, end));
-    if (flags & ASKS && c[i + CALL_SESSION] === d.prompts[k].s)
-      asked.set(k, (asked.get(k) ?? 0) + Math.max(0, end - Math.max(c[i + CALL_START], d.prompts[k].t)));
+    if (flags & FLAG.waits && c[i + CALL.session] === d.prompts[k].s)
+      asked.set(k, (asked.get(k) ?? 0) + Math.max(0, end - Math.max(c[i + CALL.start], d.prompts[k].t)));
   }
   // Each prompt's calls, its subagents' included, in time order.
   const byPrompt = new Map<number, number[]>();
-  for (let i = 0; i < c.length; i += CALL_SIZE) {
-    const k = c[i + CALL_PROMPT];
+  for (let i = 0; i < c.length; i += CALL.size) {
+    const k = c[i + CALL.prompt];
     if (k < 0) continue;
     const l = byPrompt.get(k);
-    if (l) l.push(i / CALL_SIZE);
-    else byPrompt.set(k, [i / CALL_SIZE]);
+    if (l) l.push(i / CALL.size);
+    else byPrompt.set(k, [i / CALL.size]);
   }
   const declined = declinedOf(d);
   const agentsKind = d.kinds?.findIndex((x) => x.n === "Agents") ?? -1;
-  const flagsOf = (j: number) => c[j * CALL_SIZE + CALL_FLAGS];
-  const agentOf = (j: number) => d.callAgents?.[j] ?? (flagsOf(j) & SUBAGENT ? -1 : 0);
+  const flagsOf = (j: number) => c[j * CALL.size + CALL.flags];
+  const agentOf = (j: number) => d.callAgents?.[j] ?? (flagsOf(j) & FLAG.subagent ? -1 : 0);
   /** What came of a turn's calls, by its prompts. */
   const workOf = (prompts: number[]) => {
     const list = prompts
       .flatMap((k) => byPrompt.get(k) ?? [])
-      .sort((x, y) => c[x * CALL_SIZE] - c[y * CALL_SIZE] || x - y);
-    const at = (j: number, o: number) => c[j * CALL_SIZE + o];
+      .sort((x, y) => c[x * CALL.size] - c[y * CALL.size] || x - y);
+    const at = (j: number, o: number) => c[j * CALL.size + o];
     const repeats = repeatsOf(
       list.map((j) => ({
         agent: agentOf(j),
-        turn: at(j, CALL_PROMPT),
-        tool: at(j, CALL_TOOL),
-        detail: at(j, CALL_DETAIL),
-        failed: !!(flagsOf(j) & FAILED),
+        turn: at(j, CALL.prompt),
+        tool: at(j, CALL.tool),
+        detail: at(j, CALL.detail),
+        failed: !!(flagsOf(j) & FLAG.failed),
         edits: editedBy(flagsOf(j)),
         again: !!(flagsOf(j) & AGAIN),
       })),
@@ -187,17 +170,17 @@ export function personTurns(d: CompareData, priced: (model: string) => boolean =
     const waited = waitsOf(
       list.map((j) => ({
         agent: agentOf(j),
-        turn: at(j, CALL_PROMPT),
-        start: at(j, CALL_START),
-        end: flagsOf(j) & NO_RESULT ? null : at(j, CALL_START) + at(j, CALL_TENTHS) / 10,
-        waits: !!(flagsOf(j) & ASKS) || at(j, CALL_KIND) === agentsKind || declined.has(j),
+        turn: at(j, CALL.prompt),
+        start: at(j, CALL.start),
+        end: flagsOf(j) & FLAG.noResult ? null : at(j, CALL.start) + at(j, CALL.tenths) / 10,
+        waits: !!(flagsOf(j) & FLAG.waits) || at(j, CALL.kind) === agentsKind || declined.has(j),
       })),
       // A subagent's task is not on the page's calls: its first answer is unknown.
       (agent, k) => (agent === 0 ? d.prompts[k as number].t : null),
     );
     const spans: [number, number][] = [];
     waited.forEach((w, n) => {
-      const t = at(list[n], CALL_START);
+      const t = at(list[n], CALL.start);
       if (w.call) spans.push([t, t + w.call]);
       if (w.answer) spans.push([t - w.answer, t]);
     });

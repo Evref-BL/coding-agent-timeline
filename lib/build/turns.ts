@@ -5,7 +5,7 @@
 import { clipEnds, kindOf } from "../calls.ts";
 import type { CallReader } from "../calls.ts";
 import { costOf, costParts, priced } from "../cost.ts";
-import { RECORD_ID } from "../data-rules.ts";
+import { CALL, FLAG, RECORD_ID } from "../data-rules.ts";
 import type {
   AgentPrompt as OutAgentPrompt,
   Depth as InDepth,
@@ -386,7 +386,7 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
       tools.push(label);
     }
     const d = detailOf(c.detail);
-    const i = flat.length / 8;
+    const i = flat.length / CALL.size;
     for (const p of plugins) {
       const k = p.kindOf?.(c.name);
       if (k != null) {
@@ -458,8 +458,9 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
   // A failed call made again with the same arguments, as the page finds
   // repeats: by prompt, among each agent's calls.
   const byPrompt = new Map<number, number[]>();
-  for (let i = 0; i < flat.length / 8; i++) {
-    const k = flat[i * 8 + 7];
+  const cell = (i: number, k: keyof typeof CALL) => i * CALL.size + CALL[k];
+  for (let i = 0; i < flat.length / CALL.size; i++) {
+    const k = flat[cell(i, "prompt")];
     if (k < 0) continue;
     const list = byPrompt.get(k);
     if (list) list.push(i);
@@ -470,14 +471,14 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
       cs.map((i) => ({
         agent: callAgents[i],
         turn: k,
-        tool: flat[i * 8 + 5],
-        detail: flat[i * 8 + 6],
-        failed: (flat[i * 8 + 4] & 2) !== 0,
-        edits: editedBy(flat[i * 8 + 4]),
+        tool: flat[cell(i, "tool")],
+        detail: flat[cell(i, "detail")],
+        failed: (flat[cell(i, "flags")] & FLAG.failed) !== 0,
+        edits: editedBy(flat[cell(i, "flags")]),
         ...stepOf[i],
       })),
     ).forEach((r, n) => {
-      if (r) flat[cs[n] * 8 + 4] |= AGAIN;
+      if (r) flat[cell(cs[n], "flags")] |= AGAIN;
     });
   // A subagent that made requests in the window and no call is among the
   // agents too, with no call to draw.

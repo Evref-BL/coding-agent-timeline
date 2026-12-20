@@ -25,7 +25,7 @@ import {
   stamp,
   unreadableOf,
 } from "./access.ts";
-import type { Found, InScope, Scope, ScopeAnswer } from "./access.ts";
+import type { Found, InScope, RecordPlace, Scope, ScopeAnswer } from "./access.ts";
 import { discover, filesOf, labelOf, readAll, readerOf, refOf } from "./discovery.ts";
 import type { Missing, Place } from "./discovery.ts";
 import { callReader, kindOf, shellOf, waitsForUser } from "./calls.ts";
@@ -41,6 +41,7 @@ import {
   type Step,
 } from "./outcomes.ts";
 import { argsKey, resultOf, workRules, type Check, type WorkRules } from "./checks.ts";
+import { FOLLOW_UP } from "./comparison.ts";
 import { touchesAsked, touchesOf, type Touched } from "./files.ts";
 import { ArgumentError, listArg, oneOf } from "./errors.ts";
 import { failMessage, failures, textOf } from "./failures.ts";
@@ -50,6 +51,7 @@ import { answering, checkoutsOf, folderCheck, git, leftOut, repoAt, repoName, sa
 import type { Answer, FolderCheck, Held } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
 import { readPage } from "./page-source.ts";
+import { isDir, isFile, readOrEmpty } from "./probe.ts";
 import { secretsRedactor } from "./redact.ts";
 import { commandParts, gitAt, opener, placeOf, scriptEvents, shellPath } from "./shell.ts";
 import type {
@@ -69,7 +71,7 @@ import { USAGE_AFTER, costPart, takeUsage } from "./spend.ts";
 import type { CostPart, Req } from "./spend.ts";
 import { rowsOf } from "./rows.ts";
 import { roundTo } from "./text.ts";
-import { localDay, when } from "./time.ts";
+import { isoWeek, localDay, pad, when } from "./time.ts";
 
 // --- Lines read --------------------------------------------------------------
 
@@ -220,15 +222,9 @@ export interface CallsAnswer {
   unreadable?: number;
 }
 
-interface Call {
-  host: HostName;
-  /** The session that made it, and the one whose transcript holds it. */
-  session: string;
+interface Call extends RecordPlace {
+  /** The session whose transcript holds it. */
   holder: string;
-  agent: string;
-  id: string | null;
-  turn: string | null;
-  t: number;
   tool: string;
   /** Its arguments, read again for the calls listed only. */
   input?: unknown;
@@ -258,19 +254,6 @@ function whyOf(plugins: readonly Plugin[]): Why {
     failure: (c) => (!c.error ? "ok" : (c.given ?? failClass(c.message ?? ""))),
     pattern: (c) => (!c.error ? "ok" : failPattern(c.message ?? "")),
   };
-}
-
-export const pad = (n: number) => String(n).padStart(2, "0");
-
-/** A time's ISO week, local, such as 2026-W49. */
-export function isoWeek(t: number): string {
-  const d = new Date(t * 1000);
-  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const dow = (day.getDay() + 6) % 7;
-  day.setDate(day.getDate() - dow + 3); // the week's Thursday names its year
-  const first = new Date(day.getFullYear(), 0, 4);
-  const week = 1 + Math.round(((day.getTime() - first.getTime()) / 86400000 - 3 + ((first.getDay() + 6) % 7)) / 7);
-  return `${day.getFullYear()}-W${pad(week)}`;
 }
 
 const secs = (n: number) => Math.round(n * 10) / 10;
@@ -752,13 +735,7 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
         return c.calls.length > 0 && line.includes(FILE_KEY) && NEEDLES.some((n) => line.includes(n));
       return holds === "result" && c.results.some((id) => wantedCalls.has(id));
     });
-    interface Write {
-      host: HostName;
-      session: string;
-      agent: string;
-      id: string | null;
-      turn: string | null;
-      t: number;
+    interface Write extends RecordPlace {
       kind: "config" | "guidance";
       file: string;
       failed: boolean;
@@ -932,10 +909,6 @@ export interface PrsOptions extends Scope {
 /** What prs ranks the pull requests by: the last active first, the
  * costliest, the longest the agent worked on, or the largest change. */
 export const PR_ORDERS = ["active", "cost", "worktime", "size"] as const;
-
-/** How long after a pull request merged another that changes one of its
- * files follows it up, in seconds. */
-export const FOLLOW_UP = 14 * 86400;
 
 /** What says a call's branch: the reflog of the checkout it acted in; a
  * command of the sessions that put its folder on the branch; the host's
@@ -1522,18 +1495,11 @@ function checkoutOf(
  * its HEAD and reflog read from its git folder. */
 function readCheckout(top: string): Checkout {
   const [name, url] = repoName(top);
-  const read = (f: string) => {
-    try {
-      return fs.readFileSync(f, "utf8");
-    } catch {
-      return "";
-    }
-  };
   let dir = path.join(top, ".git");
-  const link = /^gitdir: (.+)$/m.exec(read(dir));
+  const link = /^gitdir: (.+)$/m.exec(readOrEmpty(dir));
   if (link) dir = path.resolve(top, link[1].trim());
-  const now = /^ref: refs\/heads\/(.+)$/m.exec(read(path.join(dir, "HEAD")))?.[1].trim() ?? null;
-  const log = read(path.join(dir, "logs", "HEAD"));
+  const now = /^ref: refs\/heads\/(.+)$/m.exec(readOrEmpty(path.join(dir, "HEAD")))?.[1].trim() ?? null;
+  const log = readOrEmpty(path.join(dir, "logs", "HEAD"));
   const moves = log
     .split("\n")
     .map((l) => MOVE.exec(l))
@@ -1615,21 +1581,6 @@ export function branchMoves(
   }
   return out;
 }
-
-const isFile = (f: string) => {
-  try {
-    return fs.statSync(f).isFile();
-  } catch {
-    return false;
-  }
-};
-const isDir = (d: string) => {
-  try {
-    return fs.statSync(d).isDirectory();
-  } catch {
-    return false;
-  }
-};
 
 /** The folders a shell command runs git in, cd and -C followed. */
 export function gitPlaces(command: string, cwd: string): string[] {
@@ -2247,14 +2198,8 @@ function* prWorkSteps(
     if (holds === "response") return c.calls.length > 0 || line.includes(PULL) || (effort && near(host, line));
     return holds === "result" && (c.results.some((id) => wantedCalls.has(id)) || line.includes(PULL));
   });
-  interface Work {
-    host: HostName;
-    session: string;
+  interface Work extends RecordPlace {
     holder: string;
-    agent: string;
-    id: string | null;
-    turn: string | null;
-    t: number;
     cwd: string;
     place: string;
     recorded: string | null;

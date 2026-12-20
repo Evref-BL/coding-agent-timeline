@@ -64,10 +64,11 @@ import type { PageData } from "./data.ts";
 import { authorPattern } from "./git.ts";
 import { githubUser } from "./forges.ts";
 import { quietly } from "./log.ts";
+import { readable } from "./probe.ts";
 import { FilterError, facetsOf, fieldsOf, knownData, needsNoTranscript, parseFilter, passes } from "./filter.ts";
 import type { FilterData } from "./filter.ts";
 import type { Facets } from "./filter.ts";
-import { localDay, offsetOf } from "./time.ts";
+import { localDay, offsetOf, pad } from "./time.ts";
 import type { Plugin } from "./types.ts";
 
 export type { Missing } from "./discovery.ts";
@@ -396,8 +397,6 @@ function shares(lengths: number[], budget: number): number[] {
   });
   return out;
 }
-
-const pad = (n: number) => String(n).padStart(2, "0");
 
 /** A time in seconds, as local ISO 8601 with its offset. */
 export function stamp(t: number): string {
@@ -931,17 +930,22 @@ export interface SearchAnswer {
   unreadable?: number;
 }
 
-/** A hit before it is printed: its whole text, as read. */
-interface Match {
-  t: number;
+/** What a command lists of a record: its host, the session and agent that
+ * wrote it, its id and turn, where they are known, and when. */
+export interface RecordPlace {
   host: HostName;
-  /** The session that wrote it, and the one whose transcript it was read
-   * from, which differ for a copy. */
   session: string;
-  holder: string;
   agent: string;
   id: string | null;
   turn: string | null;
+  t: number;
+}
+
+/** A hit before it is printed: its whole text, as read. */
+interface Match extends RecordPlace {
+  /** The session whose transcript it was read from, which differs from its
+   * own for a copy. */
+  holder: string;
   who: Who;
   kind: string;
   call: string | null;
@@ -1571,14 +1575,6 @@ function locate(
   // holds as bytes: a session whose files, all read, hold none of it has no
   // record. One that cannot be read is read, to say so.
   const files = [src.locator, ...src.subagents.map((s) => s.locator)];
-  const readable = (f: string) => {
-    try {
-      fs.accessSync(f, fs.constants.R_OK);
-      return true;
-    } catch {
-      return false;
-    }
-  };
   if (/^[\w-]{8,}$/.test(id) && files.every(readable) && !holding(files, [id], src.host).length)
     throw new NotFound({
       ref: given,
@@ -2068,7 +2064,7 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
     if (all) {
       // Every item is shown: what is left goes to the texts still cut,
       // shared evenly.
-      const cells = drafts.flatMap((d, i) => d.fields.map((f, k) => [i, k] as const));
+      const cells = drafts.flatMap((d, i) => d.fields.map((_, k) => [i, k] as const));
       const more = shares(
         cells.map(([i, k]) => drafts[i].fields[k].length - allot[i][k]),
         budget,
