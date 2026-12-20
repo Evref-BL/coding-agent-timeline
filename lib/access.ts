@@ -59,8 +59,11 @@ import type {
 import { shortId } from "./sources.ts";
 import { cut, dumps, firstText, floatText, oneLine, strip } from "./text.ts";
 import { sessionsData } from "./build/sessions-data.ts";
+import type { ForgesTaken } from "./build/forges.ts";
+import type { PageData } from "./data.ts";
 import { authorPattern } from "./git.ts";
 import { githubUser } from "./forges.ts";
+import { quietly } from "./log.ts";
 import { FilterError, facetsOf, fieldsOf, knownData, needsNoTranscript, parseFilter, passes } from "./filter.ts";
 import type { FilterData } from "./filter.ts";
 import type { Facets } from "./filter.ts";
@@ -529,41 +532,14 @@ function passing(got: InScope, scope: Scope, text: string, plugins: Plugin[]): I
   const active = got.sessions.filter((s) => inWindow(s, scope));
   const readsForges =
     scope.page === undefined && [...fieldsOf(filter)].some((name) => ["repo", "commits", "prs"].includes(name));
-  const dir = scope.cwd ?? process.cwd();
-  const github = readsForges ? githubUser() : null;
-  const page = {
-    sessions: new Set(active.map((s) => s.id)),
-    window: [scope.since ?? null, scope.until ?? null] as const,
-    id: "",
-    ...(github && { github }),
-  };
   const data =
-    scope.page !== undefined
-      ? readPage(scope.page).data
-      : needsNoTranscript(filter)
-        ? knownData(active)
-        : sessionsData(
-            new Set(active.map((s) => s.id)),
-            [scope.since ?? null, scope.until ?? null],
-            plugins,
-            readsForges
-              ? {
-                  session: false,
-                  page,
-                  since: "",
-                  me: authorPattern({}, dir, true),
-                  plugins,
-                  ghUser: page.github,
-                  gitlabHost: undefined,
-                  github: true,
-                  refresh: false,
-                  dir,
-                }
-              : undefined,
-            false,
-            scope.records,
-            scope.reads?.checks,
-          );
+    scope.page === undefined && needsNoTranscript(filter)
+      ? knownData(active)
+      : scopeData(scope, new Set(active.map((s) => s.id)), {
+          window: [scope.since ?? null, scope.until ?? null],
+          plugins,
+          ...(readsForges && { forges: {} }),
+        });
   const of = facetsBy(data);
   return {
     ...got,
@@ -575,6 +551,59 @@ function passing(got: InScope, scope: Scope, text: string, plugins: Plugin[]): I
       return f !== undefined && passes(filter, f);
     }),
   };
+}
+
+/** The data of the sessions `ids` of a scope, as a page of them holds it:
+ * the page's own with `--page`, else what the build makes of them in
+ * `window`, their tools named by `plugins`. With `forges`, the person's
+ * commits and pull requests too, asked as these options of the build's
+ * say; with `effort`, what each pull request took; `quiet`, without a word
+ * on the terminal. */
+export function scopeData(
+  o: Scope,
+  ids: Set<string>,
+  {
+    window,
+    plugins,
+    forges,
+    effort = false,
+    quiet = false,
+  }: {
+    window: readonly [number | null, number | null];
+    plugins: Plugin[];
+    forges?: Pick<ForgesTaken, "window" | "cwds" | "allRepos">;
+    effort?: boolean;
+    quiet?: boolean;
+  },
+): FilterData & Partial<Pick<PageData, "built" | "span">> {
+  if (o.page !== undefined) return readPage(o.page).data;
+  const build = () => {
+    const dir = o.cwd ?? process.cwd();
+    const github = forges ? githubUser() : null;
+    const page = { sessions: ids, window, id: "", ...(github && { github }) };
+    return sessionsData(
+      ids,
+      [...window],
+      plugins,
+      forges && {
+        session: false,
+        page,
+        since: "",
+        me: authorPattern({}, dir, true),
+        plugins,
+        ghUser: page.github,
+        gitlabHost: undefined,
+        github: true,
+        refresh: false,
+        dir,
+        ...forges,
+      },
+      effort,
+      o.records,
+      o.reads?.checks,
+    );
+  };
+  return quiet ? quietly(build) : build();
 }
 
 /** Each session's fields, as a filter reads them, from a page's data. */
@@ -1168,17 +1197,10 @@ function outcomesOf(
   const of =
     filtered ??
     facetsBy(
-      o.page !== undefined
-        ? readPage(o.page).data
-        : sessionsData(
-            new Set(listed.map((s) => s.id)),
-            [o.since ?? null, o.until ?? null],
-            [...(o.reads?.plugins ?? [])],
-            undefined,
-            false,
-            o.records,
-            o.reads?.checks,
-          ),
+      scopeData(o, new Set(listed.map((s) => s.id)), {
+        window: [o.since ?? null, o.until ?? null],
+        plugins: [...(o.reads?.plugins ?? [])],
+      }),
     );
   for (const l of list) {
     const s = foundBy.get(l.ref),

@@ -723,15 +723,24 @@ function countRequests(
       ...(rest && { more, rest }),
     };
   };
-  if (c.split !== undefined) {
-    const at = c.split;
+  return sides<Req, CostRow | RequestRow>(kept, c.split, when, side);
+}
+
+/** What `side` counts of `list`, whole or either side of `split`, each item
+ * at the time `when` gives it, as cost answers it. */
+function sides<T, R>(
+  list: T[],
+  split: number | undefined,
+  when: (x: T) => number,
+  side: (list: T[]) => CostSide<R>,
+): Pick<CostAnswer<R>, "total" | "rows" | "more" | "rest" | "split" | "before" | "after"> {
+  if (split !== undefined)
     return {
-      split: stamp(at),
-      before: side(kept.filter((q) => when(q) < at)),
-      after: side(kept.filter((q) => when(q) >= at)),
+      split: stamp(split),
+      before: side(list.filter((x) => when(x) < split)),
+      after: side(list.filter((x) => when(x) >= split)),
     };
-  }
-  const { sessions, rows, more, rest, ...total } = side(kept);
+  const { sessions, rows, more, rest, ...total } = side(list);
   return { total: { sessions, ...total }, rows, ...(more && { more, rest }) };
 }
 
@@ -993,13 +1002,10 @@ function pageRequestCost(
   window: CostWindow,
 ): CostAnswer<CostRow | RequestRow> | Missing {
   return orMissing(() => {
-    const page = readPage(o.page!);
-    const got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }));
+    const { page, inScope, scope } = onPage(o);
     const d = page.data;
     const when = (q: Req) => (basis === "turns" ? (q.start ?? q.t) : q.t);
-    const kept = pageRequests(page, new Set(got.sessions.map((s) => s.id))).filter(
-      (q) => inTime(when(q)) && keeps(q, who, of),
-    );
+    const kept = pageRequests(page, inScope).filter((q) => inTime(when(q)) && keeps(q, who, of));
     const projects = new Map(page.sources.map((src, i) => [src.id, d.projects[d.sessions[i].p] ?? ""]));
     const counting: Counting = {
       dims,
@@ -1011,12 +1017,20 @@ function pageRequestCost(
       project: (sid) => projects.get(sid) ?? "",
       kinds: false,
     };
-    return {
-      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, undefined),
-      window,
-      ...countRequests(kept, counting),
-    };
+    return { scope, window, ...countRequests(kept, counting) };
   });
+}
+
+/** What cost reads of a page: the page, the sessions of it in scope, by id,
+ * and the scope as its answer names it. */
+function onPage(o: CostOptions) {
+  const page = readPage(o.page!);
+  const got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }));
+  return {
+    page,
+    inScope: new Set(got.sessions.map((s) => s.id)),
+    scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, undefined),
+  };
 }
 
 /** A page's turn, as cost counts it: its figures, as the page holds them. */
@@ -1050,10 +1064,8 @@ function pageCost(
   window: CostWindow,
 ): CostAnswer | Missing {
   return orMissing((): CostAnswer => {
-    const page = readPage(o.page!);
-    const got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }));
+    const { page, inScope, scope } = onPage(o);
     const d = page.data;
-    const inScope = new Set(got.sessions.map((s) => s.id));
     // The prices the page was built with, which this machine's may have
     // changed since; this machine's for a page that holds none.
     const unpricedOnPage = (m: string) =>
@@ -1159,21 +1171,11 @@ function pageCost(
     };
     const unpriced: Record<string, number> = {};
     for (const x of turns) for (const [m, k] of x.unpriced) unpriced[m] = (unpriced[m] ?? 0) + k;
-    const base = {
-      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, undefined),
+    return {
+      scope,
       window,
       ...(Object.keys(unpriced).length && { unpriced }),
+      ...sides(turns, o.split, (x) => x.t, side),
     };
-    if (o.split !== undefined) {
-      const at = o.split;
-      return {
-        ...base,
-        split: stamp(at),
-        before: side(turns.filter((x) => x.t < at)),
-        after: side(turns.filter((x) => x.t >= at)),
-      };
-    }
-    const { sessions, rows, more, rest, ...total } = side(turns);
-    return { ...base, total: { sessions, ...total }, rows, ...(more && { more, rest }) };
   });
 }

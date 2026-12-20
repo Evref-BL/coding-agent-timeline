@@ -1305,51 +1305,86 @@ function forgeDetails(
   kept: Kept,
   refresh: boolean,
 ): { details: Map<string, Details>; unchecked: string[] } {
+  const { out, missing } = askEach(keys, kept.details, {
+    alias: "p",
+    fields:
+      "state reviews{totalCount} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{...on CheckRun{conclusion} ...on StatusContext{state}}}}}}}",
+    holds: (had, _, now) => had.final || (!refresh && now - had.at < FRESH),
+    keep: (had): Details => ({ checks: had.checks, reviews: had.reviews }),
+    read: (pr) => {
+      const ctx = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
+      const nodes: { conclusion?: string | null; state?: string | null }[] = Array.isArray(ctx?.nodes) ? ctx.nodes : [];
+      const d: Details = {
+        checks: {
+          runs: Number(ctx?.totalCount ?? 0),
+          failed: nodes.filter((c) => FAILED.has((c.conclusion ?? c.state ?? "").toUpperCase())).length,
+        },
+        reviews: Number(pr.reviews?.totalCount ?? 0),
+      };
+      return { value: d, final: pr.state !== "OPEN" };
+    },
+  });
+  return { details: out, unchecked: missing };
+}
+
+/** What the forge says of each pull request `keys`, owner/name#number, with
+ * `store`, what is kept of its answers: what `holds` says still holds, as
+ * `keep` takes it, else `fields` of each asked DETAILS at a time, under
+ * `alias` and its place in the query, and `read` into what is kept, with
+ * whether it is kept for good. A pull request GitHub did not answer is
+ * taken as kept, else listed in `missing`. With `stop`, GitHub that answers
+ * a query nothing, as when gh is not signed in, answers none of the rest
+ * either: they are not asked. */
+function askEach<V extends object>(
+  keys: string[],
+  store: Record<string, { at: number; final: boolean } & V>,
+  how: {
+    alias: string;
+    fields: string;
+    holds: (had: { at: number; final: boolean } & V, key: string, now: number) => boolean;
+    keep: (had: V) => V;
+    read: (pr: Record<string, any>, now: number) => { value: V; final: boolean };
+    stop?: boolean;
+  },
+): { out: Map<string, V>; missing: string[] } {
   const now = Date.now() / 1000;
-  const out = new Map<string, Details>();
-  const unchecked: string[] = [];
+  const out = new Map<string, V>();
+  const missing: string[] = [];
+  const kept = (key: string) => (Object.hasOwn(store, key) ? store[key] : undefined);
   const ask = keys.filter((key) => {
-    const had = Object.hasOwn(kept.details, key) ? kept.details[key] : undefined;
-    if (had && (had.final || (!refresh && now - had.at < FRESH)))
-      out.set(key, { checks: had.checks, reviews: had.reviews });
+    const had = kept(key);
+    if (had && how.holds(had, key, now)) out.set(key, how.keep(had));
     return !out.has(key);
   });
-  for (let from = 0; from < ask.length; from += DETAILS) answerDetails(ask.slice(from, from + DETAILS));
-  return { details: out, unchecked };
-
-  function answerDetails(batch: string[]) {
+  // Not answered: what was kept, else nothing.
+  const old = (key: string) => {
+    const had = kept(key);
+    if (had) out.set(key, how.keep(had));
+    else missing.push(key);
+  };
+  for (let from = 0; from < ask.length; from += DETAILS) {
+    const batch = ask.slice(from, from + DETAILS);
     const got = askGithub(
       `{${batch
         .map((key, i) => {
           const [repo, n] = key.split("#");
-          return `p${i}:repository(${ownerName(repo)}){pullRequest(number:${Number(n)}){state reviews{totalCount} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){totalCount nodes{...on CheckRun{conclusion} ...on StatusContext{state}}}}}}}}}`;
+          return `${how.alias}${i}:repository(${ownerName(repo)}){pullRequest(number:${Number(n)}){${how.fields}}}`;
         })
         .join(" ")}}`,
     );
-    batch.forEach((key, i) =>
-      answerOne(key, (got?.[`p${i}`] as { pullRequest?: Record<string, any> } | null)?.pullRequest),
-    );
-  }
-
-  function answerOne(key: string, pr: Record<string, any> | null | undefined) {
-    if (!pr) {
-      const had = Object.hasOwn(kept.details, key) ? kept.details[key] : undefined;
-      if (had) out.set(key, { checks: had.checks, reviews: had.reviews });
-      else unchecked.push(key);
-      return;
+    if (!got && how.stop) {
+      ask.slice(from).forEach(old);
+      break;
     }
-    const ctx = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts;
-    const nodes: { conclusion?: string | null; state?: string | null }[] = Array.isArray(ctx?.nodes) ? ctx.nodes : [];
-    const d: Details = {
-      checks: {
-        runs: Number(ctx?.totalCount ?? 0),
-        failed: nodes.filter((c) => FAILED.has((c.conclusion ?? c.state ?? "").toUpperCase())).length,
-      },
-      reviews: Number(pr.reviews?.totalCount ?? 0),
-    };
-    kept.details[key] = { at: now, final: pr.state !== "OPEN", ...d };
-    out.set(key, d);
+    batch.forEach((key, i) => {
+      const pr = (got?.[`${how.alias}${i}`] as { pullRequest?: Record<string, any> } | null)?.pullRequest;
+      if (!pr) return old(key);
+      const { value, final } = how.read(pr, now);
+      store[key] = { at: now, final, ...value };
+      out.set(key, value);
+    });
   }
+  return { out, missing };
 }
 
 // How many files of a pull request are asked, and how many pull requests
@@ -1369,54 +1404,23 @@ export function forgeFacts(
   refresh: boolean,
   changed: (key: string) => number | null = () => null,
 ): { facts: Map<string, Facts>; unsized: string[] } {
-  const now = Date.now() / 1000;
-  const out = new Map<string, Facts>();
-  const unsized: string[] = [];
-  const keep = ({ additions, deletions, changed, files, refs }: Facts): Facts => ({
-    additions,
-    deletions,
-    changed,
-    files,
-    refs: refs ?? [],
-  });
   // What was kept holds while nothing that may change it happened since.
-  const holds = (key: string, at: number) => {
+  const since = (key: string, at: number, now: number) => {
     const c = changed(key);
     return now - at < FRESH || (c !== null && at >= c);
   };
-  const ask = keys.filter((key) => {
-    const had = Object.hasOwn(kept.facts, key) ? kept.facts[key] : undefined;
-    if (had && Array.isArray(had.refs) && (had.final || (!refresh && holds(key, had.at)))) out.set(key, keep(had));
-    return !out.has(key);
-  });
-  // Not answered: what was kept, else nothing.
-  const old = (key: string) => {
-    const had = Object.hasOwn(kept.facts, key) ? kept.facts[key] : undefined;
-    if (had) out.set(key, keep(had));
-    else unsized.push(key);
-  };
-  for (let from = 0; from < ask.length; from += DETAILS) {
-    const batch = ask.slice(from, from + DETAILS);
-    const got = askGithub(
-      `{${batch
-        .map((key, i) => {
-          const [repo, n] = key.split("#");
-          return `f${i}:repository(${ownerName(repo)}){pullRequest(number:${Number(n)}){state mergedAt additions deletions changedFiles files(first:${FILES}){nodes{path}} timelineItems(itemTypes:[CROSS_REFERENCED_EVENT],first:${REFS}){nodes{...on CrossReferencedEvent{source{...on PullRequest{number repository{nameWithOwner}}}}}}}}`;
-        })
-        .join(" ")}}`,
-    );
-    // GitHub that answers nothing, as when gh is not signed in, answers
-    // none of the rest either: they are not asked.
-    if (!got) {
-      ask.slice(from).forEach(old);
-      break;
-    }
-    batch.forEach((key, i) => {
-      const pr = (got[`f${i}`] as { pullRequest?: Record<string, any> } | null)?.pullRequest;
-      if (!pr) {
-        old(key);
-        return;
-      }
+  const { out, missing } = askEach(keys, kept.facts, {
+    alias: "f",
+    fields: `state mergedAt additions deletions changedFiles files(first:${FILES}){nodes{path}} timelineItems(itemTypes:[CROSS_REFERENCED_EVENT],first:${REFS}){nodes{...on CrossReferencedEvent{source{...on PullRequest{number repository{nameWithOwner}}}}}}`,
+    holds: (had, key, now) => Array.isArray(had.refs) && (had.final || (!refresh && since(key, had.at, now))),
+    keep: ({ additions, deletions, changed, files, refs }): Facts => ({
+      additions,
+      deletions,
+      changed,
+      files,
+      refs: refs ?? [],
+    }),
+    read: (pr, now) => {
       const nodes: { path?: unknown }[] = Array.isArray(pr.files?.nodes) ? pr.files.nodes : [];
       const items: { source?: { number?: unknown; repository?: { nameWithOwner?: unknown } } }[] = Array.isArray(
         pr.timelineItems?.nodes,
@@ -1439,12 +1443,11 @@ export function forgeFacts(
         ],
       };
       const merged = timeOrNull(typeof pr.mergedAt === "string" ? pr.mergedAt : null);
-      const final = pr.state === "CLOSED" || (merged !== null && now - merged > FOLLOW_UP);
-      kept.facts[key] = { at: now, final, ...f };
-      out.set(key, f);
-    });
-  }
-  return { facts: out, unsized };
+      return { value: f, final: pr.state === "CLOSED" || (merged !== null && now - merged > FOLLOW_UP) };
+    },
+    stop: true,
+  });
+  return { facts: out, unsized: missing };
 }
 
 /** The title a revert gives the change it reverts: GitHub's `Revert
