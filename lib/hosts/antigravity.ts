@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { baseName } from "../calls.ts";
 import { textOf } from "../failures.ts";
 import type {
@@ -28,7 +28,23 @@ import { sqlite } from "../sqlite.ts";
 import { compareStrings, isDict } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
-import { eachLine, mtime, reasonOf, str, valueAt } from "./lines.ts";
+import {
+  count,
+  eachLine,
+  folder,
+  jsonOr,
+  malformed,
+  mtime,
+  notRead,
+  order,
+  parsed,
+  partsOf,
+  reasonOf,
+  saw,
+  str,
+  valueAt,
+  wanting,
+} from "./lines.ts";
 
 /** Where agy keeps its conversations, on every system. */
 const home = (): string => path.join(os.homedir(), ".gemini", "antigravity-cli");
@@ -48,28 +64,12 @@ interface Summary {
 // The summaries last read, by home, while its database has not changed.
 const summarized = new Map<string, { stamp: string; byId: Map<string, Summary> }>();
 
-/** A folder as agy names one: a file: URL, or a path; null for one that is
- * no absolute path. */
-function folder(v: unknown): string | null {
-  let f = str(v);
-  if (f?.startsWith("file:"))
-    try {
-      f = fileURLToPath(f);
-    } catch {
-      return null;
-    }
-  return f && path.isAbsolute(f) ? f : null;
-}
-
-/** The first folder of a summary's workspaces, a JSON list of them. */
+/** The first folder of a summary's workspaces, a JSON list of them, each a
+ * file: URL or a path. */
 function firstFolder(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  try {
-    const list: unknown = JSON.parse(v);
-    return Array.isArray(list) ? (list.map(folder).find((f) => f !== null) ?? null) : folder(list);
-  } catch {
-    return folder(v);
-  }
+  const list = jsonOr(v);
+  return Array.isArray(list) ? (list.map(folder).find((f) => f !== null) ?? null) : folder(list);
 }
 
 /** The summaries in agy's database `file`, a path or a file: URI, of the
@@ -406,35 +406,16 @@ function mayBelongTo(source: SessionSource, project: string): boolean {
 
 // --- Reading -----------------------------------------------------------------
 
-/** The JSON object a line holds; null for one that holds none. */
-function parsed(line: Buffer): Dict | null {
-  try {
-    const o: unknown = JSON.parse(line.toString("utf8"));
-    return isDict(o) ? o : null;
-  } catch {
-    return null;
-  }
-}
-
 /** A call as a step gives it: its tool, an MCP server's as Claude Code
  * names one, and its arguments, an MCP tool's those it passes on. */
 function callOf(c: Dict): { name: string | null; input: unknown } {
-  const args = isDict(c.args) ? c.args : typeof c.args === "string" ? parsedText(c.args) : c.args;
+  const args = isDict(c.args) ? c.args : typeof c.args === "string" ? jsonOr(c.args) : c.args;
   if (c.name === "call_mcp_tool" && isDict(args) && str(args.ServerName) && str(args.ToolName))
     return {
       name: `mcp__${args.ServerName as string}__${args.ToolName as string}`,
-      input: typeof args.Arguments === "string" ? parsedText(args.Arguments) : (args.Arguments ?? null),
+      input: typeof args.Arguments === "string" ? jsonOr(args.Arguments) : (args.Arguments ?? null),
     };
   return { name: str(c.name), input: args ?? null };
-}
-
-/** A JSON text's value, else the text. */
-function parsedText(s: string): unknown {
-  try {
-    return JSON.parse(s);
-  } catch {
-    return s;
-  }
 }
 
 const toolCalls = (o: Dict): Dict[] => (Array.isArray(o.tool_calls) ? o.tool_calls.filter(isDict) : []);
@@ -623,13 +604,6 @@ function failed(o: Dict, exit: number | null): boolean {
   return o.status === "ERROR" || !!str(o.error) || (exit !== null && exit !== 0);
 }
 
-/** A count of tokens, a whole number of at least 0. */
-const count = (v: unknown): number => (typeof v === "number" && v >= 0 ? Math.trunc(v) : 0);
-
-/** The order conversations are read and handed on in: by creation. */
-const order = (sources: SessionSource[]): SessionSource[] =>
-  [...sources].sort((a, b) => (a.created ?? a.updated) - (b.created ?? b.updated));
-
 /** Reads the conversations given, each with its subagents' after it. */
 function read(
   sources: SessionSource[],
@@ -663,7 +637,7 @@ function read(
     // The session's turns, by when they opened: a subagent's records are in
     // the turn that was open when it started.
     const turnsAt: { t: number; id: string }[] = [];
-    for (const part of [{ id: "", locator: src.locator, run: null }, ...src.subagents]) {
+    for (const part of partsOf(src)) {
       const agent = part.id;
       const idOf = idsOf(agent);
       const c = agent ? conversationOf(part) : own;
@@ -701,40 +675,26 @@ function read(
       if (steps.superseded.size) cov.unread.rewritten = steps.superseded.size;
       let plan: Plan | null = null;
       const planned = () => (plan ??= planOf(steps));
-      const choice = select(part.locator);
-      const wants = (line: Buffer, holds: LineHolds | null) =>
-        holds === null || choice === true ? true : choice === false ? false : choice(line, holds);
+      const wants = wanting(select(part.locator));
       // The subagents this conversation started, which a result may name.
       const children = childrenOf.get(c.id) ?? src.subagents.map((p) => p.id);
       let told = false;
       const each = (line: Buffer, n: number) => {
         const head = headOf(line);
-        if (!Object.hasOwn(HOLDS, head.type)) {
-          if (head.type) cov.unknown[head.type] = (cov.unknown[head.type] ?? 0) + 1;
-          else if (!parsed(line)) {
-            cov.malformed.count++;
-            if (cov.malformed.lines.length < 5) cov.malformed.lines.push(n);
-          } else cov.unknown["?"] = (cov.unknown["?"] ?? 0) + 1;
-          return;
-        }
+        if (!Object.hasOwn(HOLDS, head.type)) return notRead(cov, head.type, line, n);
         if (!wants(line, HOLDS[head.type])) {
           cov.unwanted++;
           return;
         }
         const o = parsed(line);
-        if (!o) {
-          cov.malformed.count++;
-          if (cov.malformed.lines.length < 5) cov.malformed.lines.push(n);
-          return;
-        }
+        if (!o) return malformed(cov, n);
         const t = timeOf(o.created_at);
         if (t === null) {
           cov.untimed++;
           return;
         }
         if (s.folder === null && !agent) s.folder = src.folder;
-        s.start = s.start === null ? t : Math.min(s.start, t);
-        s.end = s.end === null ? t : Math.max(s.end, t);
+        saw(s, t);
         const step = typeof o.step_index === "number" ? o.step_index : n;
         const base = { session: src.id, agent, t, locator: part.locator, line: n, copied: false };
         const text = typeof o.content === "string" ? o.content : "";
@@ -841,7 +801,7 @@ function read(
             const said = body || (str(o.error) ?? "");
             const exit = exitOf(o, body, call?.name ?? null);
             const end = timeOf(head?.[2]);
-            if (end !== null && end > t) s.end = Math.max(s.end, end);
+            if (end !== null && end > t) saw(s, end);
             onRecord({
               ...base,
               t: end !== null && end >= t ? end : t,

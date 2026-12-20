@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { BuildError } from "./errors.ts";
+import { malformed, saw, tally } from "./hosts/lines.ts";
 import { CONTRACT, CONTRACT_MAJOR, RECORD_TYPES, recordLines, sessionLine } from "./record-format.ts";
 import type { RecordLine, RecordType, SessionLine } from "./record-format.ts";
 import { COUNTED, responseOf } from "./sources.ts";
@@ -401,7 +402,7 @@ function readFile(
   const records: [RecordLine, number][] = [];
   wrong.delete(file);
   const bad = (line: number, why: string) => {
-    if (coverage.malformed.count++ < 10) coverage.malformed.lines.push(line);
+    malformed(coverage, line, 10);
     const had = wrong.get(file);
     if (had) had.n += 1;
     else wrong.set(file, { n: 1, line, why });
@@ -421,7 +422,7 @@ function readFile(
       if (typeof type !== "string") {
         bad(line, "it has no type");
       } else if (!Object.hasOwn(recordLines, type)) {
-        coverage.unknown[type] = (coverage.unknown[type] ?? 0) + 1;
+        tally(coverage.unknown, type);
       } else {
         const got = recordLines[type as RecordType].safeParse(o);
         if (got.success) records.push([got.data as RecordLine, line]);
@@ -450,10 +451,7 @@ function readFile(
   lacking("usage", ["model", "input", "output", "cacheRead", "cacheWrite"]);
   for (const [r, line] of records) {
     // The host writes a link when it likes: it is no activity.
-    if (r.type !== "link") {
-      session.start = Math.min(session.start ?? Infinity, r.t);
-      session.end = Math.max(session.end ?? -Infinity, r.t);
-    }
+    if (r.type !== "link") saw(session, r.t);
     if (!head.folders && !r.agent && "cwd" in r && r.cwd) cwds.add(r.cwd);
     const agent = r.agent ?? "";
     const base: RecordBase & { t: number } = {

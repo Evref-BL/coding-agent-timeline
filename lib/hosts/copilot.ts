@@ -26,7 +26,22 @@ import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
 import { TAIL, tailHash } from "../follow.ts";
 import { keptFolder, removeUnused } from "../store.ts";
-import { eachLine, mtime, reasonOf, str, valueAt } from "./lines.ts";
+import {
+  count,
+  eachLine,
+  jsonOr,
+  malformed,
+  mtime,
+  notRead,
+  order,
+  parsed,
+  reasonOf,
+  saw,
+  str,
+  tally,
+  valueAt,
+  wanting,
+} from "./lines.ts";
 
 /** Where Copilot keeps its sessions, on every system. */
 const home = (): string => process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot");
@@ -83,16 +98,6 @@ interface Scan {
 const TYPE_KEY = Buffer.from('"type":"');
 /** An event's type, which Copilot writes first, read without parsing it. */
 const typeOf = (line: Buffer): string => valueAt(line, TYPE_KEY, 0, 16)[0];
-
-/** The JSON object a line holds; null for one that holds none. */
-function parsed(line: Buffer): Dict | null {
-  try {
-    const o: unknown = JSON.parse(line.toString("utf8"));
-    return isDict(o) ? o : null;
-  } catch {
-    return null;
-  }
-}
 
 const dataOf = (o: Dict): Dict => (isDict(o.data) ? o.data : {});
 
@@ -465,14 +470,7 @@ function toolName(name: unknown, server: unknown, tool: unknown): string | null 
 }
 
 /** A call's arguments, parsed where they are a JSON text. */
-function argumentsOf(v: unknown): unknown {
-  if (typeof v !== "string") return v ?? null;
-  try {
-    return JSON.parse(v);
-  } catch {
-    return v;
-  }
-}
+const argumentsOf = (v: unknown): unknown => (typeof v === "string" ? jsonOr(v) : (v ?? null));
 
 // The events of the kinds Copilot writes that the reader knows, by their
 // namespace: those it does not read are counted as unread, and an event of
@@ -592,13 +590,6 @@ function recordedIn(buf: Buffer, session: string): Map<string, string> {
   return out;
 }
 
-/** A count of tokens, a whole number of at least 0. */
-const count = (v: unknown): number => (typeof v === "number" && v >= 0 ? Math.trunc(v) : 0);
-
-/** The order sessions are read and handed on in: by creation. */
-const order = (sources: SessionSource[]): SessionSource[] =>
-  [...sources].sort((a, b) => (a.created ?? a.updated) - (b.created ?? b.updated));
-
 /** Reads the sessions given, each with the subagents its file names. */
 function read(
   sources: SessionSource[],
@@ -646,7 +637,7 @@ function read(
     // Whether the line being read is one the read leaves, read only for
     // what it places.
     let quiet = false;
-    const unread = (what: string) => quiet || (cov.unread[what] = (cov.unread[what] ?? 0) + 1);
+    const unread = (what: string) => quiet || tally(cov.unread, what);
     let buf: Buffer;
     try {
       buf = fs.readFileSync(src.locator);
@@ -661,8 +652,7 @@ function read(
     const listed = new Set(scan.agents.map((a) => a.id));
     const handsOn = (agent: string) => agent === "" || !src.narrowed || given.has(agent) || !listed.has(agent);
     const choice = select(src.locator);
-    const wants = (line: Buffer, holds: LineHolds | null) =>
-      holds === null || choice === true ? true : choice === false ? false : choice(line, holds);
+    const wants = wanting(choice);
     // The calls of the file, read from their bytes once a result or an
     // execution needs them, which a read may leave unparsed.
     let index: ReturnType<typeof callsIn> | null = null;
@@ -747,17 +737,9 @@ function read(
       cov.lines = n;
       quiet = false;
       const type = typeOf(line);
-      if (!Object.hasOwn(HOLDS, type)) {
-        if (KNOWN.test(type)) unread(type);
-        else if (type) cov.unknown[type] = (cov.unknown[type] ?? 0) + 1;
-        // A line whose type is not where Copilot writes it is read to say
-        // whether it is an event at all.
-        else if (!parsed(line)) {
-          cov.malformed.count++;
-          if (cov.malformed.lines.length < 5) cov.malformed.lines.push(n);
-        } else cov.unknown["?"] = (cov.unknown["?"] ?? 0) + 1;
-        return;
-      }
+      // A line whose type is not where Copilot writes it is read to say
+      // whether it is an event at all.
+      if (!Object.hasOwn(HOLDS, type)) return notRead(cov, type, line, n, (t) => KNOWN.test(t));
       if (!wants(line, HOLDS[type])) {
         cov.unwanted++;
         if (!placing || (type !== "assistant.message" && type !== "tool.execution_start")) return;
@@ -765,9 +747,7 @@ function read(
       }
       const o = parsed(line);
       if (!o) {
-        if (quiet) return;
-        cov.malformed.count++;
-        if (cov.malformed.lines.length < 5) cov.malformed.lines.push(n);
+        if (!quiet) malformed(cov, n);
         return;
       }
       // An event only shown as it happened, or a copy of history a
@@ -843,8 +823,7 @@ function read(
       }
       if (!quiet) {
         if (s.folder === null) s.folder = path.dirname(src.locator);
-        s.start = s.start === null ? t : Math.min(s.start, t);
-        s.end = s.end === null ? t : Math.max(s.end, t);
+        saw(s, t);
       }
       // An event of a subagent given more work later may be written after
       // that: it names the call it works for, in whose turn its start set

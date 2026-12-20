@@ -35,6 +35,7 @@ import { FIVE_MINUTES, HOUR, estimate } from "./compaction.ts";
 import { Claims, Diverged, compare, cursorOf, grown, same } from "../follow.ts";
 import type { Cursor, FollowedRead, Following, Looked, Position } from "../follow.ts";
 import type { Boundary, Prior } from "./compaction.ts";
+import { count, malformed, partsOf, saw, str, tally } from "./lines.ts";
 
 const FORMAT: SourceFormat = { name: "claude-code-jsonl", version: null };
 
@@ -574,11 +575,8 @@ export function errorReason(e: unknown): string {
   return typeof code === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(code) ? code : "error";
 }
 
-/** A count as the transcripts hold it: a whole number, 0 for anything else. */
-const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0);
+/** The count an object holds at `key`; 0 where it holds none. */
 const of = (v: unknown, key: string) => (isDict(v) ? count(v[key]) : 0);
-/** A string as the transcripts hold it, or null for anything else or none. */
-const str = (v: unknown) => (typeof v === "string" && v ? v : null);
 /** An id as the transcripts hold it: a string, or what any other value that
  * says something reads as; null for none. */
 const idOf = (v: unknown) => (typeof v === "string" ? v : truthy(v) ? show(v) : null);
@@ -954,12 +952,6 @@ function estimated(p: PartRead, w: Waiting, summary: number | null): SourceRecor
   };
 }
 
-/** A session's own transcript, then its subagents'. */
-const partsOf = (src: SessionSource): SubagentSource[] => [
-  { id: "", locator: src.locator, run: null },
-  ...src.subagents,
-];
-
 /** What a read knows of a file before reading it. */
 function partRead(sr: SourceRead, part: SubagentSource): PartRead {
   const sidechainFile = part.id !== "";
@@ -1266,8 +1258,8 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
   const sidechainFile = part.id !== "";
   const locator = part.locator;
   const cov = p.cov;
-  const unread = (what: string) => (cov.unread[what] = (cov.unread[what] ?? 0) + 1);
-  const unknown = (what: string) => (cov.unknown[what] = (cov.unknown[what] ?? 0) + 1);
+  const unread = (what: string) => tally(cov.unread, what);
+  const unknown = (what: string) => tally(cov.unknown, what);
   const session = (sid: string) => {
     let s = sr.view.get(sid);
     if (s === undefined) {
@@ -1507,10 +1499,7 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
     } catch {
       o = null;
     }
-    if (!isDict(o)) {
-      if (cov.malformed.count++ < 10) cov.malformed.lines.push(line);
-      return;
-    }
+    if (!isDict(o)) return malformed(cov, line, 10);
     const typ = o.type;
     // When it was written; a record whose time is no time is read as one
     // with none.
@@ -1685,8 +1674,7 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
     s.folder ??= src.folder;
     // A record read again tells nothing of its session that the first
     // read did not, and a copy's folder may be the copier's.
-    s.start = s.start === null ? t : Math.min(s.start, t);
-    s.end = s.end === null ? t : Math.max(s.end, t);
+    saw(s, t);
     if (!again) {
       if (typeof o.cwd === "string" && o.cwd && !sidechainFile) {
         s.cwd ??= o.cwd;
