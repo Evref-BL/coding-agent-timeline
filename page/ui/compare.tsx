@@ -3,12 +3,8 @@
 // request, as compare answers. The page's whole data, whatever its view.
 // The filter's count opens it; Esc, or a click beside it, closes it.
 
-import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
-import { signal } from "@preact/signals";
-import { render } from "./render.ts";
-import { $ } from "../dom.ts";
-import { opens } from "../open.ts";
-import { env } from "../environment.ts";
+import { useMemo } from "preact/hooks";
+import { sheet } from "./sheet.tsx";
 import { D } from "../data.ts";
 import { fmtN, fmtUsd, fmtWork, noPrice } from "../format.ts";
 import { filterCount, filterProblem, keptByFilter } from "../filter.ts";
@@ -18,17 +14,9 @@ import { compare } from "../../lib/comparison.ts";
 import type { Both, GroupFacts, Middle, PrMeasure, TurnMeasure } from "../../lib/comparison.ts";
 import { MIN_UNITS } from "../../lib/stats.ts";
 
-const open = signal(false);
-opens(open);
-export function openCompare(from: Element | null = env.active()) {
-  env.adopt($("compareSheet"), from);
-  open.value = true;
-}
-env.onLeave(() => {
-  const dialog = $("compare") as HTMLDialogElement | null;
-  if (dialog?.open) dialog.close();
-  open.value = false;
-});
+const compareSheet = sheet("compare", Sheet, "keys prs", true);
+export const openCompare = compareSheet.open,
+  mountCompare = compareSheet.mount;
 
 const NAMES = ["Kept by the filter", "The others"];
 const usd = (c: number) => (c > 0 && c < 0.1 ? "$" + c.toFixed(3) : fmtUsd(c)),
@@ -216,44 +204,4 @@ function Sheet() {
       )}
     </>
   );
-}
-
-function CompareSheet() {
-  const dialog = useRef<HTMLDialogElement>(null),
-    shown = open.value;
-  useLayoutEffect(() => {
-    if (shown && dialog.current.open && !dialog.current.matches(":modal")) dialog.current.close();
-    if (shown && !dialog.current.open) dialog.current.showModal();
-    else if (!shown && dialog.current.open) dialog.current.close();
-  }, [shown]);
-  return (
-    <dialog
-      class="keys prs"
-      id="compare"
-      aria-labelledby="compareTitle"
-      ref={dialog}
-      onCancel={() => (open.value = false)}
-      onClose={(e) => {
-        if (!e.currentTarget.open) open.value = false;
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) open.value = false;
-      }}
-      // Esc in its filter field closes it too, instead of emptying the field
-      // and with it the page's filter.
-      onKeyDownCapture={(e) => {
-        if (e.key === "Escape" && e.target instanceof HTMLInputElement) {
-          e.preventDefault();
-          open.value = false;
-        }
-      }}
-    >
-      {shown && <Sheet />}
-    </dialog>
-  );
-}
-
-/** Puts the sheet, closed, in its place in the page. */
-export function mountCompare() {
-  render(<CompareSheet />, $("compareSheet"));
 }
