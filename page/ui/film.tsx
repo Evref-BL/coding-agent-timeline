@@ -409,10 +409,14 @@ export function Player({
   // in the meantime plays faster, the further it is behind.
   const [chasing, setChasing] = useState(livesFirst);
   const live = chasing && playing && follows;
+  // A range moved back from the present ends the chase. A film that starts
+  // behind it, where new data comes before the range moves to the present,
+  // keeps it.
+  const followedRef = useRef(follows);
   useEffect(() => {
     if (ended && follows && playing && !chasing) setChasing(true);
-    // A film that no longer follows the present is no longer live.
-    if (!follows && chasing) setChasing(false);
+    if (followedRef.current && !follows && chasing) setChasing(false);
+    followedRef.current = follows;
   }, [ended, follows, playing, chasing]);
   useEffect(() => onState?.(playing, speed, live), [onState, playing, speed, live]);
   useEffect(() => {

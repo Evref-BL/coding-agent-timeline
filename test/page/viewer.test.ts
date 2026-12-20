@@ -1466,11 +1466,19 @@ test("a live replay keeps up with the present, through new data", async ({ page 
   // It opens at the end, playing, and waits there for what comes.
   await expect(one.locator('#replay [data-a="play"]')).toHaveText("Pause");
   await expect(length).toHaveText("Live");
-  // It plays what came since the data before was built, from behind its end.
+  // New data comes, built after the range ends, and the range moves to the
+  // present after it, as the live page does. The replay plays what came
+  // since the data before was built, from behind its end, and is live at once.
   const position = one.locator("#replay").getByLabel("Position");
-  await page.evaluate(() => window.embeddedOne.replaceData(window.liveData!));
+  await page.evaluate(() => {
+    const { from, to } = window.embeddedOne.getView();
+    window.liveData = { ...(window.fixtureData as object), built: new Date((to + 60) * 1000).toISOString() };
+    window.embeddedOne.replaceData(window.liveData);
+    window.embeddedOne.setView({ from: from + 120, to: to + 120, ref: null });
+  });
+  await expect(length).toHaveText("Live");
   const behind = await position.evaluate((range: HTMLInputElement) => Number(range.max) - Number(range.value));
-  expect(behind).toBeGreaterThan(0);
+  expect(behind).toBeGreaterThan(1000);
   await expect
     .poll(async () => Number(await position.getAttribute("max")) - Number(await position.inputValue()), {
       timeout: 10_000,
@@ -1479,7 +1487,7 @@ test("a live replay keeps up with the present, through new data", async ({ page 
   await expect(length).toHaveText("Live");
   // It is no one thing open that new data would close.
   expect(await page.evaluate(() => window.busy)).toEqual([]);
-  // A range moved back before its time leaves the present
+  // A range moved back before its time leaves the present: the replay stops at its end.
   await page.evaluate(() => {
     const { from, to } = window.embeddedOne.getView();
     window.embeddedOne.setView({ from: from - 2 * 86_400, to: to - 2 * 86_400, ref: null });
