@@ -1899,6 +1899,10 @@
               "minimum": 1,
               "maximum": 3600,
               "description": "how long it lasts, in seconds, where one was chosen"
+            },
+            "present": {
+              "type": "boolean",
+              "description": "whether it ends at the present it was made at, where a call not answered still runs"
             }
           },
           "required": [

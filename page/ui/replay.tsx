@@ -146,7 +146,7 @@ function Replay({ opening }: { opening: Opening }) {
         data-a="film"
         aria-haspopup="dialog"
         title="Save what is in view as a video or a page, or share it by a link. It holds what Export keeps"
-        onClick={(e) => openFilm(makeExport().data, e.currentTarget, false, timeRef.current)}
+        onClick={(e) => openFilm(makeExport().data, e.currentTarget, false, timeRef.current, follows)}
       >
         Film…
       </button>

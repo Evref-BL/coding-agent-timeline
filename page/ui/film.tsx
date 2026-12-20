@@ -41,6 +41,8 @@ interface Shown {
   play?: boolean;
   /** The time it opens at, in milliseconds since 1970, else its start. */
   at?: number;
+  /** Whether it ends at the present it was made at, where a call not answered still runs. */
+  present: boolean;
 }
 const shown = signal<Shown | null>(null);
 opens(shown);
@@ -49,8 +51,9 @@ let back: HTMLElement | null = null;
 /** The video being made, which closing the film stops. */
 let making: AbortController | null = null;
 
-/** Shows the film of `data`, an export, over the page, at `at`, playing where `play` says. */
-export function openFilm(data: PageData, from: HTMLElement | null = null, play = false, at?: number) {
+/** Shows the film of `data`, an export, over the page, at `at`, playing where
+ * `play` says, and ending at the present where `present` or the export says. */
+export function openFilm(data: PageData, from: HTMLElement | null = null, play = false, at?: number, present = false) {
   env.adopt($("filmView"), from);
   closePopover("exp");
   back = from;
@@ -58,7 +61,15 @@ export function openFilm(data: PageData, from: HTMLElement | null = null, play =
   // shows the film does not tell whose it is either.
   const { who: _who, ...blanked } = blankedWhole(data, sharedRedactor());
   const film = blanked.init?.film;
-  shown.value = { id: ++opened, data: blanked, title: film?.title || titleOf(blanked), length: film?.length, play, at };
+  shown.value = {
+    id: ++opened,
+    data: blanked,
+    title: film?.title || titleOf(blanked),
+    length: film?.length,
+    play,
+    at,
+    present: present || film?.present === true,
+  };
 }
 
 /** Takes the film away, and stops the video being made. */
@@ -155,7 +166,7 @@ function FilmDialog({ s }: { s: Shown }) {
       if (!dialog.current.contains(root.activeElement)) videoButton.current?.focus();
     }
   }, [saving]);
-  const story = useMemo(() => storyOf(s.data), [s]);
+  const story = useMemo(() => ({ ...storyOf(s.data), present: s.present }), [s]);
   const startAt = useMemo(() => (s.at === undefined ? undefined : () => s.at!), [s]);
   const film = useMemo(() => filmOf(story, length && length * 1000), [story, length]);
 
@@ -166,7 +177,7 @@ function FilmDialog({ s }: { s: Shown }) {
   // What a page or a link of the film holds: the export, opening on it.
   const kept = (): PageData => ({
     ...s.data,
-    init: { ...s.data.init, film: { title, ...(length ? { length } : {}) } },
+    init: { ...s.data.init, film: { title, ...(length ? { length } : {}), ...(s.present ? { present: true } : {}) } },
   });
   const saveVideo = async () => {
     const stop = new AbortController();

@@ -461,6 +461,10 @@ function contract<T extends z.ZodType<string>>(plain: () => T) {
             .max(3600)
             .describe("how long it lasts, in seconds, where one was chosen")
             .optional(),
+          present: z
+            .boolean()
+            .describe("whether it ends at the present it was made at, where a call not answered still runs")
+            .optional(),
         })
         .describe("the film of the export, which its page opens on")
         .optional(),

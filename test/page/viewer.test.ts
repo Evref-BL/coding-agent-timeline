@@ -8,7 +8,7 @@ import { writePage } from "../../lib/build.ts";
 import { diffImages, STEADY } from "../../scripts/probe/browser.ts";
 import type { Timeline, TimelineOptions, TimelineView } from "../../browser/contracts.ts";
 import { generate, END } from "../../scripts/probe/generate.ts";
-import { bundle, fixtureData, serveHost } from "./helpers.ts";
+import { bundle, exported, fixtureData, serveHost } from "./helpers.ts";
 
 declare global {
   interface Window {
@@ -1534,6 +1534,30 @@ test("a live replay keeps up with the present, through new data", async ({ page 
   expect(await position.evaluate((range: HTMLInputElement) => Number(range.max) - Number(range.value))).toBeLessThan(
     100,
   );
+});
+
+test("a live replay's Film… ends at the present, and its page says so", async ({ page }) => {
+  await page.evaluate(() => {
+    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined;
+    window.embeddedOne = window.embeddedCreate({ data: window.fixtureData, live: true });
+    window.embeddedOne.mount("page", document.getElementById("one")!);
+    const { to } = window.embeddedOne.getView();
+    window.embeddedOne.replaceData({
+      ...(window.fixtureData as object),
+      built: new Date((to - 60) * 1000).toISOString(),
+    });
+  });
+  const one = page.locator("#one");
+  await one.locator("#replayBtn").click();
+  await expect(one.locator("#replay .length")).toHaveText("Live");
+  await one.locator('#replay [data-a="film"]').click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    one.locator('.filmView [data-a="page"]').click(),
+  ]);
+  const file = path.join(tmp, "live-film.html");
+  await download.saveAs(file);
+  assert.equal(exported(file).init.film?.present, true);
 });
 
 test("a host is told while the person has something open that new data would close", async ({ page }) => {
