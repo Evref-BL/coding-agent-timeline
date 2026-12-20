@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createServer, type Server } from "node:http";
 import { pathToFileURL } from "node:url";
-import esbuild from "esbuild";
 import { test, expect, chromium, type Page } from "@playwright/test";
 import { writePage } from "../../lib/build.ts";
 import { diffImages, STEADY } from "../../scripts/probe/browser.ts";
 import type { Timeline, TimelineOptions, TimelineView } from "../../browser/contracts.ts";
 import { generate, END } from "../../scripts/probe/generate.ts";
+import { bundle, fixtureData, serveHost } from "./helpers.ts";
 
 declare global {
   interface Window {
@@ -31,23 +30,12 @@ declare global {
     __zod_globalConfig: { jitless: boolean };
   }
 }
-const ROOT = path.resolve(import.meta.dirname, "../..");
 const REF = "claude:aaaa1111-0000-4000-8000-000000000001/aaaa1111-u001";
-let server: Server, url: string, tmp: string;
+let url: string, close: () => Promise<void>, tmp: string;
 
 test.beforeAll(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cat-viewer-"));
-  const bundled = await esbuild.build({
-    absWorkingDir: ROOT,
-    bundle: true,
-    write: false,
-    format: "esm",
-    platform: "browser",
-    target: "esnext",
-    stdin: {
-      resolveDir: ROOT,
-      loader: "ts",
-      contents: `
+  const viewer = await bundle(`
       import { createTimeline, mountTimeline } from "@evref-bl/coding-agent-timeline/viewer";
       const fixture = await (await fetch('/fixture')).json();
       const generated = await (await fetch('/generated')).json();
@@ -64,15 +52,11 @@ test.beforeAll(async () => {
       history.replaceState({host: true}, '', '#host-route');
       localStorage.setItem('host', 'keep');
       window.embeddedReady = true;
-    `,
-    },
-  });
-  const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "test/fixture/expected/forges/data.json"), "utf8")) as {
-    built: string;
-  };
+    `);
+  const fixture = fixtureData<{ built: string }>();
   fixture.built = END;
   writePage(tmp, JSON.stringify(fixture));
-  const documents: Record<string, [string, string]> = {
+  ({ url, close } = await serveHost({
     "/": [
       "text/html",
       `<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><link rel="stylesheet" href="/host.css"><input id="outside"><button id="hostButton">Host</button><div id="one"></div><div id="two"></div><script type="module" src="/viewer.js"></script>`,
@@ -81,30 +65,13 @@ test.beforeAll(async () => {
       "text/css",
       "body{margin:0} #one{width:1400px;height:900px} #two{width:1000px;height:700px} button{font-size:30px;border:7px solid magenta}",
     ],
-    "/viewer.js": ["text/javascript", bundled.outputFiles[0].text],
+    "/viewer.js": ["text/javascript", viewer],
     "/fixture": ["application/json", JSON.stringify(fixture)],
     "/generated": ["application/json", JSON.stringify(generate({ sessions: 100, seed: 7 }))],
-  };
-  server = createServer((request, response) => {
-    const resource = documents[request.url ?? "/"];
-    if (!resource) {
-      response.writeHead(404).end();
-      return;
-    }
-    response.setHeader(
-      "Content-Security-Policy",
-      "default-src 'self'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'",
-    );
-    response.setHeader("content-type", resource[0]);
-    response.end(resource[1]);
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  assert(address && typeof address !== "string");
-  url = `http://127.0.0.1:${address.port}`;
+  }));
 });
 test.afterAll(async () => {
-  await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  await close();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 test.beforeEach(async ({ page }) => {

@@ -5,9 +5,11 @@
 // sets the context's viewport, locale and time zone.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test, type BrowserContext, type Page } from "@playwright/test";
+import esbuild, { type BuildOptions, type Loader } from "esbuild";
 import { writePage } from "../../lib/build.ts";
 import { pageData, readData } from "../../lib/data.ts";
 import type { PageData } from "../../lib/data.ts";
@@ -285,4 +287,51 @@ export async function fitsHeld(box: string, height: number, row?: string): Promi
       () => true,
       () => false,
     );
+}
+
+/** `contents` bundled for the browser, as a host's build bundles it: the
+ * package's own name resolves from ROOT. `options` adds to esbuild's. */
+export async function bundle(
+  contents: string,
+  { loader = "ts", ...options }: Pick<BuildOptions, "jsx" | "define"> & { loader?: Loader } = {},
+): Promise<string> {
+  const built = await esbuild.build({
+    absWorkingDir: ROOT,
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "browser",
+    target: "esnext",
+    ...options,
+    stdin: { resolveDir: ROOT, loader, contents },
+  });
+  return built.outputFiles[0].text;
+}
+
+/** A host serving `documents`, each its type and text by its path, under the
+ * strict content security policy a host may set. Answers its address, and
+ * how to stop it. */
+export async function serveHost(
+  documents: Record<string, [type: string, text: string]>,
+): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = createServer((request, response) => {
+    const resource = documents[request.url ?? "/"];
+    if (!resource) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.setHeader(
+      "Content-Security-Policy",
+      "default-src 'self'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self'",
+    );
+    response.setHeader("content-type", resource[0]);
+    response.end(resource[1]);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    close: () => new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
+  };
 }
