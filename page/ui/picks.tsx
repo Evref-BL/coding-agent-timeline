@@ -67,6 +67,8 @@ import {
   Answer,
   Calls,
   Copy,
+  Count,
+  End,
   Fact,
   Files,
   KindBars,
@@ -657,14 +659,7 @@ function itemShown(q: Picked): Shown {
           <ul class="list">
             {hows.map(
               (n, h) =>
-                n > 0 && (
-                  <li key={h}>
-                    <span class="what">{h ? "naming none, " + t.how[h] : "naming it"}</span>
-                    <span class="when" style={{ marginLeft: "auto" }}>
-                      {n.toLocaleString()}
-                    </span>
-                  </li>
-                ),
+                n > 0 && <Count key={h} what={h ? "naming none, " + t.how[h] : "naming it"} n={n.toLocaleString()} />,
             )}
           </ul>
         </Section>
@@ -676,9 +671,7 @@ function itemShown(q: Picked): Shown {
             <OpenRow what={`turn:${k}`}>
               <span class="when">{dfDay.format(dateOf(P[k].t))}</span>
               <span class="what">{P[k].x ? P[k].x.slice(0, 120) : sessionName(P[k].s)}</span>
-              <span class="when" style={{ marginLeft: "auto" }}>
-                {turns.get(k)}
-              </span>
+              <End>{turns.get(k)}</End>
             </OpenRow>
           )}
         />

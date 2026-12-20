@@ -100,8 +100,11 @@ import { PickView } from "./picks.tsx";
 import {
   AllFoundLanes,
   Answer,
+  BarRow,
   Calls,
   ClickRow,
+  Count,
+  End,
   Fact,
   Files,
   KindBars,
@@ -165,21 +168,23 @@ function Failures({
   }
   const q = state.fsel || {};
   const bar = (key: string, v: number, label: string, n: number, max: number, tip: string, color: string) => (
-    <Fragment key={v}>
-      <button
-        class={q[key] === v ? "plain lbl pick on" : "plain lbl pick"}
-        data-fs={`${key}:${v}`}
-        title={tip || undefined}
-        aria-pressed={q[key] === v}
-        onClick={(e) => keepFocus(e.currentTarget, "same", () => pickFails({ [key]: v }))}
-      >
-        {label}
-      </button>
-      <div class="track">
-        <div class="fill" style={{ width: `${(n / max) * 100}%`, background: color }} />
-      </div>
-      <span class="n">{n.toLocaleString()}</span>
-    </Fragment>
+    <BarRow
+      key={v}
+      label={
+        <button
+          class={q[key] === v ? "plain lbl pick on" : "plain lbl pick"}
+          data-fs={`${key}:${v}`}
+          title={tip || undefined}
+          aria-pressed={q[key] === v}
+          onClick={(e) => keepFocus(e.currentTarget, "same", () => pickFails({ [key]: v }))}
+        >
+          {label}
+        </button>
+      }
+      n={n}
+      max={max}
+      color={color}
+    />
   );
   const cls = [...byCls].sort((a, b) => b[1] - a[1]),
     cmax = Math.max(1, ...cls.map((x) => x[1]));
@@ -242,11 +247,9 @@ function Failures({
               press={() => pickFails({ t })}
             >
               <span class="what">{D.tools[t]}</span>
-              <span
-                class="when"
-                style={{ marginLeft: "auto" }}
-                title={`${n} of ${counted(tools.get(t), "call")} failed`}
-              >{`${n.toLocaleString()} · ${Math.round((n / tools.get(t)) * 100)}%`}</span>
+              <End title={`${n} of ${counted(tools.get(t), "call")} failed`}>
+                {`${n.toLocaleString()} · ${Math.round((n / tools.get(t)) * 100)}%`}
+              </End>
             </ClickRow>
           ))}
         </ul>
@@ -386,14 +389,7 @@ function Cost({ a, b, shown, models }: { a: number; b: number; shown: boolean[];
         tokens[k] += p.tk ? (p.tk as readonly number[])[j] : 0;
       });
     }
-  const row = (label: string, value: string) => (
-    <li key={label}>
-      <span class="what">{label}</span>
-      <span class="when" style={{ marginLeft: "auto" }}>
-        {value}
-      </span>
-    </li>
-  );
+  const row = (label: string, value: string) => <Count key={label} what={label} n={value} />;
   return (
     <Section id="cost" title="Cost" tip={"What the turns started in view " + COST_TIP + priceTip(models)}>
       {requests ? (
@@ -498,12 +494,7 @@ function InView() {
       <Section id="tools" title="Most used tools" tip="Each tool's calls, and the time they took, subagents' included">
         <ul class="list">
           {top.map(([t, n]) => (
-            <li key={t}>
-              <span class="what">{D.tools[t]}</span>
-              <span class="when" style={{ marginLeft: "auto" }}>
-                {`${n.toLocaleString()} · ${fmtWork(toolTime.get(t))}`}
-              </span>
-            </li>
+            <Count key={t} what={D.tools[t]} n={`${n.toLocaleString()} · ${fmtWork(toolTime.get(t))}`} />
           ))}
         </ul>
       </Section>
@@ -532,15 +523,17 @@ function Outcomes({ outcomes, checks }: { outcomes: number[]; checks: number[][]
           <div class="bars wide">
             {OUTCOMES.map((o, n) =>
               outcomes[n] ? (
-                <Fragment key={o}>
-                  <span class="lbl" title={OUTCOME_HELP[o]}>
-                    {o}
-                  </span>
-                  <div class="track">
-                    <div class="fill" style={{ width: `${(outcomes[n] / max) * 100}%`, background: "var(--ink-3)" }} />
-                  </div>
-                  <span class="n">{outcomes[n].toLocaleString()}</span>
-                </Fragment>
+                <BarRow
+                  key={o}
+                  label={
+                    <span class="lbl" title={OUTCOME_HELP[o]}>
+                      {o}
+                    </span>
+                  }
+                  n={outcomes[n]}
+                  max={max}
+                  color="var(--ink-3)"
+                />
               ) : null,
             )}
           </div>
@@ -555,14 +548,13 @@ function Outcomes({ outcomes, checks }: { outcomes: number[]; checks: number[][]
           <ul class="list">
             {CHECKS.map((kind, n) =>
               checks[n].some(Boolean) ? (
-                <li key={kind}>
-                  <span class="what">{kind}</span>
-                  <span class="when" style={{ marginLeft: "auto" }}>
-                    {CHECK_RESULTS.flatMap((r, m) =>
-                      checks[n][m] ? [`${checks[n][m].toLocaleString()} ${r}`] : [],
-                    ).join(" · ")}
-                  </span>
-                </li>
+                <Count
+                  key={kind}
+                  what={kind}
+                  n={CHECK_RESULTS.flatMap((r, m) =>
+                    checks[n][m] ? [`${checks[n][m].toLocaleString()} ${r}`] : [],
+                  ).join(" · ")}
+                />
               ) : null,
             )}
           </ul>
@@ -589,12 +581,7 @@ function Waits({ slow, tools, answers }: { slow: number[]; tools: Map<number, nu
       </div>
       <ul class="list">
         {top.map(([t, s]) => (
-          <li key={t}>
-            <span class="what">{D.tools[t]}</span>
-            <span class="when" style={{ marginLeft: "auto" }}>
-              {fmtWork(s)}
-            </span>
-          </li>
+          <Count key={t} what={D.tools[t]} n={fmtWork(s)} />
         ))}
       </ul>
     </Section>
@@ -946,12 +933,7 @@ function Turn({ k }: { k: number }) {
         <Section id="t-tools" title="Tools">
           <ul class="list">
             {top.map(([t, n]) => (
-              <li key={t}>
-                <span class="what">{D.tools[t]}</span>
-                <span class="when" style={{ marginLeft: "auto" }}>
-                  {n}
-                </span>
-              </li>
+              <Count key={t} what={D.tools[t]} n={n} />
             ))}
           </ul>
         </Section>
@@ -965,9 +947,7 @@ function Turn({ k }: { k: number }) {
                 {[...items[rt]].map(([i, n]) => (
                   <OpenRow key={i} what={`item:${rt}:${i}`}>
                     <span class="what">{t.items[i].n}</span>
-                    <span class="when" style={{ marginLeft: "auto" }}>
-                      {n}
-                    </span>
+                    <End>{n}</End>
                   </OpenRow>
                 ))}
               </ul>

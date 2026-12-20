@@ -134,6 +134,39 @@ export const Fact = ({ label, tip, children }: { label: string; tip?: string; ch
     <b>{children}</b>
   </div>
 );
+/** The end of a row of a list: its figures, at its right. */
+export const End = ({ title, children }: { title?: string; children: ComponentChildren }) => (
+  <span class="when" style={{ marginLeft: "auto" }} title={title}>
+    {children}
+  </span>
+);
+/** A row of a list: what it counts, and its figures at its end. */
+export const Count = ({ what, n }: { what: ComponentChildren; n: ComponentChildren }) => (
+  <li>
+    <span class="what">{what}</span>
+    <End>{n}</End>
+  </li>
+);
+/** A row of bars: its label, then its bar, `n` of `max` long, and `n`. */
+export const BarRow = ({
+  label,
+  n,
+  max,
+  color,
+}: {
+  label: ComponentChildren;
+  n: number;
+  max: number;
+  color: string;
+}) => (
+  <>
+    {label}
+    <div class="track">
+      <div class="fill" style={{ width: `${(n / max) * 100}%`, background: color }} />
+    </div>
+    <span class="n">{n.toLocaleString()}</span>
+  </>
+);
 
 /** What `work` in data.ts found, as facts. A turn's, given its length,
  * leave out what its own facts say: its worktime when it is that length,
@@ -254,13 +287,7 @@ export function KindBars({ counts }: { counts: number[] }) {
   return (
     <div class="bars">
       {KINDS.map((k, i) => (
-        <Fragment key={i}>
-          <span>{k.n}</span>
-          <div class="track">
-            <div class="fill" style={{ width: `${(counts[i] / max) * 100}%`, background: kindColour(i) }} />
-          </div>
-          <span class="n">{counts[i].toLocaleString()}</span>
-        </Fragment>
+        <BarRow key={i} label={<span>{k.n}</span>} n={counts[i]} max={max} color={kindColour(i)} />
       ))}
     </div>
   );
@@ -657,11 +684,11 @@ export function Files({ id, calls }: { id: string; calls: number[] }) {
         >
           <span class="line">
             <span class="what mono">{D.details[f]}</span>
-            <span class="when" style={{ marginLeft: "auto" }}>
+            <End>
               {[counted(n[0], "read"), counted(n[1], "search", "searches"), counted(n[2], "edit")]
                 .filter((_, k) => n[k])
                 .join(" · ")}
-            </span>
+            </End>
           </span>
         </ClickRow>
       )}
