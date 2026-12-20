@@ -31,7 +31,9 @@ import { madeUp, responseName } from "./sources.ts";
 import type { HostName, MessageKind, SourceRecord, UsageRecord } from "./sources.ts";
 import { roundTo } from "./text.ts";
 import { localDay, localHour, localZone } from "./time.ts";
-import { byName, isoWeek } from "./work.ts";
+import { rowsOf } from "./rows.ts";
+import type { Rows } from "./rows.ts";
+import { isoWeek } from "./work.ts";
 
 /** What cost takes: whose requests; which a window holds, `basis`, one of
  * COST_BASES; how to count them, `by` one or two of COST_DIMS, and in what
@@ -709,7 +711,7 @@ function countRequests(
     const byRequest = dims[0] === "request";
     const { rows, more, left } = byRequest
       ? requestRows(list, limit, measure, isFirst)
-      : rowsOf(list, dims, limit, keyOf, totals, measure, when);
+      : costRows(list, dims, limit, { keyOf, totals, measure, when });
     // Requests one by one keep tenths of a cent and less; so does what
     // they leave out.
     const rest = more ? restOf(totals(left)) : undefined;
@@ -900,60 +902,19 @@ function requestRows(
   return { rows, more: Math.max(0, ranked.length - limit), left: ranked.slice(limit) };
 }
 
-/** The requests, or a page's turns, counted by each value of `dims`: times
- * in order, the others ranked by `measure`, the most first; and those the
- * rows `limit` leaves out hold. */
-function rowsOf<T>(
+/** The requests, or a page's turns, counted by each value of `dims`, as
+ * rowsOf ranks them, each row its values and then its totals. */
+const costRows = <T>(
   list: T[],
   dims: CostDim[],
   limit: number,
-  keyOf: (d: CostDim, q: T) => string,
-  totals: (list: T[]) => CostTotals,
-  measure: (list: T[]) => number,
-  when: (q: T) => number,
-): { rows: CostRow[]; more: number; left: T[] } {
-  const groups = new Map<string, { keys: string[]; list: T[] }>();
-  // Each value of each dimension, with all it holds, to rank by.
-  const byValue = dims.map(() => new Map<string, T[]>());
-  for (const q of list) {
-    const keys = dims.map((d) => keyOf(d, q));
-    keys.forEach((k, i) => {
-      const l = byValue[i].get(k);
-      if (l) l.push(q);
-      else byValue[i].set(k, [q]);
-    });
-    const k = keys.join("\0");
-    let g = groups.get(k);
-    if (!g) groups.set(k, (g = { keys, list: [] }));
-    g.list.push(q);
-  }
-  // A time's rank is how early it is: an hour a clock change repeats sorts
-  // by when it was, not by its offset.
-  const sizes = dims.map(
-    (d, i) =>
-      new Map(
-        [...byValue[i]].map(([k, l]) => [
-          k,
-          TIMES.has(d) ? -l.reduce((m, q) => Math.min(m, when(q)), Infinity) : measure(l),
-        ]),
-      ),
-  );
-  const ranked = [...groups.values()].sort((a, b) => {
-    for (const i of dims.keys()) {
-      const x = a.keys[i],
-        y = b.keys[i];
-      if (x === y) continue;
-      return sizes[i].get(y)! - sizes[i].get(x)! || byName(x, y);
-    }
-    return 0;
+  how: Omit<Rows<T, CostDim, CostRow>, "times" | "row"> & { totals: (list: T[]) => CostTotals },
+) =>
+  rowsOf(list, dims, limit, {
+    ...how,
+    times: TIMES,
+    row: (keys, l) => Object.assign(Object.fromEntries(dims.map((d, i) => [d, keys[i]])), how.totals(l)) as CostRow,
   });
-  const rows = ranked
-    .slice(0, limit)
-    .map(
-      ({ keys, list }) => Object.assign(Object.fromEntries(dims.map((d, i) => [d, keys[i]])), totals(list)) as CostRow,
-    );
-  return { rows, more: Math.max(0, ranked.length - limit), left: ranked.slice(limit).flatMap((g) => g.list) };
-}
 
 /** What a page's turns are counted by: all but who made each request and
  * with which model, as a turn's usage is one, whoever made its requests. */
@@ -1188,7 +1149,7 @@ function pageCost(
       context: (list: PageTurn[]) => list.reduce((m, x) => Math.max(m, x.context), 0),
     }[order];
     const side = (list: PageTurn[]) => {
-      const { rows, more, left } = rowsOf(list, dims, limit, keyOf, totals, measure, (x) => x.t);
+      const { rows, more, left } = costRows(list, dims, limit, { keyOf, totals, measure, when: (x) => x.t });
       return {
         sessions: new Set(list.map((x) => x.session)).size,
         ...totals(list),

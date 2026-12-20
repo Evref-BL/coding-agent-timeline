@@ -11,7 +11,8 @@ import type { Missing } from "./discovery.ts";
 import { ArgumentError, listArg } from "./errors.ts";
 import { localDay } from "./time.ts";
 import type { Plugin } from "./types.ts";
-import { byName, isoWeek } from "./work.ts";
+import { byName } from "./text.ts";
+import { isoWeek } from "./work.ts";
 
 /** What rows can count by. */
 export const SUMMARY_DIMS = ["project", "host", "day", "week"] as const;

@@ -67,6 +67,7 @@ import { MIN_UNITS, interval, median, medianInterval, timeTo } from "./stats.ts"
 import type { Observed } from "./stats.ts";
 import { USAGE_AFTER, costPart, takeUsage } from "./spend.ts";
 import type { CostPart, Req } from "./spend.ts";
+import { rowsOf } from "./rows.ts";
 import { roundTo } from "./text.ts";
 import { localDay, when } from "./time.ts";
 
@@ -412,7 +413,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     }
     const total = totalsOf(kept, keptTurns);
     if (dims.length) {
-      const { rows, more } = rowsOf(kept, dims, limit, project, why);
+      const { rows, more } = callRows(kept, dims, limit, project, why);
       return { ...base, total, rows, ...(more && { more }) };
     }
     const newest = kept.sort((a, b) => b.t - a.t).slice(0, limit);
@@ -565,7 +566,7 @@ function totalsOf(list: Call[], turns: { holder: string }[]): Totals {
 
 /** The calls counted by each value of `dims`: times in order, the others
  * by how many calls each holds, the most first. */
-function rowsOf(
+function callRows(
   list: Call[],
   dims: Dim[],
   limit: number,
@@ -599,45 +600,31 @@ function rowsOf(
     }
   };
   const byPattern = dims.includes("pattern");
-  const newest = new Map<CallRow, Call>();
-  const rows = new Map<string, CallRow>();
-  const sizes = dims.map(() => new Map<string, number>());
-  for (const c of list) {
-    const keys = dims.map((d) => keyOf(d, c));
-    const k = keys.join("\0");
-    let row = rows.get(k);
-    if (!row) {
-      row = { calls: 0, failed: 0, secs: 0 };
-      dims.forEach((d, i) => (row![d] = keys[i]));
-      rows.set(k, row);
+  // A row holds its counts first, then its values; counted by a pattern,
+  // the newest of its failed calls.
+  const row = (keys: string[], calls: Call[]): CallRow => {
+    let failed = 0,
+      took = 0,
+      newest: Call | null = null;
+    for (const c of calls) {
+      if (c.error) failed += 1;
+      if (byPattern && c.error && c.t >= (newest?.t ?? -Infinity)) newest = c;
+      if (c.end !== null) took += c.end - c.t;
     }
-    row.calls += 1;
-    if (c.error) row.failed += 1;
-    if (byPattern && c.error && c.t >= (newest.get(row)?.t ?? -Infinity)) newest.set(row, c);
-    if (c.end !== null) row.secs += c.end - c.t;
-    keys.forEach((key, i) => sizes[i].set(key, (sizes[i].get(key) ?? 0) + 1));
-  }
-  const order = [...rows.values()].sort((a, b) => {
-    for (const [i, d] of dims.entries()) {
-      const x = a[d]!,
-        y = b[d]!;
-      if (x === y) continue;
-      if (TIMES.has(d)) return x < y ? -1 : 1;
-      return sizes[i].get(y)! - sizes[i].get(x)! || byName(x, y);
-    }
-    return 0;
+    const r: CallRow = { calls: calls.length, failed, secs: secs(took) };
+    dims.forEach((d, i) => (r[d] = keys[i]));
+    if (newest) r.example = refOf(newest.host, newest.session, newest.agent, partOf(newest.id));
+    return r;
+  };
+  const { rows, more } = rowsOf(list, dims, limit, {
+    keyOf,
+    times: TIMES,
+    when: (c) => c.t,
+    measure: (calls) => calls.length,
+    row,
   });
-  for (const r of order) r.secs = secs(r.secs);
-  for (const [r, c] of newest) r.example = refOf(c.host, c.session, c.agent, partOf(c.id));
-  return { rows: order.slice(0, limit), more: Math.max(0, order.length - limit) };
+  return { rows, more };
 }
-
-/** Names in order, in any case first. */
-export const byName = (x: string, y: string) => {
-  const a = x.toLowerCase(),
-    b = y.toLowerCase();
-  return a < b ? -1 : a > b ? 1 : x < y ? -1 : x > y ? 1 : 0;
-};
 
 /** One side of a split: its totals and its rows. */
 function sideOf(
@@ -648,7 +635,7 @@ function sideOf(
   project: (sid: string) => string,
   why: Why,
 ): Side {
-  const { rows, more } = rowsOf(list, dims, limit, project, why);
+  const { rows, more } = callRows(list, dims, limit, project, why);
   return { ...totalsOf(list, turns), rows, ...(more && { more }) };
 }
 
