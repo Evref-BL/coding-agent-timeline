@@ -2,8 +2,9 @@
 // line of a file's bytes, the value of a key in a line's first bytes, when a
 // file last changed, and why a file could not be read; what a line's values
 // read as; what a read counts of the lines it does not read; the sessions,
-// coverage and records a read makes, with what most of them say; and where a
-// session found started, from the folder its host names.
+// coverage and records a read makes, with what most of them say; where a
+// session found started, from the folder its host names; which session a
+// subagent found is of; and which turn was open when.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +22,7 @@ import type {
   UsageRecord,
 } from "../sources.ts";
 import { baseName } from "../calls.ts";
-import { isDict } from "../text.ts";
+import { compareStrings, isDict } from "../text.ts";
 import type { Dict } from "../text.ts";
 
 /** Each line of a buffer, with its number from 1, until `fn` answers false. */
@@ -137,6 +138,59 @@ export function placesBy(
     mayBelongTo: (source, project) => (projectOf(source) ?? "").toLowerCase() === project.toLowerCase(),
     projectOf,
   };
+}
+
+/** Adds `value` to the list of `key` in `lists`. */
+export function addTo<K, V>(lists: Map<K, V[]>, key: K, value: V): void {
+  const list = lists.get(key);
+  if (list) list.push(value);
+  else lists.set(key, [value]);
+}
+
+/** The session a transcript is of, from its parent's id: the first parent
+ * up, at most 16 up, that was found and whose own parent was not; null where
+ * its parent was not found. `found` says which ids were. */
+export function sessionOf(
+  parent: string | null,
+  parentOf: (id: string) => string | null,
+  found: (id: string) => boolean,
+): string | null {
+  let up = parent;
+  for (let depth = 0; up && found(up) && depth < 16; depth++) {
+    const next = parentOf(up);
+    if (!next || !found(next)) return up;
+    up = next;
+  }
+  return null;
+}
+
+/** Gives each session found, by its id, the subagents found of it: in the
+ * order they started, then by their ids; and their last change, where it
+ * is later than its own. */
+export function nest(
+  sources: ReadonlyMap<string, SessionSource>,
+  subagentsOf: ReadonlyMap<string, SubagentSource[]>,
+  startOf: (p: SubagentSource) => number,
+  changed: (p: SubagentSource) => number,
+): void {
+  for (const [id, list] of subagentsOf) {
+    const s = sources.get(id);
+    if (!s) continue;
+    list.sort((a, b) => startOf(a) - startOf(b) || compareStrings(a.id, b.id));
+    s.subagents = list;
+    s.updated = Math.max(s.updated, ...list.map(changed));
+  }
+}
+
+/** Sessions found, the last changed first, then by their ids. */
+export const lastChangedFirst = (sources: Iterable<SessionSource>): SessionSource[] =>
+  [...sources].sort((a, b) => b.updated - a.updated || compareStrings(a.id, b.id));
+
+/** The turn open at `t`, of the turns of a session, in the order they
+ * opened: the last that opened at or before it; null for none. */
+export function openAt(turns: readonly { t: number; id: string }[], t: number): string | null {
+  for (let i = turns.length - 1; i >= 0; i--) if (turns[i].t <= t) return turns[i].id;
+  return null;
 }
 
 /** A session's own transcript, then its subagents'. */

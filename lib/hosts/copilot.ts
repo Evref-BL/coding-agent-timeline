@@ -21,7 +21,7 @@ import type {
 } from "../sources.ts";
 import { COUNTED } from "../sources.ts";
 import { baseName } from "../calls.ts";
-import { compareStrings, isDict } from "../text.ts";
+import { isDict } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
 import { TAIL, tailHash } from "../follow.ts";
@@ -30,6 +30,7 @@ import {
   count,
   eachLine,
   jsonOr,
+  lastChangedFirst,
   malformed,
   messageRecord,
   mtime,
@@ -415,7 +416,7 @@ function discover(root = home()): SessionSource[] {
       scansChanged = true;
     }
   keepScans();
-  return out.sort((a, b) => b.updated - a.updated || compareStrings(a.id, b.id));
+  return lastChangedFirst(out);
 }
 
 /** A found session's first event and workspace, read again where discovery

@@ -25,20 +25,24 @@ import type {
 } from "../sources.ts";
 import { COUNTED } from "../sources.ts";
 import { sqlite } from "../sqlite.ts";
-import { compareStrings, isDict } from "../text.ts";
+import { isDict } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
 import {
+  addTo,
   count,
   eachLine,
   folder,
   jsonOr,
+  lastChangedFirst,
   malformed,
   messageRecord,
   mtime,
+  nest,
   newCoverage,
   newSession,
   notRead,
+  openAt,
   order,
   parsed,
   partsOf,
@@ -47,6 +51,7 @@ import {
   reasonOf,
   resultRecord,
   saw,
+  sessionOf,
   str,
   usageRecord,
   valueAt,
@@ -309,21 +314,11 @@ function discover(root = home()): SessionSource[] {
     const locator = path.join(brain, e.name, LOG);
     if (fs.existsSync(locator)) byId.set(e.name, locator);
   }
-  // The session a subagent's conversation is of: its parent's, up to a
-  // conversation that is no subagent found here.
-  const sessionOf = (id: string): string | null => {
-    let up = sums.get(id)?.parent ?? null;
-    for (let depth = 0; up && byId.has(up) && depth < 16; depth++) {
-      const next = sums.get(up)?.parent ?? null;
-      if (!next || !byId.has(next)) return up;
-      up = next;
-    }
-    return null;
-  };
+  const parentOf = (id: string) => sums.get(id)?.parent ?? null;
   const sources = new Map<string, SessionSource>();
   const subagentsOf = new Map<string, SubagentSource[]>();
   for (const [id, locator] of byId) {
-    const session = sessionOf(id);
+    const session = sessionOf(parentOf(id), parentOf, (up) => byId.has(up));
     const summary = sums.get(id) ?? null;
     const t = firstTime(locator);
     conversations.set(locator, {
@@ -333,15 +328,9 @@ function discover(root = home()): SessionSource[] {
       summary,
       root,
     });
-    if (summary?.parent && byId.has(summary.parent)) {
-      const list = childrenOf.get(summary.parent) ?? [];
-      list.push(id);
-      childrenOf.set(summary.parent, list);
-    }
+    if (summary?.parent && byId.has(summary.parent)) addTo(childrenOf, summary.parent, id);
     if (session) {
-      const list = subagentsOf.get(session) ?? [];
-      list.push({ id, locator, run: null });
-      subagentsOf.set(session, list);
+      addTo(subagentsOf, session, { id, locator, run: null });
       continue;
     }
     sources.set(id, {
@@ -357,14 +346,8 @@ function discover(root = home()): SessionSource[] {
     });
   }
   const startOf = (p: SubagentSource) => conversations.get(p.locator)?.t ?? 0;
-  for (const [id, list] of subagentsOf) {
-    const s = sources.get(id);
-    if (!s) continue;
-    list.sort((a, b) => startOf(a) - startOf(b) || compareStrings(a.id, b.id));
-    s.subagents = list;
-    s.updated = Math.max(s.updated, ...list.map((p) => mtime(p.locator)));
-  }
-  return [...sources.values()].sort((a, b) => b.updated - a.updated || compareStrings(a.id, b.id));
+  nest(sources, subagentsOf, startOf, (p) => mtime(p.locator));
+  return lastChangedFirst(sources.values());
 }
 
 /** A found conversation, its summary read again where discovery did not
@@ -612,11 +595,7 @@ function read(
       const c = agent ? conversationOf(part) : own;
       const cwd = c.summary?.cwd ?? started;
       if (cwd && !agent) s.cwds.add(cwd);
-      let turn: string | null = null;
-      if (agent) {
-        const t = c.t ?? 0;
-        turn = turnsAt.filter((x) => x.t <= t).at(-1)?.id ?? null;
-      }
+      let turn = agent ? openAt(turnsAt, c.t ?? 0) : null;
       const cov = newCoverage(part.locator, src.id, agent);
       coverage.push(cov);
       let buf: Buffer;
@@ -663,7 +642,7 @@ function read(
               turnsAt.push({ t, id: turn });
               onRecord({ ...base, type: "turn", id: turn, inferred: true, prompt: null });
               // A subagent given more work works for the turn open then.
-            } else turn = turnsAt.filter((x) => x.t <= t).at(-1)?.id ?? turn;
+            } else turn = openAt(turnsAt, t) ?? turn;
             const kind = agent ? "task" : "human";
             onRecord(messageRecord(base, { id: stepId, role: "user", kind, text: promptOf(text), turn, cwd }));
             told = true;

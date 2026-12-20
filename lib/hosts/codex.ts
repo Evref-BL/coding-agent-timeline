@@ -30,15 +30,19 @@ import { compareStrings, isDict, lstrip } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
 import {
+  addTo,
   count,
   eachLine,
   folder,
   jsonOr,
+  lastChangedFirst,
   malformed,
   messageRecord,
   mtime,
+  nest,
   newCoverage,
   newSession,
+  openAt,
   order,
   parsed,
   partsOf,
@@ -46,6 +50,7 @@ import {
   reasonOf,
   resultRecord,
   saw,
+  sessionOf,
   str,
   tally,
   usageRecord,
@@ -197,10 +202,7 @@ function discover(root = home()): SessionSource[] {
   for (const file of [...rollouts(path.join(root, "sessions")), ...rollouts(path.join(root, "archived_sessions"))]) {
     const meta = metaOf(file);
     const id = meta?.id ?? ROLLOUT_ID.exec(baseName(file))?.[1];
-    if (!id) continue;
-    const list = pagesOf.get(id);
-    if (list) list.push({ file, meta });
-    else pagesOf.set(id, [{ file, meta }]);
+    if (id) addTo(pagesOf, id, { file, meta });
   }
   // Pages in the order they were written, their names starting with their
   // time; a thread is what its first readable page says.
@@ -219,22 +221,12 @@ function discover(root = home()): SessionSource[] {
     };
     byId.set(id, { meta, files: list.map((x) => x.file) });
   }
-  // The session a subagent's thread is of: its parent's, up to a thread
-  // that is no subagent found here.
-  const sessionOf = (meta: Meta): string | null => {
-    let up = meta.spawnedBy;
-    for (let depth = 0; up && byId.has(up) && depth < 16; depth++) {
-      const next = byId.get(up)!.meta.spawnedBy;
-      if (!next || !byId.has(next)) return up;
-      up = next;
-    }
-    return null;
-  };
+  const parentOf = (id: string) => byId.get(id)?.meta.spawnedBy ?? null;
   const sources = new Map<string, SessionSource>();
   const subagentsOf = new Map<string, SubagentSource[]>();
   for (const { meta, files } of byId.values()) {
     const locator = files[0];
-    const session = sessionOf(meta);
+    const session = sessionOf(meta.spawnedBy, parentOf, (up) => byId.has(up));
     threads.set(locator, {
       meta,
       pages: files,
@@ -243,9 +235,7 @@ function discover(root = home()): SessionSource[] {
     });
     threadIds.set(meta.id, locator);
     if (session) {
-      const list = subagentsOf.get(session) ?? [];
-      list.push({ id: meta.id, locator, run: null });
-      subagentsOf.set(session, list);
+      addTo(subagentsOf, session, { id: meta.id, locator, run: null });
       continue;
     }
     sources.set(meta.id, {
@@ -260,16 +250,11 @@ function discover(root = home()): SessionSource[] {
       subagents: [],
     });
   }
-  for (const [id, list] of subagentsOf) {
-    const s = sources.get(id);
-    if (!s) continue;
-    list.sort((a, b) => threads.get(a.locator)!.meta.t - threads.get(b.locator)!.meta.t || compareStrings(a.id, b.id));
-    s.subagents = list;
-    s.updated = Math.max(s.updated, ...list.flatMap((p) => threads.get(p.locator)!.pages.map(mtime)));
-  }
+  const startOf = (p: SubagentSource) => threads.get(p.locator)!.meta.t;
+  nest(sources, subagentsOf, startOf, (p) => Math.max(...threads.get(p.locator)!.pages.map(mtime)));
   forkParents.clear();
   for (const t of threads.values()) if (t.meta.forkedFrom) forkParents.add(t.meta.forkedFrom);
-  return [...sources.values()].sort((a, b) => b.updated - a.updated || compareStrings(a.id, b.id));
+  return lastChangedFirst(sources.values());
 }
 
 /** A found thread's first line, read again where discovery did not run. */
@@ -905,10 +890,7 @@ function read(
       const parent = thread ? parentOf(thread) : null;
       const copies = parent ? (copiesFound.get(thread!.pages[0]) ?? new Copies(parent)) : null;
       const marks = thread && forkParents.has(thread.meta.id) ? newMarks(thread) : null;
-      if (agent && thread) {
-        const open = turnsAt.filter((x) => x.t <= thread.meta.t).at(-1);
-        turn = open ? open.id : null;
-      }
+      if (agent && thread) turn = openAt(turnsAt, thread.meta.t);
       let cwd = thread?.meta.cwd || null;
       let model: string | null = null;
       // How hard the turn's model was asked to reason, as its context says.
@@ -1087,8 +1069,7 @@ function read(
                 // A subagent works for the session's turn open when it is
                 // given a task: the one that started it, or sent it more.
                 if (agent) {
-                  const open = turnsAt.filter((x) => x.t <= t).at(-1);
-                  if (open) turn = open.id;
+                  turn = openAt(turnsAt, t) ?? turn;
                   return;
                 }
                 turn = id;
