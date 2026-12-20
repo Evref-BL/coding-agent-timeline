@@ -1,11 +1,23 @@
 // What the readers of hosts that write one JSON record a line share: each
 // line of a file's bytes, the value of a key in a line's first bytes, when a
 // file last changed, and why a file could not be read; what a line's values
-// read as; and what a read counts of the lines it does not read.
+// read as; what a read counts of the lines it does not read; and the
+// sessions, coverage and records a read makes, with what most of them say.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Coverage, LineHolds, LineSelection, Session, SessionSource, SubagentSource } from "../sources.ts";
+import type {
+  Coverage,
+  LineHolds,
+  LineSelection,
+  MessageRecord,
+  RecordBase,
+  ResultRecord,
+  Session,
+  SessionSource,
+  SubagentSource,
+  UsageRecord,
+} from "../sources.ts";
 import { isDict } from "../text.ts";
 import type { Dict } from "../text.ts";
 
@@ -136,3 +148,114 @@ export function saw(s: Session, t: number): void {
   s.start = s.start === null ? t : Math.min(s.start, t);
   s.end = s.end === null ? t : Math.max(s.end, t);
 }
+
+/** What a transcript's read says before it reads a line. */
+export const newCoverage = (locator: string, session: string, agent: string, byLastChange = false): Coverage => ({
+  locator,
+  session,
+  agent,
+  lines: 0,
+  malformed: { count: 0, lines: [] },
+  unread: {},
+  unknown: {},
+  untimed: 0,
+  unwanted: 0,
+  byLastChange,
+  error: null,
+});
+
+/** A session before its records are read: what `given` says of it, and
+ * nothing else. */
+export const newSession = (
+  host: string,
+  id: string,
+  source: SessionSource | null,
+  given: Partial<Omit<Session, "host" | "id" | "source">> = {},
+): Session => ({
+  host,
+  id,
+  source,
+  folder: null,
+  project: "",
+  start: null,
+  end: null,
+  cwd: null,
+  cwds: new Set(),
+  client: null,
+  version: null,
+  title: null,
+  name: null,
+  copiedTitle: null,
+  copiedName: null,
+  fork: null,
+  ...given,
+});
+
+/** A message record, from where it is: not queued, of no response, and
+ * written in no folder or branch known, unless given. */
+export const messageRecord = (
+  base: RecordBase,
+  m: Pick<MessageRecord, "id" | "role" | "kind" | "text" | "turn"> &
+    Partial<Pick<MessageRecord, "queued" | "response" | "cwd" | "branch">>,
+): MessageRecord => ({
+  ...base,
+  type: "message",
+  id: m.id,
+  role: m.role,
+  kind: m.kind,
+  text: m.text,
+  turn: m.turn,
+  queued: m.queued ?? false,
+  response: m.response ?? null,
+  cwd: m.cwd ?? null,
+  branch: m.branch ?? null,
+});
+
+/** A usage record, from where it is: of one response whole, with no cache,
+ * web search or reasoning, and not in fast mode, unless given. An effort
+ * that is none, and an estimate that is not one, are left out. */
+export const usageRecord = (
+  base: RecordBase,
+  u: Pick<UsageRecord, "response" | "model" | "input" | "output" | "turn"> &
+    Partial<Pick<UsageRecord, "scope" | "cacheRead" | "cacheWrite" | "cacheWrite1h" | "webSearches" | "reasoning">> & {
+      effort?: string | null;
+      fast?: boolean;
+      estimated?: boolean;
+    },
+): UsageRecord => ({
+  ...base,
+  type: "usage",
+  response: u.response,
+  scope: u.scope ?? "response",
+  model: u.model,
+  input: u.input,
+  output: u.output,
+  cacheRead: u.cacheRead ?? 0,
+  cacheWrite: u.cacheWrite ?? 0,
+  cacheWrite1h: u.cacheWrite1h ?? 0,
+  webSearches: u.webSearches ?? 0,
+  reasoning: u.reasoning ?? 0,
+  ...(u.effort && { effort: u.effort }),
+  fast: u.fast ?? false,
+  turn: u.turn,
+  ...(u.estimated && { estimated: true }),
+});
+
+/** A result record, from where it is: of a call that started no subagent
+ * or run, unless given. `untold` is left out where false. */
+export const resultRecord = (
+  base: RecordBase,
+  r: Pick<ResultRecord, "call" | "tool" | "outcome" | "content" | "turn"> &
+    Partial<Pick<ResultRecord, "subagent" | "run">> & { untold?: boolean },
+): ResultRecord => ({
+  ...base,
+  type: "result",
+  call: r.call,
+  tool: r.tool,
+  outcome: r.outcome,
+  content: r.content,
+  turn: r.turn,
+  subagent: r.subagent ?? null,
+  run: r.run ?? null,
+  ...(r.untold && { untold: true as const }),
+});

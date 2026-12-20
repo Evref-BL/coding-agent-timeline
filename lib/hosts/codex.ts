@@ -30,18 +30,24 @@ import { compareStrings, isDict, lstrip } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
 import {
+  count,
   eachLine,
   folder,
   jsonOr,
   malformed,
+  messageRecord,
   mtime,
+  newCoverage,
+  newSession,
   order,
   parsed,
   partsOf,
   reasonOf,
+  resultRecord,
   saw,
   str,
   tally,
+  usageRecord,
   valueAt,
   wanting,
 } from "./lines.ts";
@@ -421,6 +427,20 @@ const secondsOf = (d: unknown): number | null =>
     : typeof d === "number" && Number.isFinite(d)
       ? d / 1000
       : null;
+
+/** A request's tokens, as Codex counts them: its input counts what was read
+ * from the cache and written to it. */
+function tokensOf(u: Dict) {
+  const cacheRead = count(u.cached_input_tokens),
+    cacheWrite = count(u.cache_write_input_tokens);
+  return {
+    input: Math.max(0, count(u.input_tokens) - cacheRead - cacheWrite),
+    output: count(u.output_tokens),
+    cacheRead,
+    cacheWrite,
+    reasoning: count(u.reasoning_output_tokens),
+  };
+}
 
 // How Codex starts the output of a call of a tool that failed, by the tool.
 const FAILED_LEADS: Readonly<Record<string, readonly string[]>> = {
@@ -881,24 +901,14 @@ function read(
     const own = threadOf(src);
     const root = own?.root ?? home();
     if (!names.has(root)) names.set(root, titles(root));
-    const s: Session = {
-      host: "codex",
-      id: src.id,
-      source: src,
-      folder: null,
+    const s = newSession("codex", src.id, src, {
       project: projectName(own?.meta.cwd ?? ""),
-      start: null,
-      end: null,
       cwd: own?.meta.cwd || null,
       cwds: new Set(own?.meta.cwd ? [own.meta.cwd] : []),
       client: own?.meta.client ?? null,
-      version: null,
       title: names.get(root)!.get(src.id) ?? null,
-      name: null,
-      copiedTitle: null,
-      copiedName: null,
       fork: own?.meta.forkedFrom ? { session: own.meta.forkedFrom, t: own.meta.t } : null,
-    };
+    });
     sessions.set(src.id, s);
     // The session's turns, by when they opened: a subagent's records are in
     // the turn that was open when it started, or when it was given a task.
@@ -939,19 +949,7 @@ function read(
       let total = -1,
         recorded = false;
       for (const page of thread?.pages ?? [part.locator]) {
-        const cov: Coverage = {
-          locator: page,
-          session: src.id,
-          agent,
-          lines: 0,
-          malformed: { count: 0, lines: [] },
-          unread: {},
-          unknown: {},
-          untimed: 0,
-          unwanted: 0,
-          byLastChange: false,
-          error: null,
-        };
+        const cov = newCoverage(page, src.id, agent);
         coverage.push(cov);
         const unread = (what: string) => tally(cov.unread, what);
         let buf: Buffer;
@@ -1059,42 +1057,23 @@ function read(
                 request: str(p.compaction_response_id),
               });
               if (str(p.message))
-                onRecord({
-                  ...base,
-                  type: "message",
-                  id: ownId(null),
-                  role: "user",
-                  kind: "summary",
-                  text: p.message as string,
-                  turn: inTurn,
-                  queued: false,
-                  response: null,
-                  cwd,
-                  branch: null,
-                });
+                onRecord(
+                  messageRecord(base, {
+                    id: ownId(null),
+                    role: "user",
+                    kind: "summary",
+                    text: p.message as string,
+                    turn: inTurn,
+                    cwd,
+                  }),
+                );
               return;
             case "token_usage_record": {
               const u = isDict(p.usage) ? p.usage : {};
-              const n = (k: string) => (typeof u[k] === "number" && u[k] >= 0 ? Math.trunc(u[k]) : 0);
-              const cacheRead = n("cached_input_tokens"),
-                cacheWrite = n("cache_write_input_tokens");
-              onRecord({
-                ...base,
-                type: "usage",
-                response: str(p.response_id),
-                scope: "response",
-                model: str(p.model) ?? model,
-                input: Math.max(0, n("input_tokens") - cacheRead - cacheWrite),
-                output: n("output_tokens"),
-                cacheRead,
-                cacheWrite,
-                cacheWrite1h: 0,
-                webSearches: 0,
-                reasoning: n("reasoning_output_tokens"),
-                ...(effort && { effort }),
-                fast: false,
-                turn: inTurn,
-              });
+              const response = str(p.response_id);
+              onRecord(
+                usageRecord(base, { response, model: str(p.model) ?? model, ...tokensOf(u), effort, turn: inTurn }),
+              );
               return;
             }
             case "event_msg": {
@@ -1106,30 +1085,12 @@ function read(
                 const sum = info && isDict(info.total_token_usage) ? info.total_token_usage.total_tokens : null;
                 const u = info && isDict(info.last_token_usage) ? info.last_token_usage : null;
                 if (typeof sum !== "number" || !u) return;
-                const n = (k: string) => (typeof u[k] === "number" && u[k] >= 0 ? Math.trunc(u[k]) : 0);
                 const was = total;
                 total = sum;
-                if (sum === was || n("input_tokens") + n("output_tokens") === 0) return;
-                const cacheRead = n("cached_input_tokens"),
-                  cacheWrite = n("cache_write_input_tokens");
-                onRecord({
-                  ...base,
-                  type: "usage",
-                  // Its thread's total names it, the same in a copy.
-                  response: `${COUNTED}${by.session}/${by.agent}/${sum}`,
-                  scope: "response",
-                  model,
-                  input: Math.max(0, n("input_tokens") - cacheRead - cacheWrite),
-                  output: n("output_tokens"),
-                  cacheRead,
-                  cacheWrite,
-                  cacheWrite1h: 0,
-                  webSearches: 0,
-                  reasoning: n("reasoning_output_tokens"),
-                  ...(effort && { effort }),
-                  fast: false,
-                  turn: inTurn,
-                });
+                if (sum === was || count(u.input_tokens) + count(u.output_tokens) === 0) return;
+                // Its thread's total names it, the same in a copy.
+                const response = `${COUNTED}${by.session}/${by.agent}/${sum}`;
+                onRecord(usageRecord(base, { response, model, ...tokensOf(u), effort, turn: inTurn }));
                 return;
               }
               if (ptype === "task_started") {
@@ -1178,18 +1139,11 @@ function read(
                 cwd: call.cwd ?? cwd,
                 branch: null,
               });
-              onRecord({
-                ...base,
-                t: done,
-                type: "result",
-                call: id,
-                tool: call.name,
-                outcome: call.failed ? "error" : "ok",
-                content: item.result ?? item.error ?? commandOutput(item) ?? null,
-                turn: inTurn,
-                subagent: null,
-                run: null,
-              });
+              const outcome = call.failed ? "error" : "ok";
+              const content = item.result ?? item.error ?? commandOutput(item) ?? null;
+              onRecord(
+                resultRecord({ ...base, t: done }, { call: id, tool: call.name, outcome, content, turn: inTurn }),
+              );
               return;
             }
           }
@@ -1198,20 +1152,10 @@ function read(
             case "message": {
               const text = textOfContent(p.content);
               const role = p.role;
+              const id = ownId(p.id);
               if (role === "assistant") {
-                onRecord({
-                  ...base,
-                  type: "message",
-                  id: ownId(p.id),
-                  role: "agent",
-                  kind: "text",
-                  text,
-                  turn: inTurn,
-                  queued: false,
-                  response: str(p.id),
-                  cwd,
-                  branch: null,
-                });
+                const response = str(p.id);
+                onRecord(messageRecord(base, { id, role: "agent", kind: "text", text, turn: inTurn, response, cwd }));
                 return;
               }
               let [kind, said] = role === "developer" ? (["context", text] as [MessageKind, string]) : classify(text);
@@ -1219,19 +1163,7 @@ function read(
               const ownPrompt = !forkCopy && !agent && kind === "human";
               const queued = ownPrompt && prompted;
               if (ownPrompt) prompted = true;
-              onRecord({
-                ...base,
-                type: "message",
-                id: ownId(p.id),
-                role: "user",
-                kind,
-                text: said,
-                turn: inTurn,
-                queued,
-                response: null,
-                cwd,
-                branch: null,
-              });
+              onRecord(messageRecord(base, { id, role: "user", kind, text: said, turn: inTurn, queued, cwd }));
               return;
             }
             case "function_call":
@@ -1260,18 +1192,10 @@ function read(
                   : cwd;
               onRecord({ ...base, type: "call", id, name, input, message: null, turn: inTurn, cwd: at, branch: null });
               // A web search is answered in its own record, by its status.
-              if (ptype === "web_search_call" && str(p.status) && p.status !== "in_progress")
-                onRecord({
-                  ...base,
-                  type: "result",
-                  call: id,
-                  tool: name,
-                  outcome: p.status === "completed" ? "ok" : "error",
-                  content: null,
-                  turn: inTurn,
-                  subagent: null,
-                  run: null,
-                });
+              if (ptype === "web_search_call" && str(p.status) && p.status !== "in_progress") {
+                const outcome = p.status === "completed" ? "ok" : "error";
+                onRecord(resultRecord(base, { call: id, tool: name, outcome, content: null, turn: inTurn }));
+              }
               return;
             }
             case "function_call_output":
@@ -1287,18 +1211,9 @@ function read(
                 ? (started.get(id) ?? (stopped && !forkCopy ? callTimeIn(buf, id) : undefined))
                 : undefined;
               const end = stopped && from !== undefined ? Math.min(t, from + Number(stopped[1])) : t;
-              onRecord({
-                ...base,
-                t: end,
-                type: "result",
-                call: id,
-                tool,
-                outcome: (id && failed.has(id)) || failedOutput(tool, content) ? "error" : "ok",
-                content,
-                turn: inTurn,
-                subagent: spawned(tool, content),
-                run: null,
-              });
+              const outcome = (id && failed.has(id)) || failedOutput(tool, content) ? "error" : "ok";
+              const subagent = spawned(tool, content);
+              onRecord(resultRecord({ ...base, t: end }, { call: id, tool, outcome, content, turn: inTurn, subagent }));
               return;
             }
             default:

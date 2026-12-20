@@ -31,14 +31,19 @@ import {
   eachLine,
   jsonOr,
   malformed,
+  messageRecord,
   mtime,
+  newCoverage,
+  newSession,
   notRead,
   order,
   parsed,
   reasonOf,
+  resultRecord,
   saw,
   str,
   tally,
+  usageRecord,
   valueAt,
   wanting,
 } from "./lines.ts";
@@ -601,38 +606,15 @@ function read(
   for (const src of order(sources)) {
     const f = foundOf(src);
     const started = f.meta?.cwd || f.workspace.cwd || null;
-    const s: Session = {
-      host: "copilot",
-      id: src.id,
-      source: src,
-      folder: null,
+    const s = newSession("copilot", src.id, src, {
       project: projectName(started ?? ""),
-      start: null,
-      end: null,
       cwd: started,
       cwds: new Set(started ? [started] : []),
       client: f.workspace.client,
-      version: null,
       title: f.workspace.title,
-      name: null,
-      copiedTitle: null,
-      copiedName: null,
-      fork: null,
-    };
+    });
     sessions.set(src.id, s);
-    const cov: Coverage = {
-      locator: src.locator,
-      session: src.id,
-      agent: "",
-      lines: 0,
-      malformed: { count: 0, lines: [] },
-      unread: {},
-      unknown: {},
-      untimed: 0,
-      unwanted: 0,
-      byLastChange: false,
-      error: null,
-    };
+    const cov = newCoverage(src.locator, src.id, "");
     coverage.push(cov);
     // Whether the line being read is one the read leaves, read only for
     // what it places.
@@ -786,24 +768,8 @@ function read(
         if (!text || !handsOn(id)) return;
         tasksOf.set(id, [...(tasksOf.get(id) ?? []), text]);
         use(id);
-        emit({
-          session: src.id,
-          agent: id,
-          t: by?.t ?? t,
-          locator: src.locator,
-          line: n,
-          copied: false,
-          type: "message",
-          id: null,
-          role: "user",
-          kind: "task",
-          text,
-          turn: inTurn,
-          queued: false,
-          response: null,
-          cwd,
-          branch,
-        });
+        const at = { session: src.id, agent: id, t: by?.t ?? t, locator: src.locator, line: n, copied: false };
+        emit(messageRecord(at, { id: null, role: "user", kind: "task", text, turn: inTurn, cwd, branch }));
         return;
       }
       const agent = str(o.agentId) ?? str(d.parentToolCallId) ?? "";
@@ -837,26 +803,21 @@ function read(
           : turnIn(turnOfAgent, agent, turn);
       const base = { session: src.id, agent, t, locator: src.locator, line: n, copied: false };
       const usage = (u: Dict, response: string) => {
-        const asked = str(u.reasoningEffort) ?? effort;
-        emit({
-          ...base,
-          type: "usage",
-          response,
-          scope: "response",
-          model: str(u.responseModel) ?? str(u.model) ?? model,
-          // Copilot's input counts what was read from the cache and
-          // written to it.
-          input: Math.max(0, count(u.inputTokens) - count(u.cacheReadTokens) - count(u.cacheWriteTokens)),
-          output: count(u.outputTokens),
-          cacheRead: count(u.cacheReadTokens),
-          cacheWrite: count(u.cacheWriteTokens),
-          cacheWrite1h: 0,
-          webSearches: 0,
-          reasoning: count(u.reasoningTokens),
-          ...(asked && { effort: asked }),
-          fast: false,
-          turn: inTurn,
-        });
+        emit(
+          usageRecord(base, {
+            response,
+            model: str(u.responseModel) ?? str(u.model) ?? model,
+            // Copilot's input counts what was read from the cache and
+            // written to it.
+            input: Math.max(0, count(u.inputTokens) - count(u.cacheReadTokens) - count(u.cacheWriteTokens)),
+            output: count(u.outputTokens),
+            cacheRead: count(u.cacheReadTokens),
+            cacheWrite: count(u.cacheWriteTokens),
+            reasoning: count(u.reasoningTokens),
+            effort: str(u.reasoningEffort) ?? effort,
+            turn: inTurn,
+          }),
+        );
       };
       switch (type) {
         case "session.start":
@@ -892,19 +853,7 @@ function read(
             // forwarded event may write late.
             const tasks = tasksOf.get(agent) ?? [];
             if (tasks.includes(text)) return void (tasks.splice(tasks.indexOf(text), 1), unread(type));
-            emit({
-              ...base,
-              type: "message",
-              id,
-              role: "user",
-              kind: "task",
-              text,
-              turn: inTurn,
-              queued: false,
-              response: null,
-              cwd,
-              branch,
-            });
+            emit(messageRecord(base, { id, role: "user", kind: "task", text, turn: inTurn, cwd, branch }));
             return;
           }
           // The person's words; what the host sent in their place, an
@@ -923,38 +872,26 @@ function read(
             turn = named ?? id ?? `l${n}`;
             emit({ ...base, type: "turn", id: turn, inferred: named === null, prompt: null });
           }
-          emit({
-            ...base,
-            type: "message",
-            id,
-            role: "user",
-            kind,
-            text,
-            turn,
-            queued: !opens && kind === "human",
-            response: null,
-            cwd,
-            branch,
-          });
+          const queued = !opens && kind === "human";
+          emit(messageRecord(base, { id, role: "user", kind, text, turn, queued, cwd, branch }));
           return;
         }
         case "assistant.message": {
           const id = str(d.messageId) ?? str(o.id);
           const response = str(d.apiCallId) ?? id;
           if (str(d.content))
-            emit({
-              ...base,
-              type: "message",
-              id,
-              role: "agent",
-              kind: "text",
-              text: d.content as string,
-              turn: inTurn,
-              queued: false,
-              response,
-              cwd,
-              branch,
-            });
+            emit(
+              messageRecord(base, {
+                id,
+                role: "agent",
+                kind: "text",
+                text: d.content as string,
+                turn: inTurn,
+                response,
+                cwd,
+                branch,
+              }),
+            );
           for (const r of Array.isArray(d.toolRequests) ? d.toolRequests.filter(isDict) : []) {
             const call = str(r.toolCallId);
             const name = toolName(r.name, r.mcpServerName, r.mcpToolName);
@@ -1011,18 +948,17 @@ function read(
             : isDict(d.error)
               ? (d.error.message ?? null)
               : null;
-          emit({
-            ...base,
-            type: "result",
-            call,
-            tool,
-            outcome: failed ? "error" : "ok",
-            content,
-            ...(untold && { untold: true as const }),
-            turn: inTurn,
-            subagent: call ? (agentOfCall.get(call) ?? scan.agents.find((a) => a.call === call)?.id ?? null) : null,
-            run: null,
-          });
+          emit(
+            resultRecord(base, {
+              call,
+              tool,
+              outcome: failed ? "error" : "ok",
+              content,
+              untold,
+              turn: inTurn,
+              subagent: call ? (agentOfCall.get(call) ?? scan.agents.find((a) => a.call === call)?.id ?? null) : null,
+            }),
+          );
           return;
         }
         case "session.usage_record": {
@@ -1055,38 +991,34 @@ function read(
             tokensBefore: count(d.preCompactionTokens),
           });
           if (str(d.summaryContent))
-            emit({
-              ...base,
-              type: "message",
-              id: id && `${id}.summary`,
-              role: "user",
-              kind: "summary",
-              text: d.summaryContent as string,
-              turn: inTurn,
-              queued: false,
-              response: null,
-              cwd,
-              branch,
-            });
+            emit(
+              messageRecord(base, {
+                id: id && `${id}.summary`,
+                role: "user",
+                kind: "summary",
+                text: d.summaryContent as string,
+                turn: inTurn,
+                cwd,
+                branch,
+              }),
+            );
           // A usage record of the request counts its tokens already.
           if (u && spent && request && recorded === undefined)
             usage({ ...u, model: str(u.model) ?? str(d.model) }, request);
           return;
         }
         case "abort":
-          emit({
-            ...base,
-            type: "message",
-            id: str(o.id),
-            role: "user",
-            kind: "interruption",
-            text: `Aborted: ${str(d.reason) ?? "unknown reason"}`,
-            turn: inTurn,
-            queued: false,
-            response: null,
-            cwd,
-            branch,
-          });
+          emit(
+            messageRecord(base, {
+              id: str(o.id),
+              role: "user",
+              kind: "interruption",
+              text: `Aborted: ${str(d.reason) ?? "unknown reason"}`,
+              turn: inTurn,
+              cwd,
+              branch,
+            }),
+          );
           return;
       }
     });

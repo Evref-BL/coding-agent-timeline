@@ -34,14 +34,19 @@ import {
   folder,
   jsonOr,
   malformed,
+  messageRecord,
   mtime,
+  newCoverage,
+  newSession,
   notRead,
   order,
   parsed,
   partsOf,
   reasonOf,
+  resultRecord,
   saw,
   str,
+  usageRecord,
   valueAt,
   wanting,
 } from "./lines.ts";
@@ -615,24 +620,12 @@ function read(
   for (const src of order(sources)) {
     const own = conversationOf(src);
     const started = own.summary?.cwd ?? null;
-    const s: Session = {
-      host: "antigravity",
-      id: src.id,
-      source: src,
-      folder: null,
+    const s = newSession("antigravity", src.id, src, {
       project: projectName(started ?? ""),
-      start: null,
-      end: null,
       cwd: started,
       cwds: new Set(started ? [started] : []),
-      client: null,
-      version: null,
       title: own.summary?.title ?? null,
-      name: null,
-      copiedTitle: null,
-      copiedName: null,
-      fork: null,
-    };
+    });
     sessions.set(src.id, s);
     // The session's turns, by when they opened: a subagent's records are in
     // the turn that was open when it started.
@@ -648,19 +641,7 @@ function read(
         const t = c.t ?? 0;
         turn = turnsAt.filter((x) => x.t <= t).at(-1)?.id ?? null;
       }
-      const cov: Coverage = {
-        locator: part.locator,
-        session: src.id,
-        agent,
-        lines: 0,
-        malformed: { count: 0, lines: [] },
-        unread: {},
-        unknown: {},
-        untimed: 0,
-        unwanted: 0,
-        byLastChange: false,
-        error: null,
-      };
+      const cov = newCoverage(part.locator, src.id, agent);
       coverage.push(cov);
       let buf: Buffer;
       try {
@@ -696,6 +677,7 @@ function read(
         if (s.folder === null && !agent) s.folder = src.folder;
         saw(s, t);
         const step = typeof o.step_index === "number" ? o.step_index : n;
+        const stepId = idOf(`s${step}`);
         const base = { session: src.id, agent, t, locator: part.locator, line: n, copied: false };
         const text = typeof o.content === "string" ? o.content : "";
         switch (head.type) {
@@ -706,75 +688,36 @@ function read(
               onRecord({ ...base, type: "turn", id: turn, inferred: true, prompt: null });
               // A subagent given more work works for the turn open then.
             } else turn = turnsAt.filter((x) => x.t <= t).at(-1)?.id ?? turn;
-            onRecord({
-              ...base,
-              type: "message",
-              id: idOf(`s${step}`),
-              role: "user",
-              kind: agent ? "task" : "human",
-              text: promptOf(text),
-              turn,
-              queued: false,
-              response: null,
-              cwd,
-              branch: null,
-            });
+            const kind = agent ? "task" : "human";
+            onRecord(messageRecord(base, { id: stepId, role: "user", kind, text: promptOf(text), turn, cwd }));
             told = true;
             return;
           }
-          case "SYSTEM_MESSAGE":
+          case "SYSTEM_MESSAGE": {
             // A subagent's conversation opens with its task; any other is
             // what agy gave the agent to read.
-            onRecord({
-              ...base,
-              type: "message",
-              id: idOf(`s${step}`),
-              role: "user",
-              kind: agent && !told ? "task" : "context",
-              text,
-              turn,
-              queued: false,
-              response: null,
-              cwd,
-              branch: null,
-            });
+            const kind = agent && !told ? "task" : "context";
+            onRecord(messageRecord(base, { id: stepId, role: "user", kind, text, turn, cwd }));
             told = true;
             return;
+          }
           case "PLANNER_RESPONSE": {
             // agy names no request: its step does.
             const response = `${COUNTED}${src.id}/${agent}/s${step}`;
             if (["input_tokens", "output_tokens", "cache_read_tokens"].some((k) => typeof o[k] === "number"))
-              onRecord({
-                ...base,
-                type: "usage",
-                response,
-                scope: "response",
-                model: str(o.model),
-                // agy's input does not count what was read from the cache.
-                input: count(o.input_tokens),
-                output: count(o.output_tokens),
-                cacheRead: count(o.cache_read_tokens),
-                cacheWrite: 0,
-                cacheWrite1h: 0,
-                webSearches: 0,
-                reasoning: 0,
-                fast: false,
-                turn,
-              });
+              onRecord(
+                usageRecord(base, {
+                  response,
+                  model: str(o.model),
+                  // agy's input does not count what was read from the cache.
+                  input: count(o.input_tokens),
+                  output: count(o.output_tokens),
+                  cacheRead: count(o.cache_read_tokens),
+                  turn,
+                }),
+              );
             if (text)
-              onRecord({
-                ...base,
-                type: "message",
-                id: idOf(`s${step}`),
-                role: "agent",
-                kind: "text",
-                text,
-                turn,
-                queued: false,
-                response,
-                cwd,
-                branch: null,
-              });
+              onRecord(messageRecord(base, { id: stepId, role: "agent", kind: "text", text, turn, response, cwd }));
             for (const call of planned().made.get(n) ?? []) {
               const ran = call.name === "run_command" && isDict(call.input) ? folder(call.input.Cwd) : null;
               onRecord({
@@ -784,7 +727,7 @@ function read(
                 id: idOf(call.id),
                 name: call.name,
                 input: call.input,
-                message: text ? idOf(`s${step}`) : null,
+                message: text ? stepId : null,
                 turn,
                 cwd: ran ?? cwd,
                 branch: null,
@@ -802,20 +745,23 @@ function read(
             const exit = exitOf(o, body, call?.name ?? null);
             const end = timeOf(head?.[2]);
             if (end !== null && end > t) saw(s, end);
-            onRecord({
-              ...base,
-              t: end !== null && end >= t ? end : t,
-              type: "result",
-              call: call ? idOf(call.id) : null,
-              tool: call?.name ?? null,
-              outcome: failed(o, exit) ? "error" : "ok",
-              content: body || (o.error ?? null),
-              turn,
-              subagent: call?.name === "invoke_subagent" ? (children.find((id) => said.includes(id)) ?? null) : null,
-              run: null,
-              // agy waited no longer than WaitMsBeforeAsync for it.
-              ...(call?.name === "run_command" && exit === null && !failed(o, exit) && { untold: true as const }),
-            });
+            const started =
+              call?.name === "invoke_subagent" ? (children.find((id) => said.includes(id)) ?? null) : null;
+            onRecord(
+              resultRecord(
+                { ...base, t: end !== null && end >= t ? end : t },
+                {
+                  call: call ? idOf(call.id) : null,
+                  tool: call?.name ?? null,
+                  outcome: failed(o, exit) ? "error" : "ok",
+                  content: body || (o.error ?? null),
+                  turn,
+                  subagent: started,
+                  // agy waited no longer than WaitMsBeforeAsync for it.
+                  untold: call?.name === "run_command" && exit === null && !failed(o, exit),
+                },
+              ),
+            );
             return;
           }
           case "ERROR_MESSAGE": {
@@ -824,7 +770,7 @@ function read(
             onRecord({
               ...base,
               type: "api-error",
-              id: idOf(`s${step}`),
+              id: stepId,
               attempt: Number(/\battempt (\d+)/i.exec(error)?.[1] ?? 0),
               retries: 0,
               reason: /\bHTTP (\d{3})\b/.exec(error)?.[1] ?? "",

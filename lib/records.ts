@@ -6,7 +6,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { BuildError } from "./errors.ts";
-import { malformed, saw, tally } from "./hosts/lines.ts";
+import {
+  malformed,
+  messageRecord,
+  newCoverage,
+  newSession,
+  resultRecord,
+  saw,
+  tally,
+  usageRecord,
+} from "./hosts/lines.ts";
 import { CONTRACT, CONTRACT_MAJOR, RECORD_TYPES, recordLines, sessionLine } from "./record-format.ts";
 import type { RecordLine, RecordType, SessionLine } from "./record-format.ts";
 import { COUNTED, responseOf } from "./sources.ts";
@@ -367,24 +376,9 @@ function readFile(
   onRecord: (r: SourceRecord) => void,
 ): { session: Session; coverage: Coverage } {
   const { file, head, fork } = files.get(source.locator)!;
-  const coverage: Coverage = {
-    locator: file,
-    session: head.id,
-    agent: "",
-    lines: 0,
-    malformed: { count: 0, lines: [] },
-    unread: {},
-    unknown: {},
-    untimed: 0,
-    unwanted: 0,
-    byLastChange: false,
-    error: null,
-  };
+  const coverage = newCoverage(file, head.id, "");
   const cwds = new Set<string>([...(head.cwd ? [head.cwd] : []), ...(head.folders ?? [])]);
-  const session: Session = {
-    host: head.host,
-    id: head.id,
-    source,
+  const session = newSession(head.host, head.id, source, {
     folder: source.folder,
     project: head.project ?? (head.cwd ? (head.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? "") : ""),
     start: head.start ?? null,
@@ -394,11 +388,8 @@ function readFile(
     client: head.client ?? null,
     version: head.version ?? null,
     title: head.title ?? null,
-    name: null,
-    copiedTitle: null,
-    copiedName: null,
     fork,
-  };
+  });
   const records: [RecordLine, number][] = [];
   wrong.delete(file);
   const bad = (line: number, why: string) => {
@@ -476,17 +467,17 @@ function readFile(
         break;
       case "message":
         onRecord({
-          ...base,
-          type: "message",
-          id: r.id ?? null,
-          role: r.role,
-          kind: kindOf(r.role, r.kind),
-          text: r.text,
-          turn,
-          queued: r.queued ?? false,
-          response: r.response === undefined ? null : responseOf(r.response, head.id, agent),
-          cwd: r.cwd ?? null,
-          branch: r.branch ?? null,
+          ...messageRecord(base, {
+            id: r.id ?? null,
+            role: r.role,
+            kind: kindOf(r.role, r.kind),
+            text: r.text,
+            turn,
+            queued: r.queued,
+            response: r.response === undefined ? null : responseOf(r.response, head.id, agent),
+            cwd: r.cwd,
+            branch: r.branch,
+          }),
           ...(r.n !== undefined && { n: r.n }),
         });
         break;
@@ -504,39 +495,38 @@ function readFile(
         });
         break;
       case "result":
-        onRecord({
-          ...base,
-          type: "result",
-          call: r.call,
-          tool: tools.get(r.call) ?? r.tool ?? null,
-          outcome: r.outcome ?? "ok",
-          content: r.content ?? null,
-          turn,
-          subagent: r.subagent ?? null,
-          run: r.run ?? null,
-          ...(r.untold && { untold: true as const }),
-        });
+        onRecord(
+          resultRecord(base, {
+            call: r.call,
+            tool: tools.get(r.call) ?? r.tool ?? null,
+            outcome: r.outcome ?? "ok",
+            content: r.content ?? null,
+            turn,
+            subagent: r.subagent,
+            run: r.run,
+            untold: r.untold,
+          }),
+        );
         break;
       case "usage":
-        onRecord({
-          ...base,
-          type: "usage",
-          // One its source names by no id is a request of its own.
-          response: responseOf(r.response ?? `${COUNTED}${line}`, head.id, agent),
-          scope: "response",
-          model: r.model ?? null,
-          input: r.input ?? 0,
-          output: r.output ?? 0,
-          cacheRead: r.cacheRead ?? 0,
-          cacheWrite: r.cacheWrite ?? 0,
-          cacheWrite1h: r.cacheWrite1h ?? 0,
-          webSearches: r.webSearches ?? 0,
-          reasoning: r.reasoning ?? 0,
-          ...(r.effort && { effort: r.effort }),
-          fast: r.fast ?? false,
-          turn,
-          ...(r.estimated && { estimated: true }),
-        });
+        onRecord(
+          usageRecord(base, {
+            // One its source names by no id is a request of its own.
+            response: responseOf(r.response ?? `${COUNTED}${line}`, head.id, agent),
+            model: r.model ?? null,
+            input: r.input ?? 0,
+            output: r.output ?? 0,
+            cacheRead: r.cacheRead,
+            cacheWrite: r.cacheWrite,
+            cacheWrite1h: r.cacheWrite1h,
+            webSearches: r.webSearches,
+            reasoning: r.reasoning,
+            effort: r.effort,
+            fast: r.fast,
+            turn,
+            estimated: r.estimated,
+          }),
+        );
         break;
       case "compaction":
         onRecord({
