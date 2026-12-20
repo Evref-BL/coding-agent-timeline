@@ -1,4 +1,4 @@
-import { env } from "./environment.ts";
+import { keep, kept } from "./environment.ts";
 // Drawing the timeline: its lanes, calls, marks, and lane and group headers.
 
 import {
@@ -564,16 +564,8 @@ export const isColour = (c: unknown): c is keyof typeof PALETTE => typeof c === 
  * storage or a page's data holds may be anything. */
 const ofPalette = (v: unknown): Colours =>
   Object.freeze(Object.fromEntries(Object.entries(v && typeof v === "object" ? v : {}).filter(([, c]) => isColour(c))));
-const colours = signal<Colours>(
-  (() => {
-    try {
-      const v: unknown = JSON.parse(env.storage.getItem(COLORS_KEY) || "null");
-      return ofPalette(v && typeof v === "object" ? v : init.colors);
-    } catch {
-      return ofPalette(init.colors);
-    }
-  })(),
-);
+const coloursKept: unknown = kept(COLORS_KEY);
+const colours = signal<Colours>(ofPalette(coloursKept && typeof coloursKept === "object" ? coloursKept : init.colors));
 /** Each lane's colour, a name of `PALETTE`, by the lane's key. An export
  * holds them. */
 export const laneColors: ReadonlySignal<Colours> = colours;
@@ -585,9 +577,7 @@ export function setColour(key: string, c: string) {
   if (isColour(c)) next[key] = c;
   else delete next[key];
   colours.value = Object.freeze(next);
-  try {
-    env.storage.setItem(COLORS_KEY, JSON.stringify(next));
-  } catch {}
+  keep(COLORS_KEY, next);
 }
 function drawColors(top, first) {
   const lc = laneColors.value;

@@ -1,4 +1,4 @@
-import { env } from "./environment.ts";
+import { env, keep, kept } from "./environment.ts";
 // Align at start: what is in view, each from its own start.
 
 import {
@@ -58,13 +58,7 @@ import { closeMoment } from "./moment.ts";
 // so that the timeline's range, counts and export stay as they were.
 const ALIGN_KEY = "usage-timeline.align";
 export let align = null,
-  alignPref = (() => {
-    try {
-      return JSON.parse(env.storage.getItem(ALIGN_KEY) || "null") || {};
-    } catch {
-      return {};
-    }
-  })();
+  alignPref = kept(ALIGN_KEY) || {};
 const AH_STEPS = [
   1,
   2,
@@ -786,9 +780,7 @@ function openAlign(by = alignPref.by) {
   hideTip();
   if (!ALIGN_UNITS[by]) by = "sessions";
   alignPref.by = by;
-  try {
-    env.storage.setItem(ALIGN_KEY, JSON.stringify(alignPref));
-  } catch {}
+  keep(ALIGN_KEY, alignPref);
   alignC.hidden = false;
   $("alignBtn").setAttribute("aria-pressed", "true");
   // Its bar counts what is in view as it settled: the view as it opens.
@@ -837,9 +829,7 @@ export function sortAlign(sort: string) {
 export function showRelated(related: boolean) {
   if (!align || !aligned.value) return;
   alignPref.related = related;
-  try {
-    env.storage.setItem(ALIGN_KEY, JSON.stringify(alignPref));
-  } catch {}
+  keep(ALIGN_KEY, alignPref);
   aligned.value = Object.freeze({ ...aligned.value, related });
   layAlign(align.by, rowsOf(align.by));
 }

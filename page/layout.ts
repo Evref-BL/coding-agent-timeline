@@ -1,4 +1,4 @@
-import { env } from "./environment.ts";
+import { env, keep, kept } from "./environment.ts";
 // Where each lane goes and how tall it is: the rows, the vertical zoom and
 // the canvas's size.
 
@@ -176,17 +176,9 @@ const HEIGHTS_KEY = D.span
   ? "usage-timeline.export.heights." + (D.id || `${D.span[0]}-${D.span[1]}`)
   : "usage-timeline.heights";
 type Scales = Readonly<Record<string, number>>;
+const heightsKept = kept(HEIGHTS_KEY);
 const scales = signal<Scales>(
-  Object.freeze(
-    (() => {
-      try {
-        const v = JSON.parse(env.storage.getItem(HEIGHTS_KEY) || "null");
-        return v && typeof v === "object" ? v : init.heights || {};
-      } catch {
-        return init.heights || {};
-      }
-    })(),
-  ),
+  Object.freeze(heightsKept && typeof heightsKept === "object" ? heightsKept : init.heights || {}),
 );
 /** Each session lane's call rows' height, as a factor of the others', by
  * the lane's key. An export holds them. */
@@ -200,11 +192,7 @@ export function setLaneScale(key: string, f: number | null) {
   scales.value = Object.freeze(next);
 }
 /** Keeps the heights in storage. */
-export const keepHeights = () => {
-  try {
-    env.storage.setItem(HEIGHTS_KEY, JSON.stringify(scales.peek()));
-  } catch {}
-};
+export const keepHeights = () => keep(HEIGHTS_KEY, scales.peek());
 const laneRH = (key) => {
   const f = scales.value[key];
   return f > 0 && VK.length ? Math.max(2, Math.round(RH * f)) : RH;
@@ -217,11 +205,7 @@ export const rowsOf = (L) => (L.one ? 1 : VK.length);
 // context row: one session's context drawn over another's says nothing.
 const sessionH = (rh, one = false, ctx = CTXH) =>
   (one ? Math.max(14, PROW + rh + 4) : Math.max(32, PROW + rh * VK.length + (VK.length ? 9 : 5))) + ctx;
-const keepVz = () => {
-  try {
-    env.storage.setItem(VZ_KEY, String(state.vz));
-  } catch {}
-};
+const keepVz = () => keep(VZ_KEY, state.vz);
 /** Changes the row height by `f`, keeping the row at `anchorY` in place.
  * Asked for shorter rows down to the shortest, it says that Compact puts
  * more in view, where it is off. */

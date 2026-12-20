@@ -1,4 +1,4 @@
-import { env } from "../environment.ts";
+import { env, keep, kept } from "../environment.ts";
 // The parts the panel's views share: sections that fold, facts, bars, the
 // buttons that solo or hide lanes, the rows a press acts on, the lists of a
 // turn's messages, subagents and calls, Copy, references and markers.
@@ -59,24 +59,12 @@ import { anchorOf, anchorText, refOf, sameTarget, targetName, type Target } from
 // ---- Sections ---------------------------------------------------------------
 // The sections shut, by id, which the page keeps.
 const SHUT_KEY = "usage-timeline.shut";
-const shut = signal<ReadonlySet<string>>(
-  new Set(
-    (() => {
-      try {
-        const v = JSON.parse(env.storage.getItem(SHUT_KEY) || "[]");
-        return Array.isArray(v) ? v : [];
-      } catch {
-        return [];
-      }
-    })(),
-  ),
-);
+const shutKept = kept(SHUT_KEY);
+const shut = signal<ReadonlySet<string>>(new Set(Array.isArray(shutKept) ? shutKept : []));
 /** Shuts the section `id`, or opens it, and keeps it so. */
 export function toggleSection(id: string) {
   shut.value = toggled(shut.peek(), [id], !shut.peek().has(id));
-  try {
-    env.storage.setItem(SHUT_KEY, JSON.stringify([...shut.peek()]));
-  } catch {}
+  keep(SHUT_KEY, [...shut.peek()]);
 }
 
 /** Opens the section `id`, where it is shut, and keeps it so. */

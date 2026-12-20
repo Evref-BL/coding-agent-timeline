@@ -1,4 +1,4 @@
-import { env } from "./environment.ts";
+import { env, keep, kept } from "./environment.ts";
 // Markers and saved views.
 
 import { signal, type ReadonlySignal } from "@preact/signals";
@@ -6,9 +6,9 @@ import { opens } from "./open.ts";
 import type { Anchor } from "../lib/data.ts";
 import { HOST_NAME } from "../lib/data-rules.ts";
 import { D, T0 } from "./data.ts";
-import { EXPORT_ID, MARKS_KEY, init, state, view } from "./state.ts";
+import { EXPORT_ID, init, keepMarks, state, view } from "./state.ts";
 import { refilter, setFilter } from "./controls.ts";
-import { HIDDEN_KEY } from "./lanes.ts";
+import { keepHidden } from "./lanes.ts";
 import { draw, flagW, xOf } from "./draw.ts";
 import { setView } from "./pointer.ts";
 import { folds, setFold } from "./history.ts";
@@ -35,12 +35,8 @@ import {
 const MARKERS_KEY = D.span ? "usage-timeline.export.markers." + EXPORT_ID : "usage-timeline.markers";
 const VIEWS_KEY = D.span ? "usage-timeline.export.views." + EXPORT_ID : "usage-timeline.views";
 const loadList = (key, none) => {
-  try {
-    const v = JSON.parse(env.storage.getItem(key) || "null");
-    return Array.isArray(v) ? v : none;
-  } catch {
-    return none;
-  }
+  const v = kept(key);
+  return Array.isArray(v) ? v : none;
 };
 /** A marker: its time, in seconds since the epoch, its name, its comment,
  * and the element it is about, which a marker an older page kept lacks. */
@@ -139,9 +135,7 @@ let saveLater: ReturnType<typeof setTimeout> | null = null;
 function saveMarkers() {
   if (saveLater !== null) env.clearTimeout(saveLater);
   saveLater = null;
-  try {
-    env.storage.setItem(MARKERS_KEY, JSON.stringify(markerList.value));
-  } catch {}
+  keep(MARKERS_KEY, markerList.value);
 }
 const savePending = () => {
   if (saveLater !== null) saveMarkers();
@@ -163,9 +157,7 @@ function keepMarkers(next: Marker[], redraw = true) {
 }
 function keepViews(next: SavedView[]) {
   viewList.value = next;
-  try {
-    env.storage.setItem(VIEWS_KEY, JSON.stringify(next));
-  } catch {}
+  keep(VIEWS_KEY, next);
 }
 export const markerX = (m) => xOf(m.t - T0);
 export function markerAt(x) {
@@ -365,16 +357,12 @@ export function recallSavedView(key: number) {
 }
 export function recallView(v) {
   state.hiddenLanes = new Set(v.hidden || []);
-  try {
-    env.storage.setItem(HIDDEN_KEY, JSON.stringify([...state.hiddenLanes]));
-  } catch {}
+  keepHidden();
   state.solo = Object.fromEntries(Object.entries<string[]>(v.solo || {}).map(([g, ks]) => [g, new Set(ks)]));
   state.open = { ...state.open, ...v.open };
   state.shut = new Set(v.shut || []);
   state.hiddenMarks = new Set(v.marks || []);
-  try {
-    env.storage.setItem(MARKS_KEY, JSON.stringify([...state.hiddenMarks]));
-  } catch {}
+  keepMarks();
   const p = v.project == null ? -1 : D.projects.indexOf(v.project);
   state.project = p;
   setFilter(typeof v.filter === "string" ? v.filter : "");
