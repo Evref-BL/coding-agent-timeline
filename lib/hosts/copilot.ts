@@ -25,7 +25,7 @@ import { compareStrings, isDict } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
 import { TAIL, tailHash } from "../follow.ts";
-import { keptFolder } from "../store.ts";
+import { keptFolder, removeUnused } from "../store.ts";
 import { eachLine, mtime, reasonOf, str, valueAt } from "./lines.ts";
 
 /** Where Copilot keeps its sessions, on every system. */
@@ -63,7 +63,8 @@ const found = new Map<string, Found>();
  * whole: its subagents, each by its id with the call that started it and
  * the workflow run it is of; whether it counts its requests' tokens; the
  * agents whose requests a usage record counts, by the id or the call each
- * names them by; and the subagents that ended having spent tokens. With
+ * names them by; the subagents that ended having spent tokens; and, where
+ * it lists none, whether a line names the call a subagent works for. With
  * the file as it was scanned, and where: to the end of its last whole
  * line, before which its last bytes hash to `tail`. */
 interface Scan {
@@ -76,6 +77,7 @@ interface Scan {
   usage: boolean;
   counted: string[];
   spent: { id: string | null; call: string | null }[];
+  parented: boolean;
 }
 
 const TYPE_KEY = Buffer.from('"type":"');
@@ -108,16 +110,19 @@ const NO_SCAN: Scan = {
   usage: false,
   counted: [],
   spent: [],
+  parented: false,
 };
 
 // The files' scans, kept between commands in the folder they keep things
-// in: a command scans only what was added to a file since the last.
-const SCANS_FORMAT = 1;
+// in: a command scans only what was added to a file since the last. Each
+// format is kept apart, so that versions of two formats in use do not scan
+// each other's files whole.
+const SCANS_FORMAT = 2;
 let scans: Map<string, Scan> | null = null;
 let scansChanged = false;
 const scansFile = (): string | null => {
   const dir = keptFolder();
-  return dir && path.join(dir, "copilot-scans.json");
+  return dir && path.join(dir, `copilot-scans-${SCANS_FORMAT}.json`);
 };
 
 const isScan = (v: unknown): v is Scan =>
@@ -130,7 +135,8 @@ const isScan = (v: unknown): v is Scan =>
   Array.isArray(v.counted) &&
   v.counted.every((a) => typeof a === "string") &&
   Array.isArray(v.spent) &&
-  v.spent.every(isDict);
+  v.spent.every(isDict) &&
+  typeof v.parented === "boolean";
 
 /** The scans kept, read at the first. */
 function keptScans(): Map<string, Scan> {
@@ -158,6 +164,7 @@ function keepScans(): void {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    removeUnused(file, /^copilot-scans(-\d+)?\.json$/);
     fs.writeFileSync(tmp, JSON.stringify({ format: SCANS_FORMAT, files: Object.fromEntries(scans) }));
     fs.renameSync(tmp, file);
   } catch {
@@ -177,7 +184,11 @@ export function forgetScans(): void {
 }
 
 /** Adds what a line tells of subagents and usage to a scan. */
+const PARENT_KEY = Buffer.from('"parentToolCallId"'),
+  STARTED_KEY = Buffer.from('"subagent.started"');
+
 function scanLine(scan: Scan, line: Buffer): void {
+  if (!scan.parented && scan.agents.length === 0 && line.includes(PARENT_KEY)) scan.parented = true;
   const type = typeOf(line);
   if (
     type !== "subagent.started" &&
@@ -479,6 +490,7 @@ const HOLDS: Readonly<Record<string, LineHolds | null>> = {
   "session.title_changed": null,
   "user.message": null,
   "subagent.started": null,
+  "subagent.configured": null,
   "assistant.message": "response",
   "tool.execution_start": "response",
   "tool.execution_complete": "result",
@@ -487,16 +499,29 @@ const HOLDS: Readonly<Record<string, LineHolds | null>> = {
   abort: "response",
 };
 
-/** A call as a session's file names it: its tool, its arguments and when it
- * was made. */
+/** Where an agent works, and with what. */
+interface Where {
+  cwd: string | null;
+  branch: string | null;
+  model: string | null;
+  effort: string | null;
+}
+
+/** A call as a session's file names it: its tool, its arguments, when it
+ * was made, and the agent that made it; and where that agent was, as a
+ * read found it. */
 interface Asked {
   name: string | null;
   input: unknown;
   t: number | null;
+  agent: string;
+  where?: Where;
 }
 
-/** The calls of a session's file, by their ids: those the agent's messages
- * make, and those only an execution names. */
+/** The calls of a session's file, by their ids, but for what a read leaves:
+ * those the agents' messages make, and those only an execution names. A
+ * request a checkpoint copies, from the session a fork was made of, say, is
+ * read at its call's execution. */
 function callsIn(buf: Buffer): { said: Map<string, Asked>; ran: Map<string, Asked> } {
   const said = new Map<string, Asked>(),
     ran = new Map<string, Asked>();
@@ -504,17 +529,18 @@ function callsIn(buf: Buffer): { said: Map<string, Asked>; ran: Map<string, Aske
     const type = typeOf(line);
     if (type !== "assistant.message" && type !== "tool.execution_start") return;
     const o = parsed(line);
-    if (!o) return;
+    if (!o || o.ephemeral === true || o.checkpoint === true) return;
     const d = dataOf(o),
-      t = timeOf(o.occurredAt) ?? timeOf(o.timestamp);
+      t = timeOf(o.occurredAt) ?? timeOf(o.timestamp),
+      agent = str(o.agentId) ?? str(d.parentToolCallId) ?? "";
     if (type === "tool.execution_start") {
       const id = str(d.toolCallId);
-      if (id) ran.set(id, { name: toolName(d.toolName, d.mcpServerName, d.mcpToolName), input: d.arguments, t });
+      if (id) ran.set(id, { name: toolName(d.toolName, d.mcpServerName, d.mcpToolName), input: d.arguments, t, agent });
       return;
     }
     for (const r of Array.isArray(d.toolRequests) ? d.toolRequests.filter(isDict) : []) {
       const id = str(r.toolCallId);
-      if (id) said.set(id, { name: toolName(r.name, r.mcpServerName, r.mcpToolName), input: r.arguments, t });
+      if (id) said.set(id, { name: toolName(r.name, r.mcpServerName, r.mcpToolName), input: r.arguments, t, agent });
     }
   });
   return { said, ran };
@@ -617,7 +643,10 @@ function read(
       error: null,
     };
     coverage.push(cov);
-    const unread = (what: string) => (cov.unread[what] = (cov.unread[what] ?? 0) + 1);
+    // Whether the line being read is one the read leaves, read only for
+    // what it places.
+    let quiet = false;
+    const unread = (what: string) => quiet || (cov.unread[what] = (cov.unread[what] ?? 0) + 1);
     let buf: Buffer;
     try {
       buf = fs.readFileSync(src.locator);
@@ -625,11 +654,12 @@ function read(
       cov.error = reasonOf(e);
       continue;
     }
-    // The subagents whose records are handed on: those given, and any the
-    // file names that discovery did not find.
+    // The subagents whose records are handed on: all, or for a read
+    // narrowed to some, those and any the file does not say it started.
     const given = new Set(src.subagents.map((p) => p.id));
-    const listed = new Set(scanOf(src.locator).agents.map((a) => a.id));
-    const handsOn = (agent: string) => agent === "" || given.has(agent) || !listed.has(agent);
+    const scan = scanOf(src.locator);
+    const listed = new Set(scan.agents.map((a) => a.id));
+    const handsOn = (agent: string) => agent === "" || !src.narrowed || given.has(agent) || !listed.has(agent);
     const choice = select(src.locator);
     const wants = (line: Buffer, holds: LineHolds | null) =>
       holds === null || choice === true ? true : choice === false ? false : choice(line, holds);
@@ -642,31 +672,80 @@ function read(
     let recorded: Map<string, string> | null = null;
     const recordedOf = () => (recorded ??= recordedIn(buf, src.id));
     let turn: string | null = null;
+    // Where each agent works, and with what: the main agent's, as the
+    // session's events change it; and a subagent's, where the call that
+    // started it was made, but for the model and effort its starts, its
+    // configuration and its own model changes name, the last written
+    // counting. The agent of the line
+    // being read's, as it is.
+    const main: Where = { cwd: started, branch: null, model: null, effort: null };
+    const origin = new Map<string, Where>(),
+      own = new Map<string, Partial<Where>>();
     let cwd = started,
       branch: string | null = null,
       model: string | null = null,
       effort: string | null = null;
+    const whereOf = (agent: string): Where => {
+      const from = (agent && origin.get(agent)) || main;
+      return { ...from, ...(agent ? own.get(agent) : undefined), cwd: from.cwd ?? main.cwd };
+    };
+    const use = (agent: string) => {
+      ({ cwd, branch, model, effort } = whereOf(agent));
+    };
+    const set = (change: Partial<Where>) => {
+      Object.assign(main, change);
+      use("");
+    };
     // The calls read, by their ids, with the turn each is in; the subagent
     // each call started, the turn each subagent works in, that of its call,
-    // and the task it was given.
+    // and the tasks it was given whose copy it has not written yet.
     const asked = new Map<string, Asked>();
     const turnOfCall = new Map<string, string | null>();
     const agentOfCall = new Map<string, string>();
     const turnOfAgent = new Map<string, string | null>();
-    const taskOf = new Map<string, string>();
+    const tasksOf = new Map<string, string[]>();
+    // In a file with subagents, a read that leaves a request reads it all
+    // the same, giving no record, so that what it places is placed as a
+    // full read places it: the turn of each call, and of each subagent.
+    // A last line the scan left, being written, is looked into too.
+    const unscanned = buf.subarray(Math.min(scan.upto, buf.length));
+    const placing =
+      choice !== true &&
+      (listed.size > 0 || scan.parented || unscanned.includes(STARTED_KEY) || unscanned.includes(PARENT_KEY));
+    const emit: typeof onRecord = (r) => {
+      if (!quiet) onRecord(r);
+    };
+    // The calls whose start was taken, by the subagent each started and
+    // the call, and the turn each was taken in; and a turn a map holds, in
+    // none too, else another.
+    const taken = new Map<string, string | null>();
+    const turnIn = (m: Map<string, string | null>, key: string, other: string | null) => {
+      const got = m.get(key);
+      return got === undefined ? other : got;
+    };
+    /** Reads a call's request: where it was made, which is where a
+     * subagent it starts starts. */
+    const ask = (call: string, a: Asked) => asked.set(call, { ...a, where: { cwd, branch, model, effort } });
     const askedOf = (call: string): Asked | undefined =>
       asked.get(call) ?? calls().said.get(call) ?? calls().ran.get(call);
     const place = (context: unknown) => {
       if (!isDict(context)) return;
       const at = folder(context.cwd);
       if (at) {
-        cwd = at;
+        set({ cwd: at });
         s.cwds.add(at);
       }
-      if (typeof context.branch === "string") branch = context.branch || null;
+      if (typeof context.branch === "string") set({ branch: context.branch || null });
     };
+    /** What an event changes of a model and its effort: the effort it
+     * names, none where it names it null. */
+    const chosen = (d: Dict, model: string): Partial<Where> => ({
+      ...(str(d[model]) && { model: str(d[model]) }),
+      ...("reasoningEffort" in d && { effort: str(d.reasoningEffort) }),
+    });
     eachLine(buf, (line, n) => {
       cov.lines = n;
+      quiet = false;
       const type = typeOf(line);
       if (!Object.hasOwn(HOLDS, type)) {
         if (KNOWN.test(type)) unread(type);
@@ -681,10 +760,12 @@ function read(
       }
       if (!wants(line, HOLDS[type])) {
         cov.unwanted++;
-        return;
+        if (!placing || (type !== "assistant.message" && type !== "tool.execution_start")) return;
+        quiet = true;
       }
       const o = parsed(line);
       if (!o) {
+        if (quiet) return;
         cov.malformed.count++;
         if (cov.malformed.lines.length < 5) cov.malformed.lines.push(n);
         return;
@@ -696,25 +777,36 @@ function read(
       // it happened.
       const t = timeOf(o.occurredAt) ?? timeOf(o.timestamp);
       if (t === null) {
-        cov.untimed++;
+        if (!quiet) cov.untimed++;
         return;
       }
       const d = dataOf(o);
       if (type === "subagent.started") {
-        // A subagent works in the turn of the call that started it, and was
-        // told what that call asked of it, at that call's time.
+        // A subagent works in the turn of the call that started it, or that
+        // gave it more work, and was told what that call asked of it, at
+        // that call's time.
         const id = startedAgent(o),
           call = str(d.toolCallId);
-        if (!id || turnOfAgent.has(id)) return;
+        // A start written again changes nothing.
+        if (!id || (call && taken.has(`${id} ${call}`))) return;
+        const given = call ? turnOfCall.get(call) : undefined;
         if (call) agentOfCall.set(call, id);
-        const inTurn = (call && turnOfCall.get(call)) ?? turn;
-        turnOfAgent.set(id, inTurn);
+        // The model it works with, where a start names it.
+        if (str(d.model)) own.set(id, { ...own.get(id), model: str(d.model) });
+        // One by a call not read, of a subagent already started, keeps its
+        // turn and task.
+        if (turnOfAgent.has(id) && given === undefined) return;
         const by = call ? askedOf(call) : undefined;
+        if (!turnOfAgent.has(id)) origin.set(id, (call && asked.get(call)?.where) || whereOf(by?.agent ?? ""));
+        const inTurn = given === undefined ? turn : given;
+        if (call) taken.set(`${id} ${call}`, inTurn);
+        turnOfAgent.set(id, inTurn);
         const input = argumentsOf(by?.input);
         const text = isDict(input) ? (str(input.prompt) ?? str(input.description)) : null;
         if (!text || !handsOn(id)) return;
-        taskOf.set(id, text);
-        onRecord({
+        tasksOf.set(id, [...(tasksOf.get(id) ?? []), text]);
+        use(id);
+        emit({
           session: src.id,
           agent: id,
           t: by?.t ?? t,
@@ -735,18 +827,39 @@ function read(
         return;
       }
       const agent = str(o.agentId) ?? str(d.parentToolCallId) ?? "";
+      use(agent);
+      // One of a subagent not handed on, read only for what it places, and
+      // where it works, which a subagent it starts starts from.
       if (!handsOn(agent)) {
-        cov.unwanted++;
-        return;
+        if (!quiet) cov.unwanted++;
+        if (
+          type !== "assistant.message" &&
+          type !== "tool.execution_start" &&
+          type !== "subagent.configured" &&
+          type !== "session.model_change"
+        )
+          return;
+        quiet = true;
       }
-      if (s.folder === null) s.folder = path.dirname(src.locator);
-      s.start = s.start === null ? t : Math.min(s.start, t);
-      s.end = s.end === null ? t : Math.max(s.end, t);
-      const inTurn = agent ? (turnOfAgent.get(agent) ?? turn) : turn;
+      if (!quiet) {
+        if (s.folder === null) s.folder = path.dirname(src.locator);
+        s.start = s.start === null ? t : Math.min(s.start, t);
+        s.end = s.end === null ? t : Math.max(s.end, t);
+      }
+      // An event of a subagent given more work later may be written after
+      // that: it names the call it works for, in whose turn its start set
+      // it, before any turn too; else in that call's turn, or the turn
+      // being read.
+      const parent = str(d.parentToolCallId);
+      const inTurn = !agent
+        ? turn
+        : parent
+          ? turnIn(taken, `${agent} ${parent}`, turnIn(turnOfCall, parent, turn))
+          : turnIn(turnOfAgent, agent, turn);
       const base = { session: src.id, agent, t, locator: src.locator, line: n, copied: false };
       const usage = (u: Dict, response: string) => {
         const asked = str(u.reasoningEffort) ?? effort;
-        onRecord({
+        emit({
           ...base,
           type: "usage",
           response,
@@ -770,20 +883,24 @@ function read(
         case "session.start":
           if (!agent) s.version = str(d.copilotVersion) ?? s.version;
           place(d.context);
-          model = str(d.selectedModel) ?? model;
-          effort = str(d.reasoningEffort) ?? effort;
+          set(chosen(d, "selectedModel"));
           return;
         case "session.resume":
           place(d.context);
-          model = str(d.selectedModel) ?? model;
-          effort = str(d.reasoningEffort) ?? effort;
+          set(chosen(d, "selectedModel"));
           return;
         case "session.context_changed":
           place(d);
           return;
         case "session.model_change":
-          model = str(d.newModel) ?? model;
-          effort = str(d.reasoningEffort) ?? effort;
+          // A subagent's, as VS Code reads it, changes its own.
+          if (agent) own.set(agent, { ...own.get(agent), ...chosen(d, "newModel") });
+          else set(chosen(d, "newModel"));
+          return;
+        case "subagent.configured":
+          // The model and effort a subagent runs with, as resolved.
+          if (agent && str(d.model))
+            own.set(agent, { ...own.get(agent), model: str(d.model), effort: str(d.reasoningEffort) });
           return;
         case "session.title_changed":
           if (!agent && str(d.title)) s.title = str(d.title);
@@ -792,9 +909,11 @@ function read(
           const text = typeof d.content === "string" ? d.content : "";
           const id = str(d.messageId) ?? str(o.id);
           if (agent) {
-            // The task its call gave it, read there already.
-            if (taskOf.get(agent) === text) return void unread(type);
-            onRecord({
+            // Its copy of a task it was given, read there already, which a
+            // forwarded event may write late.
+            const tasks = tasksOf.get(agent) ?? [];
+            if (tasks.includes(text)) return void (tasks.splice(tasks.indexOf(text), 1), unread(type));
+            emit({
               ...base,
               type: "message",
               id,
@@ -823,9 +942,9 @@ function read(
           const opens = !steering && (turn === null || (named !== null ? named !== turn : kind === "human"));
           if (opens) {
             turn = named ?? id ?? `l${n}`;
-            onRecord({ ...base, type: "turn", id: turn, inferred: named === null, prompt: null });
+            emit({ ...base, type: "turn", id: turn, inferred: named === null, prompt: null });
           }
-          onRecord({
+          emit({
             ...base,
             type: "message",
             id,
@@ -844,7 +963,7 @@ function read(
           const id = str(d.messageId) ?? str(o.id);
           const response = str(d.apiCallId) ?? id;
           if (str(d.content))
-            onRecord({
+            emit({
               ...base,
               type: "message",
               id,
@@ -861,10 +980,10 @@ function read(
             const call = str(r.toolCallId);
             const name = toolName(r.name, r.mcpServerName, r.mcpToolName);
             if (call) {
-              asked.set(call, { name, input: r.arguments, t });
+              ask(call, { name, input: r.arguments, t, agent });
               turnOfCall.set(call, inTurn);
             }
-            onRecord({
+            emit({
               ...base,
               type: "call",
               id: call,
@@ -884,10 +1003,10 @@ function read(
           if (call && (asked.has(call) || calls().said.has(call))) return void unread(type);
           const name = toolName(d.toolName, d.mcpServerName, d.mcpToolName);
           if (call) {
-            asked.set(call, { name, input: d.arguments, t });
+            ask(call, { name, input: d.arguments, t, agent });
             turnOfCall.set(call, inTurn);
           }
-          onRecord({
+          emit({
             ...base,
             type: "call",
             id: call,
@@ -913,7 +1032,7 @@ function read(
             : isDict(d.error)
               ? (d.error.message ?? null)
               : null;
-          onRecord({
+          emit({
             ...base,
             type: "result",
             call,
@@ -922,9 +1041,7 @@ function read(
             content,
             ...(untold && { untold: true as const }),
             turn: inTurn,
-            subagent: call
-              ? (agentOfCall.get(call) ?? scanOf(src.locator).agents.find((a) => a.call === call)?.id ?? null)
-              : null,
+            subagent: call ? (agentOfCall.get(call) ?? scan.agents.find((a) => a.call === call)?.id ?? null) : null,
             run: null,
           });
           return;
@@ -947,7 +1064,7 @@ function read(
             recorded ??
             (spent ? (service ?? str(d.requestId) ?? `${COUNTED}${src.id}/${agent}/compaction/${id ?? n}`) : null);
           const trigger = str(d.trigger);
-          onRecord({
+          emit({
             ...base,
             type: "compaction",
             id,
@@ -959,7 +1076,7 @@ function read(
             tokensBefore: count(d.preCompactionTokens),
           });
           if (str(d.summaryContent))
-            onRecord({
+            emit({
               ...base,
               type: "message",
               id: id && `${id}.summary`,
@@ -978,7 +1095,7 @@ function read(
           return;
         }
         case "abort":
-          onRecord({
+          emit({
             ...base,
             type: "message",
             id: str(o.id),

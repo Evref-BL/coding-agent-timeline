@@ -605,23 +605,63 @@ describe("the store", () => {
     }
   });
 
-  test("removes the stores of other versions once none has used them for days", () => {
+  test("removes the stores of other versions once none has used them for days, whenever it opens its own", () => {
     const dir = path.join(tmp, "store");
     fs.mkdirSync(dir, { recursive: true });
     const days = (n: number) => Date.now() / 1000 - n * 86400;
     for (const [name, at] of [
       ["sessions-0.1.0.db", days(9)],
+      ["sessions-0.1.0.db-wal", days(9)],
+      ["sessions-0.1.0.db-shm", days(9)],
+      ["sessions-0.1.0.db-journal", days(9)],
+      // One whose last writes are in its log only.
+      ["sessions-0.2.0.db", days(9)],
+      ["sessions-0.2.0.db-wal", days(1)],
       ["sessions-0.1.1-next.2.db", days(1)],
+      ["sessions-0.1.1-next.2.db-shm", days(9)],
+      // What SQLite kept beside a store that is gone, and of one that may
+      // be made anew meanwhile; and of another database.
+      ["sessions-0.3.0.db-wal", days(9)],
+      ["sessions-0.3.0.db-shm", days(9)],
+      ["sessions-0.3.0.db-journal", days(4)],
+      ["sessions-0.4.0.db-wal", days(1)],
+      ["notes.db-wal", days(9)],
       ["sessions.txt", days(9)],
     ] as [string, number][]) {
       fs.writeFileSync(path.join(dir, name), "");
       fs.utimesSync(path.join(dir, name), at, at);
     }
+    const others = () =>
+      fs
+        .readdirSync(dir)
+        .filter((f) => !f.startsWith(path.basename(storeFile()!)))
+        .sort();
     askAll();
-    assert.deepEqual(
-      fs.readdirSync(dir).filter((f) => !f.startsWith(path.basename(storeFile()!))),
-      ["sessions-0.1.1-next.2.db", "sessions.txt"],
-    );
+    assert.deepEqual(others(), [
+      "notes.db-wal",
+      "sessions-0.1.1-next.2.db",
+      "sessions-0.1.1-next.2.db-shm",
+      "sessions-0.2.0.db",
+      "sessions-0.2.0.db-wal",
+      "sessions-0.4.0.db-wal",
+      "sessions.txt",
+    ]);
+    // And when this one is opened again, once the other is unused for days;
+    // this one, unused as long, is kept.
+    fs.utimesSync(path.join(dir, "sessions-0.1.1-next.2.db"), days(4), days(4));
+    const own = storeFile()!;
+    closeStore();
+    for (const f of [own, `${own}-wal`]) if (fs.existsSync(f)) fs.utimesSync(f, days(9), days(9));
+    const ino = fs.statSync(own).ino;
+    askAll();
+    assert.equal(fs.statSync(own).ino, ino);
+    assert.deepEqual(others(), [
+      "notes.db-wal",
+      "sessions-0.2.0.db",
+      "sessions-0.2.0.db-wal",
+      "sessions-0.4.0.db-wal",
+      "sessions.txt",
+    ]);
   });
 
   test("reads a first time in small batches as at once, and goes on from what one that stopped kept", () => {

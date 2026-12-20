@@ -744,7 +744,8 @@ function read(
               turn = `s${step}`;
               turnsAt.push({ t, id: turn });
               onRecord({ ...base, type: "turn", id: turn, inferred: true, prompt: null });
-            }
+              // A subagent given more work works for the turn open then.
+            } else turn = turnsAt.filter((x) => x.t <= t).at(-1)?.id ?? turn;
             onRecord({
               ...base,
               type: "message",

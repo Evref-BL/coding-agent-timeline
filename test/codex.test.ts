@@ -702,3 +702,51 @@ test("subagents whose messages Codex wrote on the same line of their threads kee
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a subagent given more work in a later turn works for that turn", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "timeline-codex-tasks-")),
+    home = path.join(root, "codex"),
+    was = process.env.CODEX_HOME;
+  const P = "019a0000-0000-7000-8000-0000000001b1",
+    A = "019a0000-0000-7000-8000-0000000001b2";
+  const at = (m: number, s = 0) => `2026-11-05T10:${String(m).padStart(2, "0")}:0${s}.000Z`;
+  try {
+    const main = new Rollout(P).add(at(0), "session_meta", meta(P, at(0), root));
+    for (const [m, turn, said] of [
+      [0, "turn-1", "Look at the menu"],
+      [10, "turn-2", "Now the prices"],
+    ] as const)
+      main
+        .add(at(m), "turn_context", { turn_id: turn, cwd: root, model: "gpt-5.5" })
+        .event(at(m), { type: "task_started", turn_id: turn })
+        .user(at(m, 1), said);
+    write(home, P, at(0), main.lines, false);
+    const spawn = { source: { subagent: { thread_spawn: { parent_thread_id: P, depth: 1 } } } };
+    const sub = new Rollout(A)
+      .add(at(0, 2), "session_meta", meta(A, at(0, 2), root, spawn))
+      .event(at(0, 2), { type: "task_started", turn_id: "s-1" })
+      .user(at(0, 2), "Read the menu")
+      .call(at(0, 3), "call_a1", "exec_command", { cmd: "cat menu.md", workdir: "." })
+      .event(at(10, 2), { type: "task_started", turn_id: "s-2" })
+      .user(at(10, 2), "Read the prices")
+      .call(at(10, 3), "call_a2", "exec_command", { cmd: "cat prices.md", workdir: "." });
+    write(home, A, at(0, 2), sub.lines, false);
+    process.env.CODEX_HOME = home;
+    const out: SourceRecord[] = [];
+    codex.read(
+      codex.discover().filter((s) => s.id === P),
+      (r) => out.push(r),
+    );
+    assert.deepEqual(
+      out.filter((r): r is CallRecord => r.type === "call" && r.agent === A).map((r) => [r.id, r.turn]),
+      [
+        ["call_a1", "turn-1"],
+        ["call_a2", "turn-2"],
+      ],
+    );
+  } finally {
+    if (was === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = was;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

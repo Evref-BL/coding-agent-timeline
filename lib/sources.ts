@@ -45,6 +45,10 @@ export interface SessionSource {
   parent: string | null;
   /** The other parts of its history found: its subagents' transcripts. */
   subagents: SubagentSource[];
+  /** Whether, of the subagents its host knows of, only those are to be
+   * read; else all are, and where a host keeps them in the session's own
+   * file, those found since too. */
+  narrowed?: true;
 }
 
 /** A subagent's transcript: the subagent's id in its session, where, and the

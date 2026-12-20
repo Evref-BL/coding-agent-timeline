@@ -217,7 +217,7 @@ const NAMES = ["session", "file", "key", "share", "entry", "part"];
 function open(SQLite: typeof import("node:sqlite"), file: string): DatabaseSync {
   if (file !== ":memory:") {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    if (!fs.existsSync(file)) removeUnused(file);
+    removeUnused(file);
     // Its user's alone before it holds anything: the files SQLite writes
     // beside it take its permissions.
     fs.closeSync(fs.openSync(file, "a", 0o600));
@@ -262,13 +262,27 @@ function prepare(db: DatabaseSync, file: string): void {
   }
 }
 
-/** Removes the stores other versions of this package kept beside `file`,
- * where none has used them for days. */
-function removeUnused(file: string): void {
+/** Removes what other versions of this package kept beside `file`, the
+ * files `kind` names, where none has used them for days; and what SQLite
+ * kept beside one that is gone, unused as long, which nothing else
+ * removes. */
+export function removeUnused(file: string, kind: RegExp = STORE): void {
   const dir = path.dirname(file);
   for (const name of fs.readdirSync(dir)) {
     const other = path.join(dir, name);
-    if (!STORE.test(name) || other === file) continue;
+    const of = SIDE.exec(name)?.[1];
+    if (of !== undefined && kind.test(of)) {
+      // Made after its store: one whose store is there is that store's;
+      // one used lately may be of a store made anew meanwhile.
+      if (!fs.existsSync(path.join(dir, of)) && Date.now() - (mtimeOf(other) ?? Date.now()) > UNUSED * 1000)
+        try {
+          fs.rmSync(other, { force: true });
+        } catch {
+          // Another command holds it.
+        }
+      continue;
+    }
+    if (!kind.test(name) || other === file) continue;
     const used = Math.max(mtimeOf(other) ?? 0, mtimeOf(`${other}-wal`) ?? 0);
     if (Date.now() - used > UNUSED * 1000)
       try {
@@ -718,8 +732,11 @@ const damaged = (cause: unknown) =>
 
 /** Removes the store, which the next read makes anew. */
 function remove(file: string): void {
-  for (const f of [file, `${file}-wal`, `${file}-shm`]) fs.rmSync(f, { force: true });
+  for (const f of [file, `${file}-wal`, `${file}-shm`, `${file}-journal`]) fs.rmSync(f, { force: true });
 }
+
+/** A file SQLite keeps beside a database, with the database's name. */
+const SIDE = /^(.+)-(?:wal|shm|journal)$/;
 
 /** Reads on without the store in the cache folder, which failed; a damaged
  * one is removed. False where the failing one was in memory. */

@@ -89,6 +89,7 @@ describe("the MCP server", () => {
         ["events", "List Events", true, false],
         ["prs", "List Pull Requests", true, true],
         ["compare", "Compare Ways of Working", true, true],
+        ["summary", "Sum Up the Work", true, true],
         ["page", "Write Timeline Page", false, true],
       ],
     );

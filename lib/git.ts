@@ -528,13 +528,15 @@ export function checkoutsOf(places: Iterable<string>, check: FolderCheck): Map<s
  * folder only once the folders its access hangs on, and a folder worked in
  * itself, have answered (`folderCheck`), asked once a level for those not
  * known; and runs git in a repository only once its git folder has too. A
- * folder that did not answer is left out, with a line saying so. */
+ * folder that did not answer is left out, with a line saying so; `missed`
+ * counts the folders worked in it left out, or whose checkout's git folder
+ * did not answer. */
 export function findRepos(
   cwds: Iterable<string>,
   skipDirs: Set<string>,
   mounts: Set<string> = mountPoints(),
   answer: Answer = answering,
-): Map<string, string> {
+): Map<string, string> & { missed: number } {
   const check = folderCheck(mounts, answer);
   const { mountKeys } = check;
   const holding = new Set([...mountKeys].map((m) => path.dirname(m)));
@@ -579,16 +581,20 @@ export function findRepos(
         if (mountKeys.has(folderKey(own)) || isFolder(name)) next.push([join(dir, name), own]);
       }
     }
-    check.ask(next.flatMap(([, real]) => check.grants(real)));
+    // Each folder answers before it is listed: macOS guards some deep in
+    // the home folder, as the TV app's in Movies, and a look into one waits
+    // for good.
+    const reached = new Set(check.reach(next.map(([, real]) => real)));
     level = next.filter(([, real]) => {
-      const g = check.silent(real);
-      if (g) check.leave(g, 0);
-      return !g;
+      if (reached.has(real)) return true;
+      check.leave(check.silent(real) ?? real, 0);
+      return false;
     });
   }
   // Each folder as the system names it, as git sees it past a link; one
   // worked in below a repository's top, that top.
-  const above = checkoutsAbove(new Set([...candidates].map(realOf)), check);
+  const reals = new Set([...candidates].map(realOf));
+  const above = checkoutsAbove(reals, check);
   const home = accountHome();
   const shown = (g: string) => (g.startsWith(home + path.sep) ? "~" + g.slice(home.length) : g);
   const listed = (ls: [string, number][]) =>
@@ -612,7 +618,10 @@ export function findRepos(
     const at = repoAt(top, held.get(top)!.gitDir);
     if (at && !repos.has(at[1])) repos.set(at[1], at[0]);
   }
-  return repos;
+  // Missed: a folder worked in left out, or whose checkout's git folder did
+  // not answer.
+  const dropped = [...new Set([...named.keys()].map(realOf))].filter((r) => !above.has(r)).length;
+  return Object.assign(repos, { missed: dropped + [...check.left.values()].reduce((a, n) => a + n, 0) });
 }
 
 /** Whether `dir`'s `.git` is a repository's: a file, which names its git
@@ -770,15 +779,18 @@ const isKept = (v: unknown): v is Kept =>
 /** The repositories under the folders worked in, and the author's commits
  * in them since `since`: asked of git where a repository's refs moved
  * since it was last asked, or a week ago, or `refresh`; else as kept. What
- * is kept of the repositories not found here stays, for a week. */
+ * is kept of the repositories not found here stays, for a week. `missed`
+ * says that some are not known: a folder worked in did not answer, or git
+ * did not in a repository. */
 export function readGit(
   cwds: Iterable<string>,
   since: string,
   me: Pattern,
   skipDirs: Set<string>,
   refresh = false,
-): [Repo[], Commit[]] {
+): [Repo[], Commit[], missed: boolean] {
   const repos = findRepos(cwds, skipDirs);
+  let missed = repos.missed > 0;
   const names: Repo[] = [],
     nidx = new Map<string, number>(),
     commits: Commit[] = [],
@@ -800,8 +812,8 @@ export function readGit(
     let k: Kept;
     if (!refresh && key && was?.key === key) k = was;
     else {
-      changed = true;
-      const out = git(
+      const r = run(
+        "git",
         [
           "log",
           "--exclude=refs/stash",
@@ -809,10 +821,18 @@ export function readGit(
           `--since=${since}T00:00`,
           "--format=%H%x1f%aI%x1f%cI%x1f%an%x1f%ae%x1f%s%x1e",
         ],
-        top,
+        { cwd: top },
       );
+      // A git that does not answer, or fails, says nothing of the
+      // repository's commits: nothing is kept of it, and it is asked again.
+      if (r.error || r.status !== 0) {
+        log(`git did not answer in ${top}: its commits are not known`);
+        missed = true;
+        continue;
+      }
+      changed = true;
       const mine: Kept["mine"] = [];
-      for (const rec of out.split("\x1e")) {
+      for (const rec of r.stdout.split("\x1e")) {
         const f = stripChars(rec, "\n").split("\x1f");
         if (f.length < 6 || !(me.search(f[3]) || me.search(f[4]))) continue;
         mine.push([when(f[1]), when(f[2]), f[0], cut(f[5], 160)]);
@@ -840,5 +860,5 @@ export function readGit(
     for (const [t, ct, sha, subj] of ours) commits.push([t, ct, r, sha, subj]);
   }
   if (changed) writePart("git", keep);
-  return [names, commits];
+  return [names, commits, missed];
 }

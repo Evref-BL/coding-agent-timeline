@@ -28,10 +28,14 @@
   `workspace.yaml` gives its folder, its client and its title. A subagent is
   the one a `task` call started, the call's description naming its row; its
   events are in its session's file, and what it was told is the call's
-  prompt. A model request's tokens are those Copilot recorded of it. An
-  older Copilot recorded none, and a Copilot may keep a subagent's to
-  itself, which the subagent's end then tells: such a session's cost is
-  unknown, not 0.
+  prompt. It works where that call was made: in the folder, on the branch
+  and with the model and effort of the agent that made it. Its starts, its
+  configuration and its own model changes change its model and effort, the
+  one written last counting. One the file does not say it started works where the main agent
+  is. The session's folders are the main agent's. A model request's
+  tokens are those Copilot recorded of it. An older Copilot recorded none,
+  and a Copilot may keep a subagent's to itself, which the subagent's end
+  then tells: such a session's cost is unknown, not 0.
   Copilot's background requests on a small model, such as to name a
   session, are not counted, as Copilot's own totals leave them out. A
   compaction counts its own request, unless a usage record counts it too,
@@ -64,11 +68,12 @@
   read it, and its size follows your transcripts'. The transcripts stay the
   source: delete it at any time, and the next command makes it again. A
   checkout that runs from its sources keeps its own,
-  `sessions-<version>+<checkout>.db`, read again after each edit of them;
-  one unused for three days is deleted.
-  Beside it, `copilot-scans.json` keeps what discovery found in each Copilot
-  file, its subagents and whether it counts their tokens, so that the next
-  command reads only what was added to a file since.
+  `sessions-<version>+<checkout>.db`, read again after each edit of them.
+  A store of another version or checkout unused for three days is deleted.
+  Beside it, `copilot-scans-<format>.json` keeps what discovery found in
+  each Copilot file, its subagents and whether it counts their tokens, so
+  that the next command reads only what was added to a file since; one of
+  another format unused for three days is deleted.
   `CODING_AGENT_TIMELINE_CACHE` names another folder for both, or is `off`
   to keep neither.
 - **A report's evidence:** read when the report is built, so it says how the
@@ -131,9 +136,11 @@
   started it names that transcript: the call's description names its row.
   Older transcripts keep a subagent's records in the session's own file,
   marked as a sidechain; those are one subagent of the session, started by no
-  call. What a subagent was told is each user record of its transcript, and
-  its answer in a turn what it wrote after its last call, as for the main
-  agent. A turn's messages are the agent's text before its last call.
+  call. A subagent's calls and requests count in the turn that started it,
+  even those made after the next prompt. What a subagent was told is each
+  user record of its transcript, and its answer in a turn what it wrote
+  after its last call, as for the main agent. A turn's messages are the
+  agent's text before its last call.
 - **Models and context:** each model request's model, subagents' included;
   the largest context a main-agent request sent in each turn, and a
   subagent's request until its next prompt: its input tokens, with those read

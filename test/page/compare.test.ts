@@ -24,7 +24,7 @@ test("the filter's count opens the sessions kept against the others", async () =
   const text = await sheet().innerText();
   assert.match(
     text,
-    /Kept by the filter: 11 turns in 6 sessions, 2 merged pull requests, lasted: none settled, 2 waiting\. claude 73%, antigravity 9%, codex 9%/,
+    /Kept by the filter: 12 turns in 6 sessions, 2 merged pull requests, lasted: none settled, 2 waiting\. claude 67%, codex 17%, antigravity 8%/,
   );
   assert.match(
     text,
@@ -66,15 +66,15 @@ test("the filter's count opens the sessions kept against the others", async () =
   // check passed after any of them.
   assert.deepEqual(all[12].slice(1, 5), ["0%", "0%", "", "3 · 1"]);
   // A dashed tick where too few make no interval: the others' cost, of four
-  // turns with a price; the replies, the five kept and the others' one; the
-  // edited turns, three kept and one of the others'; the two pull requests.
-  assert.equal(await sheet().locator("line.tick.few").count(), 1 + 2 + 2 + 4);
+  // turns with a price; the others' one reply; the edited turns, three kept
+  // and one of the others'; the two pull requests.
+  assert.equal(await sheet().locator("line.tick.few").count(), 1 + 1 + 2 + 4);
   assert.equal(await sheet().locator(".cmp-apart").count(), 0);
   // Its field sets the page's filter; Esc in it closes the sheet.
   await sheet().getByRole("searchbox").fill("prompts:>1");
   await sheet().getByRole("searchbox").press("Enter");
   assert.equal(await page.inputValue("#filter"), "prompts:>1");
-  assert.match(await sheet().innerText(), /Kept by the filter: 11 turns in 5 sessions/);
+  assert.match(await sheet().innerText(), /Kept by the filter: 12 turns in 5 sessions/);
   await sheet().getByRole("searchbox").press("Escape");
   assert.equal(await sheet().evaluate((d: HTMLDialogElement) => d.open), false);
   assert.equal(await page.inputValue("#filter"), "prompts:>1");

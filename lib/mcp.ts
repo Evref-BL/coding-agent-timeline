@@ -25,6 +25,7 @@ const TITLES: Record<CommandName, string> = {
   events: "List Events",
   prs: "List Pull Requests",
   compare: "Compare Ways of Working",
+  summary: "Sum Up the Work",
   page: "Write Timeline Page",
 };
 
@@ -109,12 +110,12 @@ export function timelineServer(context: Context): McpServer {
         title: TITLES[name],
         description: COMMANDS[name].help,
         inputSchema: inputSchema(name),
-        // page writes a file of its own, and each tool reads only; prs and
-        // compare ask GitHub.
+        // page writes a file of its own, and each tool reads only; prs,
+        // compare and summary ask GitHub.
         annotations:
           name === "page"
             ? { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
-            : { readOnlyHint: true, openWorldHint: name === "prs" || name === "compare" },
+            : { readOnlyHint: true, openWorldHint: name === "prs" || name === "compare" || name === "summary" },
       },
       (args) => toolResult(name, args as Given, context),
     );

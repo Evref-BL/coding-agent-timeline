@@ -95,6 +95,9 @@ export interface Call {
   seq: number;
   name: string;
   side: boolean;
+  /** The turn it is in, by its id, as its reader gives it; null where it
+   * gives none. */
+  turn: string | null;
   detail: string;
   plugins: Record<string, unknown> | null;
   asks: boolean;

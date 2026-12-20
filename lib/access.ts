@@ -725,8 +725,13 @@ const sureEnd = new WeakMap<Session, number>();
 
 /** Finds when the sessions `need` asks of ended, of those a read that
  * skipped lines left unsure: their transcripts changed after the last record
- * read. Reads them whole, as the store keeps them. */
-function settleEnds(sessions: readonly Session[], need: (s: Session) => boolean): void {
+ * read. Reads them whole, as the store keeps them: each from where `whole`
+ * says it is, with all its subagents. */
+function settleEnds(
+  sessions: readonly Session[],
+  need: (s: Session) => boolean,
+  whole: (s: Session) => SessionSource = (s) => s.source!,
+): void {
   const unsure = sessions.filter(
     (s) =>
       s.source !== null &&
@@ -736,14 +741,9 @@ function settleEnds(sessions: readonly Session[], need: (s: Session) => boolean)
       need(s),
   );
   if (!unsure.length) return;
-  const whole = readAll(
-    unsure.map((s) => s.source!),
-    null,
-    () => false,
-    { lean: true },
-  ).sessions;
+  const read = readAll(unsure.map(whole), null, () => false, { lean: true }).sessions;
   for (const s of unsure) {
-    const end = whole.get(s.id)?.end;
+    const end = read.get(s.id)?.end;
     if (end !== null && end !== undefined) sureEnd.set(s, end);
   }
 }
@@ -1764,7 +1764,12 @@ function outline(at: Located, size: number): OutlineAnswer {
   const o = new Outline(at.src.id, at.agent);
   const { sessions } = readSession(at.src, at.part, o, false, at.firsts);
   const s = sessions.get(at.src.id);
-  if (s && !at.part) settleEnds([s], () => true);
+  if (s && !at.part)
+    settleEnds(
+      [s],
+      () => true,
+      () => at.src,
+    );
   const redact = secretsRedactor();
   const host = at.src.host;
   const times = o.turns.map((x) => x.t);

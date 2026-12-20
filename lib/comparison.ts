@@ -118,10 +118,11 @@ export interface Turn {
 /** The kinds of prompt a person sends: typed, a command, a shell line. */
 const byPerson = (k: number) => k <= 2;
 
-/** Each session's person's turns that made a model request, in order. A
- * turn that made none, as a command that only clears, took nothing to
- * compare; one whose session's source does not tell of requests is kept
- * where the agent worked in it, what its requests took unknown. `priced` tells the models whose prices the costs rest on. */
+/** Each session's person's turns that made a model request or a call, in
+ * order. A turn that made neither, as a command that only clears, took
+ * nothing to compare; one whose requests were not recorded, or whose
+ * session's source does not tell of them, is kept where the agent worked in
+ * it, what its requests took unknown. `priced` tells the models whose prices the costs rest on. */
 export function personTurns(d: CompareData, priced: (model: string) => boolean = () => true): Turn[] {
   // A model named by its host's mark, such as <synthetic>, costs nothing.
   const known = (m: string) => m.startsWith("<") || priced(m);
@@ -135,11 +136,13 @@ export function personTurns(d: CompareData, priced: (model: string) => boolean =
   const callEnd = new Map<number, number>(),
     asked = new Map<number, number>(),
     failed = new Map<number, number>(),
-    delegated = new Set<number>();
+    delegated = new Set<number>(),
+    called = new Set<number>();
   const c = d.calls;
   for (let i = 0; i < c.length; i += CALL_SIZE) {
     const k = c[i + CALL_PROMPT];
     if (k < 0) continue;
+    called.add(k);
     const end = c[i + CALL_START] + c[i + CALL_TENTHS] / 10,
       flags = c[i + CALL_FLAGS];
     if (flags & FAILED) failed.set(k, (failed.get(k) ?? 0) + 1);
@@ -255,14 +258,18 @@ export function personTurns(d: CompareData, priced: (model: string) => boolean =
       const results = tells("call", "result", "result.outcome");
       // A page built before the work's flags holds none.
       const works = results && d.checkKinds !== undefined;
-      if ((told ? requests > 0 : agent > 0) && byPerson(d.prompts[first].k))
+      // A turn that made calls made requests: where none was recorded,
+      // its usage is not known.
+      const unrecorded = told && requests === 0 && prompts.some((i) => called.has(i)),
+        usage = told && !unrecorded;
+      if ((told ? requests > 0 || unrecorded : agent > 0) && byPerson(d.prompts[first].k))
         turns.push({
           s,
           prompts,
-          cost: tells(...USAGE_COST) ? cost : null,
-          tokens: tells(...USAGE_TOKENS) ? tokens : null,
-          requests: told ? requests : null,
-          context: tells("usage", "usage.input") ? context : null,
+          cost: usage && tells(...USAGE_COST) ? cost : null,
+          tokens: usage && tells(...USAGE_TOKENS) ? tokens : null,
+          requests: usage ? requests : null,
+          context: usage && tells("usage.input") ? context : null,
           cached: input && tells("usage.input", "usage.cacheRead") ? read / input : null,
           subagents: tells("call") || subagents ? subagents : null,
           agent,

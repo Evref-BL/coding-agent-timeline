@@ -39,6 +39,7 @@ coding-agent-timeline cost --since 2026-12-05        # what the work cost
 coding-agent-timeline cost --all --filter host:codex # what the Codex threads cost
 coding-agent-timeline prs --state merged             # the merged pull requests, with the work on each
 coding-agent-timeline compare --all --group host:codex  # Codex's turns and pull requests against the others'
+coding-agent-timeline summary --all --since 2026-12-05 --by project  # what the work came to, by project
 coding-agent-timeline page --repo shop --all         # a page of the work on one repository's pull requests
 ```
 

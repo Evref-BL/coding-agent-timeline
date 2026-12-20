@@ -302,19 +302,21 @@ const OVERLAP = 2 * 3600;
 /** The answers of `query`: kept, where they were asked whole less than
  * SETTLED ago and can change no more or are known current since less than
  * FRESH ago, unless `refresh`; else asked, and kept where whole. A search
- * not answered takes its last kept answer, however old, and says so; with
- * none, it lacks them, and says so. `final` says whether the answer, once
- * whole, can change no more. */
+ * not answered takes its last kept answer, however old, and says so, whole
+ * only where it could change no more; with none, it lacks them, says so,
+ * and answers null. `final` says whether the answer, once whole, can change
+ * no more. */
 function searched(
   env: NodeJS.ProcessEnv,
   query: string,
   kept: GithubKept,
   refresh: boolean,
   final: (prs: GithubPr[]) => boolean,
-): GithubPr[] {
+): { prs: GithubPr[]; whole: boolean } | null {
   const now = Date.now() / 1000;
   const had = Object.hasOwn(kept.searches, query) ? kept.searches[query] : undefined;
-  if (had && !refresh && now - (had.whole ?? had.at) < SETTLED && (had.final || now - had.at < FRESH)) return had.prs;
+  if (had && !refresh && now - (had.whole ?? had.at) < SETTLED && (had.final || now - had.at < FRESH))
+    return { prs: had.prs, whole: true };
   const got = searchPrs(env, query);
   if (got) {
     kept.searches[query] = {
@@ -324,14 +326,14 @@ function searched(
       final: final(got.prs),
       ...(got.date ? { seen: got.date } : {}),
     };
-    return got.prs;
+    return { prs: got.prs, whole: true };
   }
   if (had) {
     log(`  its answer of ${localDay(had.at)} again`);
-    return had.prs;
+    return { prs: had.prs, whole: !!had.final };
   }
   log("  the page lacks them");
-  return [];
+  return null;
 }
 
 /** A week's search: the user's pull requests created in the week starting
@@ -400,7 +402,7 @@ function releasesOf(
   kept: GithubKept,
   refresh: boolean,
   since: number,
-): Release[] {
+): [Release[], lacking: boolean] {
   const now = Date.now() / 1000;
   const of = new Map<string, Release[]>();
   const ask: { repo: string; cursor: string | null; list: Release[] }[] = [];
@@ -411,7 +413,9 @@ function releasesOf(
     if (had && !refresh && now - had.at < FRESH && (complete || through < since)) of.set(repo, had.list);
     else ask.push({ repo, cursor: null, list: [] });
   }
-  const lacking: string[] = [];
+  // Those GitHub did not answer, with no answer kept, or with an old one.
+  const lacking: string[] = [],
+    old: string[] = [];
   const active = new Set(ask);
   while (active.size) {
     const pending = [...active];
@@ -443,8 +447,10 @@ function releasesOf(
           return;
         }
         if (!got || !response || !Array.isArray(response.releases?.nodes)) {
-          if (had) of.set(repo, had.list);
-          else lacking.push(repo);
+          if (had) {
+            of.set(repo, had.list);
+            old.push(repo);
+          } else lacking.push(repo);
           active.delete(state);
           return;
         }
@@ -454,8 +460,10 @@ function releasesOf(
           typeof page.hasNextPage !== "boolean" ||
           (page.hasNextPage && typeof page.endCursor !== "string")
         ) {
-          if (had) of.set(repo, had.list);
-          else lacking.push(repo);
+          if (had) {
+            of.set(repo, had.list);
+            old.push(repo);
+          } else lacking.push(repo);
           active.delete(state);
           return;
         }
@@ -485,7 +493,7 @@ function releasesOf(
     }
   }
   if (lacking.length) log(`GitHub did not answer the releases of ${lacking.join(", ")}: the page lacks them`);
-  return repos.flatMap((repo) => of.get(repo) ?? []);
+  return [repos.flatMap((repo) => of.get(repo) ?? []), lacking.length + old.length > 0];
 }
 
 /** The user's pull requests created since `since`, and with `opened` those
@@ -493,26 +501,32 @@ function releasesOf(
  * then of their repositories and of the local ones on GitHub. What GitHub
  * answered is kept: a week's search that ended before yesterday and holds
  * no open pull request for SETTLED, the others for FRESH; `refresh` asks
- * all again. */
+ * all again. `lacking` says that some of them are not known: gh is not
+ * installed, or GitHub did not answer and what was kept, if anything, could
+ * have changed since. */
 export function readGithub(
   since: string,
   localRepos: Repo[],
   user: string,
   opened = false,
   refresh = false,
-): [GithubPr[], Release[]] {
+): [GithubPr[], Release[], lacking: boolean] {
   if (!which("gh")) {
     log("gh is not installed: GitHub's pull requests and releases skipped");
-    return [[], []];
+    return [[], [], true];
   }
   const env = ghEnv(user);
   const had = readPart<Partial<GithubKept>>("github");
   const kept: GithubKept = { searches: had?.searches ?? {}, releases: had?.releases ?? {} };
   const now = Date.now() / 1000;
   const asked = new Set<string>();
+  let lacking = false;
   const search = (q: string, final: (prs: GithubPr[]) => boolean) => {
     asked.add(q);
-    return searched(env, q, kept, refresh, final);
+    const got = searched(env, q, kept, refresh, final);
+    // An old answer of a time that could have changed since is not whole.
+    if (!got?.whole) lacking = true;
+    return got?.prs ?? [];
   };
   let prs: GithubPr[] = [];
   // Search answers 1000 results at most: ask a week at a time, the
@@ -544,16 +558,15 @@ export function readGithub(
   const repos = new Set(prs.map((p) => p.repository.nameWithOwner));
   for (const r of localRepos) if (r.url.includes("github.com")) repos.add(r.name);
   // Published since the day `since`, in UTC as GitHub's days.
-  const releases = releasesOf(env, sorted(repos), kept, refresh, Date.parse(`${since}T00:00:00Z`) / 1000).filter(
-    (x) => (x.t as number) >= Date.parse(`${since}T00:00:00Z`) / 1000,
-  );
+  const [all, lacked] = releasesOf(env, sorted(repos), kept, refresh, Date.parse(`${since}T00:00:00Z`) / 1000);
+  const releases = all.filter((x) => (x.t as number) >= Date.parse(`${since}T00:00:00Z`) / 1000);
   // What no run asked for a while goes.
   for (const q of Object.keys(kept.searches))
     if (!asked.has(q) && now - kept.searches[q].at > UNUSED) delete kept.searches[q];
   for (const r of Object.keys(kept.releases))
     if (!repos.has(r) && now - kept.releases[r].at > UNUSED) delete kept.releases[r];
   writePart("github", kept);
-  return [prs, releases];
+  return [prs, releases, lacking || lacked];
 }
 
 /** What GitLab's API answers at `p`, as JSON: its shape is the caller's to say. */

@@ -270,6 +270,12 @@ test("a subagent still at work when the next prompt comes counts in the turn tha
     .say("2026-11-05T10:10:04.000Z", [text("Sure.")], usage(10));
   const sub = session(sid, cwd, { tag: "s" })
     .prompt("2026-11-05T10:00:06.000Z", "Look long", { isSidechain: true })
+    .say(
+      "2026-11-05T10:11:00.000Z",
+      [{ type: "tool_use", id: "toolu_p02", name: "Read", input: { file_path: path.join(cwd, "a.md") } }],
+      { ...usage(0), sidechain: true },
+    )
+    .result("2026-11-05T10:11:01.000Z", "toolu_p02", [text("a")], false, { isSidechain: true })
     .say("2026-11-05T10:12:00.000Z", [text("Found.")], { ...usage(1000), sidechain: true });
   write(path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`), s.lines);
   write(path.join(config, "projects", "-x-work-lab", sid, "subagents", "agent-long.jsonl"), sub.lines);
@@ -279,20 +285,121 @@ test("a subagent still at work when the next prompt comes counts in the turn tha
   assert.deepEqual(
     data.prompts.map((p) => [p.tk[1], p.tk[4], (p.sc ?? 0) > 0]),
     [
-      [1100, 2, true],
+      [1100, 3, true],
       [10, 1, false],
     ],
   );
-  // It made no call, and is a subagent all the same: its prompt, and its
-  // request in the turn whose figures hold it.
+  // Its call after the next prompt is in that turn too.
+  assert.deepEqual(
+    Array.from({ length: data.calls.length / 8 }, (_, i) => [data.tools[data.calls[i * 8 + 5]], data.calls[i * 8 + 7]]),
+    [
+      ["Agent", 0],
+      ["Read", 0],
+    ],
+  );
+  // Its prompt, and its request in the turn whose figures hold it.
   assert.deepEqual(data.agents, [[0, 0, "agent-long"]]);
-  assert.deepEqual(data.callAgents, [0]);
+  assert.deepEqual(data.callAgents, [0, 1]);
   assert.deepEqual(
     data.agentPrompts.map((p) => [p.g, p.x]),
     [[0, "Look long"]],
   );
   assert.deepEqual(
     data.agentRequests!.map(([, g, j, , o, , , , k]) => [g, j, o, k]),
-    [[0, 0, 1000, 0]],
+    [
+      [0, 0, 0, 0],
+      [0, 0, 1000, 0],
+    ],
   );
+});
+
+// A background subagent's work after the next prompt, from a turn: in
+// which prompt its calls and requests count, each by its tokens out.
+const longWork = (
+  name: string,
+  sid: string,
+  main: (s: ReturnType<typeof session>) => void,
+  from: string,
+  turn?: string,
+) => {
+  const config = path.join(tmp, name),
+    cwd = path.join(machine.HOME, "work", "lab");
+  const usage = (o: number) => ({ usage: { input_tokens: 0, output_tokens: o } });
+  const s = session(sid, cwd);
+  main(s);
+  const sub = session(sid, cwd, { tag: "s" })
+    .prompt(from, "Look long", { isSidechain: true, ...(turn && { promptId: turn }) })
+    .say(
+      "2026-11-05T10:40:00.000Z",
+      [{ type: "tool_use", id: "toolu_l02", name: "Read", input: { file_path: path.join(cwd, "a.md") } }],
+      { ...usage(1000), sidechain: true },
+    )
+    .result("2026-11-05T10:40:01.000Z", "toolu_l02", [text("a")], false, { isSidechain: true });
+  write(path.join(config, "projects", "-x-work-lab", `${sid}.jsonl`), s.lines);
+  write(path.join(config, "projects", "-x-work-lab", sid, "subagents", "agent-long.jsonl"), sub.lines);
+  const r = run([], { env: alone(config) });
+  assert.equal(r.status, 0, r.log);
+  const data = parse(r.data);
+  const read = Array.from({ length: data.calls.length / 8 }, (_, i) => i).find(
+    (i) => data.tools[data.calls[i * 8 + 5]] === "Read",
+  )!;
+  return {
+    call: data.prompts[data.calls[read * 8 + 7]].x,
+    requests: data.agentRequests!.filter((q) => q[4] === 1000).map((q) => data.prompts[q[8]!].x),
+  };
+};
+const spawn = (s: ReturnType<typeof session>, at: string) =>
+  s
+    .say(at, [{ type: "tool_use", id: "toolu_l01", name: "Agent", input: { description: "Long" } }], {
+      usage: { input_tokens: 0, output_tokens: 100 },
+    })
+    .result(at, "toolu_l01", [text("Started.")], false, {
+      toolUseResult: { status: "async_launched", agentId: "long" },
+    });
+
+test("a subagent a turn its host opened started counts in the person's turn it is in", () => {
+  const got = longWork(
+    "host-turn",
+    "0dd00000-0000-4000-8000-00000000000c",
+    (s) => {
+      s.prompt("2026-11-05T10:00:00.000Z", "First ask", { promptId: "p1" });
+      s.prompt("2026-11-05T10:05:00.000Z", "The wakeup fired.", { isMeta: true, promptId: "h2" });
+      spawn(s, "2026-11-05T10:05:04.000Z");
+      s.prompt("2026-11-05T10:10:00.000Z", "Something else", { promptId: "p3" });
+    },
+    "2026-11-05T10:05:06.000Z",
+  );
+  assert.deepEqual(got, { call: "First ask", requests: ["First ask"] });
+});
+
+test("a subagent counts in the person's prompt of two that open its turn at once", () => {
+  const got = longWork(
+    "same-time",
+    "0dd00000-0000-4000-8000-00000000000d",
+    (s) => {
+      s.prompt("2026-11-05T10:00:00.000Z", "First ask", { promptId: "p1" });
+      s.prompt("2026-11-05T10:05:00.000Z", "<task-notification><summary>done</summary></task-notification>", {
+        promptId: "p2",
+      });
+      s.prompt("2026-11-05T10:05:00.000Z", "Now look long", { promptId: "p2" });
+      spawn(s, "2026-11-05T10:05:04.000Z");
+      s.prompt("2026-11-05T10:10:00.000Z", "Something else", { promptId: "p3" });
+    },
+    "2026-11-05T10:05:06.000Z",
+  );
+  assert.deepEqual(got, { call: "Now look long", requests: ["Now look long"] });
+});
+
+test("a subagent of a turn before the session's first prompt counts in the prompt before its work", () => {
+  const got = longWork(
+    "continued",
+    "0dd00000-0000-4000-8000-00000000000e",
+    (s) => {
+      s.prompt("2026-11-05T10:00:00.000Z", "First ask", { promptId: "n1" });
+      s.prompt("2026-11-05T10:30:00.000Z", "Second ask", { promptId: "n2" });
+    },
+    "2026-11-05T09:59:00.000Z",
+    "old",
+  );
+  assert.deepEqual(got, { call: "Second ask", requests: ["Second ask"] });
 });

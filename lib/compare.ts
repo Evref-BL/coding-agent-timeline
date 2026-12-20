@@ -3,7 +3,7 @@
 // side of a time; the units, a person's turns and the merged pull requests.
 // See comparison.ts, which the page runs too.
 import { currentOf, inWindow, scopeAnswer, scoped, stamp } from "./access.ts";
-import type { Scope, ScopeAnswer } from "./access.ts";
+import type { Found, InScope, Scope, ScopeAnswer } from "./access.ts";
 import { sessionsData } from "./build/sessions-data.ts";
 import { TURN_SHARES, compare as compareData } from "./comparison.ts";
 import { priced } from "./cost.ts";
@@ -95,22 +95,40 @@ const pairs = (of: Record<string, Both>): Record<string, Pair> =>
     ]),
   );
 
-/** Two groups of work compared, by their person's turns and their merged
- * pull requests. */
-export function compare(o: CompareOptions): CompareAnswer | Missing {
-  if (o.against !== undefined && o.group === undefined)
-    throw new ArgumentError("is compared with a first group: give --group too", "against");
-  if (o.group !== undefined && o.split !== undefined)
-    throw new ArgumentError("each make the groups: give one", "group", "split");
-  if (o.group === undefined && o.split === undefined)
-    throw new ArgumentError("makes the groups: give it a filter, such as host:codex, or give --split a time", "group");
-  const fa = o.group !== undefined ? groupFilter(o.group, "group") : null,
-    fb = o.against !== undefined ? groupFilter(o.against, "against") : null;
+/** The work of a scope, as compare and summary read it: its sessions read,
+ * those active in its time, and their data, whole, with the person's commits
+ * and pull requests in their repositories, a page's own with `--page`;
+ * `effort` adds what each pull request took; `whole` reads git in every
+ * folder of the scope's sessions and keeps every pull request of the
+ * person, in a repository with no checkout too, as summary counts them.
+ * Then the time the figures were taken, in the data's time; whether a
+ * session's work at a time is in scope; the asking session, and whether a
+ * session's work at a time is in its current turn; the models with a price;
+ * and the time asked for, as an answer says it. The data's `unread` says
+ * what of git and GitHub this machine did not read whole. */
+export function scopeWork(
+  o: Scope & { plugins?: Plugin[] },
+  effort: boolean,
+  whole = false,
+):
+  | { missing: Missing }
+  | {
+      got: InScope;
+      active: Found[];
+      data: FilterData & Partial<Pick<PageData, "built" | "span">>;
+      now: number;
+      inSessions: boolean[];
+      inScope: (s: number, t: number) => boolean;
+      asking: Found | undefined;
+      current: (s: number, t: number) => boolean;
+      priced: (model: string) => boolean;
+      window: { since?: string; until?: string };
+    } {
   let got;
   try {
     got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }), undefined, o.plugins);
   } catch (e) {
-    if (e instanceof NotFound) return e.missing;
+    if (e instanceof NotFound) return { missing: e.missing };
     throw e;
   }
   const active = got.sessions.filter((s) => inWindow(s, o));
@@ -142,8 +160,9 @@ export function compare(o: CompareOptions): CompareAnswer | Missing {
               refresh: false,
               dir,
               window: [o.since ?? null, null],
+              ...(whole && { cwds: got.sessions.flatMap((s) => [...s.cwds]), allRepos: true }),
             },
-            true,
+            effort,
             o.records,
             o.reads?.checks,
           );
@@ -170,6 +189,39 @@ export function compare(o: CompareOptions): CompareAnswer | Missing {
   const asking = currentOf(o, got.sessions),
     asker = asking ? data.sessions.findIndex((s) => s.id === asking.id || s.uid === asking.id) : -1,
     askedAt = Math.max(-Infinity, ...data.prompts.filter((p) => p.s === asker && p.k <= 2).map((p) => p.t));
+  const prices = "prices" in data ? (data as PageData).prices : undefined;
+  return {
+    got,
+    active,
+    data,
+    now,
+    inSessions,
+    inScope,
+    asking,
+    current: (s, t) => s >= 0 && s === asker && t >= askedAt,
+    // A page's costs rest on the prices it was built with.
+    priced: prices ? (m) => !!priceRowOf(prices.rows, m) : priced,
+    window: {
+      ...(o.since !== undefined && { since: stamp(o.since) }),
+      ...(o.until !== undefined && { until: stamp(o.until) }),
+    },
+  };
+}
+
+/** Two groups of work compared, by their person's turns and their merged
+ * pull requests. */
+export function compare(o: CompareOptions): CompareAnswer | Missing {
+  if (o.against !== undefined && o.group === undefined)
+    throw new ArgumentError("is compared with a first group: give --group too", "against");
+  if (o.group !== undefined && o.split !== undefined)
+    throw new ArgumentError("each make the groups: give one", "group", "split");
+  if (o.group === undefined && o.split === undefined)
+    throw new ArgumentError("makes the groups: give it a filter, such as host:codex, or give --split a time", "group");
+  const fa = o.group !== undefined ? groupFilter(o.group, "group") : null,
+    fb = o.against !== undefined ? groupFilter(o.against, "against") : null;
+  const work = scopeWork(o, true);
+  if ("missing" in work) return work.missing;
+  const { got, active, data, now, inScope, asking, current, priced, window } = work;
   const facets = facetsOf(data);
   let a: Keeps, b: Keeps;
   if (fa) {
@@ -181,15 +233,13 @@ export function compare(o: CompareOptions): CompareAnswer | Missing {
     a = (_: number, t: number) => t < at;
     b = (_: number, t: number) => t >= at;
   }
-  const prices = "prices" in data ? (data as PageData).prices : undefined;
   const c: Comparison = compareData(
     data,
     (s, t) => inScope(s, t) && a(s, t),
     (s, t) => inScope(s, t) && b(s, t),
     now,
-    // A page's costs rest on the prices it was built with.
-    prices ? (m) => !!priceRowOf(prices.rows, m) : priced,
-    (s, t) => s === asker && t >= askedAt,
+    priced,
+    current,
   );
   const named = (g: GroupFacts, keeps: string): Group => ({
     keeps,
@@ -206,11 +256,8 @@ export function compare(o: CompareOptions): CompareAnswer | Missing {
     : [`before ${stamp(o.split!)}`, `from ${stamp(o.split!)}`];
   const anyPr = c.groups.some((g) => g.prs > 0);
   return {
-    scope: scopeAnswer(got, active.length, undefined),
-    window: {
-      ...(o.since !== undefined && { since: stamp(o.since) }),
-      ...(o.until !== undefined && { until: stamp(o.until) }),
-    },
+    scope: scopeAnswer(got, active.length, asking),
+    window,
     groups: [named(c.groups[0], keeps[0]), named(c.groups[1], keeps[1])],
     turn: pairs(c.turn),
     ...(anyPr && { pr: pairs(c.pr) }),

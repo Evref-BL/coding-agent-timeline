@@ -108,6 +108,9 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} compare (--group QUERY [--against QUERY] | --split TIME)
        ${" ".repeat(TIMELINE.length)}         [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}         [--page FILE]
+       ${TIMELINE} summary [--by DIM] [--split TIME]
+       ${" ".repeat(TIMELINE.length)}         [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
+       ${" ".repeat(TIMELINE.length)}         [--page FILE]
        ${TIMELINE} page [--repo NAME] [--mark REF]... [--plugin NAME]... [--depth] [--changes FILE] [--out FILE]
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${TIMELINE} records --out FOLDER [--all | --project NAME | --session REF] [--filter QUERY]
@@ -323,6 +326,16 @@ ${option(
   --against QUERY  compare: the second group, the sessions that pass this
                    query; by default, those --group leaves
   --split TIME     compare: the work before a time against the work from it
+  summary          what the work of a time came to: of the person's turns,
+                   as compare counts them, the projects, sessions, prompts,
+                   subagents, calls and failed ones, the agent's worktime
+                   and waits, model requests, tokens and cost; and the
+                   person's commits, pull requests opened and merged, and
+                   the releases: all of them for every session, else those
+                   the sessions made and their repositories' releases
+  --by DIM         summary: count rows by project, host, day or week too
+  --split TIME     summary: count each side of a time apart, such as this
+                   week against the one before
   page             the timeline page of the sessions in scope, or with --repo
                    of the work on its pull requests, cut to the window and
                    opening on it, outside the project: its path, the address

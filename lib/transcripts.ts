@@ -389,6 +389,7 @@ export function readTranscripts(
           args: work && r.work === undefined && !early ? argsKey(given) : "",
           work: r.work ?? null,
           side: r.agent !== "",
+          turn: r.turn ?? null,
           detail: detailOf(name, inp),
           plugins: pluginFields(name, inp),
           asks: waitsForUser(name, inp),
