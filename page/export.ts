@@ -81,32 +81,16 @@ import { toInput } from "./history.ts";
 export type Keep = Readonly<Partial<Record<LeftOut, boolean>>>;
 /** Whether an export keeps each plugin's kinds and resources, by name. */
 export type Plugged = Readonly<Partial<Record<string, boolean>>>;
+const KEEPS = Object.keys(EXPORT_KEEP) as LeftOut[];
+/** All the texts that a view shows: not the search, nor each call's
+ * arguments and answer, which are no part of the view. */
+export const KEEP_ALL: Keep = { ...Object.fromEntries(KEEPS.map((k) => [k, true])), search: false, depth: false };
+/** Each plugin's kinds and resources, all kept. */
+export const ALL_PLUGINS: Plugged = Object.fromEntries(PLUGINS.map(([name]) => [name, true]));
+// An export starts with what the view shows, and the search; a report with
+// the calls' details and failures only.
 const keepSignal = signal<Keep>(
-  REPORT
-    ? {
-        prompts: false,
-        answers: false,
-        titles: false,
-        branches: false,
-        subjects: false,
-        details: true,
-        fails: true,
-        search: false,
-        depth: false,
-        logs: false,
-      }
-    : {
-        prompts: true,
-        answers: true,
-        titles: true,
-        branches: true,
-        subjects: true,
-        details: true,
-        fails: true,
-        search: true,
-        depth: false,
-        logs: true,
-      },
+  REPORT ? Object.fromEntries(KEEPS.map((k) => [k, k === "details" || k === "fails"])) : { ...KEEP_ALL, search: true },
 );
 /** What the export keeps of the texts EXPORT_KEEP names, by key. */
 export const exportKeep: ReadonlySignal<Keep> = keepSignal;
@@ -122,7 +106,7 @@ export const keepable = (k: LeftOut) =>
   (k !== "subjects" || !REPORT) &&
   (k !== "logs" || EVIDENCE.some(isLog)) &&
   !leftOut(k);
-const pluginSignal = signal<Plugged>(Object.fromEntries(PLUGINS.map(([name]) => [name, true])));
+const pluginSignal = signal<Plugged>(ALL_PLUGINS);
 /** Whether the export keeps each plugin's kinds and resources, by name. */
 export const exportPlugins: ReadonlySignal<Plugged> = pluginSignal;
 export function setPlugin(name: string, on: boolean) {

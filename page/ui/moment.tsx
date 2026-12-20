@@ -8,10 +8,10 @@ import { untracked } from "@preact/signals";
 import { UNCHANGED } from "../changes.ts";
 import { env } from "../environment.ts";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "preact/hooks";
-import { PLUGINS, T0 } from "../data.ts";
+import { T0 } from "../data.ts";
 import { $ } from "../dom.ts";
 import { opens } from "../open.ts";
-import { makeExport, type Keep } from "../export.ts";
+import { ALL_PLUGINS, KEEP_ALL, makeExport } from "../export.ts";
 import { filmOf, storyOf } from "../film.ts";
 import { closeMoment, momentAt, showMoment } from "../moment.ts";
 import { coloursOf, type Look } from "../picture.ts";
@@ -19,19 +19,6 @@ import { closeAlign } from "../align.ts";
 import { colorsRead, settled, state, view } from "../state.ts";
 import { Player, titleOf } from "./film.tsx";
 import { render } from "./render.ts";
-
-/** All that the page shows of what is in view. */
-const EVERYTHING: Keep = {
-  prompts: true,
-  answers: true,
-  titles: true,
-  branches: true,
-  subjects: true,
-  details: true,
-  fails: true,
-  logs: true,
-};
-const ALL_PLUGINS = Object.fromEntries(PLUGINS.map(([name]) => [name, true]));
 
 opens(momentAt);
 
@@ -88,7 +75,7 @@ function Moment({ at }: { at: number }) {
 function inView(..._shown: unknown[]) {
   return untracked(() => {
     // The page as it is: the changes made to share it are not its own.
-    const { data } = makeExport(EVERYTHING, ALL_PLUGINS, false, UNCHANGED);
+    const { data } = makeExport(KEEP_ALL, ALL_PLUGINS, false, UNCHANGED);
     // From the range's start to its end, where nothing happens too.
     const story = storyOf(data),
       [from, to] = data.span.map((t: number) => (data.t0 + t) * 1000);
