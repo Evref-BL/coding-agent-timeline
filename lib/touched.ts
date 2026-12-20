@@ -6,7 +6,7 @@ import { Firsts, currentTurn, inTimeOf, orMissing, readingOf, scopeOf, scoped, s
 import type { Scope, ScopeAnswer } from "./access.ts";
 import { discover, readAll, refOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
-import { ArgumentError } from "./errors.ts";
+import { listArg } from "./errors.ts";
 import { SHELLS, TOUCHES, fileMatcher, shownPath, touchesOf, type Touch } from "./files.ts";
 import { secretsRedactor } from "./redact.ts";
 import type { SourceRecord } from "./sources.ts";
@@ -95,12 +95,7 @@ const COUNT: Record<Touch, "reads" | "searches" | "edits"> = { read: "reads", se
  * touched them, newest first, with what each read before its first edit.
  */
 export function files(o: FilesOptions): FilesAnswer | Missing {
-  const touches = new Set<Touch>();
-  for (const given of o.touches ?? [])
-    for (const t of given.split(",").map((x) => x.trim().toLowerCase()))
-      if (!t) continue;
-      else if ((TOUCHES as readonly string[]).includes(t)) touches.add(t as Touch);
-      else throw new ArgumentError(`takes ${TOUCHES.join(", ")}, not ${JSON.stringify(t)}`, "touch");
+  const touches = new Set(listArg(TOUCHES, o.touches, "touch"));
   const asked = fileMatcher(o.files ?? []);
   const limit = o.limit ?? 20;
   const inTime = inTimeOf(o);

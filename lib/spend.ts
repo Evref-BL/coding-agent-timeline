@@ -23,7 +23,7 @@ import { discover, readAll, refOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
 import { costParts, priced } from "./cost.ts";
 import { priceRowOf } from "./data-rules.ts";
-import { ArgumentError, BuildError } from "./errors.ts";
+import { ArgumentError, BuildError, listArg, oneOf } from "./errors.ts";
 import { agentIdsOf, promptTurn, readPage } from "./page-source.ts";
 import type { PageRead } from "./page-source.ts";
 import type { AgentRequest, Request } from "./data.ts";
@@ -344,15 +344,6 @@ function ofRef(given: string, page: string | undefined): Of | Missing {
   throw new ArgumentError(`${takes}, not a ${r.type}'s${r.turn ? `: its turn is ${r.turn}` : ""}`, "of");
 }
 
-/** One word of `words`, as given in any case, or `fallback`. */
-function oneOf<T extends string>(words: readonly T[], given: string | undefined, arg: string, fallback: T): T {
-  if (given === undefined) return fallback;
-  const v = given.trim().toLowerCase(),
-    hit = words.find((w) => w.toLowerCase() === v);
-  if (!hit) throw new ArgumentError(`takes ${words.join(", ")}, not ${JSON.stringify(given)}`, arg);
-  return hit;
-}
-
 /** Whether a model is one with no price: a model's name no price matches,
  * not a host's mark such as <synthetic>. */
 const noPriceOf = (model: string) => !!model && !model.startsWith("<") && !priced(model);
@@ -373,14 +364,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
   const who = o.who === undefined ? null : o.who.trim().toLowerCase();
   if (who !== null && who !== "agent" && who !== "subagent")
     throw new ArgumentError(`takes agent or subagent, not ${JSON.stringify(o.who)}`, "who");
-  const by = (o.by ?? [])
-    .flatMap((b) => b.split(","))
-    .map((b) => b.trim().toLowerCase())
-    .filter(Boolean);
-  for (const b of by)
-    if (!(COST_DIMS as readonly string[]).includes(b))
-      throw new ArgumentError(`takes ${COST_DIMS.join(", ")}, not ${JSON.stringify(b)}`, "by");
-  if (by.length > 2) throw new ArgumentError("takes one or two of them", "by");
+  const by = listArg(COST_DIMS, o.by, "by", { max: 2 });
   if (by.includes("request") && by.length > 1)
     throw new ArgumentError("takes request alone: each request is a row of its own", "by");
   const order = oneOf(COST_ORDERS, o.order, "order", "cost");
@@ -658,14 +642,8 @@ export function costPart(list: Req[]): CostPart {
 
 /** The triggers asked for, or null for every request. */
 function triggersOf(asked: readonly string[] | undefined): Set<Trigger> | null {
-  const list = (asked ?? [])
-    .flatMap((t) => t.split(","))
-    .map((t) => t.trim().toLowerCase())
-    .filter(Boolean);
-  for (const t of list)
-    if (!(TRIGGERS as readonly string[]).includes(t))
-      throw new ArgumentError(`takes ${TRIGGERS.join(", ")}, not ${JSON.stringify(t)}`, "trigger");
-  return list.length ? new Set(list as Trigger[]) : null;
+  const list = listArg(TRIGGERS, asked, "trigger");
+  return list.length ? new Set(list) : null;
 }
 
 /** A request's agent, by the reference `show` takes. */

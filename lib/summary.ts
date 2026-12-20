@@ -8,7 +8,7 @@ import { personTurns } from "./comparison.ts";
 import type { Turn } from "./comparison.ts";
 import { CALL } from "./data.ts";
 import type { Missing } from "./discovery.ts";
-import { ArgumentError } from "./errors.ts";
+import { ArgumentError, listArg } from "./errors.ts";
 import { localDay } from "./time.ts";
 import type { Plugin } from "./types.ts";
 import { byName, isoWeek } from "./work.ts";
@@ -91,15 +91,10 @@ const TENTHS = 10,
 /** What the work of a scope came to, in total, or by a dimension, or either
  * side of a time. */
 export function summary(o: SummaryOptions): SummaryAnswer | Missing {
-  const by = (o.by ?? [])
-    .flatMap((b) => b.split(","))
-    .map((b) => b.trim().toLowerCase())
-    .filter(Boolean);
-  for (const b of by)
-    if (!(SUMMARY_DIMS as readonly string[]).includes(b))
-      throw new ArgumentError(`takes ${SUMMARY_DIMS.join(", ")}, not ${JSON.stringify(b)}`, "by");
+  // One dimension, which may be given more than once.
+  const by = listArg(SUMMARY_DIMS, o.by, "by");
   if (new Set(by).size > 1) throw new ArgumentError(`takes one of ${SUMMARY_DIMS.join(", ")}`, "by");
-  const dim = by[0] as Dim | undefined;
+  const dim: Dim | undefined = by[0];
   if (o.split !== undefined) {
     if (o.since !== undefined && o.split <= o.since) throw new ArgumentError("takes a time after --since", "split");
     if (o.until !== undefined && o.split >= o.until) throw new ArgumentError("takes a time before --until", "split");

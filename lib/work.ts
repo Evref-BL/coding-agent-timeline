@@ -42,7 +42,7 @@ import {
 } from "./outcomes.ts";
 import { argsKey, resultOf, workRules, type Check, type WorkRules } from "./checks.ts";
 import { touchesAsked, touchesOf, type Touched } from "./files.ts";
-import { ArgumentError } from "./errors.ts";
+import { ArgumentError, listArg, oneOf } from "./errors.ts";
 import { failMessage, failures, textOf } from "./failures.ts";
 import { FRESH, readPart, writePart } from "./forge-cache.ts";
 import { ALREADY_OPEN, LISTS, askGithub, couldOpen, openedWhileRan, ownerName } from "./forges.ts";
@@ -290,27 +290,13 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     return queries.some((q) => matchesAll(q, text));
   };
   const fileAsk = touchesAsked(o.files);
-  const kinds = (o.checks ?? [])
-    .flatMap((k) => k.split(","))
-    .map((k) => k.trim().toLowerCase())
-    .filter(Boolean);
-  for (const k of kinds)
-    if (!(CHECK_KINDS as readonly string[]).includes(k))
-      throw new ArgumentError(`takes ${CHECK_KINDS.join(", ")}, not ${JSON.stringify(k)}`, "check");
+  const kinds = listArg(CHECK_KINDS, o.checks, "check");
   const work = workRules(o.plugins ?? [], o.reads?.checks);
   const who = o.who === undefined ? null : o.who.trim().toLowerCase();
   if (who !== null && who !== "agent" && who !== "subagent")
     throw new ArgumentError(`takes agent or subagent, not ${JSON.stringify(o.who)}`, "who");
-  const by = (o.by ?? [])
-    .flatMap((b) => b.split(","))
-    .map((b) => b.trim().toLowerCase())
-    .filter(Boolean)
-    .map((b) => (b === "class" ? "failure" : b));
-  for (const b of by)
-    if (!(DIMS as readonly string[]).includes(b))
-      throw new ArgumentError(`takes ${DIMS.join(", ")}, not ${JSON.stringify(b)}`, "by");
-  if (by.length > 2) throw new ArgumentError("takes one or two of them", "by");
-  const dims = (by.length ? by : o.split !== undefined ? ["tool"] : []) as Dim[];
+  const by = listArg(DIMS, o.by, "by", { alias: { class: "failure" }, max: 2 });
+  const dims: Dim[] = by.length ? by : o.split !== undefined ? ["tool"] : [];
   // A check's kind costs a read of its command: read for every call only
   // where it filters or counts them.
   const needsCheck = kinds.length > 0 || dims.includes("check");
@@ -754,15 +740,7 @@ function homeShort(file: string): string {
  * a look as `answer` tells (`answering`).
  */
 export function events(o: EventsOptions = {}, answer: Answer = answering): EventsAnswer {
-  const kinds = new Set<EventKind>();
-  for (const k of (o.kinds ?? [])
-    .flatMap((x) => x.split(","))
-    .map((x) => x.trim().toLowerCase())
-    .filter(Boolean)) {
-    if (!(EVENT_KINDS as readonly string[]).includes(k))
-      throw new ArgumentError(`takes ${EVENT_KINDS.join(", ")}, not ${JSON.stringify(k)}`, "kind");
-    kinds.add(k as EventKind);
-  }
+  const kinds = new Set(listArg(EVENT_KINDS, o.kinds, "kind"));
   const wants = (k: EventKind) => !kinds.size || kinds.has(k);
   const limit = o.limit ?? 30;
   const inTime = inTimeOf(o);
@@ -1911,9 +1889,7 @@ export function summaryOf(lines: readonly PrLine[], endOf: (l: PrLine) => number
  */
 export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Missing {
   const limit = o.limit ?? 10;
-  const order = o.order === undefined ? "active" : o.order.trim().toLowerCase();
-  if (!(PR_ORDERS as readonly string[]).includes(order))
-    throw new ArgumentError(`takes ${PR_ORDERS.join(", ")}, not ${JSON.stringify(o.order)}`, "order");
+  const order = oneOf(PR_ORDERS, o.order, "order", "active");
   const work = orMissing(() => prWork(o, answer, true));
   if (isMissing(work)) return work;
   const { got, lines, forge, kept, unplaced, unanswered } = work;
