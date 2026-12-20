@@ -11,19 +11,22 @@ import path from "node:path";
 import {
   Firsts,
   argsOf,
-  currentOf,
-  inWindow,
+  currentTurn,
+  inTimeOf,
+  isMissing,
   lineFilter,
   matchesAll,
+  orMissing,
   parseQuery,
-  parseRef,
   partOf,
-  scopeAnswer,
+  readingOf,
+  scopeOf,
   scoped,
   stamp,
+  unreadableOf,
 } from "./access.ts";
 import type { Found, InScope, Scope, ScopeAnswer } from "./access.ts";
-import { NotFound, discover, filesOf, labelOf, readAll, readerOf, refOf } from "./discovery.ts";
+import { discover, filesOf, labelOf, readAll, readerOf, refOf } from "./discovery.ts";
 import type { Missing, Place } from "./discovery.ts";
 import { callReader, kindOf, shellOf, waitsForUser } from "./calls.ts";
 import {
@@ -110,38 +113,6 @@ export function toolMatcher(given: readonly string[] = []): ((name: string) => b
     const l = name.toLowerCase();
     return tests.some((t) => t(l));
   };
-}
-
-/** The records of a read that are not copies, or that stand for an original
- * no longer on this machine, each with the session whose transcript holds
- * it, which says whether it is in the scope. */
-export function originals(present: Set<string>, holderOf: Map<string, string>) {
-  return (r: SourceRecord): string | null => {
-    if (!r.copied) return r.session;
-    return present.has(r.session) ? null : (holderOf.get(r.locator) ?? r.session);
-  };
-}
-
-/** The asking session's current turn, the question itself, which the
- * answers leave out: `see` each turn as it is read, then `asks` says
- * whether a record of a session, by its holder, at a time is in it. */
-export function currentTurn(o: Scope) {
-  const id = o.current ? (o.current.includes(":") ? parseRef(o.current).session : o.current) : null;
-  let from = Infinity;
-  return {
-    see(r: SourceRecord) {
-      if (id !== null && r.type === "turn" && r.session === id && r.agent === "" && !r.copied && r.t !== null)
-        from = from === Infinity ? r.t : Math.max(from, r.t);
-    },
-    asks: (holder: string, t: number) => holder === id && t >= from,
-  };
-}
-
-/** Where each transcript is, by the session it is of. */
-export function holders(found: readonly SessionSource[]) {
-  const holderOf = new Map<string, string>();
-  for (const s of found) for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) holderOf.set(loc, s.id);
-  return holderOf;
 }
 
 // --- calls ------------------------------------------------------------------
@@ -344,13 +315,10 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   // where it filters or counts them.
   const needsCheck = kinds.length > 0 || dims.includes("check");
   const limit = o.limit ?? (dims.length ? 50 : 20);
-  const inTime = (t: number | null): t is number =>
-    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+  const inTime = inTimeOf(o);
 
   const found = discover(o);
-  const present = new Set(found.map((s) => s.id));
-  const hostOf = new Map(found.map((s) => [s.id, s.host]));
-  const original = originals(present, holders(found));
+  const { hostOf, original } = readingOf(found);
   const wantedCalls = new Set<string>();
   const wanted = byCalls(found, (c, line, holds) => {
     if (holds === "response")
@@ -425,7 +393,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       }
     }
   };
-  try {
+  return orMissing((): CallsAnswer => {
     const got = scoped(
       o,
       (sources, want) => readAll(sources, want ? onRecord : null, want ? wanted : () => false, { lean: true }),
@@ -441,12 +409,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
         !asking.asks(c.holder, c.t),
     );
     const keptTurns = turns.filter((t) => ids.has(t.holder) && !asking.asks(t.holder, t.t));
-    const current = currentOf(o, got.sessions);
-    const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
-    const base = {
-      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, current),
-      ...(unreadable && { unreadable }),
-    };
+    const base = { scope: scopeOf(got, o), ...unreadableOf(got) };
     const project = (sid: string) => got.known.get(sid)?.project ?? "";
     if (o.split !== undefined) {
       const at = o.split;
@@ -485,10 +448,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       };
     });
     return { ...base, total, calls: lines, ...(kept.length > lines.length && { more: kept.length - lines.length }) };
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  });
 }
 
 /** Whether a call is slow: SLOW_CALL seconds or more until its result, and
@@ -805,8 +765,7 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
   }
   const wants = (k: EventKind) => !kinds.size || kinds.has(k);
   const limit = o.limit ?? 30;
-  const inTime = (t: number | null): t is number =>
-    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+  const inTime = inTimeOf(o);
   const out: (Omit<ChangeEvent, "t"> & { t: number })[] = [];
   const unanswered: string[] = [];
 
@@ -819,9 +778,7 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
 
   if (wants("host") || wants("config") || wants("guidance") || wants("release")) {
     const found = discover(o);
-    const present = new Set(found.map((s) => s.id));
-    const hostOf = new Map(found.map((s) => [s.id, s.host]));
-    const original = originals(present, holders(found));
+    const { hostOf, original } = readingOf(found);
     const writes = wants("config") || wants("guidance");
     const wantedCalls = new Set<string>();
     const wanted = byCalls(found, (c, line, holds) => {
@@ -1759,13 +1716,8 @@ export function prSessions(
       unanswered: string[];
     }
   | Missing {
-  let work: PrWork;
-  try {
-    work = prWork(o, answer);
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  const work = orMissing(() => prWork(o, answer));
+  if (isMissing(work)) return work;
   writeKept(work.kept);
   const all = work.lines.flatMap((l) => l.work);
   const sessions = new Map(all.map((w) => [w.holder, { host: w.host, id: w.holder }]));
@@ -1785,13 +1737,8 @@ export function prPlacements(
   o: PrsOptions,
   answer: Answer = answering,
 ): { pr: string; sessions: { ref: string; weak: boolean }[] }[] | Missing {
-  let work: PrWork;
-  try {
-    work = prWork(o, answer);
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  const work = orMissing(() => prWork(o, answer));
+  if (isMissing(work)) return work;
   writeKept(work.kept);
   return work.lines.map((l) => ({
     pr: l.line.pr,
@@ -1967,13 +1914,8 @@ export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Miss
   const order = o.order === undefined ? "active" : o.order.trim().toLowerCase();
   if (!(PR_ORDERS as readonly string[]).includes(order))
     throw new ArgumentError(`takes ${PR_ORDERS.join(", ")}, not ${JSON.stringify(o.order)}`, "order");
-  let work: PrWork;
-  try {
-    work = prWork(o, answer, true);
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  const work = orMissing(() => prWork(o, answer, true));
+  if (isMissing(work)) return work;
   const { got, lines, forge, kept, unplaced, unanswered } = work;
   const { spend, unsized } = effortLines(work, o.refresh === true);
   const measure = (l: PrLine) =>
@@ -1997,9 +1939,8 @@ export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Miss
   // it came earlier, as one kept from before.
   const end = Math.min(o.until ?? Infinity, Date.now() / 1000);
   const answeredAt = new Map(lines.flatMap((l) => (l.answered === null ? [] : [[l.line.pr, l.answered] as const])));
-  const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
   return {
-    scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, currentOf(o, got.sessions)),
+    scope: scopeOf(got, o),
     ...(lines.length && {
       summary: summaryOf(
         lines.map((l) => l.line),
@@ -2014,7 +1955,7 @@ export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Miss
     ...(forge.partial.length && { partial: forge.partial }),
     ...(unchecked.length && { unchecked: unchecked.length }),
     ...(unsized && { unsized }),
-    ...(unreadable && { unreadable }),
+    ...unreadableOf(got),
     ...(unplaced && { unplaced }),
     ...(unanswered.length && { unanswered }),
   };
@@ -2323,12 +2264,9 @@ function* prWorkSteps(
   if (state !== undefined && !["open", "merged", "closed"].includes(state))
     throw new ArgumentError(`takes open, merged or closed, not ${JSON.stringify(o.state)}`, "state");
   const repoWanted = o.repo?.trim().toLowerCase();
-  const inTime = (t: number | null): t is number =>
-    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+  const inTime = inTimeOf(o);
 
-  const present = new Set(found.map((s) => s.id));
-  const hostOf = new Map(found.map((s) => [s.id, s.host]));
-  const original = originals(present, holders(found));
+  const { hostOf, original } = readingOf(found);
   const wantedCalls = new Set<string>();
   // Claude Code writes each request's usage on its response's lines, which
   // read alone: those an hour or more out of time hold no request in it.

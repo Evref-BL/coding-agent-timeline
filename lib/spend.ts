@@ -2,9 +2,24 @@
 // by the kind of token they were billed for, and by who made them, where,
 // when and on what model, or one by one, so that an agent can say why some
 // work cost what it did, and check it.
-import { currentOf, inWindow, isMissing, parseRef, partOf, resolve, scopeAnswer, scoped, stamp } from "./access.ts";
+import {
+  currentTurn,
+  inTimeOf,
+  inWindow,
+  isMissing,
+  orMissing,
+  parseRef,
+  partOf,
+  readingOf,
+  resolve,
+  scopeAnswer,
+  scopeOf,
+  scoped,
+  stamp,
+  unreadableOf,
+} from "./access.ts";
 import type { Scope, ScopeAnswer } from "./access.ts";
-import { NotFound, discover, readAll, refOf } from "./discovery.ts";
+import { discover, readAll, refOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
 import { costParts, priced } from "./cost.ts";
 import { priceRowOf } from "./data-rules.ts";
@@ -16,7 +31,7 @@ import { madeUp, responseName } from "./sources.ts";
 import type { HostName, MessageKind, SourceRecord, UsageRecord } from "./sources.ts";
 import { roundTo } from "./text.ts";
 import { localDay, localHour, localZone } from "./time.ts";
-import { byName, currentTurn, holders, isoWeek, originals } from "./work.ts";
+import { byName, isoWeek } from "./work.ts";
 
 /** What cost takes: whose requests; which a window holds, `basis`, one of
  * COST_BASES; how to count them, `by` one or two of COST_DIMS, and in what
@@ -383,7 +398,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
     of = found;
     o = { ...o, all: undefined, project: undefined, session: `${of.host}:${of.session}` };
   }
-  const inTime = (t: number) => (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+  const inTime = inTimeOf(o);
   const windowOf = (basis: Basis): CostWindow => ({
     basis,
     zone: localZone(),
@@ -421,9 +436,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
   const dims = (by.length ? by : ["who"]) as CostDim[];
 
   const found = discover(o);
-  const present = new Set(found.map((s) => s.id));
-  const hostOf = new Map(found.map((s) => [s.id, s.host]));
-  const original = originals(present, holders(found));
+  const { hostOf, original } = readingOf(found);
   const asking = currentTurn(o);
   const reqs = new Map<string, Req>();
   // When each turn started, its session's own record of it first; and the
@@ -514,7 +527,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
     const q = takeUsage(reqs, { ...r, t: r.t }, host, holder);
     if (q) Object.assign(q, take({ ...r, t: r.t }, holder));
   };
-  try {
+  return orMissing(() => {
     const got = scoped(
       o,
       (sources, want) => readAll(sources, want ? onRecord : null, () => want, { lean: true }),
@@ -547,13 +560,11 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
     );
     const unpriced: Record<string, number> = {};
     for (const q of kept) if (noPriceOf(q.model)) unpriced[q.model] = (unpriced[q.model] ?? 0) + 1;
-    const current = currentOf(o, got.sessions);
-    const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
     const base = {
-      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, current),
+      scope: scopeOf(got, o),
       window: windowOf(basis),
       ...(Object.keys(unpriced).length && { unpriced }),
-      ...(unreadable && { unreadable }),
+      ...unreadableOf(got),
     };
     const counting: Counting = {
       dims,
@@ -566,10 +577,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
       kinds: true,
     };
     return { ...base, ...countRequests(kept, counting) };
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  });
 }
 
 const cents = (x: number) => Math.round(x * 100) / 100;
@@ -1045,7 +1053,7 @@ function pageRequestCost(
   basis: Basis,
   window: CostWindow,
 ): CostAnswer<CostRow | RequestRow> | Missing {
-  try {
+  return orMissing(() => {
     const page = readPage(o.page!);
     const got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }));
     const d = page.data;
@@ -1069,10 +1077,7 @@ function pageRequestCost(
       window,
       ...countRequests(kept, counting),
     };
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  });
 }
 
 /** A page's turn, as cost counts it: its figures, as the page holds them. */
@@ -1105,7 +1110,7 @@ function pageCost(
   of: Of | null,
   window: CostWindow,
 ): CostAnswer | Missing {
-  try {
+  return orMissing((): CostAnswer => {
     const page = readPage(o.page!);
     const got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }));
     const d = page.data;
@@ -1231,8 +1236,5 @@ function pageCost(
     }
     const { sessions, rows, more, rest, ...total } = side(turns);
     return { ...base, total: { sessions, ...total }, rows, ...(more && { more, rest }) };
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  });
 }

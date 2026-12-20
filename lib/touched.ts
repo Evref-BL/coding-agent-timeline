@@ -2,15 +2,14 @@
 // searched or edited, most touched first; or, of one file, the sessions that
 // touched it and what each read before it first changed it. Each call's files
 // come from its arguments (lib/files.ts), as the transcripts are read.
-import { Firsts, currentOf, inWindow, scopeAnswer, scoped, stamp } from "./access.ts";
+import { Firsts, currentTurn, inTimeOf, orMissing, readingOf, scopeOf, scoped, stamp, unreadableOf } from "./access.ts";
 import type { Scope, ScopeAnswer } from "./access.ts";
-import { NotFound, discover, readAll, refOf } from "./discovery.ts";
+import { discover, readAll, refOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
 import { ArgumentError } from "./errors.ts";
 import { SHELLS, TOUCHES, fileMatcher, shownPath, touchesOf, type Touch } from "./files.ts";
 import { secretsRedactor } from "./redact.ts";
 import type { SourceRecord } from "./sources.ts";
-import { currentTurn, holders, originals } from "./work.ts";
 
 /** What files takes: the files asked of, each a whole path or the end of
  * one; the touches kept; how many rows at most; and where. */
@@ -104,13 +103,10 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
       else throw new ArgumentError(`takes ${TOUCHES.join(", ")}, not ${JSON.stringify(t)}`, "touch");
   const asked = fileMatcher(o.files ?? []);
   const limit = o.limit ?? 20;
-  const inTime = (t: number | null): t is number =>
-    t !== null && (o.since === undefined || t >= o.since) && (o.until === undefined || t < o.until);
+  const inTime = inTimeOf(o);
 
   const found = discover(o);
-  const present = new Set(found.map((s) => s.id));
-  const hostOf = new Map(found.map((s) => [s.id, s.host]));
-  const original = originals(present, holders(found));
+  const { hostOf, original } = readingOf(found);
   const marks: Mark[] = [];
   // The calls of file tools that failed, which touched nothing; a shell
   // command that failed may have run some of its commands, and counts.
@@ -149,7 +145,7 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
         inTime: inTime(r.t),
       });
   };
-  try {
+  return orMissing((): FilesAnswer => {
     const got = scoped(
       o,
       (sources, want) => readAll(sources, want ? onRecord : null, () => want, { lean: true }),
@@ -178,12 +174,7 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
         readers.set(m.path, of.add(who));
       }
     }
-    const current = currentOf(o, got.sessions);
-    const unreadable = new Set(got.failed.map((f) => f.source.id)).size;
-    const base = {
-      scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, current),
-      ...(unreadable && { unreadable }),
-    };
+    const base = { scope: scopeOf(got, o), ...unreadableOf(got) };
     const total = {
       sessions: new Set(counted.map((m) => m.session)).size,
       files: new Set(counted.map((m) => `${project(m)}\0${shown(m)}`)).size,
@@ -289,8 +280,5 @@ export function files(o: FilesOptions): FilesAnswer | Missing {
       sessions: list,
       ...(sorted.length > list.length && { more: sorted.length - list.length }),
     };
-  } catch (e) {
-    if (e instanceof NotFound) return e.missing;
-    throw e;
-  }
+  });
 }

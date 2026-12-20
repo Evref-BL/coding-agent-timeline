@@ -8,9 +8,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { pathToFileURL } from "node:url";
-import { inWindow, scoped, stamp } from "./access.ts";
+import { inWindow, isMissing, orMissing, scoped, stamp } from "./access.ts";
 import type { Scope } from "./access.ts";
-import { NotFound, readAll } from "./discovery.ts";
+import { readAll } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
 import { build, loadPlugins } from "./build.ts";
 import type { PageHolds } from "./build.ts";
@@ -102,18 +102,12 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
     unanswered = got.unanswered;
     if (got.first !== null && got.last !== null) window = [o.since ?? got.first - 60, o.until ?? got.last + 60];
   } else {
-    let found;
-    try {
-      found = scoped(
-        o,
-        (sources) => readAll(sources, null, () => false, { lean: true }),
-        undefined,
-        plugins,
-      ).sessions.filter((s) => inWindow(s, o));
-    } catch (e) {
-      if (e instanceof NotFound) return e.missing;
-      throw e;
-    }
+    const found = orMissing(() =>
+      scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }), undefined, plugins).sessions.filter(
+        (s) => inWindow(s, o),
+      ),
+    );
+    if (isMissing(found)) return found;
     sessions = found.map((s) => ({ host: s.host, id: s.id }));
   }
   if (!sessions.length)

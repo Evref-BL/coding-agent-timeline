@@ -2,7 +2,7 @@
 // took. The groups are the sessions two filters keep, or the work either
 // side of a time; the units, a person's turns and the merged pull requests.
 // See comparison.ts, which the page runs too.
-import { currentOf, inWindow, scopeAnswer, scoped, stamp } from "./access.ts";
+import { currentOf, inWindow, isMissing, orMissing, scopeAnswer, scoped, stamp } from "./access.ts";
 import type { Found, InScope, Scope, ScopeAnswer } from "./access.ts";
 import { sessionsData } from "./build/sessions-data.ts";
 import { TURN_SHARES, compare as compareData } from "./comparison.ts";
@@ -10,7 +10,7 @@ import { priced } from "./cost.ts";
 import { priceRowOf } from "./data-rules.ts";
 import type { Both, Comparison, GroupFacts, Keeps, Lasting, Middle } from "./comparison.ts";
 import type { PageData } from "./data.ts";
-import { NotFound, readAll } from "./discovery.ts";
+import { readAll } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
 import type { FilterData } from "./filter.ts";
 import { ArgumentError } from "./errors.ts";
@@ -124,13 +124,10 @@ export function scopeWork(
       priced: (model: string) => boolean;
       window: { since?: string; until?: string };
     } {
-  let got;
-  try {
-    got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }), undefined, o.plugins);
-  } catch (e) {
-    if (e instanceof NotFound) return { missing: e.missing };
-    throw e;
-  }
+  const got = orMissing(() =>
+    scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }), undefined, o.plugins),
+  );
+  if (isMissing(got)) return { missing: got };
   const active = got.sessions.filter((s) => inWindow(s, o));
   // The sessions whole, so that a turn across an end of the time asked for
   // keeps all it took, and up to now, so that a pull request opened after
