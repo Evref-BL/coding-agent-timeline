@@ -24,22 +24,12 @@ import type {
 import { calls } from "../lib/work.ts";
 import type { CallsAnswer } from "../lib/work.ts";
 import { ANTIGRAVITY, Steps, makeAntigravity, write, writeSummaries } from "./fixture/antigravity.ts";
+import { useEnv } from "./fixture/env.ts";
 
 process.env.TZ = "Europe/Paris";
 const { main: M, sub: SUB, short: S } = ANTIGRAVITY;
 /** A subagent's record's id, as the reader gives it. */
 const subs = (id: string) => `${SUB.slice(0, 8)}.${id}`;
-const HOMES = [
-  "HOME",
-  "USERPROFILE",
-  "CLAUDE_CONFIG_DIR",
-  "CODEX_HOME",
-  "COPILOT_HOME",
-  "TMPDIR",
-  "TEMP",
-  "TMP",
-] as const;
-const saved = Object.fromEntries(HOMES.map((k) => [k, process.env[k]]));
 let tmp: string, root: string, shop: string, lab: string;
 
 before(() => {
@@ -49,11 +39,15 @@ before(() => {
   lab = path.join(work, "lab");
   fs.mkdirSync(shop, { recursive: true });
   fs.mkdirSync(lab, { recursive: true });
-  // This machine has Antigravity's conversations alone, in its home folder,
-  // and a temporary folder of its own.
+  fs.mkdirSync(path.join(tmp, "temporary"));
+  root = path.join(tmp, ".gemini", "antigravity-cli");
+  makeAntigravity(root, work);
+});
+// This machine has Antigravity's conversations alone, in its home folder,
+// and a temporary folder of its own.
+useEnv(() => {
   const temporary = path.join(tmp, "temporary");
-  fs.mkdirSync(temporary);
-  Object.assign(process.env, {
+  return {
     TMPDIR: temporary,
     TEMP: temporary,
     TMP: temporary,
@@ -62,16 +56,9 @@ before(() => {
     CLAUDE_CONFIG_DIR: path.join(tmp, "claude"),
     CODEX_HOME: path.join(tmp, "codex"),
     COPILOT_HOME: path.join(tmp, "copilot"),
-  });
-  root = path.join(tmp, ".gemini", "antigravity-cli");
-  makeAntigravity(root, work);
+  };
 });
-after(() => {
-  for (const [k, v] of Object.entries(saved))
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const found = <T extends object>(a: T | Missing): T => {
   assert.ok(!("error" in a && typeof a.error === "string"), JSON.stringify(a));

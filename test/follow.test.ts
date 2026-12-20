@@ -11,29 +11,21 @@ import type { FollowedRead, Following } from "../lib/follow.ts";
 import { claude } from "../lib/hosts/claude.ts";
 import type { ReadResult, SessionSource, SourceRecord } from "../lib/sources.ts";
 import { makeFixture } from "./fixture/make.ts";
+import { useEnv } from "./fixture/env.ts";
 
-let tmp: string, projects: string;
-const saved: Record<string, string | undefined> = {};
+let tmp: string, projects: string, env: Record<string, string>;
 // Each file of the fixture's transcripts as it was made.
 const made = new Map<string, Buffer>();
 
 before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "timeline-follow-")));
-  const env = makeFixture(tmp);
-  for (const k of ["CLAUDE_CONFIG_DIR", "HOME", "CLAUDE_CODE_SESSION_ID"]) {
-    saved[k] = process.env[k];
-    process.env[k] = k === "CLAUDE_CODE_SESSION_ID" ? "" : env[k];
-  }
+  env = makeFixture(tmp);
   projects = path.join(env.CLAUDE_CONFIG_DIR, "projects");
   for (const f of fs.readdirSync(projects, { recursive: true, encoding: "utf8" }))
     if (f.endsWith(".jsonl")) made.set(path.join(projects, f), fs.readFileSync(path.join(projects, f)));
 });
-after(() => {
-  for (const [k, v] of Object.entries(saved))
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+useEnv(() => ({ CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR, HOME: env.HOME, CLAUDE_CODE_SESSION_ID: "" }));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 /** The fixture's files as they were made. */
 function restore(): void {

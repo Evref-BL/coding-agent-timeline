@@ -19,6 +19,7 @@ import {
 } from "../lib/git.ts";
 import { Pattern, sorted } from "../lib/text.ts";
 import { touching } from "./fixture/touching.ts";
+import { setEnv, withEnv } from "./fixture/env.ts";
 import { quietly } from "../lib/log.ts";
 
 test("a mount table names the folders of file systems that may not answer", () => {
@@ -130,17 +131,12 @@ setInterval(() => {}, 1000);`;
   // it miss its time.
   const wait = path.join(tmp, "wait.cjs");
   fs.writeFileSync(wait, "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);");
-  const was = process.env.NODE_OPTIONS;
-  process.env.NODE_OPTIONS = `--require ${JSON.stringify(wait)}`;
-  try {
+  withEnv({ NODE_OPTIONS: `--require ${JSON.stringify(wait)}` }, () =>
     assert.deepEqual(
       quietly(() => answering([tmp], 2000, 4000)),
       new Map([[tmp, true]]),
-    );
-  } finally {
-    if (was === undefined) delete process.env.NODE_OPTIONS;
-    else process.env.NODE_OPTIONS = was;
-  }
+    ),
+  );
 });
 
 test("the walk touches nothing in a folder that did not answer", (t) => {
@@ -493,11 +489,9 @@ test("a repository's top and git folder are read from its .git, as git gives the
 test("a repository's commits are asked of git only where its refs moved", (t) => {
   if (spawnSync("git", ["--version"]).error) return t.skip("no git");
   const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "cat-git-kept-")));
-  const was = process.env.XDG_CACHE_HOME;
-  process.env.XDG_CACHE_HOME = path.join(tmp, "cache");
+  const putBack = setEnv({ XDG_CACHE_HOME: path.join(tmp, "cache") });
   t.after(() => {
-    if (was === undefined) delete process.env.XDG_CACHE_HOME;
-    else process.env.XDG_CACHE_HOME = was;
+    putBack();
     fs.rmSync(tmp, { recursive: true, force: true });
   });
   const work = path.join(tmp, "work");

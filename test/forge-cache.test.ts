@@ -4,18 +4,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { cacheDir, readPart, writePart } from "../lib/forge-cache.ts";
+import { useEnv } from "./fixture/env.ts";
 
-let tmp: string, was: string | undefined;
+let tmp: string;
 before(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-cache-"));
-  was = process.env.XDG_CACHE_HOME;
-  process.env.XDG_CACHE_HOME = tmp;
 });
-after(() => {
-  if (was === undefined) delete process.env.XDG_CACHE_HOME;
-  else process.env.XDG_CACHE_HOME = was;
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+useEnv(() => ({ XDG_CACHE_HOME: tmp }));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 test("each part is written alone, the others kept as the file holds them", () => {
   writePart("a", { n: 1 });

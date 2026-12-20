@@ -15,6 +15,7 @@ import { calls } from "../lib/work.ts";
 import type { CallsAnswer } from "../lib/work.ts";
 import { folderOf, session, write } from "./fixture/make.ts";
 import type { Line } from "./fixture/make.ts";
+import { homeIn, useEnv } from "./fixture/env.ts";
 
 const A = "bbbb0001-0000-4000-8000-000000000001",
   B = "bbbb0002-0000-4000-8000-000000000002",
@@ -29,7 +30,6 @@ const D2 = (h: number, m = 0, s = 0) => T(h, m, s).replace("2026-12-01", "2026-1
 const FIRST = Date.parse("2026-12-02T00:00:00Z") / 1000;
 
 let tmp: string, shop: string, other: string, lab: string, desk: string;
-const saved = { HOME: process.env.HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
 
 /** Writes the transcript of session `id` in `cwd`, or of its subagent `sub`,
  * last changed after every record of the tests. */
@@ -55,8 +55,6 @@ const got = (o: FilesOptions = {}) => slashed(files({ all: true, until: FIRST, .
 before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-touched-")));
   const home = path.join(tmp, "home");
-  process.env.HOME = home;
-  process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
   shop = path.join(home, "shop");
   other = path.join(home, "other");
   lab = path.join(home, "lab");
@@ -127,14 +125,8 @@ before(() => {
     .result(D2(11, 5, 11), "toolu_t1", "ok", false, { isSidechain: true }).lines;
   put(home, desk, E, tidy, "agent-tidy");
 });
-
-after(() => {
-  for (const [k, v] of Object.entries(saved)) {
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  }
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+useEnv(() => homeIn(path.join(tmp, "home")));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 test("lists the files the calls touched, most touched first, from their sessions' folder", () => {
   const a = got();

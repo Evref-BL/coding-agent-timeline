@@ -24,6 +24,7 @@ const scripts =
 import { calls } from "../lib/work.ts";
 import type { CallsAnswer } from "../lib/work.ts";
 import { makeFixture } from "./fixture/make.ts";
+import { fixturePath, useEnv, withEnv } from "./fixture/env.ts";
 
 // Three sessions: Claude Code's with a subagent, a compaction and two models;
 // Codex's with a failed call; and one that called nothing.
@@ -368,16 +369,13 @@ describe("a filter", () => {
 
 // The fixture's machine: Claude Code's sessions and Codex's threads, in
 // several projects.
-let tmp: string, saved: NodeJS.ProcessEnv;
+let tmp: string, env: Record<string, string>;
 before(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cat-filter-"));
-  saved = { ...process.env };
-  Object.assign(process.env, makeFixture(tmp));
+  env = makeFixture(tmp);
 });
-after(() => {
-  process.env = saved;
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+useEnv(() => env);
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const listed = (a: SessionsAnswer | object) => {
   assert.ok("sessions" in a && Array.isArray(a.sessions), JSON.stringify(a));
@@ -472,14 +470,12 @@ describe("the commands", () => {
   });
 
   test("read repos, commits, pull requests and API errors like the page", { skip: scripts }, async () => {
-    const oldPath = process.env.PATH;
-    process.env.PATH = [path.join(import.meta.dirname, "fixture", "bin"), oldPath].filter(Boolean).join(path.delimiter);
-    process.env.FIXTURE_FORGES = path.resolve(import.meta.dirname, "fixture", "forges.json");
     fs.writeFileSync(
       path.join(tmp, "config.json"),
       JSON.stringify({ author: "Test Author", github: { user: "tester" } }),
     );
-    try {
+    const forges = path.resolve(import.meta.dirname, "fixture", "forges.json");
+    await withEnv({ PATH: fixturePath(), FIXTURE_FORGES: forges }, async () => {
       const written = (await page({ all: true, out: path.join(tmp, "forges.html") })) as PageAnswer;
       for (const filter of ["prs:>0", "commits:0", "errors:>0"]) {
         const fromPage = refs(filter, { page: written.page });
@@ -487,11 +483,7 @@ describe("the commands", () => {
         assert.ok(fromPage.length, `${filter} has fixture sessions`);
         assert.deepEqual(fromCommand, fromPage, filter);
       }
-    } finally {
-      if (oldPath === undefined) delete process.env.PATH;
-      else process.env.PATH = oldPath;
-      delete process.env.FIXTURE_FORGES;
-    }
+    });
   });
 
   test("read no transcript for the host alone, and keep what a read keeps", () => {

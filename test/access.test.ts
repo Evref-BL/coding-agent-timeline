@@ -36,6 +36,7 @@ import type {
 } from "../lib/access.ts";
 import { BuildError } from "../lib/errors.ts";
 import { folderOf, makeFixture, put, session, text, write } from "./fixture/make.ts";
+import { withEnv } from "./fixture/env.ts";
 
 process.env.TZ = "Europe/Paris";
 const BIN = path.join(import.meta.dirname, "..", "bin", "coding-agent-timeline.ts");
@@ -287,9 +288,7 @@ describe("search", () => {
   });
 
   test("never looks above the folder under the home folder, and in it only at what started there", () => {
-    const was = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-    Object.assign(process.env, { HOME: home, USERPROFILE: home });
-    try {
+    withEnv({ HOME: home, USERPROFILE: home }, () => {
       putIn(home, sid(4), session(sid(4), home).prompt("2026-11-01T09:00:00.000Z", "a quick question at home").lines);
       const none = find("marmalade", { cwd: at("empty", "inner") });
       assert.equal(none.hits.length, 0);
@@ -298,12 +297,7 @@ describe("search", () => {
       const there = find("question", { cwd: home });
       assert.deepEqual([there.scope, said(there)], [{ dir: home, sessions: 1 }, ["a quick question at home"]]);
       assert.deepEqual(find("marmalade", { cwd: home }).hits, []);
-    } finally {
-      for (const [k, v] of Object.entries(was)) {
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
-      }
-    }
+    });
   });
 
   test("finds a project whose folder name the host cut", () => {
@@ -1171,13 +1165,7 @@ interface Numbered {
  * names each by its number, with the transcripts of `homes`; how many it
  * checked. */
 function numbersAgree(data: Numbered, homes: Record<string, string>): number {
-  const kept = Object.fromEntries(Object.keys(homes).map((k) => [k, process.env[k]]));
-  Object.assign(process.env, homes);
-  try {
-    return agreeing(data);
-  } finally {
-    Object.assign(process.env, kept);
-  }
+  return withEnv(homes, () => agreeing(data));
 }
 function agreeing(data: Numbered): number {
   let checked = 0;
@@ -1319,9 +1307,7 @@ describe("prompt numbers", () => {
     assert.equal(r.status, 0, r.stderr);
     const data = JSON.parse(fs.readFileSync(path.join(out, ".data.json"), "utf8").replace(/^[^{]*/, "")) as Numbered;
     const homes = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "HOME", "USERPROFILE"];
-    const kept = Object.fromEntries(homes.map((k) => [k, process.env[k]]));
-    Object.assign(process.env, Object.fromEntries(homes.map((k) => [k, env[k]])));
-    try {
+    withEnv(Object.fromEntries(homes.map((k) => [k, env[k]])), () => {
       const ns = found<OutlineAnswer>(show(ref(named))).items.map((x) => x.n);
       assert.deepEqual(ns, [1, 2]);
       const told = (sid: string, agent: string) =>
@@ -1337,9 +1323,7 @@ describe("prompt numbers", () => {
         [2, "And the docs"],
       ]);
       assert(agreeing(data) >= 8);
-    } finally {
-      Object.assign(process.env, kept);
-    }
+    });
   });
 });
 

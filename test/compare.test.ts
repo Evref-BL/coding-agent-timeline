@@ -12,23 +12,19 @@ import { ArgumentError } from "../lib/errors.ts";
 import { page } from "../lib/page.ts";
 import type { PageAnswer } from "../lib/page.ts";
 import { makeFixture } from "./fixture/make.ts";
+import { fixturePath, useEnv } from "./fixture/env.ts";
 
 // gh is a script here, which Windows does not run as a command.
 const scripts =
   process.platform === "win32" && "the gh of the fixture is a script, which Windows runs only through a shell";
 
-let tmp: string, saved: NodeJS.ProcessEnv;
+let tmp: string, env: Record<string, string>;
 before(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cat-compare-"));
-  saved = { ...process.env };
-  Object.assign(process.env, makeFixture(tmp), {
-    PATH: [path.join(import.meta.dirname, "fixture", "bin"), process.env.PATH].filter(Boolean).join(path.delimiter),
-  });
+  env = makeFixture(tmp);
 });
-after(() => {
-  process.env = saved;
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+useEnv(() => ({ ...env, PATH: fixturePath() }));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const answer = (o: CompareOptions) => {
   const a = compare(o);

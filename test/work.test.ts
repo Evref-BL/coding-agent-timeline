@@ -33,6 +33,7 @@ import type { CostAnswer } from "../lib/spend.ts";
 import { folderOf, put, session, text } from "./fixture/make.ts";
 import { Rollout, meta, write } from "./fixture/codex.ts";
 import { silentAt, touching } from "./fixture/touching.ts";
+import { homeIn, useEnv } from "./fixture/env.ts";
 
 const A = "aaaa0001-0000-4000-8000-000000000001",
   K = "aaaa0002-0000-4000-8000-000000000002",
@@ -45,11 +46,6 @@ const at = (h: number, m = 0) => Date.parse(T(h, m)) / 1000;
 const edit = (file: string, from = "a", to = "b") => ({ file_path: file, old_string: from, new_string: to });
 
 let tmp: string, home: string, projects: string, repo: string;
-const saved = {
-  HOME: process.env.HOME,
-  USERPROFILE: process.env.USERPROFILE,
-  CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
-};
 
 /** A gh, in `dir`, that answers GraphQL from the forge in `forge`, by
  * repository: the pull requests, the last updated first, a page at a time,
@@ -106,10 +102,10 @@ const got = (o: CallsOptions = {}) => {
 before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-work-")));
   home = path.join(tmp, "home");
-  process.env.HOME = home;
-  process.env.USERPROFILE = home;
-  process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
-  process.env.CODEX_HOME = path.join(home, ".codex");
+});
+// git, below, reads its configuration in this home too.
+useEnv(() => homeIn(home));
+before(() => {
   projects = path.join(home, ".claude", "projects");
   repo = path.join(home, "repo");
   fs.mkdirSync(repo, { recursive: true });
@@ -171,13 +167,7 @@ before(() => {
   );
 });
 
-after(() => {
-  for (const [k, v] of Object.entries(saved)) {
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  }
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 describe("calls", () => {
   test("lists the calls newest first, each with its reference, arguments, seconds and outcome", () => {

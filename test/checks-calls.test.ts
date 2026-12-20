@@ -10,21 +10,14 @@ import { sessionsData } from "../lib/build/sessions-data.ts";
 import { AGAIN, checkOfFlags, editedBy, resultOfFlags } from "../lib/outcomes.ts";
 import type { CallLine, CallsAnswer } from "../lib/work.ts";
 import { folderOf, session, write } from "./fixture/make.ts";
+import { homeIn, useEnv } from "./fixture/env.ts";
 
 const S = "eeee0002-0000-4000-8000-000000000002";
-const saved = {
-  HOME: process.env.HOME,
-  CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
-  CODEX_HOME: process.env.CODEX_HOME,
-};
 let tmp: string;
 
 before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-checks-")));
   const home = path.join(tmp, "home");
-  process.env.HOME = home;
-  process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
-  process.env.CODEX_HOME = path.join(home, ".codex");
   const repo = path.join(home, "repo");
   const s = session(S, repo)
     .prompt("2026-12-01T09:00:00.000Z", "Fix the total")
@@ -77,12 +70,8 @@ before(() => {
   write(path.join(home, ".claude", "projects", folderOf(repo), `${S}.jsonl`), s.lines);
 });
 
-after(() => {
-  for (const [k, v] of Object.entries(saved))
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+useEnv(() => homeIn(path.join(tmp, "home")));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const byId = (list: CallLine[]) => new Map(list.map((c) => [c.ref.split("/").at(-1)!, c]));
 

@@ -21,6 +21,7 @@ import { findRecords } from "../lib/records.ts";
 import type { SourceRecord } from "../lib/sources.ts";
 import { RECORDS_SCHEMA, recordsSchemaText } from "../scripts/data-schema.ts";
 import { makeFixture } from "./fixture/make.ts";
+import { homes, useEnv, withEnv } from "./fixture/env.ts";
 
 process.env.TZ = "Europe/Paris";
 const ROOT = path.join(import.meta.dirname, "..");
@@ -28,30 +29,13 @@ const BIN = path.join(ROOT, "bin", "coding-agent-timeline.ts");
 const T = 1796119200;
 
 let tmp: string, env: Record<string, string>, dir: string;
-const saved: Record<string, string | undefined> = {};
 
 before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "timeline-records-")));
   env = makeFixture(tmp);
-  for (const k of [
-    "CLAUDE_CONFIG_DIR",
-    "CODEX_HOME",
-    "COPILOT_HOME",
-    "HOME",
-    "USERPROFILE",
-    "XDG_CACHE_HOME",
-    "CLAUDE_CODE_SESSION_ID",
-  ]) {
-    saved[k] = process.env[k];
-    process.env[k] = env[k] ?? "";
-  }
 });
-after(() => {
-  for (const [k, v] of Object.entries(saved))
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
+useEnv(() => ({ ...homes(env), CLAUDE_CODE_SESSION_ID: "" }));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(tmp, "files-"));
 });
@@ -254,14 +238,11 @@ describe("a session's id, read from a transcript,", () => {
     return at;
   };
   const write = (at: string) => {
-    const homes = ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "COPILOT_HOME", "HOME", "USERPROFILE"];
-    const had = Object.fromEntries(homes.map((k) => [k, process.env[k]]));
-    Object.assign(process.env, Object.fromEntries(homes.map((k) => [k, path.join(at, "none")])), { CODEX_HOME: at });
-    try {
-      return exportRecords({ all: true, out: dir }) as RecordsAnswer;
-    } finally {
-      Object.assign(process.env, had);
-    }
+    const none = path.join(at, "none");
+    return withEnv(
+      { CODEX_HOME: at, CLAUDE_CONFIG_DIR: none, COPILOT_HOME: none, HOME: none, USERPROFILE: none },
+      () => exportRecords({ all: true, out: dir }) as RecordsAnswer,
+    );
   };
 
   test("names no file outside the folder written to", () => {

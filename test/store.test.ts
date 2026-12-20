@@ -33,6 +33,7 @@ import { TELEMETRY_ENV } from "../lib/telemetry.ts";
 import { CODEX, Rollout, meta, write } from "./fixture/codex.ts";
 import { makeFixture, session } from "./fixture/make.ts";
 import type { Line } from "./fixture/make.ts";
+import { homes, useEnv, withEnv } from "./fixture/env.ts";
 
 process.env.TZ = "Europe/Paris";
 const BIN = path.join(import.meta.dirname, "..", "bin", "coding-agent-timeline.ts");
@@ -42,7 +43,6 @@ const B = "bbbb2222-0000-4000-8000-000000000002";
 const F = "ffff6666-0000-4000-8000-000000000006";
 
 let tmp: string, env: Record<string, string>, shop: string;
-const saved: Record<string, string | undefined> = {};
 const readers = { ...READERS };
 // Each session's transcript the readers read, as often as they read it.
 let reads: string[] = [];
@@ -51,19 +51,6 @@ before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "timeline-kept-")));
   env = makeFixture(tmp);
   shop = path.join(env.HOME, "work", "shop");
-  const own: Record<string, string> = { CLAUDE_CODE_SESSION_ID: "", [CACHE_ENV]: path.join(tmp, "store") };
-  for (const k of [
-    "CLAUDE_CONFIG_DIR",
-    "CODEX_HOME",
-    "COPILOT_HOME",
-    "HOME",
-    "USERPROFILE",
-    "XDG_CACHE_HOME",
-    ...Object.keys(own),
-  ]) {
-    saved[k] = process.env[k];
-    process.env[k] = own[k] ?? env[k];
-  }
   for (const host of Object.keys(READERS) as HostName[]) {
     const reader: SourceReader = readers[host];
     READERS[host] = {
@@ -75,13 +62,11 @@ before(() => {
     };
   }
 });
+useEnv(() => ({ ...homes(env), CLAUDE_CODE_SESSION_ID: "", [CACHE_ENV]: path.join(tmp, "store") }));
 after(() => {
   keepReads(false);
   closeStore();
   Object.assign(READERS, readers);
-  for (const [k, v] of Object.entries(saved))
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 beforeEach(() => {
@@ -475,18 +460,14 @@ describe("the store", () => {
     askAll();
     for (const f of [storeFile()!, `${storeFile()!}-wal`])
       if (fs.existsSync(f)) assert.equal(fs.statSync(f).mode & 0o777, 0o600, f);
-    const was = process.env[CACHE_ENV];
-    try {
-      process.env[CACHE_ENV] = "off";
+    withEnv({ [CACHE_ENV]: "off" }, () => {
       assert.equal(storeFile(), null);
       same("off");
       assert.deepEqual(
         fs.readdirSync(path.join(tmp, "store")).filter((f) => !f.startsWith("sessions-")),
         [],
       );
-    } finally {
-      process.env[CACHE_ENV] = was;
-    }
+    });
   });
 
   test("makes anew a store of another shape, and one that is no database", () => {
@@ -1207,11 +1188,7 @@ test("a checkout that runs from its sources keeps a store of its own, apart from
   assert.match(one, /^sessions-1\.2\.0\+[\w-]{8}\.db$/);
   assert.notEqual(one, two);
   // These tests run from the sources, in this checkout.
-  const was = process.env[CACHE_ENV];
-  process.env[CACHE_ENV] = path.join(tmp, "named");
-  try {
-    assert.equal(path.basename(storeFile()!), storeName(packageVersion(), path.resolve(import.meta.dirname, "..")));
-  } finally {
-    process.env[CACHE_ENV] = was;
-  }
+  withEnv({ [CACHE_ENV]: path.join(tmp, "named") }, () =>
+    assert.equal(path.basename(storeFile()!), storeName(packageVersion(), path.resolve(import.meta.dirname, ".."))),
+  );
 });
