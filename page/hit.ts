@@ -28,7 +28,7 @@ import {
   sessPrompts,
   sessReqs,
 } from "./data.ts";
-import { lowerBound } from "./format.ts";
+import { lowerBound, nearest } from "./format.ts";
 import { markOn, state, view } from "./state.ts";
 import { wrap } from "./dom.ts";
 import {
@@ -196,16 +196,7 @@ export function hit(e) {
       return j >= 0 ? { kind: "actx", j } : null;
     }
     if (AP.length && dy < PROW + 1) {
-      let best = -1,
-        bd = tol * 1.6;
-      if (markOn("aprompt"))
-        for (const j of agentPromptsOf[L.a]) {
-          const d = Math.abs(AP[j].t - t);
-          if (d < bd) {
-            bd = d;
-            best = j;
-          }
-        }
+      const [best] = markOn("aprompt") ? nearest(agentPromptsOf[L.a], (j) => AP[j].t, t, tol * 1.6) : [-1];
       const msg = nearMsg(
         turnsNear(agentPromptsOf[L.a], t + tol, (j) => AP[j].t),
         (j) => AP[j],
@@ -308,30 +299,13 @@ export function hit(e) {
     return got.get();
   }
   if (L.type === "repo" || L.type === "repoAll") {
-    let best = null,
-      bd = tol;
     if (dy < CROW) {
-      if (markOn("commit"))
-        for (const i of repoCommits(L)) {
-          const d = Math.abs(D.commits[i][0] - t);
-          if (d < bd) {
-            bd = d;
-            best = { kind: "commit", i };
-          }
-        }
+      const [commit, bd] = markOn("commit") ? nearest(repoCommits(L), (i) => D.commits[i][0], t, tol) : [-1, tol];
       // A release's diamond is bigger than a commit's tick: it wins a little farther.
-      let rel = -1,
-        rd = Infinity;
-      if (dy < 15 && markOn("release"))
-        for (const i of repoRels(L)) {
-          const d = Math.abs(D.releases[i].t - t);
-          if (d < rd) {
-            rd = d;
-            rel = i;
-          }
-        }
+      const [rel, rd] =
+        dy < 15 && markOn("release") ? nearest(repoRels(L), (i) => D.releases[i].t, t, Infinity) : [-1, Infinity];
       if (rel >= 0 && rd < bd * 1.5) return { kind: "release", i: rel };
-      if (best) return best;
+      if (commit >= 0) return { kind: "commit", i: commit };
     }
     if (L.repos && L.prRow && state.sel >= 0 && dy >= L.h - 9) {
       const list = pPrs[state.sel].filter((i) => {

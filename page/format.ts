@@ -124,3 +124,18 @@ export function lowerBound(arr, x, key) {
   }
   return lo;
 }
+/** The index of `list` whose time, `at` of it, is nearest `t` within `tol`,
+ * and how near: -1 and `tol` where none is. Of indexes as near, the first
+ * wins, or with `last` the last. */
+export function nearest(list: Iterable<number>, at: (i: number) => number, t: number, tol: number, last = false) {
+  let best = -1,
+    d0 = tol;
+  for (const i of list) {
+    const d = Math.abs(at(i) - t);
+    if (last ? d <= d0 : d < d0) {
+      d0 = d;
+      best = i;
+    }
+  }
+  return [best, d0] as const;
+}

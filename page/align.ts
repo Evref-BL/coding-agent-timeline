@@ -36,7 +36,7 @@ import {
   wEnd,
 } from "./data.ts";
 import { signal, type ReadonlySignal } from "@preact/signals";
-import { dateOf, dfDay, fmt, fmtAmount, fmtDur, fmtN, fmtUsd, fmtWork } from "./format.ts";
+import { dateOf, dfDay, fmt, fmtAmount, fmtDur, fmtN, fmtUsd, fmtWork, nearest } from "./format.ts";
 import { colors, markOn, settleView, state, view, type Range } from "./state.ts";
 import { sessionName } from "./search.ts";
 import { $, actx, alignC, tip } from "./dom.ts";
@@ -159,16 +159,8 @@ const ALIGN_UNITS = {
     },
     hit(R, el, dy, tol) {
       if (dy < 12) {
-        let best = -1,
-          d0 = tol;
-        for (const k of R.prompts || sessPrompts[R.s]) {
-          const d = Math.abs(R.at(P[k].t) - el);
-          if (d <= d0) {
-            d0 = d;
-            best = k;
-          }
-        }
-        if (best >= 0) return { kind: "prompt", k: best };
+        const [k] = nearest(R.prompts || sessPrompts[R.s], (p) => R.at(P[p].t), el, tol, true);
+        if (k >= 0) return { kind: "prompt", k };
       }
       const i = callAt(R.calls || sessCalls[R.s], R, el, tol, Math.floor((dy - 16) / 4));
       return i >= 0 ? { kind: "call", i } : null;
@@ -278,18 +270,7 @@ const ALIGN_UNITS = {
     },
     hit(R, el, dy, tol) {
       const r = R.r,
-        near = (list, at) => {
-          let best = -1,
-            d0 = tol;
-          for (const i of list) {
-            const d = Math.abs(R.at(at(i)) - el);
-            if (d <= d0) {
-              d0 = d;
-              best = i;
-            }
-          }
-          return best;
-        };
+        near = (list, at) => nearest(list, (i) => R.at(at(i)), el, tol, true)[0];
       if (dy < 19) {
         const l = near(R.related ? [] : relBy[R.r] || [], (i) => D.releases[i].t);
         if (l >= 0) return { kind: "release", i: l };
@@ -359,16 +340,8 @@ RT.forEach((t, rt) => {
     },
     hit(R, el, dy, tol) {
       if (dy >= 17) {
-        let best = -1,
-          d0 = tol;
-        for (const i of R.calls || t.itemCalls[R.i]) {
-          const d = Math.abs(R.at(cS[i]) - el);
-          if (d <= d0) {
-            d0 = d;
-            best = i;
-          }
-        }
-        return best >= 0 ? { kind: "call", i: best } : null;
+        const [i] = nearest(R.calls || t.itemCalls[R.i], (c) => R.at(cS[c]), el, tol, true);
+        return i >= 0 ? { kind: "call", i } : null;
       }
       const r = R.related ? null : t.items[R.i].r.find((r) => R.at(r[0]) - tol <= el && R.at(r[1]) + tol >= el);
       return r ? { kind: "run", r } : null;
