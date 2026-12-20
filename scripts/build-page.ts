@@ -22,6 +22,11 @@ const DEV = path.join(ROOT, "dist", "dev");
  * ends them in CRLF, and the page would differ by a byte a line. */
 const source = (file: string) => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 
+/** page/style.css minified, as the template and the viewer's shell carry it:
+ * its comments and spaces are no part of what the page shows. */
+const style = () =>
+  esbuild.transformSync(source(path.join(PAGE, "style.css")), { loader: "css", minify: true, charset: "utf8" }).code;
+
 /** Packages admitted to all browser bundles: their notices and audit share
  * this list, and every build layer rejects an unlisted package. */
 export const BUNDLED = ["preact", "@preact/signals", "@preact/signals-core", "zod", "liqe", "nearley"];
@@ -91,16 +96,16 @@ const options: esbuild.BuildOptions = {
 /** The template: the shell with the style and the script put in. */
 function template(script: string): string {
   const shell = source(path.join(PAGE, "index.html"));
-  const style = source(path.join(PAGE, "style.css"));
+  const css = style();
   const once = (text: string, part: string) => text.split(part).length === 2;
   if (!once(shell, "<style></style>")) throw new Error("page/index.html is to hold one empty <style></style>");
   if (!once(shell, '<script type="module"></script>'))
     throw new Error('page/index.html is to hold one empty <script type="module"></script>');
-  if (/<\/style/i.test(style)) throw new Error("page/style.css cannot hold </style");
+  if (/<\/style/i.test(css)) throw new Error("page/style.css cannot hold </style");
   // What would end the script, or start a comment the parser reads across it.
   if (/<\/script|<!--/i.test(script)) throw new Error("the page's script cannot hold </script or <!--");
   const page = shell
-    .replace("<style></style>", () => `<style>\n${style}</style>`)
+    .replace("<style></style>", () => `<style>\n${css}</style>`)
     .replace('<script type="module"></script>', () => `<script type="module">\n${script}</script>`);
   for (const part of ["/*POLICY*/", "/*DATA*/"])
     if (!once(page, part)) throw new Error(`the page is to hold ${part} once, in page/index.html`);
@@ -152,9 +157,8 @@ function generated(after = "", minify = true): esbuild.Plugin {
         const html = source(path.join(PAGE, "index.html"));
         const shell = /<body>([\s\S]*?)<script type="text\/plain"/.exec(html)?.[1];
         if (!shell || /<script\b/i.test(shell)) throw new Error("the viewer shell must be static markup");
-        const style = source(path.join(PAGE, "style.css"));
         return {
-          contents: `export const shell=${JSON.stringify(shell)}; export const style=${JSON.stringify(style)};`,
+          contents: `export const shell=${JSON.stringify(shell)}; export const style=${JSON.stringify(style())};`,
           loader: "js",
         };
       });
