@@ -13,7 +13,7 @@ import { compare } from "../lib/text.ts";
 import { errorReason } from "../lib/hosts/claude.ts";
 import { requestsOf } from "../lib/build/turns.ts";
 import { readGithub } from "../lib/forges.ts";
-import { session, text, write } from "./fixture/make.ts";
+import { folderOf, session, text, write } from "./fixture/make.ts";
 import {
   EXPECTED,
   LOCAL,
@@ -1180,7 +1180,7 @@ test("page looks from the folder it runs in, and writes each folder a page of it
       sid = `c0c0c0c${i}-0000-4000-8000-00000000000${i}`;
     fs.mkdirSync(cwd, { recursive: true });
     write(
-      path.join(config, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${sid}.jsonl`),
+      path.join(config, "projects", folderOf(cwd), `${sid}.jsonl`),
       session(sid, cwd)
         .prompt("2026-11-05T10:00:00.000Z", `Work in ${name}`)
         .say("2026-11-05T10:00:05.000Z", [text("Done.")]).lines,

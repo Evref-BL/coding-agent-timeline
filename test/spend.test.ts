@@ -12,7 +12,7 @@ import { ArgumentError } from "../lib/errors.ts";
 import { cost } from "../lib/spend.ts";
 import type { CostAnswer, CostOptions, CostRow, RequestRow } from "../lib/spend.ts";
 import { localHour, localZone } from "../lib/time.ts";
-import { session, text } from "./fixture/make.ts";
+import { folderOf, put, session, text } from "./fixture/make.ts";
 import { makeCountsOnly } from "./fixture/codex.ts";
 
 const A = "cccc0001-0000-4000-8000-000000000001",
@@ -33,16 +33,6 @@ const saved = {
   CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
   CODEX_HOME: process.env.CODEX_HOME,
 };
-const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
-
-/** Writes a transcript last changed when its last record was. */
-function put(file: string, lines: readonly unknown[]): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l) + "\n").join(""));
-  const times = lines.map((l) => (l as { timestamp?: string }).timestamp).filter((t) => t !== undefined);
-  const last = new Date(times.sort().at(-1)!);
-  fs.utimesSync(file, last, last);
-}
 
 // Opus 4.5: $5 a million input tokens, $25 output, $0.50 read from the
 // cache; a write costs 1.25 times input for five minutes, twice for an hour.

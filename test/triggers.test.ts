@@ -10,27 +10,17 @@ import path from "node:path";
 import { isMissing, resolve } from "../lib/access.ts";
 import { cost } from "../lib/spend.ts";
 import type { CostAnswer, RequestRow } from "../lib/spend.ts";
-import { session, text } from "./fixture/make.ts";
+import { folderOf, put, session, text } from "./fixture/make.ts";
 import { Rollout, meta, write } from "./fixture/codex.ts";
 
 const T = (h: number, m = 0, s = 0) =>
   `2026-12-01T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.000Z`;
-const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 const usage = {
   usage: { input_tokens: 10, output_tokens: 100, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
 };
 
 let tmp: string;
 const saved = { ...process.env };
-
-/** Writes a transcript last changed when its last record was. */
-function put(file: string, lines: readonly unknown[]): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l) + "\n").join(""));
-  const times = lines.map((l) => (l as { timestamp?: string }).timestamp).filter((t) => t !== undefined);
-  const last = new Date(times.sort().at(-1)!);
-  fs.utimesSync(file, last, last);
-}
 
 /** The requests in `place`, the earliest first: who made each, its trigger
  * and gap; and whether every `after` opens. */

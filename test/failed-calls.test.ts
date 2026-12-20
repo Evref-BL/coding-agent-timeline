@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { calls } from "../lib/work.ts";
 import type { CallsAnswer } from "../lib/work.ts";
-import { session, write } from "./fixture/make.ts";
+import { folderOf, session, write } from "./fixture/make.ts";
 
 const S = "eeee0001-0000-4000-8000-000000000001";
 const TOKEN = "ghp_" + "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2Y";
@@ -29,7 +29,7 @@ before(() => {
     .prompt("2026-12-01T09:00:00.000Z", "Push it")
     .call("2026-12-01T09:00:05.000Z", "toolu_p1", "Bash", { command: "git push" })
     .result("2026-12-01T09:00:06.000Z", "toolu_p1", `Exit code 1\nbad credentials for token ${TOKEN}`, true);
-  write(path.join(home, ".claude", "projects", repo.replace(/[^a-zA-Z0-9]/g, "-"), `${S}.jsonl`), s.lines);
+  write(path.join(home, ".claude", "projects", folderOf(repo), `${S}.jsonl`), s.lines);
 });
 
 after(() => {

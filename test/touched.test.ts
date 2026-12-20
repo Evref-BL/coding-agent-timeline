@@ -13,7 +13,8 @@ import { files } from "../lib/touched.ts";
 import type { FilesAnswer, FilesOptions } from "../lib/touched.ts";
 import { calls } from "../lib/work.ts";
 import type { CallsAnswer } from "../lib/work.ts";
-import { session } from "./fixture/make.ts";
+import { folderOf, session, write } from "./fixture/make.ts";
+import type { Line } from "./fixture/make.ts";
 
 const A = "bbbb0001-0000-4000-8000-000000000001",
   B = "bbbb0002-0000-4000-8000-000000000002",
@@ -29,15 +30,13 @@ const FIRST = Date.parse("2026-12-02T00:00:00Z") / 1000;
 
 let tmp: string, shop: string, other: string, lab: string, desk: string;
 const saved = { HOME: process.env.HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
-const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 
-function put(home: string, cwd: string, id: string, lines: readonly unknown[], sub = ""): void {
+/** Writes the transcript of session `id` in `cwd`, or of its subagent `sub`,
+ * last changed after every record of the tests. */
+function put(home: string, cwd: string, id: string, lines: Line[], sub = ""): void {
   const folder = path.join(home, ".claude", "projects", folderOf(cwd));
   const file = sub ? path.join(folder, id, "subagents", `${sub}.jsonl`) : path.join(folder, `${id}.jsonl`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l) + "\n").join(""));
-  const last = new Date(D2(18));
-  fs.utimesSync(file, last, last);
+  write(file, lines, { changed: new Date(D2(18)) });
 }
 
 /** An answer, its paths written with /, as the asserts write them. */

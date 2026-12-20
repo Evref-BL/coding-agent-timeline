@@ -9,7 +9,7 @@ import { calls } from "../lib/work.ts";
 import { sessionsData } from "../lib/build/sessions-data.ts";
 import { AGAIN, checkOfFlags, editedBy, resultOfFlags } from "../lib/outcomes.ts";
 import type { CallLine, CallsAnswer } from "../lib/work.ts";
-import { session, write } from "./fixture/make.ts";
+import { folderOf, session, write } from "./fixture/make.ts";
 
 const S = "eeee0002-0000-4000-8000-000000000002";
 const saved = {
@@ -74,7 +74,7 @@ before(() => {
     );
   at("toolu_s1", path.join(repo, "lib"));
   at("toolu_s2", path.join(home, "scratch"));
-  write(path.join(home, ".claude", "projects", repo.replace(/[^a-zA-Z0-9]/g, "-"), `${S}.jsonl`), s.lines);
+  write(path.join(home, ".claude", "projects", folderOf(repo), `${S}.jsonl`), s.lines);
 });
 
 after(() => {

@@ -35,7 +35,7 @@ import type {
   UnreadableLine,
 } from "../lib/access.ts";
 import { BuildError } from "../lib/errors.ts";
-import { makeFixture, session, text, write } from "./fixture/make.ts";
+import { folderOf, makeFixture, put, session, text, write } from "./fixture/make.ts";
 
 process.env.TZ = "Europe/Paris";
 const BIN = path.join(import.meta.dirname, "..", "bin", "coding-agent-timeline.ts");
@@ -60,17 +60,8 @@ const sid = (n: number) => `${(0xc0de0000 + n).toString(16)}-0000-4000-8000-${St
 const ref = (id: string, ...rest: string[]) => [`claude:${id}`, ...rest].join("/");
 
 let tmp: string, home: string, proj: string, projects: string, codexHome: string, copilotHome: string;
-const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 const transcript = (cwd: string, id: string) => path.join(projects, folderOf(cwd), `${id}.jsonl`);
 const at = (...parts: string[]) => path.join(home, ...parts);
-
-/** Writes a transcript last changed when its last record was, as a host's is. */
-function put(file: string, lines: Parameters<typeof write>[1]): void {
-  write(file, lines);
-  const times = lines.map((l) => (l as { timestamp?: string }).timestamp).filter((t) => t !== undefined);
-  const last = new Date(times.sort().at(-1)!);
-  fs.utimesSync(file, last, last);
-}
 
 /** A session's transcript in the folder it started in. */
 const putIn = (cwd: string, id: string, lines: Parameters<typeof write>[1]) => {

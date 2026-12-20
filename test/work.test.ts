@@ -30,7 +30,7 @@ import type { CallsAnswer, CallsOptions, EventsAnswer, PrLine, PrsAnswer } from 
 import { ALREADY_OPEN, couldOpen, openedWhileRan } from "../lib/forges.ts";
 import { cost } from "../lib/spend.ts";
 import type { CostAnswer } from "../lib/spend.ts";
-import { session, text } from "./fixture/make.ts";
+import { folderOf, put, session, text } from "./fixture/make.ts";
 import { Rollout, meta, write } from "./fixture/codex.ts";
 import { silentAt, touching } from "./fixture/touching.ts";
 
@@ -50,16 +50,6 @@ const saved = {
   USERPROFILE: process.env.USERPROFILE,
   CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
 };
-const folderOf = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, "-");
-
-/** Writes a transcript last changed when its last record was. */
-function put(file: string, lines: readonly unknown[]): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l) + "\n").join(""));
-  const times = lines.map((l) => (l as { timestamp?: string }).timestamp).filter((t) => t !== undefined);
-  const last = new Date(times.sort().at(-1)!);
-  fs.utimesSync(file, last, last);
-}
 
 /** A gh, in `dir`, that answers GraphQL from the forge in `forge`, by
  * repository: the pull requests, the last updated first, a page at a time,
