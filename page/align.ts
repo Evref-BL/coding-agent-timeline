@@ -482,6 +482,11 @@ function rowsOf(by) {
   const subjects = rows.map((R) => ({ ...R, U: ALIGN_UNITS[by] }));
   return alignPref.related ? relatedRows(by, subjects) : subjects;
 }
+/** What `map` holds under `key`, which `make` makes the first time. */
+function groupOf(map, key, make) {
+  if (!map.has(key)) map.set(key, make());
+  return map.get(key);
+}
 function relatedRows(by, subjects) {
   const out = [];
   function* callTimes(calls) {
@@ -514,6 +519,48 @@ function relatedRows(by, subjects) {
     row.outside = outside;
     out.push(row);
   };
+  // A related row of each kind: a resource's item with the calls on it, a
+  // repository with the commits and pull requests in it, and a session with
+  // its turns and calls.
+  const resourceRow = (t, i, calls) => ({
+    i,
+    key: itemKey(t, i),
+    name: `${cap(t.one)} · ${t.items[i].n}`,
+    meta: `${t.name} · related calls`,
+    U: ALIGN_UNITS[`rt:${t.key}`],
+    calls,
+  });
+  const repoRow = (r, group) => ({
+    r,
+    key: repoKey(r),
+    name: `Repository · ${repoNames[r]}`,
+    meta: "Related commits and pull requests",
+    U: ALIGN_UNITS.repos,
+    commits: group.commits,
+    prs: group.prs,
+  });
+  const sessionRow = (s, calls, prompts) => ({
+    s,
+    key: `s:${S[s].id}`,
+    name: `Session · ${sessionName(s)}`,
+    meta: "Related turns and calls",
+    U: ALIGN_UNITS.sessions,
+    calls,
+    prompts,
+  });
+  // A resource's item's calls, and a repository's commits and pull requests
+  // with their times, gathered by what they are tied to.
+  const mapOf = (map, key) => groupOf(map, key, () => new Map()),
+    itemGroup = (map, t, i) => groupOf(map, `${t.key}:${i}`, () => ({ t, i, calls: [] })),
+    repoGroup = (map, r) => groupOf(map, r, () => ({ commits: [], prs: [], times: [] })),
+    withCommit = (group, i) => {
+      group.commits.push(i);
+      group.times.push(D.commits[i][0]);
+    },
+    withPr = (group, i) => {
+      group.prs.push(i);
+      group.times.push(D.prs[i].a, prEnd(D.prs[i]));
+    };
   const resourcesBySession = new Map(),
     reposBySession = new Map(),
     sessionsByRepo = new Map();
@@ -521,153 +568,51 @@ function relatedRows(by, subjects) {
     for (const t of RT)
       t.itemCalls.forEach((calls, i) => {
         if (!shownItem(t, i)) return;
-        for (const c of calls) {
-          const s = cSe[c],
-            key = `${t.key}:${i}`;
-          if (!resourcesBySession.has(s)) resourcesBySession.set(s, new Map());
-          const items = resourcesBySession.get(s);
-          let item = items.get(key);
-          if (!item) items.set(key, (item = { t, i, calls: [] }));
-          item.calls.push(c);
-        }
+        for (const c of calls) itemGroup(mapOf(resourcesBySession, cSe[c]), t, i).calls.push(c);
       });
   if (by === "sessions" || by === "repos") {
     D.commits.forEach((c, i) => {
       if (c[4] < 0 || !shownRepo(c[1])) return;
-      if (!reposBySession.has(c[4])) reposBySession.set(c[4], new Map());
-      const map = reposBySession.get(c[4]);
-      if (!map.has(c[1])) map.set(c[1], { commits: [], prs: [], times: [] });
-      map.get(c[1]).commits.push(i);
-      map.get(c[1]).times.push(c[0]);
-      if (!sessionsByRepo.has(c[1])) sessionsByRepo.set(c[1], new Map());
-      sessionsByRepo.get(c[1]).set(c[4], true);
+      withCommit(repoGroup(mapOf(reposBySession, c[4]), c[1]), i);
+      mapOf(sessionsByRepo, c[1]).set(c[4], true);
     });
     D.prs.forEach((p, i) => {
       const r = prRepo[i];
       if (p.s < 0 || !shownRepo(r)) return;
-      if (!reposBySession.has(p.s)) reposBySession.set(p.s, new Map());
-      const map = reposBySession.get(p.s);
-      if (!map.has(r)) map.set(r, { commits: [], prs: [], times: [] });
-      map.get(r).prs.push(i);
-      map.get(r).times.push(p.a, prEnd(p));
-      if (!sessionsByRepo.has(r)) sessionsByRepo.set(r, new Map());
-      sessionsByRepo.get(r).set(p.s, true);
+      withPr(repoGroup(mapOf(reposBySession, p.s), r), i);
+      mapOf(sessionsByRepo, r).set(p.s, true);
     });
   }
   for (const subject of subjects) {
     out.push(subject);
     if (by === "sessions") {
       for (const { t, i, calls } of resourcesBySession.get(subject.s)?.values() || [])
-        add(
-          subject,
-          {
-            i,
-            key: itemKey(t, i),
-            name: `${cap(t.one)} · ${t.items[i].n}`,
-            meta: `${t.name} · related calls`,
-            U: ALIGN_UNITS[`rt:${t.key}`],
-            calls,
-          },
-          t.key,
-          callTimes(calls),
-          "Calls tied to this session",
-        );
-      for (const [r, group] of reposBySession.get(subject.s) || []) {
-        const row = {
-          r,
-          key: repoKey(r),
-          name: `Repository · ${repoNames[r]}`,
-          meta: "Related commits and pull requests",
-          U: ALIGN_UNITS.repos,
-          commits: group.commits,
-          prs: group.prs,
-        };
-        add(subject, row, "repos", group.times, "Commits and pull requests tied to this session");
-      }
+        add(subject, resourceRow(t, i, calls), t.key, callTimes(calls), "Calls tied to this session");
+      for (const [r, group] of reposBySession.get(subject.s) || [])
+        add(subject, repoRow(r, group), "repos", group.times, "Commits and pull requests tied to this session");
     } else if (by === "turns") {
       const byItem = new Map();
       for (const c of pCalls[subject.k])
         for (const t of RT) {
           const i = t.callItem[c];
           if (i < 0 || !shownItem(t, i)) continue;
-          const key = `${t.key}:${i}`;
-          if (!byItem.has(key)) byItem.set(key, { t, i, calls: [] });
-          byItem.get(key).calls.push(c);
+          itemGroup(byItem, t, i).calls.push(c);
         }
       for (const { t, i, calls } of byItem.values())
-        add(
-          subject,
-          {
-            i,
-            key: itemKey(t, i),
-            name: `${cap(t.one)} · ${t.items[i].n}`,
-            meta: `${t.name} · related calls`,
-            U: ALIGN_UNITS[`rt:${t.key}`],
-            calls,
-          },
-          t.key,
-          callTimes(calls),
-          "Calls tied to this turn",
-        );
+        add(subject, resourceRow(t, i, calls), t.key, callTimes(calls), "Calls tied to this turn");
       const byRepo = new Map();
-      for (const i of pCommits[subject.k]) {
-        const c = D.commits[i],
-          r = c[1];
-        if (!shownRepo(r)) continue;
-        if (!byRepo.has(r)) byRepo.set(r, { commits: [], prs: [], times: [] });
-        byRepo.get(r).commits.push(i);
-        byRepo.get(r).times.push(c[0]);
-      }
-      for (const i of pPrs[subject.k]) {
-        const p = D.prs[i],
-          r = prRepo[i];
-        if (!shownRepo(r)) continue;
-        if (!byRepo.has(r)) byRepo.set(r, { commits: [], prs: [], times: [] });
-        byRepo.get(r).prs.push(i);
-        byRepo.get(r).times.push(p.a, prEnd(p));
-      }
+      for (const i of pCommits[subject.k])
+        if (shownRepo(D.commits[i][1])) withCommit(repoGroup(byRepo, D.commits[i][1]), i);
+      for (const i of pPrs[subject.k]) if (shownRepo(prRepo[i])) withPr(repoGroup(byRepo, prRepo[i]), i);
       for (const [r, group] of byRepo)
-        add(
-          subject,
-          {
-            r,
-            key: repoKey(r),
-            name: `Repository · ${repoNames[r]}`,
-            meta: "Related commits and pull requests",
-            U: ALIGN_UNITS.repos,
-            commits: group.commits,
-            prs: group.prs,
-          },
-          "repos",
-          group.times,
-          "Commits and pull requests tied to this turn",
-        );
+        add(subject, repoRow(r, group), "repos", group.times, "Commits and pull requests tied to this turn");
     } else if (by.startsWith("rt:")) {
       const t = RT.find((x) => `rt:${x.key}` === by);
       const bySession = new Map();
-      for (const c of t.itemCalls[subject.i]) {
-        const s = cSe[c];
-        if (!shownSession(s)) continue;
-        if (!bySession.has(s)) bySession.set(s, []);
-        bySession.get(s).push(c);
-      }
+      for (const c of t.itemCalls[subject.i]) if (shownSession(cSe[c])) groupOf(bySession, cSe[c], () => []).push(c);
       for (const [s, calls] of bySession) {
         const prompts = [...new Set(calls.map((i) => cP[i]).filter((k) => k >= 0))];
-        add(
-          subject,
-          {
-            s,
-            key: `s:${S[s].id}`,
-            name: `Session · ${sessionName(s)}`,
-            meta: "Related turns and calls",
-            U: ALIGN_UNITS.sessions,
-            calls,
-            prompts,
-          },
-          "sessions",
-          callTimes(calls),
-          "Calls tied to this resource",
-        );
+        add(subject, sessionRow(s, calls, prompts), "sessions", callTimes(calls), "Calls tied to this resource");
       }
     } else if (by === "repos") {
       for (const s of (sessionsByRepo.get(subject.r) || new Map()).keys()) {
@@ -680,15 +625,7 @@ function relatedRows(by, subjects) {
             calls = [...new Set(prompts.flatMap((k) => pCalls[k]))];
           add(
             subject,
-            {
-              s,
-              key: `s:${S[s].id}`,
-              name: `Session · ${sessionName(s)}`,
-              meta: "Related turns and calls",
-              U: ALIGN_UNITS.sessions,
-              prompts,
-              calls,
-            },
+            sessionRow(s, calls, prompts),
             "sessions",
             turns.size ? [...prompts.flatMap((k) => [P[k].t, wEnd[k]]), ...callTimes(calls)] : group.times,
             "Commits or pull requests tied to this session",
