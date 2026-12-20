@@ -1,5 +1,6 @@
 // What calls tells of the work: which calls check it, of which kind, which
-// edit it, which make a failed call again, and which are slow.
+// edit it, which make a failed call again, and which are slow; and why calls
+// failed, a secret in what a call answered redacted.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -10,9 +11,12 @@ import { sessionsData } from "../lib/build/sessions-data.ts";
 import { AGAIN, checkOfFlags, editedBy, resultOfFlags } from "../lib/outcomes.ts";
 import type { CallLine, CallsAnswer } from "../lib/work.ts";
 import { folderOf, session, write } from "./fixture/make.ts";
-import { homeIn, useEnv } from "./fixture/env.ts";
+import { homeIn, useEnv, withEnv } from "./fixture/env.ts";
 
 const S = "eeee0002-0000-4000-8000-000000000002";
+// The session of another machine, whose failed call answered a secret.
+const F = "eeee0001-0000-4000-8000-000000000001";
+const TOKEN = "ghp_" + "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2Y";
 let tmp: string;
 
 before(() => {
@@ -68,6 +72,13 @@ before(() => {
   at("toolu_s1", path.join(repo, "lib"));
   at("toolu_s2", path.join(home, "scratch"));
   write(path.join(home, ".claude", "projects", folderOf(repo), `${S}.jsonl`), s.lines);
+  const other = path.join(tmp, "other"),
+    pushed = path.join(other, "repo");
+  const f = session(F, pushed)
+    .prompt("2026-12-01T09:00:00.000Z", "Push it")
+    .call("2026-12-01T09:00:05.000Z", "toolu_p1", "Bash", { command: "git push" })
+    .result("2026-12-01T09:00:06.000Z", "toolu_p1", `Exit code 1\nbad credentials for token ${TOKEN}`, true);
+  write(path.join(other, ".claude", "projects", folderOf(pushed), `${F}.jsonl`), f.lines);
 });
 
 useEnv(() => homeIn(path.join(tmp, "home")));
@@ -151,3 +162,14 @@ test("a page built from the sessions says of each call what calls says", () => {
     assert.equal((flags & AGAIN) !== 0, line.repeats !== undefined, line.ref);
   }
 });
+
+test("a secret a failed call answered is redacted in its message and in its pattern", () =>
+  withEnv(homeIn(path.join(tmp, "other")), () => {
+    const listed = calls({ all: true, failed: true }) as CallsAnswer;
+    const byPattern = calls({ all: true, by: ["pattern"] }) as CallsAnswer;
+    const said = JSON.stringify([listed, byPattern]);
+    assert.ok(!said.includes(TOKEN.slice(4, 12)) && !said.includes("AbNCdN"), said);
+    assert.match(listed.calls![0].message!, /^Exit code 1 · bad credentials for token \[redacted/);
+    assert.equal(byPattern.rows![0].failure, undefined);
+    assert.match(byPattern.rows![0].pattern!, /^Exit code N · bad credentials for token \[redacted/);
+  }));
