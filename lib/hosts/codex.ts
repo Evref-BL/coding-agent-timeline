@@ -524,15 +524,26 @@ const CALL_KEY = Buffer.from('"call_id":"');
 // What Codex writes of a call the user stopped, and after how long.
 const ABORTED_AFTER = /^aborted by \w+ after (\d+(?:\.\d+)?)s\b/;
 
-/** When the model made the call `id`, as a rollout's bytes say: for a read
- * that leaves the call unparsed. */
-function callTimeIn(buf: Buffer, id: string): number | undefined {
-  const key = Buffer.from(`"call_id":${JSON.stringify(id)}`);
+/** The tool of a call of the item type `ptype`: a search by its type, any
+ * other call by its name. */
+const callTool = (ptype: unknown, name: unknown, ns: unknown): string | null =>
+  ptype === "web_search_call" ? "web_search" : ptype === "tool_search_call" ? "tool_search" : toolName(name, ns);
+
+/** Each line of a rollout's bytes that holds `key`, each time it does, with
+ * where it holds it. */
+function* linesHolding(buf: Buffer, key: Buffer): Generator<[line: Buffer, at: number]> {
   for (let at = buf.indexOf(key); at >= 0; at = buf.indexOf(key, at + key.length)) {
     const start = buf.lastIndexOf(10, at) + 1;
     let end = buf.indexOf(10, at);
     if (end < 0) end = buf.length;
-    const line = buf.subarray(start, end);
+    yield [buf.subarray(start, end), at];
+  }
+}
+
+/** When the model made the call `id`, as a rollout's bytes say: for a read
+ * that leaves the call unparsed. */
+function callTimeIn(buf: Buffer, id: string): number | undefined {
+  for (const [line] of linesHolding(buf, Buffer.from(`"call_id":${JSON.stringify(id)}`))) {
     const [type, ptype] = kindsOf(line);
     if (type === "response_item" && ptype.endsWith("_call")) return timeOf(valueAt(line, TIME_KEY, 0)[0]) ?? undefined;
   }
@@ -542,25 +553,13 @@ function callTimeIn(buf: Buffer, id: string): number | undefined {
 /** The model's calls in a rollout's bytes, by their ids, with their tools. */
 function callsIn(buf: Buffer): Map<string, string | null> {
   const out = new Map<string, string | null>();
-  for (let at = buf.indexOf(CALL_KEY); at >= 0; at = buf.indexOf(CALL_KEY, at + CALL_KEY.length)) {
-    const start = buf.lastIndexOf(10, at) + 1;
-    let end = buf.indexOf(10, at);
-    if (end < 0) end = buf.length;
-    const line = buf.subarray(start, end);
+  for (const [line, at] of linesHolding(buf, CALL_KEY)) {
     const [type, ptype] = kindsOf(line);
     if (type !== "response_item" || !ptype.endsWith("_call")) continue;
-    const idEnd = buf.indexOf(34, at + CALL_KEY.length);
-    const id = buf.toString("utf8", at + CALL_KEY.length, idEnd);
+    const id = buf.toString("utf8", at + CALL_KEY.length, buf.indexOf(34, at + CALL_KEY.length));
     if (out.has(id)) continue;
     const head = line.toString("utf8", 0, 4096);
-    out.set(
-      id,
-      ptype === "web_search_call"
-        ? "web_search"
-        : ptype === "tool_search_call"
-          ? "tool_search"
-          : toolName(NAME.exec(head)?.[1], NAMESPACE.exec(head)?.[1]),
-    );
+    out.set(id, callTool(ptype, NAME.exec(head)?.[1], NAMESPACE.exec(head)?.[1]));
   }
   return out;
 }
@@ -586,12 +585,7 @@ function lineCalls(line: Buffer, holds: LineHolds): LineCalls {
       at >= 0
         ? line.toString("utf8", at + CALL_KEY.length, line.indexOf(34, at + CALL_KEY.length))
         : (/"id":"([^"]+)"/.exec(head)?.[1] ?? (ordinal !== null ? `o${ordinal}` : null));
-    const name =
-      ptype === "web_search_call"
-        ? "web_search"
-        : ptype === "tool_search_call"
-          ? "tool_search"
-          : toolName(NAME.exec(head)?.[1], NAMESPACE.exec(head)?.[1]);
+    const name = callTool(ptype, NAME.exec(head)?.[1], NAMESPACE.exec(head)?.[1]);
     return { calls: [{ id, name }], results: [] };
   }
   if (type === "response_item" && ptype.endsWith("_output")) {
@@ -835,25 +829,21 @@ function copiesOf(thread: Thread, depth = 0): Copies | null {
   return copies;
 }
 
-/** Who wrote a line a fork copied, by its ordinal: the thread it was forked
- * from, or, for a line that thread copied in turn, whoever wrote that. */
-function writerOf(copies: Copies, ordinal: number, depth = 0): Owner {
+/** Who wrote a line a fork copied, by its ordinal, and when it was first
+ * written: the thread it was forked from, or, for a line that thread copied
+ * in turn, whoever wrote that. Codex writes the copy at the time of the
+ * fork. */
+function originOf(copies: Copies, ordinal: number, depth = 0): { by: Owner; t: number | null } {
   const up = depth < 16 ? copiesOf(copies.from, depth + 1) : null;
-  return up && ordinal <= up.until ? writerOf(up, ordinal, depth + 1) : copies.from.owner;
-}
-
-/** When a line a fork copied was first written, by its ordinal: Codex
- * writes the copy at the time of the fork. */
-function firstWritten(copies: Copies, ordinal: number, depth = 0): number | null {
-  const up = depth < 16 ? copiesOf(copies.from, depth + 1) : null;
-  return up && ordinal <= up.until ? firstWritten(up, ordinal, depth + 1) : copies.writtenAt(ordinal);
+  if (up && ordinal <= up.until) return originOf(up, ordinal, depth + 1);
+  return { by: copies.from.owner, t: copies.writtenAt(ordinal) };
 }
 
 /** Reads the threads given, by creation, so a fork after the thread it was
- * forked from, each with its subagents' after it. The lines a fork copied from the thread it was forked from are that thread's records,
- * copies, which a read that selects lines leaves out, the originals being
- * here; where that thread is not here, they cannot be told from the fork's
- * own. */
+ * forked from, each with its subagents' after it. The lines a fork copied
+ * from the thread it was forked from are that thread's records, copies,
+ * which a read that selects lines leaves out, the originals being here;
+ * where that thread is not here, they cannot be told from the fork's own. */
 function read(
   sources: SessionSource[],
   onRecord: (record: SourceRecord) => void,
@@ -977,7 +967,8 @@ function read(
           const o = parsed(line);
           if (!o) return malformed(cov, n);
           // A copy is when its original was written.
-          const t = (forkCopy ? firstWritten(copies, ordinal) : null) ?? timeOf(o.timestamp);
+          const origin = forkCopy ? originOf(copies, ordinal) : null;
+          const t = origin?.t ?? timeOf(o.timestamp);
           if (t === null) {
             cov.untimed++;
             return;
@@ -991,7 +982,7 @@ function read(
           }
           // Who wrote the record, and the turn it is in: a copy's are those of
           // the thread it was copied from.
-          const by = forkCopy ? writerOf(copies, ordinal) : { session: src.id, agent };
+          const by = origin?.by ?? { session: src.id, agent };
           const inTurn = forkCopy ? copyTurn : turn;
           const base = { session: by.session, agent: by.agent, t, locator: page, line: n, copied };
           const ownId = (id: unknown) => str(id) ?? (ordinal !== null ? `o${ordinal}` : null);
@@ -1134,12 +1125,7 @@ function read(
               // A web search has no call_id, and none of Codex's records an
               // id of its own: its place in the thread names it.
               const id = str(p.call_id) ?? ownId(p.id) ?? `l${n}`;
-              const name =
-                ptype === "web_search_call"
-                  ? "web_search"
-                  : ptype === "tool_search_call"
-                    ? "tool_search"
-                    : toolName(p.name, p.namespace);
+              const name = callTool(ptype, p.name, p.namespace);
               // Arguments as recorded, parsed where they are a JSON text.
               let input: unknown = ptype === "custom_tool_call" ? p.input : (p.arguments ?? p.action ?? null);
               if (typeof input === "string" && ptype !== "custom_tool_call") input = jsonOr(input);
