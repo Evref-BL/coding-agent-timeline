@@ -99,9 +99,37 @@ test("the live page keeps saying why the last build failed until one does not", 
   await expect(status).not.toContainText("The last build failed");
 });
 
-test("the live page needs the key its address holds", async ({ page }) => {
+test("the live page needs the key its address holds, and takes the one put in its place", async ({ page }) => {
   await page.goto(served.url.replace(/#key=.*/, "#key=wrong"));
-  await expect(page.locator("#live")).toContainText("Open the address that coding-agent-timeline live printed");
+  const status = page.locator("#live");
+  await expect(status).toContainText("Open the address that coding-agent-timeline live printed");
+  // The address of another run, where the page of an earlier one shows: only
+  // what follows the # changes, and the browser loads nothing by itself.
+  await page.evaluate((hash) => (location.hash = hash), new URL(served.url).hash);
+  await expect(status).toContainText("Updated at");
+});
+
+test("a range that reaches past the present stays where it is put, through new data", async ({ page }) => {
+  await page.goto(served.url);
+  await expect(page.locator("#live")).toContainText("Updated at");
+  // To the minute, in the page's time zone, an hour from now.
+  const [from, to] = await page.evaluate(() =>
+    [-3600e3, 3600e3].map((by) => {
+      const d = new Date(Date.now() + by),
+        p = (n: number) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    }),
+  );
+  await page.locator("#from").fill(from);
+  await page.locator("#from").press("Enter");
+  await page.locator("#to").fill(to);
+  await page.locator("#to").press("Enter");
+  await expect(page.locator("#to")).toHaveValue(to);
+  fs.appendFileSync(file, line({ type: "call", t: now - 60, id: "c2", name: "shell", input: { command: "ls" } }));
+  await expect(page.locator("#sub")).toContainText("2 tool calls");
+  await expect(page.locator("#to")).toHaveValue(to);
+  await expect(page.locator("#from")).toHaveValue(from);
+  await expect(page.getByRole("button", { name: "Follow the present" })).toHaveCount(0);
 });
 
 test("a new version waits while something is open, and shows once it closes", async ({ page }) => {

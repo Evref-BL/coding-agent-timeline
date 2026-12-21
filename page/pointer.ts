@@ -264,6 +264,18 @@ function pointAt(e) {
   pointerAt = { cx: e.clientX, cy: e.clientY };
   placeCursor();
 }
+/** Shows the mouse resting at (`cx`, `cy`), in the page's pixels, as a move
+ * there shows it: the cursor line, and what is under it. A core that new data
+ * brings has seen no move. Where the lanes are under something else, as the
+ * replay, a move there does not reach them, and neither does this. */
+export function rest(cx: number, cy: number) {
+  if (drag || laneDrag || timing) return;
+  if ((tl.getRootNode() as Document | ShadowRoot).elementFromPoint(cx, cy) !== tl) return;
+  const r = tl.getBoundingClientRect();
+  const e = { clientX: cx, clientY: cy, offsetX: cx - r.left, offsetY: cy - r.top };
+  pointAt(e);
+  hover(e);
+}
 env.listen(tl, "pointerdown", (e) => {
   if (e.button !== 0) return;
   // A second finger waits for the one that asks for a time.

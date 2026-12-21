@@ -101,7 +101,7 @@ function ReplayView() {
     // The replay takes the timeline's place, and the focus with it; the
     // replay of new data, the focus the one before had. Its picture takes
     // the scroll it had once it has its room.
-    if (opening?.focus) env.query<HTMLElement>(`#replay ${opening.focus}`)?.focus();
+    if (opening?.focus) env.query<HTMLElement>(`#replay ${opening.focus}`)?.focus({ preventScroll: true });
   }, [opening]);
   return opening && <Replay key={opening.id} opening={opening} />;
 }

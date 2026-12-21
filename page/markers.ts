@@ -137,7 +137,8 @@ function saveMarkers() {
   saveLater = null;
   keep(MARKERS_KEY, markerList.value);
 }
-const savePending = () => {
+/** Saves the markers now, where a save waits. */
+export const savePending = () => {
   if (saveLater !== null) saveMarkers();
 };
 env.listenGlobal("pagehide", savePending);

@@ -127,7 +127,10 @@ where the new data still has it. It answers the view it shows, whose `ref`
 is null when the selection is gone. Data it refuses, or a timeline that
 fails to start on it, leaves everything as it was, preferences included.
 Give it each new snapshot of a dataset that grows: it rebuilds the view
-each time, in about 70 ms for 500 sessions.
+each time, in about 70 ms for 500 sessions. The new data's elements are in
+the surfaces when it returns, but what the person saw stays over them until
+they are drawn, a few frames later: nothing blinks or jumps, and the tip
+under the mouse shows again.
 
 New data closes what the person has open: a popover such as Export, a
 dialog, Align, the film. The replay stays open where it was. With `live`, a

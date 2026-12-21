@@ -60,6 +60,8 @@ export interface Core {
   carry(): Carried;
   busy(): boolean;
   resume(carried: Carried): void;
+  /** Shows the mouse resting at (x, y), in the page's pixels, as a move there would. */
+  rest(x: number, y: number): void;
 }
 /** @internal What a core hands the one replacing it. */
 export type Carried = { readonly view: object; readonly q: string; readonly replay?: object | null };

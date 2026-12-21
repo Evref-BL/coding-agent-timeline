@@ -1449,10 +1449,82 @@ test("the replay's picture keeps its scroll with new data, however far down", as
     return box.scrollTop;
   });
   await parts.focus();
-  await page.evaluate(() => window.embeddedOne.replaceData(window.manyData!));
+  // At every frame, what is in sight is where it was: the replay before the
+  // new data, over the new one until that has drawn, then the new one.
+  const frames = await page.evaluate(async () => {
+    window.embeddedOne.replaceData(window.manyData!);
+    const root = document.querySelector("#one cat-viewer")!.shadowRoot!,
+      seen: (number | "covered")[] = [];
+    for (let frame = 0; frame < 8; frame++) {
+      await new Promise((done) => requestAnimationFrame(done));
+      const covered = root.querySelector("cat-viewer[inert]");
+      seen.push(covered ? "covered" : root.querySelector<HTMLElement>("#replay .parts")!.scrollTop);
+    }
+    return seen;
+  });
+  assert.equal(frames[0], "covered");
+  assert.deepEqual(new Set(frames.filter((frame) => frame !== "covered")), new Set([down]));
   await expect(position).toHaveValue(at);
-  await expect.poll(() => parts.evaluate((box) => box.scrollTop)).toBe(down);
   await expect(parts).toBeFocused();
+});
+
+/** Moves the mouse onto a mark of the lanes of `#one` that has a tip, and
+ * answers where, and the tip. */
+async function restOnAMark(page: Page): Promise<{ x: number; y: number; told: string }> {
+  const one = page.locator("#one"),
+    tip = one.locator("#tip"),
+    box = (await one.locator("#tl").boundingBox())!;
+  for (let y = box.y + 40; y < box.y + box.height - 4; y += 8)
+    for (let x = box.x + box.width * 0.3; x < box.x + box.width - 10; x += 24) {
+      await page.mouse.move(x, y);
+      if (await tip.isVisible()) return { x, y, told: await tip.innerText() };
+    }
+  throw new Error("No mark on the lanes has a tip");
+}
+
+test("new data keeps the tip of what the mouse rests on", async ({ page }) => {
+  await page.evaluate(() => (window.embeddedOne = window.embeddedMount("one")));
+  const tip = page.locator("#one #tip"),
+    { told } = await restOnAMark(page);
+  // At every frame, a tip is in sight: the one before, until the new data has drawn.
+  const frames = await page.evaluate(async () => {
+    window.embeddedOne.replaceData({ ...(window.fixtureData as object), built: "2026-12-07T12:00:00.000Z" });
+    const root = document.querySelector("#one cat-viewer")!.shadowRoot!,
+      seen: string[] = [];
+    for (let frame = 0; frame < 8; frame++) {
+      await new Promise((done) => requestAnimationFrame(done));
+      const covered = root.querySelector("cat-viewer[inert]");
+      seen.push(covered ? "covered" : root.querySelector<HTMLElement>("#tip")!.hidden ? "hidden" : "shown");
+    }
+    return seen;
+  });
+  assert.equal(frames[0], "covered");
+  assert.ok(!frames.includes("hidden"), `A frame shows no tip: ${frames.join(", ")}`);
+  assert.equal(frames.at(-1), "shown");
+  assert.equal(await tip.innerText(), told);
+});
+
+test("new data shows no tip of the lanes the replay is over", async ({ page }) => {
+  await page.evaluate(() => (window.embeddedOne = window.embeddedMount("one")));
+  const one = page.locator("#one"),
+    replay = one.locator("#replay"),
+    tip = one.locator("#tip");
+  await one.locator("#replayBtn").click();
+  await expect(replay.locator(".parts")).toBeVisible();
+  // A mark of the lanes under the replay, found while the replay lets the
+  // mouse through; then the mouse rests on the replay over it.
+  await replay.evaluate((element: HTMLElement) => (element.style.visibility = "hidden"));
+  const { x, y } = await restOnAMark(page);
+  await replay.evaluate((element: HTMLElement) => (element.style.visibility = ""));
+  await page.mouse.move(0, 0);
+  await page.mouse.move(x, y);
+  await expect(tip).toBeHidden();
+  await page.evaluate(async () => {
+    window.embeddedOne.replaceData({ ...(window.fixtureData as object), built: "2026-12-07T12:00:00.000Z" });
+    for (let frame = 0; frame < 6; frame++) await new Promise((done) => requestAnimationFrame(done));
+  });
+  await expect(replay.locator(".parts")).toBeVisible();
+  await expect(tip).toBeHidden();
 });
 
 test("a live replay whose range ends before its data stops at its end", async ({ page }) => {

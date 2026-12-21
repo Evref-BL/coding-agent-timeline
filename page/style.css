@@ -1775,6 +1775,13 @@ a {
   inline-size: 100%;
   block-size: 100%;
   container: cat-viewer / size;
+  /* What shows over it while new data is drawn stays in it. */
+  position: relative;
+}
+/* What a surface showed before new data, over it until the new data is
+   drawn: above all it holds, so above every z-index of this sheet. */
+cat-viewer[inert] {
+  z-index: 31;
 }
 .cat-root {
   position: relative;

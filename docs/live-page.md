@@ -10,11 +10,17 @@ coding-agent-timeline live --plugin pharo --depth  # with Pharo's images and eac
 ```
 
 The command prints an address, such as `http://127.0.0.1:4342/#key=…`. Open
-it in a browser. The page is there until you stop the command with Ctrl+C.
+it in a browser, also in a tab that shows the page of an earlier run. The
+page is there until you stop the command with Ctrl+C.
 
-- **It follows the present.** The range ends now, and moves on as time goes.
+- **It follows the present.** The present stays in the range: a range that
+  ends now moves on as time goes, and one that reaches past now stays where
+  you put it until now reaches its end.
 - **Move back in time** and the range stays where you put it.
   **Follow the present** brings it back.
+- **New data shows without a jolt.** What you see stays as it is until the
+  new data is drawn: where you scrolled, the replay playing, the tip under
+  the mouse.
 - **Replay shows the present.** It opens at the end of the range and plays.
   Its time says Live while it keeps up with what comes, and newer data does
   not close it. Move it back in time and it plays on from there.

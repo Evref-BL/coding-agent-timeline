@@ -89,9 +89,10 @@ const SHELL = `<!doctype html>
 `;
 const STYLE = `html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; font: 13px system-ui, sans-serif; background: Canvas; color: CanvasText; color-scheme: light dark; }
-.live { margin: 0; padding: 4px 12px; display: flex; gap: 12px; align-items: center; }
+/* As tall with its button as without: the timeline under it stays where it is. */
+.live { margin: 0; padding: 4px 12px; display: flex; gap: 12px; align-items: center; box-sizing: border-box; min-height: 30px; }
 .live:empty { display: none; }
-.live button { font: inherit; }
+.live button { font: inherit; padding-block: 0; }
 .timeline { flex: 1; min-height: 0; }
 `;
 const HEADERS = {

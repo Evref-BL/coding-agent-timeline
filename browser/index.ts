@@ -112,6 +112,12 @@ export function createTimeline(options: TimelineOptions): Timeline {
     known = { from: 0, to: 0 },
     time: number | null = null;
   let now: Generation | null = null;
+  // The core before new data, still in sight over the new one: covers over
+  // the surfaces hold its regions until the new core has drawn what it
+  // draws after it starts. Then the covers go, all at once.
+  let before: { old: Generation; covers: Mount[]; cancel: () => void } | null = null;
+  // Where the mouse rests over a surface, in the page's pixels.
+  let pointer: [x: number, y: number] | null = null;
   // The host hears of it as soon as the core's own work is done, before a
   // task of the host's can replace the data: a dialog that opens as a popover
   // closes is no change, and the host may replace the data as it hears.
@@ -160,6 +166,14 @@ export function createTimeline(options: TimelineOptions): Timeline {
       if (event.defaultPrevented || typing || control || (event.key === "Escape" && now?.env.modal()))
         event.stopPropagation();
     };
+    // Where the mouse rests, for the core that new data brings to show what
+    // is under it: it has not seen the mouse move.
+    const point = (event: Event) => {
+      const { isTrusted, pointerType, clientX, clientY } = event as PointerEvent;
+      if (isTrusted && pointerType === "mouse") pointer = [clientX, clientY];
+    };
+    mount.root.addEventListener("pointermove", point);
+    mount.owner.addEventListener("pointerleave", () => (pointer = null));
     mount.root.addEventListener("pointerdown", press);
     mount.owner.addEventListener("keydown", keys);
     container.append(mount.owner);
@@ -244,11 +258,96 @@ export function createTimeline(options: TimelineOptions): Timeline {
     if (failures.length) throw new AggregateError(failures, "Could not release all timeline resources");
   };
 
+  /** An element over `mount`'s, of its size and in its place, to show what
+   * `mount` showed; it takes no pointer and no focus, and queries do not
+   * reach into it. It is in `mount`'s own shadow root: the host's element
+   * gains no child. Made while the region is still in `mount`: a strip is
+   * as tall as what it holds. */
+  const coverOf = (mount: Mount): Mount => {
+    const made = shadow(doc, sheet, mount.name, "closed"),
+      box = mount.owner.getBoundingClientRect(),
+      { style } = made.owner;
+    made.owner.inert = true;
+    style.cssText = `position:absolute;left:0;top:0;margin:0;width:${box.width}px;height:${box.height}px;pointer-events:none`;
+    mount.root.append(made.owner);
+    const at = made.owner.getBoundingClientRect();
+    style.left = `${box.left - at.left}px`;
+    style.top = `${box.top - at.top}px`;
+    return made;
+  };
+  /** Calls `done` once a core just started has drawn what it draws after it
+   * starts: its effects run after the next frame, and what they change shows
+   * in the one after. Answers what stops the wait. */
+  const afterDrawn = (done: () => void): (() => void) => {
+    let timer = 0,
+      frame = win.requestAnimationFrame(() => {
+        frame = win.requestAnimationFrame(() => {
+          timer = win.setTimeout(done);
+        });
+      });
+    return () => {
+      win.cancelAnimationFrame(frame);
+      win.clearTimeout(timer);
+    };
+  };
+  /** Closes what `generation` has open and releases it, whichever step fails. */
+  const release = (generation: Generation) => {
+    const failures: unknown[] = [];
+    for (const step of [() => generation.env.leave(), () => retire(generation)])
+      try {
+        step();
+      } catch (error) {
+        failures.push(error);
+      }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length) throw new AggregateError(failures, "Could not release the timeline before its new data");
+  };
+  /** Takes the core before new data out of sight, and releases it. */
+  const uncover = () => {
+    const was = before;
+    if (!was) return;
+    before = null;
+    was.cancel();
+    try {
+      release(was.old);
+    } finally {
+      for (const cover of was.covers) cover.owner.remove();
+    }
+  };
+  /** Tells the core in sight where the mouse rests: what shows under it,
+   * such as a tip, shows again. */
+  const pointAgain = () => {
+    if (pointer && alive) now?.core?.rest(...pointer);
+  };
+  /** Takes the core before new data away, if one is in sight. */
+  const takeAway = () => {
+    try {
+      uncover();
+    } catch (error) {
+      // The new data shows: a cleanup that failed is the browser's to report.
+      win.reportError(error);
+    }
+  };
+  /** Shows the new core: the one before goes, and what is under the mouse shows. */
+  const handOver = () => {
+    takeAway();
+    pointAgain();
+  };
+  // A hidden page draws no frames: the core before new data goes as it hides.
+  const hidden = () => {
+    if (doc.hidden) takeAway();
+  };
+  doc.addEventListener("visibilitychange", hidden);
+
   /** Takes the surface `name` out, if `only` is the one that shows it: what
    * the core showed over its surfaces closes, as it does on a page left. */
   const takeOut = (name: TimelineSurface, only?: Mount) => {
     const mount = mounted.get(name);
     if (!mount || (only && mount !== only)) return;
+    // The core before new data goes with what it covered; the mouse leaves
+    // the surface without saying so.
+    takeAway();
+    pointer = null;
     mounted.delete(name);
     const failures: unknown[] = [];
     for (const step of [() => now?.env.leave(), () => now?.regions.unplace(mount), () => mount.release()])
@@ -263,6 +362,8 @@ export function createTimeline(options: TimelineOptions): Timeline {
 
   const destroy = () => {
     if (!alive) return;
+    takeAway();
+    doc.removeEventListener("visibilitychange", hidden);
     alive = false;
     const last = now;
     now = null;
@@ -284,6 +385,7 @@ export function createTimeline(options: TimelineOptions): Timeline {
   } catch (error) {
     for (const mount of mounted.values()) mount.release();
     mounted.clear();
+    doc.removeEventListener("visibilitychange", hidden);
     alive = false;
     throw error;
   }
@@ -326,22 +428,37 @@ export function createTimeline(options: TimelineOptions): Timeline {
     replaceData(data) {
       const old = live();
       const next = validData(data);
+      const onto = [...mounted.values()];
+      // What the person sees stays in sight, over the new core, until that
+      // has drawn: nothing blinks or jumps. Not what they opened, which new
+      // data closes: it closes now. A core that came while one waited was
+      // never in sight: the one before it still is. A hidden page draws
+      // nothing, and shows nothing until it does.
+      const waited = before !== null,
+        covered = waited || (!old.core.busy() && !doc.hidden);
+      if (!covered) old.env.leave();
       // What the person set up goes over to the new core, as a reload would
       // not: the filters, the search, the scroll, the focus.
-      old.env.leave();
       const view = old.core.getView(),
         carried = old.core.carry(),
-        onto = [...mounted.values()],
         holder = onto.find((mount) => mount.root.activeElement),
         focused = holder?.root.activeElement as HTMLElement | null | undefined;
+      const covers = covered && !waited ? onto.map(coverOf) : [];
       // The new core keeps its preferences apart until it has started: one
       // that fails leaves the instance's as they were.
       const trial: Prefs = { storage: memory(prefs.storage), session: memory(prefs.session) };
-      for (const mount of onto) old.regions.unplace(mount);
+      try {
+        for (const mount of onto) old.regions.unplace(mount);
+      } catch (error) {
+        for (const cover of covers) cover.owner.remove();
+        throw error;
+      }
+      const scrolls = old.regions.scrolls();
       let fresh: Generation;
       try {
         fresh = start(next, onto, trial);
       } catch (error) {
+        for (const cover of covers) cover.owner.remove();
         for (const mount of onto) old.regions.place(mount);
         focused?.focus({ preventScroll: true });
         try {
@@ -368,7 +485,7 @@ export function createTimeline(options: TimelineOptions): Timeline {
           // What this data cannot show stays as it opens.
         }
       });
-      for (const [id, top, left] of old.regions.scrolls()) {
+      for (const [id, top, left] of scrolls) {
         const element = fresh.env.byId(id);
         if (!element) continue;
         element.scrollTop = top;
@@ -384,12 +501,29 @@ export function createTimeline(options: TimelineOptions): Timeline {
       // What the new core opens on, as the film its data asks for.
       busy = core.busy();
       tellBusy();
-      (old as Generation).core = null;
-      try {
-        old.env.destroy();
-      } catch (error) {
-        // The new data shows: a cleanup that failed is the browser's to report.
-        win.reportError(error);
+      if (covered && !waited) {
+        // What it showed goes on showing, playing where it played, over the
+        // new core. Covers it cannot fill go at once, and it with them.
+        const waiting = (before = { old, covers, cancel: () => {} });
+        try {
+          for (const cover of covers) old.regions.place(cover);
+          waiting.cancel = afterDrawn(handOver);
+        } catch (error) {
+          takeAway();
+          win.reportError(error);
+        }
+      } else {
+        if (waited) {
+          // The core in sight waits for the newest to draw.
+          before!.cancel();
+          before!.cancel = afterDrawn(handOver);
+        }
+        try {
+          release(old);
+        } catch (error) {
+          // The new data shows: a cleanup that failed is the browser's to report.
+          win.reportError(error);
+        }
       }
       return shown;
     },

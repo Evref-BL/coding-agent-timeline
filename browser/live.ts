@@ -1,6 +1,6 @@
 // The live page's script: the timeline of what the server built, shown again
-// each time it builds anew. The range follows the present while it ends at
-// the data's end; a range moved back in time stays where it was put.
+// each time it builds anew. A range that reaches the present keeps it in
+// view; a range moved back in time stays where it was put.
 
 import { mountTimeline, type Timeline, type TimelineView } from "./index.ts";
 
@@ -12,7 +12,14 @@ interface LiveAnswer {
   problem: string | null;
 }
 
-const key = new URLSearchParams(location.hash.slice(1)).get("key") ?? "";
+const keyOf = () => new URLSearchParams(location.hash.slice(1)).get("key") ?? "";
+const key = keyOf();
+// The address of another run, pasted where the page of an earlier one
+// shows, changes only what follows its #: the browser loads nothing. The
+// page loads again, with its key.
+addEventListener("hashchange", () => {
+  if (keyOf() !== key) location.reload();
+});
 const status = document.getElementById("live")!,
   host = document.getElementById("timeline")!;
 let timeline: Timeline | null = null,
@@ -54,12 +61,14 @@ function render() {
   status.replaceChildren(...parts);
 }
 
-/** Moves the range to end now, as long as it was. */
+/** Keeps the present in the range: a range that reaches past it stays where
+ * the person put it, and one it has passed moves on to end at it, as long
+ * as it was. */
 function follow() {
   if (!timeline) return;
   const view = timeline.getView();
   end = Date.now() / 1000;
-  timeline.setView({ ...view, from: end - (view.to - view.from), to: end });
+  if (view.to < end) timeline.setView({ ...view, from: end - (view.to - view.from), to: end });
 }
 
 // A range that ends before the present, as the person moved it, stays. The
