@@ -366,6 +366,38 @@ describe("a slow call's evidence", () => {
     }
   });
 
+  test("copies in two homes tell a start together: one's where the other has none, none where they differ", () => {
+    const sid = sidOf(903);
+    const other = path.join(tmp, "evidence-other");
+    const lines = (second: string | null) => {
+      const s = session(sid, shop).prompt("2026-12-05T09:00:00.000Z", "Weigh the plums");
+      s.started("2026-12-05T09:00:12.000Z", "toolu_1", "Bash");
+      s.ran("2026-12-05T09:00:10.000Z", "toolu_1", "Bash", { command: "weigh" }, "7 kg", { secs: 5 });
+      if (second) s.started(second, "toolu_2", "Bash");
+      return s.ran("2026-12-05T09:00:20.000Z", "toolu_2", "Bash", { command: "weigh" }, "7 kg", { secs: 5 }).lines;
+    };
+    put(fileIn(home, sid), lines(null));
+    const both = ["--claude-home", home, "--claude-home", other];
+    for (const [second, want] of [
+      ["2026-12-05T09:00:21.000Z", 1],
+      [null, undefined],
+    ] as const) {
+      put(fileIn(other, sid), lines(second));
+      if (second === null) {
+        // Both note it now, each at a time of its own.
+        put(fileIn(home, sid), lines("2026-12-05T09:00:22.000Z"));
+        put(fileIn(other, sid), lines("2026-12-05T09:00:23.000Z"));
+      }
+      const a = answered<CallsAnswer>(home, ["calls", "--session", sid, ...both]);
+      assert.deepEqual(
+        a.calls!.map((c) => c.beforeStart),
+        [want, 2],
+      );
+      const r = answered<ResolveAnswer>(home, ["resolve", `claude:${sid}/toolu_2`, ...both]);
+      assert.deepEqual([r.secs, r.beforeStart], [5, want]);
+    }
+  });
+
   test("a start is its own agent's call's, where a subagent's has the same id", () => {
     const sid = sidOf(902);
     put(

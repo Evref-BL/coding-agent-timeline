@@ -1294,7 +1294,7 @@ class TurnOf {
   private tasks = new Map<string, number>();
   /** The turns the reference names, by their own id. */
   private named = new Set<string>();
-  private readonly starts = new StartsRead();
+  readonly starts = new StartsRead();
 
   constructor(id: string | null, agent = "") {
     this.id = id;
@@ -1667,6 +1667,8 @@ function amongCopies(src: SessionSource, look: Looking): Located {
         b.x.turn.records.length - a.x.turn.records.length ||
         a.i - b.i,
     );
+  // What the copies say of a start is told together, as calls tells it.
+  for (const { turn } of got) if (turn !== best.x.turn) best.x.turn.starts.join(turn.starts);
   const also = files.filter((f) => f !== best.x.turn.target!.locator);
   return { ...best.x, ...(best.x.src.id === src.id && { src }), ...(also.length && { also }) };
 }

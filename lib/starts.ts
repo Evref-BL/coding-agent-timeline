@@ -43,11 +43,7 @@ export class StartsRead {
   /** Takes a start, or a call; any other record says nothing of a start. */
   see(r: SourceRecord): void {
     if (r.type === "start") {
-      if (r.call === null || r.t === null) return;
-      const key = `${r.session}\0${r.agent}\0${r.call}`,
-        had = this.starts.get(key);
-      if (had === undefined) this.starts.set(key, { t: r.t, tool: r.tool });
-      else if (had && (had.t !== r.t || had.tool !== r.tool)) this.starts.set(key, null);
+      if (r.call !== null && r.t !== null) this.start(`${r.session}\0${r.agent}\0${r.call}`, { t: r.t, tool: r.tool });
     } else if (r.type === "call" && r.id !== null) {
       // Two calls of one id: a start names neither.
       const key = `${r.session}\0${r.agent}\0${r.id}`,
@@ -55,6 +51,17 @@ export class StartsRead {
       if (had === undefined) this.made.set(key, r.t);
       else if (had !== r.t) this.starts.set(key, null);
     }
+  }
+
+  private start(key: string, s: { t: number; tool: string | null } | null): void {
+    const had = this.starts.get(key);
+    if (had === undefined || s === null) this.starts.set(key, s);
+    else if (had && (had.t !== s.t || had.tool !== s.tool)) this.starts.set(key, null);
+  }
+
+  /** Takes the starts read of another copy of the same sessions. */
+  join(other: StartsRead): void {
+    for (const [key, s] of other.starts) this.start(key, s);
   }
 
   /** A call's seconds either side of its start; null where no start is
