@@ -170,6 +170,43 @@ test("the page connects again by itself, and shows what happened meanwhile", asy
   await expect(page.locator(`tr[data-id="${lab.id}/b1"]`)).not.toHaveClass("runs");
 });
 
+test("a page whose machine slept asks again as it wakes", async ({ page }) => {
+  atWork();
+  await page.clock.install();
+  let streams = 0;
+  page.on("request", (r) => (streams += Number(r.url().includes("/events"))));
+  await page.goto(await serve());
+  await expect(page.locator(".card")).toHaveCount(2);
+  expect(streams).toBe(1);
+  // Hours go by at once: the stream it held may be dead, and says nothing.
+  await page.clock.fastForward("03:00:00");
+  await expect.poll(() => streams).toBe(2);
+  await expect(status(page)).toHaveText("Live");
+  await expect(page.locator(".card")).toHaveCount(2);
+});
+
+test("a page kept hidden lets the server rest, and is back as it is looked at", async ({ page }) => {
+  atWork();
+  await page.clock.install();
+  let open = 0;
+  page.on("request", (r) => (open += Number(r.url().includes("/events"))));
+  page.on("requestfailed", (r) => (open -= Number(r.url().includes("/events"))));
+  await page.goto(await serve());
+  await expect(page.locator(".card")).toHaveCount(2);
+  const hide = (hidden: boolean) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await hide(true);
+  expect(open).toBe(1);
+  await page.clock.runFor(61_000);
+  await expect.poll(() => open).toBe(0);
+  machine.claude("shop", "Make the import faster").prompt("Make the import faster");
+  await hide(false);
+  await expect(page.locator(".card")).toHaveCount(3);
+});
+
 test("an address with a wrong key, or none, says so and shows nothing", async ({ page }) => {
   atWork();
   const url = await serve();

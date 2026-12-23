@@ -2,6 +2,7 @@
 // agents work, and that it stops when no page looks; and its bundle, which
 // is apart from the timeline's.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -161,6 +162,51 @@ test("its key and port are the same when it is started again, and it ends cleanl
     const file = kept.find((f) => f.endsWith("live.key"))!;
     assert.equal(fs.statSync(path.join(dir, "cache", file)).mode & 0o777, 0o600);
   }
+});
+
+/** The command itself: what it printed, once it did or ended. */
+async function command(args: string[]) {
+  const child = spawn(
+    process.execPath,
+    [path.resolve(import.meta.dirname, "../bin/coding-agent-timeline.ts"), ...args],
+    {
+      cwd: dir,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let out = "";
+  for (const stream of [child.stdout, child.stderr])
+    stream.setEncoding("utf8").on("data", (chunk: string) => (out += chunk));
+  let code: number | null | undefined;
+  child.once("close", (c) => (code = c));
+  await until(() => code !== undefined || /#key=\S+\s/.test(out), "the command says nothing");
+  return { child, out: () => out, code: () => code };
+}
+
+test("the command prints its address, and ends as it is told while a page looks", async () => {
+  const running = await command(["live", "--port", "0"]);
+  const url = /http:\S+/.exec(running.out())![0];
+  const page = looks(url.replace("/#key=", "/events?key="));
+  await until(() => page.words.length > 0, "the page was not told");
+  // Another on the same port says why it cannot.
+  const { port } = new URL(url);
+  const second = await command(["live", "--port", port]);
+  assert.equal(second.code(), 1);
+  assert.match(second.out(), new RegExp(port));
+  running.child.kill("SIGTERM");
+  await page.end;
+  await until(() => running.code() !== undefined, "it does not end");
+  // Windows ends a process without telling it.
+  if (process.platform !== "win32") assert.equal(running.code(), 0, running.out());
+});
+
+test("an option that the command took while it served the timeline says where it went", async () => {
+  const since = await command(["live", "--since", "2026-12-18"]);
+  assert.equal(since.code(), 2);
+  assert.match(since.out(), /page --follow takes it/);
+  const other = await command(["live", "--nope"]);
+  assert.equal(other.code(), 2);
+  assert.match(other.out(), /--nope is not an option of live/);
 });
 
 test("a session's timeline is served beside it, with the same key", async () => {
