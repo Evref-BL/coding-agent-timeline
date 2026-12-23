@@ -148,6 +148,8 @@ export class LiveMachine {
     const file = path.join(folder, `rollout-${t.slice(0, 19).replace(/:/g, "-")}-${id}.jsonl`);
     const r = new Rollout(id);
     let turn = 0;
+    /** The calls to a server's tools. */
+    const asked = new Map<string, { server: string; tool: string }>();
     const flush = () => this.add(file, r.lines.splice(0));
     r.add(
       t,
@@ -180,9 +182,18 @@ export class LiveMachine {
         // As the live page and the timeline read a server's tool.
         const [, server, tool] = /^(mcp__.+__)(.+)$/.exec(name) ?? [];
         r.call(this.at(), call, tool ?? name, input, server);
+        if (server) asked.set(call, { server: server.slice("mcp__".length, -2), tool });
         flush();
       },
       answer: (call, words, failed = false) => {
+        // How a server's tool ended is in an item of its own, before its answer.
+        const to = asked.get(call);
+        if (to) {
+          const status = failed ? "failed" : "completed";
+          r.done(this.at(), `${id}-${turn}`, { type: "McpToolCall", id: call, ...to, status });
+          r.output(this.at(), call, [{ type: "text", text: words }]);
+          return flush();
+        }
         r.output(this.at(), call, `Process exited with code ${failed ? 1 : 0}\nOutput:\n${words}`);
         flush();
       },

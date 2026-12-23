@@ -203,6 +203,12 @@ test("a call a plugin tells first is the transcript's, once it is written", asyn
   await look();
   assert.equal(page.calls[`${a.id}/q2`].uses, "stores/databases/orders");
   assert.equal(Object.keys(page.calls).length, 2);
+
+  // How it ended is the transcript's word, a failure too.
+  machine.answered("orders", "q2");
+  a.answer("q2", "Error: no such table", true);
+  await look();
+  assert.equal(page.calls[`${a.id}/q2`].ok, false);
 });
 
 test("what is not written is not known, and no end is made up", async () => {
