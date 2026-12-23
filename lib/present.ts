@@ -68,8 +68,8 @@ const words = (input: unknown, keys: readonly string[]): string | null => {
 };
 
 /** What a transcript's call asks of the plugins' resources: its tool, as its
- * server names it, and the resource it names, by the plugin that knows; null
- * where the plugin says that it names none. */
+ * server names it, and the resource it names, by each plugin whose tool it may
+ * be; null where none is known. */
 interface Asks {
   tool: string;
   names: Map<string, string | null>;
@@ -294,7 +294,7 @@ export class Recorder {
     }
     const names: Asks["names"] = new Map();
     for (const p of this.plugins) {
-      const resource = p.resourceOf?.(name, r.input);
+      const resource = p.resourceOf ? p.resourceOf(name, r.input) : null;
       if (resource !== undefined) names.set(p.NAME, resource);
     }
     this.asks.set(id, { tool: name.split("__").at(-1)!, names });
@@ -390,7 +390,11 @@ export class Recorder {
 
   /** A plugin has not told for a while: what its resources do is not known. */
   untold(plugin: Plugin): void {
-    for (const x of this.told.values()) if (x.plugin === plugin.NAME) this.end(x);
+    for (const x of this.told.values())
+      if (x.plugin === plugin.NAME) {
+        x.is = { ...x.is, running: false };
+        this.end(x);
+      }
     this.forget(plugin, new Set());
   }
 
@@ -438,7 +442,8 @@ export class Recorder {
     const { tool, names } = this.asks.get(c.id)!;
     if (tool !== x.is.tool || this.now.actors[c.actor]?.session !== x.session) return null;
     if (c.t > x.is.t + APART || x.is.t > (c.end ?? at) + APART) return null;
-    const name = names.get(x.plugin) ?? null;
+    const name = names.get(x.plugin);
+    if (name === undefined) return null;
     return name === null ? "unnamed" : name === x.name || name === x.key ? "named" : null;
   }
 

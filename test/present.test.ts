@@ -270,6 +270,17 @@ for (const host of ["claude", "codex"] as const)
           assert.equal(Object.keys(page.calls).length, 2);
         });
 
+test("a call of another server's tool of the same name is not the plugin's", async () => {
+  machine.database("orders");
+  const a = machine.claude("shop");
+  a.prompt("Count the orders");
+  a.call("c1", "mcp__library__query", { text: "select count" });
+  machine.asked("orders", a, "q1", "query");
+  await look();
+  assert.equal(page.calls[`${a.id}/c1`].uses, null);
+  assert.equal(Object.keys(page.calls).length, 2);
+});
+
 test("where the calls do not say which resource each uses, none is given another's", async () => {
   machine.database("orders");
   machine.database("prices");
@@ -358,6 +369,8 @@ test("a plugin that no longer answers leaves nothing said to go on", async () =>
   await new Promise(setImmediate);
   assert.ok(runs(recorder.now.calls[call.id]), "it may be slow");
   void look(10);
+  await new Promise(setImmediate);
+  void look();
   await new Promise(setImmediate);
   assert.deepEqual([recorder.now.calls[call.id].lost, Object.keys(recorder.now.resources)], [true, []]);
 });
