@@ -279,9 +279,17 @@ let kept: { view: string; as: Arrangement; tight: number } | null = null;
 /** The layout: arranged as it was while that fits, so that the cards stay in
  * their places. One that says more, or is wider, is taken once it would have
  * fitted for a while. */
-function arranged(view: string, at: number, ...of: [readonly Card[], readonly string[], number, number]): Layout {
+function arranged(
+  view: string,
+  at: number,
+  cards: readonly Card[],
+  resources: readonly string[],
+  w: number,
+  h: number,
+  used: number,
+): Layout {
   const had = kept?.view === view && at - kept.tight < ROOMIER ? kept : null;
-  const all = layout(...of, had?.as);
+  const all = layout(cards, resources, w, h, had?.as, used);
   kept = { view, as: all.arrangement, tight: had && all.roomier ? had.tight : at };
   return all;
 }
@@ -300,9 +308,11 @@ export function Stage() {
   const { cards, subagents } = sessions(),
     keep = touched.value,
     here = new Set(cards.map((c) => c.id));
-  const shown = resources.value.filter((r) =>
-    keep ? keep.resources.has(r.id) : r.running || r.sessions.some((s) => here.has(s)),
-  );
+  // Those the sessions here use come first: the others show while there is
+  // room for them.
+  const used = (r: Resource) => r.sessions.some((s) => here.has(s));
+  const running = resources.value.filter((r) => (keep ? keep.resources.has(r.id) : r.running || used(r)));
+  const shown = [...running.filter(used), ...running.filter((r) => !used(r))];
   const margin = size.w < 720 ? 12 : 20;
   const all = arranged(
     `${size.w} ${size.h} ${only.value ?? ""}`,
@@ -311,7 +321,9 @@ export function Stage() {
     shown.map((r) => r.id),
     Math.max(0, size.w - 2 * margin),
     Math.max(0, size.h - 2 * 8),
+    running.filter(used).length,
   );
+  const others = shown.filter((r) => !all.resources.has(r.id));
   const within = (id: string): Shown[] => {
     const s = actors.value.get(id);
     return s ? [s, ...(subagents.get(id) ?? [])] : [];
@@ -335,9 +347,20 @@ export function Stage() {
             <div class="person" style={place(all.person)}>
               You
             </div>
-            {shown.map((r) => (
-              <ResourceBox key={r.id} r={r} box={all.resources.get(r.id)!} low={all.low} using={everyone} />
-            ))}
+            {shown
+              .filter((r) => all.resources.has(r.id))
+              .map((r) => (
+                <ResourceBox key={r.id} r={r} box={all.resources.get(r.id)!} low={all.low} using={everyone} />
+              ))}
+            {all.others && (
+              <div
+                class="others text"
+                style={place(all.others.box)}
+                title={others.map((r) => names.value.get(r.id)).join("\n")}
+              >
+                {`+ ${all.others.count} more, not in use`}
+              </div>
+            )}
             {cards.map((c) => (
               <SessionCard
                 key={c.id}

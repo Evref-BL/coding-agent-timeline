@@ -49,6 +49,10 @@ export interface Plugin<F = unknown> {
   /** The state of its resources now, by their type's key, for the pages
    * served; null where it cannot tell. */
   now?(): Promise<ResourcesNow | null>;
+  /** The resource a call of its tools names, by the name `now` gives it; null
+   * where the call names none, undefined for a call of others' tools. The
+   * live page knows by it which call uses which resource, where two may. */
+  resourceOf?(name: string, inp: unknown): string | null | undefined;
   /** What one resource of each type `now` tells of is called, by the type's
    * key, for the live page: the key itself unless given. */
   RESOURCES?: Record<string, string>;

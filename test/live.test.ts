@@ -14,6 +14,7 @@ import { apply, nothing } from "../lib/now.ts";
 import type { Now, Word } from "../lib/now.ts";
 import type { Served } from "../lib/serve.ts";
 import { coreBuild, liveBuild } from "../scripts/build-page.ts";
+import type { Plugin } from "../lib/types.ts";
 import { LiveMachine } from "./fixture/live.ts";
 import { setEnv } from "./fixture/env.ts";
 
@@ -124,6 +125,37 @@ test("a page is sent the state as it opens, then each change", async () => {
     await other.until((now) => now.actors[b.id]);
     assert.deepEqual(other.now(), page.now());
     other.close();
+  } finally {
+    page.close();
+  }
+});
+
+test("a plugin that is slow, or never answers, holds up nothing", async () => {
+  machine.database("orders");
+  const a = machine.claude("shop");
+  a.prompt("Count the orders");
+  const { plugin: stores } = machine,
+    never: Plugin = { NAME: "never", LABEL: "Never", now: () => new Promise(() => {}) },
+    slow: Plugin = {
+      ...stores,
+      now: async () => {
+        await new Promise((done) => setTimeout(done, 1500));
+        return stores.now!();
+      },
+    };
+  const { origin, key } = await serve({ beside: [never, slow] });
+  const from = Date.now(),
+    page = looks(`${origin}/events?key=${key}`);
+  try {
+    await page.until((now) => now.actors[a.id]?.works);
+    a.call("c1", "Bash", { command: "npm test" });
+    await page.until((now) => now.calls[`${a.id}/c1`]);
+    a.answer("c1", "ok");
+    await page.until((now) => now.calls[`${a.id}/c1`].ok);
+    assert.ok(Date.now() - from < 1400, `${Date.now() - from} ms`);
+    assert.deepEqual(page.now().resources, {});
+    // What the slow one tells comes when it does.
+    await page.until((now) => now.resources["stores/databases/orders"]);
   } finally {
     page.close();
   }

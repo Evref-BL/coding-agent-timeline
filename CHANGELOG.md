@@ -17,5 +17,6 @@ what changed up to 0.12.0.
   is in view in the timeline's place, and **Film…** saves it as a video.
 - The timeline that grows shows new data without a jolt: the scroll, the
   replay and the tooltip stay as they are.
-- A plugin's `now()` can tell the calls that run on a resource, and
-  `RESOURCES` names its types of resources for the live page.
+- A plugin's `now()` can tell the calls that run on a resource, `resourceOf()`
+  says which resource a call names, and `RESOURCES` names its types of
+  resources for the live page.

@@ -124,7 +124,11 @@ what a plugin's `now()` tells, into events.
   a whole read gives. Claude Code's and Codex's do. A host without one is not
   on the live page.
 - A call that a plugin tells is the transcript's once it is written: they are
-  matched by their session, the tool's own name and their time.
+  matched by their session, the tool's own name, their time and the resource
+  that the plugin's `resourceOf` reads in the arguments. Where two calls may
+  use two resources and nothing tells them apart, neither is given one.
+- A plugin is asked by itself, and never waited for: what it tells comes as it
+  answers. After ten seconds without an answer, what it told is not known.
 - What no record tells is null and shows as not known.
 - What left is dropped: a list or a map that grows with time is a leak, and so
   is a transcript still followed. `probe:live -- soak` shows it: its processor

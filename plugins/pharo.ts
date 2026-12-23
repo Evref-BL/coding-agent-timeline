@@ -25,7 +25,8 @@
 // - resources(calls, t0): its resource types (see the note on the timeline's
 //   data), from the calls it kept fields of, in order: each {i, t, end, name,
 //   ok, project, cwd, fields}.
-// - now(): its resources as they are now, for the live page, or null.
+// - now(): its resources as they are now, for the live page, or null;
+//   resourceOf(name, arguments): the one a call of its tools names.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -389,6 +390,10 @@ export async function now(): Promise<ResourcesNow | null> {
   }
   return imagesNow(await new plexus.Images({ home: plexus.plexusHome() }).list());
 }
+
+/** The image a Pharo call names; null for the default one. */
+export const resourceOf = (name: string, inp: unknown): string | null | undefined =>
+  name.toLowerCase().includes("pharo") ? (callFields(name, inp)?.image ?? null) : undefined;
 
 /** What one of its resources is called. */
 export const RESOURCES = { images: "Pharo image" };

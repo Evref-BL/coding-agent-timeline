@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type http from "node:http";
+import { setTimeout as wait } from "node:timers/promises";
 import { loadConfig, loadPlugins, ensureTemplate } from "./build.ts";
 import { parseRef } from "./access.ts";
 import { growingHosts } from "./discovery.ts";
@@ -15,7 +16,7 @@ import { cacheDir } from "./forge-cache.ts";
 import type { Word } from "./now.ts";
 import { timelineApp, timelineFile } from "./page-server.ts";
 import type { TimelineApp } from "./page-server.ts";
-import { Recorder, Transcripts, toldBy } from "./present.ts";
+import { Asking, Recorder, Transcripts } from "./present.ts";
 import { Looking, isKey, keyGiven, listen, newKey, send } from "./serve.ts";
 import type { Served } from "./serve.ts";
 import type { Plugin } from "./types.ts";
@@ -41,6 +42,9 @@ export interface LiveOptions {
 /** The port it is served on, unless another is asked for: the same each time,
  * so that a page left open finds the server started again. */
 export const PORT = 4342;
+/** The most a page waits, as it opens, for what the plugins tell, in
+ * milliseconds: what comes later is an event, as all that follows. */
+const FIRST = 300;
 /** How often a page hears of the server at least, in seconds. */
 const WORD = 10;
 /** How long a session's timeline is kept for once no page looks at it, in
@@ -101,7 +105,8 @@ export async function serveLive(o: LiveOptions = {}): Promise<Served> {
   const every = o.every ?? 1000,
     now = o.now ?? (() => Date.now() / 1000);
   // What is followed, while a page looks and a while after.
-  let following: { recorder: Recorder; transcripts: Transcripts; ready: Promise<void> } | null = null,
+  let following: { recorder: Recorder; transcripts: Transcripts; asking: Asking; ready: Promise<unknown> } | null =
+      null,
     timer: NodeJS.Timeout | null = null,
     left = 0,
     spoke = 0,
@@ -111,39 +116,52 @@ export async function serveLive(o: LiveOptions = {}): Promise<Served> {
     if (!page) spoke = Date.now();
     pages.tell(JSON.stringify({ at: now(), ...word } satisfies Word), page);
   };
-  const look = async () => {
-    const { recorder, transcripts } = following!;
-    transcripts.look(now());
-    for (const [plugin, told] of await toldBy(plugins)) recorder.resources(plugin, told, now());
+  const failed = (e: unknown) => {
+    process.stderr.write(`live: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`);
+  };
+  /** Tells the pages what a recorder heard, at once: what is not told yet is
+   * never in the state that a page opens on. */
+  const tell = (recorder: Recorder) => {
     const events = recorder.take();
-    if (events.length) say({ events });
-    else if (Date.now() - spoke > WORD * 1000) say({});
+    if (events.length && following?.recorder === recorder) say({ events });
   };
   /** Looks again and again, until no page has looked for a while; then what
-   * was followed is let go. */
-  const round = async () => {
-    const from = Date.now();
+   * was followed is let go. Answers once the plugins have too, which the next
+   * look does not wait for. */
+  const round = (): Promise<void> => {
+    const from = Date.now(),
+      { recorder, transcripts, asking } = following!;
+    let asked = Promise.resolve();
     try {
-      await look();
+      transcripts.look(now());
+      asked = asking.ask(now, () => tell(recorder)).catch(failed);
     } catch (e) {
-      process.stderr.write(`live: ${(e as Error).stack ?? String(e)}\n`);
+      failed(e);
     }
+    tell(recorder);
+    if (Date.now() - spoke > WORD * 1000) say({});
     if (pages.size) left = Date.now();
     if (closed || Date.now() - left > (o.linger ?? 30_000)) {
       following = null;
       timer = null;
-      return;
+      return asked;
     }
     // No more than half of the time is spent looking.
     const took = Date.now() - from;
     timer = setTimeout(() => void round(), Math.max(every - took, took));
+    return asked;
   };
   const open = async (request: http.IncomingMessage, response: http.ServerResponse) => {
     left = Date.now();
     if (!following) {
       const recorder = new Recorder(plugins);
-      following = { recorder, transcripts: new Transcripts(recorder), ready: Promise.resolve() };
-      following.ready = round();
+      following = {
+        recorder,
+        transcripts: new Transcripts(recorder),
+        asking: new Asking(recorder, plugins),
+        ready: Promise.resolve(),
+      };
+      following.ready = Promise.race([round(), wait(FIRST, undefined, { ref: false })]);
     }
     const { recorder, ready } = following;
     // What is written so far is the state the page opens on.

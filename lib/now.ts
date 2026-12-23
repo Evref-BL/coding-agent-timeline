@@ -213,8 +213,14 @@ export function running(now: Now): Map<string, Call[]> {
 
 /** After how long without a word, in seconds, it is not known whether an
  * agent still works: a model may think for minutes, and a call may run for
- * longer, and writes nothing. */
-export const SILENT = { thinking: 10 * 60, calling: 60 * 60 };
+ * longer, and writes nothing. Nor, after a day, whether one that asked the
+ * person still waits. */
+export const SILENT = { thinking: 10 * 60, calling: 60 * 60, asking: 24 * 3600 };
+
+/** For how long an agent may write nothing before that says it no longer
+ * does what it did, given the calls it runs. */
+const silence = (calls: readonly Call[]): number =>
+  calls.some((c) => c.asks) ? SILENT.asking : calls.length ? SILENT.calling : SILENT.thinking;
 
 /** What an agent does: it works, waits for the person's answer, or rests; or
  * that is not known, as of one whose host was stopped, which writes nothing. */
@@ -222,16 +228,19 @@ export type Standing = "works" | "asks" | "rests" | "unknown";
 
 export function standing(a: Actor, calls: readonly Call[], at: number): Standing {
   if (a.works === false) return "rests";
+  if (at - a.last > silence(calls)) return "unknown";
   if (calls.some((c) => c.asks)) return "asks";
-  const silent = at - a.last;
-  if (a.works === null || silent > (calls.length ? SILENT.calling : SILENT.thinking)) return "unknown";
-  return "works";
+  return a.works === null ? "unknown" : "works";
 }
 
-/** After how long at rest, in seconds, an agent steps back, and leaves; one
- * of which nothing is known leaves as one at rest does. */
-export const QUIET = { back: 60, session: 20 * 60, subagent: 2 * 60 };
+/** For how long, in seconds, an agent has been at rest, or not known to work;
+ * 0 for one that works or asks. */
+export function idle(a: Actor, calls: readonly Call[], at: number): number {
+  const is = standing(a, calls, at);
+  if (is === "works" || is === "asks") return 0;
+  // One whose silence says that it is not known was taken to work until then.
+  return at - a.last - (is === "unknown" && a.works ? silence(calls) : 0);
+}
 
-/** Whether an agent at rest, or not known to work, is quiet: for a while. */
-export const quiet = (a: Actor, is: Standing, at: number): boolean =>
-  (is === "rests" || is === "unknown") && at - a.last > QUIET.back;
+/** After how long idle, in seconds, an agent steps back, and leaves. */
+export const QUIET = { back: 60, session: 20 * 60, subagent: 2 * 60 };

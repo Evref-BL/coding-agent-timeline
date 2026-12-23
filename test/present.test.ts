@@ -8,15 +8,22 @@ import { afterEach, before, beforeEach, test } from "node:test";
 import { tailOf } from "../lib/discovery.ts";
 import { claude } from "../lib/hosts/claude.ts";
 import { codex } from "../lib/hosts/codex.ts";
-import { apply, nothing, runs, running, standing } from "../lib/now.ts";
+import { QUIET, apply, nothing, runs, running, standing } from "../lib/now.ts";
 import type { Event, Now } from "../lib/now.ts";
-import { CALLS_KEPT, Recorder, Transcripts, toldBy } from "../lib/present.ts";
+import { Asking, CALLS_KEPT, Recorder, Transcripts } from "../lib/present.ts";
 import type { SourceRecord } from "../lib/sources.ts";
+import type { Plugin } from "../lib/types.ts";
 import { LiveMachine, QUERY } from "./fixture/live.ts";
 import type { LiveAgent } from "./fixture/live.ts";
 import { setEnv } from "./fixture/env.ts";
 
-let dir: string, machine: LiveMachine, recorder: Recorder, transcripts: Transcripts, undo: () => void, t: number;
+let dir: string,
+  machine: LiveMachine,
+  recorder: Recorder,
+  transcripts: Transcripts,
+  asking: Asking,
+  undo: () => void,
+  t: number;
 /** What a page that was sent every event holds. */
 let page: Now;
 
@@ -28,14 +35,20 @@ beforeEach(() => {
   t = Date.now() - 60_000;
   machine = new LiveMachine(dir, () => t);
   undo = setEnv(machine.env);
-  recorder = new Recorder([machine.plugin]);
-  transcripts = new Transcripts(recorder);
-  page = nothing();
+  open();
 });
 afterEach(() => {
   undo();
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+/** Starts to look, as the server does for a page that opens. */
+function open(plugin: Plugin = machine.plugin): void {
+  recorder = new Recorder([plugin]);
+  transcripts = new Transcripts(recorder);
+  asking = new Asking(recorder, [plugin]);
+  page = nothing();
+}
 
 /** Looks `after` seconds later, and answers the events, which the page
  * applied to what it held. */
@@ -44,7 +57,10 @@ async function look(after = 1): Promise<Event[]> {
   // Sessions are looked for less often than read: here, each time.
   (transcripts as unknown as { found: number }).found = 0;
   transcripts.look(t / 1000);
-  for (const [plugin, told] of await toldBy([machine.plugin])) recorder.resources(plugin, told, t / 1000);
+  await asking.ask(
+    () => t / 1000,
+    () => {},
+  );
   const events = JSON.parse(JSON.stringify(recorder.take())) as Event[];
   for (const e of events) apply(page, e);
   assert.deepEqual(page, JSON.parse(JSON.stringify(recorder.now)), "the page holds what the server does");
@@ -211,6 +227,141 @@ test("a call a plugin tells first is the transcript's, once it is written", asyn
   assert.equal(page.calls[`${a.id}/q2`].ok, false);
 });
 
+for (const host of ["claude", "codex"] as const)
+  for (const [first, then] of [
+    ["orders", "prices"],
+    ["prices", "orders"],
+  ])
+    for (const together of [true, false])
+      for (const seen of ["before", "after"] as const)
+        test(`${host}: of two calls of one message, on ${first} then ${then}, ${together ? "run at once" : "one after the other"}, told ${seen} their transcript, each has its own`, async () => {
+          machine.database("orders");
+          machine.database("prices");
+          const a = machine[host]("shop"),
+            uses = (id: string) => page.calls[`${a.id}/${id}`].uses;
+          a.prompt("Count both");
+          await look();
+          const [q1, q2] = [`stores/databases/${first}`, `stores/databases/${then}`];
+          const written = () => {
+            a.call("q1", QUERY, { sql: "select 1", database: first });
+            a.call("q2", QUERY, { sql: "select 1", database: then });
+          };
+          if (seen === "after") written();
+          machine.asked(first, a, "q1", "query");
+          if (together) machine.asked(then, a, "q2", "query");
+          await look();
+          if (seen === "before") {
+            // The host dates them as the model made them.
+            t -= 1000;
+            written();
+            t += 1000;
+            await look();
+          }
+          assert.deepEqual([uses("q1"), uses("q2")], [q1, together ? q2 : null]);
+          await look(5);
+          machine.answered(first, "q1");
+          if (!together) machine.asked(then, a, "q2", "query");
+          await look(5);
+          machine.answered(then, "q2");
+          a.answer("q1", "1");
+          a.answer("q2", "1");
+          await look();
+          assert.deepEqual([uses("q1"), uses("q2")], [q1, q2]);
+          assert.equal(Object.keys(page.calls).length, 2);
+        });
+
+test("where the calls do not say which resource each uses, none is given another's", async () => {
+  machine.database("orders");
+  machine.database("prices");
+  const a = machine.claude("shop"),
+    uses = () => Object.values(page.calls).map((c) => c.uses);
+  a.prompt("Count both");
+  a.call("q1", QUERY, { sql: "select 1" });
+  a.call("q2", QUERY, { sql: "select 1" });
+  await look();
+  machine.asked("prices", a, "q2", "query");
+  await look();
+  assert.deepEqual(uses(), [null, null], "either may be the one told");
+  machine.asked("orders", a, "q1", "query");
+  await look();
+  assert.deepEqual(uses(), [null, null]);
+  for (const [id, on] of [
+    ["q1", "orders"],
+    ["q2", "prices"],
+  ]) {
+    machine.answered(on, id);
+    a.answer(id, "1");
+  }
+  await look(10);
+  // Both on one: which is which changes nothing.
+  a.call("q3", QUERY, { sql: "select 1" });
+  a.call("q4", QUERY, { sql: "select 1" });
+  machine.asked("orders", a, "q3", "query");
+  machine.asked("orders", a, "q4", "query");
+  await look();
+  assert.deepEqual(uses(), [null, null, "stores/databases/orders", "stores/databases/orders"]);
+});
+
+test("a plugin's call whose end is not known is as old as it is, and what left is not told again", async () => {
+  const a = machine.claude("shop");
+  a.prompt("Count the orders");
+  await look();
+  const at = t / 1000,
+    told = (calls: { t: number; end?: number }[]): Plugin => ({
+      ...machine.plugin,
+      now: () =>
+        Promise.resolve({
+          databases: [
+            {
+              name: "orders",
+              running: true,
+              sessions: [a.session],
+              calls: calls.map((c) => ({ session: a.session, tool: "query", running: false, ...c })),
+            },
+          ],
+        }),
+    });
+  open(told([{ t: at - 3 * 86400 }, { t: at - 60 }]));
+  await look();
+  assert.deepEqual(
+    Object.values(page.calls).map((c) => [c.t, c.lost]),
+    [[at - 60, true]],
+  );
+  assert.equal(page.resources["stores/databases/orders"].last, at - 60);
+
+  // More than are kept: those past them go once.
+  open(told(Array.from({ length: CALLS_KEPT + 40 }, (_, i) => ({ t: at - 600 + i, end: at - 599 + i }))));
+  await look();
+  await look();
+  assert.equal(Object.keys(page.calls).length, CALLS_KEPT);
+  assert.deepEqual(await look(), []);
+});
+
+test("a plugin that no longer answers leaves nothing said to go on", async () => {
+  machine.database("orders");
+  const a = machine.codex("shop");
+  a.prompt("Count the orders");
+  await look();
+  machine.asked("orders", a, "q1", "query");
+  await look();
+  const { plugin } = machine;
+  let hears = false;
+  open({ ...plugin, now: () => (hears ? plugin.now!() : new Promise(() => {})) });
+  hears = true;
+  await look();
+  const [call] = Object.values(page.calls);
+  assert.ok(runs(call));
+  hears = false;
+  void look();
+  await new Promise(setImmediate);
+  void look(5);
+  await new Promise(setImmediate);
+  assert.ok(runs(recorder.now.calls[call.id]), "it may be slow");
+  void look(10);
+  await new Promise(setImmediate);
+  assert.deepEqual([recorder.now.calls[call.id].lost, Object.keys(recorder.now.resources)], [true, []]);
+});
+
 test("what is not written is not known, and no end is made up", async () => {
   const a = machine.claude("shop");
   a.prompt("Run the tests");
@@ -220,8 +371,16 @@ test("what is not written is not known, and no end is made up", async () => {
   await look(600);
   assert.equal(isNow(a), "works");
   await look(3100);
-  assert.equal(isNow(a), "unknown");
+  assert.deepEqual([isNow(a), agentOf(a).left], ["unknown", false]);
   assert.deepEqual([page.calls[`${a.id}/c1`].end, page.calls[`${a.id}/c1`].lost], [null, false]);
+  // It is said for a while, to a page opened then too; then it leaves.
+  const seen = page;
+  open();
+  await look();
+  assert.deepEqual([isNow(a), agentOf(a).left], ["unknown", false]);
+  assert.deepEqual(Object.keys(page.calls), Object.keys(seen.calls));
+  await look(QUIET.session);
+  assert.deepEqual([agentOf(a).left, page.calls[`${a.id}/c1`].lost], [true, true]);
   // Prompted again, its call is lost: how it ended was never written.
   t += 1000;
   a.prompt("Again, please");
@@ -238,6 +397,50 @@ test("a question to the person is waited for, and a stop is told as one", async 
   a.prompt("[Request interrupted by user]");
   await look();
   assert.deepEqual([isNow(a), agentOf(a).rested!.how, page.calls[`${a.id}/c1`].lost], ["rests", "stopped", true]);
+});
+
+for (const host of ["claude", "codex"] as const)
+  test(`${host}: a question waits for its answer for a day, on a page opened later too`, async () => {
+    const other = machine[host]("shop");
+    other.prompt("Read it");
+    other.done("Read.");
+    const a = machine[host]("shop");
+    a.prompt("Which one?");
+    const [tool, input] = host === "claude" ? ["AskUserQuestion", {}] : ["request_user_input", {}];
+    a.call("c1", tool, { ...input, questions: [{ question: "Red or blue?" }] });
+    await look();
+    for (const after of [62 * 60, 9 * 3600]) {
+      await look(after);
+      assert.deepEqual([isNow(a), agentOf(a).left], ["asks", false]);
+      open();
+      await look();
+      assert.deepEqual([isNow(a), agentOf(a).left], ["asks", false]);
+      assert.equal(agentOf(other), undefined);
+    }
+    // The person answers.
+    t += 1000;
+    a.answer("c1", "Red");
+    await look();
+    assert.equal(isNow(a), "works");
+    a.call("c2", tool, { ...input, questions: [{ question: "Which red?" }] });
+    await look(25 * 3600);
+    await look(QUIET.session);
+    assert.equal(agentOf(a).left, true);
+    open();
+    assert.deepEqual(await look(), []);
+  });
+
+test("a session whose subagent alone writes is there on a page opened later", async () => {
+  const a = machine.claude("shop");
+  a.prompt("Ask another");
+  const sub = a.subagent("s1", "Read it all", "Read all of it, and say what it holds.");
+  for (let i = 0; i < 4; i++) {
+    t += 1800_000;
+    sub.say(`Part ${i} is read.`);
+  }
+  await look();
+  assert.deepEqual(Object.keys(page.actors).sort(), [a.id, sub.id].sort());
+  assert.deepEqual([isNow(sub), agentOf(a).left], ["works", false]);
 });
 
 test("what is kept is bounded, however long a session works", async () => {

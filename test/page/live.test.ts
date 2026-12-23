@@ -112,6 +112,61 @@ test("a message is seen to go, from who sent it to who it is for", async ({ page
   await expect(page.locator(".message")).toHaveCount(0);
 });
 
+test("a call that a plugin told goes once, and so does its answer", async ({ page }) => {
+  machine.database("prices");
+  const lab = machine.codex("lab");
+  lab.prompt("Explain the prices");
+  await page.goto(await serve());
+  await expect(page.locator(".card")).toHaveCount(1);
+  await expect(page.locator(".message")).toHaveCount(0);
+  await page.evaluate(() => {
+    const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+    new MutationObserver((changes) => {
+      for (const c of changes)
+        for (const n of c.addedNodes)
+          if (n instanceof HTMLElement && n.classList.contains("message")) seen.push(n.className);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  // Its server hears of it and answers before the transcript has it.
+  machine.asked("prices", lab, "q1", "query");
+  await expect.poll(seen).toEqual(["message call"]);
+  machine.answered("prices", "q1");
+  await expect.poll(seen).toEqual(["message call", "message answer"]);
+  lab.call("q1", QUERY, { sql: "select 1", database: "prices" });
+  const row = page.locator(`tr[data-id="${lab.id}/q1"]`);
+  await expect(row).toHaveClass("runs");
+  await expect(row.locator(".on")).toHaveText("prices");
+  lab.answer("q1", "1");
+  await expect(row).toHaveClass("");
+  // One whose answer the transcript has first.
+  machine.asked("prices", lab, "q2", "query");
+  lab.call("q2", QUERY, { sql: "select 2", database: "prices" });
+  lab.answer("q2", "2");
+  machine.answered("prices", "q2");
+  await expect.poll(async () => (await seen()).length).toBe(4);
+  await expect(page.locator(".message")).toHaveCount(0);
+  expect((await seen()).sort()).toEqual(["message answer", "message answer", "message call", "message call"]);
+});
+
+test("the resources in use are in view, however many others run", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const agents = [machine.claude("shop", "Round the totals"), machine.codex("lab")];
+  for (const a of agents) a.prompt("Explain the failing build");
+  const databases = [
+    ...Array.from({ length: 40 }, (_, i) => ({ name: `a${i}`, running: true, sessions: [] })),
+    ...agents.map((a, i) => ({ name: `used ${i}`, running: true, sessions: [a.session] })),
+  ];
+  await page.goto(await serve(0, { ...machine.plugin, now: () => Promise.resolve({ databases }) }));
+  await expect(page.locator(".card")).toHaveCount(2);
+  const stage = await page.locator(".stage").evaluate((e) => [e.scrollHeight, e.clientHeight]);
+  expect(stage[0]).toBeLessThanOrEqual(stage[1]);
+  await expect(page.locator(".resource .name").first()).toHaveText("used 0");
+  await expect(page.locator(".resource .name").nth(1)).toHaveText("used 1");
+  const shown = await page.locator(".resource").count();
+  await expect(page.locator(".others")).toHaveText(`+ ${42 - shown} more, not in use`);
+});
+
 test("a click keeps what touches a session or a resource, by the pointer and by the keys", async ({ page }) => {
   const { shop } = atWork();
   await page.goto(await serve());

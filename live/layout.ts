@@ -77,6 +77,8 @@ export interface Layout {
   labels: { project: string; box: Box }[];
   person: Box;
   resources: Map<string, Box>;
+  /** Where the resources there is no room for are counted, and how many. */
+  others: { box: Box; count: number } | null;
   /** Whether the resources have one line. */
   low: boolean;
   /** The columns, from the left: where each stands, and how high up a line
@@ -156,16 +158,18 @@ function asKept(cards: readonly Card[], kept: Arrangement, most: number): Column
 
 /** Places `cards`, in their order, those of a project together, and
  * `resources`, in a picture `width` wide and, where all fit, no taller than
- * `height`; as in `kept`, where they fit so. */
+ * `height`; as in `kept`, where they fit so. The first `used` resources are
+ * always there, the others while there is room. */
 export function layout(
   cards: readonly Card[],
   resources: readonly string[],
   width: number,
   height: number,
   kept: Arrangement | null = null,
+  used = resources.length,
 ): Layout {
   const narrow = width < NARROW;
-  const hub = narrow ? hubRow(resources, width) : hubColumn(resources, height);
+  const hub = narrow ? hubRow(resources, used, width) : hubColumn(resources, used, height);
   const room = narrow ? Math.max(0, height - hub.h - LINES / 2) : height;
   const across = narrow ? width : width - HUB;
   // A column of cards takes the lines beside the hub with it, on each side
@@ -212,6 +216,7 @@ export function layout(
     labels: [],
     person: { ...hub.person, x: hub.person.x + hubAt },
     resources: new Map([...hub.resources].map(([id, b]) => [id, { ...b, x: b.x + hubAt }])),
+    others: hub.others && { ...hub.others, box: { ...hub.others.box, x: hub.others.box.x + hubAt } },
     low: hub.low,
     columns: [],
   };
@@ -237,24 +242,47 @@ export function layout(
 interface Hub {
   person: Box;
   resources: Map<string, Box>;
+  others: Layout["others"];
   h: number;
   low: boolean;
 }
 
+/** How many of `all` resources show in `room` places: the first `used`,
+ * whatever the room, and as many of the others as there are places for, the
+ * last one counting the rest. */
+const fitting = (all: number, used: number, room: number): number =>
+  all <= room ? all : Math.min(all, Math.max(used, room - 1));
+
+/** The resources that show, each at `at`, and the count of the others. */
+const placed = (
+  resources: readonly string[],
+  n: number,
+  at: (i: number) => Box,
+): Pick<Hub, "resources" | "others"> => ({
+  resources: new Map(resources.slice(0, n).map((id, i) => [id, at(i)])),
+  others: n < resources.length ? { box: at(n), count: resources.length - n } : null,
+});
+
 /** The hub as a column: the person, then the resources under them. */
-function hubColumn(resources: readonly string[], height: number): Hub {
+function hubColumn(all: readonly string[], used: number, height: number): Hub {
   const from = PERSON + 2 * GAP;
-  const low = from + resources.length * (RESOURCE.tall + GAP) - GAP > height;
+  const low = from + all.length * (RESOURCE.tall + GAP) - GAP > height;
   const each = low ? RESOURCE.low : RESOURCE.tall,
-    // Closer together, where even one line each does not fit.
-    step = Math.max(each + 2, Math.min(each + GAP, (height - from - each) / Math.max(1, resources.length - 1)));
-  const boxes = new Map(resources.map((id, i) => [id, { x: 0, y: from + i * step, w: HUB, h: each }]));
-  const h = resources.length ? from + (resources.length - 1) * step + each : PERSON;
-  return { person: { x: 0, y: 0, w: HUB, h: PERSON }, resources: boxes, h, low };
+    least = each + 2,
+    n = fitting(all.length, used, Math.floor((height - from - each) / least) + 1),
+    places = n + Number(n < all.length);
+  // Closer together, where even one line each does not fit.
+  const step = Math.max(least, Math.min(each + GAP, (height - from - each) / Math.max(1, places - 1)));
+  const boxes = placed(all, n, (i) => ({ x: 0, y: from + i * step, w: HUB, h: each }));
+  const h = all.length ? from + (places - 1) * step + each : PERSON;
+  return { person: { x: 0, y: 0, w: HUB, h: PERSON }, ...boxes, h, low };
 }
 
+/** The rows of a narrow picture's hub that resources not in use may fill. */
+const ROWS = 3;
+
 /** The hub as rows over the cards, the person first. */
-function hubRow(resources: readonly string[], width: number): Hub {
+function hubRow(all: readonly string[], used: number, width: number): Hub {
   const across = Math.max(1, Math.floor((width + GAP) / (150 + GAP))),
     w = (width - (across - 1) * GAP) / across;
   const at = (i: number): Box => ({
@@ -263,13 +291,10 @@ function hubRow(resources: readonly string[], width: number): Hub {
     w,
     h: PERSON,
   });
-  const last = at(resources.length);
-  return {
-    person: at(0),
-    resources: new Map(resources.map((id, i) => [id, at(i + 1)])),
-    h: last.y + last.h,
-    low: true,
-  };
+  const n = fitting(all.length, used, ROWS * across - 1),
+    boxes = placed(all, n, (i) => at(i + 1));
+  const last = at(n + Number(n < all.length));
+  return { person: at(0), ...boxes, h: last.y + last.h, low: true };
 }
 
 /** The line from a card, or a subagent's line in it, to a part of the hub;

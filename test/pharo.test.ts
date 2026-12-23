@@ -5,7 +5,16 @@ import path from "node:path";
 import test from "node:test";
 import type { Plugin } from "../lib/types.ts";
 import * as pharo from "../plugins/pharo.ts";
-import { callDetail, callFields, imagesNow, listing, now, resources, selectorOf } from "../plugins/pharo.ts";
+import {
+  callDetail,
+  callFields,
+  imagesNow,
+  listing,
+  now,
+  resourceOf,
+  resources,
+  selectorOf,
+} from "../plugins/pharo.ts";
 import type { PharoFields } from "../plugins/pharo.ts";
 import { withEnv } from "./fixture/env.ts";
 
@@ -53,6 +62,11 @@ test("a Pharo call keeps the image it names", () => {
   assert.deepEqual(callFields(tool("image_start"), { name: "dev" }), { image: "dev", all: false });
   assert.deepEqual(callFields(tool("image_stop"), { all: true }), { image: null, all: true });
   assert.equal(callFields("Read", {}), null);
+  // For the live page: none named is the default image, and a call of
+  // another's tools is none of its.
+  assert.equal(resourceOf(tool("tool_call"), { name: "test_run", image: "dev", arguments: {} }), "dev");
+  assert.equal(resourceOf(tool("test_run"), { classes: ["FooTest"] }), null);
+  assert.equal(resourceOf("Read", { image: "dev" }), undefined);
 });
 
 test("an image runs from its start to its stop, and takes the calls naming none", () => {

@@ -71,6 +71,27 @@ describe("the live page's picture", () => {
     assert.equal(more.cards.size, 80);
   });
 
+  test("resources not in use show while there is room, and are counted past it", () => {
+    const some = (n: number) => Array.from({ length: n }, (_, i) => `r${i}`);
+    const at = (n: number, used: number, width = 1400) => {
+      const all = layout(cards(2), some(n), width, 563, null, used);
+      check(all, width, `${n} resources, ${used} used`);
+      return all;
+    };
+    for (const width of [1400, 366]) {
+      const many = at(40, 2, width);
+      assert.ok(many.height <= 563);
+      assert.ok(many.resources.has("r0") && many.resources.has("r1"));
+      assert.equal(many.resources.size + many.others!.count, 40);
+      // All in use are there, however many.
+      assert.equal(at(40, 40, width).resources.size, 40);
+      assert.deepEqual([at(40, 30, width).resources.size, at(40, 30, width).others!.count], [30, 10]);
+      assert.equal(at(5, 0, width).others, null);
+    }
+    // One place counts the rest: it never counts one, which it could show.
+    for (let n = 1; n <= 40; n++) assert.notEqual(at(n, 1).others?.count, 1);
+  });
+
   test("a card says less only when it has to", () => {
     const detail = (n: number) => layout(cards(n), DATABASES, 1400, 563).detail;
     const all = Array.from({ length: 48 }, (_, i) => detail(i + 1));

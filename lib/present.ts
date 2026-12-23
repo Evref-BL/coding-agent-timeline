@@ -11,8 +11,8 @@ import { growing, labelOf, readerOf, refOf, tailOf } from "./discovery.ts";
 import { failMessage } from "./failures.ts";
 import type { Rest, Tail } from "./follow.ts";
 import { Diverged } from "./follow.ts";
-import { QUIET, SILENT, apply, nothing, quiet, running, runs, standing } from "./now.ts";
-import type { Actor, Event, Now, Resource, Said } from "./now.ts";
+import { QUIET, SILENT, apply, idle, nothing, running, runs, standing } from "./now.ts";
+import type { Actor, Call, Event, Now, Resource, Said } from "./now.ts";
 import type {
   CallRecord,
   MessageRecord,
@@ -23,7 +23,7 @@ import type {
 } from "./sources.ts";
 import { projectLabel } from "./transcripts.ts";
 import { brief, cut, isDict, oneLine } from "./text.ts";
-import type { Plugin, ResourcesNow } from "./types.ts";
+import type { Plugin, ResourceCall, ResourcesNow } from "./types.ts";
 
 /** How many calls are kept: the latest, and all that run. */
 export const CALLS_KEPT = 200;
@@ -44,6 +44,10 @@ const STILL = 30;
  * it just after. */
 const APART = 1;
 
+/** When a call a plugin tells last used its resource, at `at`: one that no
+ * longer runs, and whose end is not known, as it was made. */
+const usedAt = (c: ResourceCall, at: number): number => c.end ?? (c.running ? at : c.t);
+
 /** The start of a text, on one line. */
 const line = (text: string, n = SAID): string => brief(oneLine(cut(text, n * 2)), n);
 
@@ -63,6 +67,29 @@ const words = (input: unknown, keys: readonly string[]): string | null => {
   return null;
 };
 
+/** What a transcript's call asks of the plugins' resources: its tool, as its
+ * server names it, and the resource it names, by the plugin that knows; null
+ * where the plugin says that it names none. */
+interface Asks {
+  tool: string;
+  names: Map<string, string | null>;
+}
+
+/** A call a plugin tells. */
+interface Told {
+  plugin: string;
+  /** Its session's reference, and the resource it uses, by name and by id. */
+  session: string;
+  name: string;
+  key: string | undefined;
+  uses: string;
+  is: ResourceCall;
+  /** The transcript's call it was found to be; null until then. */
+  call: string | null;
+  /** The call shown for it while no transcript's may be it; null for none. */
+  row: string | null;
+}
+
 /** An agent whose records are read: its session's source, and its part. */
 export interface Agent {
   source: SessionSource;
@@ -80,18 +107,16 @@ export class Recorder {
   private sent: { from: string; call: string; text: string; t: number }[] = [];
   /** The names agents gave the subagents they started, by its session. */
   private readonly named = new Map<string, string>();
-  /** The plugins' calls known, by what tells each: its call here, whether a
-   * transcript told it yet, and its tool and session, to know it by. */
-  private readonly told = new Map<
-    string,
-    { call: string; own: boolean; uses: string; session: string; tool: string; t: number }
-  >();
-  /** The name of each call's tool as its server names it, for those that may
-   * be a plugin's. */
-  private readonly tools = new Map<string, string>();
+  /** The calls the plugins tell now, by what tells each apart. */
+  private readonly told = new Map<string, Told>();
+  /** What each call kept asks, for those that may be a plugin's. */
+  private readonly asks = new Map<string, Asks>();
+  /** The plugins that tell of their resources now. */
+  private readonly plugins: readonly Plugin[];
 
   constructor(plugins: readonly Plugin[] = []) {
     this.reads = callReader([...plugins]);
+    this.plugins = plugins.filter((p) => "now" in p);
   }
 
   /** The events since the last time it was asked. */
@@ -267,9 +292,12 @@ export class Recorder {
       this.sent = this.sent.filter((s) => t - s.t < SENT).slice(-100);
       this.sent.push({ from: a.id, call: id, text, t });
     }
-    const own = name.split("__").at(-1)!;
-    this.tools.set(id, own);
-    this.meet(id, own, a.session, t);
+    const names: Asks["names"] = new Map();
+    for (const p of this.plugins) {
+      const resource = p.resourceOf?.(name, r.input);
+      if (resource !== undefined) names.set(p.NAME, resource);
+    }
+    this.asks.set(id, { tool: name.split("__").at(-1)!, names });
   }
 
   /** The agent a call speaks to, where its arguments name one here. */
@@ -308,12 +336,12 @@ export class Recorder {
     const sessions = new Map(
       Object.values(this.now.actors).map((a) => [a.session.slice(a.session.indexOf(":") + 1), a.session]),
     );
-    const listed = new Set<string>();
+    const listed = new Set<string>(),
+      calls = new Set<string>();
     for (const [type, items] of Object.entries(told))
       for (const item of items) {
         const id = `${plugin.NAME}/${type}/${item.key ?? item.name}`;
-        const calls = item.calls ?? [];
-        const last = calls.reduce((m: number | null, c) => Math.max(m ?? 0, c.end ?? (c.running ? at : c.t)), null);
+        const last = (item.calls ?? []).reduce((m: number | null, c) => Math.max(m ?? 0, usedAt(c, at)), null);
         const here = item.sessions.flatMap((s) => sessions.get(s) ?? []);
         // One neither running nor used lately by who is here is not shown.
         if (!item.running && !(here.length && last !== null && at - last < QUIET.session)) continue;
@@ -328,80 +356,141 @@ export class Recorder {
         };
         const had = this.now.resources[id];
         if (!had || JSON.stringify(had) !== JSON.stringify(resource)) this.tell({ is: "resource", resource });
-        for (const c of [...calls].sort((a, b) => a.t - b.t)) {
-          const session = sessions.get(c.session);
-          if (session === undefined || at - (c.end ?? at) > QUIET.session) continue;
-          this.toldCall(`${id} ${c.session} ${c.tool} ${c.t}`, { ...c, session, uses: id }, at);
+        for (const is of item.calls ?? []) {
+          const session = sessions.get(is.session);
+          if (session === undefined || at - usedAt(is, at) > QUIET.session) continue;
+          let key = `${id} ${is.session} ${is.tool} ${is.t}`;
+          // Two may be made at once.
+          while (calls.has(key)) key += "+";
+          calls.add(key);
+          const x = this.told.get(key);
+          if (x) x.is = is;
+          else
+            this.told.set(key, {
+              plugin: plugin.NAME,
+              session,
+              name: item.name,
+              key: item.key,
+              uses: id,
+              is,
+              call: null,
+              row: null,
+            });
         }
       }
+    for (const [key, x] of this.told)
+      if (x.plugin === plugin.NAME && !calls.has(key)) {
+        // How one no longer told ended is not known.
+        this.end(x);
+        this.told.delete(key);
+      }
+    this.settle(at);
+    this.forget(plugin, listed);
+  }
+
+  /** A plugin has not told for a while: what its resources do is not known. */
+  untold(plugin: Plugin): void {
+    for (const x of this.told.values()) if (x.plugin === plugin.NAME) this.end(x);
+    this.forget(plugin, new Set());
+  }
+
+  private forget(plugin: Plugin, listed: ReadonlySet<string>): void {
     const gone = Object.keys(this.now.resources).filter((id) => id.startsWith(`${plugin.NAME}/`) && !listed.has(id));
     if (gone.length) this.tell({ is: "gone", actors: [], calls: [], resources: gone });
   }
 
-  /** A call a plugin tells: a transcript's, known by its session, its tool
-   * and its time, else one of its own until the transcript tells it. */
-  private toldCall(
-    key: string,
-    c: { session: string; tool: string; t: number; end?: number; running: boolean; ok?: boolean; uses: string },
-    at: number,
-  ): void {
-    const had = this.told.get(key);
-    if (!had) {
-      const taken = new Set([...this.told.values()].map((x) => x.call));
-      // Its transcript's, that ran then: the last made before it.
-      const same = Object.values(this.now.calls)
-        .filter(
-          (x) =>
-            !taken.has(x.id) &&
-            this.tools.get(x.id) === c.tool &&
-            this.now.actors[x.actor]?.session === c.session &&
-            x.t <= c.t + APART &&
-            c.t <= (x.end ?? at) + APART,
-        )
-        .sort((a, b) => b.t - a.t)[0];
-      const id = same?.id ?? `${c.session}/told ${key}`;
-      this.told.set(key, { call: id, own: !same, uses: c.uses, session: c.session, tool: c.tool, t: c.t });
-      if (same) return this.tell({ is: "tied", id, uses: c.uses });
+  /** The call shown for one a plugin told no longer runs, as far as is known. */
+  private end({ row }: Told): void {
+    const c = row === null ? undefined : this.now.calls[row];
+    if (c && runs(c)) this.tell({ is: "lost", id: c.id });
+  }
+
+  /** Finds which of the transcripts' calls each call that the plugins told
+   * is. Where two may be it and would use two resources, it is left not
+   * known, until more is told. One that no transcript told yet is shown by
+   * itself. */
+  private settle(at: number): void {
+    const open = [...this.told].filter(([, x]) => x.call === null).sort(([, x], [, y]) => x.is.t - y.is.t);
+    if (!open.length) return;
+    const taken = new Set([...this.told.values()].map((x) => x.call));
+    const free = Object.values(this.now.calls)
+      .filter((c) => !taken.has(c.id) && c.uses === null && this.asks.has(c.id))
+      .sort((a, b) => a.t - b.t);
+    // Those that name their resource, then those that do not.
+    for (const named of [true, false])
+      for (const [, x] of open) {
+        if (x.call !== null) continue;
+        const how = named ? "named" : "unnamed",
+          may = free.filter((c) => c.uses === null && this.mayBe(x, c, at) === how);
+        if (!may.length) continue;
+        const like = open.filter(([, y]) => y.call === null && may.some((c) => this.mayBe(y, c, at) === how));
+        // Another call may use another resource: one told, or one still to be.
+        if (like.some(([, y]) => y.uses !== x.uses) || (!named && like.length < may.length)) continue;
+        this.found(x, may[0]);
+      }
+    for (const [key, x] of open) if (x.call === null) this.show(key, x, free, at);
+  }
+
+  /** Whether a transcript's call may be the one a plugin told: of its session
+   * and its tool, it ran then. It names the resource, or none; one that
+   * names another is not it. */
+  private mayBe(x: Told, c: Call, at: number): "named" | "unnamed" | null {
+    const { tool, names } = this.asks.get(c.id)!;
+    if (tool !== x.is.tool || this.now.actors[c.actor]?.session !== x.session) return null;
+    if (c.t > x.is.t + APART || x.is.t > (c.end ?? at) + APART) return null;
+    const name = names.get(x.plugin) ?? null;
+    return name === null ? "unnamed" : name === x.name || name === x.key ? "named" : null;
+  }
+
+  private found(x: Told, c: Call): void {
+    // Its own row may have gone, past those kept.
+    if (x.row !== null && this.now.calls[x.row]) this.tell({ is: "same", id: x.row, call: c.id });
+    else this.tell({ is: "tied", id: c.id, uses: x.uses });
+    x.call = c.id;
+    x.row = null;
+  }
+
+  /** Shows a call a plugin told by itself, unless a transcript's in sight
+   * may be it: it is listed once. */
+  private show(key: string, x: Told, free: readonly Call[], at: number): void {
+    const { is } = x,
+      row = x.row === null ? undefined : this.now.calls[x.row];
+    if (free.some((c) => c.uses === null && this.mayBe(x, c, at))) {
+      if (row) this.tell({ is: "gone", actors: [], calls: [row.id], resources: [] });
+      x.row = null;
+      return;
+    }
+    // One that goes on after its plugin was silent runs again.
+    if (x.row === null || (row?.lost && is.running)) {
+      x.row = `${x.session}/told ${key}`;
       this.tell({
         is: "call",
         call: {
-          id,
-          actor: c.session,
-          tool: this.toolOf(c),
+          id: x.row,
+          actor: x.session,
+          tool: this.toolOf(is),
           detail: "",
-          t: c.t,
+          t: is.t,
           end: null,
           ok: null,
           asks: false,
           lost: false,
-          uses: c.uses,
+          uses: x.uses,
           to: null,
         },
       });
     }
-    const x = this.told.get(key)!;
-    const call = this.now.calls[x.call];
-    if (!x.own || !call || !runs(call)) return;
-    if (c.end !== undefined) this.tell({ is: "answer", id: x.call, t: c.end, ok: c.ok ?? null });
-    else if (!c.running) this.tell({ is: "lost", id: x.call });
+    const c = this.now.calls[x.row];
+    if (!c || c.end !== null) return;
+    if (is.end !== undefined) this.tell({ is: "answer", id: c.id, t: is.end, ok: is.ok ?? null });
+    else if (!is.running) this.end(x);
   }
 
   /** How a plugin's call names its tool: as the last call of that tool, of
    * whichever session, that a transcript told. */
-  private toolOf(c: { tool: string }): string {
-    const like = [...this.tools].findLast(([id, own]) => own === c.tool && this.now.calls[id])?.[0];
-    return like === undefined ? c.tool : this.now.calls[like].tool;
-  }
-
-  /** A transcript's call, which a plugin may have told before it. */
-  private meet(id: string, tool: string, session: string, t: number): void {
-    let best: { call: string; own: boolean; t: number } | null = null;
-    for (const x of this.told.values())
-      if (x.own && x.tool === tool && x.session === session && x.t >= t - APART) if (!best || x.t < best.t) best = x;
-    if (!best || !this.now.calls[best.call]) return;
-    this.tell({ is: "same", id: best.call, call: id });
-    best.call = id;
-    best.own = false;
+  private toolOf({ tool }: ResourceCall): string {
+    const like = [...this.asks].findLast(([id, x]) => x.tool === tool && this.now.calls[id])?.[0];
+    return like === undefined ? tool : this.now.calls[like].tool;
   }
 
   // --- Time -----------------------------------------------------------------
@@ -409,6 +498,7 @@ export class Recorder {
   /** What leaves as time passes, at `at`: agents quiet for long, and calls
    * past those kept, with the agents that only they kept. */
   pass(at: number): void {
+    this.settle(at);
     const calls = Object.values(this.now.calls);
     const open = running(this.now);
     const actors = Object.values(this.now.actors);
@@ -417,9 +507,12 @@ export class Recorder {
     for (const a of [...actors].sort((x, y) => y.id.length - x.id.length)) {
       if (a.left) continue;
       const wait = a.id === a.session ? QUIET.session : QUIET.subagent;
-      const is = standing(a, open.get(a.id) ?? [], at);
-      if (here.has(a.id) || !quiet(a, is, at) || at - a.last <= wait) here.add(a.id).add(a.session);
-      else this.tell({ is: "left", id: a.id });
+      if (here.has(a.id) || idle(a, open.get(a.id) ?? [], at) <= wait) here.add(a.id).add(a.session);
+      else {
+        // What it still ran is no longer followed.
+        this.lose(a);
+        this.tell({ is: "left", id: a.id });
+      }
     }
     const drop = calls
       .filter((c) => !runs(c) || this.now.actors[c.actor]?.left)
@@ -429,9 +522,8 @@ export class Recorder {
     const gone = actors.filter((a) => a.left && !kept.has(a.id)).map((a) => a.id);
     if (drop.length || gone.length)
       this.tell({ is: "gone", actors: gone, calls: drop.map((c) => c.id), resources: [] });
-    for (const c of drop) this.tools.delete(c.id);
+    for (const c of drop) this.asks.delete(c.id);
     for (const id of gone) this.named.delete(id);
-    for (const [key, x] of this.told) if (!this.now.calls[x.call]) if (at - x.t > QUIET.session) this.told.delete(key);
   }
 }
 
@@ -439,6 +531,13 @@ export class Recorder {
  * bytes: what its agent did last, and its title, which its host writes again
  * as it goes on. */
 export const LAST = 2 << 20;
+
+/** How much of the end of one is read to know whether it asks the person, in
+ * bytes: a question is the last its agent wrote. */
+const ASKED = 256 << 10;
+/** For how long after its last record an agent at work may be in the picture:
+ * then its silence says that it is not known, and it leaves. */
+const SEEN = SILENT.calling + QUIET.session;
 
 /** A transcript followed. */
 interface Followed {
@@ -488,28 +587,30 @@ export class Transcripts {
       this.closed.set(locator, at);
     }
     // One written no later than that is too old to be followed anyway.
-    for (const [locator, t] of this.closed) if (at - t > SILENT.calling) this.closed.delete(locator);
+    for (const [locator, t] of this.closed) if (at - t > SILENT.asking) this.closed.delete(locator);
   }
 
   /** Looks for the transcripts to follow. */
   private find(at: number): void {
     for (const source of growing()) {
-      // A session's own transcript is still while a subagent works for it.
-      if (at - source.updated > SUBAGENT_LOOKED) continue;
-      this.follow({ source, part: { id: "", locator: source.locator, run: null } }, source.updated, at);
-      for (const part of source.subagents) {
-        if (this.open.has(part.locator)) continue;
-        this.follow({ source, part }, changed(part.locator), at);
-      }
+      if (at - source.updated > SILENT.asking) continue;
+      // A session's own transcript is still while a subagent works for it. It
+      // is read before theirs: its calls say what each was started for.
+      const parts = at - source.updated > SUBAGENT_LOOKED ? [] : source.subagents,
+        written = parts.map((part) => changed(part.locator));
+      const own = { id: "", locator: source.locator, run: null };
+      this.follow({ source, part: own }, Math.max(source.updated, ...written), at);
+      parts.forEach((part, i) => this.follow({ source, part }, written[i], at));
     }
   }
 
   private follow(agent: Agent, updated: number, at: number): void {
-    const { locator } = agent.part;
-    if (this.open.has(locator) || at - updated > SILENT.calling || updated <= (this.closed.get(locator) ?? 0)) return;
+    const { source, part } = agent,
+      { locator } = part;
+    if (this.open.has(locator) || at - updated > SILENT.asking || updated <= (this.closed.get(locator) ?? 0)) return;
     let tail: Tail | null;
     try {
-      tail = tailOf(agent.source, agent.part, LAST);
+      tail = at - updated > SEEN && !asksNow(agent, at) ? null : tailOf(source, part, LAST);
     } catch {
       return; // Gone, or not readable: looked at again the next time.
     }
@@ -540,6 +641,19 @@ export class Transcripts {
   }
 }
 
+/** Whether an agent that wrote nothing for long waits for the person's answer. */
+function asksNow(agent: Agent, at: number): boolean {
+  const alone = new Recorder(),
+    tail = tailOf(agent.source, agent.part, ASKED);
+  tail?.more(
+    (r) => alone.record(agent, r),
+    (r) => alone.rest(agent, r),
+  );
+  const id = Recorder.refOf(agent),
+    a = alone.now.actors[id];
+  return a !== undefined && standing(a, running(alone.now).get(id) ?? [], at) === "asks";
+}
+
 /** A session last written longer ago than this, in seconds, has no subagent
  * looked at: one at work for it would have ended by then. */
 const SUBAGENT_LOOKED = 12 * 3600;
@@ -553,18 +667,49 @@ function changed(file: string): number {
   }
 }
 
-/** What the plugins tell now, asked together: one that cannot tell is left
- * to the transcripts. */
-export async function toldBy(plugins: readonly Plugin[]): Promise<[Plugin, ResourcesNow][]> {
-  const got = await Promise.all(
-    plugins.map(async (p): Promise<[Plugin, ResourcesNow][]> => {
-      try {
-        const now = (await p.now?.()) ?? null;
-        return now ? [[p, now]] : [];
-      } catch {
-        return [];
+/** After how long without an answer, in seconds, what a plugin told is no
+ * longer known. */
+const UNTOLD = 10;
+
+/** Asks the plugins what their resources do now, each by itself: one that is
+ * slow, or never answers, holds up neither the transcripts nor the others. */
+export class Asking {
+  private readonly recorder: Recorder;
+  private readonly each: { plugin: Plugin; asked: boolean; heard: number | null }[];
+
+  constructor(recorder: Recorder, plugins: readonly Plugin[]) {
+    this.recorder = recorder;
+    this.each = plugins.filter((p) => "now" in p).map((plugin) => ({ plugin, asked: false, heard: null }));
+  }
+
+  /** Asks each that answered since it was last asked, `now` giving the time;
+   * `told` hears of each answer once the recorder has it. The promise is kept
+   * once those asked have answered, or could not. */
+  async ask(now: () => number, told: () => void): Promise<void> {
+    const asked = this.each.map(async (x) => {
+      if (x.heard !== null && now() - x.heard > UNTOLD) {
+        x.heard = null;
+        this.recorder.untold(x.plugin);
       }
-    }),
-  );
-  return got.flat();
+      if (x.asked) return;
+      x.asked = true;
+      const resources = await this.hear(x.plugin);
+      x.asked = false;
+      if (!resources) return;
+      x.heard = now();
+      this.recorder.resources(x.plugin, resources, x.heard);
+      told();
+    });
+    await Promise.all(asked);
+  }
+
+  /** What a plugin tells; null where it cannot, which leaves its calls to the
+   * transcripts. */
+  private async hear(plugin: Plugin): Promise<ResourcesNow | null> {
+    try {
+      return (await plugin.now?.()) ?? null;
+    } catch {
+      return null;
+    }
+  }
 }

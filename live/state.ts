@@ -4,7 +4,7 @@
 // server, and opens another by itself once the server, the network or the
 // machine is back.
 import { computed, signal } from "@preact/signals";
-import { apply, nothing, quiet, running, standing } from "../lib/now.ts";
+import { QUIET, apply, idle, nothing, running, standing } from "../lib/now.ts";
 import type { Actor, Call, Event, Now, Standing, Word } from "../lib/now.ts";
 
 const keyOf = () => new URLSearchParams(location.hash.slice(1)).get("key") ?? "";
@@ -62,7 +62,7 @@ export const actors = computed((): Map<string, Shown> => {
       .map((actor) => {
         const calls = open.get(actor.id) ?? [],
           is = standing(actor, calls, at);
-        return [actor.id, { actor, is, quiet: quiet(actor, is, at), calls }];
+        return [actor.id, { actor, is, quiet: idle(actor, calls, at) > QUIET.back, calls }];
       }),
   );
 });
@@ -121,11 +121,22 @@ function send(out: Message[], t: number, m: Omit<Message, "n">): void {
   if (clock.value - t < FRESH && m.from !== m.to) out.push({ n: ++count, ...m });
 }
 
+/** The calls whose answer a plugin told, and showed, before the transcript
+ * writes it: it goes once. */
+const answered = new Set<string>();
+
 /** The messages an event says were sent, `now` being the state before it. */
 function sent(now: Now, e: Event, out: Message[]): void {
   const uses = (c: Call | undefined, resource: string) => {
     if (c) send(out, c.t, { from: c.actor, to: resource, what: "call", label: c.tool });
   };
+  const answers = ({ actor }: Call, resource: string, t: number, ok: boolean | null) =>
+    send(out, t, {
+      from: resource,
+      to: actor,
+      what: ok === false ? "failure" : "answer",
+      label: ok === false ? "failed" : "answer",
+    });
   switch (e.is) {
     case "said":
       if (e.said.who === "person") send(out, e.said.t, { from: PERSON, to: e.id, what: "prompt", label: "prompt" });
@@ -135,18 +146,27 @@ function sent(now: Now, e: Event, out: Message[]): void {
     case "call":
       if (e.call.uses) uses(e.call, e.call.uses);
       return;
-    case "tied":
-      if (e.uses) uses(now.calls[e.id], e.uses);
+    case "tied": {
+      const c = now.calls[e.id];
+      if (!c || !e.uses) return;
+      uses(c, e.uses);
+      // Answered before its resource was known.
+      if (c.end !== null) answers(c, e.uses, c.end, c.ok);
+      return;
+    }
+    case "same": {
+      const [told, c] = [now.calls[e.id], now.calls[e.call]];
+      if (!told?.uses || !c) return;
+      if (told.end !== null && c.end === null) answered.add(c.id);
+      if (told.end === null && c.end !== null) answers(c, told.uses, c.end, c.ok);
+      return;
+    }
+    case "gone":
+      for (const id of e.calls) answered.delete(id);
       return;
     case "answer": {
       const c = now.calls[e.id];
-      if (c?.uses)
-        send(out, e.t, {
-          from: c.uses,
-          to: c.actor,
-          what: e.ok === false ? "failure" : "answer",
-          label: e.ok === false ? "failed" : "answer",
-        });
+      if (c?.uses && !answered.delete(e.id)) answers(c, c.uses, e.t, e.ok);
       return;
     }
     case "rests": {
@@ -208,6 +228,7 @@ function open(): void {
       held.value = { now: word.now };
       hosts.value = word.hosts ?? [];
       messages.value = [];
+      answered.clear();
     }
     if (word.events) changed(word.events);
     tries = 0;

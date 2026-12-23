@@ -112,7 +112,7 @@ export class Work {
     const id = `call_${++this.n}`;
     let [tool, input]: [string, unknown] = ["", null];
     if (on) {
-      [tool, input] = [QUERY, { sql: this.pick(QUERIES) }];
+      [tool, input] = [QUERY, { sql: this.pick(QUERIES), database: on }];
       this.machine.asked(on, agent, id, "query");
     } else if (w.codex) [tool, input] = ["exec_command", { cmd: this.pick(COMMANDS) }];
     else

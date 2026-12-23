@@ -33,9 +33,13 @@ with Ctrl+C.
 - **The dot says what an agent does.** Blue: it works. Orange: it waits for
   your answer. Grey: it rests, or what it does is not known.
 - **What is quiet steps back.** A session at rest for a minute takes one line,
-  and a project where all is quiet goes after the others.
-  A session leaves the page 20 minutes after its last record, and a subagent leaves
-  after two minutes. A session comes back when it works again.
+  and a project where all is quiet goes after the others. A session leaves the
+  page after 20 minutes at rest, and a subagent after two minutes. A session
+  comes back when it works again.
+- **A session that waits for your answer stays** for a day, even if you open
+  the page later.
+- **The resources in use come first.** Other resources that run show below
+  them while there is room. The last line counts the rest.
 
 ## How many sessions fit
 
@@ -83,7 +87,9 @@ and reads only what was added.
 - **Resources come from plugins.** Without a plugin, the page shows sessions
   and calls only. A plugin can also know a call before the transcript does.
   With `--plugin pharo`, PLexus tells which images run and which calls they
-  answer. Install it beside the timeline:
+  answer. A plugin that is slow holds up nothing else. If it says nothing for
+  ten seconds, its resources leave the page until it answers. Install PLexus
+  beside the timeline:
 
   ```sh
   npm install --global @evref-bl/coding-agent-timeline @evref-bl/plexus
@@ -93,7 +99,8 @@ and reads only what was added.
   page says so. A call without an answer, in a turn that is over, shows
   **end not known**. An agent that writes nothing for ten minutes, or for one
   hour while a call runs, shows **not known if it works**: its host may have
-  been stopped.
+  been stopped. It leaves the page 20 minutes after that. When two calls run at
+  once and nothing says which resource each one uses, the page shows none.
 - **It opens on the last part of each transcript**, two megabytes of it. What
   happened before that is in the timeline.
 - **One agent shows its last words only.** If it writes two messages between

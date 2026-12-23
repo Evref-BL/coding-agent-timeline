@@ -11,6 +11,19 @@ import { Rollout, meta } from "./codex.ts";
 import { folderOf, session, text } from "./make.ts";
 import type { SessionWriter } from "./make.ts";
 
+/** When the transcripts of the machines were made, in milliseconds since
+ * 1970, by file. A session's records are told from those copied from another
+ * by it, and only macOS moves it back with a file's times. */
+const made = new Map<string, number>();
+const { statSync } = fs;
+const stat = (file: fs.PathLike, ...options: []) => {
+  const st = statSync(file, ...options) as fs.Stats | undefined,
+    t = made.get(String(file));
+  if (st && t !== undefined) st.birthtimeMs = t;
+  return st;
+};
+Object.assign(fs, { statSync: Object.assign(stat, statSync) });
+
 /** An agent of the machine: what it does is written in its transcript as it
  * is asked for, at the machine's time. */
 export interface LiveAgent {
@@ -59,8 +72,9 @@ export class LiveMachine {
   /** Adds lines to a transcript, last changed at the machine's time. */
   private add(file: string, lines: readonly unknown[]): void {
     fs.appendFileSync(file, lines.map((l) => JSON.stringify(l) + "\n").join(""));
-    const t = this.clock() / 1000;
-    fs.utimesSync(file, t, t);
+    const t = this.clock();
+    if (!made.has(file)) made.set(file, t);
+    fs.utimesSync(file, t / 1000, t / 1000);
   }
 
   /** A session of Claude Code's in the folder of `project`. */
@@ -239,6 +253,7 @@ export class LiveMachine {
     NAME: "stores",
     LABEL: "Stores",
     RESOURCES: { databases: "Database" },
+    resourceOf: (name, input) => (name === QUERY ? ((input as { database?: string }).database ?? null) : undefined),
     now: () =>
       Promise.resolve({
         databases: [...this.databases].map(([name, { running, calls }]) => ({
@@ -251,5 +266,6 @@ export class LiveMachine {
   };
 }
 
-/** The tool that asks a database, as each host writes its name. */
+/** The tool that asks a database, the one its `database` names, as each host
+ * writes its name. */
 export const QUERY = "mcp__stores__query";
