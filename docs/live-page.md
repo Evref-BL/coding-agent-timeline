@@ -3,7 +3,7 @@
 The live page shows what the coding agents of this machine do now: which
 sessions and subagents work, what each one runs, what they use, and who sends
 what to whom. It shows the present only. For the past, use the
-[timeline](reading-the-page.md).
+[timeline](reading-the-page.md), or [ask about it](investigating.md).
 
 ```sh
 coding-agent-timeline live                  # prints the address to open
