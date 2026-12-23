@@ -612,13 +612,14 @@ export class Transcripts {
   }
 
   /** The transcript a session goes on in, of its copies: the last written.
-   * Those of the others are left. */
+   * Those of the others are left. It began with the first of them: a copy
+   * is made after records it holds. */
   private latest(source: SessionSource): SessionSource {
     const copies = copiesOf(source);
     if (copies.length === 1) return source;
     const last = copies.reduce((a, b) => (b.updated > a.updated ? b : a));
     for (const c of copies) if (c !== last) for (const locator of locatorsOf(c)) this.open.delete(locator);
-    return last;
+    return { ...last, created: source.created };
   }
 
   private follow(agent: Agent, updated: number, at: number): void {

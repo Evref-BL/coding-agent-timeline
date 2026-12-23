@@ -542,6 +542,15 @@ test("a session copied to another home read is followed where it goes on, and is
     assert.deepEqual(Object.keys(page.actors), [a.id]);
     assert.equal(transcripts.size, 1);
     assert.deepEqual(Object.keys(page.calls).sort(), [`${a.id}/c1`, `${a.id}/c2`]);
+    // A copy made after the session's records holds them as its own: the
+    // session began with its first transcript.
+    t += 10_000;
+    fs.copyFileSync(copy, `${copy}.new`);
+    fs.renameSync(`${copy}.new`, copy);
+    fs.utimesSync(copy, t / 1000, t / 1000);
+    open();
+    await look();
+    assert.deepEqual(Object.keys(page.calls).sort(), [`${a.id}/c1`, `${a.id}/c2`]);
   } finally {
     chooseClaudeHomes(null);
   }
