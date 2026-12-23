@@ -6,14 +6,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { inWindow, isMissing, numbered, orMissing, personPrompt, scoped } from "./access.ts";
 import type { Found, Scope } from "./access.ts";
-import { discover, neededFor, readAll, readerOf } from "./discovery.ts";
+import { discover, homesChosen, neededFor, readAll, readerOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
 import { BuildError } from "./errors.ts";
 import { packageVersion } from "./package-version.ts";
 import { SESSION_ID } from "./data-rules.ts";
 import { CONTRACT, RECORD_TYPES } from "./record-format.ts";
 import type { RecordLine, SessionLine } from "./record-format.ts";
-import type { SourceRecord } from "./sources.ts";
+import type { HomeRead, SourceRecord } from "./sources.ts";
 import { lacksOf } from "./records.ts";
 import { firstText, floatText } from "./text.ts";
 
@@ -26,6 +26,8 @@ export interface RecordsAnswer {
   records: number;
   unreadable?: number;
   unnamed?: number;
+  /** The homes of Claude Code chosen, as a scope gives them. */
+  homes?: HomeRead[];
 }
 
 /** Writes each session in scope as `<host>/<id>.jsonl` in the folder `out`,
@@ -75,12 +77,14 @@ export function exportRecords(o: Scope & { out: string }): RecordsAnswer | Missi
     file.add(r);
   });
   (current as SessionFile | null)?.write();
+  const homes = homesChosen();
   return {
     out: o.out,
     sessions: files.size,
     records: [...files.values()].reduce((n, f) => n + f.records, 0),
     ...(got.failed.length && { unreadable: got.failed.length }),
     ...(active.size < inScope.length && { unnamed: inScope.length - active.size }),
+    ...(homes && { homes }),
   };
 }
 

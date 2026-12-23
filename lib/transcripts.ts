@@ -11,10 +11,11 @@ import { COMMIT_OUT, GIT_COMMIT } from "./git.ts";
 import { BuildError } from "./errors.ts";
 import { ALREADY_OPEN, MR_URL, OPENING, PR_URL, shortRepo } from "./forges.ts";
 import { opener } from "./shell.ts";
-import { discoverAll, filesOf, matching, readerOf, refOf, stored } from "./discovery.ts";
+import { discoverAll, filesOf, matching, readBy, readerOf, refOf } from "./discovery.ts";
 import { READERS } from "./hosts/index.ts";
 import { isRecordsSource, recordsReader } from "./records.ts";
 import type { Redactor } from "./redact.ts";
+import { copiesOf } from "./sources.ts";
 import type { Coverage, HostName, MessageRecord, Session, SessionSource, SourceRecord } from "./sources.ts";
 import { Pattern, cut, cutEnd, firstText, floatText, isDict, or, strip } from "./text.ts";
 import type { Call, Prompt, PromptKind, Result, Usage } from "./types.ts";
@@ -82,7 +83,7 @@ export function findSession(spec: string): SessionSource {
 
 /** Where the hosts keep their sessions, said in a few words. */
 export const placesOf = () => {
-  const homes = Object.values(READERS).map((r) => r.home());
+  const homes = Object.values(READERS).flatMap((r) => r.homes());
   return homes.length > 1 ? `${homes.slice(0, -1).join(", ")} or ${homes.at(-1)}` : homes.join("");
 };
 
@@ -101,7 +102,8 @@ export function recentSessions(n = 10): RecentSession[] {
     // Times, titles and projects: no record need be exact.
     const { sessions, prompts, coverage } = readTranscripts(batch, calls, { exact: false });
     for (const src of batch) {
-      const error = coverage.find((c) => c.locator === src.locator)?.error ?? null;
+      const own = new Set(copiesOf(src).map((c) => c.locator));
+      const error = coverage.find((c) => own.has(c.locator) && c.error !== null)?.error ?? null;
       if (error !== null) {
         // Its project unread, the end of the host's folder's name.
         found.push({ id: src.id, source: src, project: cutEnd(src.folder, 24), end: src.updated, title: "", error });
@@ -459,8 +461,7 @@ export function readTranscripts(
     const list = [...sources, ...others].filter((s) => readerOf(s) === reader);
     if (!list.length) continue;
     // A deep session's answers are read whole; the store keeps them lean.
-    const read =
-      (exact && deep === NONE && stored(reader, list, onRecord)) || reader.read(list, onRecord, undefined, { exact });
+    const read = readBy(reader, list, onRecord, { lean: exact && deep === NONE, exact });
     for (const [sid, s] of read.sessions) {
       known.set(sid, s);
       if (!s.source || !apart.has(s.source.locator)) sessions.set(sid, s);

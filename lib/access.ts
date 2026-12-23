@@ -34,6 +34,7 @@ import {
   discover,
   findSource,
   forksHolding,
+  homesChosen,
   narrowed,
   readAll,
   readWhole,
@@ -45,6 +46,7 @@ import { isPageLocator, isPageSource, lacksOnPage, pageHolding, readPage } from 
 import { lacksCounted, lacksOfAll, recordsFileOf, recordsHolding, recordsHosts, recordsWarnings } from "./records.ts";
 import type {
   CallRecord,
+  HomeRead,
   HostName,
   LineHolds,
   LineSelection,
@@ -56,7 +58,7 @@ import type {
   SourceRecord,
   SubagentSource,
 } from "./sources.ts";
-import { shortId } from "./sources.ts";
+import { copiesOf, locatorsOf, shortId } from "./sources.ts";
 import { cut, dumps, firstText, floatText, oneLine, strip } from "./text.ts";
 import { sessionsData } from "./build/sessions-data.ts";
 import type { ForgesTaken } from "./build/forges.ts";
@@ -444,6 +446,9 @@ export type ScopeAnswer = ScopeName & {
   sessions: number;
   current?: string;
   note?: string;
+  /** The homes of Claude Code chosen, where some were: what each holds, and
+   * why one could not be read. */
+  homes?: HomeRead[];
   /** What the page or the records files read do not hold. */
   lacks?: string[];
   /** The page's text that is not text, read as empty; what of the records
@@ -655,7 +660,10 @@ function unfiltered(scope: Scope, read: ReadInto, found: SessionSource[]): InSco
       sessions: [...known.values()].filter(
         (s): s is Found => s.source !== null && s.start !== null && ids.has(s.id) && keep(s),
       ),
-      failed: list.filter((s) => failed.has(s.locator)).map((s) => ({ source: s, error: failed.get(s.locator)! })),
+      failed: list.flatMap((source) => {
+        const at = copiesOf(source).find((c) => failed.has(c.locator));
+        return at ? [{ source, error: failed.get(at.locator)! }] : [];
+      }),
     };
   };
   if (scope.page !== undefined || scope.records !== undefined) {
@@ -789,11 +797,13 @@ export function currentOf(o: Scope, sessions: Found[]): Found | undefined {
 
 /** The scope as an answer names it. */
 export function scopeAnswer(got: InScope, sessions: number, current: Found | undefined): ScopeAnswer {
+  const homes = "page" in got.scope || "records" in got.scope ? null : homesChosen();
   return {
     ...got.scope,
     sessions,
     ...(current && { current: refOf(current.host, current.id) }),
     ...(got.note && { note: got.note }),
+    ...(homes && { homes }),
     ...(got.lacks && { lacks: got.lacks }),
     ...(got.warnings && { warnings: got.warnings }),
   };
@@ -843,7 +853,7 @@ export function originals(present: Set<string>, holderOf: Map<string, string>) {
 /** Where each transcript is, by the session it is of. */
 export function holders(found: readonly SessionSource[]) {
   const holderOf = new Map<string, string>();
-  for (const s of found) for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) holderOf.set(loc, s.id);
+  for (const s of found) for (const loc of locatorsOf(s)) holderOf.set(loc, s.id);
   return holderOf;
 }
 
@@ -1042,7 +1052,7 @@ export function search(o: SearchOptions): SearchAnswer | Missing {
     for (const s of found) {
       const reader = readerOf(s);
       if (!byReader.has(reader)) byReader.set(reader, wanted(reader));
-      for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) partOfReader.set(loc, byReader.get(reader)!);
+      for (const loc of locatorsOf(s)) partOfReader.set(loc, byReader.get(reader)!);
     }
     const got = scoped(
       o,
@@ -1095,6 +1105,9 @@ export interface SessionLine {
   turns: number;
   /** How many subagents it ran, each a transcript of its own. */
   subagents?: number;
+  /** How many transcripts hold its history, where several of the homes read
+   * do: what they share is counted once. */
+  copies?: number;
   /** The session it was forked from. */
   fork?: string;
   /** Why a part of its history that is here cannot be read, as of a thread
@@ -1154,6 +1167,7 @@ export function sessions(o: Scope & { limit?: number }): SessionsAnswer | Missin
         end: stamp(lastActive(s)),
         turns: turns.get(s.id) ?? 0,
         ...(s.source.subagents.length && { subagents: s.source.subagents.length }),
+        ...(s.source.copies && { copies: s.source.copies.length }),
         ...(s.fork && { fork: refOf(s.host, s.fork.session) }),
       },
     }));
@@ -1476,6 +1490,11 @@ export function holding(files: string[], needles: string[], host: HostName = "cl
   });
 }
 
+/** The transcripts of what a session is narrowed to, in each of its copies:
+ * the subagent's, or its own. */
+const wholeOf = (asked: SessionSource): string[] =>
+  copiesOf(asked).flatMap((c) => (asked.subagents.length ? c.subagents.map((a) => a.locator) : [c.locator]));
+
 /**
  * Reads a session, and one of its subagents' transcripts, handing the
  * records to `sink` and to `firsts`: the subagent's whole, or the session's
@@ -1489,17 +1508,18 @@ function readSession(
   full: boolean,
   firsts: Firsts,
 ): Read {
-  const whole = part ? part.locator : full ? src.locator : null;
+  const asked = narrowed(src, part);
+  const whole = new Set(part || full ? wholeOf(asked) : []);
   const got = readAll(
-    [narrowed(src, part)],
+    [asked],
     (r) => {
       firsts.add(r);
       sink.add(r);
     },
-    (loc) => loc === whole,
+    (loc) => whole.has(loc),
   );
-  for (const loc of [src.locator, part?.locator])
-    if (loc && got.failed.has(loc))
+  for (const loc of locatorsOf(asked))
+    if (got.failed.has(loc))
       throw new NotFound({
         ref: refOf(src.host, src.id, part?.id ?? ""),
         error: "unreadable",
@@ -1519,6 +1539,8 @@ interface Located {
   firsts: Firsts;
   /** The fork whose copy it was read from, where its own transcript is gone. */
   copy: SessionSource | null;
+  /** The other transcripts of its session that hold the record too. */
+  also?: string[];
 }
 
 /** Finds what a reference names, among this machine's sessions or a
@@ -1571,6 +1593,72 @@ function locate(
   }
   if (!id && !(agentId && firstTurn))
     return { src, session: undefined, part, agent: agentId, turn: null, firsts, copy: null };
+  const look: Looking = { given, ref, found, id, agentId, depth, place };
+  return src.copies ? amongCopies(src, look) : recordIn(src, look);
+}
+
+/** What a reference asks for in a session, as `locate` read it. */
+interface Looking {
+  given: string;
+  ref: ParsedRef;
+  found: SessionSource[];
+  id: string;
+  agentId: string;
+  depth: number;
+  place: Place;
+}
+
+/** What of a record is its evidence: what was said or asked, and when; and
+ * the answer of a call, null where its transcript holds none. */
+function evidenceOf(turn: TurnOf): { asked: string; answered: string | null } {
+  const t = turn.target!;
+  const answer = (r: ResultRecord) => JSON.stringify([r.t, r.outcome, r.content]);
+  if (t.type === "result") return { asked: "", answered: answer(t) };
+  if (t.type === "message") return { asked: JSON.stringify([t.t, t.role, t.kind, t.text]), answered: null };
+  const res = turn.records.find((r): r is ResultRecord => r.type === "result" && r.call === t.id);
+  return { asked: JSON.stringify([t.t, t.name, t.input]), answered: res ? answer(res) : null };
+}
+
+/** A record of a session that several transcripts hold: in the one that has
+ * most of its turn, its answer first, where those that hold it agree; a
+ * NotFound names them where they do not. */
+function amongCopies(src: SessionSource, look: Looking): Located {
+  const got: (Located & { turn: TurnOf })[] = [];
+  const missing: NotFound[] = [];
+  for (const c of copiesOf(src))
+    try {
+      if (isAgent(c, look.agentId) || !look.agentId) got.push(recordIn(c, look) as Located & { turn: TurnOf });
+    } catch (e) {
+      if (!(e instanceof NotFound)) throw e;
+      missing.push(e);
+    }
+  if (!got.length) throw missing.find((e) => e.missing.error === "unreadable") ?? missing[0];
+  const told = got.map((x) => evidenceOf(x.turn));
+  const files = [...new Set(got.map((x) => x.turn.target!.locator))];
+  const differ = (values: (string | null)[]) => new Set(values.filter((v) => v !== null)).size > 1;
+  if (differ(told.map((x) => x.asked)) || differ(told.map((x) => x.answered)))
+    throw new NotFound({
+      ref: look.given,
+      error: "ambiguous",
+      message: `${files.length} transcripts of session ${src.id} are here, and they tell this record differently: read the home of one alone`,
+      files,
+    });
+  const [best] = got
+    .map((x, i) => ({ x, i }))
+    .sort(
+      (a, b) =>
+        +(told[b.i].answered !== null) - +(told[a.i].answered !== null) ||
+        b.x.turn.records.length - a.x.turn.records.length ||
+        a.i - b.i,
+    );
+  const also = files.filter((f) => f !== best.x.turn.target!.locator);
+  return { ...best.x, ...(best.x.src.id === src.id && { src }), ...(also.length && { also }) };
+}
+
+/** A record in one transcript of its session, or in a subagent's of it. */
+function recordIn(src: SessionSource, { given, ref, found, id, agentId, depth, place }: Looking): Located {
+  const part = src.subagents.find((s) => s.id === agentId) ?? null;
+  const firsts = new Firsts();
   // An id as the host writes it, which a transcript that holds the record
   // holds as bytes: a session whose files, all read, hold none of it has no
   // record. One that cannot be read is read, to say so.
@@ -1649,17 +1737,19 @@ const callLines: LineSelection = () => (_line, holds) => holds === "response";
  * hold them. */
 function callsOf(src: SessionSource, part: SubagentSource | null): CallRecord[] {
   const calls: CallRecord[] = [];
-  const whole = part ? part.locator : src.locator;
+  const asked = narrowed(src, part);
+  const whole = new Set(wholeOf(asked));
   const got = readAll(
-    [narrowed(src, part)],
+    [asked],
     (r) => r.type === "call" && calls.push(r),
-    (loc) => (loc === whole ? callLines(loc) : false),
+    (loc) => (whole.has(loc) ? callLines(loc) : false),
   );
-  if (got.failed.has(whole))
+  const failed = [...whole].find((loc) => got.failed.has(loc));
+  if (failed)
     throw new NotFound({
       ref: refOf(src.host, src.id, part?.id ?? ""),
       error: "unreadable",
-      message: `the transcript of session ${src.id}${part ? `'s subagent ${part.id}` : ""} is here and cannot be read: ${got.failed.get(whole)}`,
+      message: `the transcript of session ${src.id}${part ? `'s subagent ${part.id}` : ""} is here and cannot be read: ${got.failed.get(failed)}`,
     });
   return calls;
 }
@@ -1726,7 +1816,7 @@ function fromCopies(found: SessionSource[], ref: ParsedRef, given: string): Loca
   );
   const t = turn.target;
   if (!t || !t.session.toLowerCase().startsWith(ref.session.toLowerCase())) throw new NotFound(missing);
-  const copy = holders.find((s) => s.locator === t.locator)!;
+  const copy = holders.find((s) => locatorsOf(s).includes(t.locator))!;
   return { src: copy, session: sessions.get(t.session), part: null, agent: t.agent, turn, firsts, copy };
 }
 
@@ -2148,6 +2238,9 @@ export interface ResolveAnswer {
   file: string;
   line?: number;
   copy?: string;
+  /** The other transcripts of its session that hold it, where its homes hold
+   * several. */
+  also?: string[];
 }
 
 /** The file a locator is of: a records file holds its subagents' records. */
@@ -2170,6 +2263,7 @@ export function resolve(given: string, o: Place = {}): ResolveAnswer | Missing {
         title: at.firsts.title(s, at.src.id, redact),
         turns: o.turns.length,
         file: fileOf(at.part ? at.part.locator : at.src.locator),
+        ...(at.src.copies && { also: wholeOf(narrowed(at.src, at.part)).slice(1) }),
       };
     }
     const t = at.turn.target!;
@@ -2208,6 +2302,7 @@ export function resolve(given: string, o: Place = {}): ResolveAnswer | Missing {
       file: fileOf(t.locator),
       line: t.line,
       ...(at.copy && { copy: refOf(host, at.copy.id) }),
+      ...(at.also && { also: at.also }),
     };
   });
 }

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, before, beforeEach, test } from "node:test";
-import { tailOf } from "../lib/discovery.ts";
+import { chooseClaudeHomes, tailOf } from "../lib/discovery.ts";
 import { claude } from "../lib/hosts/claude.ts";
 import { codex } from "../lib/hosts/codex.ts";
 import { QUIET, apply, nothing, runs, running, standing } from "../lib/now.ts";
@@ -508,3 +508,41 @@ for (const host of ["claude", "codex"] as const)
     await look();
     assert.deepEqual([agentOf(sub).left, isNow(sub)], [false, "works"]);
   });
+
+test("a session copied to another home read is followed where it goes on, and is one", async () => {
+  const other = path.join(dir, "other"),
+    a = machine.claude("shop"),
+    copy = path.join(other, path.relative(path.join(machine.root, ".claude"), a.file));
+  const to = (from: string, file: string) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.copyFileSync(from, file);
+    fs.utimesSync(file, t / 1000, t / 1000);
+  };
+  chooseClaudeHomes([path.join(machine.root, ".claude"), other]);
+  try {
+    a.prompt("Fix the price list");
+    a.call("c1", "Bash", { command: "npm test" });
+    to(a.file, copy);
+    t += 1000;
+    a.answer("c1", "ok");
+    await look();
+    assert.deepEqual(Object.keys(page.actors), [a.id]);
+    assert.equal(transcripts.size, 1);
+    assert.deepEqual(
+      Object.values(page.calls).map((c) => c.ok),
+      [true],
+    );
+    // It goes on in the copy.
+    const was = fs.readFileSync(a.file);
+    a.call("c2", "Bash", { command: "npm run lint" });
+    to(a.file, copy);
+    fs.writeFileSync(a.file, was);
+    fs.utimesSync(a.file, t / 1000 - 5, t / 1000 - 5);
+    await look();
+    assert.deepEqual(Object.keys(page.actors), [a.id]);
+    assert.equal(transcripts.size, 1);
+    assert.deepEqual(Object.keys(page.calls).sort(), [`${a.id}/c1`, `${a.id}/c2`]);
+  } finally {
+    chooseClaudeHomes(null);
+  }
+});

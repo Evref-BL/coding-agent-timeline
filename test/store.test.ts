@@ -16,6 +16,7 @@ import type { Given } from "../lib/ask.ts";
 import { readAll, stored } from "../lib/discovery.ts";
 import { READERS } from "../lib/hosts/index.ts";
 import { toolResult } from "../lib/mcp.ts";
+import { copiesOf } from "../lib/sources.ts";
 import type { HostName, Session, SessionSource, SourceReader, SourceRecord } from "../lib/sources.ts";
 import { packageVersion } from "../lib/package-version.ts";
 import {
@@ -196,14 +197,17 @@ function gathered(sources: SessionSource[]) {
 
 /** What a host's sessions are and hold, as its reader reads them all. */
 function readerSays(host: HostName): Gives {
-  const all = readers[host].discover(readers[host].home()),
+  const all = readers[host].discover().flatMap(copiesOf),
     g = gathered(all);
   return g.gives(readers[host].read(all, (r) => g.onRecord(lean(r))).sessions);
 }
 
 /** The same from the store, of the sessions `ids` take, else of all. */
 function storeSays(host: HostName, ids?: string[]): Gives {
-  const all = readers[host].discover(readers[host].home()).filter((s) => !ids || ids.includes(s.id)),
+  const all = readers[host]
+      .discover()
+      .filter((s) => !ids || ids.includes(s.id))
+      .flatMap(copiesOf),
     g = gathered(all);
   const got = stored(READERS[host], all, g.onRecord) ?? READERS[host].read(all, (r) => g.onRecord(lean(r)));
   return g.gives(got.sessions);
@@ -399,7 +403,7 @@ describe("the store", () => {
   test("gives what sessions are without their records", () => {
     const of = (onRecord: ((r: SourceRecord) => void) | null) =>
       HOSTS.flatMap((host) => {
-        const all = READERS[host].discover(READERS[host].home());
+        const all = READERS[host].discover();
         const { sessions } = readAll(all, onRecord, () => false, { lean: true });
         return all.map((s) => plain(sessions.get(s.id)));
       });
@@ -845,7 +849,7 @@ describe("the store", () => {
   });
 
   test("reads for a command asked while it hands on records without the store", () => {
-    const all = READERS.claude.discover(READERS.claude.home());
+    const all = READERS.claude.discover();
     let first = true,
       inner = 0,
       outer = 0;

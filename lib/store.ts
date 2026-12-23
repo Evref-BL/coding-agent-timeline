@@ -1196,13 +1196,14 @@ function gathered(
   }
 
   // What is kept of the host's sessions that are gone is dropped, below its
-  // home: a session given may be of another.
-  const home = path.join(reader.home(), path.sep);
+  // homes read: a session given may be of another, and what is kept of a
+  // home not read now stays for when it is.
+  const homes = reader.homes().map((home) => path.join(home, path.sep));
   const there = new Set([...filesOf.values()].flat());
   const forget = () => {
     if (!keeps) return;
     try {
-      s.forget(reader.host, (p) => p.startsWith(home) && !there.has(p) && !found.has(p));
+      s.forget(reader.host, (p) => homes.some((home) => p.startsWith(home)) && !there.has(p) && !found.has(p));
     } catch {
       // Dropped the next time.
     }

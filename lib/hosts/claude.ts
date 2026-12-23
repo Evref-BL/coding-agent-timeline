@@ -10,6 +10,7 @@ import { baseName } from "../calls.ts";
 import { textOf } from "../failures.ts";
 import type {
   Coverage,
+  HomeRead,
   HostChange,
   LineCalls,
   LineHolds,
@@ -24,7 +25,7 @@ import type {
   SourceRecord,
   SubagentSource,
 } from "../sources.ts";
-import { told } from "../sources.ts";
+import { copiesOf, locatorsOf, told } from "../sources.ts";
 import { Pattern, compareStrings, isDict, lstrip, or, show, strip, truthy } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
@@ -140,10 +141,46 @@ const isDir = (p: string) => {
   }
 };
 
-/** Where Claude Code keeps its sessions' folders. */
-export function projectsDir(): string {
-  return path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects");
+/** The homes a person chose to read, whole paths; null for Claude Code's own. */
+let chosenHomes: string[] | null = null;
+/** What the last discovery found in each home chosen. */
+let homesRead: HomeRead[] = [];
+
+/** Reads these homes in place of the one Claude Code uses here; null for that
+ * one again. `~/` starts the home folder's paths, as no shell may have read
+ * them. */
+function choose(homes: readonly string[] | null): void {
+  chosenHomes =
+    homes && homes.map((h) => path.resolve(/^~(?=$|[\\/])/.test(h) ? path.join(os.homedir(), h.slice(1)) : h));
+  homesRead = [];
 }
+
+/** Where a path leads, itself where it leads nowhere. */
+const realOf = (p: string) => {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return p;
+  }
+};
+
+/** Claude Code's homes read: those chosen, each once however it is spelled,
+ * by its own path before a link's, and in one order whatever the choice's;
+ * else the one it uses here. */
+function claudeHomes(): string[] {
+  if (!chosenHomes) return [process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude")];
+  const byPlace = new Map<string, string>();
+  for (const home of chosenHomes) {
+    const real = realOf(home),
+      place = realOf(path.join(real, "projects")),
+      had = byPlace.get(place);
+    if (had === undefined || home === real || (had !== realOf(had) && home < had)) byPlace.set(place, home);
+  }
+  return [...byPlace.values()].sort(compareStrings);
+}
+
+/** Where Claude Code keeps its sessions' folders, in each home read. */
+const projectsDirs = (): string[] => claudeHomes().map((home) => path.join(home, "projects"));
 
 /** A session's subagents' transcripts, agent-<id>.jsonl at any depth under
  * its folder: a workflow's are in workflows/<run>/, beside its journal,
@@ -191,9 +228,91 @@ const withSubagents = (s: SessionSource): SessionSource => ({
   subagents: subagents(path.join(path.dirname(s.locator), s.id)),
 });
 
-/** The sessions' own transcripts, <projects>/<folder>/<session>.jsonl, the
- * last changed first, with their subagents'. */
-function discover(projects = projectsDir()): SessionSource[] {
+/** Why a folder cannot be listed, or null. */
+function unlisted(dir: string): string | null {
+  try {
+    fs.readdirSync(dir);
+    return null;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code ?? (e as Error).message;
+  }
+}
+
+/** Why a home chosen gives no session, or not all of them. */
+function homeError(home: string): string | undefined {
+  const projects = path.join(home, "projects");
+  const whole = unlisted(home);
+  if (whole) return whole === "ENOENT" ? "absent: there is no such folder" : `unreadable: ${whole}`;
+  const why = unlisted(projects);
+  if (why) return why === "ENOENT" ? "no Claude Code home: it has no projects folder" : `unreadable: ${why}`;
+  const closed = visible(projects).flatMap((d) => {
+    const dir = path.join(projects, d.name);
+    return (isDir(dir) && unlisted(dir)) || [];
+  });
+  return closed.length ? `partly unreadable: ${closed.length} of its folders (${closed[0]})` : undefined;
+}
+
+/** The sessions under a home's `projects`, or those of each home read, the
+ * last changed first, each once. */
+function discover(projects?: string): SessionSource[] {
+  if (projects !== undefined) return once(sessionsIn(projects));
+  const homes = claudeHomes();
+  const found = homes.map((home) => sessionsIn(path.join(home, "projects")));
+  if (chosenHomes) {
+    const ids = found.map((list) => new Set(list.map((s) => s.id)));
+    homesRead = homes.map((home, i) => {
+      const shared = [...ids[i]].filter((id) => ids.some((other, j) => j !== i && other.has(id))).length;
+      const error = homeError(home);
+      return { home, sessions: ids[i].size, ...(shared && { shared }), ...(error && { error }) };
+    });
+  }
+  return once(found.flat());
+}
+
+/** Each session once, the last changed first. One whose transcript was found
+ * in several places, as a home copied to another holds it, is one source
+ * with its `copies`, the first created first; a file reached by two paths is
+ * one of them. */
+function once(found: SessionSource[]): SessionSource[] {
+  const byId = new Map<string, SessionSource[]>();
+  for (const s of found) {
+    const same = byId.get(s.id);
+    if (same) same.push(s);
+    else byId.set(s.id, [s]);
+  }
+  const out = byId.size === found.length ? found : [...byId.values()].map(together);
+  return out.sort((a, b) => b.updated - a.updated);
+}
+
+/** The transcripts of one session, as one source. */
+function together(same: SessionSource[]): SessionSource {
+  if (same.length === 1) return same[0];
+  const files = new Set<string>();
+  const copies = [...same].sort(byCreation).filter((s) => {
+    const own = locatorsOf(s).map(fileAt);
+    const adds = own.some((f) => !files.has(f));
+    for (const f of own) files.add(f);
+    return adds;
+  });
+  if (copies.length === 1) return copies[0];
+  const agents = new Map<string, SubagentSource>();
+  for (const a of copies.flatMap((s) => s.subagents)) if (!agents.has(a.id)) agents.set(a.id, a);
+  return { ...copies[0], updated: Math.max(...copies.map((s) => s.updated)), subagents: [...agents.values()], copies };
+}
+
+/** What names a file whatever path leads to it: its device and its number. */
+function fileAt(locator: string): string {
+  try {
+    const { dev, ino } = fs.statSync(locator, { bigint: true });
+    return `${dev}:${ino}`;
+  } catch {
+    return locator;
+  }
+}
+
+/** The sessions' own transcripts, <projects>/<folder>/<session>.jsonl, with
+ * their subagents'. */
+function sessionsIn(projects: string): SessionSource[] {
   const out: SessionSource[] = [];
   for (const d of visible(projects)) {
     if (!isDir(path.join(projects, d.name))) continue;
@@ -203,7 +322,7 @@ function discover(projects = projectsDir()): SessionSource[] {
       if (s) out.push(withSubagents(s));
     }
   }
-  return out.sort((a, b) => b.updated - a.updated);
+  return out;
 }
 
 /** The longest name Claude Code gives a folder whole: a longer one it cuts
@@ -220,22 +339,25 @@ const folderName = (dir: string) => dir.replace(/[^a-zA-Z0-9]/g, "-");
  * A session moved to another folder is kept in that one's. */
 function mayHaveStartedIn(source: SessionSource, dir: string): boolean {
   const head = folderName(dir).slice(0, FOLDER_CUT);
-  return source.folder === head || source.folder.startsWith(head + "-");
+  return copiesOf(source).some(({ folder }) => folder === head || folder.startsWith(head + "-"));
 }
 
 /** Whether a session may be of the project `project`, in any ASCII case: its
  * folder's name ends with the project's, but a name cut, which may hold any,
  * and that of a session moved to another folder, which is that one's. */
 function mayBelongTo(source: SessionSource, project: string): boolean {
-  const name = folderName(project).toLowerCase(),
-    folder = source.folder.toLowerCase();
-  return folder.length > FOLDER_CUT || folder === name || folder.endsWith("-" + name);
+  const name = folderName(project).toLowerCase();
+  return copiesOf(source).some((s) => {
+    const folder = s.folder.toLowerCase();
+    return folder.length > FOLDER_CUT || folder === name || folder.endsWith("-" + name);
+  });
 }
 
 /** A session's project, from the first record of its own that names its
  * folder: found as bytes, past the records a fork copied first, and read
  * from there, within a few megabytes; null where none is found so. */
 function projectOf(source: SessionSource): string | null {
+  if (source.copies) return source.copies.map(projectOf).find((p) => p !== null) ?? null;
   const own = Buffer.from(`"sessionId":"${source.id}"`);
   let fd: number;
   try {
@@ -728,8 +850,8 @@ function copiedFrom(src: SessionSource, candidates: ReadonlyMap<string, SessionS
       const named = candidates.get(`session:${head.sessionId}`);
       for (const candidate of named ?? []) parents.add(candidate);
     }
-    parents.delete(src);
-    return [...parents];
+    // Another transcript of the session itself is a copy of it, no parent.
+    return [...parents].filter((p) => p.id !== src.id);
   } catch {
     return [];
   }
@@ -757,6 +879,17 @@ function mayCopy(line: Buffer, held: Set<string>, owner: (u: string) => string |
   return named !== null && ids.has(line.toString("latin1", ...named));
 }
 
+/** The folders that hold a session's siblings: its own, and those of its name
+ * in the other homes read, where a session of the same project may have been
+ * forked from it, or it from them. */
+function foldersOf(src: SessionSource): string[] {
+  const dir = path.dirname(src.locator);
+  const homes = chosenHomes ? projectsDirs() : [];
+  return homes.includes(path.dirname(dir))
+    ? [dir, ...homes.map((p) => path.join(p, src.folder)).filter((d) => d !== dir)]
+    : [dir];
+}
+
 /** The sessions a read of `sources` needs besides them: those in the same
  * folder whose records it copied, and their parents. */
 function needed(sources: SessionSource[]): SessionSource[] {
@@ -769,18 +902,20 @@ function needed(sources: SessionSource[]): SessionSource[] {
     let siblings = others.get(dir);
     if (siblings === undefined) {
       siblings = [];
-      for (const f of visible(dir)) {
-        if (!f.name.endsWith(".jsonl") || wanted.has(path.join(dir, f.name))) continue;
-        const s = sourceOf(path.dirname(dir), src.folder, f.name);
-        if (s) siblings.push(s);
-      }
+      for (const at of foldersOf(src))
+        for (const f of visible(at)) {
+          if (!f.name.endsWith(".jsonl") || wanted.has(path.join(at, f.name))) continue;
+          const s = sourceOf(path.dirname(at), src.folder, f.name);
+          if (s) siblings.push(s);
+        }
       others.set(dir, siblings);
     }
     let candidates = candidatesByDir.get(dir);
     if (candidates === undefined) {
       candidates = new Map<string, SessionSource[]>();
       for (const sibling of siblings) {
-        candidates.set(`session:${sibling.id}`, [sibling]);
+        const named = `session:${sibling.id}`;
+        candidates.set(named, [...(candidates.get(named) ?? []), sibling]);
         try {
           const head = firstTimed(sibling.locator);
           if (typeof head?.uuid === "string")
@@ -807,7 +942,8 @@ function needed(sources: SessionSource[]): SessionSource[] {
  * order. */
 function order(sources: SessionSource[]): SessionSource[] {
   const creationOrder = [...sources].sort(byCreation);
-  const bySourceId = new Map(creationOrder.map((source) => [source.id, source]));
+  const bySourceId = new Map<string, SessionSource[]>();
+  for (const s of creationOrder) bySourceId.set(s.id, [...(bySourceId.get(s.id) ?? []), s]);
   const parentOf = new Map<string, SessionSource[]>();
   for (const source of creationOrder) {
     try {
@@ -816,7 +952,7 @@ function order(sources: SessionSource[]): SessionSource[] {
         typeof head?.sessionId === "string" && head.sessionId !== source.id
           ? bySourceId.get(head.sessionId)
           : undefined;
-      parentOf.set(source.locator, parent ? [parent] : []);
+      parentOf.set(source.locator, parent ?? []);
     } catch {
       parentOf.set(source.locator, []);
       // The transcript read below reports an unreadable file in its coverage.
@@ -1035,6 +1171,7 @@ function read(
   select: LineSelection = ALL,
   { exact = true, sharing, lines, follow: asked = false }: ReadOptions = {},
 ): ReadResult {
+  sources = sources.flatMap(copiesOf);
   // What a selection leaves out, a read that goes on cannot tell it.
   const follow = asked && select === ALL;
   const wanted = new Set(sources.map((s) => s.locator));
@@ -1804,14 +1941,20 @@ function tail(source: SessionSource, part: SubagentSource, last: number): Tail {
   };
 }
 
-/** The plugins installed and updated, from the host's registry, which keeps
- * each plugin's install and its last update only, and the version it has now. */
+/** The plugins installed and updated in each home read, a change that two
+ * homes tell alike once. */
 function changes(): HostChange[] {
+  const out = new Map<string, HostChange>();
+  for (const c of claudeHomes().flatMap(changesIn)) out.set(`${c.t}\0${c.what}`, c);
+  return [...out.values()];
+}
+
+/** The plugins installed and updated, from a home's registry, which keeps
+ * each plugin's install and its last update only, and the version it has now. */
+function changesIn(home: string): HostChange[] {
   let o: unknown;
   try {
-    o = JSON.parse(
-      fs.readFileSync(path.join(path.dirname(projectsDir()), "plugins", "installed_plugins.json"), "utf8"),
-    );
+    o = JSON.parse(fs.readFileSync(path.join(home, "plugins", "installed_plugins.json"), "utf8"));
   } catch {
     return [];
   }
@@ -1830,13 +1973,12 @@ function changes(): HostChange[] {
   return out;
 }
 
-/** The files a session's records are read from, its subagents' included. */
-const filesOf = (source: SessionSource): string[] => [source.locator, ...source.subagents.map((p) => p.locator)];
-
 export const claude: SourceReader = {
   host: "claude",
   label: "Claude Code",
-  home: projectsDir,
+  homes: projectsDirs,
+  choose,
+  chosen: () => chosenHomes && homesRead,
   discover,
   mayHaveStartedIn,
   mayBelongTo,
@@ -1844,7 +1986,7 @@ export const claude: SourceReader = {
   current,
   covers: () => ["turn", "message", "call", "result", "usage", "compaction", "api-error", "link"],
   order,
-  files: filesOf,
+  files: locatorsOf,
   keysOf,
   read,
   follows: true,

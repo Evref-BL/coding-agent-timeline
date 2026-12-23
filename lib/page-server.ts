@@ -14,6 +14,7 @@ import { Worker } from "node:worker_threads";
 import type { Scope } from "./access.ts";
 import { ensureTemplate, loadConfig, loadPlugins } from "./build.ts";
 import type { PageData } from "./data.ts";
+import { claudeHomesGiven } from "./discovery.ts";
 import { READERS } from "./hosts/index.ts";
 import type { BuildAnswer, BuildAsk } from "./page-build.ts";
 import { Looking, isKey, keyGiven, listen, newKey, send } from "./serve.ts";
@@ -203,6 +204,7 @@ export async function timelineApp(o: FollowOptions, key: string): Promise<Timeli
       until = Math.ceil(Date.now() / 1000);
     atWork = false;
     tried ||= !first;
+    const claudeHomes = claudeHomesGiven();
     const ask: BuildAsk = {
       since: since(),
       until,
@@ -215,6 +217,7 @@ export async function timelineApp(o: FollowOptions, key: string): Promise<Timeli
       plugins: plugins.map((plugin) => plugin.NAME),
       depth: o.depth,
       records: o.records,
+      ...(claudeHomes && { claudeHomes }),
       cwd: o.cwd ?? process.cwd(),
     };
     try {
@@ -260,7 +263,7 @@ export async function timelineApp(o: FollowOptions, key: string): Promise<Timeli
   };
   const places = o.records
     ? [o.records]
-    : Object.values(READERS).flatMap((reader) => reader.writes?.() ?? [reader.home()]);
+    : Object.values(READERS).flatMap((reader) => reader.writes?.() ?? reader.homes());
   const watchers = places
     .filter((place) => fs.existsSync(place))
     .map((place) => watchTree(place, changed, (e) => unwatched(place, e)));

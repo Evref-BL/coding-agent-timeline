@@ -26,7 +26,7 @@ import {
   unreadableOf,
 } from "./access.ts";
 import type { Found, InScope, RecordPlace, Scope, ScopeAnswer } from "./access.ts";
-import { discover, filesOf, labelOf, readAll, readerOf, refOf } from "./discovery.ts";
+import { discover, filesOf, homesChosen, labelOf, readAll, readerOf, refOf } from "./discovery.ts";
 import type { Missing, Place } from "./discovery.ts";
 import { callReader, kindOf, shellOf, waitsForUser } from "./calls.ts";
 import {
@@ -54,7 +54,9 @@ import { readPage } from "./page-source.ts";
 import { isDir, isFile, readOrEmpty } from "./probe.ts";
 import { secretsRedactor } from "./redact.ts";
 import { commandParts, gitAt, opener, placeOf, scriptEvents, shellPath } from "./shell.ts";
+import { locatorsOf } from "./sources.ts";
 import type {
+  HomeRead,
   HostName,
   LineCalls,
   LineHolds,
@@ -82,8 +84,7 @@ function byCalls(
   wanted: (calls: LineCalls, line: Buffer, holds: LineHolds, host: HostName) => boolean,
 ): LineSelection {
   const readers = new Map<string, [SourceReader, HostName]>();
-  for (const s of found)
-    for (const loc of [s.locator, ...s.subagents.map((a) => a.locator)]) readers.set(loc, [readerOf(s), s.host]);
+  for (const s of found) for (const loc of locatorsOf(s)) readers.set(loc, [readerOf(s), s.host]);
   return (loc) => {
     const [reader, host] = readers.get(loc) ?? [READERS.claude, "claude"];
     return (line, holds) => wanted(reader.lineCalls(line, holds, loc), line, holds, host);
@@ -649,6 +650,8 @@ export interface EventsAnswer {
   lacks?: EventKind[];
   /** The page's text that is not text, read as empty. */
   warnings?: string[];
+  /** The homes of Claude Code chosen, as a scope gives them. */
+  homes?: HomeRead[];
   events: ChangeEvent[];
   more?: number;
   /** The folders that did not answer a look, whose tags are not listed. */
@@ -685,7 +688,12 @@ const NEEDLES = [
 
 /** Whether a written file is settings or guidance, by its path. */
 export function changeKind(file: string): "config" | "guidance" | null {
-  const f = file.replace(/\\/g, "/");
+  let f = file.replace(/\\/g, "/");
+  // A home chosen holds what the host's own does, whatever its name.
+  for (const { home } of homesChosen() ?? []) {
+    const dir = home.replace(/\\/g, "/") + "/";
+    if (f.startsWith(dir)) f = `/.claude/${f.slice(dir.length)}`;
+  }
   const base = f.slice(f.lastIndexOf("/") + 1);
   if (/^(?:CLAUDE|AGENTS|CLAUDE\.local)\.md$|\.AGENTS\.md$|^SKILL\.md$/i.test(base)) return "guidance";
   if (/\/\.claude\/(?:skills|agents|commands|output-styles)\//.test(f)) return "guidance";
@@ -855,8 +863,10 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
     : o.records && wants("plugin")
       ? ["plugin" as const]
       : [];
+  const homes = page || o.records ? null : homesChosen();
   return {
     ...(page && { page: page.file }),
+    ...(homes && { homes }),
     ...(lacks.length && { lacks }),
     ...(page?.warnings && { warnings: page.warnings }),
     events: shown,

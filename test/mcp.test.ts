@@ -282,6 +282,7 @@ describe("the MCP server", () => {
             "out",
             "project-env",
             "records",
+            "claude-home",
             "port",
             "follow",
           ].includes(option),

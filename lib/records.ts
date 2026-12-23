@@ -665,7 +665,7 @@ class Turns {
 export const recordsReader: SourceReader = {
   host: "records",
   label: "Records",
-  home: () => "",
+  homes: () => [],
   discover: () => [],
   mayHaveStartedIn: (source, dir) => {
     const { cwd } = headFor(source);

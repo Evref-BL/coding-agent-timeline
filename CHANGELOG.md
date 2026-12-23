@@ -20,3 +20,10 @@ what changed up to 0.12.0.
 - A plugin's `now()` can tell the calls that run on a resource, `resourceOf()`
   says which resource a call names, and `RESOURCES` names its types of
   resources for the live page.
+- **`--claude-home DIR`** reads the sessions of another home of Claude Code,
+  such as the folder a second profile keeps in `CLAUDE_CONFIG_DIR`; given
+  again, of each. Every command that reads this machine's sessions takes it,
+  and `mcp` for all its tools. A session that several homes hold is counted
+  once, and so is what the other hosts keep. Without it, the one home Claude
+  Code uses is read, as before. See
+  [several homes of Claude Code](docs/agent-access.md#several-homes-of-claude-code).
