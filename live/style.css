@@ -1,0 +1,593 @@
+/* The live page. Its colours are the timeline's (page/style.css), whose dark
+   theme is Catppuccin Mocha's (github.com/catppuccin/catppuccin, MIT License,
+   Copyright (c) 2021 Catppuccin). */
+:root {
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-2: #666666;
+  --ink-3: #757575;
+  --line: #d3d6db;
+  --border: rgba(11, 11, 11, 0.12);
+  --hover: rgba(11, 11, 11, 0.05);
+  --works: #1b6ccb;
+  --asks: #c2410c;
+  --failed: #c92a2b;
+  --resource: #00795f;
+  --prompt: #8f5a00;
+  --answer: #1c7c43;
+  --word: #6b4fa8;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #11111b;
+    --surface: #1e1e2e;
+    --ink: #cdd6f4;
+    --ink-2: #a6adc8;
+    --ink-3: #9399b2;
+    --line: #45475a;
+    --border: rgba(205, 214, 244, 0.16);
+    --hover: rgba(205, 214, 244, 0.07);
+    --works: #89b4fa;
+    --asks: #fab387;
+    --failed: #f38ba8;
+    --resource: #94e2d5;
+    --prompt: #f9e2af;
+    --answer: #a6e3a1;
+    --word: #cba6f7;
+    color-scheme: dark;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#live {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--page);
+  color: var(--ink);
+  font:
+    13px/1.4 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+#live {
+  display: flex;
+  flex-direction: column;
+}
+button {
+  font: inherit;
+  color: inherit;
+}
+a {
+  color: var(--works);
+}
+:focus-visible {
+  outline: 2px solid var(--works);
+  outline-offset: 1px;
+}
+.text,
+.name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 48px;
+  padding: 8px 20px;
+}
+h1 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+}
+.counts {
+  color: var(--ink-2);
+}
+.link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--ink-2);
+}
+.link .dot {
+  background: var(--ink-3);
+}
+.link.open .dot {
+  background: var(--answer);
+}
+.link.lost,
+.link.refused {
+  color: var(--failed);
+}
+.link.lost .dot,
+.link.refused .dot {
+  background: var(--failed);
+}
+.kept {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+.kept .text {
+  max-width: 46ch;
+}
+.kept a,
+.kept button {
+  flex: none;
+}
+.kept button {
+  padding: 2px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.now {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* What was known, while the server is not there. */
+.now.lost .picture,
+.now.lost table,
+.now.refused .picture,
+.now.refused table {
+  opacity: 0.55;
+}
+.stage {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+}
+.picture {
+  position: relative;
+}
+.empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 20px;
+  text-align: center;
+  font-size: 15px;
+}
+.empty p {
+  margin: 2px 0;
+}
+.empty .text {
+  color: var(--ink-2);
+  font-size: 13px;
+  white-space: normal;
+}
+
+.wires {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.2;
+}
+.wires .used {
+  stroke: var(--works);
+  stroke-width: 1.8;
+}
+.wires .asks {
+  stroke: var(--asks);
+  stroke-width: 1.8;
+  stroke-dasharray: 4 4;
+}
+h2,
+.card,
+.resource,
+.person,
+.message {
+  position: absolute;
+  margin: 0;
+}
+h2 {
+  padding: 2px 2px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.card,
+.resource,
+.person {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+/* What steps back is less seen, and still read. */
+.quiet:not(.subagent) {
+  background: var(--page);
+  color: var(--ink-3);
+}
+.subagent.quiet {
+  color: var(--ink-3);
+}
+.whole {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.whole:hover,
+.resource:hover {
+  background-color: var(--hover);
+}
+.whole[aria-pressed="true"],
+.resource[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--works);
+}
+/* The card is one button, under what it says. */
+.head,
+.doing,
+.said,
+.subagent,
+.more {
+  position: relative;
+  pointer-events: none;
+}
+.timeline {
+  flex: none;
+  margin-left: auto;
+  pointer-events: auto;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+}
+.head .name {
+  font-weight: 600;
+}
+.quiet .head .name {
+  font-weight: 400;
+}
+.host {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.works > .dot,
+.works > .head .dot {
+  background: var(--works);
+  animation: pulse 2s ease-in-out infinite;
+}
+.asks > .dot,
+.asks > .head .dot {
+  background: var(--asks);
+}
+.unknown > .dot,
+.unknown > .head .dot {
+  background: none;
+  border: 1.5px solid var(--ink-3);
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.doing {
+  display: flex;
+  gap: 8px;
+  padding: 0 10px 0 25px;
+  height: 20px;
+  color: var(--ink-2);
+}
+.doing .time {
+  margin-left: auto;
+}
+.doing b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.asks > .doing,
+.asks > .head .doing {
+  color: var(--asks);
+}
+.said {
+  height: 24px;
+  padding: 1px 10px 0 25px;
+  color: var(--ink-2);
+}
+.said .who {
+  color: var(--ink);
+}
+.line .head .name,
+.subagent .name {
+  flex: 0 1 auto;
+  max-width: 50%;
+}
+.line .head .doing,
+.subagent .doing {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+}
+.quiet .doing,
+.quiet .doing b {
+  color: inherit;
+}
+.subagent {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px 0 26px;
+}
+.subagent .dot {
+  width: 6px;
+  height: 6px;
+}
+.more {
+  position: absolute;
+  bottom: 6px;
+  left: 39px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.person,
+.resource {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 12px;
+  text-align: left;
+}
+.person {
+  align-items: center;
+  border-color: var(--prompt);
+  color: var(--prompt);
+  font-weight: 600;
+}
+.resource {
+  border-left: 3px solid var(--line);
+  cursor: pointer;
+}
+.resource .name {
+  max-width: 100%;
+  font-weight: 600;
+}
+.resource .text {
+  max-width: 100%;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.resource.used {
+  border-color: var(--resource);
+}
+.resource.stopped {
+  background: var(--page);
+  color: var(--ink-3);
+}
+.resource.line {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.message {
+  offset-rotate: 0deg;
+  max-width: 180px;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--works);
+  color: var(--page);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.message.prompt {
+  background: var(--prompt);
+}
+.message.answer {
+  background: var(--answer);
+}
+.message.failure {
+  background: var(--failed);
+}
+.message.word {
+  background: var(--word);
+}
+
+.calls {
+  flex: 0 0 32%;
+  min-height: 150px;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+th,
+td {
+  height: 26px;
+  padding: 0 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+th:first-child,
+td:first-child {
+  padding-left: 20px;
+}
+tbody tr {
+  border-top: 1px solid var(--border);
+}
+td {
+  color: var(--ink-2);
+}
+th.at {
+  width: 98px;
+}
+.at {
+  font-variant-numeric: tabular-nums;
+}
+th.who {
+  width: 24%;
+}
+th.on {
+  width: 15%;
+}
+th.took {
+  width: 24%;
+}
+.took {
+  font-variant-numeric: tabular-nums;
+}
+td b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.runs .took {
+  color: var(--works);
+}
+.failed .took {
+  color: var(--failed);
+}
+.why {
+  margin-left: 8px;
+  color: var(--ink-2);
+}
+.plain {
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+.plain:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.none {
+  margin: 8px 20px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 719px) {
+  header {
+    padding: 8px 12px;
+  }
+  /* A call takes two lines: what and how it ended, then when, by whom and
+     on what. */
+  thead {
+    display: none;
+  }
+  table,
+  tbody {
+    display: block;
+  }
+  tr {
+    display: grid;
+    grid-template: "what what took" "at who on" / auto 1fr auto;
+    gap: 0 8px;
+    padding: 5px 12px;
+  }
+  td,
+  td:first-child {
+    width: auto;
+    height: auto;
+    padding: 0;
+  }
+  td.at {
+    grid-area: at;
+  }
+  td.who {
+    grid-area: who;
+  }
+  td.what {
+    grid-area: what;
+  }
+  td.on {
+    grid-area: on;
+  }
+  td.took {
+    grid-area: took;
+    max-width: 50vw;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none !important;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card,
+  .resource,
+  .person,
+  h2 {
+    transition:
+      left 0.25s,
+      top 0.25s,
+      width 0.25s,
+      height 0.25s;
+  }
+  .wires path {
+    transition: d 0.25s;
+  }
+}

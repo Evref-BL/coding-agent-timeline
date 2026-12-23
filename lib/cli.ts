@@ -69,6 +69,11 @@ const FOLLOW_OPTIONS = {
   records: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
+const LIVE_OPTIONS = {
+  plugin: { type: "string", multiple: true },
+  port: { type: "string" },
+  help: { type: "boolean", short: "h" },
+} as const satisfies ParseArgsOptionsConfig;
 const OPEN_OPTIONS = {
   out: { type: "string" },
   open: { type: "boolean" },
@@ -122,6 +127,7 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${TIMELINE} page --follow [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME]
        ${" ".repeat(TIMELINE.length)}      [--plugin NAME]... [--depth] [--no-github] [--port N] [--records PATH]
+       ${TIMELINE} live [--plugin NAME]... [--port N]
        ${TIMELINE} records --out FOLDER [--all | --project NAME | --session REF] [--filter QUERY]
        ${" ".repeat(TIMELINE.length)}         [--since TIME] [--until TIME]
        ${TIMELINE} mcp [--project-env NAME] [--records PATH]`;
@@ -366,6 +372,15 @@ ${option(
                    time
   --port N         page --follow only: serve on this port, 4343 by default;
                    0 for any free one
+  live             serve the live page on this machine, until the command
+                   stops: its address, which holds a key. It shows what the
+                   agents do now: the sessions, the resources they use, the
+                   messages between them and the latest calls
+  --plugin NAME    live only: ask this plugin which resources are in use, such
+                   as pharo; may be given again. Those config.json names
+                   where none is given
+  --port N         live only: serve on this port, 4342 by default; 0 for any
+                   free one
   mcp              serve these commands as an MCP server's tools over stdio
   --project-env V  mcp only: look from the folder in the variable V, such as
                    CLAUDE_PROJECT_DIR, not the folder it runs in`;
@@ -441,6 +456,7 @@ export async function main(argv: string[]): Promise<number> {
   if (first?.value === "open") return open(argv.filter((_, i) => i !== first.index));
   if (first?.value === "records") return records(argv.filter((_, i) => i !== first.index));
   if (first?.value === "mcp") return mcp(argv.filter((_, i) => i !== first.index));
+  if (first?.value === "live") return live(argv.filter((_, i) => i !== first.index));
   if (first?.value === "page" && tokens.some((t) => t.kind === "option" && t.name === "follow"))
     return follow(argv.filter((_, i) => i !== first.index));
   if (first && Object.hasOwn(COMMANDS, first.value))
@@ -596,6 +612,39 @@ async function follow(argv: string[]): Promise<number> {
   } catch (e) {
     if (e instanceof ArgumentError) return fail(e.worded((a) => `--${a}`));
     if (e instanceof BuildError) return fail(e.message);
+    throw e;
+  }
+}
+
+/** The live command: serves the live page, until stopped. */
+async function live(argv: string[]): Promise<number> {
+  const fail = (message: string) => usageError(`${TIMELINE} live`, message);
+  let args, positionals;
+  try {
+    ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: LIVE_OPTIONS }));
+  } catch (e) {
+    const option = unknownOption(e);
+    if (!option) return fail(argumentProblem(e));
+    // What it took while it served the timeline.
+    return fail(
+      Object.hasOwn(FOLLOW_OPTIONS, option.replace(/^-+/, ""))
+        ? `${option} is not an option of live, which shows every session at work; page --follow takes it`
+        : `${option} is not an option of live`,
+    );
+  }
+  if (args.help) {
+    process.stdout.write(timelineHelp() + "\n");
+    return 0;
+  }
+  if (positionals.length) return fail(`takes no ${JSON.stringify(positionals[0])}`);
+  try {
+    const { port } = servedArgs(args);
+    const { serveLive, PORT } = await import("./live.ts");
+    return await serving("live page", port ?? PORT, () =>
+      serveLive({ plugins: args.plugin, ...(port !== undefined && { port }) }),
+    );
+  } catch (e) {
+    if (e instanceof ArgumentError) return fail(e.worded((a) => `--${a}`));
     throw e;
   }
 }

@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import esbuild from "esbuild";
+import { homeIn } from "../test/fixture/env.ts";
 import { makeFixture } from "../test/fixture/make.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -37,10 +38,56 @@ const run = (cmd: string, args: string[], cwd: string, env = process.env, input?
   });
 };
 
-/** The live page, as the installed command serves it: its page, its scripts,
- * and the data of a records file, to who has the key. */
+/** Runs a command of the installed package that serves a page, gives its
+ * address to `check`, and ends it. */
+async function whileServed(entry: string, args: string[], check: (url: URL) => Promise<void>): Promise<void> {
+  const child = spawn(process.execPath, [entry, ...args], {
+    cwd: tmp,
+    // On a machine where no agent works.
+    env: { ...plainEnv, ...homeIn(path.join(tmp, "home")), XDG_CACHE_HOME: path.join(tmp, "cache") },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  try {
+    await check(
+      await new Promise<URL>((done, fail) => {
+        let out = "";
+        child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+          out += chunk;
+          const found = /http:\/\/127\.0\.0\.1:\d+\/#key=\S+/.exec(out);
+          if (found) done(new URL(found[0]));
+        });
+        child.once("exit", () => fail(new Error(`${args.join(" ")} printed no address:\n${out}`)));
+      }),
+    );
+  } finally {
+    child.kill();
+  }
+}
+
+/** The live page, as the installed command serves it: its files, and what
+ * happens now to who has the key. */
+const checkLive = (entry: string) =>
+  whileServed(entry, ["live", "--port", "0", "--plugin", "pharo"], async (url) => {
+    for (const at of ["/", "/live.js", "/live.css"]) {
+      const response = await fetch(new URL(at, url.origin));
+      assert(response.ok, `live answers ${at} with ${response.status}`);
+    }
+    const events = await fetch(new URL(`/events?key=${url.hash.replace("#key=", "")}`, url.origin));
+    assert(events.ok && events.body, `live answers /events with ${events.status}`);
+    const reader = events.body.pipeThrough(new TextDecoderStream()).getReader();
+    let text = "";
+    while (!text.includes('"now":')) {
+      const { done, value } = await reader.read();
+      assert(!done, `live ended before it said what happens:\n${text}`);
+      text += value;
+    }
+    await reader.cancel();
+  });
+
+/** The timeline that follows, as the installed command serves it: its page,
+ * its scripts, and the data of a records file, to who has the key. */
 async function checkFollow(entry: string): Promise<void> {
-  const records = path.join(tmp, "live");
+  const records = path.join(tmp, "follow");
   fs.mkdirSync(records);
   const t = Math.floor(Date.now() / 1000) - 60;
   fs.writeFileSync(
@@ -60,25 +107,8 @@ async function checkFollow(entry: string): Promise<void> {
       .map((o) => JSON.stringify(o) + "\n")
       .join(""),
   );
-  const child = spawn(
-    process.execPath,
-    [entry, "page", "--follow", "--records", records, "--port", "0", "--no-github"],
-    {
-      cwd: tmp,
-      env: plainEnv,
-      stdio: ["ignore", "pipe", "inherit"],
-    },
-  );
-  try {
-    const url = await new Promise<URL>((done, fail) => {
-      let out = "";
-      child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-        out += chunk;
-        const found = /http:\/\/127\.0\.0\.1:\d+\/#key=\S+/.exec(out);
-        if (found) done(new URL(found[0]));
-      });
-      child.once("exit", () => fail(new Error(`page --follow printed no address:\n${out}`)));
-    });
+  const args = ["page", "--follow", "--records", records, "--port", "0", "--no-github"];
+  await whileServed(entry, args, async (url) => {
     for (const at of ["/", "/follow.js", "/viewer.js", "/browser/data.js"]) {
       const response = await fetch(new URL(at, url.origin));
       assert(response.ok, `page --follow answers ${at} with ${response.status}`);
@@ -93,9 +123,7 @@ async function checkFollow(entry: string): Promise<void> {
       got = (await data.json()) as typeof got;
     }
     assert(got.whole && got.data && !got.problem, `page --follow built no data: ${got.problem ?? "none in a minute"}`);
-  } finally {
-    child.kill();
-  }
+  });
 }
 
 /** Runs npm: the one running this script, through node, when there is one. */
@@ -130,17 +158,15 @@ try {
   const served = run(bin, ["mcp"], tmp, plainEnv, JSON.stringify(opening) + "\n");
   if (!served.includes('"name":"coding-agent-timeline"')) throw new Error(`mcp answers:\n${served}`);
   // By node itself, which stops as it is told on Windows too.
-  await checkFollow(
-    path.join(
-      prefix,
-      ...(WINDOWS ? [] : ["lib"]),
-      "node_modules",
-      ...NAME.split("/"),
-      "dist",
-      "bin",
-      "coding-agent-timeline.js",
-    ),
+  const entry = path.join(
+    prefix,
+    ...(WINDOWS ? [] : ["lib"]),
+    "node_modules",
+    ...NAME.split("/"),
+    "dist/bin/coding-agent-timeline.js",
   );
+  await checkFollow(entry);
+  await checkLive(entry);
 
   // The library, as a project that depends on it imports it.
   const project = path.join(tmp, "project");
@@ -152,6 +178,9 @@ try {
     "dist/lib/index.d.ts",
     "dist/template.html",
     "dist/viewer.js",
+    "dist/follow.js",
+    "dist/live.js",
+    "dist/live.css",
     "dist/browser/index.d.ts",
     "dist/browser/contracts.d.ts",
     "dist/browser/data.d.ts",
@@ -164,9 +193,14 @@ try {
   ])
     if (!fs.existsSync(path.join(installed, file))) throw new Error(`the package has no ${file}`);
   // The page's code, minified, with what it bundles and the page's template.
-  const size = fs.statSync(path.join(installed, "dist/viewer.js")).size,
-    budget = 659 * 1024;
-  assert(size <= budget, `the viewer is ${size} bytes, over its browser payload budget of ${budget}`);
+  // The live page has a budget of its own, its style sheet included.
+  for (const [what, files, budget] of [
+    ["viewer", ["dist/viewer.js"], 659 * 1024],
+    ["live page", ["dist/live.js", "dist/live.css"], 56 * 1024],
+  ] as const) {
+    const size = files.reduce((sum, file) => sum + fs.statSync(path.join(installed, file)).size, 0);
+    assert(size <= budget, `the ${what} is ${size} bytes, over its browser payload budget of ${budget}`);
+  }
   for (const file of fs
     .readdirSync(path.join(installed, "dist"), { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".js"))) {
@@ -241,7 +275,7 @@ try {
   );
   assert.deepEqual(installedData, sourcesData, "the installed command's data differs from the sources'");
   console.log(
-    `${path.basename(tarball)}: its command runs, serves MCP and the live page, and builds as the sources do, and its library imports`,
+    `${path.basename(tarball)}: its command runs, serves MCP, the live page and the timeline that follows, and builds as the sources do, and its library imports`,
   );
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });

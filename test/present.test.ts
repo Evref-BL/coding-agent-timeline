@@ -96,6 +96,8 @@ for (const reader of [claude, codex]) {
     const sub = a.subagent("c1", "Find the totals", "Find where the totals are summed, and say in which file.");
     const events = await look();
     assert.equal(agentOf(sub).session, a.id);
+    // Named by the call that started it; Codex's by the nickname it gives.
+    assert.equal(agentOf(sub).name, host === "claude" ? "Find the totals" : "Euclid");
     assert.deepEqual([agentOf(sub).said!.who, agentOf(sub).said!.from], ["agent", a.id]);
     assert.ok(events.some((e) => e.is === "tied" && e.to === sub.id));
     sub.call("s1", ...shell("rg total"));

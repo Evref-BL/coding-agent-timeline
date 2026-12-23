@@ -32,7 +32,10 @@ export interface LiveAgent {
   ended(call: string, sub: LiveAgent, words: string): void;
 }
 
-const uuidOf = (n: number, host: string) => `${host}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+/** An id told from the others by its start and by its end, which the hosts'
+ * short ids take. */
+const uuidOf = (n: number, host: string) =>
+  `${host}${String(n).padStart(4, "0")}-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 export class LiveMachine {
   readonly root: string;
@@ -62,7 +65,7 @@ export class LiveMachine {
 
   /** A session of Claude Code's in the folder of `project`. */
   claude(project: string, title?: string): LiveAgent {
-    const id = uuidOf(++this.count, "c1a0de00");
+    const id = uuidOf(++this.count, "c1a0");
     const cwd = path.join(this.root, "work", project);
     fs.mkdirSync(cwd, { recursive: true });
     const folder = path.join(this.root, ".claude", "projects", folderOf(cwd));
@@ -136,7 +139,7 @@ export class LiveMachine {
   /** A thread of Codex's in the folder of `project`; a subagent's, where its
    * parent is given. */
   codex(project: string, parent?: string): LiveAgent {
-    const id = uuidOf(++this.count, "c0de0000");
+    const id = uuidOf(++this.count, "c0de");
     const cwd = path.join(this.root, "work", project);
     fs.mkdirSync(cwd, { recursive: true });
     const t = this.at();

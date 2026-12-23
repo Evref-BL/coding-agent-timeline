@@ -11,9 +11,11 @@ on:
   pull_request:
     paths:
       - "page/**"
+      - "live/**"
       - "lib/**"
       - "scripts/screenshot.ts"
       - "scripts/page-parts.ts"
+      - "scripts/live-picture.ts"
       - "scripts/probe/**"
       - "test/fixture/**"
       - "package.json"

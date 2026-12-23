@@ -1,0 +1,222 @@
+// The live page in a browser: what agents do shows on it as they do it, a
+// click keeps what touches one, it leads to the session's timeline, and it
+// connects again by itself.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { serveLive } from "../../lib/live.ts";
+import type { Served } from "../../lib/serve.ts";
+import { setEnv } from "../fixture/env.ts";
+import { LiveMachine, QUERY } from "../fixture/live.ts";
+import { scene } from "../fixture/live-work.ts";
+
+let dir: string, machine: LiveMachine, undo: () => void, served: Served | null, errors: string[];
+
+const serve = async (port = 0) =>
+  (served = await serveLive({ port, every: 50, cwd: dir, beside: [machine.plugin] })).url;
+
+test.beforeEach(({ page }) => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-page-"));
+  machine = new LiveMachine(dir);
+  undo = setEnv(machine.env);
+  served = null;
+  errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+});
+test.afterEach(async () => {
+  await served?.close();
+  undo();
+  fs.rmSync(dir, { recursive: true, force: true });
+  expect(errors).toEqual([]);
+});
+
+const card = (page: Page, name: string) => page.locator(".card").filter({ has: page.getByText(name, { exact: true }) });
+const resource = (page: Page, name: string) => page.locator(".resource").filter({ hasText: name });
+const status = (page: Page) => page.getByRole("status");
+
+/** Two sessions in two projects, the first with a subagent and a call to a
+ * database that runs. */
+function atWork() {
+  machine.database("prices");
+  const shop = machine.claude("shop", "Round the totals");
+  shop.prompt("Round the totals to the cent");
+  const sub = shop.subagent("s1", "Find the totals", "Find where totals are made");
+  sub.call("g1", "Grep", { pattern: "total" });
+  shop.call("q1", QUERY, { sql: "select sum(price) from orders" });
+  machine.asked("prices", shop, "q1", "query");
+  const lab = machine.codex("lab");
+  lab.prompt("Explain the failing build");
+  lab.call("b1", "exec_command", { cmd: "make test" });
+  return { shop, sub, lab };
+}
+
+test("what agents do shows as they do it", async ({ page }) => {
+  await page.goto(await serve());
+  await expect(status(page)).toHaveText("Live");
+  await expect(page.locator(".empty")).toContainText("next prompt");
+
+  const { shop, sub, lab } = atWork();
+  const totals = card(page, "Round the totals");
+  await expect(totals).toHaveAttribute("data-id", shop.id);
+  await expect(totals.locator(".doing").first()).toContainText("stores · query");
+  await expect(totals.locator(`.subagent[data-id="${sub.id}"]`)).toContainText("Find the totals");
+  await expect(page.locator(".counts")).toHaveText("2 sessions · 1 subagent · 3 at work · 4 calls run");
+  const database = resource(page, "prices");
+  await expect(database).toContainText("in use");
+  // Its line leads there while the call runs, and its time goes on.
+  await expect(page.locator(".wires path")).not.toHaveCount(0);
+  const query = page.locator(`tr[data-id="${shop.id}/q1"]`);
+  await expect(query).toHaveClass("runs");
+  await expect(query.locator(".took")).toHaveText(/^[2-9] s$/);
+
+  shop.answer("q1", "42");
+  machine.answered("prices", "q1");
+  lab.answer("b1", "2 tests failed", true);
+  await expect(query).not.toHaveClass("runs");
+  const failed = page.locator(`tr[data-id="${lab.id}/b1"]`);
+  await expect(failed).toHaveClass("failed");
+  await expect(failed.locator(".took")).toContainText("failed after");
+  await expect(database).toContainText("used just now");
+  lab.done("The build misses a header.");
+  await expect(card(page, "Explain the failing build")).toContainText("The build misses a header.");
+  await expect(page.locator(".counts")).toContainText("2 at work");
+});
+
+test("a message is seen to go, from who sent it to who it is for", async ({ page }) => {
+  const { shop } = atWork();
+  await page.goto(await serve());
+  await expect(page.locator(".card")).toHaveCount(2);
+  // Messages come and go: each one that was in the page is noted.
+  await page.evaluate(() => {
+    const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+    new MutationObserver((changes) => {
+      for (const c of changes)
+        for (const n of c.addedNodes)
+          if (n instanceof HTMLElement && n.classList.contains("message")) seen.push(n.className);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen.length);
+  shop.answer("q1", "42");
+  machine.answered("prices", "q1");
+  await expect.poll(seen).toBe(1);
+  shop.prompt("Now the taxes too");
+  await expect.poll(seen).toBe(2);
+  shop.call("q2", QUERY, { sql: "select tax from orders" });
+  machine.asked("prices", shop, "q2", "query");
+  await expect.poll(seen).toBe(3);
+  shop.subagent("s2", "Find the taxes", "Find where taxes are made");
+  await expect.poll(seen).toBe(4);
+  // And then they are gone.
+  await expect(page.locator(".message")).toHaveCount(0);
+});
+
+test("a click keeps what touches a session or a resource, by the pointer and by the keys", async ({ page }) => {
+  const { shop } = atWork();
+  await page.goto(await serve());
+  const cards = page.locator(".card"),
+    rows = page.locator(".calls tbody tr");
+  await expect(cards).toHaveCount(2);
+  await expect(rows).toHaveCount(4);
+
+  await card(page, "Round the totals").click();
+  await expect(page.locator(".kept")).toContainText("Only what touches Round the totals");
+  await expect(cards).toHaveCount(1);
+  await expect(rows).toHaveCount(3);
+  await expect(resource(page, "prices")).toBeVisible();
+  // The address keeps it.
+  await page.reload();
+  await expect(cards).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(cards).toHaveCount(2);
+
+  const database = resource(page, "prices");
+  await database.focus();
+  await page.keyboard.press("Enter");
+  await expect(database).toHaveAttribute("aria-pressed", "true");
+  await expect(cards).toHaveCount(1);
+  await expect(rows).toHaveCount(1);
+  await expect(database).toBeFocused();
+  await page.getByRole("button", { name: "Show all" }).click();
+  await expect(cards).toHaveCount(2);
+
+  // Its link opens the session, in the timeline.
+  await card(page, "Round the totals").click();
+  const [timeline] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.getByRole("link", { name: "Open in the timeline" }).click(),
+  ]);
+  await expect(timeline.locator("#sub")).toContainText("3 tool calls");
+  expect(timeline.url()).toContain(encodeURIComponent(shop.id));
+  await timeline.close();
+});
+
+test("the page connects again by itself, and shows what happened meanwhile", async ({ page }) => {
+  const { shop, lab } = atWork();
+  const url = await serve();
+  await page.goto(url);
+  await expect(page.locator(".card")).toHaveCount(2);
+  await served!.close();
+  await expect(status(page)).toContainText("Not connected");
+  // What was known stays in sight.
+  await expect(page.locator(".card")).toHaveCount(2);
+  shop.answer("q1", "42");
+  lab.answer("b1", "ok");
+  lab.done("It builds.");
+  expect(await serve(Number(new URL(url).port))).toBe(url);
+  await expect(status(page)).toHaveText("Live", { timeout: 15_000 });
+  await expect(card(page, "Explain the failing build")).toContainText("It builds.");
+  await expect(page.locator(`tr[data-id="${lab.id}/b1"]`)).not.toHaveClass("runs");
+});
+
+test("an address with a wrong key, or none, says so and shows nothing", async ({ page }) => {
+  atWork();
+  const url = await serve();
+  for (const at of [url.replace(/#.*/, ""), url.replace(/#key=.*/, "#key=wrong")]) {
+    await page.goto("about:blank");
+    await page.goto(at);
+    await expect(status(page)).toContainText("no longer good");
+    await expect(page.locator(".card")).toHaveCount(0);
+  }
+});
+
+for (const colorScheme of ["light", "dark"] as const)
+  test(`twenty sessions fit a laptop's window without scrolling, ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    scene(machine, 20, Date.now());
+    await page.goto(await serve());
+    await expect(page.locator(".card")).toHaveCount(20);
+    const stage = await page.locator(".stage").evaluate((e) => [e.scrollHeight, e.clientHeight]);
+    expect(stage[0]).toBeLessThanOrEqual(stage[1]);
+    const page_ = await page.evaluate(() => {
+      const e = document.documentElement;
+      return [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight];
+    });
+    expect(page_).toEqual([0, 0]);
+    // The calls have their part of the window, under them.
+    const [calls, picture] = [await page.locator(".calls").boundingBox(), await page.locator(".picture").boundingBox()];
+    expect(calls!.y).toBeGreaterThanOrEqual(picture!.y + picture!.height);
+    expect(calls!.y + calls!.height).toBeLessThanOrEqual(900);
+  });
+
+test("a narrow window shows the same, one card under the other", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  atWork();
+  await page.goto(await serve());
+  await expect(page.locator(".card")).toHaveCount(2);
+  const boxes = await page.locator(".card, .resource, .person").evaluateAll((all) =>
+    all.map((e) => {
+      const b = e.getBoundingClientRect();
+      return [b.left, b.right];
+    }),
+  );
+  for (const [left, right] of boxes) {
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(right).toBeLessThanOrEqual(390);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await card(page, "Round the totals").click();
+  await expect(page.getByRole("link", { name: "Open in the timeline" })).toBeVisible();
+});

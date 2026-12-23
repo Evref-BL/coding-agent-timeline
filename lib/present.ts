@@ -201,7 +201,7 @@ export class Recorder {
   private message(agent: Agent, r: MessageRecord, t: number): void {
     // What the host gives its agent to read says nothing of what happens.
     if (r.kind === "context" || r.kind === "summary" || r.kind === "output") return;
-    const a = this.actor(agent, t);
+    let a = this.actor(agent, t);
     if (r.kind === "interruption") {
       this.lose(a);
       return this.tell({ is: "rests", id: a.id, t, how: "stopped" });
@@ -219,6 +219,8 @@ export class Recorder {
       // A prompt that waited for its agent reached it within its turn; any
       // other opens one, and what ran before it ended.
       if (r.kind === "human" && !r.queued) this.lose(a);
+      // Named by the call that started it, or by what it is asked first.
+      a = this.actor(agent, t);
       if (!a.name) this.rename(a.id, line(r.text, NAME));
     }
     const text = line(r.text);

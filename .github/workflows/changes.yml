@@ -25,7 +25,7 @@ jobs:
           fetch-depth: 0
 
       # UNTESTED lists the paths no test reads: the docs, their pictures, and
-      # the two scripts that draw the pictures, which the types, lint and
+      # the scripts that draw the pictures, which the types, lint and
       # format job, run on every change, still checks. Any other path runs
       # every check, and so does a run with no base to compare with (a new
       # branch, a dispatch). --no-renames lists both sides of a move.
@@ -33,7 +33,7 @@ jobs:
         id: changes
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          UNTESTED: '^([^/]*\.md|docs/.*\.(md|png)|scripts/(screenshot|page-parts)\.ts|\.github/ISSUE_TEMPLATE/.*|\.github/pull_request_template\.md)$'
+          UNTESTED: '^([^/]*\.md|docs/.*\.(md|png)|scripts/(screenshot|page-parts|live-picture)\.ts|\.github/ISSUE_TEMPLATE/.*|\.github/pull_request_template\.md)$'
         run: |
           if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             echo 'code=true' >> "$GITHUB_OUTPUT"

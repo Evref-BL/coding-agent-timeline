@@ -14,6 +14,7 @@ function scratch() {
   for (const file of [
     "browser",
     "page",
+    "live",
     "lib",
     "plugins",
     "scripts",
@@ -55,7 +56,8 @@ test("watch updates public browser JS and ensureTemplate repairs missing outputs
   });
   try {
     const viewer = path.join(dir, "dist/viewer.js"),
-      data = path.join(dir, "dist/browser/data.js");
+      data = path.join(dir, "dist/browser/data.js"),
+      live = path.join(dir, "dist/live.js");
     await until(
       () => fs.existsSync(path.join(dir, "dist/dev/timeline.html")) && fs.existsSync(viewer),
       () => log,
@@ -75,6 +77,11 @@ test("watch updates public browser JS and ensureTemplate repairs missing outputs
       () => fs.readFileSync(data, "utf8").includes("cat_watch_contract_2"),
       () => log,
     );
+    fs.appendFileSync(path.join(dir, "live/words.ts"), '\nconsole.debug("cat_watch_live_3");\n');
+    await until(
+      () => fs.readFileSync(live, "utf8").includes("cat_watch_live_3"),
+      () => log,
+    );
     const closed = once(child, "exit");
     child.kill();
     await closed;
@@ -83,8 +90,9 @@ test("watch updates public browser JS and ensureTemplate repairs missing outputs
     };
     fs.unlinkSync(viewer);
     fs.unlinkSync(data);
+    fs.unlinkSync(live);
     await ensureTemplate();
-    assert(fs.existsSync(viewer) && fs.existsSync(data));
+    assert(fs.existsSync(viewer) && fs.existsSync(data) && fs.existsSync(live));
     fs.utimesSync(viewer, 1, 1);
     await ensureTemplate();
     assert(fs.statSync(viewer).mtimeMs > 1000);
@@ -101,7 +109,7 @@ test("watch updates public browser JS and ensureTemplate repairs missing outputs
 test("every browser build layer refuses an unregistered bundled package", () => {
   const dir = scratch();
   try {
-    for (const folder of ["browser", "page"]) {
+    for (const folder of ["browser", "page", "live"]) {
       const module = path.join(dir, folder, "node_modules/unregistered-viewer-test");
       fs.mkdirSync(module, { recursive: true });
       fs.writeFileSync(
@@ -110,7 +118,13 @@ test("every browser build layer refuses an unregistered bundled package", () => 
       );
       fs.writeFileSync(path.join(module, "index.js"), "export const value = 42;");
     }
-    for (const entry of ["page/entry.ts", "browser/standalone.ts", "browser/index.ts", "browser/data.ts"]) {
+    for (const entry of [
+      "page/entry.ts",
+      "browser/standalone.ts",
+      "browser/index.ts",
+      "browser/data.ts",
+      "live/state.ts",
+    ]) {
       const file = path.join(dir, entry),
         original = fs.readFileSync(file, "utf8");
       try {

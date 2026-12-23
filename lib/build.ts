@@ -623,24 +623,29 @@ const TEMPLATE = new URL(
 );
 
 /** From the sources, builds the template when it is missing or older than
- * what it is built from, before any data is read: page/ and browser/ with their
- * tsconfig.json, the build script, the root tsconfig.json, package-lock.json,
+ * what it is built from, before any data is read: page/, browser/ and live/
+ * with their tsconfig.json, the build script, the root tsconfig.json, package-lock.json,
  * which pins the packages bundled into it, and the lock npm rewrites in
  * node_modules on each install. A clone runs as it is after `npm ci`, and
  * after a pull. The package ships it built. */
 export async function ensureTemplate(): Promise<void> {
   if (!import.meta.url.endsWith(".ts")) return;
   const root = new URL("../", import.meta.url);
-  const folders = ["page/", "browser/"].map((folder) => fileURLToPath(new URL(folder, root)));
+  const folders = ["page/", "browser/", "live/"].map((folder) => fileURLToPath(new URL(folder, root)));
   const script = new URL("scripts/build-page.ts", root);
-  const outputs = [TEMPLATE, new URL("dist/viewer.js", root), new URL("dist/browser/data.js", root)];
+  const outputs = [
+    TEMPLATE,
+    ...["dist/viewer.js", "dist/browser/data.js", "dist/live.js", "dist/live.css"].map((file) => new URL(file, root)),
+  ];
   const built = Math.min(...outputs.map((file) => (fs.existsSync(file) ? fs.statSync(file).mtimeMs : 0)));
   const sources = [
     ...folders.flatMap((folder) =>
       fs.readdirSync(folder, { recursive: true, encoding: "utf8" }).map((f) => path.join(folder, f)),
     ),
     fileURLToPath(script),
-    ...["lib/data.ts", "lib/data-rules.ts"].map((file) => fileURLToPath(new URL(file, root))),
+    ...["lib/data.ts", "lib/data-rules.ts", "lib/duration.ts", "lib/now.ts"].map((file) =>
+      fileURLToPath(new URL(file, root)),
+    ),
     ...["tsconfig.json", "package-lock.json", "node_modules/.package-lock.json"]
       .map((f) => fileURLToPath(new URL(f, root)))
       .filter((f) => fs.existsSync(f)),
