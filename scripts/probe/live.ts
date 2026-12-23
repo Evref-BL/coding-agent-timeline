@@ -66,30 +66,31 @@ async function watch(): Promise<void> {
 }
 
 /** What the page showed, noted in it: when each thing was first there, and
- * each call as it last was, in the order of the list. */
+ * each call as it last was; and the calls listed at the end, from the top. */
 interface Seen {
   at: Record<string, number>;
-  calls: Record<string, { time: string; took: string; tool: string; is: string; order: number }>;
+  calls: Record<string, { time: string; took: string; tool: string; is: string }>;
+  list: string[];
 }
 
 /** Notes what the page shows, as it changes: it runs in the page. */
 function noting(): void {
-  const seen: Seen = { at: {}, calls: {} };
+  const seen: Seen = { at: {}, calls: {}, list: [] };
   (window as unknown as { seen: Seen }).seen = seen;
   const note = (what: string) => (seen.at[what] ??= Date.now());
   const look = () => {
-    for (const row of document.querySelectorAll<HTMLElement>(".calls tr[data-id]")) {
+    const rows = [...document.querySelectorAll<HTMLElement>(".calls tr[data-id]")];
+    seen.list = rows.map((row) => row.dataset.id!);
+    for (const row of rows) {
       const id = row.dataset.id!,
         text = (part: string) => row.querySelector<HTMLElement>(part)?.textContent ?? "";
       note(`call ${id}`);
       if (row.className !== "runs") note(`answer ${id} ${row.className !== "failed"}`);
-      const { order } = seen.calls[id] ?? { order: Object.keys(seen.calls).length };
       seen.calls[id] = {
         time: text(".at"),
         took: row.querySelector(".took")?.firstChild?.textContent ?? "",
         tool: text(".what b"),
         is: row.className,
-        order,
       };
     }
     for (const card of document.querySelectorAll<HTMLElement>("[data-id].card, [data-id].subagent")) {
@@ -226,16 +227,13 @@ async function compare(seen: Seen, since: number, machine: LiveMachine): Promise
     );
   }
   // One a plugin told gives its place to the transcript's.
+  const keyOf = (id: string, c: Seen["calls"][string]) =>
+    [shortId(id.split(":")[0], id.split(/[:/]/)[1]), c.time, c.tool, c.is === "runs" ? "runs" : c.took].join(" | ");
   const shown = Object.entries(seen.calls)
     .filter(([id]) => !id.includes("/told "))
-    .map(([id, c]) => ({
-      t: c.time,
-      key: [shortId(id.split(":")[0], id.split(/[:/]/)[1]), c.time, c.tool, c.is === "runs" ? "runs" : c.took].join(
-        " | ",
-      ),
-    }));
+    .map(([id, c]) => keyOf(id, c));
   const sorted = (all: string[]) => [...all].sort();
-  const [a, b] = [sorted(shown.map((x) => x.key)), sorted(timeline)];
+  const [a, b] = [sorted(shown), sorted(timeline)];
   const only = (from: string[], other: string[]) => {
     const left = [...other];
     return from.filter((k) => {
@@ -250,16 +248,22 @@ async function compare(seen: Seen, since: number, machine: LiveMachine): Promise
   if (only(a, b).length || only(b, a).length) process.exitCode = 1;
   for (const k of only(a, b)) console.log(`  the live page alone: ${k}`);
   for (const k of only(b, a)) console.log(`  the timeline alone:  ${k}`);
-  // Their order: each session's, by their times, which both give to the second.
-  const order = (keys: string[]) => {
-    const of = new Map<string, string[]>();
-    for (const k of keys) of.set(k.split(" | ")[0], [...(of.get(k.split(" | ")[0]) ?? []), k.split(" | ")[1]]);
-    return JSON.stringify([...of].sort(([a], [b]) => (a < b ? -1 : 1)));
+  // Their order: the list as it stood on the page, its last call first, and
+  // the timeline's, of the calls that both hold.
+  const both = (keys: string[], other: string[]) => {
+    const alone = only(keys, other);
+    return keys.filter((k) => !alone.includes(k));
   };
-  const shownInOrder = shown.sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0)).map((x) => x.key);
-  const same = order(shownInOrder) === order(timeline);
+  const listed = seen.list
+    .filter((id) => !id.includes("/told "))
+    .map((id) => keyOf(id, seen.calls[id]))
+    .reverse();
+  const [mine, theirs] = [both(listed, timeline), both(timeline, listed)];
+  const wrong = mine.findIndex((k, i) => k !== theirs[i]),
+    same = mine.length > 0 && wrong < 0;
   if (!same) process.exitCode = 1;
-  console.log(`their order: ${same ? "the same" : "not the same"}`);
+  console.log(`the order of the ${mine.length} listed: ${same ? "the same" : "not the same"}`);
+  if (wrong >= 0) console.log(`  the live page has ${mine[wrong]}, where the timeline has ${theirs[wrong]}`);
 }
 
 /** A process's memory, in megabytes, and processor time, in seconds. */
