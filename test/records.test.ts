@@ -114,8 +114,12 @@ describe("this machine's sessions, written as records files", () => {
       assert.equal(new Set(responses).size, responses.length);
     }
     // A type is partial where the file holds some of it and its source does
-    // not tell it whole: the usage of a Copilot that kept its subagent's.
-    assert.deepEqual(partial, [["copilot", "7c0b1001-0000-4000-8000-000000000001", ["usage"]]]);
+    // not tell it whole: the usage of a Copilot that kept its subagent's, and
+    // the starts of calls, which no host notes of every one.
+    assert.deepEqual(partial, [
+      ["copilot", "7c0b1001-0000-4000-8000-000000000001", ["usage"]],
+      ["claude", "aaaa1111-0000-4000-8000-000000000001", ["start"]],
+    ]);
   });
 
   test("in a window, hold only the records in it, and start and end with them", async () => {

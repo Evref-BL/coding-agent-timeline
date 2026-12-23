@@ -181,6 +181,45 @@ The session asking, named by `CLAUDE_CODE_SESSION_ID` in the agent's
 environment, is named once in `scope.current`. Its current turn, the question
 being asked, is never a hit; its earlier turns are.
 
+## Several homes of Claude Code
+
+Claude Code keeps its sessions in one home: `~/.claude`, or the folder
+`CLAUDE_CONFIG_DIR` names. A person with two profiles has two homes, and the
+commands read the one in use where they run. `--claude-home DIR` reads the
+home it names instead; given again, each of them:
+
+```sh
+coding-agent-timeline calls --failed --by tool --claude-home ~/.claude --claude-home ~/.claude-shop
+```
+
+```json
+{"scope":{"dir":"/Users/x/work/shop","sessions":9,
+          "homes":[{"home":"/Users/x/.claude","sessions":120,"shared":1},
+                   {"home":"/Users/x/.claude-shop","sessions":31,"shared":1}]}, …}
+```
+
+- Nothing looks for homes: only those given are read. The home in use is read
+  too only where it is one of them.
+- Every command but `open` takes it, so a page, a report and records files are
+  made of the same sessions. `mcp` takes it for all its tools: they have no
+  argument for it, so an agent cannot read a home that the person did not
+  give. `--page`, `--records` and `--reuse` say where the sessions are, and
+  are not given with it.
+- `scope.homes` names each home, how many sessions it holds, whatever the
+  scope, and how many of those another home holds too, `shared`. `error` says
+  why a home, or a part of it, could not be read; the others still answer. A
+  command that prints no JSON says so on stderr.
+- A home given twice, or by a link, is read once.
+- A session that several homes hold is one session, and each of its records
+  counts once. Where each home's transcript went on by itself, the session
+  holds what both say. `sessions` gives it `copies`, how many transcripts hold
+  it.
+- Where two transcripts of a session tell a record of one id differently,
+  `show` and `resolve` answer `ambiguous`, with the `files` that hold it.
+- The other hosts have one home each, read once, however many homes of Claude
+  Code are given. So do not add the answers of two runs, one a home: they both
+  count the other hosts' work.
+
 ## A page
 
 `--page FILE` reads a page of the timeline instead of this machine: a
@@ -353,7 +392,9 @@ short and its result. The item the reference names has `"at":true`. The
 answer's `t` is that record's time; each item's `t` is its hour on that day,
 or its day and hour on another. Each item's `ref` follows its session's:
 `toolu_a05` in the session `claude:aaaa1111-…` is
-`claude:aaaa1111-…/toolu_a05`.
+`claude:aaaa1111-…/toolu_a05`. Of a call, that item also has `secs`, the
+seconds until its result, and `beforeStart` and `afterStart`, as
+[`calls`](#a-calls-start) gives them.
 
 `--size` says how many characters of JSON to print at most (4000 unless
 said, 1000 at the least). The turn's prompt, the record and the agent's final answer are always
@@ -374,7 +415,8 @@ coding-agent-timeline show claude:aaaa1111-0000-4000-8000-000000000001/toolu_a05
           {"ref":"toolu_a04","t":"10:00:30","who":"agent","call":"Bash","args":"gh pr create --fill",
            "result":"https://github.com/example/shop/pull/7\n"},
           {"ref":"toolu_a05","t":"10:00:40","who":"agent","call":"Bash","args":"npm test",
-           "result":"Exit code 1\nnpm error Missing script: \"test\"","error":true,"at":true},
+           "result":"Exit code 1\nnpm error Missing script: \"test\"","error":true,
+           "secs":1.2,"beforeStart":0.9,"afterStart":0.3,"at":true},
           {"ref":"aaaa1111-u022","t":"10:00:45","who":"agent","kind":"text",
            "text":"Done: the price list is in, and pull request 7 holds it."}],
  "left":{"before":4,"after":1,"chars":171}}
@@ -403,7 +445,8 @@ without its text:
 
 `type` is `session`, `subagent`, `turn`, `message` or `call`. A call's
 `page` is its reference as the timeline page opens it, by its time and tool:
-give it to a person with the page, as `timeline.html#ref=` followed by it.
+give it to a person with the page, as `timeline.html#ref=` followed by it. A
+call also has its `secs`, `beforeStart` and `afterStart`, as in `show`.
 
 ## calls
 
@@ -478,6 +521,35 @@ turn of the session asking, the question itself, is left out, here and in
 seconds run from it to its result: calls made at once each count theirs,
 where a session's report merges them.
 
+### A call's start
+
+Claude Code notes when it starts a call, in its recent versions. A call may
+wait a long time between its request and that start. Where the note is there,
+the call's seconds are also told in two:
+
+```json
+{"ref":"claude:5a1e0002-…/toolu_01reset","t":"2026-12-14T10:00:02+00:00","tool":"mcp__scales__reset",
+ "args":"{\"all\": true}","secs":200.6,"beforeStart":200.4,"afterStart":0.2}
+```
+
+- `beforeStart` runs from the request to the start, and `afterStart` from the
+  start to the result. `secs`, `--slow` and the totals keep the whole time.
+- No record says what the call waited for, nor when a server received it. So
+  a long call does not prove that its tool or its server is slow.
+- A call without them has a start that is not known: its wait is not 0. The
+  host noted none; or it noted two at different times, one before the request
+  or after the result, or one of another tool. Two calls of one id in a
+  session have none either. A page holds no starts.
+- `total` and each row have `starts`: of the calls with a result, how many
+  starts are `known` and how many `unknown`, and the seconds before and after
+  the known ones. Without a known one, no seconds are given.
+- The seconds are added call by call. Calls made at once overlap, so the sum
+  is not time on the clock.
+
+[Finding what failed and what took long](investigating.md) shows them in use.
+
+### Its options
+
 - `--tool NAME` keeps the calls of that tool, in any case, `*` matching any
   end, as `mcp__plugin_pharo*`; given again, of either.
 - `--args WORDS` keeps the calls whose arguments hold every word, matched as
@@ -501,7 +573,8 @@ where a session's report merges them.
   without its names and numbers) or `check` (its kind); given twice, by
   both, as `--by day --by tool`. A call that did not fail counts under
   `ok`, and a call that is no check under `none`. A row by pattern has
-  `example`, its newest call's reference, which `show` opens. Times come in
+  `example`, its newest call's reference, which `show` opens; with `--slow`,
+  any other row has its longest call's. Times come in
   order, the rest the most calls first:
 
   ```json
@@ -1203,6 +1276,13 @@ it starts, with `CLAUDE_CODE_SESSION_ID`, the session asking. Where that
 variable is not set, the server says so in the host's log and looks from the
 folder it runs in.
 
+To read [several homes of Claude Code](#several-homes-of-claude-code), give
+them to the server:
+
+```sh
+claude mcp add timeline -- npx -y @evref-bl/coding-agent-timeline mcp --project-env CLAUDE_PROJECT_DIR --claude-home ~/.claude --claude-home ~/.claude-shop
+```
+
 The server keeps what `calls` and `cost` read of each session while it runs.
 So questions asked one after another, or together, read each transcript
 once. When a transcript changes, the server reads again its session and the
@@ -1230,6 +1310,7 @@ It asks the tools these questions, in this order:
 coding-agent-timeline calls --by tool
 coding-agent-timeline calls --failed --by pattern --by tool
 coding-agent-timeline calls --failed --by failure
+coding-agent-timeline calls --slow --by tool
 coding-agent-timeline cost --by trigger
 coding-agent-timeline cost --by request --limit 10
 ```
@@ -1254,6 +1335,10 @@ in order:
 5. What the records cannot tell, such as whether a result was right, is
    `no signal`, never a warning or a problem. A criterion with no finding
    has the verdict `no signal`.
+6. A long call does not show that its tool or its server was slow. A finding
+   on time says how much of it came before the calls
+   [started](#a-calls-start), how much after, and for how many calls that is
+   not known.
 
 It reports the criteria, each with its verdict and its findings. Then it
 reports the tools with findings, and cost, the worst verdict first, each
@@ -1325,10 +1410,12 @@ A reference that cannot be found gets status 1 and says why in `error`:
 ```
 
 - `absent`: no transcript of that session on this machine. It may be another
-  machine's, or older than what the host keeps. `copies` names the forks
+  machine's, of a home of Claude Code that was not read, or older than what
+  the host keeps. `copies` names the forks
   whose transcripts hold copies of its records, the first few of them.
-- `ambiguous`: the start of an id that several sessions share. `candidates`
-  names them.
+- `ambiguous`: the start of an id that several sessions share, which
+  `candidates` names; or a record that the transcripts of its session, in
+  several homes, tell differently: `files` names them.
 - `no-record`: the session is here, and holds no record or subagent of that
   id.
 - `unreadable`: the session's transcript is here and cannot be read.

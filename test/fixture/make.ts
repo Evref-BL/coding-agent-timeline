@@ -273,6 +273,9 @@ export function session(
       if (say.sidechain) extra = { isSidechain: true, ...extra };
       return s.call(t, id, name, input, say).result(done, id, answer, failed, extra);
     },
+    started(t, id, name) {
+      return s.raw({ type: "call-started", sessionId: sid, timestamp: t, toolUseId: id, name, input: {} });
+    },
     raw(...records) {
       lines.push(...records);
       return s;
@@ -310,6 +313,8 @@ export interface SessionWriter {
   result(t: string, id: string, content: unknown, isError?: boolean, extra?: Rec): SessionWriter;
   /** A call and then its result. */
   ran(t: string, id: string, name: string, input: unknown, answer: unknown, opts?: RanOptions): SessionWriter;
+  /** Claude Code's note that it started a call. */
+  started(t: string, id: string, name: string): SessionWriter;
   raw(...records: Line[]): SessionWriter;
 }
 
@@ -393,9 +398,12 @@ function transcripts(config: string, work: string, home: string, sha: { prices: 
       "toolu_a03",
       `[main ${sha.prices.slice(0, 7)}] Add the price list\n 1 file changed`,
     )
+    // Claude Code may note a call's start on a line before the call's own.
+    .started("2026-11-02T09:00:31.200Z", "toolu_a04", "Bash")
     .call("2026-11-02T09:00:30.000Z", "toolu_a04", "Bash", { command: "gh pr create --fill" }, opus(400, 60))
     .result("2026-11-02T09:00:33.000Z", "toolu_a04", "https://github.com/example/shop/pull/7\n")
     .call("2026-11-02T09:00:40.000Z", "toolu_a05", "Bash", { command: "npm test" }, opus(300, 40))
+    .started("2026-11-02T09:00:40.900Z", "toolu_a05", "Bash")
     .result("2026-11-02T09:00:41.200Z", "toolu_a05", 'Exit code 1\nnpm error Missing script: "test"', true)
     .call("2026-11-02T09:00:42.000Z", "toolu_a06", "Read", { file_path: "missing.md" }, opus(300, 40))
     .result("2026-11-02T09:00:42.100Z", "toolu_a06", "<tool_use_error>File does not exist.</tool_use_error>", true)

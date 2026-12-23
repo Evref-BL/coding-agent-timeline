@@ -72,6 +72,8 @@ import type { Observed } from "./stats.ts";
 import { USAGE_AFTER, costPart, takeUsage } from "./spend.ts";
 import type { CostPart, Req } from "./spend.ts";
 import { rowsOf } from "./rows.ts";
+import { StartsRead, tenth as secs, shownSplit, startsOf } from "./starts.ts";
+import type { Split, Starts } from "./starts.ts";
 import { roundTo } from "./text.ts";
 import { isoWeek, localDay, pad, when } from "./time.ts";
 
@@ -162,7 +164,8 @@ export type Dim = (typeof DIMS)[number];
 const TIMES = new Set<Dim>(["day", "week", "hour"]);
 
 /** A call, with its reference, when it was made, its tool, its arguments in
- * short, how long it took until its result, whether it failed, whether it
+ * short, how long it took until its result, and of that, where its host
+ * noted its start, the seconds before it and after; whether it failed, whether it
  * waited for the user's answer, and the subagent that made it; whether it
  * is a check, of which kind, and whether it edits the work; and where it
  * repeats a failed call, that call, its attempt, and whether nothing was
@@ -173,6 +176,8 @@ export interface CallLine {
   tool: string;
   args: string;
   secs?: number;
+  beforeStart?: number;
+  afterStart?: number;
   error?: true;
   failure?: string;
   message?: string;
@@ -187,18 +192,27 @@ export interface CallLine {
 }
 
 /** The calls of one value of each dimension counted by: how many, how many
- * failed, and their seconds, each call's from it to its result; counted by
- * a pattern, its newest call. */
-export type CallRow = { [d in Dim]?: string } & { calls: number; failed: number; secs: number; example?: string };
+ * failed, and their seconds, each call's from it to its result, and those
+ * before and after the starts their hosts noted; counted by a pattern, its
+ * newest call; else, of slow calls, its longest. */
+export type CallRow = { [d in Dim]?: string } & {
+  calls: number;
+  failed: number;
+  secs: number;
+  starts?: Starts;
+  example?: string;
+};
 
 /** What a span holds: its sessions, its turns, the calls asked for, the
- * failed among them and their seconds. */
+ * failed among them and their seconds, each call's own: those of calls made
+ * at once overlap, and are no time on the clock. */
 export interface Totals {
   sessions: number;
   turns: number;
   calls: number;
   failed: number;
   secs: number;
+  starts?: Starts;
 }
 
 /** One side of a split: its totals and its rows, and how many rows were
@@ -230,6 +244,8 @@ interface Call extends RecordPlace {
   /** Its arguments, read again for the calls listed only. */
   input?: unknown;
   end: number | null;
+  /** Its seconds either side of its start, where its host noted one. */
+  split?: Split | null;
   error: boolean;
   /** Where it failed: its message, secrets redacted, and the class a page
    * gave it where a page is read. */
@@ -257,13 +273,12 @@ function whyOf(plugins: readonly Plugin[]): Why {
   };
 }
 
-const secs = (n: number) => Math.round(n * 10) / 10;
-
 /**
  * The calls in a scope: the newest first, or counted `by` one or two
  * dimensions; either side of `split`, a time, each side with its sessions
  * and turns, so that rates compare. A call's seconds run from it to its
- * result: calls made at once each count theirs.
+ * result: calls made at once each count theirs. Where its host noted when it
+ * started, they are told in two: before the start and after it.
  */
 export function calls(o: CallsOptions): CallsAnswer | Missing {
   const match = toolMatcher(o.tools);
@@ -306,6 +321,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   const turns: { session: string; holder: string; t: number }[] = [];
   const seenTurns = new Set<string>();
   const seenCalls = new Set<string>();
+  const starts = new StartsRead();
   const asking = currentTurn(o);
   const redact = secretsRedactor();
   const onRecord = (r: SourceRecord) => {
@@ -318,6 +334,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       if (seenTurns.has(key)) return;
       seenTurns.add(key);
       turns.push({ session: r.session, holder, t: r.t });
+    } else if (r.type === "start") {
+      starts.see(r);
     } else if (r.type === "call") {
       if (r.name === null || !inTime(r.t) || (match !== null && !match(r.name)) || !argsMatch(r.input)) return;
       if (fileAsk && !fileAsk.call(r.name, r.input, r.cwd)) return;
@@ -329,6 +347,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
           ? checkOfFlags(r.work)
           : (work.checkOf(r.name, r.input, r.cwd)?.kind ?? null);
       if (kinds.length && (check === null || !kinds.includes(check))) return;
+      starts.see(r);
       if (r.id !== null) {
         const key = `${r.session}\0${r.agent}\0${r.id}`;
         if (seenCalls.has(key)) return;
@@ -379,6 +398,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
         (!o.slow || (slow(c) && !(c.error && why.failure(c) === "declined"))) &&
         !asking.asks(c.holder, c.t),
     );
+    // A start may stand before its call, or after its result.
+    for (const c of kept) c.split = starts.of(c);
     const keptTurns = turns.filter((t) => ids.has(t.holder) && !asking.asks(t.holder, t.t));
     const base = { scope: scopeOf(got, o), ...unreadableOf(got) };
     const project = (sid: string) => got.known.get(sid)?.project ?? "";
@@ -392,12 +413,13 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
           limit,
           project,
           why,
+          o.slow,
         );
       return { ...base, split: stamp(at), before: side(true), after: side(false) };
     }
     const total = totalsOf(kept, keptTurns);
     if (dims.length) {
-      const { rows, more } = callRows(kept, dims, limit, project, why);
+      const { rows, more } = callRows(kept, dims, limit, project, why, o.slow);
       return { ...base, total, rows, ...(more && { more }) };
     }
     const newest = kept.sort((a, b) => b.t - a.t).slice(0, limit);
@@ -410,6 +432,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
         tool: c.tool,
         args: c.input == null ? "" : argsOf(redact, c.tool, c.input),
         ...(c.end !== null && { secs: secs(c.end - c.t) }),
+        ...shownSplit(c.split),
         ...(c.error && { error: true as const, failure: why.failure(c), message: c.message ?? "" }),
         ...(c.waits && { waits: true as const }),
         ...(c.agent && { subagent: c.agent }),
@@ -539,12 +562,14 @@ function inputsOf(
 
 /** A span's totals: its sessions and turns, and the calls'. */
 function totalsOf(list: Call[], turns: { holder: string }[]): Totals {
+  const starts = startsOf(list);
   return {
     sessions: new Set([...turns.map((t) => t.holder), ...list.map((c) => c.holder)]).size,
     turns: turns.length,
     calls: list.length,
     failed: list.filter((c) => c.error).length,
     secs: secs(list.reduce((n, c) => n + (c.end === null ? 0 : c.end - c.t), 0)),
+    ...(starts && { starts }),
   };
 }
 
@@ -556,6 +581,7 @@ function callRows(
   limit: number,
   project: (sid: string) => string,
   why: Why,
+  slow = false,
 ): { rows: CallRow[]; more: number } {
   const keyOf = (d: Dim, c: Call): string => {
     switch (d) {
@@ -585,19 +611,21 @@ function callRows(
   };
   const byPattern = dims.includes("pattern");
   // A row holds its counts first, then its values; counted by a pattern,
-  // the newest of its failed calls.
+  // the newest of its failed calls, else the longest of slow ones.
   const row = (keys: string[], calls: Call[]): CallRow => {
     let failed = 0,
       took = 0,
-      newest: Call | null = null;
+      shown: Call | null = null;
+    const length = (c: Call | null) => (c === null || c.end === null ? -Infinity : c.end - c.t);
     for (const c of calls) {
       if (c.error) failed += 1;
-      if (byPattern && c.error && c.t >= (newest?.t ?? -Infinity)) newest = c;
+      if (byPattern ? c.error && c.t >= (shown?.t ?? -Infinity) : slow && length(c) > length(shown)) shown = c;
       if (c.end !== null) took += c.end - c.t;
     }
-    const r: CallRow = { calls: calls.length, failed, secs: secs(took) };
+    const starts = startsOf(calls);
+    const r: CallRow = { calls: calls.length, failed, secs: secs(took), ...(starts && { starts }) };
     dims.forEach((d, i) => (r[d] = keys[i]));
-    if (newest) r.example = refOf(newest.host, newest.session, newest.agent, partOf(newest.id));
+    if (shown) r.example = refOf(shown.host, shown.session, shown.agent, partOf(shown.id));
     return r;
   };
   const { rows, more } = rowsOf(list, dims, limit, {
@@ -618,8 +646,9 @@ function sideOf(
   limit: number,
   project: (sid: string) => string,
   why: Why,
+  slow?: boolean,
 ): Side {
-  const { rows, more } = callRows(list, dims, limit, project, why);
+  const { rows, more } = callRows(list, dims, limit, project, why, slow);
   return { ...totalsOf(list, turns), rows, ...(more && { more }) };
 }
 

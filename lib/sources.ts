@@ -262,6 +262,18 @@ export interface ResultRecord extends RecordBase {
   untold?: true;
 }
 
+/** When the host noted that it started a call it was asked for, where it
+ * writes one: after the request, whatever it waited for in between, which it
+ * does not say. A host may write it before the call's own line, and write
+ * none for many calls: none says nothing of the call. */
+export interface StartRecord extends RecordBase {
+  type: "start";
+  /** The call it started, by its id. */
+  call: string | null;
+  /** The tool it names; null where it names none. */
+  tool: string | null;
+}
+
 /** What a usage record's counts are of: one model response whole, one so far,
  * as a response written in parts repeats them, growing, or the session so far. */
 export type UsageScope = "response" | "response-so-far" | "session-so-far";
@@ -345,7 +357,15 @@ export interface LinkRecord extends RecordBase {
 
 /** A record, as a reader hands it on. */
 export type SourceRecord =
-  TurnRecord | MessageRecord | CallRecord | ResultRecord | UsageRecord | CompactionRecord | ApiErrorRecord | LinkRecord;
+  | TurnRecord
+  | MessageRecord
+  | CallRecord
+  | StartRecord
+  | ResultRecord
+  | UsageRecord
+  | CompactionRecord
+  | ApiErrorRecord
+  | LinkRecord;
 
 /** What was read of a transcript, and what of it was not. */
 export interface Coverage {

@@ -43,7 +43,7 @@ import { compareStrings } from "./text.ts";
 export const CACHE_ENV = "CODING_AGENT_TIMELINE_CACHE";
 
 /** The shape of the store's tables. A store of another is made anew. */
-const FORMAT = 6;
+const FORMAT = 7;
 /** How much of the transcripts is read before what they hold is kept: a
  * first read that is stopped goes on from there, and holds no more. */
 const READ = 2 ** 30;

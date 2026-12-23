@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "a line of a coding-agent-timeline records file, 1.3",
+  "title": "a line of a coding-agent-timeline records file, 1.4",
   "oneOf": [
     {
       "type": "object",
@@ -12,7 +12,7 @@
         "contract": {
           "type": "string",
           "pattern": "^\\d+\\.\\d+$",
-          "description": "the version of this contract the file is written in, such as \"1.3\""
+          "description": "the version of this contract the file is written in, such as \"1.4\""
         },
         "producer": {
           "type": "object",
@@ -46,7 +46,7 @@
           "items": {
             "type": "string"
           },
-          "description": "the types of record the source can tell of, among turn, message, call, result, usage, compaction, api-error, link: one named here and not in the file did not happen; one not named here is not known"
+          "description": "the types of record the source can tell of, among turn, message, call, start, result, usage, compaction, api-error, link: one named here and not in the file did not happen; one not named here is not known"
         },
         "partial": {
           "type": "array",
@@ -300,6 +300,39 @@
         "name"
       ],
       "description": "a tool call starting"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "start"
+        },
+        "t": {
+          "type": "number",
+          "minimum": 1577836800,
+          "maximum": 100000000000,
+          "description": "when it was written, in seconds since 1970, with their fraction"
+        },
+        "agent": {
+          "type": "string",
+          "description": "the subagent that wrote it, by its id in the session; left out for the session's own agent"
+        },
+        "call": {
+          "type": "string",
+          "description": "the call it started, by its id"
+        },
+        "tool": {
+          "type": "string",
+          "description": "the tool's name, as the host noted it"
+        }
+      },
+      "required": [
+        "type",
+        "t",
+        "call"
+      ],
+      "description": "the host noting that it started a call, at the time it noted it (since 1.4): it may stand before the call's own line; of a call without one, whatever covers names, how long it waited to start is not known"
     },
     {
       "type": "object",

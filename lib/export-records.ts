@@ -14,7 +14,7 @@ import { SESSION_ID } from "./data-rules.ts";
 import { CONTRACT, RECORD_TYPES } from "./record-format.ts";
 import type { RecordLine, SessionLine } from "./record-format.ts";
 import type { HomeRead, SourceRecord } from "./sources.ts";
-import { lacksOf } from "./records.ts";
+import { UNSAID, lacksOf } from "./records.ts";
 import { firstText, floatText } from "./text.ts";
 
 /** What records answers: the folder written to, how many sessions and
@@ -108,6 +108,7 @@ class SessionFile {
    * again, and its first record counts. */
   private readonly calls = new Set<string>();
   private readonly answered = new Set<string>();
+  private readonly started = new Set<string>();
   private readonly agents = new Set<string>();
   private readonly window: { since?: number; until?: number };
   /** The prompts each session's person sent, by their ids. */
@@ -140,6 +141,13 @@ class SessionFile {
     if (once && id !== undefined) {
       if (once.has(id)) return;
       once.add(id);
+    }
+    if (line.type === "start") {
+      // Written again as the same: two that differ are both kept, as which
+      // is right is not known.
+      const key = [line.agent, line.call, line.t, line.tool].join("\0");
+      if (this.started.has(key)) return;
+      this.started.add(key);
     }
     if (line.type === "usage" && line.response !== undefined) {
       // A response written in parts: the largest of each count.
@@ -175,14 +183,17 @@ class SessionFile {
       const covers = readerOf(s).covers(s);
       const lacking = new Set(lacksOf(s, covers));
       this.told = {
-        covers: RECORD_TYPES.filter((t) => covers.includes(t) || (t !== "turn" && !lacking.has(t))),
+        covers: RECORD_TYPES.filter((t) => covers.includes(t) || (!UNSAID.has(t) && !lacking.has(t))),
         lacking,
       };
     }
     // A type its source does not tell whole stays unknown where the file
     // covers it, or holds some of it.
     const { covers, lacking } = this.told;
-    const partial = RECORD_TYPES.filter((t) => lacking.has(t) && (covers.includes(t) || this.types.has(t)));
+    // No host notes every start.
+    const partial = RECORD_TYPES.filter(
+      (t) => (lacking.has(t) || t === "start") && (covers.includes(t) || this.types.has(t)),
+    );
     if (!this.written) {
       fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
       fs.rmSync(this.file, { force: true });
@@ -270,6 +281,8 @@ function lineOf(r: SourceRecord): RecordLine | null {
       const { id, message, turn, cwd, branch } = r;
       return { type: "call", ...base, name: r.name, input: r.input, ...given({ id, message, turn, cwd, branch }) };
     }
+    case "start":
+      return r.call === null ? null : { type: "start", ...base, call: r.call, ...given({ tool: r.tool }) };
     case "result": {
       if (r.call === null) return null;
       const { turn, subagent, run } = r;

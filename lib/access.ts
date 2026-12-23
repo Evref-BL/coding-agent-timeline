@@ -59,6 +59,7 @@ import type {
   SubagentSource,
 } from "./sources.ts";
 import { copiesOf, locatorsOf, shortId } from "./sources.ts";
+import { StartsRead, shownSplit, tenth } from "./starts.ts";
 import { cut, dumps, firstText, floatText, oneLine, strip } from "./text.ts";
 import { sessionsData } from "./build/sessions-data.ts";
 import type { ForgesTaken } from "./build/forges.ts";
@@ -1293,6 +1294,7 @@ class TurnOf {
   private tasks = new Map<string, number>();
   /** The turns the reference names, by their own id. */
   private named = new Set<string>();
+  private readonly starts = new StartsRead();
 
   constructor(id: string | null, agent = "") {
     this.id = id;
@@ -1323,6 +1325,7 @@ class TurnOf {
       if (r.id === this.id) this.named.add(g);
       return;
     }
+    this.starts.see(r);
     if (r.type !== "message" && r.type !== "call" && r.type !== "result") return;
     const task = r.type === "message" && isTold(r);
     if (task) {
@@ -1361,7 +1364,20 @@ class TurnOf {
     }
   };
 
+  /** A call's seconds until its result, where it is read, and either side
+   * of its start, where its host noted one. */
+  took(call: CallRecord, end: ResultRecord | undefined): Partial<Pick<Item, "secs" | "beforeStart" | "afterStart">> {
+    const { t } = call,
+      at = end?.t ?? null;
+    if (t === null) return {};
+    return {
+      ...(at !== null && { secs: tenth(at - t) }),
+      ...shownSplit(this.starts.of({ ...call, tool: call.name, end: at })),
+    };
+  }
+
   reset() {
+    this.starts.clear();
     this.found = null;
     this.byTurn = false;
     this.turn = null;
@@ -1839,6 +1855,11 @@ export interface Item {
   args?: string;
   result?: string;
   error?: true;
+  /** Of the call the reference names, its seconds until its result; and
+   * where its host noted its start, those before it and after. */
+  secs?: number;
+  beforeStart?: number;
+  afterStart?: number;
   /** The subagent the call started, by its id. */
   subagent?: string;
   /** The item the reference names. */
@@ -2065,6 +2086,7 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
           who: r.agent ? "subagent" : "agent",
           call: r.name ?? "?",
           ...(res?.outcome === "error" && { error: true as const }),
+          ...(isAt(r) && turn.took(r, res)),
           ...(res?.subagent && { subagent: res.subagent }),
         },
         fields: res ? [field("result", answerOf(res.content))] : [],
@@ -2179,7 +2201,7 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
         chars += Math.max(0, jsonLength(whole) - jsonLength(shown));
         texts[f.name] = shown;
       });
-      const { ref, t: when, who, kind, call, error, subagent } = d.item;
+      const { ref, t: when, who, kind, call, error, secs, beforeStart, afterStart, subagent } = d.item;
       items.push({
         ref,
         t: when,
@@ -2190,6 +2212,9 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
         ...(d.input && { args: argsOf(redact, d.input.name, d.input.value) }),
         ...(texts.result !== undefined && { result: texts.result }),
         ...(error && { error }),
+        ...(secs !== undefined && { secs }),
+        ...(beforeStart !== undefined && { beforeStart }),
+        ...(afterStart !== undefined && { afterStart }),
         ...(subagent && { subagent }),
         ...(d.at && { at: true as const }),
       });
@@ -2228,9 +2253,12 @@ export interface ResolveAnswer {
   t?: string;
   who?: Who;
   kind?: string;
-  /** A call's tool, and whether it failed. */
+  /** A call's tool, whether it failed, and its seconds, as show gives them. */
   call?: string;
   error?: true;
+  secs?: number;
+  beforeStart?: number;
+  afterStart?: number;
   turn?: string;
   turns?: number;
   /** A call's reference as a page whose data holds no call ids names it. */
@@ -2297,6 +2325,7 @@ export function resolve(given: string, o: Place = {}): ResolveAnswer | Missing {
       ...(call?.name && { call: call.name }),
       ...(t.type === "message" && { kind: t.kind }),
       ...(res?.outcome === "error" && { error: true as const }),
+      ...(call && at.turn.took(call, res)),
       ...(isPart(at.turn.turn) && at.turn.turn !== id && { turn: refOf(host, t.session, t.agent, at.turn.turn) }),
       ...(page && { page }),
       file: fileOf(t.locator),

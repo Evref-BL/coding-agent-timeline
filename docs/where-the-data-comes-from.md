@@ -1,7 +1,9 @@
 # Where the data comes from
 
 - **Sessions:** the Claude Code transcripts in `~/.claude/projects`, or under
-  `CLAUDE_CONFIG_DIR`. `cleanupPeriodDays` in Claude Code's settings keeps
+  `CLAUDE_CONFIG_DIR`, or in
+  [each home given](agent-access.md#several-homes-of-claude-code).
+  `cleanupPeriodDays` in Claude Code's settings keeps
   them; at its default, 30 days, Claude Code deletes a session's transcript a
   month after its last activity. A forked or resumed session starts its file
   with a copy of its parent's records; each record counts for the session that
@@ -164,6 +166,11 @@
   it if not, plus 1,900 tokens of instruction; and the summary's characters
   divided by four, as output. The model is the agent's previous request's;
   a compaction with no request before it in its file is not estimated.
+- **A call's start:** Claude Code's `call-started` records, matched to their
+  call by its session, its agent and its id, wherever they stand in the
+  transcript. The commands tell from them how long a call waited to start:
+  see [a call's start](agent-access.md#a-calls-start). The page does not hold
+  them.
 - **Compactions and API errors:** Claude Code's `compact_boundary` records of
   the main agent, their time, whether asked for and the tokens before; and its
   `api_error` records, their time, attempt, retries allowed and reason, the

@@ -45,8 +45,8 @@ another host's reader feeds the same build. A reader finds the host's
 sessions, `discover`: each with its host, its id whole, its transcript, its
 folder, when it last changed, its format and its subagents' transcripts. It
 reads them, `read`, handing on each record as it reads it: turns, messages,
-tool calls, their results, usage, compactions, failed API requests and pull
-requests tied to the session. It answers what it read of each session, and
+tool calls, their starts and results, usage, compactions, failed API requests
+and pull requests tied to the session. It answers what it read of each session, and
 what of each transcript it did not read. A read's selection leaves
 unparsed the lines a question needs not: the agents' responses, the tools'
 results and what the host attached, each given as its bytes before it is
@@ -84,6 +84,14 @@ than an optional field, a type of record or a value is a new major version.
 - Discovery alone tells which sessions may have started in a folder or be
   of a project, and the reader which session this process runs in: the
   host's folder names and environment stay in its reader.
+- A reader says the homes its host keeps sessions in, `homes`, and Claude
+  Code's takes those a person chose, `choose`. A session that several of them
+  hold is one source, whose `copies` are its transcripts: its files are
+  `locatorsOf` it, never its `locator` alone.
+- A start is a record of its own, which may stand before its call's: match it
+  by the session, the agent and the call's id once all is read, as
+  `lib/starts.ts` does. A call without one, or with one that its records
+  contradict, has a wait that is not known, never 0.
 - A line that is no JSON, a record of a type it does not know, one with no
   time, a transcript it cannot open: the read goes on, its coverage says
   so, and the build's log counts them. The records it leaves knowingly are

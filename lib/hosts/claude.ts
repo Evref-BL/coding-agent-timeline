@@ -1668,6 +1668,14 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
       emit({ type: "link", session: rsid, agent, t: at, locator, line, copied, url: str(o.prUrl) });
       return;
     }
+    if (typ === "call-started") {
+      // Written as the host starts the call, often on a line before the
+      // call's own; it is no activity of its own.
+      if (at === null) return void (cov.untimed += 1);
+      const call = idOf(o.toolUseId);
+      emit({ type: "start", session: rsid, agent, t: at, locator, line, copied, call, tool: str(o.name) });
+      return;
+    }
     if (typ === "fork-context-ref") {
       // A subagent forked from the session's agent: its history starts
       // with the session's, to the record this names, and its task is

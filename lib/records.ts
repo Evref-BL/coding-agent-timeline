@@ -260,16 +260,21 @@ export function recordsFileOf(locator: string): string | null {
 /** The hosts of the records files found, whose names references start with. */
 export const recordsHosts = (): string[] => [...new Set([...files.values()].map((f) => f.head.host))];
 
+/** The types of record whose lack is no matter to what an answer says it
+ * lacks: the timeline makes the turns of a source that tells of none, and
+ * each answer that places a call's start counts the calls without one. */
+export const UNSAID: ReadonlySet<string> = new Set<RecordType>(["turn", "start"]);
+
 /** What a session's source does not tell: the types of record a records
  * file calls partial, whatever it covers; the types it does not cover, of
  * those `covers` are not, but those a records file holds; and the fields a
- * records file's left out, as `usage.cacheRead`, once read. Turns are no
- * matter: the timeline makes those of a source that tells of none. */
+ * records file's left out, as `usage.cacheRead`, once read; but those of
+ * `UNSAID`. */
 export function lacksOf(source: SessionSource, covers: readonly string[]): string[] {
   const partial = files.get(source.locator)?.head.partial ?? [];
   const told = (t: string) => covers.includes(t) || typesIn.get(source.locator)?.has(t);
   return [
-    ...RECORD_TYPES.filter((t) => t !== "turn" && (partial.includes(t) || !told(t))),
+    ...RECORD_TYPES.filter((t) => !UNSAID.has(t) && (partial.includes(t) || !told(t))),
     ...(left.get(source.locator) ?? []),
   ];
 }
@@ -494,6 +499,9 @@ function readFile(
           branch: r.branch ?? null,
         });
         break;
+      case "start":
+        onRecord({ ...base, type: "start", call: r.call || null, tool: r.tool ?? null });
+        break;
       case "result":
         onRecord(
           resultRecord(base, {
@@ -560,7 +568,8 @@ function readFile(
  * them: one without an id, or with one an earlier call has, as where a model
  * numbers the calls of each answer, by its line. A result is
  * the last such call's before it; one written before its call comes after
- * it. Answers the records given, changed. */
+ * it. A start is of the call its id names, wherever it stands, and of none
+ * known where several have that id. Answers the records given, changed. */
 function named(records: [RecordLine, number][]): [RecordLine, number][] {
   const key = (agent: string | undefined, id: string) => `${agent ?? ""}\0${id}`;
   // The calls still to come, by their id, with the results that wait for them.
@@ -591,6 +600,7 @@ function named(records: [RecordLine, number][]): [RecordLine, number][] {
       waiting.delete(k);
       continue;
     }
+    if (r.type === "start" && (ahead.get(key(r.agent, r.call)) ?? 0) > 1) r.call = "";
     if (r.type === "result") {
       const k = key(r.agent, r.call);
       const id = ids.get(k);

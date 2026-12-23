@@ -215,7 +215,7 @@ const told = (a: CallsAnswer) =>
 /** The same, of the calls known in the homes `homes`, Codex's always. */
 const known = (homes: string[], more: Record<string, Known> = {}) =>
   Object.fromEntries(
-    Object.entries({ ...KNOWN, [TOLD_APART]: { session: APART, secs: 1, homes: ["first", "second"] }, ...more })
+    Object.entries<Known>({ ...KNOWN, [TOLD_APART]: { session: APART, secs: 1, homes: ["first", "second"] }, ...more })
       .filter(([, k]) => k.homes.some((h) => h === "codex" || homes.includes(h)))
       .map(
         ([call, { session, agent, secs, failed }]) =>

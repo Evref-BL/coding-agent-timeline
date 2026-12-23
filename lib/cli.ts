@@ -276,7 +276,8 @@ ${option(
                    1000 at the least)
   resolve REF      what a reference names, and where, or why it cannot be found
   calls            the calls, newest first: each one's reference, tool,
-                   arguments in short, seconds until its result, whether it
+                   arguments in short, seconds until its result, and before
+                   and after its start where the host noted it, whether it
                    failed and why, a check's kind and how it ended, whether
                    it edited the work, and the failed call it makes again
   --tool NAME      calls of this tool only, in any case, * for any end, such
@@ -284,11 +285,13 @@ ${option(
   --args WORDS     calls whose arguments hold every word, matched as search
                    matches them; given again, those holding either
   --who WHO        calls and cost: agent (the session's own) or subagent
-  --failed         only the calls that failed
+  --failed         only the calls that failed; with --by pattern, each form
+                   of failure and its newest call as its example
   --check KIND     calls: only the checks of this kind, test, build, lint or
                    types; may be given again
   --slow           calls: only those of ${SLOW_CALL} seconds or more until their
-                   result, not waiting for the person or for subagents
+                   result, not waiting for the person or for subagents;
+                   with --by, each row's longest call as its example
   --file PATH      calls and files: of this file, by its whole path or the
                    end of one, such as lib/store.ts; may be given again
   --by DIM         count the calls by tool, day, week, hour, session, who,
