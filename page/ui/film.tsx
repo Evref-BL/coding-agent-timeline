@@ -41,8 +41,6 @@ interface Shown {
   play?: boolean;
   /** The time it opens at, in milliseconds since 1970, else its start. */
   at?: number;
-  /** Whether it ends at the present it was made at, where a call not answered still runs. */
-  present: boolean;
 }
 const shown = signal<Shown | null>(null);
 opens(shown);
@@ -51,9 +49,8 @@ let back: HTMLElement | null = null;
 /** The video being made, which closing the film stops. */
 let making: AbortController | null = null;
 
-/** Shows the film of `data`, an export, over the page, at `at`, playing where
- * `play` says, and ending at the present where `present` or the export says. */
-export function openFilm(data: PageData, from: HTMLElement | null = null, play = false, at?: number, present = false) {
+/** Shows the film of `data`, an export, over the page, at `at`, playing where `play` says. */
+export function openFilm(data: PageData, from: HTMLElement | null = null, play = false, at?: number) {
   env.adopt($("filmView"), from);
   closePopover("exp");
   back = from;
@@ -68,7 +65,6 @@ export function openFilm(data: PageData, from: HTMLElement | null = null, play =
     length: film?.length,
     play,
     at,
-    present: present || film?.present === true,
   };
 }
 
@@ -166,7 +162,7 @@ function FilmDialog({ s }: { s: Shown }) {
       if (!dialog.current.contains(root.activeElement)) videoButton.current?.focus();
     }
   }, [saving]);
-  const story = useMemo(() => ({ ...storyOf(s.data), present: s.present }), [s]);
+  const story = useMemo(() => storyOf(s.data), [s]);
   const startAt = useMemo(() => (s.at === undefined ? undefined : () => s.at!), [s]);
   const film = useMemo(() => filmOf(story, length && length * 1000), [story, length]);
 
@@ -177,7 +173,7 @@ function FilmDialog({ s }: { s: Shown }) {
   // What a page or a link of the film holds: the export, opening on it.
   const kept = (): PageData => ({
     ...s.data,
-    init: { ...s.data.init, film: { title, ...(length ? { length } : {}), ...(s.present ? { present: true } : {}) } },
+    init: { ...s.data.init, film: { title, ...(length ? { length } : {}) } },
   });
   const saveVideo = async () => {
     const stop = new AbortController();
@@ -283,8 +279,6 @@ function FilmDialog({ s }: { s: Shown }) {
 }
 
 const SPEEDS = [0.5, 1, 2, 4];
-/** How far behind its end a live film may be, in milliseconds, before it plays faster to keep up. */
-const CATCH_MS = 3000;
 
 const PARTS: Part[] = ["top", "stage", "bottom"];
 
@@ -362,12 +356,8 @@ interface Played {
   /** Whether it plays as it comes, and how fast. */
   playing?: boolean;
   speed?: number;
-  /** Whether it follows the present: at its end, it waits for what comes, rather than stopping. */
-  follows?: boolean;
-  /** Whether it starts live: it keeps up with what comes, as it does once it reaches its end. */
-  live?: boolean;
-  /** Takes whether it plays, how fast, and whether it is live, as they change. */
-  onState?: (playing: boolean, speed: number, live: boolean) => void;
+  /** Takes whether it plays, and how fast, as they change. */
+  onState?: (playing: boolean, speed: number) => void;
   /** Where its picture is scrolled to first, once it has its room. */
   scroll?: number;
   /** More controls, after its own. */
@@ -385,8 +375,6 @@ export function Player({
   told,
   playing: playsFirst = false,
   speed: first = 1,
-  follows = false,
-  live: livesFirst = false,
   onState,
   scroll = 0,
   children,
@@ -419,23 +407,11 @@ export function Player({
   const parts = useRef<HTMLDivElement>(null);
   const latestRef = useRef({ film, look, position });
   const ended = position >= film.length;
-  // Live, from when it reaches its end until it is moved or paused: what comes
-  // in the meantime plays faster, the further it is behind.
-  const [chasing, setChasing] = useState(livesFirst);
-  const live = chasing && playing && follows;
-  // Where it follows the present, it waits at its end for what comes, and is
-  // live once there. Elsewhere it stops there: a range moved back from the
-  // present ends the chase. One that does not follow it for a moment, as new
-  // data comes before the range moves on, keeps it: it is behind its end.
   useEffect(() => {
-    if (ended && follows && playing && !chasing) setChasing(true);
-    if (ended && !follows && (playing || chasing)) {
-      setChasing(false);
-      setPlaying(false);
-    }
-  }, [ended, follows, playing, chasing]);
+    if (ended && playing) setPlaying(false);
+  }, [ended, playing]);
   // Told as it is shown, for new data that comes before the next frame.
-  useLayoutEffect(() => onState?.(playing, speed, live), [onState, playing, speed, live]);
+  useLayoutEffect(() => onState?.(playing, speed), [onState, playing, speed]);
   useEffect(() => {
     if (!playing) return;
     let before = performance.now(),
@@ -446,17 +422,14 @@ export function Player({
       before = now;
       // The film shown, which may be newer than this loop until its effects run.
       const { length } = latestRef.current.film;
-      setPosition((p) => {
-        const behind = length - p;
-        return Math.min(p + passed * speed * (chasing && follows ? Math.max(1, behind / CATCH_MS) : 1), length);
-      });
+      setPosition((p) => Math.min(p + passed * speed, length));
       env.requestAnimationFrame(next);
     };
     env.requestAnimationFrame(next);
     return () => {
       going = false;
     };
-  }, [playing, speed, chasing, follows]);
+  }, [playing, speed]);
   // The scroll it is to take, until its parts have their height: hidden, they have none.
   const scrollRef = useRef(scroll);
   const repaint = useCallback(() => {
@@ -484,17 +457,11 @@ export function Player({
     return () => observer.disconnect();
   }, [repaint]);
   const play = () => {
-    if (ended && !follows) setPosition(0);
-    if (playing) setChasing(false);
+    if (ended) setPosition(0);
     setPlaying(!playing);
   };
-  // A move by hand leaves the present.
-  const seek = useCallback((to: number) => {
-    setChasing(false);
-    setPosition(to);
-  }, []);
   // The transcript stays as it is while the film plays.
-  const transcript = useMemo(() => told && <Transcript film={film} onSeek={seek} />, [film, told, seek]);
+  const transcript = useMemo(() => told && <Transcript film={film} onSeek={setPosition} />, [film, told]);
   return (
     <div class="film">
       <div class="picture">
@@ -530,11 +497,9 @@ export function Player({
           max={Math.ceil(film.length)}
           step={100}
           value={position}
-          onInput={(e) => seek(Math.min(Number(e.currentTarget.value), film.length))}
+          onInput={(e) => setPosition(Math.min(Number(e.currentTarget.value), film.length))}
         />
-        <span class="note length" title={live ? "It keeps up with what comes" : undefined}>
-          {live ? "Live" : `${minutes(position)} / ${minutes(film.length)}`}
-        </span>
+        <span class="note length">{`${minutes(position)} / ${minutes(film.length)}`}</span>
         <label>
           {"Speed "}
           <select value={String(speed)} onChange={(e) => setSpeed(Number(e.currentTarget.value))}>

@@ -137,9 +137,8 @@ interface Index {
   /** Of the first calls, how many went to a resource, elsewhere, or failed. */
   tally: (readonly [resource: number, elsewhere: number, failed: number])[];
   /** When each actor is on the stage, as positions: a session from when it
-   * works until it has rested an hour, a subagent until it is done. One that
-   * stays to the end, as a subagent whose last call has no answer, ends at
-   * Infinity. */
+   * works until it has rested an hour, or to the end of the film, a subagent
+   * until it is done. */
   spans: (readonly [from: number, to: number])[][];
   /** When each resource is on the stage: from its first call until it has rested an hour. */
   thingSpans: (readonly [from: number, to: number])[][];
@@ -188,10 +187,8 @@ function indexOf(film: Film): Index {
   }
   const said = actors.map((): number[] => []);
   for (const { at, actor } of film.story.said) said[actor].push(at);
-  // A call that is not answered runs to the end where that is the present;
-  // elsewhere, it is seen as it starts.
-  const { present = false } = film.story;
-  const usedBy = ({ from, to = present ? film.story.to : from }: StoryCall) => [from, to] as const;
+  // A call that is not answered was stopped, or its answer is not known: it is seen as it starts.
+  const usedBy = ({ from, to = from }: StoryCall) => [from, to] as const;
   for (const [place, actor] of actors.entries()) {
     const calls = index.byActor[place].map((call) => film.calls[call]);
     const used = [...calls.map(usedBy), ...said[place].map((at) => [at, at] as const)];
@@ -201,15 +198,11 @@ function indexOf(film: Film): Index {
     if (actor.of !== undefined) {
       // A subagent works until the call that started it is answered, and
       // its own calls are: one started in the background is answered at once.
-      // Where the present ends the story, a call not answered still runs.
       const first = Math.min(...used.map(([from]) => from)),
         last = Math.max(...used.map(([, to]) => to));
-      const leaves =
-        present && (actor.done === null || calls.some(({ to }) => to === undefined))
-          ? Infinity
-          : Math.max(positionOf(film, last), positionOf(film, actor.done ?? 0)) + STAYS_MS;
+      const leaves = Math.max(positionOf(film, last), positionOf(film, actor.done ?? 0)) + STAYS_MS;
       spans.push([Math.min(calls[0]?.shown[0] ?? Infinity, positionOf(film, first)), leaves]);
-      if (leaves < Infinity) index.done[actor.of].push(leaves);
+      index.done[actor.of].push(leaves);
       continue;
     }
     spans.push(...whileUsed(film, used));

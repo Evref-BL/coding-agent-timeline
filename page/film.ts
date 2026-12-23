@@ -12,9 +12,8 @@ export interface Actor {
   name: string;
   /** The session a subagent works for, which comes before it. */
   of?: number;
-  /** When a subagent is done: when the call that started it was answered,
-   * null while it is not, and undefined where the data does not say. */
-  done?: number | null;
+  /** When a subagent is done: when the call that started it was answered, where the data says. */
+  done?: number;
   host: string;
   project: string;
 }
@@ -72,9 +71,6 @@ export interface Story {
   said: Said[];
   /** In the order it was made. */
   made: Made[];
-  /** Whether it ends at the present, where a call not answered still runs.
-   * Elsewhere, such a call was stopped, or its answer is not known. */
-  present?: boolean;
 }
 
 export const hostName = hostLabel;
@@ -268,12 +264,11 @@ function agentOf({ callAgents, calls }: PageData, call: number): number {
 }
 
 /** When the call that started a subagent was answered, in milliseconds since
- * 1970: null while it is not, undefined where the data does not say. */
-function doneOf({ agents, calls, t0 }: PageData, agent: number): number | null | undefined {
+ * 1970; undefined where it was not, or the data does not say. */
+function doneOf({ agents, calls, t0 }: PageData, agent: number): number | undefined {
   const start = agents?.[agent]?.[1] ?? -1;
-  if (start === -1) return undefined;
-  return calls[start * SIZE + 4] & FLAG.unanswered
-    ? null
+  return start === -1 || calls[start * SIZE + 4] & FLAG.unanswered
+    ? undefined
     : (t0 + calls[start * SIZE]) * 1000 + calls[start * SIZE + 1] * 100;
 }
 
@@ -356,9 +351,8 @@ const readMs = (text: string) => Math.min(Math.max(1400 + 38 * text.length, 2200
 /** How long a caption is there at least, for who reads fast. */
 const leastMs = ({ text }: Said) => readMs(text) * 0.55;
 
-/** Tells a story in a time of one's choosing, else in the time it takes to
- * follow it: when that is not too long, unless `whole` says to take it all. */
-export function filmOf(story: Story, length?: number, whole = false): Film {
+/** Tells a story in a time of one's choosing, else in the time it takes to follow it, when that is not too long. */
+export function filmOf(story: Story, length?: number): Film {
   const said = story.said.map((each) => ({ ...each, text: cut(each.text) }));
   const times = [
     ...new Set([
@@ -399,11 +393,11 @@ export function filmOf(story: Story, length?: number, whole = false): Film {
   const natural = end + rest;
   // Asked for a time, it all goes faster, or slower, but for the last picture,
   // which stays as long as its captions take to read, and half the film at most.
-  const asked = length ?? (whole ? natural : Math.min(natural, MOST_MS));
+  const asked = length ?? Math.min(natural, MOST_MS);
   const pace = asked === natural || end === 0 ? 1 : (asked - Math.min(rest, asked / 2)) / end;
   const track: Track = { times, positions: positions.map((each) => each * pace), length: end * pace };
   // All at one time, it is one picture, as long as asked.
-  const lasts = end === 0 ? (length ?? natural) : asked;
+  const whole = end === 0 ? (length ?? natural) : asked;
   const at = (time: number) => between(times, track.positions, time);
   return {
     story,
@@ -414,9 +408,9 @@ export function filmOf(story: Story, length?: number, whole = false): Film {
     }),
     captions: captionsOf(
       said.map((each) => ({ ...each, from: at(each.at) })),
-      lasts,
+      whole,
     ),
-    length: lasts,
+    length: whole,
   };
 }
 

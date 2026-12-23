@@ -1,5 +1,5 @@
 // The replay of what is in view, in place of the timeline. The film's tests
-// test the picture itself; test/page/viewer.test.ts, the live replay.
+// test the picture itself; test/page/viewer.test.ts, the replay through new data.
 import assert from "node:assert/strict";
 import { test } from "@playwright/test";
 import { errors, fitsHeld, page, press, setUp } from "./helpers.ts";

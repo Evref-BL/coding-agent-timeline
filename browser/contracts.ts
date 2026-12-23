@@ -25,9 +25,6 @@ export interface TimelineOptions {
    * a popover, a dialog, Align or the film. A host that replaces the data
    * waits for false. The replay stays open with new data. */
   onBusy?: (busy: boolean) => void;
-  /** Whether the data grows with the present, as the live page's does: while
-   * the range ends after the data was built, the replay follows the present. */
-  live?: boolean;
   /** Empty elements to show surfaces in from the start; a surface given no
    * element is left out. */
   surfaces?: Partial<Record<TimelineSurface, HTMLElement | null | undefined>>;

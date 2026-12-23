@@ -330,10 +330,10 @@ test("captions keep up with the film, however much was said", () => {
   for (const { at, from } of film.captions) assert.ok(timeOf(film, from - 4100) <= at, "a caption comes soon after");
 });
 
-test("a subagent whose starting call is not answered is not done", () => {
+test("a subagent whose starting call is not answered has no time it was done", () => {
   const d = shop();
   d.calls[1 * 8 + 4] = 4;
-  assert.equal(storyOf(d as unknown as PageData).actors[1].done, null);
+  assert.equal(storyOf(d as unknown as PageData).actors[1].done, undefined);
 });
 
 test("a subagent's answer comes after its work, where the data do not say when", () => {

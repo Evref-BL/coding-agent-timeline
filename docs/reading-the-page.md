@@ -585,9 +585,10 @@ The counts and the legend give it their room. It is the picture of the
 - The picture takes all its room. Its cards shrink to fit, down to half their
   size. Past that, the picture scrolls between its header and its captions.
 - **Film…** saves what it shows as a film.
+- It stops at the end of the range. To watch the work as it happens, open the
+  [live page](live-page.md): it is a page of its own.
 
-**Replay**, P or Esc leaves. On the [live page](live-page.md), Replay opens at
-the present and plays. Its time says Live while it keeps up with what comes.
+**Replay**, P or Esc leaves.
 
 ## Order
 

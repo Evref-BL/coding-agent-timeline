@@ -8,7 +8,7 @@ import { writePage } from "../../lib/build.ts";
 import { diffImages, STEADY } from "../../scripts/probe/browser.ts";
 import type { Timeline, TimelineOptions, TimelineView } from "../../browser/contracts.ts";
 import { generate, END } from "../../scripts/probe/generate.ts";
-import { bundle, exported, fixtureData, serveHost } from "./helpers.ts";
+import { bundle, fixtureData, serveHost } from "./helpers.ts";
 
 declare global {
   interface Window {
@@ -1527,109 +1527,39 @@ test("new data shows no tip of the lanes the replay is over", async ({ page }) =
   await expect(tip).toBeHidden();
 });
 
-test("a live replay whose range ends before its data stops at its end", async ({ page }) => {
+test("a replay goes on through new data, and stops at the range's end", async ({ page }) => {
   await page.evaluate(() => {
-    window.embeddedOne = window.embeddedCreate({ data: window.fixtureData, live: true });
+    window.busy = [];
+    window.embeddedOne = window.embeddedCreate({ data: window.fixtureData, onBusy: (busy) => window.busy.push(busy) });
     window.embeddedOne.mount("page", document.getElementById("one")!);
-    const { to } = window.embeddedOne.getView();
-    window.embeddedOne.replaceData({
-      ...(window.fixtureData as object),
-      built: new Date((to - 60) * 1000).toISOString(),
-    });
   });
   const one = page.locator("#one"),
-    length = one.locator("#replay .length");
+    play = one.locator('#replay [data-a="play"]'),
+    position = one.locator("#replay").getByLabel("Position"),
+    left = () => position.evaluate((range: HTMLInputElement) => Number(range.max) - Number(range.value));
   await one.locator("#replayBtn").click();
-  await expect(length).toHaveText("Live");
-  // Data built after the range ends comes, and the range stays: the person
-  // moved it back from the present.
+  await play.click();
+  // Newer data, and the range that moves on with it, as a page that follows
+  // the present does: the replay plays on.
   await page.evaluate(() => {
-    const { to } = window.embeddedOne.getView();
+    const { from, to } = window.embeddedOne.getView();
     window.embeddedOne.replaceData({
       ...(window.fixtureData as object),
       built: new Date((to + 60) * 1000).toISOString(),
     });
-  });
-  await expect(one.locator('#replay [data-a="play"]')).toHaveText("Play", { timeout: 10_000 });
-  await expect(length).not.toHaveText("Live");
-});
-
-test("a live replay keeps up with the present, through new data", async ({ page }) => {
-  await page.evaluate(() => {
-    window.busy = [];
-    window.embeddedOne = window.embeddedCreate({
-      data: window.fixtureData,
-      live: true,
-      onBusy: (busy) => window.busy.push(busy),
-    });
-    window.embeddedOne.mount("page", document.getElementById("one")!);
-    // Data built a minute before the range ends: the range follows the present.
-    const built = new Date((window.embeddedOne.getView().to - 60) * 1000).toISOString();
-    window.liveData = { ...(window.fixtureData as object), built };
-    window.embeddedOne.replaceData(window.liveData);
-  });
-  const one = page.locator("#one"),
-    length = one.locator("#replay .length");
-  await one.locator("#replayBtn").click();
-  // It opens at the end, playing, and waits there for what comes.
-  await expect(one.locator('#replay [data-a="play"]')).toHaveText("Pause");
-  await expect(length).toHaveText("Live");
-  // New data comes, built after the range ends, and the range moves to the
-  // present after it, as the live page does. The replay plays what came
-  // since the data before was built, from behind its end, and is live at once.
-  const position = one.locator("#replay").getByLabel("Position");
-  await page.evaluate(() => {
-    const { from, to } = window.embeddedOne.getView();
-    window.liveData = { ...(window.fixtureData as object), built: new Date((to + 60) * 1000).toISOString() };
-    window.embeddedOne.replaceData(window.liveData);
     window.embeddedOne.setView({ from: from + 120, to: to + 120, ref: null });
   });
-  await expect(length).toHaveText("Live");
-  const behind = await position.evaluate((range: HTMLInputElement) => Number(range.max) - Number(range.value));
-  expect(behind).toBeGreaterThan(1000);
-  await expect
-    .poll(async () => Number(await position.getAttribute("max")) - Number(await position.inputValue()), {
-      timeout: 10_000,
-    })
-    .toBeLessThan(100);
-  await expect(length).toHaveText("Live");
+  await expect(play).toHaveText("Pause");
+  // Near its end, it plays the rest, and stops there.
+  await position.evaluate((range: HTMLInputElement) => {
+    range.value = String(Number(range.max) - 500);
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(play).toHaveText("Play", { timeout: 10_000 });
+  expect(await left()).toBeLessThan(100);
+  await expect(one.locator("#replay .length")).toHaveText(/^\d+:\d\d \/ \d+:\d\d$/);
   // It is no one thing open that new data would close.
   expect(await page.evaluate(() => window.busy)).toEqual([]);
-  // A range moved back before its time leaves the present: the replay stops at its end.
-  await page.evaluate(() => {
-    const { from, to } = window.embeddedOne.getView();
-    window.embeddedOne.setView({ from: from - 2 * 86_400, to: to - 2 * 86_400, ref: null });
-  });
-  await expect(length).not.toHaveText("Live");
-  await expect(one.locator('#replay [data-a="play"]')).toHaveText("Play");
-  // At its end, to the range's step.
-  expect(await position.evaluate((range: HTMLInputElement) => Number(range.max) - Number(range.value))).toBeLessThan(
-    100,
-  );
-});
-
-test("a live replay's Film… ends at the present, and its page says so", async ({ page }) => {
-  await page.evaluate(() => {
-    (window as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined;
-    window.embeddedOne = window.embeddedCreate({ data: window.fixtureData, live: true });
-    window.embeddedOne.mount("page", document.getElementById("one")!);
-    const { to } = window.embeddedOne.getView();
-    window.embeddedOne.replaceData({
-      ...(window.fixtureData as object),
-      built: new Date((to - 60) * 1000).toISOString(),
-    });
-  });
-  const one = page.locator("#one");
-  await one.locator("#replayBtn").click();
-  await expect(one.locator("#replay .length")).toHaveText("Live");
-  await one.locator('#replay [data-a="film"]').click();
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    one.locator('.filmView [data-a="page"]').click(),
-  ]);
-  const file = path.join(tmp, "live-film.html");
-  await download.saveAs(file);
-  assert.equal(exported(file).init.film?.present, true);
 });
 
 test("a host is told while the person has something open that new data would close", async ({ page }) => {

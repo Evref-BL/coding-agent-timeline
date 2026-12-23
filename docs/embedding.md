@@ -133,9 +133,8 @@ they are drawn, a few frames later: nothing blinks or jumps, and the tip
 under the mouse shows again.
 
 New data closes what the person has open: a popover such as Export, a
-dialog, Align, the film. The replay stays open where it was. With `live`, a
-data set that grows with the present, the replay that reached the present
-keeps up with it. `onBusy` receives true
+dialog, Align, the film. The replay stays open where it was, and plays on.
+`onBusy` receives true
 when one opens, the film the data opens on included, and false when none is
 left. It is told once the timeline's own work is done, so a host can keep
 its new data until then, and give it from the callback:

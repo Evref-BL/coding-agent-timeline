@@ -191,7 +191,6 @@ export function createTimeline(options: TimelineOptions): Timeline {
       roots: regions,
       storage: kept.storage,
       session: kept.session,
-      live: options.live,
       preview(container, given) {
         // In the theme the person chose.
         const theme = (kept.storage.getItem(THEME_KEY) ?? "system") as TimelineTheme;

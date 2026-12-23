@@ -196,11 +196,10 @@ const hour = 3_600_000;
 
 /** A session that starts a subagent and calls an image, as a story of
  * `hours`, and what its stage says at a time: at Infinity, its last picture. */
-function helped(hours: number, present: boolean, done: number | null, ...calls: Story["calls"]) {
+function helped(hours: number, done: number | undefined, ...calls: Story["calls"]) {
   const film = filmOf({
     from: t0,
     to: t0 + hours * hour,
-    present,
     actors: [
       { name: "Session 0", host: "claude", project: "shop" },
       { name: "Helper", of: 0, done, host: "claude", project: "shop" },
@@ -220,40 +219,34 @@ function helped(hours: number, present: boolean, done: number | null, ...calls: 
   };
 }
 
-test("at the present, a subagent stays while its start or a call of its own runs, and a call of hours keeps its session", () => {
-  // The call that started it is not answered.
-  const started = helped(
+test("a subagent stays until the call that started it is answered, and a call of hours keeps its session", () => {
+  const helps = helped(
     3,
-    true,
-    null,
-    { actor: 0, tool: "Agent", from: t0, to: undefined },
+    t0 + 1.75 * hour,
+    { actor: 0, tool: "Agent", from: t0, to: t0 + 1.75 * hour },
     { actor: 1, tool: "Bash", from: t0 + 1000, to: t0 + 2000 },
     { actor: 0, tool: "evaluate", thing: 0, from: t0 + 3000, to: t0 + 2 * hour },
   );
-  for (const time of [t0 + 1.5 * hour, Infinity]) {
-    const texts = started(time);
-    assert.ok(texts.includes("Helper"), String(time - t0));
-    assert.ok(!texts.some((text) => text.endsWith("done")));
-  }
-  // An hour and a half into a call of two hours, its session and its image are there.
-  const during = started(t0 + 1.5 * hour);
-  assert.ok(during.includes("Session 0") && during.includes("image-0"));
-  // Started in the background, answered at once: a call of its own runs.
+  // An hour and a half into a call of two hours, its session, its image and the subagent are there.
+  const during = helps(t0 + 1.5 * hour);
+  assert.ok(["Session 0", "image-0", "Helper"].every((name) => during.includes(name)));
+  assert.ok(!during.some((text) => text.endsWith("done")));
+  const after = helps(Infinity);
+  assert.ok(!after.includes("Helper") && after.some((text) => text.endsWith("1 subagent done")));
+  // Started in the background, its start is answered at once: a call of its own keeps it.
   const background = helped(
     3,
-    true,
     t0 + 500,
     { actor: 0, tool: "Agent", from: t0, to: t0 + 500 },
-    { actor: 1, tool: "Bash", from: t0 + 1000, to: undefined },
+    { actor: 1, tool: "Bash", from: t0 + 1000, to: t0 + 2 * hour },
   );
-  assert.ok(background(Infinity).includes("Helper"));
+  assert.ok(background(t0 + 1.5 * hour).includes("Helper"));
 });
 
-test("elsewhere, a call not answered was stopped: its subagent and its session leave", () => {
+test("a call not answered was stopped: its subagent and its session leave", () => {
   const stopped = helped(
     5,
-    false,
-    null,
+    undefined,
     { actor: 0, tool: "Agent", from: t0, to: undefined },
     { actor: 1, tool: "Bash", from: t0 + 1000, to: undefined },
   );
