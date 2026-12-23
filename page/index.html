@@ -30,7 +30,7 @@
       <span>–</span>
       <input type="datetime-local" id="to" step="60" aria-label="To" title="End of the range (Enter or leave the field to apply)">
     </div>
-    <button class="btn" id="playBtn" aria-haspopup="dialog" title="Play what is in view as a film, to watch, save as a video or share. It holds what Export keeps">Play</button>
+    <button class="btn" id="replayBtn" aria-pressed="false" title="Replay what is in view, in place of the timeline: who works, with what, and the calls that run. P opens it at the time pointed at (Esc to leave)">Replay</button>
     <div class="seg" role="group" aria-label="Zoom"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">−</button></div>
     <div class="seg" role="group" aria-label="Zoom history"><button id="zback" disabled aria-label="Zoom back">↶</button><button id="zfwd" disabled aria-label="Zoom forward">↷</button></div>
     <div class="anchor"><div class="seg" role="group" aria-label="Row height"><button id="vout" title="Shorter rows (Alt-scroll)">↕ −</button><button id="vin" title="Taller rows (Alt-scroll)">↕ +</button><button id="fitBtn" title="Fit the lanes shown to the timeline's height, in Compact where rows by kind cannot fit">Fit</button></div><span class="float-note" id="fitNote" role="status"></span></div>
@@ -42,7 +42,6 @@
     <div class="hid" id="hid"></div>
     <div class="hid" id="loc"></div>
     <button class="btn" id="alignBtn" aria-pressed="false" title="Align what is in view at its own start, on a ruler of time elapsed: sessions, turns, repositories or resources, to compare how long they took (Esc to leave)">Align</button>
-    <button class="btn" id="momentBtn" aria-pressed="false" title="The picture of a moment of what is in view: who works, with what, and the calls that run. P opens it at the time pointed at (Esc to leave)">Moment</button>
     <div class="hid" id="ord"></div>
     <div class="hid" id="exp"></div>
   </div>
@@ -57,7 +56,7 @@
     <div class="cursor" id="cursor" hidden><span id="cursorAt"></span></div>
     <canvas class="align" id="align" hidden aria-label="What is in view, each from its own start"></canvas>
     <div class="alignBar" id="alignBar"></div>
-    <div class="moment" id="moment" hidden></div>
+    <div class="replay" id="replay" hidden></div>
   </div>
   <div class="panel-box" id="panelBox">
     <aside class="panel" id="panel" tabindex="-1"></aside>

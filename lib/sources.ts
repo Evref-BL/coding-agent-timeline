@@ -10,7 +10,7 @@
 // never an identity, and the page's numeric indexes stay its own packing.
 // The readers, by host, are in hosts/index.ts.
 
-import type { Following } from "./follow.ts";
+import type { Following, Tail } from "./follow.ts";
 
 /** A host, by the one word that names it: one of those whose transcripts are
  * read here, in hosts/index.ts, or any other whose sessions records files
@@ -560,4 +560,9 @@ export interface SourceReader {
   ): ReadResult;
   /** Whether its reads can follow: see ReadOptions. */
   follows?: boolean;
+  /** Reads a transcript of a session as it grows, the session's own or a
+   * subagent's, from about its last `last` bytes on, for what looks at the
+   * present: see Tail. Null for one that no longer grows, as a compressed
+   * one. A host without it writes no transcript that can be read so. */
+  tail?(source: SessionSource, part: SubagentSource, last: number): Tail | null;
 }

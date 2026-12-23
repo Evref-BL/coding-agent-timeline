@@ -1,315 +1,280 @@
-// The live page's server: what it answers, to whom, and the data it builds
-// again as the sessions' files grow, with what plugins tell now.
+// The live page's server: what it answers, to whom, what it tells a page as
+// agents work, and that it stops when no page looks; and its bundle, which
+// is apart from the timeline's.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
-import type { PageData } from "../lib/data.ts";
-import { dataNow } from "../lib/live-build.ts";
-import { live, watchTree, withNow, type LiveAnswer } from "../lib/live.ts";
+import { afterEach, beforeEach, test } from "node:test";
+import { serveLive } from "../lib/live.ts";
+import type { LiveOptions } from "../lib/live.ts";
+import { apply, nothing } from "../lib/now.ts";
+import type { Now, Word } from "../lib/now.ts";
+import type { Served } from "../lib/serve.ts";
+import { coreBuild, liveBuild } from "../scripts/build-page.ts";
+import type { Plugin } from "../lib/types.ts";
+import { LiveMachine } from "./fixture/live.ts";
+import { setEnv } from "./fixture/env.ts";
 
-const now = Math.floor(Date.now() / 1000);
-const line = (o: object) => JSON.stringify(o) + "\n";
-const session = (id: string, at: number) => [
-  line({
-    type: "session",
-    contract: "1.0",
-    producer: { name: "test" },
-    host: "claude",
-    id,
-    project: "shop",
-    covers: ["message", "call", "result"],
-  }),
-  line({ type: "message", t: at, role: "user", text: "Fix the price list" }),
-  line({ type: "call", t: at + 4, id: `${id}-c1`, name: "shell", input: { command: "npm test" } }),
-  line({ type: "result", t: at + 9, call: `${id}-c1`, outcome: "ok" }),
-];
+let dir: string, machine: LiveMachine, undo: () => void, served: Served | null, asked: number;
 
-/** The versions the server tells of, as they come. */
-function listen(url: string): { next: (past: number) => Promise<number>; close: () => void } {
-  let latest = -1;
-  const waiting: (() => void)[] = [];
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
+  machine = new LiveMachine(dir);
+  undo = setEnv(machine.env);
+  served = null;
+  asked = 0;
+});
+afterEach(async () => {
+  await served?.close();
+  undo();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const serve = async (o: LiveOptions = {}) => {
+  const { plugin: stores } = machine;
+  const plugin = { ...stores, now: () => (asked++, stores.now!()) };
+  served = await serveLive({ port: 0, every: 20, cwd: dir, beside: [plugin], ...o });
+  const { origin, hash } = new URL(served.url);
+  return { origin, key: hash.replace("#key=", "") };
+};
+
+/** Waits until it holds: 10 seconds at most. */
+async function until(holds: () => boolean, what: string): Promise<void> {
+  for (const from = Date.now(); !holds(); await new Promise((done) => setTimeout(done, 10)))
+    if (Date.now() - from > 10_000) assert.fail(what);
+}
+
+/** A page that looks: what it holds, and `until` it holds what is asked. */
+function looks(url: string) {
+  let now: Now = nothing(),
+    text = "";
+  const words: Word[] = [];
+  let ended!: () => void;
+  const end = new Promise<void>((done) => (ended = done));
   const request = http.get(url, (response) => {
     response.setEncoding("utf8");
     response.on("data", (chunk: string) => {
-      for (const [, v] of chunk.matchAll(/^data: (\d+)$/gm)) latest = Number(v);
-      waiting.splice(0).forEach((wake) => wake());
+      const parts = (text += chunk).split("\n\n");
+      text = parts.pop()!;
+      for (const part of parts) {
+        const data = /^data: (.*)$/m.exec(part);
+        if (!data) continue;
+        const word = JSON.parse(data[1]) as Word;
+        words.push(word);
+        if (word.now) ({ now } = word);
+        for (const e of word.events ?? []) apply(now, e);
+      }
     });
+    response.on("close", ended);
   });
-  request.on("error", () => {});
+  request.on("error", ended);
   return {
-    next: (past) =>
-      new Promise((done, fail) => {
-        const timer = setTimeout(() => fail(new Error(`no version after ${past}`)), 30_000);
-        const check = () => {
-          if (latest > past) {
-            clearTimeout(timer);
-            done(latest);
-          } else waiting.push(check);
-        };
-        check();
-      }),
+    words,
+    end,
+    now: () => now,
+    until: (holds: (now: Now) => unknown) => until(() => Boolean(holds(now)), "the page was not told"),
     close: () => request.destroy(),
   };
 }
 
-test("the live page answers its data only to who has its key, and builds again as a session grows", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
-  const file = path.join(dir, "s1.jsonl");
-  fs.writeFileSync(file, session("s1", now - 600).join(""));
-  const served = await live({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
-  const base = new URL(served.url).origin;
-  const key = new URL(served.url).hash.replace("#key=", "");
-  const data = async (given = key) => {
-    const response = await fetch(`${base}/data`, { headers: { authorization: `Bearer ${given}` } });
-    return response.ok ? ((await response.json()) as LiveAnswer) : response.status;
-  };
+test("the live page is for anyone on the machine, what it shows for who has its key", async () => {
+  const { origin, key } = await serve();
+  for (const [at, type] of [
+    ["/", /html/],
+    ["/live.js", /javascript/],
+    ["/live.css", /css/],
+  ] as const) {
+    const got = await fetch(origin + at);
+    assert.equal(got.status, 200, at);
+    assert.match(got.headers.get("content-type")!, type);
+    assert.match(got.headers.get("content-security-policy")!, /default-src 'none'/);
+    assert.ok(!(await got.text()).includes(key));
+  }
+  for (const at of ["/events", "/events?key=wrong", "/timeline/claude%3Ax/events", "/timeline/claude%3Ax/data?key=no"])
+    assert.equal((await fetch(origin + at)).status, 403, at);
+  for (const at of ["/viewer.js", "/data", "/timeline/", "/timeline/%E0/events", "/live/state.ts", "/../package.json"])
+    assert.equal((await fetch(origin + at)).status, 404, at);
+  assert.equal((await fetch(origin, { method: "POST" })).status, 405);
+  assert.equal(new URL(origin).hostname, "127.0.0.1");
+  // No one asked for what happens: nothing was looked at.
+  assert.equal(asked, 0);
+});
+
+test("a page is sent the state as it opens, then each change", async () => {
+  const a = machine.claude("shop", "Round the totals");
+  a.prompt("Round the totals to the cent");
+  a.call("c1", "Bash", { command: "npm test" });
+  const { origin, key } = await serve();
+  const page = looks(`${origin}/events?key=${key}`);
   try {
-    // The page and its scripts are for anyone; what the sessions hold is not.
-    for (const at of ["/", "/live.js", "/viewer.js", "/browser/data.js"])
-      assert.equal((await fetch(base + at)).status, 200, at);
-    assert.equal(await data("wrong"), 403);
-    assert.equal((await fetch(`${base}/data`)).status, 403);
-    assert.equal((await fetch(`${base}/events?key=wrong`)).status, 403);
-    assert.equal((await fetch(`${base}/`, { method: "POST" })).status, 405);
-    assert.match((await fetch(`${base}/`)).headers.get("content-security-policy")!, /default-src 'none'/);
-
-    const events = listen(`${base}/events?key=${key}`);
-    try {
-      // The server builds as it starts.
-      let version = await events.next(0);
-      let got = (await data()) as LiveAnswer;
-      assert.equal(got.version, version);
-      assert.deepEqual(got.data?.callIds, ["s1-c1"]);
-      // Not a view of a time gone: the page reaches the present.
-      assert.equal(got.data?.span, undefined);
-
-      // A call the session makes, and a session that starts.
-      fs.appendFileSync(
-        file,
-        line({ type: "call", t: now - 60, id: "s1-c2", name: "shell", input: { command: "ls" } }),
-      );
-      fs.writeFileSync(path.join(dir, "s2.jsonl"), session("s2", now - 30).join(""));
-      for (;;) {
-        version = await events.next(version);
-        got = (await data()) as LiveAnswer;
-        if (got.data?.sessions.length === 2 && got.data.callIds?.includes("s1-c2")) break;
-      }
-      assert.equal(got.problem, null);
-    } finally {
-      events.close();
-    }
+    await page.until((now) => now.calls[`${a.id}/c1`]);
+    // All of it came at once: a page opens on what is, not on its making.
+    assert.equal(page.words.length, 1);
+    assert.deepEqual(page.words[0].hosts, ["Claude Code", "Codex"]);
+    assert.equal(page.now().actors[a.id].name, "Round the totals");
+    a.answer("c1", "ok");
+    const b = machine.codex("lab");
+    b.prompt("Explain the failing build");
+    await page.until((now) => now.calls[`${a.id}/c1`].ok && now.actors[b.id]?.works);
+    assert.ok(page.words.slice(1).every((w) => w.now === undefined));
+    // A second page opens on the same.
+    const other = looks(`${origin}/events?key=${key}`);
+    await other.until((now) => now.actors[b.id]);
+    assert.deepEqual(other.now(), page.now());
+    other.close();
   } finally {
-    await served.close();
-    fs.rmSync(dir, { recursive: true, force: true });
+    page.close();
   }
 });
 
-test("the live page shows first the sessions at work, built before a page opens, then the others", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
-  // A session of 50 minutes ago, done since, and one at work.
-  fs.writeFileSync(path.join(dir, "done.jsonl"), session("done", now - 3000).join(""));
-  fs.writeFileSync(path.join(dir, "work.jsonl"), session("work", now - 60).join(""));
-  const served = await live({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
-  const { origin, hash } = new URL(served.url);
-  const key = hash.replace("#key=", "");
-  const data = async () =>
-    (await (await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })).json()) as LiveAnswer;
-  try {
-    // The first build asks for the sessions changed lately: the one at work.
-    const ask = { since: now - 3600, until: now, github: false, plugins: [], records: dir, cwd: dir };
-    const first = JSON.parse((await dataNow({ ...ask, changed: now - 600 }, () => null))!) as PageData;
-    assert.deepEqual(
-      first.sessions.map((s) => s.uid ?? s.id),
-      ["work"],
-    );
-    // No page has opened yet. The whole window comes second; the first version
-    // may come and go between two looks, and holds the session at work alone.
-    let got = await data();
-    for (let i = 0; i < 300 && !got.whole; i++) {
-      if (got.data)
-        assert.deepEqual(
-          got.data.sessions.map((s) => s.uid ?? s.id),
-          ["work"],
-        );
-      await new Promise((done) => setTimeout(done, 20));
-      got = await data();
-    }
-    assert.equal(got.whole, true);
-    assert.equal(got.version, 2);
-    assert.deepEqual(got.data?.sessions.map((s) => s.uid ?? s.id).sort(), ["done", "work"]);
-  } finally {
-    await served.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("the live page builds the window again when a page opens, where its build failed", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
-  // A folder of no session the timeline can read: each build fails.
-  fs.writeFileSync(path.join(dir, "s1.jsonl"), "not a record\n");
-  const served = await live({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
-  const { origin, hash } = new URL(served.url);
-  const key = hash.replace("#key=", "");
-  const data = async () =>
-    (await (await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })).json()) as LiveAnswer;
-  try {
-    let got = await data();
-    for (let i = 0; i < 300 && got.version < 2; i++) {
-      await new Promise((done) => setTimeout(done, 20));
-      got = await data();
-    }
-    assert.equal(got.whole, false);
-    assert.match(got.problem!, /no session/);
-    // Mended while no page looks: nothing is built until one does.
-    fs.writeFileSync(path.join(dir, "s1.jsonl"), session("s1", now - 60).join(""));
-    await new Promise((done) => setTimeout(done, 300));
-    assert.equal((await data()).version, got.version);
-    const events = listen(`${origin}/events?key=${key}`);
-    try {
-      for (let version = got.version; !got.whole;) {
-        version = await events.next(version);
-        got = await data();
-      }
-      assert.equal(got.problem, null);
-      assert.deepEqual(got.data?.callIds, ["s1-c1"]);
-    } finally {
-      events.close();
-    }
-  } finally {
-    await served.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("sessions that hold no prompt or call yet are no session to show", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
-  fs.writeFileSync(path.join(dir, "new.jsonl"), session("new", now - 60)[0]);
-  try {
-    const ask = { since: now - 3600, until: now, github: false, plugins: [], records: dir, cwd: dir };
-    assert.equal(await dataNow({ ...ask, changed: now - 600 }, () => null), null);
-    assert.equal(await dataNow(ask, () => null), null);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("the live page says when there is no session yet", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
-  // A session of yesterday.
-  fs.writeFileSync(path.join(dir, "old.jsonl"), session("old", now - 86400).join(""));
-  const served = await live({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
-  const { origin, hash } = new URL(served.url);
-  const key = hash.replace("#key=", "");
-  const events = listen(`${origin}/events?key=${key}`);
-  try {
-    let got: LiveAnswer;
-    for (let version = 0; ;) {
-      version = await events.next(version);
-      got = (await (
-        await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })
-      ).json()) as LiveAnswer;
-      if (got.whole) break;
-    }
-    assert.equal(got.data, null);
-    assert.equal(got.problem, null);
-  } finally {
-    events.close();
-    await served.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-/** Data of two sessions of two projects, and Pharo images as the build gives them. */
-function imaged(): PageData {
-  return {
-    t0: 1000,
-    projects: ["shop", "lab"],
-    sessions: [
-      { id: "aaaaaaaa", uid: "aaaaaaaa-1111", p: 0 },
-      { id: "bbbbbbbb", p: 1 },
-    ],
-    plugins: {
-      pharo: {
-        resources: [
-          {
-            key: "images",
-            items: [
-              { n: "dev", p: 0, c: 0, d: null, l: 50, r: [[10, 50, 1]] },
-              { n: "probe", p: 1, c: 0, d: null, l: 40, r: [[20, 40, 1]] },
-            ],
-          },
-        ],
+test("a plugin that is slow, or never answers, holds up nothing", async () => {
+  machine.database("orders");
+  const a = machine.claude("shop");
+  a.prompt("Count the orders");
+  const { plugin: stores } = machine,
+    never: Plugin = { NAME: "never", LABEL: "Never", now: () => new Promise(() => {}) },
+    slow: Plugin = {
+      ...stores,
+      now: async () => {
+        await new Promise((done) => setTimeout(done, 1500));
+        return stores.now!();
       },
+    };
+  const { origin, key } = await serve({ beside: [never, slow] });
+  const from = Date.now(),
+    page = looks(`${origin}/events?key=${key}`);
+  try {
+    await page.until((now) => now.actors[a.id]?.works);
+    a.call("c1", "Bash", { command: "npm test" });
+    await page.until((now) => now.calls[`${a.id}/c1`]);
+    a.answer("c1", "ok");
+    await page.until((now) => now.calls[`${a.id}/c1`].ok);
+    assert.ok(Date.now() - from < 1400, `${Date.now() - from} ms`);
+    assert.deepEqual(page.now().resources, {});
+    // What the slow one tells comes when it does.
+    await page.until((now) => now.resources["stores/databases/orders"]);
+  } finally {
+    page.close();
+  }
+});
+
+test("it looks while a page does, and a while after; then it holds and does nothing", async () => {
+  const { origin, key } = await serve({ linger: 100 });
+  const page = looks(`${origin}/events?key=${key}`);
+  await until(() => asked > 3, "it does not look");
+  page.close();
+  await new Promise((done) => setTimeout(done, 400));
+  const then = asked;
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(asked, then);
+  // What happened meanwhile is there for the next page.
+  const a = machine.claude("shop");
+  a.prompt("Make the import faster");
+  const next = looks(`${origin}/events?key=${key}`);
+  await next.until((now) => now.actors[a.id]?.works);
+  next.close();
+});
+
+test("its key and port are the same when it is started again, and it ends cleanly", async () => {
+  const first = await serve();
+  const page = looks(`${first.origin}/events?key=${first.key}`);
+  await until(() => asked > 0, "it does not look");
+  const port = Number(new URL(first.origin).port);
+  await served!.close();
+  await page.end;
+  await assert.rejects(fetch(first.origin));
+  const again = await serve({ port });
+  assert.deepEqual(again, first);
+  // Only its user reads it.
+  if (process.platform !== "win32") {
+    const kept = fs.readdirSync(path.join(dir, "cache"), { recursive: true, encoding: "utf8" });
+    const file = kept.find((f) => f.endsWith("live.key"))!;
+    assert.equal(fs.statSync(path.join(dir, "cache", file)).mode & 0o777, 0o600);
+  }
+});
+
+/** The command itself: what it printed, once it did or ended. */
+async function command(args: string[]) {
+  const child = spawn(
+    process.execPath,
+    [path.resolve(import.meta.dirname, "../bin/coding-agent-timeline.ts"), ...args],
+    {
+      cwd: dir,
+      stdio: ["ignore", "pipe", "pipe"],
     },
-  } as unknown as PageData;
+  );
+  let out = "";
+  for (const stream of [child.stdout, child.stderr])
+    stream.setEncoding("utf8").on("data", (chunk: string) => (out += chunk));
+  let code: number | null | undefined;
+  child.once("close", (c) => (code = c));
+  await until(() => code !== undefined || /#key=\S+\s/.test(out), "the command says nothing");
+  return { child, out: () => out, code: () => code };
 }
 
-test("what a plugin tells now runs an image to now, stops it, or adds it where its session works", () => {
-  const data = imaged();
-  const items = (d: PageData) => d.plugins!.pharo.resources[0].items;
-  const got = withNow(
-    data,
-    {
-      pharo: {
-        images: [
-          { name: "dev", key: "shop-dev", running: true, sessions: ["aaaaaaaa-1111"] },
-          { name: "probe", running: false, until: 1070, sessions: ["bbbbbbbb-2222"] },
-          { name: "new", running: true, since: 1090, sessions: ["bbbbbbbb-2222"] },
-          // Another project's image of the same name.
-          { name: "dev", key: "lab-dev", running: true, since: 1095, sessions: ["bbbbbbbb-2222"] },
-          // One of a project no session of the data worked in, of the same name too.
-          { name: "dev", key: "far-dev", running: false, until: 1060, sessions: ["cccccccc-3333"] },
-          { name: "stranger", running: true, sessions: ["cccccccc-3333"] },
-          { name: "idle", running: false, sessions: ["aaaaaaaa-1111"] },
-        ],
-      },
-    },
-    1100,
-  );
-  assert.deepEqual(items(got), [
-    // Still running: to now.
-    { n: "dev", p: 0, c: 0, d: null, l: 100, r: [[10, 100, 1]] },
-    // Stopped since: its run ends when it was last seen running.
-    { n: "probe", p: 1, c: 0, d: null, l: 70, r: [[20, 70]] },
-    // Not in the data yet: in its session's project, from when it was seen running.
-    { n: "new", p: 1, c: 90, d: null, l: 100, r: [[90, 100, 1]] },
-    { n: "dev", p: 1, c: 95, d: null, l: 100, r: [[95, 100, 1]] },
-  ]);
-  // The data built stays as it was, for the next.
-  assert.deepEqual(items(data)[0].r, [[10, 50, 1]]);
-  // Nothing told, nothing changed.
-  assert.equal(withNow(data, {}, 1100), data);
+test("the command prints its address, and ends as it is told while a page looks", async () => {
+  const running = await command(["live", "--port", "0"]);
+  const url = /http:\S+/.exec(running.out())![0];
+  const page = looks(url.replace("/#key=", "/events?key="));
+  await until(() => page.words.length > 0, "the page was not told");
+  // Another on the same port says why it cannot.
+  const { port } = new URL(url);
+  const second = await command(["live", "--port", port]);
+  assert.equal(second.code(), 1);
+  assert.match(second.out(), new RegExp(port));
+  running.child.kill("SIGTERM");
+  await page.end;
+  await until(() => running.code() !== undefined, "it does not end");
+  // Windows ends a process without telling it.
+  if (process.platform !== "win32") assert.equal(running.code(), 0, running.out());
 });
 
-test("a folder watched tells of the transcripts written in it, in folders made since too", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-watch-"));
-  let changes = 0;
-  const failures: unknown[] = [];
-  const watched = watchTree(
-    dir,
-    () => changes++,
-    (e) => failures.push(e),
-  );
-  const after = async (write: () => void) => {
-    const was = changes;
-    write();
-    // The system tells of a change when it can: later on a busy machine.
-    for (let i = 0; i < 500 && changes === was; i++) await new Promise((done) => setTimeout(done, 20));
-    return changes > was;
-  };
-  try {
-    assert.ok(await after(() => fs.writeFileSync(path.join(dir, "a.jsonl"), "{}\n")));
-    const sub = path.join(dir, "project", "session", "subagents");
-    fs.mkdirSync(sub, { recursive: true });
-    // The folder is watched once its parent has told of it.
-    await new Promise((done) => setTimeout(done, 200));
-    assert.ok(await after(() => fs.writeFileSync(path.join(sub, "agent.jsonl"), "{}\n")));
-    assert.deepEqual(failures, []);
-  } finally {
-    watched.close();
-    fs.rmSync(dir, { recursive: true, force: true });
+test("an option that the command took while it served the timeline says where it went", async () => {
+  const since = await command(["live", "--since", "2026-12-18"]);
+  assert.equal(since.code(), 2);
+  assert.match(since.out(), /page --follow takes it/);
+  const other = await command(["live", "--nope"]);
+  assert.equal(other.code(), 2);
+  assert.match(other.out(), /--nope is not an option of live/);
+});
+
+test("a session's timeline is served beside it, with the same key", async () => {
+  const a = machine.claude("shop", "Round the totals");
+  a.prompt("Round the totals to the cent");
+  a.call("c1", "Bash", { command: "npm test" });
+  a.answer("c1", "ok");
+  const { origin, key } = await serve();
+  const at = `${origin}/timeline/${encodeURIComponent(a.id)}`;
+  assert.match(await (await fetch(`${at}/`)).text(), /<html/);
+  for (let i = 0; i < 100; i++) {
+    const got = (await (await fetch(`${at}/data?key=${key}`)).json()) as { data: { sessions: unknown[] } | null };
+    if (got.data) return assert.equal(got.data.sessions.length, 1);
+    await new Promise((done) => setTimeout(done, 100));
   }
+  assert.fail("its timeline was not built");
+});
+
+test("the live page's bundle holds none of the timeline's, and the timeline's none of it", async () => {
+  const files = (result: { metafile?: { inputs: object } }) => Object.keys(result.metafile!.inputs);
+  const live = files(await liveBuild());
+  assert.ok(live.includes("live/main.tsx") && live.includes("lib/now.ts"));
+  assert.deepEqual(
+    live.filter((f) => /^(page|browser|share)\//.test(f)),
+    [],
+  );
+  const timeline = files(await coreBuild());
+  assert.ok(timeline.includes("page/draw.ts"));
+  assert.deepEqual(
+    timeline.filter((f) => f.startsWith("live/") || f === "lib/now.ts"),
+    [],
+  );
+  // And so what is written of each: a word of the other's is not there.
+  const dist = (file: string) => fs.readFileSync(path.resolve(import.meta.dirname, "../dist", file), "utf8");
+  const [own, theirs] = ["Only what touches", "Search everything"];
+  assert.ok(dist("live.js").includes(own) && !dist("live.js").includes(theirs));
+  assert.ok(dist("template.html").includes(theirs));
+  for (const file of ["viewer.js", "follow.js", "template.html"]) assert.ok(!dist(file).includes(own), file);
 });

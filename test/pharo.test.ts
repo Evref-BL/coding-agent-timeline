@@ -5,7 +5,16 @@ import path from "node:path";
 import test from "node:test";
 import type { Plugin } from "../lib/types.ts";
 import * as pharo from "../plugins/pharo.ts";
-import { callDetail, callFields, imagesNow, listing, now, resources, selectorOf } from "../plugins/pharo.ts";
+import {
+  callDetail,
+  callFields,
+  imagesNow,
+  listing,
+  now,
+  resourceOf,
+  resources,
+  selectorOf,
+} from "../plugins/pharo.ts";
 import type { PharoFields } from "../plugins/pharo.ts";
 import { withEnv } from "./fixture/env.ts";
 
@@ -53,6 +62,11 @@ test("a Pharo call keeps the image it names", () => {
   assert.deepEqual(callFields(tool("image_start"), { name: "dev" }), { image: "dev", all: false });
   assert.deepEqual(callFields(tool("image_stop"), { all: true }), { image: null, all: true });
   assert.equal(callFields("Read", {}), null);
+  // For the live page: none named is the default image, and a call of
+  // another's tools is none of its.
+  assert.equal(resourceOf(tool("tool_call"), { name: "test_run", image: "dev", arguments: {} }), "dev");
+  assert.equal(resourceOf(tool("test_run"), { classes: ["FooTest"] }), null);
+  assert.equal(resourceOf("Read", { image: "dev" }), undefined);
 });
 
 test("an image runs from its start to its stop, and takes the calls naming none", () => {
@@ -79,16 +93,45 @@ test("an image runs from its start to its stop, and takes the calls naming none"
   assert.deepEqual(images.calls, [0, 0, 0, 1, 0, 2, 2, 0, 0]);
 });
 
-test("the images now are PLexus's, by the names calls give them, with the sessions that used them", async () => {
+test("the images now are PLexus's, by the names calls give them, with the sessions that used them and their calls", async () => {
+  const at = Date.parse("2026-11-03T09:00:00Z") / 1000;
   assert.deepEqual(
     imagesNow([
-      { name: "shop.1a2b3c4d-dev", running: true, sessions: [{ id: "s1" }, { id: "s2" }] },
+      {
+        name: "shop.1a2b3c4d-dev",
+        running: true,
+        sessions: [
+          {
+            id: "s1",
+            calls: [
+              { tool: "class_get", started: "2026-11-03T09:00:00.000Z", ended: "2026-11-03T09:00:02.500Z" },
+              {
+                tool: "test_run",
+                started: "2026-11-03T09:00:03.000Z",
+                ended: "2026-11-03T09:00:04.000Z",
+                failed: true,
+              },
+            ],
+          },
+          { id: "s2", calls: [{ tool: "evaluate", started: "2026-11-03T09:00:05.000Z", running: true }] },
+        ],
+      },
       { name: "lab-pretty-print-formatter", running: false },
     ]),
     {
       images: [
-        { name: "dev", key: "shop.1a2b3c4d-dev", running: true, sessions: ["s1", "s2"] },
-        { name: "pretty-print-formatter", key: "lab-pretty-print-formatter", running: false, sessions: [] },
+        {
+          name: "dev",
+          key: "shop.1a2b3c4d-dev",
+          running: true,
+          sessions: ["s1", "s2"],
+          calls: [
+            { session: "s1", tool: "class_get", t: at, end: at + 2.5, ok: true, running: false },
+            { session: "s1", tool: "test_run", t: at + 3, end: at + 4, ok: false, running: false },
+            { session: "s2", tool: "evaluate", t: at + 5, running: true },
+          ],
+        },
+        { name: "pretty-print-formatter", key: "lab-pretty-print-formatter", running: false, sessions: [], calls: [] },
       ],
     },
   );

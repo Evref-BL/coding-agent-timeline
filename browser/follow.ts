@@ -1,19 +1,27 @@
-// The live page's script: the timeline of what the server built, shown again
-// each time it builds anew. The range follows the present while it ends at
-// the data's end; a range moved back in time stays where it was put.
+// The script of the timeline that follows: the timeline of what the server built, shown again
+// each time it builds anew. A range that reaches the present keeps it in
+// view; a range moved back in time stays where it was put.
 
 import { mountTimeline, type Timeline, type TimelineView } from "./index.ts";
 
-interface LiveAnswer {
+interface FollowAnswer {
   version: number;
-  since: number;
+  since: number | null;
+  session: string | null;
   data: unknown;
   whole: boolean;
   problem: string | null;
 }
 
-const key = new URLSearchParams(location.hash.slice(1)).get("key") ?? "";
-const status = document.getElementById("live")!,
+const keyOf = () => new URLSearchParams(location.hash.slice(1)).get("key") ?? "";
+const key = keyOf();
+// The address of another run, pasted where the page of an earlier one
+// shows, changes only what follows its #: the browser loads nothing. The
+// page loads again, with its key.
+addEventListener("hashchange", () => {
+  if (keyOf() !== key) location.reload();
+});
+const status = document.getElementById("status")!,
   host = document.getElementById("timeline")!;
 let timeline: Timeline | null = null,
   shown = -1,
@@ -32,8 +40,10 @@ let timeline: Timeline | null = null,
   // the version that waits until they are done.
   pressed = false,
   busy = false,
-  waiting: LiveAnswer | null = null;
+  waiting: FollowAnswer | null = null;
 
+/** A session that wrote nothing for as long, in seconds, is shown to its end. */
+const ENDED = 900;
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" }),
   day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -54,12 +64,14 @@ function render() {
   status.replaceChildren(...parts);
 }
 
-/** Moves the range to end now, as long as it was. */
+/** Keeps the present in the range: a range that reaches past it stays where
+ * the person put it, and one it has passed moves on to end at it, as long
+ * as it was. */
 function follow() {
   if (!timeline) return;
   const view = timeline.getView();
   end = Date.now() / 1000;
-  timeline.setView({ ...view, from: end - (view.to - view.from), to: end });
+  if (view.to < end) timeline.setView({ ...view, from: end - (view.to - view.from), to: end });
 }
 
 // A range that ends before the present, as the person moved it, stays. The
@@ -102,15 +114,15 @@ addEventListener("pointercancel", release);
 
 /** Loads what the server built; false where it refuses the key. */
 async function load(): Promise<boolean> {
-  let got: LiveAnswer;
+  let got: FollowAnswer;
   try {
-    const response = await fetch("/data", { headers: { authorization: `Bearer ${key}` }, cache: "no-store" });
+    const response = await fetch("data", { headers: { authorization: `Bearer ${key}` }, cache: "no-store" });
     if (!response.ok) {
       note = await response.text();
       render();
       return response.status !== 403;
     }
-    got = (await response.json()) as LiveAnswer;
+    got = (await response.json()) as FollowAnswer;
   } catch {
     trouble = "The server does not answer.";
     render();
@@ -120,7 +132,7 @@ async function load(): Promise<boolean> {
   return true;
 }
 
-function show(got: LiveAnswer) {
+function show(got: FollowAnswer) {
   if (got.version === shown) return;
   if (pressed || busy) {
     waiting = got;
@@ -128,22 +140,27 @@ function show(got: LiveAnswer) {
   }
   shown = got.version;
   problem = got.problem;
-  const since = day.format(got.since * 1000);
+  const since = got.since === null ? "" : ` since ${day.format(got.since * 1000)}`;
   if (!got.data) {
     if (!timeline)
-      note = got.whole
-        ? `No session since ${since} yet: the page shows each as it starts.`
-        : `Reading the sessions since ${since}…`;
+      note = got.whole ? `No session${since} yet: the page shows each as it starts.` : `Reading the sessions${since}…`;
     return render();
   }
   built = Date.now() / 1000;
   try {
     if (!timeline) {
       timeline = mountTimeline(host, { data: got.data, onView, onBusy });
-      // From the time asked for, to now.
+      // From the time asked for, to now; and of one session, from its start,
+      // to now or to its end where it ended a while ago.
       end = Date.now() / 1000;
-      timeline.setView({ from: Math.min(got.since, end - 3600), to: end, ref: null });
-      following = true;
+      if (got.since !== null) timeline.setView({ from: Math.min(got.since, end - 3600), to: end, ref: null });
+      else {
+        const { t0, sessions } = got.data as { t0: number; sessions: { a: number; b: number }[] };
+        const last = t0 + Math.max(...sessions.map((s) => s.b)) + 60,
+          to = last < end - ENDED ? last : end;
+        timeline.setView({ from: t0 + Math.min(...sessions.map((s) => s.a)) - 60, to, ref: got.session });
+      }
+      following = got.since !== null || timeline.getView().to >= end - 1;
     } else {
       stillFollowing();
       timeline.replaceData(got.data);
@@ -152,7 +169,7 @@ function show(got: LiveAnswer) {
     problem = e instanceof Error ? e.message : String(e);
   }
   if (following) follow();
-  note = `Updated at ${clock.format(built * 1000)}.${got.whole ? "" : ` Reading the other sessions since ${since}…`}`;
+  note = `Updated at ${clock.format(built * 1000)}.${got.whole ? "" : ` Reading the other sessions${since}…`}`;
   render();
 }
 
@@ -164,7 +181,7 @@ setInterval(() => !pressed && !busy && stillFollowing() && follow(), 5000);
 // takes the key.
 void load().then((taken) => {
   if (!taken) return;
-  const events = new EventSource(`/events?key=${encodeURIComponent(key)}`);
+  const events = new EventSource(`events?key=${encodeURIComponent(key)}`);
   events.onmessage = (event) => {
     if (Number(event.data) !== shown) loading = loading.then(load).then(() => {});
   };
@@ -173,8 +190,8 @@ void load().then((taken) => {
   events.onerror = () => {
     trouble =
       events.readyState === EventSource.CLOSED
-        ? "The server stopped: start coding-agent-timeline live again, and open the address it prints."
-        : "The server does not answer: if coding-agent-timeline live stopped, start it again and open the address it prints.";
+        ? "The server stopped: start coding-agent-timeline page --follow again, and open the address it prints."
+        : "The server does not answer: if coding-agent-timeline page --follow stopped, start it again and open the address it prints.";
     render();
   };
   events.onopen = () => {

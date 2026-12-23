@@ -7,13 +7,15 @@ import { state, view, readColors } from "./state.ts";
 import { refOf } from "./refs.ts";
 import { openRef } from "./controls.ts";
 import { setView as placeView } from "./pointer.ts";
+export { rest } from "./pointer.ts";
 import { drawAll, clearHighlights } from "./draw.ts";
 import { showTime } from "./cursor.ts";
-import { captureView, recallView, type SavedView } from "./markers.ts";
+import { captureView, recallView, savePending, type SavedView } from "./markers.ts";
 import { typed, typeSearch, searchNow } from "./controls.ts";
 import { effect } from "@preact/signals";
 import { env } from "./environment.ts";
 import { anyOpen } from "./open.ts";
+import { carryReplay, resumeReplay, type CarriedReplay } from "./ui/replay.tsx";
 
 effect(() => env.busyChanged(anyOpen.value));
 /** Whether the person has something open that new data would close. */
@@ -44,17 +46,21 @@ export function setTime(at: number | null) {
   showTime(at === null ? null : at - T0);
 }
 /** What a person set up in this core that its preferences do not keep:
- * the filters, groups and folds a saved view holds, and the search. */
-export function carry(): { view: SavedView; q: string } {
-  return { view: captureView(""), q: typed.value };
+ * the filters, groups and folds a saved view holds, the search, and the
+ * replay where it shows. The markers a save waits for are saved first, for
+ * the core that takes over to read. */
+export function carry(): { view: SavedView; q: string; replay: CarriedReplay | null } {
+  savePending();
+  return { view: captureView(""), q: typed.value, replay: carryReplay() };
 }
 /** Sets up what `carry` took from the core this one replaces. */
-export function resume(carried: { view: SavedView; q: string }) {
+export function resume(carried: { view: SavedView; q: string; replay?: CarriedReplay | null }) {
   recallView(carried.view);
   if (carried.q) {
     typeSearch(carried.q);
     searchNow();
   }
+  if (carried.replay) resumeReplay(carried.replay);
 }
 export function refreshTheme() {
   readColors();

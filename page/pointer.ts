@@ -10,8 +10,8 @@ import { addMarker, markTarget, recallView, stepMarker, views } from "./markers.
 import { targetOfHit } from "./refs.ts";
 import { placeCursor } from "./cursor.ts";
 import { align, closeAlign } from "./align.ts";
-import { momentAt } from "./moment.ts";
-import { leaveMoment, toggleMoment } from "./ui/moment.tsx";
+import { replayShown } from "./replay.ts";
+import { leaveReplay, toggleReplay } from "./ui/replay.tsx";
 import { stepZoom } from "./zoom.ts";
 import { openKeys } from "./ui/keys.tsx";
 import { keyKeepsFocus } from "./ui/parts.tsx";
@@ -264,6 +264,18 @@ function pointAt(e) {
   pointerAt = { cx: e.clientX, cy: e.clientY };
   placeCursor();
 }
+/** Shows the mouse resting at (`cx`, `cy`), in the page's pixels, as a move
+ * there shows it: the cursor line, and what is under it. A core that new data
+ * brings has seen no move. Where the lanes are under something else, as the
+ * replay, a move there does not reach them, and neither does this. */
+export function rest(cx: number, cy: number) {
+  if (drag || laneDrag || timing) return;
+  if ((tl.getRootNode() as Document | ShadowRoot).elementFromPoint(cx, cy) !== tl) return;
+  const r = tl.getBoundingClientRect();
+  const e = { clientX: cx, clientY: cy, offsetX: cx - r.left, offsetY: cy - r.top };
+  pointAt(e);
+  hover(e);
+}
 env.listen(tl, "pointerdown", (e) => {
   if (e.button !== 0) return;
   // A second finger waits for the one that asks for a time.
@@ -464,14 +476,14 @@ env.listenRoot("keydown", (e) => {
     e.stopImmediatePropagation();
     return;
   }
-  // Esc and P leave the picture of a moment from its own controls too, which take no text.
+  // Esc and P leave the replay from its own controls too, which take no text.
   if (
     (e.key === "Escape" || (e.key.toLowerCase() === "p" && !e.altKey && !e.metaKey && !e.ctrlKey)) &&
-    momentAt.value !== null &&
-    $("moment").contains(e.target as Node)
+    replayShown.value !== null &&
+    $("replay").contains(e.target as Node)
   ) {
     e.preventDefault();
-    return leaveMoment();
+    return leaveReplay();
   }
   if (
     (e.target as HTMLElement).tagName === "INPUT" ||
@@ -501,9 +513,9 @@ env.listenRoot("keydown", (e) => {
   if (plain && (e.key === "," || e.key === ".")) return act(() => stepMarker(e.key === "," ? -1 : 1));
   if (plain && /^[1-9]$/.test(e.key) && views.value[+e.key - 1]) return act(() => recallView(views.value[+e.key - 1]));
   if (e.key === "Escape" && align) return act(closeAlign);
-  if (e.key === "Escape" && momentAt.value !== null) return act(leaveMoment);
+  if (e.key === "Escape" && replayShown.value !== null) return act(leaveReplay);
   if (plain && (e.key === "p" || e.key === "P"))
-    return act(() => toggleMoment(cursorX != null && cursorX >= GUTTER && cursorX < W ? tOf(cursorX) : undefined));
+    return act(() => toggleReplay(cursorX != null && cursorX >= GUTTER && cursorX < W ? tOf(cursorX) : undefined));
   // A key that changes what the panel shows leaves the focus in it. Esc
   // goes back from a search, a pick or a turn to what is in view.
   if (e.key === "Escape") {

@@ -1,10 +1,11 @@
 // A film's picture at a position, drawn from nothing but that position. A
 // video holds it at its size, and leaves out what its stage has no room for;
-// the page shows it in parts, its stage as tall as all of it needs.
+// the page shows it in parts, at the size of its room, and fits every card in.
 
 import {
   CALL_MS,
   hostName,
+  positionOf,
   same,
   timeOf,
   upTo,
@@ -17,8 +18,9 @@ import {
   type StoryCall,
   type Thing,
 } from "./film.ts";
+import { durationInWords } from "../lib/duration.ts";
 
-/** The picture's size, which its canvas can be any multiple of. */
+/** A video's picture's size, which its canvas can be any multiple of. */
 export const SIZE = { width: 1280, height: 720 };
 
 export interface Look {
@@ -52,11 +54,13 @@ export const coloursOf = (page: Record<string, string>): Colours => ({
 const SANS = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 const MARGIN = 32;
-const RIGHT = SIZE.width - MARGIN;
-/** Where the agents and the resources are, above what is said. */
+/** Where the agents and the resources are in a video, above what is said. */
 const STAGE = { top: 118, bottom: 492, left: 660, right: 440 };
-const SPEECH = { top: 506, height: 104 };
-const STRIP = { top: 632, height: 46 };
+/** What is said and the strip, from where the stage ends. */
+const SPEECH = { top: 14, height: 104 };
+const STRIP = { top: 140, height: 46 };
+/** How tall what is under the stage is. */
+const UNDER = SIZE.height - STAGE.bottom;
 /** How wide the mark of a prompt is on the strip, and of what an agent wrote. */
 const SAID_WIDTH = { person: 4, agent: 2 };
 const ROW = 24;
@@ -64,13 +68,48 @@ const MOVE_MS = 350;
 const MORE = 18;
 /** Where the stage's part starts, under the header, as the page shows it apart. */
 const STAGE_PART = 92;
+/** How tall a card is with its header alone, and the room between two. */
+const LEAST = 44;
+const GAP = 10;
+/** The smallest that cards get to fit the room: past it, the stage grows. */
+const FLOOR = 0.5;
+/** How many commits and pull requests the page lists at least, the last ones. */
+const LISTED = 3;
+/** How long a subagent stays, after its last call, before it leaves the stage. */
+const STAYS_MS = 1500;
+/** How long a session rests, in its own time, before it leaves the stage until it works again. */
+const REST_MS = 3_600_000;
+
+/** A picture's size, where its stage ends, and how wide its columns are. */
+export interface Frame {
+  width: number;
+  height: number;
+  /** Where the stage ends, and what is said starts. */
+  bottom: number;
+  /** The column of who works, and the one of what they work with. */
+  left: number;
+  right: number;
+}
+
+const clamp = (value: number, least: number, most: number) => Math.min(Math.max(value, least), most);
+
+/** Where a picture's parts are at a size, a video's by default. A wider
+ * picture has wider columns, not larger text. */
+export function frameOf(width = SIZE.width, height = SIZE.height): Frame {
+  const inner = width - 2 * MARGIN,
+    video = SIZE.width - 2 * MARGIN;
+  const right = Math.round(clamp((inner * STAGE.right) / video, 280, 520));
+  const between = Math.round(clamp((inner * (video - STAGE.left - STAGE.right)) / video, 80, 160));
+  return { width, height, bottom: Math.max(STAGE.top + LEAST, height - UNDER), left: inner - right - between, right };
+}
+const VIDEO = frameOf();
 
 /** A picture's parts, top to bottom: the page scrolls the stage between the other two. */
 export type Part = "top" | "stage" | "bottom";
 
 /** How tall each part is, its stage ending at `end`. */
 export const heightOf = (part: Part, end: number) =>
-  part === "top" ? STAGE_PART : part === "stage" ? end - STAGE_PART : SIZE.height - STAGE.bottom;
+  part === "top" ? STAGE_PART : part === "stage" ? end - STAGE_PART : UNDER;
 
 type Canvas = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -97,20 +136,32 @@ interface Index {
   written: Said[];
   /** Of the first calls, how many went to a resource, elsewhere, or failed. */
   tally: (readonly [resource: number, elsewhere: number, failed: number])[];
+  /** When each actor is on the stage, as positions: a session from when it
+   * works until it has rested an hour, or to the end of the film, a subagent
+   * until it is done. */
+  spans: (readonly [from: number, to: number])[][];
+  /** When each resource is on the stage: from its first call until it has rested an hour. */
+  thingSpans: (readonly [from: number, to: number])[][];
+  /** When each session's subagents leave, done, in order. */
+  done: number[][];
 }
 const indexes = new WeakMap<Film, Index>();
 function indexOf(film: Film): Index {
   const known = indexes.get(film);
   if (known) return known;
+  const { actors } = film.story;
   const index: Index = {
-    byActor: film.story.actors.map(() => []),
+    byActor: actors.map(() => []),
     byThing: film.story.things.map(() => []),
-    captions: film.story.actors.map(() => []),
+    captions: actors.map(() => []),
     longest: 0,
     wires: [],
     asked: film.story.said.filter(({ by }) => by === "person"),
     written: film.story.said.filter(({ by }) => by === "agent"),
     tally: [[0, 0, 0]],
+    spans: [],
+    thingSpans: [],
+    done: actors.map(() => []),
   };
   for (const caption of film.captions) index.captions[caption.actor].push(caption);
   const wired = new Set<string>();
@@ -134,9 +185,63 @@ function indexOf(film: Film): Index {
           : [resource + 1, elsewhere, failures],
     );
   }
+  const said = actors.map((): number[] => []);
+  for (const { at, actor } of film.story.said) said[actor].push(at);
+  // A call that is not answered was stopped, or its answer is not known: it is seen as it starts.
+  const usedBy = ({ from, to = from }: StoryCall) => [from, to] as const;
+  for (const [place, actor] of actors.entries()) {
+    const calls = index.byActor[place].map((call) => film.calls[call]);
+    const used = [...calls.map(usedBy), ...said[place].map((at) => [at, at] as const)];
+    const spans: [number, number][] = [];
+    index.spans.push(spans);
+    if (used.length === 0) continue;
+    if (actor.of !== undefined) {
+      // A subagent works until the call that started it is answered, and
+      // its own calls are: one started in the background is answered at once.
+      const first = Math.min(...used.map(([from]) => from)),
+        last = Math.max(...used.map(([, to]) => to));
+      const leaves = Math.max(positionOf(film, last), positionOf(film, actor.done ?? 0)) + STAYS_MS;
+      spans.push([Math.min(calls[0]?.shown[0] ?? Infinity, positionOf(film, first)), leaves]);
+      index.done[actor.of].push(leaves);
+      continue;
+    }
+    spans.push(...whileUsed(film, used));
+  }
+  for (const places of index.byThing)
+    index.thingSpans.push(
+      whileUsed(
+        film,
+        places.map((place) => usedBy(film.calls[place])),
+      ),
+    );
+  for (const each of index.done) each.sort((a, b) => a - b);
   indexes.set(film, index);
   return index;
 }
+
+/** When what is used from and to these times of the story is on the stage,
+ * as positions: while it is used, and an hour after, as long as the film lasts. */
+function whileUsed(film: Film, used: readonly (readonly [from: number, to: number])[]): [number, number][] {
+  const spans: [number, number][] = [];
+  const close = (start: number, end: number) =>
+    spans.push([positionOf(film, start), end + REST_MS >= film.story.to ? Infinity : positionOf(film, end + REST_MS)]);
+  const sorted = [...used].sort(([a], [b]) => a - b);
+  if (sorted.length === 0) return spans;
+  let [start, end] = sorted[0];
+  for (const [from, to] of sorted) {
+    if (from - end > REST_MS) {
+      close(start, end);
+      start = from;
+    }
+    end = Math.max(end, to);
+  }
+  close(start, end);
+  return spans;
+}
+
+/** The span of these that holds a position, or that left the stage just before it. */
+const spanAt = (spans: readonly (readonly [number, number])[], position: number) =>
+  spans.find(([from, to]) => from <= position && position < to + MOVE_MS);
 
 /** A position of a film, and what is there. */
 interface Moment {
@@ -148,12 +253,13 @@ interface Moment {
   running: ReadonlySet<FilmCall>;
   index: Index;
   formats: Formats;
+  frame: Frame;
 }
 
-function momentOf(film: Film, position: number, zone?: string): Moment {
+function momentOf(film: Film, position: number, zone?: string, frame = VIDEO): Moment {
   const index = indexOf(film);
   const { come, running } = runningAt(film, position, index);
-  return { position, now: timeOf(film, position), come, running, index, formats: formatsIn(zone) };
+  return { position, now: timeOf(film, position), come, running, index, formats: formatsIn(zone), frame };
 }
 
 /** The picture at its size, as a video holds it: what its stage has no room for is left out. */
@@ -166,51 +272,62 @@ export function draw(canvas: Canvas, film: Film, position: number, look: Look): 
   canvas.fillRect(0, 0, SIZE.width, SIZE.height);
   drawHeader(canvas, film, at, look.title, colours);
   drawStage(canvas, film, at, colours, STAGE.bottom, false);
-  drawSpeech(canvas, film, position, colours);
+  drawSpeech(canvas, film, at, colours);
   drawStrip(canvas, film, at, colours);
 }
 
-/** A part of the picture that leaves nothing out, its stage ending at `end`, which `stageEnd` gives, at its canvas's origin. */
+/** A part of the picture of `frame`'s size that fits every card in, its
+ * stage ending at `end`, which `stageEnd` gives, at its canvas's origin. */
 export function drawPart(
   canvas: Canvas,
   part: Part,
   film: Film,
   position: number,
   look: Look,
+  frame: Frame,
   end: number,
   from = 0,
   height = heightOf(part, end) - from,
 ): void {
   const colours = look.colours;
-  const at = momentOf(film, position, look.zone);
-  const top = (part === "top" ? 0 : part === "stage" ? STAGE_PART : STAGE.bottom) + from;
+  const at = momentOf(film, position, look.zone, frame);
+  const top = (part === "top" ? 0 : part === "stage" ? STAGE_PART : frame.bottom) + from;
   canvas.save();
   canvas.translate(0, -top);
   canvas.textBaseline = "alphabetic";
   canvas.globalAlpha = 1;
   canvas.fillStyle = colours.page;
-  canvas.fillRect(0, top, SIZE.width, height);
+  canvas.fillRect(0, top, frame.width, height);
   if (part === "top") drawHeader(canvas, film, at, look.title, colours);
   else if (part === "stage") drawStage(canvas, film, at, colours, end, true);
   else {
-    drawSpeech(canvas, film, position, colours);
+    drawSpeech(canvas, film, at, colours);
     drawStrip(canvas, film, at, colours);
   }
   canvas.restore();
 }
 
-/** Where a stage that leaves nothing out ends, for the whole film: as tall as
- * its end needs, each card at its size with one row of calls, and never less
- * tall than a video's. */
-export function stageEnd(film: Film): number {
-  const { actors, things, outcomes } = stageOf(film, momentOf(film, film.length));
-  const gap = 10;
-  const tall = (cards: Card[]) =>
-    cards.reduce((sum, card) => sum + card.height + Math.min(card.rows, 1) * ROW + gap, 0);
-  // The list's heading, its rows and what the last one hangs below its line.
-  const list = outcomes.length === 0 ? 0 : 22 + outcomes.length * ROW + 12;
-  const right = things.length === 0 ? list : tall(things) + (list && list + 8);
-  return Math.ceil(Math.max(STAGE.bottom, STAGE.top + tall(actors), STAGE.top + right));
+/** How tall `count` cards are with their headers alone, at the smallest they get. */
+/** How much of a card shows: it fades in as it comes and out as it leaves. */
+const alphaOf = ({ since, until }: Card, position: number) =>
+  Math.max(0, Math.min(since === 0 ? 1 : (position - since) / MOVE_MS, (until - position) / MOVE_MS, 1));
+
+const leastFor = (count: number) => (count === 0 ? 0 : (count * (LEAST + GAP) - GAP) * FLOOR);
+
+/** Where the stage of a picture of `frame`'s size ends at a position: at the
+ * frame's, unless the cards on it then do not fit at the smallest they get. */
+export function stageEnd(film: Film, frame: Frame, position: number): number {
+  const index = indexOf(film);
+  const there = (spans: (readonly (readonly [number, number])[])[]) =>
+    spans.reduce((sum, each) => sum + (spanAt(each, position) ? 1 : 0), 0);
+  const actors = there(index.spans),
+    things = there(index.thingSpans);
+  // The last commits and pull requests that are listed at least: under the
+  // resources, else from the top of their column.
+  const made = upTo(film.story.made, timeOf(film, position), ({ at }) => at),
+    listed = Math.min(made, LISTED),
+    list = listed && (things ? MORE + 4 + listHeight(listed) : listHeight(listed) - 9);
+  return Math.ceil(Math.max(frame.bottom, STAGE.top + leastFor(actors), STAGE.top + leastFor(things) + list));
 }
 
 /** How many calls have come at a position, and those that run then. */
@@ -265,22 +382,17 @@ function formatsIn(zone?: string): Formats {
 const count = (n: number, thing: string, { number }: Formats) => `${number.format(n)} ${thing}${n === 1 ? "" : "s"}`;
 
 /** A length of time, to the second. */
-export function inWords(ms: number): string {
-  const s = Math.round(ms / 1000);
-  return s < 60
-    ? `${s} s`
-    : s < 3600
-      ? `${Math.floor(s / 60)} min ${s % 60} s`
-      : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
-}
+export const inWords = (ms: number): string => durationInWords(Math.round(ms / 1000));
 
 /** How long a call took, as long as it is told. */
 const took = (ms: number) =>
   ms >= 9950 ? inWords(ms) : ms < 100 ? "less than 100 ms" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 
 function drawHeader(canvas: Canvas, film: Film, at: Moment, title: string, c: Colours): void {
-  const { position, now, running, index, formats } = at;
-  write(canvas, formats.clock.format(now), RIGHT, 46, {
+  const { position, now, running, index, formats, frame } = at;
+  const right = frame.width - MARGIN,
+    wide = Math.min(900, right - MARGIN - 290);
+  write(canvas, formats.clock.format(now), right, 46, {
     font: `600 22px ${SANS}`,
     colour: c.text,
     align: "right",
@@ -289,15 +401,15 @@ function drawHeader(canvas: Canvas, film: Film, at: Moment, title: string, c: Co
   // A long call is no wait: its card says that it runs.
   const busy = [...running].some(({ from, to = from }) => from <= now && now < to);
   const wait = position < film.track.length && !busy ? waitAt(film, now) : 0;
-  write(canvas, wait >= 60_000 ? `nothing for ${inWords(wait)}` : formats.day.format(now), RIGHT, 72, {
+  write(canvas, wait >= 60_000 ? `nothing for ${inWords(wait)}` : formats.day.format(now), right, 72, {
     font: `15px ${SANS}`,
     colour: c.soft,
     align: "right",
     width: 260,
   });
-  write(canvas, title, MARGIN, 48, { font: `700 26px ${SANS}`, colour: c.text, width: 900 });
+  write(canvas, title, MARGIN, 48, { font: `700 26px ${SANS}`, colour: c.text, width: wide });
   const asked = index.asked[upTo(index.asked, now, ({ at }) => at) - 1];
-  if (asked) write(canvas, `“${asked.text}”`, MARGIN, 76, { font: `17px ${SANS}`, colour: c.soft, width: 900 });
+  if (asked) write(canvas, `“${asked.text}”`, MARGIN, 76, { font: `17px ${SANS}`, colour: c.soft, width: wide });
 }
 
 /** A card of the picture. */
@@ -307,10 +419,17 @@ interface Card {
   rows: number;
   /** The rows its calls so far fill. */
   filled: number;
-  /** When it came, to make its place smoothly. */
+  /** The heights it takes as it is given room, from its header alone, where the page fits every card in. */
+  steps: number[];
+  /** When it came, to make its place smoothly, and when it leaves: a subagent once it is done. */
   since: number;
+  until: number;
   /** When it last did something: what rested the longest leaves its place to others. */
   last: number;
+  /** Its place in the story, among the cards of its kind. */
+  order: number;
+  /** The actors that called it so far, for a resource. */
+  users: number[];
   indent: number;
   place(box: Box): void;
   /** Draws it at the canvas's origin. */
@@ -320,7 +439,8 @@ interface Card {
 /** The most calls a card shows: those of 13 rows, and the one that comes. */
 const SHOWN_CALLS = 16;
 
-/** The cards of the stage at a moment, and the commits and pull requests made by then; drawn on `canvas` in `c`. */
+/** The cards of the stage at a moment, those that just left it, and the
+ * commits and pull requests made by then; drawn on `canvas` in `c`. */
 function stageOf(film: Film, at: Moment, canvas?: Canvas, c?: Colours) {
   const { story } = film;
   const { position, now, come, running, index } = at;
@@ -329,7 +449,14 @@ function stageOf(film: Film, at: Moment, canvas?: Canvas, c?: Colours) {
   /** How many of these places of calls are shown by then. */
   const shownOf = (places: readonly number[]) => upTo(places, come - 1, same);
 
-  const actors = story.actors.flatMap((actor, place): Card[] => {
+  const actors: Card[] = [],
+    leaving: Card[] = [];
+  for (const [place, actor] of story.actors.entries()) {
+    const small = actor.of !== undefined;
+    // On the stage, or just left it.
+    const span = spanAt(index.spans[place], position);
+    if (span === undefined) continue;
+    const [since, until] = span;
     const all = index.byActor[place];
     const shown = shownOf(all);
     const its = all.slice(Math.max(0, shown - SHOWN_CALLS), shown).map((call) => film.calls[call]);
@@ -337,45 +464,57 @@ function stageOf(film: Film, at: Moment, canvas?: Canvas, c?: Colours) {
       0,
       upTo(index.captions[place], position, ({ from }) => from),
     );
-    const small = actor.of !== undefined;
-    const since = Math.min(shown > 0 ? film.calls[all[0]].shown[0] : Infinity, spoke[0]?.from ?? Infinity);
-    if (since === Infinity && small) return [];
-    return [
-      {
-        height: 52,
-        rows: Math.min(all.length, 13),
-        // The newest call's row opens as it comes, as a card does.
-        filled:
-          shown === 0 || shown > 13
-            ? Math.min(shown, 13)
-            : shown - 1 + ease(Math.min(1, (position - film.calls[all[shown - 1]].shown[0]) / MOVE_MS)),
-        since: small ? since : 0,
-        last: Math.max(its.at(-1)?.shown[1] ?? 0, spoke.at(-1)?.from ?? 0),
-        indent: small ? 28 : 0,
-        place: (box) => actorBoxes.set(place, box),
-        draw: (width, height) => {
-          if (!canvas || !c) return;
-          const what = small ? "subagent" : [hostName(actor.host), actor.project].filter(Boolean).join(" · ");
-          const used = write(canvas, what, width - 16, 28, {
-            font: `14px ${SANS}`,
-            colour: small ? c.violet : c.soft,
-            align: "right",
-            width: 260,
-          });
-          write(canvas, actor.name, 16, 29, {
-            font: `600 ${small ? 16 : 18}px ${SANS}`,
-            colour: c.text,
-            width: width - used - 48,
-          });
+    // The newest call's row opens as it comes, as a card does.
+    const filled =
+      shown === 0 || shown > 13
+        ? Math.min(shown, 13)
+        : shown - 1 + ease(Math.min(1, (position - film.calls[all[shown - 1]].shown[0]) / MOVE_MS));
+    const rows = Math.min(all.length, 13),
+      opened = Math.min(rows, filled);
+    const done = small ? 0 : upTo(index.done[place], position, same);
+    const card: Card = {
+      height: 52,
+      rows,
+      filled,
+      steps: [LEAST, ...Array.from({ length: Math.ceil(opened) }, (_, k) => 52 + ROW * Math.min(k + 1, opened))],
+      since,
+      until,
+      last: Math.max(its.at(-1)?.shown[1] ?? 0, spoke.at(-1)?.from ?? 0),
+      order: place,
+      users: [],
+      indent: small ? 28 : 0,
+      place: (box) => actorBoxes.set(place, box),
+      draw: (width, height) => {
+        if (!canvas || !c) return;
+        const what = small
+          ? "subagent"
+          : [hostName(actor.host), actor.project, done && `${done} subagent${done === 1 ? "" : "s"} done`]
+              .filter(Boolean)
+              .join(" · ");
+        // The name first, up to three fifths of the card: what it is takes the rest.
+        const font = `600 ${small ? 16 : 18}px ${SANS}`,
+          named = Math.min(widthOf(canvas, actor.name, font), (width - 48) * 0.6);
+        const used = write(canvas, what, width - 16, 28, {
+          font: `14px ${SANS}`,
+          colour: small ? c.violet : c.soft,
+          align: "right",
+          width: Math.min(300, width - 48 - named),
+        });
+        write(canvas, actor.name, 16, 29, { font, colour: c.text, width: width - used - 48 });
+        if (height > 50)
           drawCalls(canvas, its, running, position, { x: 16, y: 40, width: width - 32, height: height - 50 }, c);
-        },
       },
-    ];
-  });
+    };
+    (position < until ? actors : leaving).push(card);
+  }
+  // Who called each resource so far.
+  const users = story.things.map((): number[] => []);
+  for (const { actor, thing, from } of index.wires) if (from <= position) users[thing].push(actor);
   const things = story.things.flatMap((thing, place): Card[] => {
     const all = index.byThing[place];
-    const shown = shownOf(all);
-    if (shown === 0) return [];
+    const shown = shownOf(all),
+      span = spanAt(index.thingSpans[place], position);
+    if (shown === 0 || span === undefined) return [];
     // The last that runs, else the last.
     let call = film.calls[all[shown - 1]];
     for (let i = shown - 1; i >= 0 && film.calls[all[i]].shown[0] > position - index.longest; i--)
@@ -388,11 +527,16 @@ function stageOf(film: Film, at: Moment, canvas?: Canvas, c?: Colours) {
         height: 70,
         rows: 0,
         filled: 0,
-        since: film.calls[all[0]].shown[0],
+        steps: [LEAST, 70],
+        since: Math.max(span[0], film.calls[all[0]].shown[0]),
+        until: span[1],
         last: call.shown[1],
+        order: place,
+        users: users[place],
         indent: 0,
         place: (box) => thingBoxes.set(place, box),
-        draw: (width) => canvas && c && drawThing(canvas, thing, call, running.has(call), now, width, c),
+        draw: (width, height) =>
+          canvas && c && drawThing(canvas, thing, call, running.has(call), now, width, height, c),
       },
     ];
   });
@@ -401,41 +545,81 @@ function stageOf(film: Film, at: Moment, canvas?: Canvas, c?: Colours) {
     0,
     upTo(story.made, now, ({ at }) => at),
   );
-  return { actors, things, outcomes, actorBoxes, thingBoxes };
+  return { actors, leaving, things, outcomes, actorBoxes, thingBoxes };
 }
 
-/** The stage, down to `bottom`: with `all`, every card and outcome, which `bottom` has room for. */
-function drawStage(canvas: Canvas, film: Film, at: Moment, c: Colours, bottom: number, all: boolean): void {
+/** Where each card is, and how large. */
+interface Layout {
+  cards: { card: Card; box: Box; scale: number }[];
+  end: number;
+  left: number;
+}
+
+/** How a list of commits and pull requests of `count` rows takes room, from its heading's line. */
+const listHeight = (count: number) => (count === 0 ? 0 : 4 + count * ROW + 12);
+
+/** The stage, down to `bottom`. With `fit`, as the page shows it: every card,
+ * as large as `bottom` has room for, a resource beside who called it. */
+function drawStage(canvas: Canvas, film: Film, at: Moment, c: Colours, bottom: number, fit: boolean): void {
   const { story } = film;
-  const { position, running, index } = at;
-  const { actors, things, outcomes, actorBoxes, thingBoxes } = stageOf(film, at, canvas, c);
+  const { position, running, index, frame } = at;
+  const { actors, leaving, things, outcomes, actorBoxes, thingBoxes } = stageOf(film, at, canvas, c);
   // Who works has all the width where nothing is beside it.
   const beside = story.things.length + story.made.length > 0;
+  const right = frame.width - MARGIN;
   const columns = {
-    left: { x: MARGIN, width: beside ? STAGE.left : RIGHT - MARGIN },
-    right: { x: RIGHT - STAGE.right, width: STAGE.right },
+    left: { x: MARGIN, width: beside ? frame.left : right - MARGIN },
+    right: { x: right - frame.right, width: frame.right },
   };
-  const listed = all ? outcomes.length : Math.min(outcomes.length, things.length === 0 ? 13 : 5);
-  // On a stage taller than a video's, a card has only the rows its calls
-  // filled: one with none to come yet would hold rows of nothing.
-  const sized =
-    all && bottom > STAGE.bottom
-      ? actors.map((card) => ({ ...card, rows: Math.min(card.rows, Math.max(card.filled, 1)) }))
-      : actors;
-  const placedActors = placed(sized, { ...columns.left, bottom }, position, all);
-  const placedThings = placed(
-    things,
-    { ...columns.right, bottom: bottom - (listed === 0 ? 0 : 34 + listed * ROW) },
-    position,
-    all,
-  );
+  let listed: number, listTop: number;
+  let placedActors: Layout, placedThings: Layout;
+  if (fit) {
+    placedActors = placed(actors, leaving, (cards) => fitted(cards, { ...columns.left, bottom }), position);
+    // A resource sits at the middle of who called it, a subagent that left counting as its session.
+    const boxes = new Map(placedActors.cards.map(({ card, box }) => [card.order, box]));
+    const middleOf = (actor: number) => {
+      const box = boxes.get(actor) ?? boxes.get(story.actors[actor].of ?? -1);
+      return box && box.y + box.height / 2;
+    };
+    const targetOf = (card: Card) => {
+      const middles = card.users.map(middleOf).filter((y) => y !== undefined);
+      return middles.length ? middles.reduce((sum, y) => sum + y, 0) / middles.length : Infinity;
+    };
+    // The commits and pull requests take the room the resources leave, the last ones first.
+    const room = bottom - STAGE.top,
+      need = (step: (card: Card) => number) =>
+        things.length === 0 ? -GAP : things.reduce((sum, card) => sum + step(card) + GAP, 0) + MORE;
+    const rows = (left: number) => Math.max(0, Math.floor((left - 16) / ROW));
+    // The last few at least, which the stage keeps room for.
+    listed = Math.min(outcomes.length, Math.max(LISTED, rows(room - need((card) => card.steps.at(-1)!))));
+    listTop = things.length === 0 ? STAGE.top - 9 : bottom - listHeight(listed) + 4;
+    const thingsBottom = listed === 0 || things.length === 0 ? bottom : listTop - MORE - 4;
+    placedThings = placed(
+      things,
+      [],
+      (cards) => besideUsers(cards, { ...columns.right, bottom: thingsBottom }, targetOf),
+      position,
+    );
+  } else {
+    listed = Math.min(outcomes.length, things.length === 0 ? 13 : 5);
+    placedActors = placed(actors, leaving, (cards) => arranged(cards, { ...columns.left, bottom }), position);
+    placedThings = placed(
+      things,
+      [],
+      (cards) => arranged(cards, { ...columns.right, bottom: bottom - (listed === 0 ? 0 : 34 + listed * ROW) }),
+      position,
+    );
+    listTop = things.length === 0 ? STAGE.top - 9 : placedThings.end + (placedThings.left > 0 ? MORE : 0) + 18;
+  }
 
   const heading = (words: string, x: number, y: number) =>
     write(canvas, words, x, y, { font: `600 14px ${SANS}`, colour: c.soft, width: 400 });
-  heading(story.actors.length > 1 ? "Agents" : "Agent", columns.left.x, STAGE.top - 9);
+  if (actors.length + leaving.length > 0)
+    heading(story.actors.length > 1 ? "Agents" : "Agent", columns.left.x, STAGE.top - 9);
   if (things.length > 0) heading(story.kinds.join(", "), columns.right.x, STAGE.top - 9);
   const cards = [...placedActors.cards, ...placedThings.cards];
-  for (const { card, box } of cards) card.place(box);
+  // What has faded out has no place to wire to.
+  for (const { card, box } of cards) if (alphaOf(card, position) > 0) card.place(box);
   drawWires(
     canvas,
     index.wires.filter(({ from }) => from <= position),
@@ -446,8 +630,10 @@ function drawStage(canvas: Canvas, film: Film, at: Moment, c: Colours, bottom: n
     c,
   );
   for (const { card, box, scale } of cards) {
+    const alpha = alphaOf(card, position);
+    if (alpha <= 0) continue;
     canvas.save();
-    canvas.globalAlpha = card.since === 0 ? 1 : Math.min(1, (position - card.since) / MOVE_MS);
+    canvas.globalAlpha = alpha;
     round(canvas, box, 10 * scale);
     canvas.fillStyle = c.card;
     canvas.fill();
@@ -466,11 +652,10 @@ function drawStage(canvas: Canvas, film: Film, at: Moment, c: Colours, bottom: n
   ] as const)
     if (left > 0) write(canvas, `and ${left} more`, x, end + 5, { font: `14px ${SANS}`, colour: c.soft, width: 200 });
   if (listed > 0) {
-    const top = things.length === 0 ? STAGE.top - 9 : placedThings.end + (placedThings.left > 0 ? MORE : 0) + 18;
     const more = outcomes.length - listed;
-    heading(`Commits and pull requests${more > 0 ? `, the last ${listed}` : ""}`, columns.right.x, top);
+    heading(`Commits and pull requests${more > 0 ? `, the last ${listed}` : ""}`, columns.right.x, listTop);
     for (const [index, each] of outcomes.slice(-listed).entries())
-      drawMade(canvas, each, columns.right.x, top + 4 + ROW * (index + 1), c);
+      drawMade(canvas, each, columns.right.x, listTop + 4 + ROW * (index + 1), columns.right.width, c);
   }
 }
 
@@ -480,23 +665,26 @@ interface Column {
   bottom: number;
 }
 
-/** Where each card goes. One that comes pushes the others away. */
-function placed(cards: Card[], column: Column, position: number, all: boolean) {
+/** Where each card goes, as `layout` places them. One that comes pushes the
+ * others away, and one that leaves lets them close up. */
+function placed(cards: Card[], leaving: Card[], layout: (cards: Card[]) => Layout, position: number): Layout {
   const newest = cards.reduce((last, { since }) => Math.max(last, since), 0);
-  const layout = arranged(cards, column, all);
-  const part = ease(Math.min(1, (position - newest) / MOVE_MS));
-  if (newest === 0 || part === 1) return layout;
+  const gone = leaving.reduce((last, { until }) => Math.max(last, until), 0);
+  const change = Math.max(newest, gone);
+  const now = layout(cards);
+  const part = ease(Math.min(1, (position - change) / MOVE_MS));
+  if (change === 0 || part === 1) return now;
   const before = new Map(
-    arranged(
-      cards.filter(({ since }) => since !== newest),
-      column,
-      all,
+    layout(
+      gone > newest
+        ? [...cards, ...leaving.filter(({ until }) => until === gone)].sort((a, b) => a.order - b.order)
+        : cards.filter(({ since }) => since !== newest),
     ).cards.map(({ card, ...place }) => [card, place]),
   );
   const mix = (from: number, to: number) => from + (to - from) * part;
   return {
-    ...layout,
-    cards: layout.cards.map(({ card, box, scale }) => {
+    ...now,
+    cards: now.cards.map(({ card, box, scale }) => {
       const was = before.get(card);
       return was === undefined
         ? { card, box, scale }
@@ -514,15 +702,14 @@ function placed(cards: Card[], column: Column, position: number, all: boolean) {
   };
 }
 
-/** As large as fits, without those that rested the longest where none would be legible, unless `all` are. */
-function arranged(cards: Card[], { x, width, bottom }: Column, all: boolean) {
-  const gap = 10;
+/** As large as fits, without those that rested the longest where none would be legible: as a video has them. */
+function arranged(cards: Card[], { x, width, bottom }: Column): Layout {
   let room = bottom - STAGE.top;
   const given = new Map(cards.map((card) => [card, Math.min(card.rows, 1)]));
-  const heightOf = (card: Card) => card.height + given.get(card)! * ROW + gap;
-  let height = cards.reduce((sum, card) => sum + heightOf(card), -gap);
+  const heightOf = (card: Card) => card.height + given.get(card)! * ROW + GAP;
+  let height = cards.reduce((sum, card) => sum + heightOf(card), -GAP);
   let shown = cards;
-  if (!all && cards.length > 1 && height * 0.7 > room) {
+  if (cards.length > 1 && height * 0.7 > room) {
     // Some is kept to say how many are left out.
     room = bottom - STAGE.top - MORE;
     const out = new Set<Card>();
@@ -553,11 +740,83 @@ function arranged(cards: Card[], { x, width, bottom }: Column, all: boolean) {
     cards: shown.map((card) => {
       const height = (card.height + given.get(card)! * ROW) * scale;
       const box = { x: x + card.indent * scale, y, width: width - card.indent * scale, height };
-      y += height + gap * scale;
+      y += height + GAP * scale;
       return { card, box, scale };
     }),
     end: y,
     left: cards.length - shown.length,
+  };
+}
+
+/** How tall each card is to fit `room`: its header alone first, then a step
+ * more each in turn, the latest to work first, while there is room; all
+ * smaller where the headers alone do not fit, down to FLOOR. */
+function sized(cards: Card[], room: number) {
+  const given = new Map(cards.map((card) => [card, 0]));
+  let height = cards.length * (LEAST + GAP) - GAP;
+  const latest = [...cards].sort((a, b) => b.last - a.last || a.order - b.order);
+  for (let more = height <= room; more;) {
+    more = false;
+    for (const card of latest) {
+      const has = given.get(card)!;
+      if (has + 1 >= card.steps.length) continue;
+      const step = card.steps[has + 1] - card.steps[has];
+      if (height + step <= room) {
+        given.set(card, has + 1);
+        height += step;
+        more = true;
+      }
+    }
+  }
+  const scale = height <= room ? 1 : Math.max(FLOOR, room / height);
+  return { tall: (card: Card) => card.steps[given.get(card)!] * scale, scale };
+}
+
+/** Every card, in the order of the story, as large as `bottom` has room for. */
+function fitted(cards: Card[], { x, width, bottom }: Column): Layout {
+  const { tall, scale } = sized(cards, bottom - STAGE.top);
+  let y = STAGE.top;
+  return {
+    cards: cards.map((card) => {
+      const box = { x: x + card.indent * scale, y, width: width - card.indent * scale, height: tall(card) };
+      y += box.height + GAP * scale;
+      return { card, box, scale };
+    }),
+    end: y,
+    left: 0,
+  };
+}
+
+/** Every card, each as near the height `targetOf` gives it as the others let
+ * it be, as large as `bottom` has room for. Those with no height go last. */
+function besideUsers(cards: Card[], { x, width, bottom }: Column, targetOf: (card: Card) => number): Layout {
+  const { tall, scale } = sized(cards, bottom - STAGE.top);
+  const gap = GAP * scale;
+  const wanted = cards
+    .map((card) => ({ card, at: targetOf(card), height: tall(card) }))
+    .sort((a, b) => a.at - b.at || a.card.order - b.card.order);
+  // Down, each at its target, under the one before; then up, none past the
+  // bottom; then down again, none above the top, where they do not fit.
+  const tops: number[] = [];
+  let y = STAGE.top;
+  for (const { at, height } of wanted) {
+    tops.push(Number.isFinite(at) ? Math.max(y, at - height / 2) : y);
+    y = tops.at(-1)! + height + gap;
+  }
+  let limit = bottom;
+  for (let i = wanted.length - 1; i >= 0; i--) {
+    tops[i] = Math.min(tops[i], limit - wanted[i].height);
+    limit = tops[i] - gap;
+  }
+  y = STAGE.top;
+  for (const [i, { height }] of wanted.entries()) {
+    tops[i] = Math.max(tops[i], y);
+    y = tops[i] + height + gap;
+  }
+  return {
+    cards: wanted.map(({ card, height }, i) => ({ card, box: { x, y: tops[i], width, height }, scale })),
+    end: y,
+    left: 0,
   };
 }
 
@@ -652,7 +911,7 @@ function pointOf([a, b, c, d]: Curve, t: number): Point {
 
 const ease = (part: number) => (part < 0.5 ? 2 * part * part : 1 - (2 - 2 * part) ** 2 / 2);
 
-/** A resource's card: its name and state, and its last call. */
+/** A resource's card: its name and state, and its last call where it is tall enough. */
 function drawThing(
   canvas: Canvas,
   thing: Thing,
@@ -660,6 +919,7 @@ function drawThing(
   running: boolean,
   now: number,
   width: number,
+  height: number,
   c: Colours,
 ): void {
   const state = thing.life.findLast(([since]) => since <= now)?.[1];
@@ -673,6 +933,7 @@ function drawThing(
     canvas.fill();
   }
   write(canvas, thing.name, 16, 29, { font: `600 17px ${SANS}`, colour: c.text, width: width - used - 60 });
+  if (height < 60) return;
   const tool = write(canvas, call.tool, 16, 55, {
     font: `15px ${MONO}`,
     colour: running ? c.blue : call.failed ? c.red : c.soft,
@@ -692,7 +953,7 @@ function drawThing(
 
 const MADE: Record<Made["what"], string> = { commit: "", opened: "opened ", merged: "merged " };
 
-function drawMade(canvas: Canvas, { what, text, where }: Made, x: number, y: number, c: Colours): void {
+function drawMade(canvas: Canvas, { what, text, where }: Made, x: number, y: number, width: number, c: Colours): void {
   const colour = what === "commit" ? c.green : c.violet;
   canvas.beginPath();
   canvas.arc(x + 6, y - 5, 4.5, 0, 2 * Math.PI);
@@ -704,52 +965,56 @@ function drawMade(canvas: Canvas, { what, text, where }: Made, x: number, y: num
     colour,
     width: 300,
   });
-  write(canvas, text, x + 30 + used, y, { font: `15px ${SANS}`, colour: c.text, width: STAGE.right - used - 30 });
+  write(canvas, text, x + 30 + used, y, { font: `15px ${SANS}`, colour: c.text, width: width - used - 30 });
 }
 
-function drawSpeech(canvas: Canvas, film: Film, position: number, c: Colours): void {
+function drawSpeech(canvas: Canvas, film: Film, { position, frame }: Moment, c: Colours): void {
+  const right = frame.width - MARGIN,
+    top = frame.bottom + SPEECH.top;
   const caption = film.captions.find(({ from, to }) => from <= position && (position < to || to === film.length));
   if (caption === undefined) return;
   const { by, actor, text } = caption;
   const its = film.story.actors[actor];
   const colour = by === "person" ? c.amber : its.of === undefined ? c.blue : c.violet;
   canvas.save();
-  round(canvas, { x: MARGIN, y: SPEECH.top, width: RIGHT - MARGIN, height: SPEECH.height }, 10);
+  round(canvas, { x: MARGIN, y: top, width: right - MARGIN, height: SPEECH.height }, 10);
   canvas.fillStyle = c.card;
   canvas.fill();
   canvas.strokeStyle = c.edge;
   canvas.lineWidth = 1.25;
   canvas.stroke();
-  round(canvas, { x: MARGIN + 12, y: SPEECH.top + 14, width: 4, height: SPEECH.height - 28 }, 2);
+  round(canvas, { x: MARGIN + 12, y: top + 14, width: 4, height: SPEECH.height - 28 }, 2);
   canvas.fillStyle = colour;
   canvas.fill();
   // Its words come in. The first are there at once: a player shows that picture before it plays.
   canvas.globalAlpha = caption.from === 0 ? 1 : Math.min(1, (position - caption.from) / 200);
   const x = MARGIN + 30;
-  write(canvas, by === "person" ? "Prompt" : its.name, x, SPEECH.top + 29, {
+  write(canvas, by === "person" ? "Prompt" : its.name, x, top + 29, {
     font: `600 14px ${SANS}`,
     colour,
     width: 900,
   });
   const font = `19px ${SANS}`;
-  for (const [index, line] of linesOf(canvas, text, font, RIGHT - x - 20, 2).entries())
-    write(canvas, line, x, SPEECH.top + 56 + index * 27, { font, colour: c.text, width: RIGHT - x - 16 });
+  for (const [index, line] of linesOf(canvas, text, font, right - x - 20, 2).entries())
+    write(canvas, line, x, top + 56 + index * 27, { font, colour: c.text, width: right - x - 16 });
   canvas.restore();
 }
 
 /** When each did what, a row each, and when something was said, under them. What is still to come is dimmed. */
 function drawStrip(canvas: Canvas, film: Film, at: Moment, c: Colours): void {
   const { story } = film;
-  const { now, index, formats } = at;
+  const { now, index, formats, frame } = at;
+  const right = frame.width - MARGIN;
   const span = Math.max(story.to - story.from, 1);
-  const xOf = (time: number) => MARGIN + ((time - story.from) / span) * (RIGHT - MARGIN);
-  const { top, height } = STRIP;
+  const xOf = (time: number) => MARGIN + ((time - story.from) / span) * (right - MARGIN);
+  const { height } = STRIP,
+    top = frame.bottom + STRIP.top;
   const lane = story.said.length === 0 ? 0 : 10;
   const row = Math.min((height - lane) / Math.max(story.actors.length, 1), 14);
   const start = top + (height - lane - row * story.actors.length) / 2;
   const { asked: prompts, written: messages } = index;
   canvas.fillStyle = c.card;
-  canvas.fillRect(MARGIN, top - 4, RIGHT - MARGIN, height + 8);
+  canvas.fillRect(MARGIN, top - 4, right - MARGIN, height + 8);
   // A prompt's line goes behind the rows: what comes after it is its work. Many lines would hide the calls.
   const few = prompts.length <= 30;
   canvas.fillStyle = c.amber;
@@ -787,8 +1052,8 @@ function drawStrip(canvas: Canvas, film: Film, at: Moment, c: Colours): void {
   const under = { font: `14px ${SANS}`, colour: c.soft, width: 300 };
   const y = top + height + 25;
   const ends = formats.day.format(story.from) === formats.day.format(story.to) ? formats.time : formats.moment;
-  write(canvas, ends.format(story.from), MARGIN, y, under);
-  write(canvas, ends.format(story.to), RIGHT, y, { ...under, align: "right" });
+  const first = ends.format(story.from),
+    last = ends.format(story.to);
   // What was done so far, which tells what the colours mean too.
   const soFar = (said: Said[]) => upTo(said, now, ({ at }) => at);
   const made = upTo(story.calls, now, ({ from }) => from);
@@ -809,7 +1074,13 @@ function drawStrip(canvas: Canvas, film: Film, at: Moment, c: Colours): void {
   ];
   const room = ({ width }: { width: number }) => width + 6;
   const widths = told.map(({ mark, text }) => widthOf(canvas, text, under.font) + 14 + (mark ? room(mark) : 0));
-  let x = (SIZE.width - widths.reduce((sum, each) => sum + each, -14)) / 2;
+  let x = (frame.width - widths.reduce((sum, each) => sum + each, -14)) / 2;
+  // The ends of the film, where what was done leaves them room: the header tells the time too.
+  const beside = Math.max(widthOf(canvas, first, under.font), widthOf(canvas, last, under.font)) + 20;
+  if (x >= MARGIN + beside) {
+    write(canvas, first, MARGIN, y, under);
+    write(canvas, last, right, y, { ...under, align: "right" });
+  }
   for (const [index, { mark, text }] of told.entries()) {
     if (mark) {
       canvas.fillStyle = mark.colour;

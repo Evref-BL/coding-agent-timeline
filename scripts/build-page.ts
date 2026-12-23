@@ -1,7 +1,8 @@
 // Builds the page's template, dist/template.html, from page/: the shell,
 // index.html, with style.css in its <style> and the modules bundled into one
 // inline module from main.ts. One module, for the page's policy allows one
-// script by its hash, and an export clones the page it runs in.
+// script by its hash, and an export clones the page it runs in. The browser
+// runtimes and the live page (live/) are built beside it.
 //   npm run build:page          the template
 //   npm run watch:page          the template and dist/dev/timeline.html, a
 //                               page of the test fixture, on each change
@@ -15,6 +16,7 @@ import { pagePolicy } from "../lib/build.ts";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PAGE = path.join(ROOT, "page");
 const BROWSER = path.join(ROOT, "browser");
+const LIVE = path.join(ROOT, "live");
 export const TEMPLATE = path.join(ROOT, "dist", "template.html");
 const DEV = path.join(ROOT, "dist", "dev");
 
@@ -32,9 +34,9 @@ const style = () =>
 export const BUNDLED = ["preact", "@preact/signals", "@preact/signals-core", "zod", "liqe", "nearley"];
 
 /** The scripts' opening notice, grouped by the packages' licence texts. */
-function notice(): string {
+function notice(names: readonly string[] = BUNDLED): string {
   const copyright = /^Copyright .*$/gm;
-  const read = BUNDLED.map((name) => {
+  const read = names.map((name) => {
     // A package's licence, named LICENSE, or LICENSE.txt as nearley's.
     const dir = path.join(ROOT, "node_modules", name),
       file = ["LICENSE", "LICENSE.txt"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f)) ?? "LICENSE";
@@ -196,7 +198,7 @@ async function browserAssets(): Promise<void> {
     ["data.ts", "browser/data.js"],
     ["index.ts", "viewer.js"],
     ["share.ts", "browser/share.js"],
-    ["live.ts", "live.js"],
+    ["follow.ts", "follow.js"],
   ]) {
     const result = checked(
       await esbuild.build({
@@ -209,8 +211,8 @@ async function browserAssets(): Promise<void> {
             setup(build) {
               if (entry === "index.ts")
                 build.onResolve({ filter: /^\.\/data\.ts$/ }, () => ({ path: "./browser/data.js", external: true }));
-              // The live page loads the viewer beside it.
-              if (entry === "live.ts")
+              // The timeline that follows loads the viewer beside it.
+              if (entry === "follow.ts")
                 build.onResolve({ filter: /^\.\/index\.ts$/ }, () => ({ path: "./viewer.js", external: true }));
             },
           },
@@ -239,7 +241,7 @@ async function browserAssets(): Promise<void> {
         banner: {
           // share.ts bundles no package.
           js:
-            (entry === "share.ts" || entry === "live.ts" ? "" : notice()) +
+            (entry === "share.ts" || entry === "follow.ts" ? "" : notice()) +
             (entry === "data.ts" ? "\nconst catValidatorGlobals = { __zod_globalConfig: { jitless: true } };" : ""),
         },
       }),
@@ -250,10 +252,30 @@ async function browserAssets(): Promise<void> {
   }
 }
 
-/** Writes the offline page and every importable browser runtime. */
+/** The live page's script, with its metafile: a bundle of its own, which
+ * holds nothing of the timeline's page. */
+export const liveBuild = () => esbuild.build({ ...options, entryPoints: [path.join(LIVE, "main.tsx")] });
+
+/** Writes the live page's script and style, which its server serves. */
+async function livePage(): Promise<void> {
+  const result = checked(await liveBuild());
+  const css = esbuild.transformSync(source(path.join(LIVE, "style.css")), {
+    loader: "css",
+    minify: true,
+    charset: "utf8",
+  }).code;
+  // Its notice names what it bundles alone.
+  const names = BUNDLED.filter((name) => bundled(result).has(name));
+  fs.writeFileSync(path.join(ROOT, "dist", "live.js"), `${notice(names)}\n${result.outputFiles![0].text}`);
+  fs.writeFileSync(path.join(ROOT, "dist", "live.css"), css);
+}
+
+/** Writes the offline page, every importable browser runtime and the live
+ * page. */
 export async function buildPage(): Promise<void> {
   write(await esbuild.build(standalone()));
   await browserAssets();
+  await livePage();
 }
 
 /** A probe runs its private module inside the same instance as the page. */
@@ -282,13 +304,19 @@ async function watch(): Promise<void> {
           build.onLoad({ filter: /[\\/]browser[\\/]standalone\.ts$/ }, (args) => ({
             contents: fs.readFileSync(args.path, "utf8"),
             loader: "ts",
-            watchFiles: [path.join(PAGE, "index.html"), path.join(PAGE, "style.css")],
+            watchFiles: [
+              path.join(PAGE, "index.html"),
+              path.join(PAGE, "style.css"),
+              path.join(ROOT, "lib/now.ts"),
+              ...fs.readdirSync(LIVE).map((file) => path.join(LIVE, file)),
+            ],
           }));
           build.onEnd(async (result) => {
             if (result.errors.length) return;
             try {
               write(result);
               await browserAssets();
+              await livePage();
               writePage(DEV, blob);
             } catch (e) {
               console.error((e as Error).message);
@@ -299,7 +327,7 @@ async function watch(): Promise<void> {
     ],
   });
   await context.watch();
-  console.log("watching page/, browser/ and the data contract; reload after each change");
+  console.log("watching page/, browser/, live/ and the data contract; reload after each change");
 }
 
 // Run as a script, not imported by the page tests' setup.

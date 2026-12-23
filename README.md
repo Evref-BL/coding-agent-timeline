@@ -87,8 +87,8 @@ contain the full text of your prompts, so keep them on your machine. To
 share part of the page, use its **Export** button: it saves a page with
 only what you see and the parts you choose, or copies a link to it.
 **Change…**, in the panel, leaves one item out of what you share, or replaces
-its text. **Play**, beside the range, plays what you see as a film, to save as
-a video.
+its text. [**Replay**](docs/reading-the-page.md#replay), beside the range, plays what you
+see as it happened, and its **Film…** saves it as a video.
 
 To read GitHub and GitLab, add a `config.json` file to the same folder:
 
@@ -102,14 +102,12 @@ To read GitHub and GitLab, add a `config.json` file to the same folder:
 [Building the page](docs/building-the-page.md) lists the other settings.
 [Reading the page](docs/reading-the-page.md) explains each part of the page.
 
-To watch the sessions at work, serve the live page:
+To see what your agents do now, serve the [live page](docs/live-page.md): the
+sessions at work, what each one runs, and who sends what to whom.
 
 ```sh
-coding-agent-timeline live --plugin pharo    # prints the address to open
+coding-agent-timeline live    # prints the address to open
 ```
-
-It shows the sessions of the last 24 hours and follows the present.
-[The live page](docs/live-page.md) says more.
 
 ## Report a session
 
@@ -135,8 +133,7 @@ other tools can add to it.
   it reads and writes, its settings, and plugins.
 - [Reading the page](docs/reading-the-page.md): each part of the page, the
   side panel, search, and export.
-- [The live page](docs/live-page.md): the page of the sessions at work, on
-  this machine.
+- [The live page](docs/live-page.md): what the agents of this machine do now.
 - [Reports](docs/reports.md): how to write a session's report, and how to
   open one.
 - [Where the data comes from](docs/where-the-data-comes-from.md): how the tool
@@ -150,6 +147,7 @@ other tools can add to it.
   the timeline, from all or part of what it knows.
 - [Embedding](docs/embedding.md): how to show the same viewer in another
   application.
+- [Changelog](CHANGELOG.md): what changed for users.
 - [Contributing](CONTRIBUTING.md): issues and pull requests.
 - [Building and testing](AGENTS.md): the tests, and the fake machine they run
   on.

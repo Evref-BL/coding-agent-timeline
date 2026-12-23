@@ -4,8 +4,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import v8 from "node:v8";
 import type { ParseArgsOptionsConfig } from "node:util";
-import { filterArg } from "./access.ts";
+import { filterArg, parseRef } from "./access.ts";
 import { ArgumentError, COMMANDS, answer, isMissing, timeArg } from "./ask.ts";
 import type { Arg, Command, CommandName, Given } from "./ask.ts";
 import { REPORT_PARTS, build, checkEvidence, ensureTemplate, openPage } from "./build.ts";
@@ -14,6 +15,7 @@ import type { LeftOut } from "./data.ts";
 import { BuildError } from "./errors.ts";
 import { exportRecords } from "./export-records.ts";
 import { fieldNames } from "./filter.ts";
+import type { Served } from "./serve.ts";
 import { openFile, opener } from "./terminal.ts";
 import { shortId } from "./sources.ts";
 import { cut } from "./text.ts";
@@ -53,13 +55,24 @@ const RECORDS_OPTIONS = {
   until: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
-const LIVE_OPTIONS = {
+/** What page takes with --follow: what page takes, but what makes a file. */
+const FOLLOW_OPTIONS = {
+  follow: { type: "boolean" },
+  all: { type: "boolean" },
+  project: { type: "string" },
+  session: { type: "string" },
+  filter: { type: "string" },
   since: { type: "string" },
   plugin: { type: "string", multiple: true },
   depth: { type: "boolean" },
   "no-github": { type: "boolean" },
   port: { type: "string" },
   records: { type: "string" },
+  help: { type: "boolean", short: "h" },
+} as const satisfies ParseArgsOptionsConfig;
+const LIVE_OPTIONS = {
+  plugin: { type: "string", multiple: true },
+  port: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
 const OPEN_OPTIONS = {
@@ -113,9 +126,11 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${" ".repeat(TIMELINE.length)}         [--page FILE]
        ${TIMELINE} page [--repo NAME] [--mark REF]... [--plugin NAME]... [--depth] [--changes FILE] [--out FILE]
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
+       ${TIMELINE} page --follow [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME]
+       ${" ".repeat(TIMELINE.length)}      [--plugin NAME]... [--depth] [--no-github] [--port N] [--records PATH]
+       ${TIMELINE} live [--plugin NAME]... [--port N]
        ${TIMELINE} records --out FOLDER [--all | --project NAME | --session REF] [--filter QUERY]
        ${" ".repeat(TIMELINE.length)}         [--since TIME] [--until TIME]
-       ${TIMELINE} live [--since TIME] [--plugin NAME]... [--depth] [--no-github] [--port N] [--records PATH]
        ${TIMELINE} mcp [--project-env NAME] [--records PATH]`;
 
 /** Text cut into lines of `width` at most, at spaces. */
@@ -342,17 +357,29 @@ ${option(
                    that opens it, and what it holds
   --mark REF       page only: mark what the reference names; may be given
                    again
-  --plugin NAME    page and live: build this plugin in, such as pharo; may be
-                   given again
-  --depth          page and live: keep each call's arguments and answer
+  --plugin NAME    page only: build this plugin in, such as pharo; may be
+                   given again. With --follow, those config.json names where
+                   none is given
+  --depth          page only: keep each call's arguments and answer
   --changes FILE   page only: leave out or replace what this JSON file lists,
                    to share the page; docs/agent-access.md says how
   --out FILE       page only: write it there, not in this package's cache
                    folder
-  live             serve the page of the sessions at work since --since, by
-                   default the last 24 hours, on this machine, as their
-                   transcripts grow: its address, which holds a key; the page
-                   follows the present until moved back in time
+  --follow         page only: serve the page on this machine instead of
+                   writing it, built again as its sessions' transcripts grow,
+                   until the command stops: its address, which holds a key.
+                   It holds the last 24 hours, or since --since, or all of
+                   one session, and follows the present until moved back in
+                   time
+  --port N         page --follow only: serve on this port, 4343 by default;
+                   0 for any free one
+  live             serve the live page on this machine, until the command
+                   stops: its address, which holds a key. It shows what the
+                   agents do now: the sessions, the resources they use, the
+                   messages between them and the latest calls
+  --plugin NAME    live only: ask this plugin which resources are in use, such
+                   as pharo; may be given again. Those config.json names
+                   where none is given
   --port N         live only: serve on this port, 4342 by default; 0 for any
                    free one
   mcp              serve these commands as an MCP server's tools over stdio
@@ -430,7 +457,9 @@ export async function main(argv: string[]): Promise<number> {
   if (first?.value === "open") return open(argv.filter((_, i) => i !== first.index));
   if (first?.value === "records") return records(argv.filter((_, i) => i !== first.index));
   if (first?.value === "mcp") return mcp(argv.filter((_, i) => i !== first.index));
-  if (first?.value === "live") return serveLive(argv.filter((_, i) => i !== first.index));
+  if (first?.value === "live") return live(argv.filter((_, i) => i !== first.index));
+  if (first?.value === "page" && tokens.some((t) => t.kind === "option" && t.name === "follow"))
+    return follow(argv.filter((_, i) => i !== first.index));
   if (first && Object.hasOwn(COMMANDS, first.value))
     return ask(
       first.value as CommandName,
@@ -512,60 +541,116 @@ as the command does. They look from the folder the server runs in, or from the f
 names, such as CLAUDE_PROJECT_DIR.",
 );
 
-/** The live command: serves the live page until stopped. */
-async function serveLive(argv: string[]): Promise<number> {
-  const fail = (message: string) => usageError(`${TIMELINE} live`, message);
-  let args, positionals;
-  try {
-    ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: LIVE_OPTIONS }));
-  } catch (e) {
-    const option = unknownOption(e);
-    return fail(option ? `${option} is not an option of live` : argumentProblem(e));
-  }
-  if (args.help) {
-    process.stdout.write(timelineHelp() + "\n");
-    return 0;
-  }
-  if (positionals.length) return fail(`takes no ${JSON.stringify(positionals[0])}`);
-  if (blank(args.records)) return fail(NO_RECORDS);
+/** What serving a page takes from its options: the port, and a since. */
+function servedArgs(args: { port?: string; since?: string; records?: string }): { port?: number; since?: number } {
+  if (blank(args.records)) throw new ArgumentError(NO_RECORDS);
   const port = args.port === undefined ? undefined : Number(args.port);
-  if (port !== undefined && !(Number.isInteger(port) && port >= 0 && port < 65536))
-    return fail("--port takes a port number, from 0 to 65535");
-  // Without --since, the last 24 hours as they pass.
-  let since: number | undefined;
+  if (port !== undefined && !(args.port!.trim() && Number.isInteger(port) && port >= 0 && port < 65536))
+    throw new ArgumentError("takes a port number, from 0 to 65535", "port");
+  const since = args.since === undefined ? undefined : timeArg("since", args.since);
+  return { ...(port !== undefined && { port }), ...(since !== undefined && { since }) };
+}
+
+/** Serves a page until the command is stopped, once it said its address. */
+async function serving(name: string, port: number, serve: () => Promise<Served>): Promise<number> {
+  let served: Served;
   try {
-    since = args.since === undefined ? undefined : timeArg("since", args.since);
-  } catch (e) {
-    if (e instanceof ArgumentError) return fail(e.worded((a) => `--${a}`));
-    throw e;
-  }
-  const { live } = await import("./live.ts");
-  let served;
-  try {
-    served = await live({
-      since,
-      plugins: args.plugin,
-      depth: args.depth,
-      github: !args["no-github"],
-      port,
-      ...(args.records !== undefined && { records: path.resolve(args.records) }),
-    });
+    served = await serve();
   } catch (e) {
     if (e instanceof BuildError) {
       process.stderr.write(e.message + "\n");
       return 1;
     }
     if ((e as NodeJS.ErrnoException).code === "EADDRINUSE") {
-      process.stderr.write(`port ${port ?? 4342} is taken: give another with --port, or 0 for any free one\n`);
+      process.stderr.write(`port ${port} is taken: give another with --port, or 0 for any free one\n`);
       return 1;
     }
     throw e;
   }
-  process.stdout.write(`The live page, until this command stops: ${served.url}\n`);
+  process.stdout.write(`The ${name}, until this command stops: ${served.url}\n`);
   await new Promise<void>((done) => {
     for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void served.close().then(done));
   });
   return 0;
+}
+
+/** The page command with --follow: serves the page of the sessions in scope,
+ * built again as they grow, until stopped. */
+async function follow(argv: string[]): Promise<number> {
+  const fail = (message: string) => usageError(`${TIMELINE} page --follow`, message);
+  let args, positionals;
+  try {
+    ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: FOLLOW_OPTIONS }));
+  } catch (e) {
+    const option = unknownOption(e);
+    return fail(option ? `${option} is not an option of page --follow` : argumentProblem(e));
+  }
+  if (args.help) {
+    process.stdout.write(timelineHelp() + "\n");
+    return 0;
+  }
+  if (positionals.length) return fail(`takes no ${JSON.stringify(positionals[0])}`);
+  const scopes = (["all", "project", "session"] as const).filter((k) => args[k] !== undefined);
+  if (scopes.length > 1) return fail(`${scopes.map((k) => `--${k}`).join(" and ")} each name the sessions: give one`);
+  try {
+    const given = servedArgs(args);
+    filterArg(args.filter);
+    if (args.session !== undefined) parseRef(args.session);
+    const { followPage, PORT } = await import("./page-server.ts");
+    return await serving("timeline", given.port ?? PORT, () =>
+      followPage({
+        ...given,
+        all: args.all,
+        project: args.project,
+        session: args.session,
+        filter: args.filter,
+        plugins: args.plugin,
+        depth: args.depth,
+        github: !args["no-github"],
+        ...(args.records !== undefined && { records: path.resolve(args.records) }),
+      }),
+    );
+  } catch (e) {
+    if (e instanceof ArgumentError) return fail(e.worded((a) => `--${a}`));
+    if (e instanceof BuildError) return fail(e.message);
+    throw e;
+  }
+}
+
+/** The live command: serves the live page, until stopped. */
+async function live(argv: string[]): Promise<number> {
+  const fail = (message: string) => usageError(`${TIMELINE} live`, message);
+  let args, positionals;
+  try {
+    ({ values: args, positionals } = parseArgs({ args: argv, allowPositionals: true, options: LIVE_OPTIONS }));
+  } catch (e) {
+    const option = unknownOption(e);
+    if (!option) return fail(argumentProblem(e));
+    // What it took while it served the timeline.
+    return fail(
+      Object.hasOwn(FOLLOW_OPTIONS, option.replace(/^-+/, ""))
+        ? `${option} is not an option of live, which shows every session at work; page --follow takes it`
+        : `${option} is not an option of live`,
+    );
+  }
+  if (args.help) {
+    process.stdout.write(timelineHelp() + "\n");
+    return 0;
+  }
+  if (positionals.length) return fail(`takes no ${JSON.stringify(positionals[0])}`);
+  try {
+    const { port } = servedArgs(args);
+    const { serveLive, PORT } = await import("./live.ts");
+    // It runs for days on little data. V8 would let the room it gives new
+    // objects grow to tens of megabytes, which it does not give back.
+    v8.setFlagsFromString("--semi-space-growth-factor=1");
+    return await serving("live page", port ?? PORT, () =>
+      serveLive({ plugins: args.plugin, ...(port !== undefined && { port }) }),
+    );
+  } catch (e) {
+    if (e instanceof ArgumentError) return fail(e.worded((a) => `--${a}`));
+    throw e;
+  }
 }
 
 /** The records command: writes the sessions in scope as records files in

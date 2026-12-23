@@ -26,6 +26,8 @@ import type {
   SubagentSource,
 } from "../sources.ts";
 import { COUNTED } from "../sources.ts";
+import { cursorOf, grown, lastLines } from "../follow.ts";
+import type { Cursor, Rest, Tail } from "../follow.ts";
 import { compareStrings, isDict, lstrip } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
@@ -136,9 +138,31 @@ function spawned(tool: string | null, output: unknown): string | null {
   return isDict(o) ? str(o.agent_id) : null;
 }
 
-/** What a rollout's first line says of its thread; null where it says none.
- * Its folder is a path, or a file: URL in older versions. */
+// What the rollouts' first lines say, which never change once written, by
+// their files' paths and inodes: a page that follows looks for sessions
+// every second.
+const metas = new Map<string, Meta>();
+
+/** What a rollout's first line says of its thread; null where it says none. */
 function metaOf(file: string): Meta | null {
+  let key: string;
+  try {
+    // One no longer readable says nothing, though it once did.
+    fs.accessSync(file, fs.constants.R_OK);
+    key = `${fs.statSync(file).ino} ${file}`;
+  } catch {
+    return null;
+  }
+  const known = metas.get(key);
+  if (known) return known;
+  const meta = readMeta(file);
+  if (meta) metas.set(key, meta);
+  return meta;
+}
+
+/** That first line, read. Its folder is a path, or a file: URL in older
+ * versions. */
+function readMeta(file: string): Meta | null {
   let o: Dict | null;
   try {
     const b = bytesOfFile(file, 1 << 18);
@@ -839,6 +863,316 @@ function originOf(copies: Copies, ordinal: number, depth = 0): { by: Owner; t: n
   return { by: copies.from.owner, t: copies.writtenAt(ordinal) };
 }
 
+/** What reads the lines of a thread, in its rollouts' order, with what it
+ * decides from them for the lines after. */
+interface ThreadReader {
+  /** Reads lines of the rollout `page`, whole, the first the one after
+   * `before` others of it, and counts them in `cov`. */
+  read(page: string, buf: Buffer, cov: Coverage, before?: number): void;
+  copies: Copies | null;
+  marks: Marks | null;
+}
+
+function threadReader(o: {
+  src: SessionSource;
+  s: Session;
+  part: SubagentSource;
+  thread: Thread | null;
+  /** The session's turns, by when they opened. */
+  turnsAt: { t: number; id: string }[];
+  onRecord: (record: SourceRecord) => void;
+  select: LineSelection;
+  /** Of a thread read as it grows, what is told where its agent's work ends. */
+  onRest?: (rest: Rest) => void;
+}): ThreadReader {
+  const { src, s, part, thread, turnsAt, onRecord, select, onRest } = o;
+  const agent = part.id;
+  let turn: string | null = null;
+  // The turn of the records the thread copied, the last copied opened.
+  let copyTurn: string | null = null;
+  // What the thread copied of the one it was forked from, found as it is
+  // read where no read found it before; and its lines' marks, kept for
+  // its forks.
+  const parent = thread ? parentOf(thread) : null;
+  const copies = parent ? (copiesFound.get(thread!.pages[0]) ?? new Copies(parent)) : null;
+  const marks = thread && !onRest && forkParents.has(thread.meta.id) ? newMarks(thread) : null;
+  if (agent && thread) turn = openAt(turnsAt, thread.meta.t);
+  let cwd = thread?.meta.cwd || null;
+  let model: string | null = null;
+  // How hard the turn's model was asked to reason, as its context says.
+  let effort: string | null = null;
+  // Whether the turn's prompt was given: a message after it reached the
+  // agent within the turn.
+  let prompted = false;
+  // The calls' tools, by their ids; and the ids of the calls that failed,
+  // as the items Codex keeps of them say.
+  const tools = new Map<string, string | null>();
+  const failed = new Set<string>();
+  // When each call started, for one the user stopped.
+  const started = new Map<string, number>();
+  let lastOrdinal = -1;
+  // The thread's tokens so far, as its last count said; and whether Codex
+  // recorded a request's usage yet, which it writes before its count:
+  // until then, its counts say its requests.
+  let total = -1,
+    recorded = false;
+  const read = (page: string, buf: Buffer, cov: Coverage, before = 0) => {
+    const unread = (what: string) => tally(cov.unread, what);
+    // What the fork copied, known before its records are.
+    copies?.scan(buf);
+    const choice = select(part.locator);
+    const wants = wanting(choice);
+    // The calls of this rollout, by their ids, with their tools: read
+    // from their bytes once a result or an item needs them, which a
+    // read may leave unparsed.
+    let index: Map<string, string | null> | null = null;
+    const calls = () => (index ??= callsIn(buf));
+    const toolOf = (id: string) => (tools.has(id) ? tools.get(id)! : (calls().get(id) ?? null));
+    eachLine(buf, (line, at) => {
+      const n = before + at;
+      cov.lines = n;
+      const kinds = kindsOf(line);
+      const [type, ptype] = kinds;
+      if (type === "token_usage_record") recorded = true;
+      const holds = holdsOf(kinds);
+      const ordinal = ordinalOf(line);
+      if (marks && ordinal !== null && ordinal > lastOrdinal && type !== "session_meta")
+        keepMark(marks, line, ordinal, kinds);
+      if (!KNOWN_LINES.has(type)) return void tally(cov.unknown, type || "?");
+      // The item that says a model's call failed comes before its output,
+      // which a read that may parse outputs may parse without it.
+      if (choice !== false && type === "event_msg" && ptype === "item_completed" && !isNested(line))
+        noteFailed(line, failed);
+      // A line the fork copied from the thread it was forked from; or one
+      // a page wrote again, after the one before.
+      const forkCopy = copies !== null && ordinal !== null && ordinal <= copies.until && type !== "session_meta";
+      const copied = forkCopy || (ordinal !== null && ordinal <= lastOrdinal);
+      if (ordinal !== null && ordinal > lastOrdinal) lastOrdinal = ordinal;
+      if (
+        type === "event_msg" &&
+        ptype !== "task_started" &&
+        ptype !== "item_completed" &&
+        !(ptype === "token_count" && !recorded)
+      ) {
+        // A turn's end is the session's latest activity.
+        if (!copied && (ptype === "task_complete" || ptype === "turn_aborted")) {
+          const t = timeOf(valueAt(line, TIME_KEY, 0)[0]);
+          if (t !== null && s.end !== null) s.end = Math.max(s.end, t);
+          if (t !== null) onRest?.({ t, how: ptype === "task_complete" ? "done" : "stopped" });
+        }
+        unread(ptype);
+        return;
+      }
+      if (type === "token_count" || type === "world_state" || ptype === "reasoning") return void unread(ptype || type);
+      // A read that selects lines leaves out a fork's copies: their
+      // originals are read where they are.
+      if (!wants(line, holds) || (forkCopy && typeof choice === "function" && ptype !== "task_started")) {
+        cov.unwanted++;
+        return;
+      }
+      const o = parsed(line);
+      if (!o) return malformed(cov, n);
+      // A copy is when its original was written.
+      const origin = forkCopy ? originOf(copies, ordinal) : null;
+      const t = origin?.t ?? timeOf(o.timestamp);
+      if (t === null) {
+        cov.untimed++;
+        return;
+      }
+      const p = isDict(o.payload) ? o.payload : {};
+      // A count of tokens is no activity: Codex writes one as a thread
+      // is opened again.
+      if (!copied && ptype !== "token_count") {
+        if (s.folder === null && !agent) s.folder = path.dirname(page);
+        saw(s, t);
+      }
+      // Who wrote the record, and the turn it is in: a copy's are those of
+      // the thread it was copied from.
+      const by = origin?.by ?? { session: src.id, agent };
+      const inTurn = forkCopy ? copyTurn : turn;
+      const base = { session: by.session, agent: by.agent, t, locator: page, line: n, copied };
+      const ownId = (id: unknown) => str(id) ?? (ordinal !== null ? `o${ordinal}` : null);
+      switch (type) {
+        case "session_meta":
+          if (!agent && str(p.cli_version)) s.version = str(p.cli_version);
+          return;
+        case "turn_context":
+          if (folder(p.cwd)) {
+            cwd = folder(p.cwd);
+            // A fork's copies say where its parent worked.
+            if (!agent && !forkCopy) s.cwds.add(cwd!);
+          }
+          model = str(p.model) ?? model;
+          // Each turn's context is whole: one without an effort has none.
+          effort = str(p.effort);
+          return;
+        case "compacted":
+          onRecord({
+            ...base,
+            type: "compaction",
+            id: ownId(p.compaction_response_id),
+            manual: false,
+            tokensBefore: 0,
+            request: str(p.compaction_response_id),
+          });
+          if (str(p.message))
+            onRecord(
+              messageRecord(base, {
+                id: ownId(null),
+                role: "user",
+                kind: "summary",
+                text: p.message as string,
+                turn: inTurn,
+                cwd,
+              }),
+            );
+          return;
+        case "token_usage_record": {
+          const u = isDict(p.usage) ? p.usage : {};
+          const response = str(p.response_id);
+          onRecord(usageRecord(base, { response, model: str(p.model) ?? model, ...tokensOf(u), effort, turn: inTurn }));
+          return;
+        }
+        case "event_msg": {
+          if (ptype === "token_count") {
+            // A request, where the thread's total changed: the usage
+            // of the last; none where it has no part, an estimate of
+            // the context.
+            const info = isDict(p.info) ? p.info : null;
+            const sum = info && isDict(info.total_token_usage) ? info.total_token_usage.total_tokens : null;
+            const u = info && isDict(info.last_token_usage) ? info.last_token_usage : null;
+            if (typeof sum !== "number" || !u) return;
+            const was = total;
+            total = sum;
+            if (sum === was || count(u.input_tokens) + count(u.output_tokens) === 0) return;
+            // Its thread's total names it, the same in a copy.
+            const response = `${COUNTED}${by.session}/${by.agent}/${sum}`;
+            onRecord(usageRecord(base, { response, model, ...tokensOf(u), effort, turn: inTurn }));
+            return;
+          }
+          if (ptype === "task_started") {
+            const id = str(p.turn_id);
+            if (!id) return;
+            // A copied turn opens none: the fork's own records before its
+            // first turn continue it.
+            if (forkCopy) {
+              copyTurn = id;
+              if (!agent) turn = id;
+              return;
+            }
+            if (copied) return;
+            // A subagent works for the session's turn open when it is
+            // given a task: the one that started it, or sent it more.
+            if (agent) {
+              turn = openAt(turnsAt, t) ?? turn;
+              return;
+            }
+            turn = id;
+            prompted = false;
+            turnsAt.push({ t, id });
+            onRecord({ ...base, type: "turn", id, inferred: false, prompt: null });
+            return;
+          }
+          // item_completed: a call the exec tool made itself, with its
+          // result; one of the model's calls only says whether it failed.
+          const item = isDict(p.item) ? p.item : null;
+          const id = item ? str(item.id) : null;
+          const call = item ? nestedCall(item) : null;
+          if (!item || !id || !call || !id.startsWith(NESTED)) return;
+          const done = typeof p.completed_at_ms === "number" ? p.completed_at_ms / 1000 : t;
+          const took = secondsOf(item.duration);
+          const started =
+            typeof p.started_at_ms === "number" ? p.started_at_ms / 1000 : took !== null ? done - took : done;
+          onRecord({
+            ...base,
+            t: started,
+            type: "call",
+            id,
+            name: call.name,
+            input: call.input,
+            message: null,
+            turn: inTurn,
+            cwd: call.cwd ?? cwd,
+            branch: null,
+          });
+          const outcome = call.failed ? "error" : "ok";
+          const content = item.result ?? item.error ?? commandOutput(item) ?? null;
+          onRecord(resultRecord({ ...base, t: done }, { call: id, tool: call.name, outcome, content, turn: inTurn }));
+          return;
+        }
+      }
+      // A response item: a message, a call or its output.
+      switch (ptype) {
+        case "message": {
+          const text = textOfContent(p.content);
+          const role = p.role;
+          const id = ownId(p.id);
+          if (role === "assistant") {
+            const response = str(p.id);
+            onRecord(messageRecord(base, { id, role: "agent", kind: "text", text, turn: inTurn, response, cwd }));
+            return;
+          }
+          let [kind, said] = role === "developer" ? (["context", text] as [MessageKind, string]) : classify(text);
+          if (by.agent && kind === "human") kind = "task";
+          const ownPrompt = !forkCopy && !agent && kind === "human";
+          const queued = ownPrompt && prompted;
+          if (ownPrompt) prompted = true;
+          onRecord(messageRecord(base, { id, role: "user", kind, text: said, turn: inTurn, queued, cwd }));
+          return;
+        }
+        case "function_call":
+        case "custom_tool_call":
+        case "tool_search_call":
+        case "web_search_call": {
+          // A web search has no call_id, and none of Codex's records an
+          // id of its own: its place in the thread names it.
+          const id = str(p.call_id) ?? ownId(p.id) ?? `l${n}`;
+          const name = callTool(ptype, p.name, p.namespace);
+          // Arguments as recorded, parsed where they are a JSON text.
+          let input: unknown = ptype === "custom_tool_call" ? p.input : (p.arguments ?? p.action ?? null);
+          if (typeof input === "string" && ptype !== "custom_tool_call") input = jsonOr(input);
+          if (id) {
+            tools.set(id, name);
+            started.set(id, t);
+          }
+          const at =
+            name === "exec_command" && isDict(input) && typeof input.workdir === "string" && input.workdir
+              ? path.resolve(cwd ?? "", input.workdir)
+              : cwd;
+          onRecord({ ...base, type: "call", id, name, input, message: null, turn: inTurn, cwd: at, branch: null });
+          // A web search is answered in its own record, by its status.
+          if (ptype === "web_search_call" && str(p.status) && p.status !== "in_progress") {
+            const outcome = p.status === "completed" ? "ok" : "error";
+            onRecord(resultRecord(base, { call: id, tool: name, outcome, content: null, turn: inTurn }));
+          }
+          return;
+        }
+        case "function_call_output":
+        case "custom_tool_call_output":
+        case "tool_search_output": {
+          const id = str(p.call_id);
+          const tool = id ? toolOf(id) : null;
+          const content = p.output ?? p.tools ?? null;
+          // A call the user stopped ended when it says, though its
+          // output may be written hours later.
+          const stopped = ABORTED_AFTER.exec(lstrip(textOf(content)));
+          const from = id ? (started.get(id) ?? (stopped && !forkCopy ? callTimeIn(buf, id) : undefined)) : undefined;
+          const end = stopped && from !== undefined ? Math.min(t, from + Number(stopped[1])) : t;
+          const outcome = (id && failed.has(id)) || failedOutput(tool, content) ? "error" : "ok";
+          const subagent = spawned(tool, content);
+          onRecord(resultRecord({ ...base, t: end }, { call: id, tool, outcome, content, turn: inTurn, subagent }));
+          // A thread read as it grows keeps only the calls that run.
+          if (onRest && id) for (const kept of [tools, started, failed]) kept.delete(id);
+          return;
+        }
+        default:
+          unread(ptype || "response_item");
+      }
+    });
+  };
+  return { read, copies, marks };
+}
+
 /** Reads the threads given, by creation, so a fork after the thread it was
  * forked from, each with its subagents' after it. The lines a fork copied
  * from the thread it was forked from are that thread's records, copies,
@@ -871,39 +1205,10 @@ function read(
     for (const part of partsOf(src)) {
       const thread = part.id ? threadOf(part) : own;
       const agent = part.id;
-      let turn: string | null = null;
-      // The turn of the records the thread copied, the last copied opened.
-      let copyTurn: string | null = null;
-      // What the thread copied of the one it was forked from, found as it is
-      // read where no read found it before; and its lines' marks, kept for
-      // its forks.
-      const parent = thread ? parentOf(thread) : null;
-      const copies = parent ? (copiesFound.get(thread!.pages[0]) ?? new Copies(parent)) : null;
-      const marks = thread && forkParents.has(thread.meta.id) ? newMarks(thread) : null;
-      if (agent && thread) turn = openAt(turnsAt, thread.meta.t);
-      let cwd = thread?.meta.cwd || null;
-      let model: string | null = null;
-      // How hard the turn's model was asked to reason, as its context says.
-      let effort: string | null = null;
-      // Whether the turn's prompt was given: a message after it reached the
-      // agent within the turn.
-      let prompted = false;
-      // The calls' tools, by their ids; and the ids of the calls that failed,
-      // as the items Codex keeps of them say.
-      const tools = new Map<string, string | null>();
-      const failed = new Set<string>();
-      // When each call started, for one the user stopped.
-      const started = new Map<string, number>();
-      let lastOrdinal = -1;
-      // The thread's tokens so far, as its last count said; and whether Codex
-      // recorded a request's usage yet, which it writes before its count:
-      // until then, its counts say its requests.
-      let total = -1,
-        recorded = false;
+      const reader = threadReader({ src, s, part, thread, turnsAt, onRecord, select });
       for (const page of thread?.pages ?? [part.locator]) {
         const cov = newCoverage(page, src.id, agent);
         coverage.push(cov);
-        const unread = (what: string) => tally(cov.unread, what);
         let buf: Buffer;
         try {
           buf = bytesOfFile(page);
@@ -913,262 +1218,10 @@ function read(
           cov.error = page === part.locator ? reasonOf(e) : `${baseName(page)}: ${reasonOf(e)}`;
           continue;
         }
-        // What the fork copied, known before its records are.
-        copies?.scan(buf);
-        const choice = select(part.locator);
-        const wants = wanting(choice);
-        // The calls of this rollout, by their ids, with their tools: read
-        // from their bytes once a result or an item needs them, which a
-        // read may leave unparsed.
-        let index: Map<string, string | null> | null = null;
-        const calls = () => (index ??= callsIn(buf));
-        const toolOf = (id: string) => (tools.has(id) ? tools.get(id)! : (calls().get(id) ?? null));
-        eachLine(buf, (line, n) => {
-          cov.lines = n;
-          const kinds = kindsOf(line);
-          const [type, ptype] = kinds;
-          if (type === "token_usage_record") recorded = true;
-          const holds = holdsOf(kinds);
-          const ordinal = ordinalOf(line);
-          if (marks && ordinal !== null && ordinal > lastOrdinal && type !== "session_meta")
-            keepMark(marks, line, ordinal, kinds);
-          if (!KNOWN_LINES.has(type)) return void tally(cov.unknown, type || "?");
-          // The item that says a model's call failed comes before its output,
-          // which a read that may parse outputs may parse without it.
-          if (choice !== false && type === "event_msg" && ptype === "item_completed" && !isNested(line))
-            noteFailed(line, failed);
-          // A line the fork copied from the thread it was forked from; or one
-          // a page wrote again, after the one before.
-          const forkCopy = copies !== null && ordinal !== null && ordinal <= copies.until && type !== "session_meta";
-          const copied = forkCopy || (ordinal !== null && ordinal <= lastOrdinal);
-          if (ordinal !== null && ordinal > lastOrdinal) lastOrdinal = ordinal;
-          if (
-            type === "event_msg" &&
-            ptype !== "task_started" &&
-            ptype !== "item_completed" &&
-            !(ptype === "token_count" && !recorded)
-          ) {
-            // A turn's end is the session's latest activity.
-            if (!copied && (ptype === "task_complete" || ptype === "turn_aborted")) {
-              const t = timeOf(valueAt(line, TIME_KEY, 0)[0]);
-              if (t !== null && s.end !== null) s.end = Math.max(s.end, t);
-            }
-            unread(ptype);
-            return;
-          }
-          if (type === "token_count" || type === "world_state" || ptype === "reasoning")
-            return void unread(ptype || type);
-          // A read that selects lines leaves out a fork's copies: their
-          // originals are read where they are.
-          if (!wants(line, holds) || (forkCopy && typeof choice === "function" && ptype !== "task_started")) {
-            cov.unwanted++;
-            return;
-          }
-          const o = parsed(line);
-          if (!o) return malformed(cov, n);
-          // A copy is when its original was written.
-          const origin = forkCopy ? originOf(copies, ordinal) : null;
-          const t = origin?.t ?? timeOf(o.timestamp);
-          if (t === null) {
-            cov.untimed++;
-            return;
-          }
-          const p = isDict(o.payload) ? o.payload : {};
-          // A count of tokens is no activity: Codex writes one as a thread
-          // is opened again.
-          if (!copied && ptype !== "token_count") {
-            if (s.folder === null && !agent) s.folder = path.dirname(page);
-            saw(s, t);
-          }
-          // Who wrote the record, and the turn it is in: a copy's are those of
-          // the thread it was copied from.
-          const by = origin?.by ?? { session: src.id, agent };
-          const inTurn = forkCopy ? copyTurn : turn;
-          const base = { session: by.session, agent: by.agent, t, locator: page, line: n, copied };
-          const ownId = (id: unknown) => str(id) ?? (ordinal !== null ? `o${ordinal}` : null);
-          switch (type) {
-            case "session_meta":
-              if (!agent && str(p.cli_version)) s.version = str(p.cli_version);
-              return;
-            case "turn_context":
-              if (folder(p.cwd)) {
-                cwd = folder(p.cwd);
-                // A fork's copies say where its parent worked.
-                if (!agent && !forkCopy) s.cwds.add(cwd!);
-              }
-              model = str(p.model) ?? model;
-              // Each turn's context is whole: one without an effort has none.
-              effort = str(p.effort);
-              return;
-            case "compacted":
-              onRecord({
-                ...base,
-                type: "compaction",
-                id: ownId(p.compaction_response_id),
-                manual: false,
-                tokensBefore: 0,
-                request: str(p.compaction_response_id),
-              });
-              if (str(p.message))
-                onRecord(
-                  messageRecord(base, {
-                    id: ownId(null),
-                    role: "user",
-                    kind: "summary",
-                    text: p.message as string,
-                    turn: inTurn,
-                    cwd,
-                  }),
-                );
-              return;
-            case "token_usage_record": {
-              const u = isDict(p.usage) ? p.usage : {};
-              const response = str(p.response_id);
-              onRecord(
-                usageRecord(base, { response, model: str(p.model) ?? model, ...tokensOf(u), effort, turn: inTurn }),
-              );
-              return;
-            }
-            case "event_msg": {
-              if (ptype === "token_count") {
-                // A request, where the thread's total changed: the usage
-                // of the last; none where it has no part, an estimate of
-                // the context.
-                const info = isDict(p.info) ? p.info : null;
-                const sum = info && isDict(info.total_token_usage) ? info.total_token_usage.total_tokens : null;
-                const u = info && isDict(info.last_token_usage) ? info.last_token_usage : null;
-                if (typeof sum !== "number" || !u) return;
-                const was = total;
-                total = sum;
-                if (sum === was || count(u.input_tokens) + count(u.output_tokens) === 0) return;
-                // Its thread's total names it, the same in a copy.
-                const response = `${COUNTED}${by.session}/${by.agent}/${sum}`;
-                onRecord(usageRecord(base, { response, model, ...tokensOf(u), effort, turn: inTurn }));
-                return;
-              }
-              if (ptype === "task_started") {
-                const id = str(p.turn_id);
-                if (!id) return;
-                // A copied turn opens none: the fork's own records before its
-                // first turn continue it.
-                if (forkCopy) {
-                  copyTurn = id;
-                  if (!agent) turn = id;
-                  return;
-                }
-                if (copied) return;
-                // A subagent works for the session's turn open when it is
-                // given a task: the one that started it, or sent it more.
-                if (agent) {
-                  turn = openAt(turnsAt, t) ?? turn;
-                  return;
-                }
-                turn = id;
-                prompted = false;
-                turnsAt.push({ t, id });
-                onRecord({ ...base, type: "turn", id, inferred: false, prompt: null });
-                return;
-              }
-              // item_completed: a call the exec tool made itself, with its
-              // result; one of the model's calls only says whether it failed.
-              const item = isDict(p.item) ? p.item : null;
-              const id = item ? str(item.id) : null;
-              const call = item ? nestedCall(item) : null;
-              if (!item || !id || !call || !id.startsWith(NESTED)) return;
-              const done = typeof p.completed_at_ms === "number" ? p.completed_at_ms / 1000 : t;
-              const took = secondsOf(item.duration);
-              const started =
-                typeof p.started_at_ms === "number" ? p.started_at_ms / 1000 : took !== null ? done - took : done;
-              onRecord({
-                ...base,
-                t: started,
-                type: "call",
-                id,
-                name: call.name,
-                input: call.input,
-                message: null,
-                turn: inTurn,
-                cwd: call.cwd ?? cwd,
-                branch: null,
-              });
-              const outcome = call.failed ? "error" : "ok";
-              const content = item.result ?? item.error ?? commandOutput(item) ?? null;
-              onRecord(
-                resultRecord({ ...base, t: done }, { call: id, tool: call.name, outcome, content, turn: inTurn }),
-              );
-              return;
-            }
-          }
-          // A response item: a message, a call or its output.
-          switch (ptype) {
-            case "message": {
-              const text = textOfContent(p.content);
-              const role = p.role;
-              const id = ownId(p.id);
-              if (role === "assistant") {
-                const response = str(p.id);
-                onRecord(messageRecord(base, { id, role: "agent", kind: "text", text, turn: inTurn, response, cwd }));
-                return;
-              }
-              let [kind, said] = role === "developer" ? (["context", text] as [MessageKind, string]) : classify(text);
-              if (by.agent && kind === "human") kind = "task";
-              const ownPrompt = !forkCopy && !agent && kind === "human";
-              const queued = ownPrompt && prompted;
-              if (ownPrompt) prompted = true;
-              onRecord(messageRecord(base, { id, role: "user", kind, text: said, turn: inTurn, queued, cwd }));
-              return;
-            }
-            case "function_call":
-            case "custom_tool_call":
-            case "tool_search_call":
-            case "web_search_call": {
-              // A web search has no call_id, and none of Codex's records an
-              // id of its own: its place in the thread names it.
-              const id = str(p.call_id) ?? ownId(p.id) ?? `l${n}`;
-              const name = callTool(ptype, p.name, p.namespace);
-              // Arguments as recorded, parsed where they are a JSON text.
-              let input: unknown = ptype === "custom_tool_call" ? p.input : (p.arguments ?? p.action ?? null);
-              if (typeof input === "string" && ptype !== "custom_tool_call") input = jsonOr(input);
-              if (id) {
-                tools.set(id, name);
-                started.set(id, t);
-              }
-              const at =
-                name === "exec_command" && isDict(input) && typeof input.workdir === "string" && input.workdir
-                  ? path.resolve(cwd ?? "", input.workdir)
-                  : cwd;
-              onRecord({ ...base, type: "call", id, name, input, message: null, turn: inTurn, cwd: at, branch: null });
-              // A web search is answered in its own record, by its status.
-              if (ptype === "web_search_call" && str(p.status) && p.status !== "in_progress") {
-                const outcome = p.status === "completed" ? "ok" : "error";
-                onRecord(resultRecord(base, { call: id, tool: name, outcome, content: null, turn: inTurn }));
-              }
-              return;
-            }
-            case "function_call_output":
-            case "custom_tool_call_output":
-            case "tool_search_output": {
-              const id = str(p.call_id);
-              const tool = id ? toolOf(id) : null;
-              const content = p.output ?? p.tools ?? null;
-              // A call the user stopped ended when it says, though its
-              // output may be written hours later.
-              const stopped = ABORTED_AFTER.exec(lstrip(textOf(content)));
-              const from = id
-                ? (started.get(id) ?? (stopped && !forkCopy ? callTimeIn(buf, id) : undefined))
-                : undefined;
-              const end = stopped && from !== undefined ? Math.min(t, from + Number(stopped[1])) : t;
-              const outcome = (id && failed.has(id)) || failedOutput(tool, content) ? "error" : "ok";
-              const subagent = spawned(tool, content);
-              onRecord(resultRecord({ ...base, t: end }, { call: id, tool, outcome, content, turn: inTurn, subagent }));
-              return;
-            }
-            default:
-              unread(ptype || "response_item");
-          }
-        });
+        reader.read(page, buf, cov);
       }
-      if (thread && marks) marksKept.set(thread.pages[0], marks);
+      if (thread && reader.marks) marksKept.set(thread.pages[0], reader.marks);
+      const { copies } = reader;
       if (thread && copies) {
         copies.done = true;
         copiesFound.set(thread.pages[0], copies);
@@ -1177,6 +1230,65 @@ function read(
     }
   }
   return { sessions, coverage };
+}
+
+/** Reads a thread as it grows: its last rollout, and those that follow it.
+ * Null where that one is compressed: its thread is at rest. */
+function tail(source: SessionSource, part: SubagentSource, last: number): Tail | null {
+  const thread = threadOf(part);
+  const pages = () => threads.get(part.locator)?.pages ?? [part.locator];
+  let page = pages().at(-1)!;
+  if (page.endsWith(".zst")) return null;
+  const s = newSession("codex", source.id, source);
+  const cov = newCoverage(page, source.id, part.id);
+  let told: { record: (r: SourceRecord) => void; rest: (r: Rest) => void } | null = null;
+  const reader = threadReader({
+    src: source,
+    s,
+    part,
+    thread,
+    turnsAt: [],
+    onRecord: (r) => told?.record(r),
+    select: () => true,
+    onRest: (r) => told?.rest(r),
+  });
+  let cursor: Cursor = cursorOf(page, lastLines(page, last));
+  // What the fork copied, which where the tail begins may be past: its
+  // rollouts are looked at once, for their ordinals.
+  if (reader.copies) for (const p of pages()) reader.copies.scan(bytesOfFile(p));
+  return {
+    more(onRecord, onRest) {
+      told = { record: onRecord, rest: onRest };
+      for (;;) {
+        const size = grown(page, cursor);
+        if (size > cursor.at) {
+          const buf = bytesBetween(page, cursor.at, size);
+          const whole = buf.subarray(0, buf.lastIndexOf(10) + 1);
+          reader.read(page, whole, cov, cov.lines);
+          cursor = cursorOf(page, cursor.at + whole.length);
+        }
+        const all = pages(),
+          next = all[all.indexOf(page) + 1];
+        if (next === undefined || next.endsWith(".zst")) return;
+        page = next;
+        cursor = cursorOf(page, 0);
+      }
+    },
+    title: () => (part.id ? (thread?.meta.nickname ?? null) : (titles(thread?.root).get(source.id) ?? null)),
+  };
+}
+
+/** A file's bytes from `from` to `to`. */
+function bytesBetween(file: string, from: number, to: number): Buffer {
+  const fd = fs.openSync(file, "r");
+  try {
+    const buf = Buffer.allocUnsafe(to - from);
+    let n = 0;
+    for (let got = -1; got !== 0 && n < buf.length; n += got) got = fs.readSync(fd, buf, n, buf.length - n, from + n);
+    return buf.subarray(0, n);
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /** Codex names to the tools it runs no thread of theirs known here. */
@@ -1209,6 +1321,7 @@ export const codex: SourceReader = {
     return { files: [...files], values: [titles(own?.root ?? home()).get(source.id) ?? null] };
   },
   read,
+  tail,
   lineCalls,
   bytes,
 };

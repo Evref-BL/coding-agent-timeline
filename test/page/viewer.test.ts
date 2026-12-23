@@ -24,6 +24,8 @@ declare global {
     embeddedCreate: (options: TimelineOptions) => Timeline;
     fixtureData: unknown;
     generatedData: unknown;
+    liveData?: unknown;
+    manyData?: unknown;
     retiredCanvas: WeakRef<HTMLCanvasElement>;
     hostKeys: string[];
     cspErrors: string[];
@@ -1384,20 +1386,180 @@ test.describe("with a finger", () => {
   });
 });
 
-test("a picture of a moment closes as its surface goes", async ({ page }) => {
+test("the replay closes as its surface goes", async ({ page }) => {
   await page.evaluate(() => {
     window.embeddedOne = window.embeddedCreate({ data: window.fixtureData });
     window.embeddedOne.mount("page", document.getElementById("one")!);
   });
   const one = page.locator("#one");
-  await one.locator("#momentBtn").click();
-  await one.locator('#moment [data-a="play"]').click();
+  await one.locator("#replayBtn").click();
+  await one.locator('#replay [data-a="play"]').click();
   await page.evaluate(() => {
     window.embeddedOne.unmount("page");
     window.embeddedOne.mount("page", document.getElementById("one")!);
   });
-  await expect(one.locator("#moment")).toBeHidden();
-  await expect(one.locator("#momentBtn")).toHaveAttribute("aria-pressed", "false");
+  await expect(one.locator("#replay")).toBeHidden();
+  await expect(one.locator("#replayBtn")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("the replay stays open with new data, where it was", async ({ page }) => {
+  await page.evaluate(() => {
+    window.embeddedOne = window.embeddedCreate({ data: window.fixtureData });
+    window.embeddedOne.mount("page", document.getElementById("one")!);
+  });
+  const one = page.locator("#one"),
+    position = one.locator("#replay").getByLabel("Position");
+  await one.locator("#replayBtn").click();
+  await position.fill("4000");
+  await page.evaluate(() => window.embeddedOne.replaceData(window.fixtureData));
+  await expect(one.locator("#replay")).toBeVisible();
+  await expect(one.locator("#replayBtn")).toHaveAttribute("aria-pressed", "true");
+  await expect(position).toHaveValue("4000");
+  // The control that had the focus keeps it.
+  await expect(position).toBeFocused();
+});
+
+test("the replay's picture keeps its scroll with new data, however far down", async ({ page }) => {
+  await page.evaluate(
+    (data) => {
+      const host = document.getElementById("one")!;
+      host.style.width = "600px";
+      host.style.height = "420px";
+      window.manyData = data;
+      window.embeddedOne = window.embeddedCreate({ data });
+      window.embeddedOne.mount("page", host);
+    },
+    generate({ sessions: 400, seed: 7 }),
+  );
+  const one = page.locator("#one"),
+    position = one.locator("#replay").getByLabel("Position"),
+    parts = one.locator("#replay .parts");
+  await one.locator("#replayBtn").click();
+  // Many sessions at once, in a low holder: somewhere, its picture scrolls
+  // further than its parts are tall before they are painted.
+  const max = Number(await position.getAttribute("max"));
+  let at = "";
+  for (let k = 1; k < 10 && !at; k++) {
+    await position.fill(String(Math.round((max * k) / 1000) * 100));
+    if (await parts.evaluate((box) => box.scrollHeight - box.clientHeight > 600)) at = await position.inputValue();
+  }
+  assert.ok(at, "Its picture never scrolls that far");
+  const down = await parts.evaluate((box) => {
+    box.scrollTo(0, box.scrollHeight);
+    return box.scrollTop;
+  });
+  await parts.focus();
+  // At every frame, what is in sight is where it was: the replay before the
+  // new data, over the new one until that has drawn, then the new one.
+  const frames = await page.evaluate(async () => {
+    window.embeddedOne.replaceData(window.manyData!);
+    const root = document.querySelector("#one cat-viewer")!.shadowRoot!,
+      seen: (number | "covered")[] = [];
+    for (let frame = 0; frame < 8; frame++) {
+      await new Promise((done) => requestAnimationFrame(done));
+      const covered = root.querySelector("cat-viewer[inert]");
+      seen.push(covered ? "covered" : root.querySelector<HTMLElement>("#replay .parts")!.scrollTop);
+    }
+    return seen;
+  });
+  assert.equal(frames[0], "covered");
+  assert.deepEqual(new Set(frames.filter((frame) => frame !== "covered")), new Set([down]));
+  await expect(position).toHaveValue(at);
+  await expect(parts).toBeFocused();
+});
+
+/** Moves the mouse onto a mark of the lanes of `#one` that has a tip, and
+ * answers where, and the tip. */
+async function restOnAMark(page: Page): Promise<{ x: number; y: number; told: string }> {
+  const one = page.locator("#one"),
+    tip = one.locator("#tip"),
+    box = (await one.locator("#tl").boundingBox())!;
+  for (let y = box.y + 40; y < box.y + box.height - 4; y += 8)
+    for (let x = box.x + box.width * 0.3; x < box.x + box.width - 10; x += 24) {
+      await page.mouse.move(x, y);
+      if (await tip.isVisible()) return { x, y, told: await tip.innerText() };
+    }
+  throw new Error("No mark on the lanes has a tip");
+}
+
+test("new data keeps the tip of what the mouse rests on", async ({ page }) => {
+  await page.evaluate(() => (window.embeddedOne = window.embeddedMount("one")));
+  const tip = page.locator("#one #tip"),
+    { told } = await restOnAMark(page);
+  // At every frame, a tip is in sight: the one before, until the new data has drawn.
+  const frames = await page.evaluate(async () => {
+    window.embeddedOne.replaceData({ ...(window.fixtureData as object), built: "2026-12-07T12:00:00.000Z" });
+    const root = document.querySelector("#one cat-viewer")!.shadowRoot!,
+      seen: string[] = [];
+    for (let frame = 0; frame < 8; frame++) {
+      await new Promise((done) => requestAnimationFrame(done));
+      const covered = root.querySelector("cat-viewer[inert]");
+      seen.push(covered ? "covered" : root.querySelector<HTMLElement>("#tip")!.hidden ? "hidden" : "shown");
+    }
+    return seen;
+  });
+  assert.equal(frames[0], "covered");
+  assert.ok(!frames.includes("hidden"), `A frame shows no tip: ${frames.join(", ")}`);
+  assert.equal(frames.at(-1), "shown");
+  assert.equal(await tip.innerText(), told);
+});
+
+test("new data shows no tip of the lanes the replay is over", async ({ page }) => {
+  await page.evaluate(() => (window.embeddedOne = window.embeddedMount("one")));
+  const one = page.locator("#one"),
+    replay = one.locator("#replay"),
+    tip = one.locator("#tip");
+  await one.locator("#replayBtn").click();
+  await expect(replay.locator(".parts")).toBeVisible();
+  // A mark of the lanes under the replay, found while the replay lets the
+  // mouse through; then the mouse rests on the replay over it.
+  await replay.evaluate((element: HTMLElement) => (element.style.visibility = "hidden"));
+  const { x, y } = await restOnAMark(page);
+  await replay.evaluate((element: HTMLElement) => (element.style.visibility = ""));
+  await page.mouse.move(0, 0);
+  await page.mouse.move(x, y);
+  await expect(tip).toBeHidden();
+  await page.evaluate(async () => {
+    window.embeddedOne.replaceData({ ...(window.fixtureData as object), built: "2026-12-07T12:00:00.000Z" });
+    for (let frame = 0; frame < 6; frame++) await new Promise((done) => requestAnimationFrame(done));
+  });
+  await expect(replay.locator(".parts")).toBeVisible();
+  await expect(tip).toBeHidden();
+});
+
+test("a replay goes on through new data, and stops at the range's end", async ({ page }) => {
+  await page.evaluate(() => {
+    window.busy = [];
+    window.embeddedOne = window.embeddedCreate({ data: window.fixtureData, onBusy: (busy) => window.busy.push(busy) });
+    window.embeddedOne.mount("page", document.getElementById("one")!);
+  });
+  const one = page.locator("#one"),
+    play = one.locator('#replay [data-a="play"]'),
+    position = one.locator("#replay").getByLabel("Position"),
+    left = () => position.evaluate((range: HTMLInputElement) => Number(range.max) - Number(range.value));
+  await one.locator("#replayBtn").click();
+  await play.click();
+  // Newer data, and the range that moves on with it, as a page that follows
+  // the present does: the replay plays on.
+  await page.evaluate(() => {
+    const { from, to } = window.embeddedOne.getView();
+    window.embeddedOne.replaceData({
+      ...(window.fixtureData as object),
+      built: new Date((to + 60) * 1000).toISOString(),
+    });
+    window.embeddedOne.setView({ from: from + 120, to: to + 120, ref: null });
+  });
+  await expect(play).toHaveText("Pause");
+  // Near its end, it plays the rest, and stops there.
+  await position.evaluate((range: HTMLInputElement) => {
+    range.value = String(Number(range.max) - 500);
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(play).toHaveText("Play", { timeout: 10_000 });
+  expect(await left()).toBeLessThan(100);
+  await expect(one.locator("#replay .length")).toHaveText(/^\d+:\d\d \/ \d+:\d\d$/);
+  // It is no one thing open that new data would close.
+  expect(await page.evaluate(() => window.busy)).toEqual([]);
 });
 
 test("a host is told while the person has something open that new data would close", async ({ page }) => {
@@ -1417,14 +1579,12 @@ test("a host is told while the person has something open that new data would clo
   expect(await told()).toEqual([true]);
   await one.locator('#filmView [data-a="close"]').click();
   await expect.poll(told).toEqual([true, false]);
-  // New data closes the picture of a moment, and says nothing is open.
-  await one.locator("#momentBtn").click();
-  await expect.poll(told).toEqual([true, false, true]);
+  // The replay stays open with new data: it is no such thing.
+  await one.locator("#replayBtn").click();
   await page.evaluate(() => window.embeddedOne.replaceData(window.fixtureData));
-  await expect(one.locator("#moment")).toBeHidden();
-  await expect.poll(told).toEqual([true, false, true, false]);
+  await expect(one.locator("#replay")).toBeVisible();
   await one.locator("#alignBtn").click();
-  await expect.poll(told).toEqual([true, false, true, false, true]);
+  await expect.poll(told).toEqual([true, false, true]);
 });
 
 test("a host is told of what the data opens on, as the film it asks for", async ({ page }) => {

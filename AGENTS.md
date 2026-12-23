@@ -112,6 +112,33 @@ the first session that changed, it reads the sessions again, with those
 before it read for their sake. A read that takes kept records reads no
 content of a result that succeeded.
 
+What happens now is data of its own. `lib/now.ts` holds it: the agents, the
+calls, what was said last and the resources, and the events that change them,
+with `apply`, which the server and the live page both run, so that they hold
+the same. It imports nothing. `lib/present.ts` makes the events: `Transcripts`
+follows the transcripts that change and `Recorder` turns their records, and
+what a plugin's `now()` tells, into events.
+
+- A reader whose host adds to a transcript gives a `tail`: it reads about the
+  last part of a transcript, then only the bytes added, and gives the records
+  a whole read gives. Claude Code's and Codex's do. A host without one is not
+  on the live page.
+- A call that a plugin tells is the transcript's once it is written: they are
+  matched by their session, the tool's own name, their time and the resource
+  that the plugin's `resourceOf` reads in the arguments. Where two calls may
+  use two resources and nothing tells them apart, neither is given one.
+- A plugin is asked by itself, and never waited for: what it tells comes as it
+  answers. After ten seconds without an answer, what it told is not known.
+- What no record tells is null and shows as not known.
+- What left is dropped: a list or a map that grows with time is a leak, and so
+  is a transcript still followed. `probe:live -- soak` shows it: its processor
+  time a minute grows with it.
+
+`lib/serve.ts` is what the served pages share: 127.0.0.1, the key, the
+streams. `lib/live.ts` serves the live page, and `lib/page-server.ts` the
+timeline that follows, `page --follow`, which `lib/page-build.ts` builds again
+in a thread of its own.
+
 The build, `lib/build.ts`, runs as steps, in `lib/build/` but for the read:
 the sources it reads (`scope.ts`), the read (`readTranscripts`, in
 `lib/transcripts.ts`), the sessions it holds and their window
@@ -414,6 +441,29 @@ them. Some are devDependencies compiled into the page, so an audit that omits
 development dependencies misses shipped code. The build fails when any layer
 bundles a package `BUNDLED` does not name.
 
+## The live page
+
+`live/` is the page of what happens now, a bundle of its own, `dist/live.js`
+and `dist/live.css`, which `liveBuild` makes in `scripts/build-page.ts`. It
+imports from `lib/now.ts` and `lib/duration.ts`, and nothing of `page/` or
+`browser/`; the timeline imports nothing of it. A test asserts both, and
+`package:check` holds each to a budget. The rules for surfaces above hold here
+too: components, signals, buttons, colours as variables.
+
+- `state.ts` keeps the state, its stream and the messages that go;
+  `stage.tsx` draws the picture, `calls.tsx` the table and `main.tsx` the
+  rest. `touched.ts` says what a click keeps.
+- `layout.ts` places the cards from sizes alone, without the DOM: the heights
+  it counts with are those the style sheet gives. Change both together. The
+  number of sessions that fit, in `docs/live-page.md`, is checked against it.
+- A card stays in its column while all fit, so that a person can follow it.
+
+`test/fixture/live.ts` makes up a machine whose sessions write their
+transcripts line by line, and `test/fixture/live-work.ts` keeps them at work.
+`npm run probe:live` measures the page on it, as
+[Probing the page](docs/probing-the-page.md#the-live-page) says: run `timing`
+and `soak` for a change to how it follows or what it keeps.
+
 ## The page's shared state
 
 `state`, in `page/state.ts`, holds how the page is looked at: the project,
@@ -509,8 +559,9 @@ rewrites them with `UPDATE_EXPECTED=1 npm test` or
 learns to read goes into the fixture in the same change.
 
 The README's picture, `docs/timeline.png`, is a made-up day the build draws
-with the same stand-ins. The glossary's, `docs/page-parts.png`, outlines and
-names each part of a generated page. CI draws both again on each pull request
+with the same stand-ins, and `docs/replay.png` its Replay. The live page's,
+`docs/live-page.png` and its dark one, show the made-up machine at work. The glossary's, `docs/page-parts.png`, outlines and
+names each part of a generated page. CI draws them again on each pull request
 that changes what they show. Run `npm run docs:screenshots` locally to look
 at them.
 
@@ -526,6 +577,8 @@ page bundles. It runs the page's tests on Linux, keeping a failed test's trace
 with the run. Its `All jobs passed` check is the one a merge requires.
 
 ## Releases
+
+A change that users see goes in `CHANGELOG.md`, under Unreleased.
 
 A release is the version `package.json` declares on main once it has no tag:
 a person sets it in a pull request, and when CI passes on main the automation

@@ -30,11 +30,17 @@ export interface Mount extends ViewRoot {
   root: ShadowRoot;
 }
 
-/** An element of the instance's own, with a shadow root styled by `sheet`. */
-export function shadow(doc: Document, sheet: CSSStyleSheet, name: TimelineSurface | "home"): Mount {
+/** An element of the instance's own, with a shadow root styled by `sheet`:
+ * closed for what only shows, which the page's queries do not reach. */
+export function shadow(
+  doc: Document,
+  sheet: CSSStyleSheet,
+  name: TimelineSurface | "home",
+  mode: ShadowRootMode = "open",
+): Mount {
   const owner = doc.createElement("cat-viewer");
   owner.setAttribute("surface", name);
-  const root = owner.attachShadow({ mode: "open" });
+  const root = owner.attachShadow({ mode });
   root.adoptedStyleSheets = [sheet];
   const body = doc.createElement("div");
   body.className = `cat-root cat-surface-${name}`;

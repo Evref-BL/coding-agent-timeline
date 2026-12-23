@@ -39,9 +39,9 @@ in its code:
 ## The header
 
 The header holds the title, the line that counts all the data, and the
-controls: the range and **Play** beside it, the zoom, the rows' height, the
+controls: the range and **Replay** beside it, the zoom, the rows' height, the
 project, the filter, the search, and the buttons the sections below detail,
-such as **Locations**, **Align**, **Moment**, **Order** and **Export**. The
+such as **Locations**, **Align**, **Order** and **Export**. The
 button beside ‹ › folds it, and the counts, the legend and the range strip
 under it, into its title line. The page remembers it.
 
@@ -149,6 +149,53 @@ A line follows the pointer down every lane, with its time on the time axis,
 to read what happened at the same moment elsewhere. **?** groups keys and
 gestures by the timeline, selection and panel history, lanes and layout,
 Align, markers and views, and the page.
+
+## A timeline that grows
+
+`page --follow` serves the page on this machine and builds it again as the
+sessions write to their transcripts:
+
+```sh
+coding-agent-timeline page --follow --all                     # every session of the last 24 hours
+coding-agent-timeline page --follow --all --since 2026-12-18  # since a day or a time
+coding-agent-timeline page --follow --session claude:1a2b3c4d      # all of one session
+```
+
+The command prints an address, such as `http://127.0.0.1:4343/#key=…`. Open
+it in a browser, also in a tab that shows the page of an earlier run. The
+page is there until you stop the command with Ctrl+C.
+
+- **It follows the present.** The present stays in the range: a range that
+  ends now moves on as time goes, and one that reaches past now stays where
+  you put it until now reaches its end.
+- **Move back in time** and the range stays where you put it.
+  **Follow the present** brings it back.
+- **New data shows without a jolt.** What you see stays as it is until the
+  new data is drawn: where you scrolled, the replay playing, the tip under
+  the mouse.
+- **What you open stays open.** While a dialog, Align or the film is open,
+  the page shows newer data once you close it.
+- **The sessions at work come first.** The command reads them as it starts,
+  before the page opens, then the other sessions of the range.
+- **It is a moment late.** The page is built again a moment after a
+  transcript changes, at most every five seconds. Each build reads only what
+  a Claude Code transcript added since the build before. A Codex thread is
+  read again whole each time, so a very long one takes longer.
+- **Plugins tell what runs now.** With `--plugin pharo`, the page shows the
+  images that run now, in the project of the sessions that used them.
+
+It takes the sessions as `page` does: those started in the current folder,
+or `--all`, `--project`, `--session` and `--filter`. `--plugin`, `--depth`,
+`--no-github` and `--records` do what they do for the timeline. Without
+`--plugin`, it builds in the plugins that the folder's `config.json` names.
+`--port` serves it on another port, and `--port 0` on any free one.
+
+It is served on `127.0.0.1` only. Its data holds your prompts, so the server
+gives it only to a page opened at the address the command printed, which
+holds a key. The key is new each time the command starts.
+
+To see who works now, what runs and who talks to whom, open the
+[live page](live-page.md) instead.
 
 ## The legend
 
@@ -564,22 +611,33 @@ with no known price counts $0 along cost, and the row says how many there
 are. The order then puts the most tokens or the costliest first. It compares
 what like work consumed, and what each had done after the same amount.
 
-## Moment
+## Replay
 
-**Moment** shows a picture of what is in view at one moment, in place of the
-timeline: the sessions and their subagents at work, the resources their calls
-go to, such as Pharo images, the calls that run, and what was just said. It is
-the picture of the [film](#play-it-as-a-film).
+**Replay**, beside the range, shows what is in view as it happened, in place
+of the timeline: the sessions and their subagents at work, the resources their
+calls go to, such as Pharo images, the calls that run, and what was just said.
+The counts and the legend give it their room. It is the picture of the
+[film](#save-it-as-a-film).
 
-- Point at the timeline and press P: the picture shows that moment. The button
-  shows the start of the range.
+![The replay of a morning, stopped at 10:30: three sessions and two subagents with the call each one runs, the commits made so far, what was just said, and the whole range below with the place in it.](replay.png)
+
+- The button opens it at the start of the range. Point at the timeline and
+  press P to open it at that moment.
 - **Play** goes on from there to the end of the range. Waits are cut short, as
   in the film.
 - Move the range, or change the filters, the projects or the lanes shown, and
-  the picture follows, at the same time. The legend's marks are the
-  timeline's: the picture shows every call.
+  the replay follows, at the same time. The legend's marks are the
+  timeline's: the replay shows every call.
+- A session is in the picture while it works, and for an hour after. So is a
+  resource while it is used. A subagent leaves once it is done, and its
+  session counts it. A resource sits beside the sessions that call it.
+- The picture takes all its room. Its cards shrink to fit, down to half their
+  size. Past that, the picture scrolls between its header and its captions.
+- **Film…** saves what it shows as a film.
+- It stops at the end of the range. To watch the work as it happens, open the
+  [live page](live-page.md): it is a page of its own.
 
-**Moment**, P or Esc leaves.
+**Replay**, P or Esc leaves.
 
 ## Order
 
@@ -684,20 +742,19 @@ text, the panel says so.
 An agent makes the same changes with
 [`page --changes`](agent-access.md#page).
 
-### Play it as a film
+### Save it as a film
 
-**Play**, beside the range or in the Export dialog, plays what is in view as a
+**Film…**, in the replay or in the Export dialog, plays what is in view as a
 film: the sessions and their subagents at work, what each one calls, the
 resources the calls go to, such as Pharo images, and the commits and pull
 requests the sessions made. What was said comes as captions, as many as there
 is time to read. The film holds only what the export holds, blanked as a link
 is: a part left out in the dialog is not in the film either.
 
-The page shows every session, subagent and resource, and every commit and
-pull request made so far. Where they do not fit, the picture scrolls between
-its header and its captions, which stay in view. A video has one size: it
-leaves out the sessions and resources that rested the longest, and says how
-many, and lists only the last commits and pull requests.
+The page shows the picture as the [replay](#replay) does: as large as its
+room, with every card on it at that time, and the last commits and pull
+requests, as many as fit. A video has one size: it leaves out the sessions and
+resources that rested the longest, and says how many.
 
 - **Length** makes the film last as long as you choose. By default it takes
   the time needed to read the captions, and 3 minutes at most.

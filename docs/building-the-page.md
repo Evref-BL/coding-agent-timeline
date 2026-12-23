@@ -82,7 +82,7 @@ has no plugin code: it draws what the data says.
   `critique_run` a lint, each read from its answer for how it ended, and
   its tools that change code, as `method_compile`, edit the work, named or
   not, called themselves or through `tool_call`. On the
-  [live page](live-page.md), it also shows which images run now, from
-  PLexus.
+  [live page](live-page.md), it also shows which images run now and the
+  calls they answer, from PLexus.
 
 `plugins/pharo.ts` says what a plugin can bring.

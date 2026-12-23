@@ -12,6 +12,8 @@ export interface Actor {
   name: string;
   /** The session a subagent works for, which comes before it. */
   of?: number;
+  /** When a subagent is done: when the call that started it was answered, where the data says. */
+  done?: number;
   host: string;
   project: string;
 }
@@ -91,10 +93,12 @@ export function storyOf(d: PageData): Story {
     if (known !== undefined) return known;
     const of = agent === -1 ? undefined : actorOf(session);
     const { title, host = "claude", p } = d.sessions[session];
+    const done = of === undefined ? undefined : doneOf(d, agent);
     const place =
       actors.push({
         name: of === undefined ? tidied(title) || "Session" : subagentName(d, agent),
         ...(of === undefined ? {} : { of }),
+        ...(done === undefined ? {} : { done }),
         host,
         project: d.projects[p] ?? "",
       }) - 1;
@@ -257,6 +261,15 @@ function agentOf({ callAgents, calls }: PageData, call: number): number {
   const agent = callAgents?.[call];
   // Data without them still tells that a subagent made it.
   return agent === undefined ? (calls[call * SIZE + 4] & FLAG.subagent ? Infinity : -1) : agent - 1;
+}
+
+/** When the call that started a subagent was answered, in milliseconds since
+ * 1970; undefined where it was not, or the data does not say. */
+function doneOf({ agents, calls, t0 }: PageData, agent: number): number | undefined {
+  const start = agents?.[agent]?.[1] ?? -1;
+  return start === -1 || calls[start * SIZE + 4] & FLAG.unanswered
+    ? undefined
+    : (t0 + calls[start * SIZE]) * 1000 + calls[start * SIZE + 1] * 100;
 }
 
 /** What the call that started a subagent says it is for. */
