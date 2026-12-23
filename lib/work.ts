@@ -337,6 +337,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     } else if (r.type === "start") {
       starts.see(r);
     } else if (r.type === "call") {
+      // Before any filter: one left out may contradict the start of one kept.
+      starts.see(r);
       if (r.name === null || !inTime(r.t) || (match !== null && !match(r.name)) || !argsMatch(r.input)) return;
       if (fileAsk && !fileAsk.call(r.name, r.input, r.cwd)) return;
       if (who !== null && (who === "agent") !== (r.agent === "")) return;
@@ -347,7 +349,6 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
           ? checkOfFlags(r.work)
           : (work.checkOf(r.name, r.input, r.cwd)?.kind ?? null);
       if (kinds.length && (check === null || !kinds.includes(check))) return;
-      starts.see(r);
       if (r.id !== null) {
         const key = `${r.session}\0${r.agent}\0${r.id}`;
         if (seenCalls.has(key)) return;
@@ -610,8 +611,8 @@ function callRows(
     }
   };
   const byPattern = dims.includes("pattern");
-  // A row holds its counts first, then its values; counted by a pattern,
-  // the newest of its failed calls, else the longest of slow ones.
+  // A row holds its counts first, then its values; then the longest of slow
+  // calls, else, counted by a pattern, the newest of its failed ones.
   const row = (keys: string[], calls: Call[]): CallRow => {
     let failed = 0,
       took = 0,
@@ -619,7 +620,7 @@ function callRows(
     const length = (c: Call | null) => (c === null || c.end === null ? -Infinity : c.end - c.t);
     for (const c of calls) {
       if (c.error) failed += 1;
-      if (byPattern ? c.error && c.t >= (shown?.t ?? -Infinity) : slow && length(c) > length(shown)) shown = c;
+      if (slow ? length(c) > length(shown) : byPattern && c.error && c.t >= (shown?.t ?? -Infinity)) shown = c;
       if (c.end !== null) took += c.end - c.t;
     }
     const starts = startsOf(calls);

@@ -116,7 +116,7 @@ export const COMMANDS = {
       who: { type: "string", help: "agent (the session's own calls) or subagent" },
       failed: {
         type: "boolean",
-        help: "only the calls that failed; by pattern, each form of failure with its newest call as example",
+        help: "only the calls that failed; by pattern, each form of failure with its newest call as example, or its longest with slow",
       },
       file: { ...FILE, help: `calls that read, searched or edited this file: ${FILE.help}` },
       check: {

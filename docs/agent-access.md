@@ -216,6 +216,9 @@ coding-agent-timeline calls --failed --by tool --claude-home ~/.claude --claude-
   it.
 - Where two transcripts of a session tell a record of one id differently,
   `show` and `resolve` answer `ambiguous`, with the `files` that hold it.
+- Where one home's transcript of a session cannot be read, `show`, `resolve`
+  and `report` answer from the others. `show` and `resolve` name the files
+  not read in `unreadable`; `report` counts them on stderr.
 - The other hosts have one home each, read once, however many homes of Claude
   Code are given. So do not add the answers of two runs, one a home: they both
   count the other hosts' work.
@@ -539,7 +542,9 @@ the call's seconds are also told in two:
 - A call without them has a start that is not known: its wait is not 0. The
   host noted none; or it noted two at different times, one before the request
   or after the result, or one of another tool. Two calls of one id in a
-  session have none either. A page holds no starts.
+  session have none either. That holds where a filter or a time leaves out one
+  of the two. A page holds no starts, and a records file leaves out one that
+  is contradicted.
 - `total` and each row have `starts`: of the calls with a result, how many
   starts are `known` and how many `unknown`, and the seconds before and after
   the known ones. Without a known one, no seconds are given.
@@ -572,10 +577,10 @@ the call's seconds are also told in two:
   reference), `project`, `failure` (the class), `pattern` (the message
   without its names and numbers) or `check` (its kind); given twice, by
   both, as `--by day --by tool`. A call that did not fail counts under
-  `ok`, and a call that is no check under `none`. A row by pattern has
-  `example`, its newest call's reference, which `show` opens; with `--slow`,
-  any other row has its longest call's. Times come in
-  order, the rest the most calls first:
+  `ok`, and a call that is no check under `none`. With `--slow`, each row has
+  `example`, its longest call's reference, which `show` opens. Without it, a
+  row by pattern has its newest failed call's. Times come in order, the rest
+  the most calls first:
 
   ```json
   {"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5},
@@ -1418,7 +1423,8 @@ A reference that cannot be found gets status 1 and says why in `error`:
   several homes, tell differently: `files` names them.
 - `no-record`: the session is here, and holds no record or subagent of that
   id.
-- `unreadable`: the session's transcript is here and cannot be read.
+- `unreadable`: the session's transcript is here and cannot be read, in any
+  of the homes that hold it. `files` names them.
 
 ## What it prints
 

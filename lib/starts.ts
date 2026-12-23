@@ -59,6 +59,12 @@ export class StartsRead {
     else if (had && (had.t !== s.t || had.tool !== s.tool)) this.starts.set(key, null);
   }
 
+  /** Whether what was read of a call contradicts itself on its start: two
+   * starts that differ, or two calls of its id. */
+  contradicted(session: string, agent: string, call: string): boolean {
+    return this.starts.get(`${session}\0${agent}\0${call}`) === null;
+  }
+
   /** Takes the starts read of another copy of the same sessions. */
   join(other: StartsRead): void {
     for (const [key, s] of other.starts) this.start(key, s);

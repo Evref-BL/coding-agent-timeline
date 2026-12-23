@@ -442,4 +442,120 @@ describe("a slow call's evidence", () => {
     assert.deepEqual(a.total!.starts, { known: 0, unknown: 1 });
     assert.equal(a.calls![0].beforeStart, undefined);
   });
+
+  test("what contradicts a start counts where a filter or a window leaves it out, and in records files", () => {
+    const home = path.join(tmp, "contradicted");
+    const [twice, moved] = [sidOf(904), sidOf(905)];
+    // A call of one id made twice; and one whose start is noted twice.
+    put(
+      fileIn(home, twice),
+      session(twice, shop)
+        .prompt("2026-12-06T09:00:00.000Z", "Weigh the plums")
+        .call("2026-12-06T09:00:10.000Z", "toolu_1", "Bash", { command: "weigh alpha" })
+        .call("2026-12-06T09:00:40.000Z", "toolu_1", "Bash", { command: "weigh beta" })
+        .started("2026-12-06T09:01:00.000Z", "toolu_1", "Bash")
+        .result("2026-12-06T09:02:00.000Z", "toolu_1", "7 kg").lines,
+    );
+    put(
+      fileIn(home, moved),
+      session(moved, shop)
+        .prompt("2026-12-06T10:00:00.000Z", "Weigh the pears")
+        .call("2026-12-06T10:00:10.000Z", "toolu_1", "Bash", { command: "weigh gamma" })
+        .started("2026-12-06T10:00:20.000Z", "toolu_1", "Bash")
+        .result("2026-12-06T10:00:50.000Z", "toolu_1", "7 kg")
+        .started("2026-12-06T10:00:30.000Z", "toolu_1", "Bash").lines,
+    );
+    const unproven = (args: string[], calls: number) => {
+      const a = answered<CallsAnswer>(home, ["calls", ...args]);
+      assert.equal(a.calls!.length, calls, args.join(" "));
+      for (const c of a.calls!) assert.deepEqual([c.beforeStart, c.afterStart], [undefined, undefined], args.join(" "));
+      assert.equal(a.total!.starts?.known ?? 0, 0, args.join(" "));
+    };
+    unproven(["--all"], 2);
+    for (const [filter, calls] of [
+      [["--until", "2026-12-06T09:00:30"], 1],
+      [["--since", "2026-12-06T09:00:30", "--until", "2026-12-06T09:30"], 1],
+      [["--args", "alpha"], 1],
+      [["--args", "beta"], 1],
+      [["--args", "gamma"], 1],
+    ] as const)
+      unproven(["--all", ...filter], calls);
+    for (const [name, window, calls] of [
+      ["whole", [], 2],
+      ["first call", ["--until", "2026-12-06T09:01:30"], 1],
+      ["second call", ["--since", "2026-12-06T09:00:30", "--until", "2026-12-06T09:30"], 1],
+      ["first start", ["--since", "2026-12-06T10:00:00", "--until", "2026-12-06T10:00:25"], 1],
+    ] as const) {
+      const out = path.join(tmp, `contradicted ${name}`);
+      answered(home, ["records", "--all", "--out", out, ...window]);
+      unproven(["--records", out], calls);
+    }
+  });
+
+  test("copies in two homes that make a call at two times prove no start in a records file", () => {
+    // The second home's copy is read after another session's records.
+    const [one, two] = ["wrote-first", "wrote-second"].map((d) => path.join(tmp, d));
+    const [sid, between] = [sidOf(906), sidOf(907)];
+    const lines = (at: string, command: string, tag: string) =>
+      session(sid, shop, { tag })
+        .prompt("2026-12-07T09:00:00.000Z", "Weigh the plums")
+        .call(at, "toolu_1", "Bash", { command })
+        .started("2026-12-07T09:01:00.000Z", "toolu_1", "Bash")
+        .result("2026-12-07T09:02:00.000Z", "toolu_1", "7 kg").lines;
+    put(fileIn(one, sid), lines("2026-12-07T09:00:10.000Z", "weigh", "a"));
+    put(
+      fileIn(one, between),
+      session(between, shop)
+        .prompt("2026-12-07T09:30:00.000Z", "Weigh one")
+        .ran("2026-12-07T09:30:10.000Z", "toolu_1", "Bash", { command: "weigh" }, "1 kg").lines,
+    );
+    put(fileIn(two, sid), lines("2026-12-07T09:00:40.000Z", "weigh", "b"));
+    const both = ["--claude-home", one, "--claude-home", two];
+    const a = answered<CallsAnswer>(one, ["calls", "--all", ...both]);
+    assert.equal(a.total!.starts!.known, 0);
+    const out = path.join(tmp, "wrote");
+    const wrote = answered<{ records: number }>(one, ["records", "--all", "--out", out, ...both]);
+    const b = answered<CallsAnswer>(one, ["calls", "--records", out]);
+    assert.deepEqual([b.total!.calls, b.total!.starts!.known], [a.total!.calls, 0]);
+    const files = fs.readdirSync(path.join(out, "claude")).map((f) => path.join(out, "claude", f));
+    const held = files.flatMap((f) => fs.readFileSync(f, "utf8").trim().split("\n").slice(1));
+    assert.ok(held.every((l) => !l.startsWith('{"type":"start"')));
+    assert.equal(wrote.records, held.length);
+  });
+
+  test("slow calls counted by pattern name their longest call, failed or not", () => {
+    const home = path.join(tmp, "patterns"),
+      sid = sidOf(908);
+    const s = session(sid, shop).prompt("2026-12-08T09:00:00.000Z", "Weigh the plums");
+    for (const [n, secs, failed] of [
+      [1, 40, false],
+      [2, 50, false],
+      [3, 35, false],
+      [4, 60, true],
+      [5, 45, true],
+    ] as const)
+      s.ran(
+        `2026-12-08T09:0${n}:00.000Z`,
+        `toolu_${n}`,
+        "Bash",
+        { command: `weigh ${n}` },
+        failed ? "no scale" : "7 kg",
+        {
+          secs,
+          failed,
+        },
+      );
+    put(fileIn(home, sid), s.lines);
+    const examples = (...args: string[]) =>
+      Object.fromEntries(
+        answered<CallsAnswer>(home, ["calls", "--all", "--by", "pattern", ...args]).rows!.map((r) => [
+          r.pattern === "ok" ? "ok" : "failed",
+          r.example?.split("/")[1],
+        ]),
+      );
+    for (const by of [[], ["--by", "tool"]])
+      assert.deepEqual(examples("--slow", ...by), { ok: "toolu_2", failed: "toolu_4" });
+    // Else a form of failure has its newest, and what did not fail none.
+    assert.deepEqual(examples(), { ok: undefined, failed: "toolu_5" });
+  });
 });
