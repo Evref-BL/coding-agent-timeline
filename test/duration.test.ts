@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { durationInWords } from "../page/duration.ts";
+import { durationInWords } from "../lib/duration.ts";
 
 test("a length of time is written to the tenth, the second or the minute", () => {
   const written = [0, 0.42, 7.4, 65, 21 * 60 + 5, 3600, 2 * 3600 + 9 * 60 + 20].map(durationInWords);

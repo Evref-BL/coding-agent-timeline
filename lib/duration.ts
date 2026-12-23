@@ -1,4 +1,4 @@
-// How long something lasts, in words, as the page and its picture write it.
+// How long something lasts, in words, as the pages write it.
 
 /** A length of time in seconds, in words: to the tenth under a second, to
  * the second under an hour, else to the minute. A part rounded up to a whole

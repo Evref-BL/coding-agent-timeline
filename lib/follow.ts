@@ -179,3 +179,49 @@ export interface FollowedRead extends ReadResult {
   tail: SourceRecord[];
   following: Following;
 }
+
+/** An agent's work ending, as its host writes it: its turn done, or stopped
+ * by the user. */
+export interface Rest {
+  t: number;
+  how: "done" | "stopped";
+}
+
+/**
+ * A transcript read as it grows, from near its end: each read reads only the
+ * bytes added since, whatever its size, and what it keeps between two stays
+ * small. The records before where it began are not read, so a result may
+ * come whose call did not, and a turn's id may not be known; what a whole
+ * read tells of copies by the records before them, it does not.
+ */
+export interface Tail {
+  /** Reads what was added since, to the last whole line, and hands on its
+   * records and the ends of work it says, in their order. Diverged where the
+   * file did not only grow: another tail is to begin. */
+  more(onRecord: (record: SourceRecord) => void, onRest: (rest: Rest) => void): void;
+  /** The session's title and its agent's name, as far as read. */
+  title(): string | null;
+}
+
+/** Where the last `last` bytes of a file begin, from the start of a line;
+ * further back where they hold no start of one. */
+export function lastLines(file: string, last: number): number {
+  const fd = fs.openSync(file, "r");
+  try {
+    const { size } = fs.fstatSync(fd);
+    for (let take = last; take < size; take *= 2) {
+      const buf = Buffer.allocUnsafe(64 << 10);
+      for (let at = size - take; at < size;) {
+        const n = fs.readSync(fd, buf, 0, Math.min(buf.length, size - at), at);
+        if (n === 0) break;
+        const nl = buf.subarray(0, n).indexOf(10);
+        if (nl >= 0 && at + nl + 1 < size) return at + nl + 1;
+        if (nl >= 0) break;
+        at += n;
+      }
+    }
+    return 0;
+  } finally {
+    fs.closeSync(fd);
+  }
+}

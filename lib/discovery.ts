@@ -7,6 +7,7 @@ import { READERS } from "./hosts/index.ts";
 import { isPageSource, pageReader, readPage } from "./page-source.ts";
 import { findRecords, isRecordsSource, recordsReader } from "./records.ts";
 import { readStored } from "./store.ts";
+import type { Tail } from "./follow.ts";
 import type {
   HostName,
   LineSelection,
@@ -73,6 +74,19 @@ export const readerOf = (s: SessionSource): SourceReader =>
 /** A host's name, as a person reads it: its own word where it is none whose
  * transcripts are read here. */
 export const labelOf = (host: HostName): string => (Object.hasOwn(READERS, host) ? READERS[host].label : host);
+
+/** The sessions of the hosts whose transcripts can be read as they grow, for
+ * what looks at the present. */
+export const growing = (): SessionSource[] =>
+  Object.values(READERS).flatMap((r) => (r.tail ? r.discover(r.home()) : []));
+
+/** The names of those hosts. */
+export const growingHosts = (): string[] => Object.values(READERS).flatMap((r) => (r.tail ? [r.label] : []));
+
+/** Reads a transcript of a session as it grows, from about its last `last`
+ * bytes; null for one that does not. */
+export const tailOf = (source: SessionSource, part: SubagentSource, last: number): Tail | null =>
+  readerOf(source).tail?.(source, part, last) ?? null;
 
 /** What reading sources says: their sessions, and the transcripts that could
  * not be read, by locator, with why. */

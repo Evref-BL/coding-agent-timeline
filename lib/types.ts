@@ -46,9 +46,12 @@ export interface Plugin<F = unknown> {
   /** Whether a call of its tools changes the code, where it touches no file. */
   editsCode?(name: string, inp: unknown): boolean;
   resources?(calls: PluginCall<F>[], t0: number): ResourceType[];
-  /** The state of its resources now, by their type's key, for the live page;
-   * null where it cannot tell. */
+  /** The state of its resources now, by their type's key, for the pages
+   * served; null where it cannot tell. */
   now?(): Promise<ResourcesNow | null>;
+  /** What one resource of each type `now` tells of is called, by the type's
+   * key, for the live page: the key itself unless given. */
+  RESOURCES?: Record<string, string>;
 }
 
 /** A resource type's items as they are now, by the type's key. */
@@ -65,6 +68,24 @@ export interface ResourceNow {
   /** When it was first seen running, and last seen, in seconds since 1970. */
   since?: number;
   until?: number;
+  /** The latest calls that used it, and all that run, where they are known
+   * before the transcripts tell. */
+  calls?: ResourceCall[];
+}
+
+/** A call that used a resource, as the resource's keeper saw it. */
+export interface ResourceCall {
+  /** Its session, by the id its host gives it. */
+  session: string;
+  /** Its tool's own name, without its server's. */
+  tool: string;
+  /** When it was made, and answered, in seconds since 1970; no end while it
+   * runs, or where that is not known. */
+  t: number;
+  end?: number;
+  running: boolean;
+  /** Whether it succeeded, once it ended, where known. */
+  ok?: boolean;
 }
 
 /** A session read to its end: one with a record that has a time. */

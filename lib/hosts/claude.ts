@@ -32,8 +32,8 @@ import { compactionRequests, requestOf } from "../telemetry.ts";
 import type { CountedRequest } from "../telemetry.ts";
 import { ESTIMATED, TELEMETRY } from "../sources.ts";
 import { FIVE_MINUTES, HOUR, estimate } from "./compaction.ts";
-import { Claims, Diverged, compare, cursorOf, grown, same } from "../follow.ts";
-import type { Cursor, FollowedRead, Following, Looked, Position } from "../follow.ts";
+import { Claims, Diverged, compare, cursorOf, grown, lastLines, same } from "../follow.ts";
+import type { Cursor, FollowedRead, Following, Looked, Position, Rest, Tail } from "../follow.ts";
 import type { Boundary, Prior } from "./compaction.ts";
 import {
   count,
@@ -834,6 +834,10 @@ function order(sources: SessionSource[]): SessionSource[] {
   return ordered;
 }
 
+/** Why a response ended that ends its agent's work: any other has calls to
+ * run, or is cut and goes on. */
+const RESTS = new Set<unknown>(["end_turn", "stop_sequence", "refusal"]);
+
 /** A read of transcripts as it goes: what it decided from the lines read,
  * which the lines after depend on, and, of a read that follows, where each
  * file was read to. */
@@ -873,6 +877,8 @@ interface Run {
   theirs: Set<string>;
   theirCursors: Map<string, Cursor>;
   going: boolean;
+  // Of a tail: what is told where an agent's work ends.
+  tail: { onRest: (rest: Rest) => void } | null;
 }
 
 /** What a read decided of a session's files together. */
@@ -975,11 +981,54 @@ function partRead(sr: SourceRead, part: SubagentSource): PartRead {
   };
 }
 
-/** Reads the sessions' transcripts, each session's own and then its
- * subagents', in their order. */
 /** Every line: no selection. */
 const ALL: LineSelection = () => true;
 
+/** A read of sessions, and of others for their sake, as it starts. */
+const newRun = (sources: SessionSource[], others: SessionSource[], ordered: SessionSource[]): Run => ({
+  sources,
+  wanted: new Set(sources.map((s) => s.locator)),
+  others,
+  ordered,
+  byId: new Map(ordered.map((s) => [s.id, s])),
+  select: ALL,
+  lines: undefined,
+  follow: true,
+  exact: false,
+  uuidOwner: new Claims(),
+  opened: new Claims(),
+  named: new Map(),
+  counted: null,
+  taken: new Set(),
+  takenAt: new Map(),
+  tookBy: new Map(),
+  held: new Set(),
+  ids: new Set(sources.map((s) => s.id)),
+  read: new Map(),
+  done: false,
+  theirs: new Set(),
+  theirCursors: new Map(),
+  going: false,
+  tail: null,
+});
+
+/** What a read decides of a session's files together, as it starts. */
+const sourceRead = (src: SessionSource, at: number, given: boolean): SourceRead => ({
+  src,
+  at,
+  given,
+  fileSid: src.id,
+  view: new Map(),
+  lastForeign: null,
+  spawned: new Claims(),
+  runs: new Claims(),
+  tasks: new Claims(),
+  createdText: src.created === null ? null : new Date((src.created - 1) * 1000).toISOString(),
+  parts: new Map(),
+});
+
+/** Reads the sessions' transcripts, each session's own and then its
+ * subagents', in their order. */
 function read(
   sources: SessionSource[],
   onRecord: (record: SourceRecord) => void,
@@ -993,29 +1042,11 @@ function read(
   const others = exact ? (sharing ?? needed(sources)).filter((s) => !seen.has(s.locator) && seen.add(s.locator)) : [];
   const ordered = order([...sources, ...others]);
   const run: Run = {
-    sources,
-    wanted,
-    others,
-    ordered,
-    byId: new Map(ordered.map((s) => [s.id, s])),
+    ...newRun(sources, others, ordered),
     select,
     lines,
     follow,
     exact,
-    uuidOwner: new Claims(),
-    opened: new Claims(),
-    named: new Map(),
-    counted: null,
-    taken: new Set(),
-    takenAt: new Map(),
-    tookBy: new Map(),
-    held: new Set(),
-    ids: new Set(sources.map((s) => s.id)),
-    read: new Map(),
-    done: false,
-    theirs: new Set(),
-    theirCursors: new Map(),
-    going: false,
   };
   for (const s of others.length ? sources : [])
     for (const file of [s.locator, ...s.subagents.map((p) => p.locator)])
@@ -1042,19 +1073,7 @@ function read(
   }
   ordered.forEach((src, at) => {
     const given = wanted.has(src.locator);
-    const sr: SourceRead = {
-      src,
-      at,
-      given,
-      fileSid: src.id,
-      view: new Map(),
-      lastForeign: null,
-      spawned: new Claims(),
-      runs: new Claims(),
-      tasks: new Claims(),
-      createdText: src.created === null ? null : new Date((src.created - 1) * 1000).toISOString(),
-      parts: new Map(),
-    };
+    const sr = sourceRead(src, at, given);
     run.read.set(src.locator, sr);
     // A session read for another's sake hands on no record.
     const emit = given ? onRecord : () => {};
@@ -1468,7 +1487,7 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
         // A line of theirs the read did not read, as it did not hold one of
         // this session's uuids then, holds it: the whole read reads it first.
         throw new Diverged("a line added copies a record of a session read for its sake");
-      if (run.follow && given && typeof u === "string") run.held.add(u);
+      if (run.follow && !run.tail && given && typeof u === "string") run.held.add(u);
     }
     const own = rsid === fileSid;
     const id = idOf(u);
@@ -1682,6 +1701,7 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
           });
         }
       }
+      if (!copied && RESTS.has(m.stop_reason)) run.tail?.onRest({ t, how: "done" });
       return;
     }
     // user
@@ -1726,7 +1746,7 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
   const forOthers = (line: Buffer) => mayCopy(line, run.held, (u) => run.uuidOwner.peek(u), run.ids);
   try {
     const wants = run.select(locator);
-    p.whole = given;
+    p.whole = given && !run.tail;
     const to = eachLine(
       locator,
       readLine,
@@ -1739,6 +1759,7 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
             called,
             left,
             ...(run.follow && { from: p.cursor?.at ?? 0, to: size, partial: false }),
+            ...(run.tail && { size: 64 << 10 }),
           }
         : {
             only: forOthers,
@@ -1753,6 +1774,34 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
   // The end of the file gives what a compaction that waits took, estimated
   // without its summary; of a read that follows, more lines may give it.
   if (!run.follow) settle(null);
+}
+
+/** The most uuids a tail keeps to tell a record written again by. */
+const TAIL_UUIDS = 5000;
+
+/** Reads a transcript as it grows, as a read of it alone that follows. */
+function tail(source: SessionSource, part: SubagentSource, last: number): Tail {
+  const run = newRun([source], [], [source]),
+    sr = sourceRead(source, 0, true),
+    p = partRead(sr, part);
+  p.cursor = cursorOf(part.locator, lastLines(part.locator, last));
+  return {
+    more(onRecord, onRest) {
+      const size = grown(part.locator, p.cursor!);
+      if (size === p.cursor!.at) return;
+      run.tail = { onRest };
+      readPart(run, sr, p, onRecord, size);
+      if (p.cov.error !== null) throw new Diverged(p.cov.error);
+      // What a long session would let grow without end.
+      if (run.uuidOwner.size > TAIL_UUIDS) run.uuidOwner = new Claims();
+      if (sr.tasks.size > 100) [sr.tasks, sr.spawned, sr.runs] = [new Claims(), new Claims(), new Claims()];
+      p.looked = [];
+    },
+    title() {
+      const s = sr.view.get(source.id);
+      return s?.title ?? s?.name ?? s?.copiedTitle ?? null;
+    },
+  };
 }
 
 /** The plugins installed and updated, from the host's registry, which keeps
@@ -1799,6 +1848,7 @@ export const claude: SourceReader = {
   keysOf,
   read,
   follows: true,
+  tail,
   lineCalls,
   changes,
 };

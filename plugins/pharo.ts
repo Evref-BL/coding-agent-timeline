@@ -390,8 +390,21 @@ export async function now(): Promise<ResourcesNow | null> {
   return imagesNow(await new plexus.Images({ home: plexus.plexusHome() }).list());
 }
 
-/** What PLexus lists of its images, as the live page takes it. */
-export function imagesNow(images: { name: string; running: boolean; sessions?: { id: string }[] }[]): ResourcesNow {
+/** What one of its resources is called. */
+export const RESOURCES = { images: "Pharo image" };
+
+/** An image, as far as `now` reads what PLexus lists of it. */
+interface ListedImage {
+  name: string;
+  running: boolean;
+  sessions?: {
+    id: string;
+    calls?: { tool: string; started: string; ended?: string; failed?: true; cancelled?: true; running?: true }[];
+  }[];
+}
+
+/** What PLexus lists of its images, as the pages served take it. */
+export function imagesNow(images: ListedImage[]): ResourcesNow {
   return {
     images: images.map((image) => ({
       // Its folder is the project's scope, which holds no dash, then the name calls give.
@@ -399,6 +412,15 @@ export function imagesNow(images: { name: string; running: boolean; sessions?: {
       key: image.name,
       running: image.running,
       sessions: (image.sessions ?? []).map((s) => s.id),
+      calls: (image.sessions ?? []).flatMap((s) =>
+        (s.calls ?? []).map((c) => ({
+          session: s.id,
+          tool: c.tool,
+          t: Date.parse(c.started) / 1000,
+          ...(c.ended !== undefined && { end: Date.parse(c.ended) / 1000, ok: !c.failed && !c.cancelled }),
+          running: c.running === true,
+        })),
+      ),
     })),
   };
 }

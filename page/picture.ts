@@ -18,7 +18,7 @@ import {
   type StoryCall,
   type Thing,
 } from "./film.ts";
-import { durationInWords } from "./duration.ts";
+import { durationInWords } from "../lib/duration.ts";
 
 /** A video's picture's size, which its canvas can be any multiple of. */
 export const SIZE = { width: 1280, height: 720 };

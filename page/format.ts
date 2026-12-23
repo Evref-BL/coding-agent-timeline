@@ -1,7 +1,7 @@
 // How the page writes dates, durations, counts, costs and links.
 
 import { D, T0 } from "./data.ts";
-import { durationInWords } from "./duration.ts";
+import { durationInWords } from "../lib/duration.ts";
 import { priceRefOf, priceRowOf } from "../lib/data-rules.ts";
 
 // ---- Formatting -----------------------------------------------------------

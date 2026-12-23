@@ -99,6 +99,17 @@ body { display: flex; flex-direction: column; font: 13px system-ui, sans-serif; 
 .status button { font: inherit; padding-block: 0; }
 .timeline { flex: 1; min-height: 0; }
 `;
+/** What a timeline served is but for its data, by its path under the
+ * timeline's own: its shell, its style and its scripts, which hold nothing of
+ * the sessions. Null for any other path. */
+export function timelineFile(at: string): readonly [type: string, body: string | Buffer] | null {
+  if (at === "") return ["text/html", SHELL];
+  if (at === "follow.css") return ["text/css", STYLE];
+  if (!Object.hasOwn(FILES, at)) return null;
+  const [file, type] = FILES[at];
+  return [type, fs.readFileSync(new URL(file, DIST))];
+}
+
 /** Serves the timeline of a scope, and answers its address once it listens. */
 export async function followPage(o: FollowOptions): Promise<Served> {
   const key = o.key ?? newKey();
@@ -137,9 +148,6 @@ export async function timelineApp(o: FollowOptions, key: string): Promise<Timeli
   const plugins = o.plugins?.length
     ? await loadPlugins([...o.plugins], "--plugin")
     : await loadPlugins(loadConfig(o.cwd ?? process.cwd()).plugins ?? []);
-  const files = Object.fromEntries(
-    Object.entries(FILES).map(([at, [file, type]]) => [at, [fs.readFileSync(new URL(file, DIST)), type] as const]),
-  );
   const since = () => o.since ?? (o.session === undefined ? Math.floor(Date.now() / 1000) - DAY : null);
   const builder = thread();
   const pages = new Looking();
@@ -270,7 +278,11 @@ export async function timelineApp(o: FollowOptions, key: string): Promise<Timeli
       for (const plugin of tellers)
         try {
           const got = await plugin.now();
-          if (got) now[plugin.NAME] = got;
+          // Its calls are the live page's: the timeline's are the transcripts'.
+          if (got)
+            now[plugin.NAME] = Object.fromEntries(
+              Object.entries(got).map(([type, items]) => [type, items.map((item) => ({ ...item, calls: undefined }))]),
+            );
         } catch {
           // A plugin that cannot tell now leaves it to the transcripts.
         }
@@ -307,9 +319,8 @@ export async function timelineApp(o: FollowOptions, key: string): Promise<Timeli
   void rebuild();
   return {
     handle: (request, response, url, at) => {
-      if (at === "") return send(response, 200, "text/html", SHELL);
-      if (at === "follow.css") return send(response, 200, "text/css", STYLE);
-      if (Object.hasOwn(files, at)) return send(response, 200, files[at][1], files[at][0]);
+      const file = timelineFile(at);
+      if (file) return send(response, 200, ...file);
       if (at !== "events" && at !== "data") return send(response, 404, "text/plain", "Not found");
       if (!isKey(keyGiven(request, url), key))
         return send(response, 403, "text/plain", "Open the address that the command printed.");
