@@ -439,14 +439,23 @@ export class Recorder {
  * as it goes on. */
 export const LAST = 2 << 20;
 
+/** A transcript followed. */
+interface Followed {
+  agent: Agent;
+  tail: Tail;
+  /** Whether a record of its agent was read: one no longer known has left. */
+  met: boolean;
+  /** The file as it was last read. */
+  as: string;
+}
+
 /** Follows the transcripts of the sessions at work: those that changed a
  * short while before, and each that changes since. */
 export class Transcripts {
-  private readonly open = new Map<string, { agent: Agent; tail: Tail }>();
+  private readonly open = new Map<string, Followed>();
   /** When each transcript was no longer followed, to follow it again once it
    * is written. */
   private readonly closed = new Map<string, number>();
-  private sources: SessionSource[] = [];
   private found = 0;
   private readonly recorder: Recorder;
 
@@ -465,10 +474,25 @@ export class Transcripts {
     // of the time goes to it.
     if (performance.now() >= this.found) {
       const from = performance.now();
-      this.sources = growing();
+      this.find(at);
       this.found = from + 20 * (performance.now() - from) - 1;
     }
-    for (const source of this.sources) {
+    for (const [locator, x] of this.open) this.read(locator, x);
+    this.recorder.pass(at);
+    // One whose agent left is followed again once it is written.
+    for (const [locator, { agent, met }] of this.open) {
+      const a = this.recorder.now.actors[Recorder.refOf(agent)];
+      if (a ? !a.left : !met && at - changed(locator) < QUIET.session) continue;
+      this.open.delete(locator);
+      this.closed.set(locator, at);
+    }
+    // One written no later than that is too old to be followed anyway.
+    for (const [locator, t] of this.closed) if (at - t > SILENT.calling) this.closed.delete(locator);
+  }
+
+  /** Looks for the transcripts to follow. */
+  private find(at: number): void {
+    for (const source of growing()) {
       // A session's own transcript is still while a subagent works for it.
       if (at - source.updated > SUBAGENT_LOOKED) continue;
       this.follow({ source, part: { id: "", locator: source.locator, run: null } }, source.updated, at);
@@ -476,16 +500,6 @@ export class Transcripts {
         if (this.open.has(part.locator)) continue;
         this.follow({ source, part }, changed(part.locator), at);
       }
-    }
-    for (const [locator, x] of this.open) this.read(locator, x);
-    this.recorder.pass(at);
-    // One whose agent left is followed again once it is written.
-    for (const [locator, { agent }] of this.open) {
-      const a = this.recorder.now.actors[Recorder.refOf(agent)];
-      if (a && !a.left) continue;
-      if (!a && at - changed(locator) < QUIET.session) continue;
-      this.open.delete(locator);
-      this.closed.set(locator, at);
     }
   }
 
@@ -500,17 +514,22 @@ export class Transcripts {
     }
     if (!tail) return void this.closed.set(locator, at);
     this.closed.delete(locator);
-    this.open.set(locator, { agent, tail });
+    this.open.set(locator, { agent, tail, met: false, as: "" });
   }
 
-  private read(locator: string, x: { agent: Agent; tail: Tail }): void {
+  private read(locator: string, x: Followed): void {
     const { agent, tail } = x;
     try {
+      const { ino, size, mtimeMs } = fs.statSync(locator),
+        as = `${ino} ${size} ${mtimeMs}`;
+      if (as === x.as) return;
+      x.as = as;
       tail.more(
         (r) => this.recorder.record(agent, r),
         (r) => this.recorder.rest(agent, r),
       );
       this.recorder.titled(agent, tail.title());
+      x.met ||= Recorder.refOf(agent) in this.recorder.now.actors;
     } catch (e) {
       // Written again, gone, or not readable: begun again where it can be.
       this.open.delete(locator);

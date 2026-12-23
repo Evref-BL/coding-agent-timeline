@@ -260,3 +260,35 @@ test("what is kept is bounded, however long a session works", async () => {
   await look();
   assert.deepEqual([agentOf(a).left, isNow(a)], [false, "works"]);
 });
+
+for (const host of ["claude", "codex"] as const)
+  test(`${host}: a subagent that left is followed no more, once its calls go too`, async () => {
+    const a = machine[host]("shop"),
+      input = host === "claude" ? ["Read", { file_path: "src/cart.ts" }] : ["exec_command", { cmd: "ls" }];
+    a.prompt("Ask others");
+    let sub!: LiveAgent;
+    for (let i = 0; i < 12; i++) {
+      sub = a.subagent(`s${i}`, `Part ${i}`, `Read part ${i} of it, and say what it holds.`);
+      await look();
+      sub.done("Read.");
+      a.ended(`s${i}`, sub, "Read.");
+      await look();
+      // Its session makes enough calls for its own to go before it leaves.
+      for (let j = 0; j < CALLS_KEPT; j++) {
+        a.call(`c${i}_${j}`, input[0] as string, input[1]);
+        a.answer(`c${i}_${j}`, "ok");
+      }
+      await look(50);
+    }
+    await look();
+    // Its session, and those that ended within the last minutes.
+    assert.ok(transcripts.size <= 5, `${transcripts.size} are followed`);
+    assert.ok(Object.keys(page.actors).length <= 8);
+    // One that left is followed again once it is written.
+    await look(300);
+    t += 1000;
+    assert.ok(!agentOf(sub) || agentOf(sub).left);
+    sub.prompt("Read it again");
+    await look();
+    assert.deepEqual([agentOf(sub).left, isNow(sub)], [false, "works"]);
+  });
