@@ -283,6 +283,7 @@ describe("the MCP server", () => {
             "project-env",
             "records",
             "port",
+            "follow",
           ].includes(option),
         `--${option} is no argument of the tools`,
       );
