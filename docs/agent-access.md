@@ -1108,6 +1108,10 @@ Writes the timeline page of the sessions in scope and answers where it is,
 the address that opens it, the window it holds and what it holds. Give the
 person the address: the page holds their prompts, and is theirs to open.
 
+With `--follow`, on the command line only, it serves the page instead, built
+again as the sessions grow, until it is stopped:
+[a timeline that grows](reading-the-page.md#a-timeline-that-grows).
+
 - **Sessions**: the sessions in scope, of every host, as
   `sessions` finds them; with `--repo NAME`, owner/name or name, those whose
   calls ran on that repository's pull requests, or created one, as `prs`

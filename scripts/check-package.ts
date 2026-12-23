@@ -39,7 +39,7 @@ const run = (cmd: string, args: string[], cwd: string, env = process.env, input?
 
 /** The live page, as the installed command serves it: its page, its scripts,
  * and the data of a records file, to who has the key. */
-async function checkLive(entry: string): Promise<void> {
+async function checkFollow(entry: string): Promise<void> {
   const records = path.join(tmp, "live");
   fs.mkdirSync(records);
   const t = Math.floor(Date.now() / 1000) - 60;
@@ -60,11 +60,15 @@ async function checkLive(entry: string): Promise<void> {
       .map((o) => JSON.stringify(o) + "\n")
       .join(""),
   );
-  const child = spawn(process.execPath, [entry, "live", "--records", records, "--port", "0", "--no-github"], {
-    cwd: tmp,
-    env: plainEnv,
-    stdio: ["ignore", "pipe", "inherit"],
-  });
+  const child = spawn(
+    process.execPath,
+    [entry, "page", "--follow", "--records", records, "--port", "0", "--no-github"],
+    {
+      cwd: tmp,
+      env: plainEnv,
+      stdio: ["ignore", "pipe", "inherit"],
+    },
+  );
   try {
     const url = await new Promise<URL>((done, fail) => {
       let out = "";
@@ -73,11 +77,11 @@ async function checkLive(entry: string): Promise<void> {
         const found = /http:\/\/127\.0\.0\.1:\d+\/#key=\S+/.exec(out);
         if (found) done(new URL(found[0]));
       });
-      child.once("exit", () => fail(new Error(`live printed no address:\n${out}`)));
+      child.once("exit", () => fail(new Error(`page --follow printed no address:\n${out}`)));
     });
-    for (const at of ["/", "/live.js", "/viewer.js", "/browser/data.js"]) {
+    for (const at of ["/", "/follow.js", "/viewer.js", "/browser/data.js"]) {
       const response = await fetch(new URL(at, url.origin));
-      assert(response.ok, `live answers ${at} with ${response.status}`);
+      assert(response.ok, `page --follow answers ${at} with ${response.status}`);
     }
     // Its builds run in a thread of their own, which the package must hold.
     const key = url.hash.replace("#key=", "");
@@ -85,10 +89,10 @@ async function checkLive(entry: string): Promise<void> {
     for (let i = 0; i < 600 && !got.whole; i++) {
       if (i) await new Promise((done) => setTimeout(done, 100));
       const data = await fetch(new URL("/data", url.origin), { headers: { authorization: `Bearer ${key}` } });
-      assert(data.ok, `live answers /data with ${data.status}`);
+      assert(data.ok, `page --follow answers /data with ${data.status}`);
       got = (await data.json()) as typeof got;
     }
-    assert(got.whole && got.data && !got.problem, `live built no data: ${got.problem ?? "none in a minute"}`);
+    assert(got.whole && got.data && !got.problem, `page --follow built no data: ${got.problem ?? "none in a minute"}`);
   } finally {
     child.kill();
   }
@@ -126,7 +130,7 @@ try {
   const served = run(bin, ["mcp"], tmp, plainEnv, JSON.stringify(opening) + "\n");
   if (!served.includes('"name":"coding-agent-timeline"')) throw new Error(`mcp answers:\n${served}`);
   // By node itself, which stops as it is told on Windows too.
-  await checkLive(
+  await checkFollow(
     path.join(
       prefix,
       ...(WINDOWS ? [] : ["lib"]),

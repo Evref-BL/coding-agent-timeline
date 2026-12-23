@@ -1,4 +1,4 @@
-// The live page's server: what it answers, to whom, and the data it builds
+// The server of the timeline that follows: what it answers, to whom, and the data it builds
 // again as the sessions' files grow, with what plugins tell now.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -7,8 +7,9 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { PageData } from "../lib/data.ts";
-import { dataNow } from "../lib/live-build.ts";
-import { live, watchTree, withNow, type LiveAnswer } from "../lib/live.ts";
+import { dataNow } from "../lib/page-build.ts";
+import { listen as serve } from "../lib/serve.ts";
+import { followPage, timelineApp, watchTree, withNow, type FollowAnswer } from "../lib/page-server.ts";
 
 const now = Math.floor(Date.now() / 1000);
 const line = (o: object) => JSON.stringify(o) + "\n";
@@ -55,20 +56,20 @@ function listen(url: string): { next: (past: number) => Promise<number>; close: 
   };
 }
 
-test("the live page answers its data only to who has its key, and builds again as a session grows", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
+test("the timeline that follows answers its data only to who has its key, and builds again as a session grows", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-follow-"));
   const file = path.join(dir, "s1.jsonl");
   fs.writeFileSync(file, session("s1", now - 600).join(""));
-  const served = await live({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
+  const served = await followPage({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
   const base = new URL(served.url).origin;
   const key = new URL(served.url).hash.replace("#key=", "");
   const data = async (given = key) => {
     const response = await fetch(`${base}/data`, { headers: { authorization: `Bearer ${given}` } });
-    return response.ok ? ((await response.json()) as LiveAnswer) : response.status;
+    return response.ok ? ((await response.json()) as FollowAnswer) : response.status;
   };
   try {
     // The page and its scripts are for anyone; what the sessions hold is not.
-    for (const at of ["/", "/live.js", "/viewer.js", "/browser/data.js"])
+    for (const at of ["/", "/follow.js", "/viewer.js", "/browser/data.js"])
       assert.equal((await fetch(base + at)).status, 200, at);
     assert.equal(await data("wrong"), 403);
     assert.equal((await fetch(`${base}/data`)).status, 403);
@@ -80,7 +81,7 @@ test("the live page answers its data only to who has its key, and builds again a
     try {
       // The server builds as it starts.
       let version = await events.next(0);
-      let got = (await data()) as LiveAnswer;
+      let got = (await data()) as FollowAnswer;
       assert.equal(got.version, version);
       assert.deepEqual(got.data?.callIds, ["s1-c1"]);
       // Not a view of a time gone: the page reaches the present.
@@ -94,7 +95,7 @@ test("the live page answers its data only to who has its key, and builds again a
       fs.writeFileSync(path.join(dir, "s2.jsonl"), session("s2", now - 30).join(""));
       for (;;) {
         version = await events.next(version);
-        got = (await data()) as LiveAnswer;
+        got = (await data()) as FollowAnswer;
         if (got.data?.sessions.length === 2 && got.data.callIds?.includes("s1-c2")) break;
       }
       assert.equal(got.problem, null);
@@ -107,16 +108,16 @@ test("the live page answers its data only to who has its key, and builds again a
   }
 });
 
-test("the live page shows first the sessions at work, built before a page opens, then the others", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
+test("the timeline that follows shows first the sessions at work, built before a page opens, then the others", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-follow-"));
   // A session of 50 minutes ago, done since, and one at work.
   fs.writeFileSync(path.join(dir, "done.jsonl"), session("done", now - 3000).join(""));
   fs.writeFileSync(path.join(dir, "work.jsonl"), session("work", now - 60).join(""));
-  const served = await live({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
+  const served = await followPage({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
   const { origin, hash } = new URL(served.url);
   const key = hash.replace("#key=", "");
   const data = async () =>
-    (await (await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })).json()) as LiveAnswer;
+    (await (await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })).json()) as FollowAnswer;
   try {
     // The first build asks for the sessions changed lately: the one at work.
     const ask = { since: now - 3600, until: now, github: false, plugins: [], records: dir, cwd: dir };
@@ -146,15 +147,15 @@ test("the live page shows first the sessions at work, built before a page opens,
   }
 });
 
-test("the live page builds the window again when a page opens, where its build failed", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
+test("the timeline that follows builds the window again when a page opens, where its build failed", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-follow-"));
   // A folder of no session the timeline can read: each build fails.
   fs.writeFileSync(path.join(dir, "s1.jsonl"), "not a record\n");
-  const served = await live({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
+  const served = await followPage({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
   const { origin, hash } = new URL(served.url);
   const key = hash.replace("#key=", "");
   const data = async () =>
-    (await (await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })).json()) as LiveAnswer;
+    (await (await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })).json()) as FollowAnswer;
   try {
     let got = await data();
     for (let i = 0; i < 300 && got.version < 2; i++) {
@@ -184,8 +185,61 @@ test("the live page builds the window again when a page opens, where its build f
   }
 });
 
+test("the timeline of one session holds all of it, and is served under a path of its own", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-follow-"));
+  // One of a week ago, longer than a page of the last day goes back.
+  fs.writeFileSync(path.join(dir, "old.jsonl"), session("old", now - 7 * 86400).join(""));
+  fs.writeFileSync(path.join(dir, "s1.jsonl"), session("s1", now - 60).join(""));
+  const app = await timelineApp({ records: dir, session: "claude:old", github: false, settle: 20, gap: 0 }, "k");
+  const under = "/timeline/claude:old/";
+  const server = await serve((request, response, url) => {
+    app.handle(request, response, url, url.pathname.slice(under.length));
+  }, 0);
+  const at = (what: string, key = "k") =>
+    fetch(server.origin + under + what, { headers: { authorization: `Bearer ${key}` } });
+  try {
+    for (const what of ["", "follow.css", "follow.js", "viewer.js", "browser/data.js"])
+      assert.equal((await at(what, "")).status, 200, what);
+    assert.equal((await at("data", "wrong")).status, 403);
+    let got = (await (await at("data")).json()) as FollowAnswer;
+    for (let i = 0; i < 300 && !got.whole; i++) {
+      await new Promise((done) => setTimeout(done, 20));
+      got = (await (await at("data")).json()) as FollowAnswer;
+    }
+    assert.equal(got.problem, null);
+    assert.equal(got.since, null);
+    assert.equal(got.session, "claude:old");
+    assert.deepEqual(got.data?.callIds, ["old-c1"]);
+  } finally {
+    await app.close();
+    await server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a server answers only at its own address", async () => {
+  const server = await serve((_, response) => void response.end("yes"), 0);
+  const ask = (host: string) =>
+    new Promise<number>((done, fail) => {
+      const { port } = new URL(server.origin);
+      http
+        .get({ host: "127.0.0.1", port, headers: { host: host.replace("PORT", port) } }, (r) => {
+          r.resume();
+          done(r.statusCode!);
+        })
+        .on("error", fail);
+    });
+  try {
+    assert.equal(await ask("127.0.0.1:PORT"), 200);
+    assert.equal(await ask("localhost:PORT"), 200);
+    assert.equal(await ask("example.org:PORT"), 403);
+  } finally {
+    await server.close();
+  }
+});
+
 test("sessions that hold no prompt or call yet are no session to show", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-follow-"));
   fs.writeFileSync(path.join(dir, "new.jsonl"), session("new", now - 60)[0]);
   try {
     const ask = { since: now - 3600, until: now, github: false, plugins: [], records: dir, cwd: dir };
@@ -196,21 +250,21 @@ test("sessions that hold no prompt or call yet are no session to show", async ()
   }
 });
 
-test("the live page says when there is no session yet", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-"));
+test("the timeline that follows says when there is no session yet", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-follow-"));
   // A session of yesterday.
   fs.writeFileSync(path.join(dir, "old.jsonl"), session("old", now - 86400).join(""));
-  const served = await live({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
+  const served = await followPage({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
   const { origin, hash } = new URL(served.url);
   const key = hash.replace("#key=", "");
   const events = listen(`${origin}/events?key=${key}`);
   try {
-    let got: LiveAnswer;
+    let got: FollowAnswer;
     for (let version = 0; ;) {
       version = await events.next(version);
       got = (await (
         await fetch(`${origin}/data`, { headers: { authorization: `Bearer ${key}` } })
-      ).json()) as LiveAnswer;
+      ).json()) as FollowAnswer;
       if (got.whole) break;
     }
     assert.equal(got.data, null);

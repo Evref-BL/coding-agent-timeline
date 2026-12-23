@@ -1,17 +1,18 @@
-// The live page: the timeline the server builds again, shown anew as it
+// The timeline that follows: the timeline the server builds again, shown anew as it
 // does, which follows the present until the person moves back in time.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { live, type Live } from "../../lib/live.ts";
+import { followPage } from "../../lib/page-server.ts";
+import type { Served } from "../../lib/serve.ts";
 
 const now = Math.floor(Date.now() / 1000);
 const line = (o: object) => JSON.stringify(o) + "\n";
-let dir: string, file: string, served: Live;
+let dir: string, file: string, served: Served;
 
 test.beforeEach(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-page-"));
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-follow-page-"));
   file = path.join(dir, "s1.jsonl");
   fs.writeFileSync(
     file,
@@ -32,7 +33,7 @@ test.beforeEach(async () => {
       .map(line)
       .join(""),
   );
-  served = await live({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
+  served = await followPage({ records: dir, since: now - 3600, port: 0, github: false, settle: 20, gap: 0 });
 });
 
 test.afterEach(async () => {
@@ -40,11 +41,11 @@ test.afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("the live page follows the present, stays where it is moved back, and shows what is new", async ({ page }) => {
+test("the timeline follows the present, stays where it is moved back, and shows what is new", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(served.url);
-  const status = page.locator("#live");
+  const status = page.locator("#status");
   await expect(status).toContainText("Updated at");
   // Once every session of the range is read, it says so no longer.
   await expect(status).not.toContainText("Reading the other sessions");
@@ -66,7 +67,7 @@ test("the live page follows the present, stays where it is moved back, and shows
 
 test("a range dragged back while a new version comes stays where it was let go", async ({ page }) => {
   await page.goto(served.url);
-  await expect(page.locator("#live")).toContainText("Updated at");
+  await expect(page.locator("#status")).toContainText("Updated at");
   const box = (await page.locator("#tl").boundingBox())!;
   const [x, y] = [box.x + box.width * 0.5, box.y + box.height * 0.5];
   await page.mouse.move(x, y);
@@ -82,9 +83,9 @@ test("a range dragged back while a new version comes stays where it was let go",
   await expect(page.getByRole("button", { name: "Follow the present" })).toBeVisible();
 });
 
-test("the live page keeps saying why the last build failed until one does not", async ({ page }) => {
+test("the timeline keeps saying why the last build failed until one does not", async ({ page }) => {
   await page.goto(served.url);
-  const status = page.locator("#live");
+  const status = page.locator("#status");
   await expect(status).toContainText("Updated at");
   const good = fs.readFileSync(file, "utf8");
   // A folder of no session the timeline can read.
@@ -99,10 +100,10 @@ test("the live page keeps saying why the last build failed until one does not", 
   await expect(status).not.toContainText("The last build failed");
 });
 
-test("the live page needs the key its address holds, and takes the one put in its place", async ({ page }) => {
+test("the timeline needs the key its address holds, and takes the one put in its place", async ({ page }) => {
   await page.goto(served.url.replace(/#key=.*/, "#key=wrong"));
-  const status = page.locator("#live");
-  await expect(status).toContainText("Open the address that coding-agent-timeline live printed");
+  const status = page.locator("#status");
+  await expect(status).toContainText("Open the address that the command printed");
   // The address of another run, where the page of an earlier one shows: only
   // what follows the # changes, and the browser loads nothing by itself.
   await page.evaluate((hash) => (location.hash = hash), new URL(served.url).hash);
@@ -111,7 +112,7 @@ test("the live page needs the key its address holds, and takes the one put in it
 
 test("a range that reaches past the present stays where it is put, through new data", async ({ page }) => {
   await page.goto(served.url);
-  await expect(page.locator("#live")).toContainText("Updated at");
+  await expect(page.locator("#status")).toContainText("Updated at");
   // To the minute, in the page's time zone, an hour from now.
   const [from, to] = await page.evaluate(() =>
     [-3600e3, 3600e3].map((by) => {
@@ -134,7 +135,7 @@ test("a range that reaches past the present stays where it is put, through new d
 
 test("a new version waits while something is open, and shows once it closes", async ({ page }) => {
   await page.goto(served.url);
-  const status = page.locator("#live");
+  const status = page.locator("#status");
   await expect(status).toContainText("Updated at");
   await page.locator("#expBtn").click();
   const box = page.locator("#expPop");

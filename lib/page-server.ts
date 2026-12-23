@@ -1,27 +1,32 @@
-// The live page: the page of the sessions at work since a time, served on
-// this machine and built again as their transcripts grow. The page follows
-// the present until the person moves back in time. A plugin may tell its
-// resources' state now, which the transcripts tell later or not at all: the
-// page holds that too.
+// The timeline that follows, `page --follow`: the page of the sessions in a
+// scope, served on this machine and built again as their transcripts grow.
+// The page follows the present until the person moves back in time. A plugin
+// may tell its resources' state now, which the transcripts tell later or not
+// at all: the page holds that too.
 //
-// It is served on 127.0.0.1 alone, where any user of the machine reaches it:
-// its data, which holds the prompts, goes only to who has the key the
-// address holds.
+// It is served on its own, or by the live page under a path of its own, as
+// the timeline of one session.
 
-import crypto from "node:crypto";
 import fs from "node:fs";
-import http from "node:http";
-import type { AddressInfo } from "node:net";
+import type http from "node:http";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
+import type { Scope } from "./access.ts";
 import { ensureTemplate, loadConfig, loadPlugins } from "./build.ts";
 import type { PageData } from "./data.ts";
 import { READERS } from "./hosts/index.ts";
-import type { BuildAnswer, BuildAsk } from "./live-build.ts";
+import type { BuildAnswer, BuildAsk } from "./page-build.ts";
+import { Looking, isKey, keyGiven, listen, newKey, send } from "./serve.ts";
+import type { Served } from "./serve.ts";
 import type { Plugin, ResourcesNow } from "./types.ts";
 
-export interface LiveOptions {
-  /** From when, in seconds since 1970; the last 24 hours, as they pass, unless given. */
+/** The sessions the page holds, as the scope of an agent's command names
+ * them; those of the folder it runs in, where nothing does. */
+export type FollowScope = Pick<Scope, "all" | "project" | "session" | "filter">;
+
+export interface FollowOptions extends FollowScope {
+  /** From when, in seconds since 1970; unless given, the last 24 hours, as
+   * they pass, or of one session all of it. */
   since?: number;
   /** The plugins built in; config.json's, where none is given. */
   plugins?: readonly string[];
@@ -43,23 +48,22 @@ export interface LiveOptions {
   gap?: number;
 }
 
-export interface Live {
-  /** The address to open, its key in it. */
-  url: string;
-  close(): Promise<void>;
-}
-
 /** What the page is answered: the data's version, the data once there is
  * some, whether it holds every session of the window yet or only those at
  * work, and why the last build failed, if it did. */
-export interface LiveAnswer {
+export interface FollowAnswer {
   version: number;
-  since: number;
+  /** From when, in seconds since 1970; null for all of one session. */
+  since: number | null;
+  /** The session it is the timeline of, by its reference, where it is of one. */
+  session: string | null;
   data: PageData | null;
   whole: boolean;
   problem: string | null;
 }
 
+/** The port it is served on, unless another is asked for. */
+export const PORT = 4343;
 const DAY = 86400;
 /** The sessions changed this many seconds before the server starts are at
  * work: the page shows them first. */
@@ -68,64 +72,93 @@ const AT_WORK = 600;
 const UNWATCHED = 10_000;
 const DIST = new URL(import.meta.url.endsWith(".ts") ? "../dist/" : "../", import.meta.url);
 const FILES: Record<string, [file: string, type: string]> = {
-  "/live.js": ["live.js", "text/javascript"],
-  "/viewer.js": ["viewer.js", "text/javascript"],
-  "/browser/data.js": ["browser/data.js", "text/javascript"],
+  "follow.js": ["follow.js", "text/javascript"],
+  "viewer.js": ["viewer.js", "text/javascript"],
+  "browser/data.js": ["browser/data.js", "text/javascript"],
 };
 const SHELL = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Coding agent timeline, live</title>
-<link rel="stylesheet" href="/live.css">
+<title>Coding agent timeline</title>
+<link rel="stylesheet" href="follow.css">
 </head>
 <body>
-<p class="live" id="live" role="status"></p>
+<p class="status" id="status" role="status"></p>
 <div class="timeline" id="timeline"></div>
-<script type="module" src="/live.js"></script>
+<script type="module" src="follow.js"></script>
 </body>
 </html>
 `;
 const STYLE = `html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; font: 13px system-ui, sans-serif; background: Canvas; color: CanvasText; color-scheme: light dark; }
 /* As tall with its button as without: the timeline under it stays where it is. */
-.live { margin: 0; padding: 4px 12px; display: flex; gap: 12px; align-items: center; box-sizing: border-box; min-height: 30px; }
-.live:empty { display: none; }
-.live button { font: inherit; padding-block: 0; }
+.status { margin: 0; padding: 4px 12px; display: flex; gap: 12px; align-items: center; box-sizing: border-box; min-height: 30px; }
+.status:empty { display: none; }
+.status button { font: inherit; padding-block: 0; }
 .timeline { flex: 1; min-height: 0; }
 `;
-const HEADERS = {
-  "cache-control": "no-store",
-  "content-security-policy":
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-  "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
-};
+/** Serves the timeline of a scope, and answers its address once it listens. */
+export async function followPage(o: FollowOptions): Promise<Served> {
+  const key = o.key ?? newKey();
+  const app = await timelineApp(o, key);
+  let server;
+  try {
+    server = await listen(
+      (request, response, url) => app.handle(request, response, url, url.pathname.slice(1)),
+      o.port ?? PORT,
+    );
+  } catch (e) {
+    await app.close();
+    throw e;
+  }
+  return {
+    url: `${server.origin}/#key=${key}`,
+    close: async () => {
+      await app.close();
+      await server.close();
+    },
+  };
+}
 
-/** Serves the live page, and answers its address once it listens. */
-export async function live(o: LiveOptions): Promise<Live> {
+/** A timeline served: what answers a request for `at`, the path under the
+ * timeline's own; how many pages look at it; and how to stop it. */
+export interface TimelineApp {
+  handle(request: http.IncomingMessage, response: http.ServerResponse, url: URL, at: string): void;
+  looking(): number;
+  close(): Promise<void>;
+}
+
+/** The timeline of a scope, for a server to serve to who has `key`. */
+export async function timelineApp(o: FollowOptions, key: string): Promise<TimelineApp> {
   await ensureTemplate();
   // Those --plugin names, else those of the folder's config.json, as the page's.
   const plugins = o.plugins?.length
     ? await loadPlugins([...o.plugins], "--plugin")
     : await loadPlugins(loadConfig(o.cwd ?? process.cwd()).plugins ?? []);
-  const key = o.key ?? crypto.randomBytes(18).toString("base64url");
   const files = Object.fromEntries(
     Object.entries(FILES).map(([at, [file, type]]) => [at, [fs.readFileSync(new URL(file, DIST)), type] as const]),
   );
-  const since = () => o.since ?? Math.floor(Date.now() / 1000) - DAY;
+  const since = () => o.since ?? (o.session === undefined ? Math.floor(Date.now() / 1000) - DAY : null);
   const builder = thread();
-  const pages = new Set<http.ServerResponse>();
+  const pages = new Looking();
   let built: PageData | null = null,
     told: Record<string, ResourcesNow> = {},
     asked = "",
-    answer: LiveAnswer = { version: 0, since: since(), data: null, whole: false, problem: null },
+    answer: FollowAnswer = {
+      version: 0,
+      since: since(),
+      session: o.session ?? null,
+      data: null,
+      whole: false,
+      problem: null,
+    },
     // Whether what is built holds every session of the window, not only those at work.
     whole = false,
     // Which build comes next: the sessions at work, as it starts; then every
     // session of the window, until a build of it succeeds; then the changes.
-    atWork = true,
+    atWork = o.session === undefined,
     tried = false,
     // What /data answers, and what a version holds but its number.
     answered = JSON.stringify(answer),
@@ -143,9 +176,9 @@ export async function live(o: LiveOptions): Promise<Live> {
     const text = JSON.stringify(next);
     if (text === holds) return;
     holds = text;
-    answer = { version: answer.version + 1, since: since(), ...next };
+    answer = { version: answer.version + 1, since: since(), session: o.session ?? null, ...next };
     answered = JSON.stringify(answer);
-    for (const page of pages) page.write(`data: ${answer.version}\n\n`);
+    pages.tell(String(answer.version));
   };
   /**
    * Builds, once at a time: as it starts, the sessions at work, without
@@ -166,6 +199,10 @@ export async function live(o: LiveOptions): Promise<Live> {
       since: since(),
       until,
       ...(first && { changed: until - AT_WORK }),
+      ...(o.all && { all: true }),
+      ...(o.project !== undefined && { project: o.project }),
+      ...(o.session !== undefined && { session: o.session }),
+      ...(o.filter !== undefined && { filter: o.filter }),
       github: !first && o.github !== false,
       plugins: plugins.map((plugin) => plugin.NAME),
       depth: o.depth,
@@ -266,55 +303,36 @@ export async function live(o: LiveOptions): Promise<Live> {
   };
   const poll = tellers.length ? setInterval(() => pages.size && void ask(), o.every ?? 2000) : null;
 
-  const server = http.createServer((request, response) => {
-    const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    if (request.method !== "GET") return send(response, 405, "text/plain", "Only GET");
-    if (url.pathname === "/") return send(response, 200, "text/html", SHELL);
-    if (url.pathname === "/live.css") return send(response, 200, "text/css", STYLE);
-    const file = files[url.pathname];
-    if (file) return send(response, 200, file[1], file[0]);
-    const given = url.pathname === "/events" ? url.searchParams.get("key") : bearer(request);
-    if (url.pathname !== "/events" && url.pathname !== "/data") return send(response, 404, "text/plain", "Not found");
-    if (!same(given, key))
-      return send(response, 403, "text/plain", "Open the address that coding-agent-timeline live printed.");
-    if (url.pathname === "/data") return send(response, 200, "application/json", answered);
-    response.writeHead(200, { ...HEADERS, "content-type": "text/event-stream" });
-    response.write(`data: ${answer.version}\n\n`);
-    pages.add(response);
-    request.on("close", () => pages.delete(response));
-    void ask().then(rebuild);
-  });
-  // A comment now and then keeps the stream open through what would close an idle one.
-  const keep = setInterval(() => {
-    for (const page of pages) page.write(": still\n\n");
-  }, 20_000);
-
-  await new Promise<void>((done, fail) => {
-    server.once("error", fail);
-    server.listen(o.port ?? 4342, "127.0.0.1", done);
-  });
-  const { port } = server.address() as AddressInfo;
   // The first page is built before one opens.
   void rebuild();
   return {
-    url: `http://127.0.0.1:${port}/#key=${key}`,
+    handle: (request, response, url, at) => {
+      if (at === "") return send(response, 200, "text/html", SHELL);
+      if (at === "follow.css") return send(response, 200, "text/css", STYLE);
+      if (Object.hasOwn(files, at)) return send(response, 200, files[at][1], files[at][0]);
+      if (at !== "events" && at !== "data") return send(response, 404, "text/plain", "Not found");
+      if (!isKey(keyGiven(request, url), key))
+        return send(response, 403, "text/plain", "Open the address that the command printed.");
+      if (at === "data") return send(response, 200, "application/json", answered);
+      pages.add(request, response);
+      pages.tell(String(answer.version), response);
+      void ask().then(rebuild);
+    },
+    looking: () => pages.size,
     close: async () => {
       closed = true;
       for (const watcher of watchers) watcher.close();
-      for (const each of [poll, keep, every]) if (each) clearInterval(each);
+      for (const each of [poll, every]) if (each) clearInterval(each);
       if (timer) clearTimeout(timer);
+      pages.end();
       await builder.close();
-      for (const page of pages) page.end();
-      const ended = new Promise((done) => server.close(done));
-      server.closeAllConnections();
-      await ended;
     },
   };
 }
 
 /** A thread that builds, one build at a time; another where it fails or ends. */
 function thread(): { build(ask: BuildAsk): Promise<BuildAnswer>; close(): Promise<void> } {
-  const entry = new URL(import.meta.url.endsWith(".ts") ? "./live-build.ts" : "./live-build.js", import.meta.url);
+  const entry = new URL(import.meta.url.endsWith(".ts") ? "./page-build.ts" : "./page-build.js", import.meta.url);
   let worker: Worker | null = null,
     pending: { done: (got: BuildAnswer) => void; fail: (e: Error) => void } | null = null;
   const settle = () => {
@@ -450,18 +468,4 @@ export function watchTree(root: string, changed: () => void, failed: (e: unknown
     fail(e);
   }
   return { close };
-}
-
-function send(response: http.ServerResponse, status: number, type: string, body: string | Buffer) {
-  response.writeHead(status, { ...HEADERS, "content-type": `${type}; charset=utf-8` }).end(body);
-}
-
-const bearer = (request: http.IncomingMessage) =>
-  /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1] ?? null;
-
-/** Whether a key given is the key, in a time that does not tell how much of it is. */
-function same(given: string | null, key: string): boolean {
-  if (given === null) return false;
-  const [a, b] = [Buffer.from(given), Buffer.from(key)];
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }

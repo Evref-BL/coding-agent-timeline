@@ -196,7 +196,7 @@ async function browserAssets(): Promise<void> {
     ["data.ts", "browser/data.js"],
     ["index.ts", "viewer.js"],
     ["share.ts", "browser/share.js"],
-    ["live.ts", "live.js"],
+    ["follow.ts", "follow.js"],
   ]) {
     const result = checked(
       await esbuild.build({
@@ -209,8 +209,8 @@ async function browserAssets(): Promise<void> {
             setup(build) {
               if (entry === "index.ts")
                 build.onResolve({ filter: /^\.\/data\.ts$/ }, () => ({ path: "./browser/data.js", external: true }));
-              // The live page loads the viewer beside it.
-              if (entry === "live.ts")
+              // The timeline that follows loads the viewer beside it.
+              if (entry === "follow.ts")
                 build.onResolve({ filter: /^\.\/index\.ts$/ }, () => ({ path: "./viewer.js", external: true }));
             },
           },
@@ -239,7 +239,7 @@ async function browserAssets(): Promise<void> {
         banner: {
           // share.ts bundles no package.
           js:
-            (entry === "share.ts" || entry === "live.ts" ? "" : notice()) +
+            (entry === "share.ts" || entry === "follow.ts" ? "" : notice()) +
             (entry === "data.ts" ? "\nconst catValidatorGlobals = { __zod_globalConfig: { jitless: true } };" : ""),
         },
       }),

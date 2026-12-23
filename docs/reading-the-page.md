@@ -150,6 +150,53 @@ to read what happened at the same moment elsewhere. **?** groups keys and
 gestures by the timeline, selection and panel history, lanes and layout,
 Align, markers and views, and the page.
 
+## A timeline that grows
+
+`page --follow` serves the page on this machine and builds it again as the
+sessions write to their transcripts:
+
+```sh
+coding-agent-timeline page --follow --all                     # every session of the last 24 hours
+coding-agent-timeline page --follow --all --since 2026-12-18  # since a day or a time
+coding-agent-timeline page --follow --session claude:1a2b3c4d      # all of one session
+```
+
+The command prints an address, such as `http://127.0.0.1:4343/#key=…`. Open
+it in a browser, also in a tab that shows the page of an earlier run. The
+page is there until you stop the command with Ctrl+C.
+
+- **It follows the present.** The present stays in the range: a range that
+  ends now moves on as time goes, and one that reaches past now stays where
+  you put it until now reaches its end.
+- **Move back in time** and the range stays where you put it.
+  **Follow the present** brings it back.
+- **New data shows without a jolt.** What you see stays as it is until the
+  new data is drawn: where you scrolled, the replay playing, the tip under
+  the mouse.
+- **What you open stays open.** While a dialog, Align or the film is open,
+  the page shows newer data once you close it.
+- **The sessions at work come first.** The command reads them as it starts,
+  before the page opens, then the other sessions of the range.
+- **It is a moment late.** The page is built again a moment after a
+  transcript changes, at most every five seconds. Each build reads only what
+  a Claude Code transcript added since the build before. A Codex thread is
+  read again whole each time, so a very long one takes longer.
+- **Plugins tell what runs now.** With `--plugin pharo`, the page shows the
+  images that run now, in the project of the sessions that used them.
+
+It takes the sessions as `page` does: those started in the current folder,
+or `--all`, `--project`, `--session` and `--filter`. `--plugin`, `--depth`,
+`--no-github` and `--records` do what they do for the timeline. Without
+`--plugin`, it builds in the plugins that the folder's `config.json` names.
+`--port` serves it on another port, and `--port 0` on any free one.
+
+It is served on `127.0.0.1` only. Its data holds your prompts, so the server
+gives it only to a page opened at the address the command printed, which
+holds a key. The key is new each time the command starts.
+
+To see who works now, what runs and who talks to whom, open the
+[live page](live-page.md) instead.
+
 ## The legend
 
 The legend above the timeline puts each mark with what it belongs to: a
