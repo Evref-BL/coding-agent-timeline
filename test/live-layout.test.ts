@@ -1,9 +1,11 @@
 // Where the live page's picture puts its cards: how many sessions it fits,
 // that they stay in their places, and that nothing covers anything.
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, test } from "node:test";
 import { layout, wire } from "../live/layout.ts";
-import type { Box, Card, Layout } from "../live/layout.ts";
+import type { Box, Card, Detail, Layout } from "../live/layout.ts";
 
 /** `n` sessions, four in a project, `subagents` for every second one. */
 const cards = (n: number, subagents = 0, quiet = (_i: number) => false): Card[] =>
@@ -24,11 +26,13 @@ function check(all: Layout, width: number, what: string): void {
   });
 }
 
-/** The most sessions whose picture is no taller than the height given. */
-function most(width: number, height: number, subagents: number): number {
-  let n = 0;
-  while (layout(cards(n + 1, subagents), DATABASES, width, height).height <= height) n++;
-  return n;
+/** The most sessions whose picture is no taller than the height given, every
+ * second one with a subagent; with every detail, where asked. */
+function most(width: number, height: number, detail?: Detail): number {
+  for (let n = 1; ; n++) {
+    const all = layout(cards(n, 1), DATABASES, width, height);
+    if (all.height > height || (detail && all.detail !== detail)) return n - 1;
+  }
 }
 
 describe("the live page's picture", () => {
@@ -43,16 +47,28 @@ describe("the live page's picture", () => {
         }
   });
 
-  test("twenty sessions at work fit a laptop's window, and more in fewer words", () => {
-    // The picture's room in a window of 1440 by 900, as docs/live-page.md says.
-    const [width, height] = [1400, 563];
-    assert.equal(layout(cards(20), DATABASES, width, height).detail, "full");
-    assert.deepEqual([most(width, height, 0), most(width, height, 1)], [48, 36]);
-    assert.ok(most(1880, 698, 1) >= 60, "a full HD window");
+  test("it fits as many sessions as docs/live-page.md says", () => {
+    const doc = fs.readFileSync(path.resolve(import.meta.dirname, "../docs/live-page.md"), "utf8");
+    // The picture's room in each window: test/page/live.test.ts checks one.
+    for (const [window, width, height] of [
+      ["1440 × 900", 1400, 563],
+      ["1920 × 1080", 1880, 686],
+      ["390 × 800, a phone's", 366, 471],
+    ] as const) {
+      const all = most(width, height),
+        full = most(width, height, "full");
+      const row = doc.split("\n").find((l) => l.startsWith(`| ${window} `))!;
+      assert.deepEqual(
+        [...row.matchAll(/(\d+) sessions/g)].map((m) => Number(m[1])),
+        [all, full],
+        window,
+      );
+    }
+    assert.ok(most(1400, 563, "full") >= 20);
     // Past that it grows, and all are still there.
-    const all = layout(cards(80, 1), DATABASES, width, height);
-    assert.ok(all.height > height);
-    assert.equal(all.cards.size, 80);
+    const more = layout(cards(80, 1), DATABASES, 1400, 563);
+    assert.ok(more.height > 563);
+    assert.equal(more.cards.size, 80);
   });
 
   test("a card says less only when it has to", () => {

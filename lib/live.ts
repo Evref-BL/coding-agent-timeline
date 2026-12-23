@@ -34,6 +34,8 @@ export interface LiveOptions {
   every?: number;
   /** How long it goes on once no page looks, in milliseconds. */
   linger?: number;
+  /** The time, in seconds since 1970: a picture's, which is always the same. */
+  now?: () => number;
 }
 
 /** The port it is served on, unless another is asked for: the same each time,
@@ -96,7 +98,8 @@ export async function serveLive(o: LiveOptions = {}): Promise<Served> {
   };
   const key = o.key ?? keptKey();
   const pages = new Looking();
-  const every = o.every ?? 1000;
+  const every = o.every ?? 1000,
+    now = o.now ?? (() => Date.now() / 1000);
   // What is followed, while a page looks and a while after.
   let following: { recorder: Recorder; transcripts: Transcripts; ready: Promise<void> } | null = null,
     timer: NodeJS.Timeout | null = null,
@@ -106,12 +109,12 @@ export async function serveLive(o: LiveOptions = {}): Promise<Served> {
 
   const say = (word: Omit<Word, "at">, page?: http.ServerResponse) => {
     if (!page) spoke = Date.now();
-    pages.tell(JSON.stringify({ at: Date.now() / 1000, ...word } satisfies Word), page);
+    pages.tell(JSON.stringify({ at: now(), ...word } satisfies Word), page);
   };
   const look = async () => {
     const { recorder, transcripts } = following!;
-    transcripts.look(Date.now() / 1000);
-    for (const [plugin, told] of await toldBy(plugins)) recorder.resources(plugin, told, Date.now() / 1000);
+    transcripts.look(now());
+    for (const [plugin, told] of await toldBy(plugins)) recorder.resources(plugin, told, now());
     const events = recorder.take();
     if (events.length) say({ events });
     else if (Date.now() - spoke > WORD * 1000) say({});

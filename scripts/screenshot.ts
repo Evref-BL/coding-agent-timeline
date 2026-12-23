@@ -1,5 +1,6 @@
-// Draws docs/timeline.png, the README's picture of the page: a made-up day
-// of work on a made-up machine, built by the build itself. Nobody's sessions
+// Draws docs/timeline.png, the README's picture of the page, and
+// docs/replay.png, its Replay: a made-up day of work on a made-up machine,
+// built by the build itself. Nobody's sessions
 // are in it, and the same seed draws the same day.
 //   npm run screenshot
 import { execFileSync } from "node:child_process";
@@ -581,6 +582,16 @@ try {
     await page.locator("#tip").waitFor({ state: "hidden" });
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(ROOT, "docs", "timeline.png") });
+    // The replay, at a moment when the most is at work.
+    await page.fill("#from", `${DAY}T09:00`);
+    await page.fill("#to", `${DAY}T12:00`);
+    await page.locator("#to").press("Enter");
+    await page.getByRole("button", { name: "Replay", exact: true }).click();
+    const place = page.locator('input[type="range"]');
+    const most = Number(await place.getAttribute("max"));
+    await place.fill(String(most * 0.56));
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(ROOT, "docs", "replay.png") });
   } finally {
     await browser.close();
   }

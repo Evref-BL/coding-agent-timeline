@@ -108,11 +108,13 @@ function noting(): void {
 }
 
 const quantile = (all: number[], q: number) => [...all].sort((a, b) => a - b)[Math.floor((all.length - 1) * q)];
-const report = (what: string, all: number[], within: number) =>
+const report = (what: string, all: number[], within: number) => {
+  if (!all.every((x) => x <= within)) process.exitCode = 1;
   console.log(
     `${what}: ${all.filter((x) => x <= within).length} of ${all.length} within ${within} s; ` +
       `median ${quantile(all, 0.5).toFixed(2)} s, 95 % ${quantile(all, 0.95).toFixed(2)} s, most ${Math.max(...all).toFixed(2)} s`,
   );
+};
 
 async function timing(): Promise<void> {
   const events = Number(args.events);
@@ -245,6 +247,7 @@ async function compare(seen: Seen, since: number, machine: LiveMachine): Promise
   console.log(
     `calls: ${a.length} on the live page, ${b.length} in the timeline, ${a.length - only(a, b).length} the same`,
   );
+  if (only(a, b).length || only(b, a).length) process.exitCode = 1;
   for (const k of only(a, b)) console.log(`  the live page alone: ${k}`);
   for (const k of only(b, a)) console.log(`  the timeline alone:  ${k}`);
   // Their order: each session's, by their times, which both give to the second.
@@ -254,7 +257,9 @@ async function compare(seen: Seen, since: number, machine: LiveMachine): Promise
     return JSON.stringify([...of].sort(([a], [b]) => (a < b ? -1 : 1)));
   };
   const shownInOrder = shown.sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0)).map((x) => x.key);
-  console.log(`their order: ${order(shownInOrder) === order(timeline) ? "the same" : "not the same"}`);
+  const same = order(shownInOrder) === order(timeline);
+  if (!same) process.exitCode = 1;
+  console.log(`their order: ${same ? "the same" : "not the same"}`);
 }
 
 /** A process's memory, in megabytes, and processor time, in seconds. */

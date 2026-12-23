@@ -2,8 +2,9 @@
 
 Three tools in `scripts/probe/` look at the page as a change leaves it: a
 page as large as asked, what a change does to what the page shows, and how
-long the page takes to do what a user does most. They open made-up pages
-only, and are not in the package. The browser is the page tests' own:
+long the page takes to do what a user does most. A fourth looks at the
+[live page](live-page.md). They open made-up pages only, and are not in the
+package. The browser is the page tests' own:
 `npx playwright install --only-shell chromium` installs it once.
 
 ## A generated page
@@ -96,3 +97,25 @@ that waits for the typing to pause: the work, not the wait.
 Each figure, in milliseconds, is the median of `--runs` runs, with the least
 and the most beside it. A first run warms the browser up and is not counted;
 the refs then take turns going first.
+
+## The live page
+
+```sh
+npm run probe:live -- watch --sessions 20    # serves it, to look at, until stopped
+npm run probe:live -- timing --events 200    # how soon each event shows
+npm run probe:live -- soak --minutes 20      # its memory and processor time
+```
+
+Each makes up a machine whose sessions of Claude Code and Codex write their
+transcripts line by line as it runs, with a plugin whose databases they use.
+
+- `watch` keeps the sessions at work at the `--pace` given, in seconds from
+  one event to the next.
+- `timing` notes when each line is written and when a browser shows it. It
+  then builds the timeline of the same time, compares the calls that both
+  show, and names each difference. It exits with 1 when an event shows late
+  or a call differs.
+- `soak` runs the command itself with 20 sessions that write as fast as real
+  ones do, one of them in a transcript of `--start` megabytes. It prints the
+  memory of the server and of the page as time goes, the processor time with
+  a page open and with none, and how the command ends.

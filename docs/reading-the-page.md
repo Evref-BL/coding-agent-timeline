@@ -619,6 +619,8 @@ calls go to, such as Pharo images, the calls that run, and what was just said.
 The counts and the legend give it their room. It is the picture of the
 [film](#save-it-as-a-film).
 
+![The replay of a morning, stopped at 10:30: three sessions and two subagents with the call each one runs, the commits made so far, what was just said, and the whole range below with the place in it.](replay.png)
+
 - The button opens it at the start of the range. Point at the timeline and
   press P to open it at that moment.
 - **Play** goes on from there to the end of the range. Waits are cut short, as

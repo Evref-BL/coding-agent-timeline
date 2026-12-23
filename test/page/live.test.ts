@@ -227,6 +227,8 @@ for (const colorScheme of ["light", "dark"] as const)
     await expect(page.locator(".card")).toHaveCount(20);
     const stage = await page.locator(".stage").evaluate((e) => [e.scrollHeight, e.clientHeight]);
     expect(stage[0]).toBeLessThanOrEqual(stage[1]);
+    // The room test/live-layout.test.ts counts with, without its margins.
+    expect(stage[1]).toBe(563 + 16);
     const page_ = await page.evaluate(() => {
       const e = document.documentElement;
       return [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight];
