@@ -2,7 +2,7 @@
 // and whether they failed.
 import type { Call } from "../lib/now.ts";
 import { runs } from "../lib/now.ts";
-import { actorOf, calls, clock, link, only, resources, show } from "./state.ts";
+import { actorOf, calls, clock, link, names, only, show } from "./state.ts";
 import { touched } from "./touched.ts";
 import { outcome } from "./words.ts";
 
@@ -52,8 +52,7 @@ function Row({ c, resource }: { c: Call; resource: string | undefined }) {
 
 export function Calls() {
   const keep = touched.value,
-    shown = keep ? calls.value.filter(keep.call) : calls.value,
-    names = new Map(resources.value.map((r) => [r.id, r.name]));
+    shown = keep ? calls.value.filter(keep.call) : calls.value;
   return (
     <section class="calls" aria-label="Latest calls">
       <table>
@@ -68,7 +67,7 @@ export function Calls() {
         </thead>
         <tbody>
           {shown.map((c) => (
-            <Row key={c.id} c={c} resource={names.get(c.uses ?? "")} />
+            <Row key={c.id} c={c} resource={names.value.get(c.uses ?? "")} />
           ))}
         </tbody>
       </table>

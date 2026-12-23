@@ -14,8 +14,8 @@ import { scene } from "../fixture/live-work.ts";
 
 let dir: string, machine: LiveMachine, undo: () => void, served: Served | null, errors: string[];
 
-const serve = async (port = 0) =>
-  (served = await serveLive({ port, every: 50, cwd: dir, beside: [machine.plugin] })).url;
+const serve = async (port = 0, plugin = machine.plugin) =>
+  (served = await serveLive({ port, every: 50, cwd: dir, beside: [plugin] })).url;
 
 test.beforeEach(({ page }) => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "cat-live-page-"));
@@ -205,6 +205,24 @@ test("a page kept hidden lets the server rest, and is back as it is looked at", 
   machine.claude("shop", "Make the import faster").prompt("Make the import faster");
   await hide(false);
   await expect(page.locator(".card")).toHaveCount(3);
+});
+
+test("what is quiet steps back, behind who works, and resources of one name are told apart", async ({ page }) => {
+  machine.clock = () => Date.now() - 5 * 60_000;
+  const old = machine.claude("reports", "Draw the sales of each week");
+  old.prompt("Draw the sales of each week");
+  old.done("Drawn.");
+  machine.clock = Date.now;
+  const [shop, lab] = [machine.claude("shop", "Round the totals"), machine.codex("lab")];
+  shop.prompt("Round the totals to the cent");
+  lab.prompt("Explain the failing build");
+  const databases = [shop, lab].map((a) => ({ name: "main", key: a.session, running: true, sessions: [a.session] }));
+  await page.goto(await serve(0, { ...machine.plugin, now: () => Promise.resolve({ databases }) }));
+  await expect(page.locator(".resource .name")).toHaveText(["main (lab)", "main (shop)"]);
+  await expect(page.locator(".picture h2")).toHaveText(["shop", "lab", "reports"]);
+  await expect(card(page, "Draw the sales of each week")).toHaveClass(/quiet/);
+  old.prompt("And of each month");
+  await expect(page.locator(".picture h2")).toHaveText(["reports", "shop", "lab"]);
 });
 
 test("an address with a wrong key, or none, says so and shows nothing", async ({ page }) => {

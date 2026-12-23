@@ -5,7 +5,20 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Actor, Resource } from "../lib/now.ts";
 import { between, layout, wire } from "./layout.ts";
 import type { Arrangement, Box, Card, Layout } from "./layout.ts";
-import { PERSON, actorOf, actors, arrived, clock, hosts, key, messages, only, resources, show } from "./state.ts";
+import {
+  PERSON,
+  actorOf,
+  actors,
+  arrived,
+  clock,
+  hosts,
+  key,
+  messages,
+  names,
+  only,
+  resources,
+  show,
+} from "./state.ts";
 import type { Message, Shown } from "./state.ts";
 import { touched } from "./touched.ts";
 import { callInWords, resourceInWords, saidBy, since, standingInWords } from "./words.ts";
@@ -17,7 +30,7 @@ export const timelineOf = (session: string): string =>
   `timeline/${encodeURIComponent(session)}/#${new URLSearchParams({ key })}`;
 
 /** The sessions in the picture, those of a project together, in the order
- * they came; and each one's subagents. */
+ * they came, the projects where all is quiet last; and each one's subagents. */
 function sessions(): { cards: Card[]; subagents: Map<string, Shown[]> } {
   const all = [...actors.value.values()],
     keep = touched.value;
@@ -34,7 +47,8 @@ function sessions(): { cards: Card[]; subagents: Map<string, Shown[]> } {
       subagents: (subagents.get(s.actor.id) ?? []).map((x) => x.actor.id),
       quiet: s.quiet && !subagents.get(s.actor.id)?.some((x) => x.is === "works" || x.is === "asks"),
     }));
-  const projects = [...new Set(cards.map((c) => c.project))];
+  const awake = new Set(cards.filter((c) => !c.quiet).map((c) => c.project));
+  const projects = [...new Set([...awake, ...cards.map((c) => c.project)])];
   return { cards: projects.flatMap((p) => cards.filter((c) => c.project === p)), subagents };
 }
 
@@ -130,6 +144,7 @@ function SessionCard({ s, box, all, subagents }: { s: Shown; box: Box; all: Layo
 
 function ResourceBox({ r, box, low, using }: { r: Resource; box: Box; low: boolean; using: Shown[] }) {
   const at = clock.value,
+    name = names.value.get(r.id)!,
     calls = using.flatMap((s) => s.calls.filter((c) => c.uses === r.id)).sort((a, b) => a.t - b.t),
     words = resourceInWords(r, calls, at);
   return (
@@ -139,11 +154,11 @@ function ResourceBox({ r, box, low, using }: { r: Resource; box: Box; low: boole
       style={place(box)}
       data-id={r.id}
       aria-pressed={only.value === r.id}
-      aria-label={`${r.name}, ${words}`}
-      title={`${r.name}\n${words}`}
+      aria-label={`${name}, ${words}`}
+      title={`${name}\n${words}`}
       onClick={() => show(only.value === r.id ? null : r.id)}
     >
-      <span class="name">{r.name}</span>
+      <span class="name">{name}</span>
       {!low && <span class="text">{words}</span>}
       {low && calls.length > 0 && <span class="time">{since(calls[0], at)}</span>}
     </button>

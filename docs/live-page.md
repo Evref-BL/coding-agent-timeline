@@ -24,15 +24,17 @@ with Ctrl+C.
   name, its host, the call that runs and for how long, and what was said
   last. Its subagents are lines in the card.
 - **You and the resources are in the middle.** A line joins a resource to each
-  session that used it. The line is blue while a call runs there.
+  session that used it. The line is blue while a call runs there. Two
+  resources of the same name show the project that uses them.
 - **A message is seen to go**: a prompt from you to a session, a call from an
   agent to a resource and its answer back, and a message from one agent to
   another. If your system asks for less motion, the message shows without
   moving.
 - **The dot says what an agent does.** Blue: it works. Orange: it waits for
   your answer. Grey: it rests, or what it does is not known.
-- **What is quiet steps back.** A session at rest for a minute takes one line.
-  It leaves the page 20 minutes after its last record, and a subagent leaves
+- **What is quiet steps back.** A session at rest for a minute takes one line,
+  and a project where all is quiet goes after the others.
+  A session leaves the page 20 minutes after its last record, and a subagent leaves
   after two minutes. A session comes back when it works again.
 
 ## How many sessions fit

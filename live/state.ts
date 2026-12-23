@@ -74,6 +74,19 @@ export const resources = computed(() =>
   Object.values(held.value.now.resources).sort((a, b) => (a.name + a.id < b.name + b.id ? -1 : 1)),
 );
 
+/** What the resources are called, by id: those of one name, as two projects
+ * may have, with a project that uses each. */
+export const names = computed((): Map<string, string> => {
+  const count = new Map<string, number>();
+  for (const { name } of resources.value) count.set(name, (count.get(name) ?? 0) + 1);
+  return new Map(
+    resources.value.map((r) => {
+      const project = count.get(r.name)! > 1 && r.sessions.map((s) => actorOf(s)?.project).find(Boolean);
+      return [r.id, project ? `${r.name} (${project})` : r.name];
+    }),
+  );
+});
+
 /** An agent, whether or not it left. */
 export const actorOf = (id: string): Actor | undefined => held.value.now.actors[id];
 

@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { runs } from "../lib/now.ts";
 import { Calls } from "./calls.tsx";
-import { actorOf, actors, calls, clock, key, link, only, resources, show, start } from "./state.ts";
+import { actorOf, actors, calls, clock, key, link, names, only, resources, show, start } from "./state.ts";
 import { Stage, timelineOf } from "./stage.tsx";
 import { count } from "./words.ts";
 
@@ -44,7 +44,7 @@ function Kept() {
   const id = only.value;
   if (id === null) return null;
   const resource = resources.value.find((r) => r.id === id),
-    name = resource?.name ?? actorOf(id)?.name;
+    name = names.value.get(id) ?? actorOf(id)?.name;
   return (
     <div class="kept">
       <span class="text">
