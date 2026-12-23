@@ -343,6 +343,58 @@ describe("Two homes of Claude Code", () => {
     assert.match(said(["show", ref, ...chosen([second])]), /scale two/);
   });
 
+  test(
+    "open a session that one home's copy cannot give from the other's, and name the file not read",
+    { skip: process.platform === "win32" || process.getuid?.() === 0 },
+    () => {
+      const [a, b] = ["closed", "open"].map((d) => path.join(tmp, d));
+      const sid = id(20);
+      const lines = session(sid, shop)
+        .prompt("2026-12-03T09:00:00.000Z", "Weigh the figs")
+        .ran("2026-12-03T09:00:10.000Z", "toolu_two1", "Bash", { command: "scale" }, "2 kg").lines;
+      for (const home of [a, b]) put(file(home, shop, sid), lines);
+      put(
+        path.join(b, "projects", folderOf(shop), sid, "subagents", "agent-two.jsonl"),
+        session(sid, shop, { tag: "s" }).prompt("2026-12-03T09:00:11.000Z", "Weigh one", {
+          isSidechain: true,
+          agentId: "two",
+        }).lines,
+      );
+      const [shut, whole] = [file(a, shop, sid), file(b, shop, sid)];
+      const page = answered<ResolveAnswer>(["resolve", `claude:${sid}/toolu_two1`, ...chosen([b])]).page!;
+      fs.chmodSync(shut, 0);
+      try {
+        for (const ref of ["", "/#1", "/toolu_two1", "/agent-two", page.slice(`claude:${sid}`.length)].map(
+          (r) => `claude:${sid}${r}`,
+        ))
+          for (const homes of [
+            [a, b],
+            [b, a],
+          ]) {
+            const { unreadable, ...rest } = answered<ResolveAnswer>(["resolve", ref, ...chosen(homes)]);
+            assert.deepEqual(rest, answered<ResolveAnswer>(["resolve", ref, ...chosen([b])]), ref);
+            assert.deepEqual(unreadable, [shut], ref);
+            const shown = answered<{ unreadable?: string[] }>(["show", ref, ...chosen(homes)]);
+            assert.deepEqual(shown, { ...answered<object>(["show", ref, ...chosen([b])]), unreadable: [shut] }, ref);
+          }
+        const out = path.join(tmp, "half-read.html");
+        const made = run(["report", "--session", sid, "--out", out, ...chosen([a, b])]);
+        assert.equal(made.status, 0, made.stderr);
+        assert.match(made.stderr, /not read: 1 transcript \(EACCES\)/);
+        const list = run(["report", ...chosen([a, b])]);
+        assert.match(list.stdout, /Weigh the figs/);
+        assert.doesNotMatch(list.stdout, /could not be read/);
+        fs.chmodSync(whole, 0);
+        for (const ref of [`claude:${sid}`, `claude:${sid}/toolu_two1`]) {
+          const none = answered<Missing>(["show", ref, ...chosen([a, b])]);
+          assert.deepEqual([none.error, none.files?.toSorted()], ["unreadable", [shut, whole].sort()], ref);
+        }
+      } finally {
+        for (const f of [shut, whole]) fs.chmodSync(f, 0o644);
+      }
+    },
+  );
+
   test("keep a project's and a folder's scope", () => {
     const here = answered<CallsAnswer>(["calls", "--limit", "100", ...both()]);
     const { toolu_other1: _, ...rest } = known(["first", "second"]);

@@ -1515,7 +1515,8 @@ const wholeOf = (asked: SessionSource): string[] =>
  * Reads a session, and one of its subagents' transcripts, handing the
  * records to `sink` and to `firsts`: the subagent's whole, or the session's
  * own where `full` and none is given, and of the others only what places the
- * rest.
+ * rest. Answers what was read, and the transcripts not read, as `unreadOf`
+ * tells them.
  */
 function readSession(
   src: SessionSource,
@@ -1523,7 +1524,7 @@ function readSession(
   sink: { add: (r: SourceRecord) => void },
   full: boolean,
   firsts: Firsts,
-): Read {
+): Read & { unread: string[] } {
   const asked = narrowed(src, part);
   const whole = new Set(part || full ? wholeOf(asked) : []);
   const got = readAll(
@@ -1534,14 +1535,27 @@ function readSession(
     },
     (loc) => whole.has(loc),
   );
-  for (const loc of locatorsOf(asked))
-    if (got.failed.has(loc))
+  return { ...got, unread: unreadOf(asked, part, got) };
+}
+
+/** The transcripts of a session narrowed to `part` that could not be read,
+ * where another copy of each was, in another home; a NotFound where none was. */
+function unreadOf(asked: SessionSource, part: SubagentSource | null, { failed }: Read): string[] {
+  const copies = copiesOf(asked);
+  const each = [copies.map((c) => c.locator)];
+  if (part) each.push(copies.flatMap((c) => c.subagents.map((a) => a.locator)));
+  const unread = each.flatMap((files) => {
+    const shut = files.filter((f) => failed.has(f));
+    if (shut.length && shut.length === files.length)
       throw new NotFound({
-        ref: refOf(src.host, src.id, part?.id ?? ""),
+        ref: refOf(asked.host, asked.id, part?.id ?? ""),
         error: "unreadable",
-        message: `the transcript of session ${src.id}${part ? `'s subagent ${part.id}` : ""} is here and cannot be read: ${got.failed.get(loc)}`,
+        message: `the transcript of session ${asked.id}${part ? `'s subagent ${part.id}` : ""} is here and cannot be read: ${failed.get(shut[0])}`,
+        files: shut,
       });
-  return got;
+    return shut;
+  });
+  return [...new Set(unread)];
 }
 
 /** What a reference names, found: the session, its subagent where it names
@@ -1557,6 +1571,8 @@ interface Located {
   copy: SessionSource | null;
   /** The other transcripts of its session that hold the record too. */
   also?: string[];
+  /** Those that could not be read. */
+  unread?: string[];
 }
 
 /** Finds what a reference names, among this machine's sessions or a
@@ -1648,7 +1664,11 @@ function amongCopies(src: SessionSource, look: Looking): Located {
       if (!(e instanceof NotFound)) throw e;
       missing.push(e);
     }
-  if (!got.length) throw missing.find((e) => e.missing.error === "unreadable") ?? missing[0];
+  const shut = missing.filter((e) => e.missing.error === "unreadable");
+  // A copy without the subagent asked for was not read; whether it could be.
+  const closed = copiesOf(src).flatMap((c) => (readable(c.locator) ? [] : [c.locator]));
+  const unread = [...new Set([...shut.flatMap((e) => e.missing.files ?? []), ...closed])];
+  if (!got.length) throw shut.length ? new NotFound({ ...shut[0].missing, files: unread }) : missing[0];
   const told = got.map((x) => evidenceOf(x.turn));
   const files = [...new Set(got.map((x) => x.turn.target!.locator))];
   const differ = (values: (string | null)[]) => new Set(values.filter((v) => v !== null)).size > 1;
@@ -1670,7 +1690,12 @@ function amongCopies(src: SessionSource, look: Looking): Located {
   // What the copies say of a start is told together, as calls tells it.
   for (const { turn } of got) if (turn !== best.x.turn) best.x.turn.starts.join(turn.starts);
   const also = files.filter((f) => f !== best.x.turn.target!.locator);
-  return { ...best.x, ...(best.x.src.id === src.id && { src }), ...(also.length && { also }) };
+  return {
+    ...best.x,
+    ...(best.x.src.id === src.id && { src }),
+    ...(also.length && { also }),
+    ...(unread.length && { unread }),
+  };
 }
 
 /** A record in one transcript of its session, or in a subagent's of it. */
@@ -1762,13 +1787,7 @@ function callsOf(src: SessionSource, part: SubagentSource | null): CallRecord[] 
     (r) => r.type === "call" && calls.push(r),
     (loc) => (whole.has(loc) ? callLines(loc) : false),
   );
-  const failed = [...whole].find((loc) => got.failed.has(loc));
-  if (failed)
-    throw new NotFound({
-      ref: refOf(src.host, src.id, part?.id ?? ""),
-      error: "unreadable",
-      message: `the transcript of session ${src.id}${part ? `'s subagent ${part.id}` : ""} is here and cannot be read: ${got.failed.get(failed)}`,
-    });
+  unreadOf(asked, part, got);
   return calls;
 }
 
@@ -1893,6 +1912,8 @@ export interface TurnAnswer {
   left?: { before?: number; after?: number; chars?: number };
   /** The fork whose copy was read, where the record's own transcript is gone. */
   copy?: string;
+  /** The transcripts of its session, in other homes, that could not be read. */
+  unreadable?: string[];
 }
 
 /** What show answers for a session or a subagent: its turns, by their
@@ -1908,6 +1929,8 @@ export interface OutlineAnswer {
   items: Item[];
   subagents?: string[];
   left?: { turns?: number; subagents?: number };
+  /** The transcripts of the session, in other homes, that could not be read. */
+  unreadable?: string[];
 }
 
 // What show gives a text at least, the record's, the prompt's and the final
@@ -1941,7 +1964,7 @@ export function show(
  * the last, then those next to them, as many as `size` holds. */
 function outline(at: Located, size: number): OutlineAnswer {
   const o = new Outline(at.src.id, at.agent);
-  const { sessions } = readSession(at.src, at.part, o, false, at.firsts);
+  const { sessions, unread } = readSession(at.src, at.part, o, false, at.firsts);
   const s = sessions.get(at.src.id);
   if (s && !at.part)
     settleEnds(
@@ -1963,6 +1986,7 @@ function outline(at: Located, size: number): OutlineAnswer {
     end: stamp(at.part ? Math.max(fileTime(at.part.locator), ...times) : lastActive(s ?? null, at.src)),
     turns: o.turns.length,
     ...(!at.agent && s?.fork && { fork: refOf(host, s.fork.session) }),
+    ...(unread.length && { unreadable: unread }),
     items: [],
     ...(shownSubs.length && { subagents: shownSubs }),
   };
@@ -2131,6 +2155,7 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
     ...(turn.id === null && turn.turns > 1 && { turns: turn.turns }),
     items: [],
     ...(at.copy && { copy: refOf(host, at.copy.id) }),
+    ...(at.unread && { unreadable: at.unread }),
   };
   const must = [...new Set([target, prompt, finalAt].filter((i) => i >= 0 && i < drafts.length))];
   const near: number[] = [];
@@ -2269,8 +2294,9 @@ export interface ResolveAnswer {
   line?: number;
   copy?: string;
   /** The other transcripts of its session that hold it, where its homes hold
-   * several. */
+   * several, and those that could not be read. */
   also?: string[];
+  unreadable?: string[];
 }
 
 /** The file a locator is of: a records file holds its subagents' records. */
@@ -2284,16 +2310,18 @@ export function resolve(given: string, o: Place = {}): ResolveAnswer | Missing {
     const redact = secretsRedactor();
     if (!at.turn) {
       const o = new Outline(at.src.id, at.agent);
-      const { sessions } = readSession(at.src, at.part, o, false, at.firsts);
+      const { sessions, unread } = readSession(at.src, at.part, o, false, at.firsts);
       const s = sessions.get(at.src.id);
+      const [file, ...also] = wholeOf(narrowed(at.src, at.part)).filter((f) => !unread.includes(f));
       return {
         ref: refOf(host, at.src.id, at.agent),
         type: at.agent ? "subagent" : "session",
         project: s?.project ?? "",
         title: at.firsts.title(s, at.src.id, redact),
         turns: o.turns.length,
-        file: fileOf(at.part ? at.part.locator : at.src.locator),
-        ...(at.src.copies && { also: wholeOf(narrowed(at.src, at.part)).slice(1) }),
+        file: fileOf(file),
+        ...(also.length && { also }),
+        ...(unread.length && { unreadable: unread }),
       };
     }
     const t = at.turn.target!;
@@ -2334,6 +2362,7 @@ export function resolve(given: string, o: Place = {}): ResolveAnswer | Missing {
       line: t.line,
       ...(at.copy && { copy: refOf(host, at.copy.id) }),
       ...(at.also && { also: at.also }),
+      ...(at.unread && { unreadable: at.unread }),
     };
   });
 }

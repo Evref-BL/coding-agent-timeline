@@ -103,7 +103,9 @@ export function recentSessions(n = 10): RecentSession[] {
     const { sessions, prompts, coverage } = readTranscripts(batch, calls, { exact: false });
     for (const src of batch) {
       const own = new Set(copiesOf(src).map((c) => c.locator));
-      const error = coverage.find((c) => own.has(c.locator) && c.error !== null)?.error ?? null;
+      // One of several homes that hold it is enough.
+      const read = coverage.filter((c) => own.has(c.locator));
+      const error = read.every((c) => c.error !== null) ? (read[0]?.error ?? null) : null;
       if (error !== null) {
         // Its project unread, the end of the host's folder's name.
         found.push({ id: src.id, source: src, project: cutEnd(src.folder, 24), end: src.updated, title: "", error });

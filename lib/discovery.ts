@@ -36,7 +36,8 @@ export interface Missing {
   message: string;
   candidates?: string[];
   copies?: string[];
-  /** The transcripts that hold a record of that id and tell it apart. */
+  /** The transcripts that hold a record of that id and tell it apart, or
+   * those that cannot be read. */
   files?: string[];
 }
 

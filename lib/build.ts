@@ -372,8 +372,10 @@ async function written({
     log(`transcripts: ${read.sessions.size} sessions, ${read.prompts.size} prompts, ${read.calls.size} tool calls`);
   // What could not be read: the session's own transcripts' for a report.
   const covered = session ? coverage.filter((c) => c.session === session.id) : coverage;
-  const unreadable = session && covered.find((c) => c.agent === "" && c.error !== null);
-  if (unreadable) throw new BuildError(`session ${session.id} could not be read: ${unreadable.error}`);
+  // One of several homes that hold it is enough.
+  const own = session ? covered.filter((c) => c.agent === "") : [];
+  if (session && own.length && own.every((c) => c.error !== null))
+    throw new BuildError(`session ${session.id} could not be read: ${own[0].error}`);
   const left = coverageLine(covered);
   if (left) log(left);
 
