@@ -123,7 +123,8 @@ export class Recorder {
         id,
         session,
         host: labelOf(source.host),
-        project: projectOf(source),
+        // Its session's, where it is known: a host may read far to tell it.
+        project: this.now.actors[session]?.project ?? projectOf(source),
         name: "",
         since: t,
         last: t,

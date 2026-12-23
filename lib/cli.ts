@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import v8 from "node:v8";
 import type { ParseArgsOptionsConfig } from "node:util";
 import { filterArg, parseRef } from "./access.ts";
 import { ArgumentError, COMMANDS, answer, isMissing, timeArg } from "./ask.ts";
@@ -640,6 +641,9 @@ async function live(argv: string[]): Promise<number> {
   try {
     const { port } = servedArgs(args);
     const { serveLive, PORT } = await import("./live.ts");
+    // It runs for days on little data. V8 would let the room it gives new
+    // objects grow to tens of megabytes, which it does not give back.
+    v8.setFlagsFromString("--semi-space-growth-factor=1");
     return await serving("live page", port ?? PORT, () =>
       serveLive({ plugins: args.plugin, ...(port !== undefined && { port }) }),
     );

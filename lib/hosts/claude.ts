@@ -244,7 +244,7 @@ function projectOf(source: SessionSource): string | null {
     return null;
   }
   try {
-    const buf = Buffer.allocUnsafe(8 << 20);
+    const buf = Buffer.allocUnsafe(Math.min(8 << 20, Math.max(1 << 16, fs.fstatSync(fd).size)));
     // The line of the first record of its own.
     let from = -1;
     for (let at = 0, n = 0; (n = fs.readSync(fd, buf, 0, buf.length, at)) > 0; at += n - own.length) {

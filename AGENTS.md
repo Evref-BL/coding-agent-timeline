@@ -126,7 +126,9 @@ what a plugin's `now()` tells, into events.
 - A call that a plugin tells is the transcript's once it is written: they are
   matched by their session, the tool's own name and their time.
 - What no record tells is null and shows as not known.
-- What left is dropped: a list or a map that grows with time is a leak.
+- What left is dropped: a list or a map that grows with time is a leak, and so
+  is a transcript still followed. `probe:live -- soak` shows it: its processor
+  time a minute grows with it.
 
 `lib/serve.ts` is what the served pages share: 127.0.0.1, the key, the
 streams. `lib/live.ts` serves the live page, and `lib/page-server.ts` the
