@@ -6,15 +6,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { inWindow, isMissing, numbered, orMissing, personPrompt, scoped } from "./access.ts";
 import type { Found, Scope } from "./access.ts";
-import { discover, neededFor, readAll, readerOf } from "./discovery.ts";
+import { discover, homesChosen, neededFor, readAll, readerOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
 import { BuildError } from "./errors.ts";
 import { packageVersion } from "./package-version.ts";
 import { SESSION_ID } from "./data-rules.ts";
 import { CONTRACT, RECORD_TYPES } from "./record-format.ts";
 import type { RecordLine, SessionLine } from "./record-format.ts";
-import type { SourceRecord } from "./sources.ts";
-import { lacksOf } from "./records.ts";
+import type { HomeRead, SourceRecord } from "./sources.ts";
+import { StartsRead } from "./starts.ts";
+import { UNSAID, lacksOf } from "./records.ts";
 import { firstText, floatText } from "./text.ts";
 
 /** What records answers: the folder written to, how many sessions and
@@ -26,6 +27,8 @@ export interface RecordsAnswer {
   records: number;
   unreadable?: number;
   unnamed?: number;
+  /** The homes of Claude Code chosen, as a scope gives them. */
+  homes?: HomeRead[];
 }
 
 /** Writes each session in scope as `<host>/<id>.jsonl` in the folder `out`,
@@ -50,8 +53,12 @@ export function exportRecords(o: Scope & { out: string }): RecordsAnswer | Missi
   // The prompts each session's person sent, in the window or not: a file
   // that holds part of a session numbers them as the whole session does.
   const sent = new Map<string, Map<string, { t: number; n?: number }>>();
+  // What contradicts a start, in the window or not, a file does not hold: a
+  // call's first record alone, and what a window keeps.
+  const starts = new StartsRead();
   readAll(neededFor(discover(o), new Set(active.keys())), (r) => {
     const s = active.get(r.session);
+    if (s && !r.copied) starts.see(r);
     // A copy keeps its original's session and id, and so its key.
     const key = s && r.type === "message" ? personPrompt(r) : null;
     if (key !== null && r.type === "message") {
@@ -67,7 +74,7 @@ export function exportRecords(o: Scope & { out: string }): RecordsAnswer | Missi
       let name = s.id;
       for (let n = 2; names.has(`${s.host}/${name}`.toLowerCase()); n++) name = `${s.id}.${n}`;
       names.add(`${s.host}/${name}`.toLowerCase());
-      files.set(s.id, (file = new SessionFile(path.join(o.out, s.host, `${name}.jsonl`), s, o, sent)));
+      files.set(s.id, (file = new SessionFile(path.join(o.out, s.host, `${name}.jsonl`), s, o, sent, starts)));
     }
     // A session's records come together: those before are whole.
     if (file !== current) current?.write();
@@ -75,14 +82,19 @@ export function exportRecords(o: Scope & { out: string }): RecordsAnswer | Missi
     file.add(r);
   });
   (current as SessionFile | null)?.write();
+  for (const file of files.values()) file.settle();
+  const homes = homesChosen();
   return {
     out: o.out,
     sessions: files.size,
     records: [...files.values()].reduce((n, f) => n + f.records, 0),
     ...(got.failed.length && { unreadable: got.failed.length }),
     ...(active.size < inScope.length && { unnamed: inScope.length - active.size }),
+    ...(homes && { homes }),
   };
 }
+
+type StartLine = RecordLine & { type: "start" };
 
 /** A session's records file, as it is written. */
 class SessionFile {
@@ -104,6 +116,10 @@ class SessionFile {
    * again, and its first record counts. */
   private readonly calls = new Set<string>();
   private readonly answered = new Set<string>();
+  private readonly started = new Set<string>();
+  /** The starts read of every session, and the calls whose start it wrote. */
+  private readonly starts: StartsRead;
+  private readonly wrote = new Map<string, StartLine>();
   private readonly agents = new Set<string>();
   private readonly window: { since?: number; until?: number };
   /** The prompts each session's person sent, by their ids. */
@@ -117,11 +133,13 @@ class SessionFile {
     session: Found,
     window: { since?: number; until?: number },
     sent: ReadonlyMap<string, ReadonlyMap<string, { t: number; n?: number }>>,
+    starts: StartsRead,
   ) {
     this.file = file;
     this.session = session;
     this.window = window;
     this.sent = sent;
+    this.starts = starts;
     for (const a of session.source.subagents) this.agents.add(a.id);
   }
 
@@ -136,6 +154,12 @@ class SessionFile {
     if (once && id !== undefined) {
       if (once.has(id)) return;
       once.add(id);
+    }
+    if (line.type === "start") {
+      // Written again as the same.
+      const key = [line.agent, line.call, line.t, line.tool].join("\0");
+      if (this.started.has(key)) return;
+      this.started.add(key);
     }
     if (line.type === "usage" && line.response !== undefined) {
       // A response written in parts: the largest of each count.
@@ -157,28 +181,58 @@ class SessionFile {
 
   /** Writes the records added since the last write. */
   write(): void {
+    this.out(() => this.append());
+  }
+
+  /** Takes out the starts written that a record read later contradicts, as
+   * another home's transcript of the session may. */
+  settle(): void {
+    if (![...this.wrote.values()].some(this.contradicted)) return;
+    this.out(() => {
+      const had = fs.readFileSync(this.file, "utf8").split("\n");
+      const kept = had.filter((l) => {
+        const r = l && (JSON.parse(l) as RecordLine);
+        return !r || r.type !== "start" || !this.contradicted(r);
+      });
+      this.records -= had.length - kept.length;
+      fs.writeFileSync(this.file, kept.join("\n"), { mode: 0o600 });
+    });
+  }
+
+  private contradicted = (r: StartLine) => this.starts.contradicted(this.session.id, r.agent ?? "", r.call);
+
+  private out(write: () => void): void {
     try {
-      this.append();
+      write();
     } catch (e) {
       throw new BuildError(`--out: ${(e as Error).message}`);
     }
   }
 
   private append(): void {
+    // A start its records contradict proves nothing, and no line of the file
+    // would say so.
+    const lines = this.lines.filter((l) => l.type !== "start" || !this.contradicted(l));
+    this.records -= this.lines.length - lines.length;
+    this.lines = lines;
+    for (const l of lines) if (l.type === "start") this.wrote.set([l.agent, l.call].join("\0"), l);
     const text = (xs: readonly object[]) => xs.map((x) => JSON.stringify(x) + "\n").join("");
     if (!this.told) {
       const s = this.session.source;
       const covers = readerOf(s).covers(s);
       const lacking = new Set(lacksOf(s, covers));
       this.told = {
-        covers: RECORD_TYPES.filter((t) => covers.includes(t) || (t !== "turn" && !lacking.has(t))),
+        covers: RECORD_TYPES.filter((t) => covers.includes(t) || (!UNSAID.has(t) && !lacking.has(t))),
         lacking,
       };
     }
     // A type its source does not tell whole stays unknown where the file
     // covers it, or holds some of it.
     const { covers, lacking } = this.told;
-    const partial = RECORD_TYPES.filter((t) => lacking.has(t) && (covers.includes(t) || this.types.has(t)));
+    // No host notes every start.
+    const partial = RECORD_TYPES.filter(
+      (t) => (lacking.has(t) || t === "start") && (covers.includes(t) || this.types.has(t)),
+    );
     if (!this.written) {
       fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
       fs.rmSync(this.file, { force: true });
@@ -266,6 +320,8 @@ function lineOf(r: SourceRecord): RecordLine | null {
       const { id, message, turn, cwd, branch } = r;
       return { type: "call", ...base, name: r.name, input: r.input, ...given({ id, message, turn, cwd, branch }) };
     }
+    case "start":
+      return r.call === null ? null : { type: "start", ...base, call: r.call, ...given({ tool: r.tool }) };
     case "result": {
       if (r.call === null) return null;
       const { turn, subagent, run } = r;

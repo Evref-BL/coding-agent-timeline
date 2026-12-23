@@ -20,3 +20,20 @@ what changed up to 0.12.0.
 - A plugin's `now()` can tell the calls that run on a resource, `resourceOf()`
   says which resource a call names, and `RESOURCES` names its types of
   resources for the live page.
+- **`--claude-home DIR`** reads the sessions of another home of Claude Code,
+  such as the folder a second profile keeps in `CLAUDE_CONFIG_DIR`; given
+  again, of each. Every command that reads this machine's sessions takes it,
+  and `mcp` for all its tools. A session that several homes hold is counted
+  once, and so is what the other hosts keep. Without it, the one home Claude
+  Code uses is read, as before. See
+  [several homes of Claude Code](docs/agent-access.md#several-homes-of-claude-code).
+- **How long a call waited to start.** `calls`, `show` and `resolve` tell a
+  call's seconds before and after the start that Claude Code noted, in
+  `beforeStart` and `afterStart`. `starts` counts the calls whose start is
+  known, and those whose is not. `secs` is the whole time, as before. With
+  `--slow` and `--by tool`, `calls` names each tool's longest call, and the
+  retrospective asks for it. See
+  [a call's start](docs/agent-access.md#a-calls-start) and
+  [an example](docs/investigating.md).
+- Records files are of contract 1.4, which adds the `start` of a call. Older
+  files read as before.

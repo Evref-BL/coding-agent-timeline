@@ -16,7 +16,8 @@ import { build, loadPlugins } from "./build.ts";
 import type { PageHolds } from "./build.ts";
 import { ArgumentError, BuildError } from "./errors.ts";
 import { githubUser } from "./forges.ts";
-import type { HostName } from "./sources.ts";
+import { homesChosen } from "./discovery.ts";
+import type { HomeRead, HostName } from "./sources.ts";
 import type { Change } from "./changes.ts";
 import type { Plugin } from "./types.ts";
 import { cacheDir } from "./forge-cache.ts";
@@ -46,6 +47,8 @@ export interface PageAnswer extends PageHolds {
   /** With a repository, the folders that did not answer a look, whose
    * sessions' calls are on none of its pull requests. */
   unanswered?: string[];
+  /** The homes of Claude Code chosen, as every answer's scope gives them. */
+  homes?: HomeRead[];
 }
 
 /** What the page's file is named for: its repository or project, and its
@@ -55,6 +58,7 @@ function nameOf(o: PageOptions, cwd: string, changes?: readonly Change[]): { id:
   const scope = {
     repo: o.repo?.trim().toLowerCase(),
     records: o.records,
+    homes: o.records ? undefined : (homesChosen()?.map((h) => h.home) ?? undefined),
     all: o.all || undefined,
     project: o.project,
     session: o.session,
@@ -140,6 +144,7 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
       },
     },
   });
+  const homes = o.records ? null : homesChosen();
   // The address marks them too: a page written again, which its reader
   // opened already, marks what it was asked to mark anew.
   const marks = (o.marks ?? []).map((r) => `mark=${encodeURIComponent(r)}`).join("&");
@@ -149,6 +154,7 @@ export async function page(o: PageOptions): Promise<PageAnswer | Missing> {
     from: stamp(held[0]),
     to: stamp(held[1]),
     ...holds,
+    ...(homes && { homes }),
     ...(unanswered.length && { unanswered }),
   };
 }

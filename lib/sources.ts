@@ -49,6 +49,33 @@ export interface SessionSource {
    * read; else all are, and where a host keeps them in the session's own
    * file, those found since too. */
   narrowed?: true;
+  /** Where its history is in several transcripts, as one copied to another
+   * of the host's homes: each, whole or gone on by itself since, this
+   * source's own first. `subagents` and `updated` are then of them all. */
+  copies?: readonly SessionSource[];
+}
+
+/** The transcripts a session is read from, each as a source of its own: its
+ * copies, with the subagents it is narrowed to, or itself. */
+export function copiesOf(s: SessionSource): SessionSource[] {
+  if (!s.copies) return [s];
+  if (!s.narrowed) return [...s.copies];
+  const kept = new Set(s.subagents.map((a) => a.id));
+  return s.copies.map((c) => ({ ...c, subagents: c.subagents.filter((a) => kept.has(a.id)), narrowed: true }));
+}
+
+/** The transcripts of a session, its own and its subagents', of each copy. */
+export const locatorsOf = (s: SessionSource): string[] =>
+  copiesOf(s).flatMap((c) => [c.locator, ...c.subagents.map((a) => a.locator)]);
+
+/** A home of a host's that a person asked to be read, and what is there: how
+ * many sessions, how many of them another home asked for holds too, and why
+ * it, or some of it, could not be read. */
+export interface HomeRead {
+  home: string;
+  sessions: number;
+  shared?: number;
+  error?: string;
 }
 
 /** A subagent's transcript: the subagent's id in its session, where, and the
@@ -235,6 +262,18 @@ export interface ResultRecord extends RecordBase {
   untold?: true;
 }
 
+/** When the host noted that it started a call it was asked for, where it
+ * writes one: after the request, whatever it waited for in between, which it
+ * does not say. A host may write it before the call's own line, and write
+ * none for many calls: none says nothing of the call. */
+export interface StartRecord extends RecordBase {
+  type: "start";
+  /** The call it started, by its id. */
+  call: string | null;
+  /** The tool it names; null where it names none. */
+  tool: string | null;
+}
+
 /** What a usage record's counts are of: one model response whole, one so far,
  * as a response written in parts repeats them, growing, or the session so far. */
 export type UsageScope = "response" | "response-so-far" | "session-so-far";
@@ -318,7 +357,15 @@ export interface LinkRecord extends RecordBase {
 
 /** A record, as a reader hands it on. */
 export type SourceRecord =
-  TurnRecord | MessageRecord | CallRecord | ResultRecord | UsageRecord | CompactionRecord | ApiErrorRecord | LinkRecord;
+  | TurnRecord
+  | MessageRecord
+  | CallRecord
+  | StartRecord
+  | ResultRecord
+  | UsageRecord
+  | CompactionRecord
+  | ApiErrorRecord
+  | LinkRecord;
 
 /** What was read of a transcript, and what of it was not. */
 export interface Coverage {
@@ -477,13 +524,20 @@ export interface SourceReader {
   host: HostName;
   /** The host's name, as a person reads it. */
   label: string;
-  /** Where the host keeps its sessions on this machine. */
-  home(): string;
-  /** The folders it writes its sessions in as they run, under `home`; all of
-   * `home` unless given. */
+  /** Where the host keeps its sessions on this machine: its one place, or
+   * that of each home chosen. */
+  homes(): string[];
+  /** Reads these homes of the host in place of the one it uses; null for
+   * that one again. A host without it has one home. */
+  choose?(homes: readonly string[] | null): void;
+  /** What the last `discover` found in each home chosen; null where none
+   * was. */
+  chosen?(): HomeRead[] | null;
+  /** The folders it writes its sessions in as they run, under `homes`; all
+   * of them unless given. */
   writes?(): string[];
-  /** The sessions under `home`, the host's own unless given, the last
-   * changed first. */
+  /** The sessions under `home`, or under each of `homes` where none is
+   * given, the last changed first, each session once: see `copies`. */
   discover(home?: string): SessionSource[];
   /** Whether a session found may have started in the folder `dir` or one
    * under it, as far as discovery tells: true for each that did, but one the

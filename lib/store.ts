@@ -43,7 +43,7 @@ import { compareStrings } from "./text.ts";
 export const CACHE_ENV = "CODING_AGENT_TIMELINE_CACHE";
 
 /** The shape of the store's tables. A store of another is made anew. */
-const FORMAT = 6;
+const FORMAT = 7;
 /** How much of the transcripts is read before what they hold is kept: a
  * first read that is stopped goes on from there, and holds no more. */
 const READ = 2 ** 30;
@@ -1196,13 +1196,14 @@ function gathered(
   }
 
   // What is kept of the host's sessions that are gone is dropped, below its
-  // home: a session given may be of another.
-  const home = path.join(reader.home(), path.sep);
+  // homes read: a session given may be of another, and what is kept of a
+  // home not read now stays for when it is.
+  const homes = reader.homes().map((home) => path.join(home, path.sep));
   const there = new Set([...filesOf.values()].flat());
   const forget = () => {
     if (!keeps) return;
     try {
-      s.forget(reader.host, (p) => p.startsWith(home) && !there.has(p) && !found.has(p));
+      s.forget(reader.host, (p) => homes.some((home) => p.startsWith(home)) && !there.has(p) && !found.has(p));
     } catch {
       // Dropped the next time.
     }

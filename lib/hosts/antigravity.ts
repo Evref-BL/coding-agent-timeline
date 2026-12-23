@@ -743,7 +743,7 @@ function read(
 export const antigravity: SourceReader = {
   host: "antigravity",
   label: "Antigravity",
-  home,
+  homes: () => [home()],
   writes: () => [path.join(home(), "brain")],
   discover,
   // A conversation's project is the folder it worked in.

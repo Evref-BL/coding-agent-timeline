@@ -282,6 +282,7 @@ describe("the MCP server", () => {
             "out",
             "project-env",
             "records",
+            "claude-home",
             "port",
             "follow",
           ].includes(option),
@@ -396,6 +397,7 @@ describe("the retrospective prompt", () => {
       /^3\. Each finding has a severity: `problem`, [^\n]*; `warning`, [^\n]*; `good`, where the records show that a tool served the work/m,
       /^4\. The verdict of a tool, of cost or of a criterion is the severity of its most severe finding[^\n]*: `problem`, then `warning`, then `good`\. Never give a verdict [^\n]*without the findings it comes from/m,
       /^5\. What the records cannot tell[^\n]*is `no signal`, never a `warning` or a `problem`\. A criterion with no finding has the verdict `no signal`/m,
+      /^6\. A call's seconds [^\n]*do not show that its tool or its server was slow\.[^\n]*not known, not a wait of 0\.[^\n]*overlap/m,
       /^Report the criteria first\.[^\n]*verdict and the numbers of the findings it comes from\.[^\n]*, the worst verdict first\.[^\n]*severity\.[^\n]*cause, with the reference that shows it, or say that you guess it\.[^\n]*End with what the records could not tell\./m,
       /^Then ask the person which findings to act on\./m,
     ];
@@ -424,7 +426,9 @@ describe("the retrospective prompt", () => {
       for (const c of callsOf(scope)) {
         const { text, error } = await call(client, c.tool, c.args);
         assert.equal(error, false, `${c.tool} ${JSON.stringify(c.args)}: ${text}`);
-        assert.ok((JSON.parse(text) as { rows: unknown[] }).rows.length > 0, `${c.tool} ${JSON.stringify(c.args)}`);
+        // Only some of these sessions have slow calls.
+        const { rows } = JSON.parse(text) as { rows: unknown[] };
+        assert.ok(rows.length > 0 || (c.args.slow && !scope.all), `${c.tool} ${JSON.stringify(c.args)}`);
       }
   });
 

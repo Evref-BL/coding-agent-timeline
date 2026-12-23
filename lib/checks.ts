@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { shellOf } from "./calls.ts";
+import { homesChosen } from "./discovery.ts";
 import { BuildError } from "./errors.ts";
 import { UNKNOWN, touchesOf, type Touched } from "./files.ts";
 import { commandParts, scan, type CommandPart } from "./shell.ts";
@@ -338,11 +339,12 @@ const under = (file: string, folder: string) => {
   return file === dir || file.startsWith(dir + "/") || file.startsWith(dir + "\\");
 };
 
-/** The folders the hosts keep their own files in: Claude Code's, Codex's,
- * Copilot's and Antigravity's. */
+/** The folders the hosts keep their own files in: Claude Code's, those of its
+ * homes chosen included, Codex's, Copilot's and Antigravity's. */
 const hostFolders = () =>
   [
     process.env.CLAUDE_CONFIG_DIR,
+    ...(homesChosen() ?? []).map((h) => h.home),
     process.env.CODEX_HOME,
     process.env.COPILOT_HOME,
     ...[".claude", ".codex", ".copilot", ".gemini"].map((d) => path.join(os.homedir(), d)),

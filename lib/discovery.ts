@@ -2,15 +2,17 @@
 // which of them a session, a reference or a set of sessions needs read. The
 // agent commands, the build and the report command find sessions here alone.
 import fs from "node:fs";
-import path from "node:path";
 import { READERS } from "./hosts/index.ts";
 import { isPageSource, pageReader, readPage } from "./page-source.ts";
 import { findRecords, isRecordsSource, recordsReader } from "./records.ts";
+import { copiesOf, locatorsOf } from "./sources.ts";
 import { readStored } from "./store.ts";
 import type { Tail } from "./follow.ts";
 import type {
+  HomeRead,
   HostName,
   LineSelection,
+  ReadResult,
   Session,
   SessionSource,
   SourceReader,
@@ -25,7 +27,8 @@ export const refOf = (host: HostName, session: string, agent = "", id = "") =>
 
 /** An answer for what cannot be found, and why: `absent`, no transcript of
  * that session on this machine; `no-record`, its session holds no record of
- * that id; `ambiguous`, the start of an id that several sessions share;
+ * that id; `ambiguous`, the start of an id that several sessions share, or
+ * a record that copies of its session's transcript tell differently;
  * `unreadable`, its transcript is here and cannot be read. */
 export interface Missing {
   ref: string;
@@ -33,6 +36,9 @@ export interface Missing {
   message: string;
   candidates?: string[];
   copies?: string[];
+  /** The transcripts that hold a record of that id and tell it apart, or
+   * those that cannot be read. */
+  files?: string[];
 }
 
 /** A Missing, thrown by what reads a scope and caught by the operation. */
@@ -47,9 +53,32 @@ export class NotFound extends Error {
 /** Each host's sessions on this machine, the last changed first. */
 export function discoverAll(): SessionSource[] {
   return Object.values(READERS)
-    .flatMap((r) => r.discover(r.home()))
+    .flatMap((r) => r.discover())
     .sort((a, b) => b.updated - a.updated);
 }
+
+let claudeHomes: readonly string[] | null = null;
+
+/** Reads these homes of Claude Code in place of the one it uses here, as a
+ * person asked; null for that one again. Everything that finds sessions here
+ * then finds theirs. */
+export function chooseClaudeHomes(homes: readonly string[] | null): void {
+  claudeHomes = homes;
+  READERS.claude.choose!(homes);
+}
+
+/** The homes chosen, as they were given, for a thread of this process to read
+ * the same; null where none was. */
+export const claudeHomesGiven = (): readonly string[] | null => claudeHomes;
+
+/** Of each home chosen, what the last look found there; null where none was
+ * chosen. */
+export const homesChosen = (): HomeRead[] | null =>
+  Object.values(READERS).reduce((got: HomeRead[] | null, r) => got ?? r.chosen?.() ?? null, null);
+
+/** What is not read of the homes chosen, in a line each. */
+export const homesWarnings = (): string[] =>
+  (homesChosen() ?? []).flatMap((h) => (h.error ? [`${h.home} is not read whole: ${h.error}`] : []));
 
 /** Where the sessions read are, where not this machine's hosts: a page of
  * the timeline, or records files, a folder of them or one. */
@@ -77,8 +106,7 @@ export const labelOf = (host: HostName): string => (Object.hasOwn(READERS, host)
 
 /** The sessions of the hosts whose transcripts can be read as they grow, for
  * what looks at the present. */
-export const growing = (): SessionSource[] =>
-  Object.values(READERS).flatMap((r) => (r.tail ? r.discover(r.home()) : []));
+export const growing = (): SessionSource[] => Object.values(READERS).flatMap((r) => (r.tail ? r.discover() : []));
 
 /** The names of those hosts. */
 export const growingHosts = (): string[] => Object.values(READERS).flatMap((r) => (r.tail ? [r.label] : []));
@@ -121,9 +149,10 @@ export function readAll(
   for (const [reader, list] of byReader) {
     // Without the store, a read that takes lean records reads its sessions
     // whole too: what it answers is the same.
-    const got =
-      (lean && stored(reader, list, onRecord)) ||
-      reader.read(list, onRecord ?? (() => {}), lean && reader !== pageReader ? undefined : select);
+    const got = readBy(reader, list, onRecord, {
+      lean,
+      select: lean && reader !== pageReader ? undefined : select,
+    });
     const whole = lean || select === undefined;
     for (const [id, s] of got.sessions) {
       sessions.set(id, s);
@@ -132,6 +161,24 @@ export function readAll(
     for (const c of got.coverage) if (c.error !== null) failed.set(c.locator, c.error);
   }
   return { sessions, failed };
+}
+
+/** Reads one reader's sessions, from the store where `lean` records do. A
+ * session with several transcripts is read from each, and is one: a record
+ * they share is the first's, as a fork's copies are its parent's. */
+export function readBy(
+  reader: SourceReader,
+  list: SessionSource[],
+  onRecord: ((r: SourceRecord) => void) | null,
+  { lean, select, exact }: { lean: boolean; select?: LineSelection; exact?: boolean },
+): Pick<ReadResult, "sessions" | "coverage"> {
+  const each = list.flatMap(copiesOf);
+  const got = (lean && stored(reader, each, onRecord)) || reader.read(each, onRecord ?? (() => {}), select, { exact });
+  for (const s of list) {
+    const read = s.copies && got.sessions.get(s.id);
+    if (read) read.source = s;
+  }
+  return got;
 }
 
 /** What the store gives of a host's sessions, read with every session of
@@ -146,7 +193,7 @@ export function stored(
 ): ReturnType<typeof readStored> {
   if (reader === pageReader || reader === recordsReader || !sources.length || sources.some((s) => s.narrowed))
     return null;
-  const all = reader.discover(reader.home());
+  const all = reader.discover().flatMap(copiesOf);
   const found = new Set(all.map((s) => s.locator));
   if (!sources.every((s) => found.has(s.locator))) return null;
   return readStored(reader, sources, all, onRecord);
@@ -155,7 +202,7 @@ export function stored(
 /** The files these sessions' records name: their own, their subagents', and
  * a Codex thread's later rollouts. */
 export const filesOf = (sources: SessionSource[]): Set<string> =>
-  new Set(sources.flatMap((s) => [s.locator, ...s.subagents.map((a) => a.locator), ...readerOf(s).files(s)]));
+  new Set(sources.flatMap((s) => [...locatorsOf(s), ...readerOf(s).files(s)]));
 
 /** A session as a reference names it: its host, where given, and its id or
  * the start of it, or a Codex thread's short id, the end of it. */
@@ -198,6 +245,15 @@ export function findSource(found: SessionSource[], spec: SessionSpec, given: str
   throw new NotFound(absent(found, spec, given, copies ? forksHolding(found, spec) : []));
 }
 
+/** Where else a session of Claude Code may be: a home not read, or one asked
+ * for that could not be. */
+function homesNote(): string {
+  const chosen = homesChosen();
+  if (!chosen) return ", nor one of another Claude Code home, which --claude-home adds";
+  const bad = chosen.filter((h) => h.error).map((h) => `${h.home} (${h.error})`);
+  return `, nor one of a home not among the ${chosen.length} read${bad.length ? `; not read whole: ${bad.join(", ")}` : ""}`;
+}
+
 // How many forks an answer names, at most.
 const COPIES = 5;
 
@@ -219,7 +275,8 @@ export function absent(found: SessionSource[], ref: SessionSpec, given: string, 
       (found.length
         ? `the oldest here was last active on ${localDay(oldest)}, and the host deletes them after a while;`
         : "there is none here;") +
-      " a session of another machine is not here",
+      " a session of another machine is not here" +
+      (ref.host === undefined || ref.host === "claude" ? homesNote() : ""),
     ...(copies.length && { copies: copies.slice(0, COPIES).map((s) => refOf(s.host, s.id)) }),
   };
 }
@@ -263,10 +320,10 @@ export function forksHolding(found: SessionSource[], ref: SessionSpec): SessionS
     (s) =>
       (ref.host === undefined || s.host === ref.host) &&
       readerOf(s) === READERS[s.host] &&
-      headHolds(s.locator, needle, s.host),
+      copiesOf(s).some((c) => headHolds(c.locator, needle, s.host)),
   );
   if (!candidates.length) return [];
-  const byLocator = new Map(candidates.map((s) => [s.locator, s]));
+  const byLocator = new Map(candidates.flatMap((s) => copiesOf(s).map((c) => [c.locator, s] as const)));
   const holders = new Set<SessionSource>();
   readAll(
     candidates.map((s) => narrowed(s, null)),
@@ -286,8 +343,8 @@ export const narrowed = (src: SessionSource, part: SubagentSource | null): Sessi
 });
 
 /** The sources to read for the sessions of `ids` among those found: a
- * Claude Code session with the others of its folder, which its forks share
- * and whose records they copied; a Codex thread with the threads it was
+ * Claude Code session with the others of its folder, in each home read, which
+ * its forks share and whose records they copied; a Codex thread with the threads it was
  * forked from, up its forks; a session of a records file alone, as it holds
  * no other's records. */
 export function neededFor(found: SessionSource[], ids: ReadonlySet<string>): SessionSource[] {
@@ -297,8 +354,7 @@ export function neededFor(found: SessionSource[], ids: ReadonlySet<string>): Ses
   for (const id of ids)
     for (let s = threads.get(id); s && !chain.has(s.id); s = s.parent ? threads.get(s.parent) : undefined)
       chain.add(s.id);
-  const folders = new Set(
-    found.filter((s) => s.host === "claude" && ids.has(s.id)).map((s) => path.dirname(s.locator)),
-  );
-  return found.filter((s) => (s.host === "claude" ? folders.has(path.dirname(s.locator)) : chain.has(s.id)));
+  const foldersOf = (s: SessionSource) => copiesOf(s).map((c) => c.folder);
+  const folders = new Set(found.filter((s) => s.host === "claude" && ids.has(s.id)).flatMap(foldersOf));
+  return found.filter((s) => (s.host === "claude" ? foldersOf(s).some((f) => folders.has(f)) : chain.has(s.id)));
 }

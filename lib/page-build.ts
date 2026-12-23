@@ -7,7 +7,7 @@ import { parentPort } from "node:worker_threads";
 import { scoped } from "./access.ts";
 import { build, loadPlugins } from "./build.ts";
 import type { PageData } from "./data.ts";
-import { discover, readAll, readerOf } from "./discovery.ts";
+import { chooseClaudeHomes, discover, readAll, readerOf } from "./discovery.ts";
 import { NoSessionError } from "./errors.ts";
 import { githubUser } from "./forges.ts";
 import { keepReads } from "./store.ts";
@@ -25,6 +25,8 @@ export interface BuildAsk {
   plugins: string[];
   depth?: boolean;
   records?: string;
+  /** The homes of Claude Code chosen, which this thread is to read too. */
+  claudeHomes?: readonly string[];
   cwd: string;
   /** The scope, as an agent's command takes it. */
   all?: boolean;
@@ -104,6 +106,7 @@ if (parentPort) {
   let user: string | null | undefined;
   const github = () => (user === undefined ? (user = githubUser()) : user);
   port.on("message", (ask: BuildAsk) => {
+    chooseClaudeHomes(ask.claudeHomes ?? null);
     dataNow(ask, github).then(
       (data) => port.postMessage({ data } satisfies BuildAnswer),
       (e: unknown) => port.postMessage({ problem: e instanceof Error ? e.message : String(e) } satisfies BuildAnswer),

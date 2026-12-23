@@ -26,8 +26,8 @@ agent, `page`, `mcp` and the timeline itself take it.
 ```
 
 The first line is the session. Each other line is a record, in the order
-they were written: a `turn`, a `message`, a tool `call` and its `result`, a
-model request's `usage`, a `compaction`, an `api-error`, or a `link` to a pull
+they were written: a `turn`, a `message`, a tool `call`, its `start` and its
+`result`, a model request's `usage`, a `compaction`, an `api-error`, or a `link` to a pull
 request. [`records.schema.json`](records.schema.json) describes the fields of
 each line, and which are required.
 
@@ -62,6 +62,11 @@ each line, and which are required.
   started it names it in `subagent`. The result of a call that started a
   workflow names its `run`, as each of its agents does in the session's
   `subagents`.
+- **A call's `start`** (since 1.4) says when its host noted that it started
+  the call, which it names by its id in `call`. It may stand before the call's
+  own line. `covers` proves nothing of it: how long a call without one waited
+  is not known. The timeline writes no start that the session's records
+  contradict. See [a call's start](agent-access.md#a-calls-start).
 - **A result whose host does not tell how its command ended**, as when the
   host stopped waiting for it, says `untold: true` (since 1.3): a check it
   ran is unclear.

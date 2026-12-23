@@ -388,7 +388,7 @@ function sessionOf(page: PageRead, i: number): Session {
 export const pageReader: SourceReader = {
   host: "claude",
   label: "Page",
-  home: () => "",
+  homes: () => [],
   discover: () => [],
   mayHaveStartedIn: () => false,
   mayBelongTo: (source, project) => (projectOfSource(source) ?? "").toLowerCase() === project,

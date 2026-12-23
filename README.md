@@ -34,6 +34,8 @@ and the work done in them:
 coding-agent-timeline sessions                       # this folder's sessions, most recent first
 coding-agent-timeline search release notes           # the messages that contain both words
 coding-agent-timeline show claude:6f0c…/toolu_01X…   # the prompt, answer and calls around a reference
+coding-agent-timeline calls --failed --by pattern    # what failed, by its message, each with its newest call
+coding-agent-timeline calls --slow --by tool         # what took long, before and after each call started
 coding-agent-timeline files --file lib/store.ts      # the sessions that changed a file, and what they read first
 coding-agent-timeline cost --since 2026-12-05        # what the work cost
 coding-agent-timeline cost --all --filter host:codex # what the Codex threads cost
@@ -60,7 +62,16 @@ The server also offers a `retrospective` prompt. It looks back at a period,
 a project or a session, finds which tools failed and what cost the most, and
 proposes fixes.
 
-[Agent access](docs/agent-access.md) describes every command and its answer.
+Each command reads the one home that Claude Code uses. If you have several
+profiles, name the home of each:
+
+```sh
+coding-agent-timeline sessions --claude-home ~/.claude --claude-home ~/.claude-work
+```
+
+[Finding what failed and what took long](docs/investigating.md) follows one
+investigation. [Agent access](docs/agent-access.md) describes every command
+and its answer.
 
 ## See it on a page
 
@@ -129,6 +140,9 @@ other tools can add to it.
 
 - [Agent access](docs/agent-access.md): every command, its options and its
   answer, and the MCP server.
+- [Finding what failed and what took long](docs/investigating.md): an example,
+  from choosing the sessions to reading a failure, and what the times cannot
+  say.
 - [Building the page](docs/building-the-page.md): what the build needs, what
   it reads and writes, its settings, and plugins.
 - [Reading the page](docs/reading-the-page.md): each part of the page, the

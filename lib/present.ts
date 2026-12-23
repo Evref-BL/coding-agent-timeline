@@ -21,6 +21,7 @@ import type {
   SourceRecord,
   SubagentSource,
 } from "./sources.ts";
+import { copiesOf, locatorsOf } from "./sources.ts";
 import { projectLabel } from "./transcripts.ts";
 import { brief, cut, isDict, oneLine } from "./text.ts";
 import type { Plugin, ResourceCall, ResourcesNow } from "./types.ts";
@@ -597,8 +598,9 @@ export class Transcripts {
 
   /** Looks for the transcripts to follow. */
   private find(at: number): void {
-    for (const source of growing()) {
-      if (at - source.updated > SILENT.asking) continue;
+    for (const found of growing()) {
+      if (at - found.updated > SILENT.asking) continue;
+      const source = this.latest(found);
       // A session's own transcript is still while a subagent works for it. It
       // is read before theirs: its calls say what each was started for.
       const parts = at - source.updated > SUBAGENT_LOOKED ? [] : source.subagents,
@@ -607,6 +609,17 @@ export class Transcripts {
       this.follow({ source, part: own }, Math.max(source.updated, ...written), at);
       parts.forEach((part, i) => this.follow({ source, part }, written[i], at));
     }
+  }
+
+  /** The transcript a session goes on in, of its copies: the last written.
+   * Those of the others are left. It began with the first of them: a copy
+   * is made after records it holds. */
+  private latest(source: SessionSource): SessionSource {
+    const copies = copiesOf(source);
+    if (copies.length === 1) return source;
+    const last = copies.reduce((a, b) => (b.updated > a.updated ? b : a));
+    for (const c of copies) if (c !== last) for (const locator of locatorsOf(c)) this.open.delete(locator);
+    return { ...last, created: source.created };
   }
 
   private follow(agent: Agent, updated: number, at: number): void {

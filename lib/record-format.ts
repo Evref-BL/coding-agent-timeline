@@ -14,12 +14,22 @@ import { HOST_NAME, SESSION_ID } from "./data-rules.ts";
 /** The version of the contract these records are written in. A minor version
  * adds optional fields, types of record and values; any other change is a
  * major version. */
-export const CONTRACT = "1.3";
+export const CONTRACT = "1.4";
 /** The major version this package reads, whatever the minor. */
 export const CONTRACT_MAJOR = 1;
 
 /** The types of record. */
-export const RECORD_TYPES = ["turn", "message", "call", "result", "usage", "compaction", "api-error", "link"] as const;
+export const RECORD_TYPES = [
+  "turn",
+  "message",
+  "call",
+  "start",
+  "result",
+  "usage",
+  "compaction",
+  "api-error",
+  "link",
+] as const;
 export type RecordType = (typeof RECORD_TYPES)[number];
 
 /** The first time a session can tell of, 2020's start: no coding agent is
@@ -158,6 +168,17 @@ const callLine = z
   })
   .describe("a tool call starting");
 
+const startLine = z
+  .object({
+    type: z.literal("start"),
+    ...base,
+    call: text("the call it started, by its id"),
+    tool: text("the tool's name, as the host noted it").optional(),
+  })
+  .describe(
+    "the host noting that it started a call, at the time it noted it (since 1.4): it may stand before the call's own line; of a call without one, whatever covers names, how long it waited to start is not known",
+  );
+
 const resultLine = z
   .object({
     type: z.literal("result"),
@@ -224,6 +245,7 @@ export const recordLines = {
   turn: turnLine,
   message: messageLine,
   call: callLine,
+  start: startLine,
   result: resultLine,
   usage: usageLine,
   compaction: compactionLine,
@@ -237,6 +259,7 @@ export const recordsLine = z.discriminatedUnion("type", [
   turnLine,
   messageLine,
   callLine,
+  startLine,
   resultLine,
   usageLine,
   compactionLine,

@@ -1006,7 +1006,7 @@ function read(
 export const copilot: SourceReader = {
   host: "copilot",
   label: "Copilot",
-  home,
+  homes: () => [home()],
   writes: () => [path.join(home(), "session-state")],
   discover,
   ...placesBy(cwdOf),

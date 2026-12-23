@@ -9,6 +9,7 @@ import type { ParseArgsOptionsConfig } from "node:util";
 import { filterArg, parseRef } from "./access.ts";
 import { ArgumentError, COMMANDS, answer, isMissing, timeArg } from "./ask.ts";
 import type { Arg, Command, CommandName, Given } from "./ask.ts";
+import { chooseClaudeHomes, claudeHomesGiven, discoverAll, homesWarnings } from "./discovery.ts";
 import { REPORT_PARTS, build, checkEvidence, ensureTemplate, openPage } from "./build.ts";
 import type { Evidence, EvidenceGiven } from "./build.ts";
 import type { LeftOut } from "./data.ts";
@@ -75,6 +76,10 @@ const LIVE_OPTIONS = {
   port: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
+/** What every command that reads this machine's sessions takes, before the
+ * command reads its own: see homesTaken. */
+const HOME = "claude-home";
+const HOME_OPTIONS = { [HOME]: { type: "string", multiple: true } } as const satisfies ParseArgsOptionsConfig;
 const OPEN_OPTIONS = {
   out: { type: "string" },
   open: { type: "boolean" },
@@ -95,7 +100,7 @@ const reportSynopsis = (
 ) => `${command} [--session ID] [--from TIME] [--to TIME] [--keep PARTS]
 ${" ".repeat(indent + command.length + 1)}[--evidence FILE]... [--plugin NAME]... [--out FILE] [--open]`;
 const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [--refresh] [--reuse] [--spans] [--open]
-       ${" ".repeat(TIMELINE.length)} [--records PATH]
+       ${" ".repeat(TIMELINE.length)} [--records PATH | --claude-home DIR...]
        ${reportSynopsis(`${TIMELINE} report`, 7)}
        ${TIMELINE} open FILE [--out FILE] [--open]
        ${TIMELINE} sessions [--all | --project NAME] [--filter QUERY] [--since TIME] [--until TIME] [--limit N]
@@ -131,7 +136,7 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} live [--plugin NAME]... [--port N]
        ${TIMELINE} records --out FOLDER [--all | --project NAME | --session REF] [--filter QUERY]
        ${" ".repeat(TIMELINE.length)}         [--since TIME] [--until TIME]
-       ${TIMELINE} mcp [--project-env NAME] [--records PATH]`;
+       ${TIMELINE} mcp [--project-env NAME] [--records PATH | --claude-home DIR...]`;
 
 /** Text cut into lines of `width` at most, at spaces. */
 const wrap = (text: string, width = 78) =>
@@ -212,6 +217,13 @@ options:
                 file's, instead of this machine's: every command that answers
                 an agent, page and mcp take it too. docs/records.md describes
                 the files, which any tool can write
+  --claude-home DIR
+                read the sessions of this home of Claude Code, such as
+                ~/.claude, instead of the one it uses here; given again, of
+                each. Every command but open takes it, and mcp for all its
+                tools. An answer's scope names each home, how many sessions
+                it holds and why one could not be read. Codex's, Copilot's
+                and Antigravity's sessions are read once, whatever the homes
   -h, --help    show this help
 
 ${reportHelp("report")}
@@ -264,7 +276,8 @@ ${option(
                    1000 at the least)
   resolve REF      what a reference names, and where, or why it cannot be found
   calls            the calls, newest first: each one's reference, tool,
-                   arguments in short, seconds until its result, whether it
+                   arguments in short, seconds until its result, and before
+                   and after its start where the host noted it, whether it
                    failed and why, a check's kind and how it ended, whether
                    it edited the work, and the failed call it makes again
   --tool NAME      calls of this tool only, in any case, * for any end, such
@@ -272,11 +285,13 @@ ${option(
   --args WORDS     calls whose arguments hold every word, matched as search
                    matches them; given again, those holding either
   --who WHO        calls and cost: agent (the session's own) or subagent
-  --failed         only the calls that failed
+  --failed         only the calls that failed; with --by pattern, each form
+                   of failure and its newest call as its example
   --check KIND     calls: only the checks of this kind, test, build, lint or
                    types; may be given again
   --slow           calls: only those of ${SLOW_CALL} seconds or more until their
-                   result, not waiting for the person or for subagents
+                   result, not waiting for the person or for subagents;
+                   with --by, each row's longest call as its example
   --file PATH      calls and files: of this file, by its whole path or the
                    end of one, such as lib/store.ts; may be given again
   --by DIM         count the calls by tool, day, week, hour, session, who,
@@ -430,6 +445,50 @@ async function running(work: () => Promise<void>): Promise<number> {
   }
 }
 
+const tokensOf = (argv: string[]) =>
+  parseArgs({
+    args: argv,
+    options: { ...TIMELINE_OPTIONS, ...REPORT_OPTIONS, ...HOME_OPTIONS },
+    allowPositionals: true,
+    strict: false,
+    tokens: true,
+  }).tokens;
+
+/** Chooses the homes of Claude Code that --claude-home names, whichever the
+ * command, and answers the arguments without them; the one Claude Code uses
+ * here where it names none. An ArgumentError for a value that names none, or
+ * beside what says where the sessions are itself. */
+function homesTaken(argv: string[]): string[] {
+  const tokens = tokensOf(argv);
+  const homes: string[] = [];
+  const taken = new Set<number>();
+  for (const t of tokens) {
+    if (t.kind !== "option" || t.name !== HOME) continue;
+    if (!t.value?.trim() || (!t.inlineValue && t.value.startsWith("-")))
+      throw new ArgumentError("takes a home of Claude Code, a folder such as ~/.claude", HOME);
+    homes.push(t.value);
+    taken.add(t.index);
+    if (!t.inlineValue) taken.add(t.index + 1);
+  }
+  if (homes.length) {
+    const other = tokens.find((t) => t.kind === "option" && ["page", "records", "reuse"].includes(t.name));
+    if (other?.kind === "option")
+      throw new ArgumentError("each say where the sessions are: give one", HOME, other.name);
+    if (tokens.find((t) => t.kind === "positional")?.value === "open")
+      throw new ArgumentError("is not open's: a page holds its sessions", HOME);
+  }
+  chooseClaudeHomes(homes.length ? homes : null);
+  return argv.filter((_, i) => !taken.has(i));
+}
+
+/** Says on stderr which of the homes chosen are not read whole, which no
+ * answer of a command that prints no JSON would say. */
+function warnOfHomes(): void {
+  if (!claudeHomesGiven()) return;
+  discoverAll();
+  for (const w of homesWarnings()) process.stderr.write(`${w}\n`);
+}
+
 /**
  * The timeline's command line: `argv` without node and the script. Answers
  * the exit status.
@@ -437,15 +496,10 @@ async function running(work: () => Promise<void>): Promise<number> {
 export async function main(argv: string[]): Promise<number> {
   let tokens;
   try {
-    ({ tokens } = parseArgs({
-      args: argv,
-      options: { ...TIMELINE_OPTIONS, ...REPORT_OPTIONS },
-      allowPositionals: true,
-      strict: false,
-      tokens: true,
-    }));
+    argv = homesTaken(argv);
+    tokens = tokensOf(argv);
   } catch (e) {
-    return usageError(TIMELINE, argumentProblem(e));
+    return usageError(TIMELINE, e instanceof ArgumentError ? e.worded((a) => `--${a}`) : argumentProblem(e));
   }
   const first = tokens.find((t) => t.kind === "positional");
   if (first?.value === "report") {
@@ -485,6 +539,7 @@ export async function main(argv: string[]): Promise<number> {
   if (positionals.length) return usageError(TIMELINE, `no command ${JSON.stringify(positionals[0])}`);
   if (blank(args.records)) return usageError(TIMELINE, NO_RECORDS);
   return running(async () => {
+    warnOfHomes();
     const page = await build({
       since: args.since,
       github: !args["no-github"],
@@ -503,7 +558,7 @@ const NO_RECORDS = "--records takes a folder of records files, or one file";
 /** The mcp command: serves the agent's commands as MCP tools over stdio,
  * from the folder it runs in, or the folder `--project-env NAME` holds. */
 async function mcp(argv: string[]): Promise<number> {
-  const synopsis = `usage: ${TIMELINE} mcp [--project-env NAME] [--records PATH]`;
+  const synopsis = `usage: ${TIMELINE} mcp [--project-env NAME] [--records PATH | --claude-home DIR...]`;
   let args;
   try {
     ({ values: args } = parseArgs({
@@ -538,7 +593,8 @@ async function mcp(argv: string[]): Promise<number> {
 const MCP_HELP = wrap(
   "Serves the commands that answer an agent's questions, and page, as an MCP server's tools over stdio, each answering \
 as the command does. They look from the folder the server runs in, or from the folder in the variable --project-env \
-names, such as CLAUDE_PROJECT_DIR.",
+names, such as CLAUDE_PROJECT_DIR. --claude-home, given once for each, names the homes of Claude Code they read, \
+instead of the one it uses here.",
 );
 
 /** What serving a page takes from its options: the port, and a since. */
@@ -597,6 +653,7 @@ async function follow(argv: string[]): Promise<number> {
     filterArg(args.filter);
     if (args.session !== undefined) parseRef(args.session);
     const { followPage, PORT } = await import("./page-server.ts");
+    warnOfHomes();
     return await serving("timeline", given.port ?? PORT, () =>
       followPage({
         ...given,
@@ -641,6 +698,7 @@ async function live(argv: string[]): Promise<number> {
   try {
     const { port } = servedArgs(args);
     const { serveLive, PORT } = await import("./live.ts");
+    warnOfHomes();
     // It runs for days on little data. V8 would let the room it gives new
     // objects grow to tens of megabytes, which it does not give back.
     v8.setFlagsFromString("--semi-space-growth-factor=1");
@@ -845,6 +903,7 @@ export async function report(
   }
 
   return running(async () => {
+    warnOfHomes();
     if (args.session === undefined) {
       const day = new Intl.DateTimeFormat("en-CA", {
         year: "numeric",

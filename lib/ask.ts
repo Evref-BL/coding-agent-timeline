@@ -109,12 +109,15 @@ export const COMMANDS = {
     args: { page: PAGE },
   },
   calls: {
-    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first: each one's reference, tool, arguments in short, seconds until its result, and whether it failed, with its failure class and message; a check's kind and how it ended, whether it edited the work, and the failed call it makes again; or counts of them, by pattern each with its newest call.",
+    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first: each one's reference, tool, arguments in short, seconds until its result, those before and after its start where the host noted it (beforeStart, afterStart), and whether it failed, with its failure class and message; a check's kind and how it ended, whether it edited the work, and the failed call it makes again; or counts of them: by pattern each with its newest call, slow ones each with its longest, and in starts how many have a noted start, with the seconds before and after it, and how many have none, whose wait is not known.",
     args: {
       tool: TOOL,
       args: ARGS,
       who: { type: "string", help: "agent (the session's own calls) or subagent" },
-      failed: { type: "boolean", help: "only the calls that failed" },
+      failed: {
+        type: "boolean",
+        help: "only the calls that failed; by pattern, each form of failure with its newest call as example, or its longest with slow",
+      },
       file: { ...FILE, help: `calls that read, searched or edited this file: ${FILE.help}` },
       check: {
         type: "list",
@@ -122,7 +125,7 @@ export const COMMANDS = {
       },
       slow: {
         type: "boolean",
-        help: `only the slow calls: ${SLOW_CALL} seconds or more until the result, not waiting for the person or for subagents`,
+        help: `only the slow calls: ${SLOW_CALL} seconds or more until the result, whatever they waited for, but not the person or subagents; counted, each row has its longest call as example`,
       },
       by: {
         type: "list",
