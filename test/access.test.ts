@@ -764,6 +764,44 @@ describe("show", () => {
     }
   });
 
+  test("keeps within the size a call of many arguments, given as one text where they do not fit apart", () => {
+    const dir = at("many"),
+      id = sid(922);
+    const args = (n: number, of: (i: number) => unknown) =>
+      Object.fromEntries(Array.from({ length: n }, (_, i) => [`field${i}`, of(i)]));
+    const texts = args(200, (i) => `${i} `.padEnd(80, "pear ")),
+      numbers = args(500, (i) => i);
+    putIn(
+      dir,
+      id,
+      session(id, dir)
+        .prompt("2026-11-02T09:00:00.000Z", "Save them all")
+        .ran("2026-11-02T09:00:01.000Z", "toolu_m1", "mcp__x__save", texts, "ok")
+        .ran("2026-11-02T09:00:03.000Z", "toolu_m2", "mcp__x__save", numbers, "ok")
+        .say("2026-11-02T09:00:05.000Z", [text("Saved.")]).lines,
+    );
+    for (const [call, input] of [
+      ["toolu_m1", texts],
+      ["toolu_m2", numbers],
+    ] as const) {
+      let last = 0,
+        whole = 0;
+      for (const size of [1000, 2000, 4000, 8000, 16000]) {
+        const a = found<TurnAnswer>(show(ref(id, call), { size }));
+        assert.ok(JSON.stringify(a).length <= size, `${call} at ${size}: ${JSON.stringify(a).length}`);
+        const item = a.items.find((i) => i.at)!;
+        assert.equal(item.result, "ok");
+        const n = JSON.stringify(item.input).length;
+        if (size === 1000) assert.match(item.input as string, /^\{"field0":.*…$/);
+        assert.ok(n > last || n === JSON.stringify(input).length, `${call} at ${size}: ${n} after ${last}`);
+        last = n;
+        whole ||= a.left?.size ?? 0;
+      }
+      const a = found<TurnAnswer>(show(ref(id, call), { size: whole }));
+      assert.deepEqual(a.items.find((i) => i.at)!.input, input);
+    }
+  });
+
   test("cuts the texts to the size asked, and counts what it left out", () => {
     const a = found<TurnAnswer>(show(ref(A, "toolu_a05"), { size: 600 }));
     assert.equal(a.items[0].kind, "human");

@@ -408,7 +408,8 @@ said, 1000 at the least). The turn's prompt, the record and the agent's final an
 shown, in short at the least; the items nearest the record come next, as
 many as fit. A larger size never shows less of a text. `left` counts the
 items left out before and after those shown, and in `chars` the characters
-of text not shown. Where the item the reference names was cut, `left.size`
+of text not shown. A call of more arguments than fit, each in short, has
+them in `input` as one text, their JSON, cut. Where the item the reference names was cut, `left.size`
 is the `--size` that shows it whole:
 
 ```sh

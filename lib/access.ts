@@ -2146,6 +2146,16 @@ function inputFields(redact: Redactor, name: string, input: unknown): Field[] {
   );
 }
 
+/** Makes the arguments of a call one text, their JSON, where they are too
+ * many for each to have its own; whether it did. */
+function joinInput(draft: Draft): boolean {
+  const input = draft.fields.flatMap((f) => (f.of && f.of.key !== null ? [[f.of.key, f.of.value] as const] : []));
+  if (!input.length) return false;
+  const value = Object.fromEntries(input);
+  draft.fields = [field("input", JSON.stringify(value), { key: null, value }), ...draft.fields.filter((f) => !f.of)];
+  return true;
+}
+
 /** The arguments as shown: each whole as its value, or its text, cut. */
 function shownInput(shown: { of: NonNullable<Field["of"]>; whole: boolean; text: string }[]): unknown {
   const valueOf = (x: (typeof shown)[number]) => (x.whole ? x.of.value : x.text);
@@ -2404,15 +2414,20 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
   };
   // Blanking may make arguments longer than planned: planned again with
   // what they took over.
-  let room = size - JSON.stringify(envelope).length - LEFT;
-  let out = render(room);
-  for (let tries = 0; tries < 3; tries++) {
-    const over = JSON.stringify(out).length - size;
-    if (over <= 0) break;
-    room -= over;
-    out = render(room);
-  }
-  return out;
+  const fitted = (): TurnAnswer => {
+    let room = size - JSON.stringify(envelope).length - LEFT;
+    let out = render(room);
+    for (let tries = 0; tries < 3; tries++) {
+      const over = JSON.stringify(out).length - size;
+      if (over <= 0) break;
+      room -= over;
+      out = render(room);
+    }
+    return out;
+  };
+  const out = fitted();
+  if (JSON.stringify(out).length <= size || !joinInput(drafts[target])) return out;
+  return fitted();
 }
 
 /** What a tool answered, as text: `[image]` for images alone. */
