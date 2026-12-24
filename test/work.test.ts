@@ -367,6 +367,26 @@ describe("calls", () => {
     assert.deepEqual(found("*"), names);
   });
 
+  test("a tool's name is matched as a whole, however many stars, in no time", () => {
+    // Every name of up to five letters, against patterns with stars anywhere.
+    const words = (n: number, of: string[]): string[] =>
+      n ? ["", ...words(n - 1, of).flatMap((w) => of.map((c) => c + w))] : [""];
+    const names = [...new Set(words(5, ["a", "b"]))].filter(Boolean);
+    for (const given of new Set(words(4, ["a", "b", "*"]))) {
+      if (!given) continue;
+      const m = toolMatcher([given])!,
+        re = new RegExp(`^${given.replaceAll("*", ".*")}$`);
+      assert.deepEqual(
+        names.filter(m),
+        names.filter((n) => re.test(n)),
+        given,
+      );
+    }
+    const from = performance.now();
+    assert.ok(!toolMatcher([`${"*_".repeat(8)}*absent`])!("mcp__plugin_demo_demo__list_inventory_entries"));
+    assert.ok(performance.now() - from < 1000);
+  });
+
   test("a tool asked for that no call is of is said, with the tools of a like name", () => {
     const none = got({ tools: ["evaluate"] });
     assert.equal(none.total!.calls, 0);

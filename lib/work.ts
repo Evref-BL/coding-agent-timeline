@@ -14,7 +14,6 @@ import {
   argsFound,
   argsText,
   currentTurn,
-  escapeRe,
   holders,
   inTimeOf,
   inWindow,
@@ -125,6 +124,27 @@ export interface ToolMatcher {
 // How many tools of a like name a note lists.
 const LIKE = 5;
 
+/** Whether a name is `given`, in any case, each `*` standing for any
+ * characters or none. It looks for each part between the stars once, from
+ * where the one before ends: a regular expression tries every way to share
+ * the name among the stars. */
+function starMatcher(given: string): (name: string) => boolean {
+  const [first, ...parts] = given.toLowerCase().split("*");
+  const last = parts.pop();
+  return (name) => {
+    const s = name.toLowerCase();
+    if (last === undefined) return s === first;
+    if (!s.startsWith(first) || !s.endsWith(last)) return false;
+    let at = first.length;
+    for (const part of parts) {
+      const i = s.indexOf(part, at);
+      if (i < 0) return false;
+      at = i + part.length;
+    }
+    return at + last.length <= s.length;
+  };
+}
+
 /** Tool names as given, matching a call's in any case, each `*` matching any
  * characters or none; null for none given, which matches every call. */
 export function toolMatcher(given: readonly string[] = []): ToolMatcher | null {
@@ -134,7 +154,7 @@ export function toolMatcher(given: readonly string[] = []): ToolMatcher | null {
     .filter(Boolean)
     .map((name) => ({
       name,
-      re: new RegExp(`^${name.split("*").map(escapeRe).join(".*")}$`, "is"),
+      fits: starMatcher(name),
       met: false,
     }));
   if (!asked.length) return null;
@@ -143,7 +163,7 @@ export function toolMatcher(given: readonly string[] = []): ToolMatcher | null {
   const match = (name: string) => {
     const known = met.get(name);
     if (known !== undefined) return known;
-    const by = asked.filter((a) => a.re.test(name));
+    const by = asked.filter((a) => a.fits(name));
     for (const a of by) a.met = true;
     met.set(name, by.length > 0);
     return by.length > 0;
