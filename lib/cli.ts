@@ -263,9 +263,10 @@ ${option(
   "--filter QUERY",
   `only the sessions that pass this query, such as host:codex, model:opus-5.5 AND cost:>2, start:>=2026-12-01, duration:>2h or context:>500k. Join field:value terms with AND, OR, NOT or - and parentheses; values match in part and in any case, /^lab$/ matches a whole value, file:lib/store.ts a file by its path from its session's folder or its end, and numbers compare with >, < or a range in brackets. Its fields: ${fieldNames()}`,
 )}
-  --session REF    search only: one session's messages, and its subagents'
+  --session REF    one session alone, and its subagents
   --since TIME     from a day, such as 2026-11-01, or a time, such as
-  --until TIME     2026-11-01T14:05; and before then, the day given included
+  --until TIME     2026-11-01T14:05, of this machine's zone unless it ends
+                   in Z, as UTC; and before then, the day given included
   --limit N        at most N hits (default 10) or sessions (default 20)
   --page FILE      the sessions of a page of the timeline, such as a session's
                    report someone sent, instead of this machine's; not for prs

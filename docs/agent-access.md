@@ -176,7 +176,8 @@ Where no session started in the folder or under it, `scope` says so in
     fewer.
 - `--since TIME` and `--until TIME` keep what was written from a day, such as
   `2026-11-01`, or a time, such as `2026-11-01T14:05`, and before then. A day
-  given to `--until` is included.
+  given to `--until` is included. A time is of this machine's zone, or of UTC
+  where it ends in `Z`, as `2026-11-01T14:05Z`.
 
 The session asking, named by `CLAUDE_CODE_SESSION_ID` in the agent's
 environment, is named once in `scope.current`. Its current turn, the question

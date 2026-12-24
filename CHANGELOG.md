@@ -19,6 +19,8 @@ what changed up to 0.12.0.
   opens each with what the agent did next. Claude Code records it; for the
   other hosts, `untold` says that it is not known. See
   [the tools an agent lost](docs/agent-access.md#the-tools-an-agent-lost).
+- The help says that a time ending in `Z` is of UTC, any other of the
+  machine's zone.
 - Records files are of contract 1.5, which adds what the host told an agent
   of its `tools`. Older files read as before.
 - **`calls --sizes` tells how large the tools' answers were**: a call's
