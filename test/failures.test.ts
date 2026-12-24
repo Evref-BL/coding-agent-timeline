@@ -61,6 +61,11 @@ test("a Codex tool's failure is read under the lines Codex writes before its out
   assert.equal(failMessage({ content: [], isError: true }), "(no message)");
 });
 
+test("a line that holds a word is one in any script", () => {
+  assert.equal(failMessage("Exit code 1\n文件不存在"), "Exit code 1 · 文件不存在");
+  assert.equal(failMessage("Exit code 1\n---\n404\nнет файла"), "Exit code 1 · нет файла");
+});
+
 test("what the user typed when declining is left out", () => {
   assert.equal(
     failMessage("The user doesn't want to proceed. the user said:\nnot this one"),

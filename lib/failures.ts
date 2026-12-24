@@ -152,7 +152,8 @@ const ERROR_LINE = new Pattern(
 );
 // The colours a program prints.
 const COLOUR = new Pattern(String.raw`\x1b\[[0-9;]*m`);
-const LETTER = new Pattern(String.raw`[^\W\d_]`);
+// Of any script: the words of a pattern are ASCII.
+const LETTER = /\p{L}/u;
 
 /** The line that says why a command failed, of what it printed: the last
  * that reads as an error, since the last command gives the exit code, and of
@@ -160,7 +161,7 @@ const LETTER = new Pattern(String.raw`[^\W\d_]`);
 function errorLine(output: string): string {
   const lines = splitLines(COLOUR.sub("", output)).filter((l) => strip(l));
   let i = lines.findLastIndex((l) => ERROR_LINE.search(l));
-  if (i < 0) return strip(lines.find((l) => LETTER.search(l)) ?? "");
+  if (i < 0) return strip(lines.find((l) => LETTER.test(l)) ?? "");
   while (i > 0 && ERROR_LINE.search(lines[i - 1])) i -= 1;
   return strip(lines[i]);
 }
