@@ -333,6 +333,28 @@ describe("events of the tools, in histories less plain", () => {
       removeAfter(file(own(), W));
     }
   });
+
+  test("a server's error is blanked before it is cut", async () => {
+    const s = session(S, yard)
+      .prompt(T(1), "Weigh the pears")
+      .attached(
+        T(2),
+        told([], [], {
+          failedMcpServers: [
+            { name: "scales", error: `${"x".repeat(112)} ${KEY}` },
+            { name: "till", error: "refused" },
+          ],
+        }),
+      );
+    put(file(own(), S), s.lines);
+    try {
+      const [e] = (await of({ session: `claude:${S}`, kind: ["server-failed"] })).events!;
+      assert.match(e.what, /^scales: x{112} .*, till: refused$/);
+      assert.ok(!e.what.includes(KEY.slice(0, 8)), e.what);
+    } finally {
+      removeAfter(file(own(), S));
+    }
+  });
 });
 
 describe("tools in records files another tool wrote", () => {

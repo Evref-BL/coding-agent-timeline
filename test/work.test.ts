@@ -405,7 +405,8 @@ describe("calls", () => {
           { command: `${start}\tmake deploy\n# users are told ${"later ".repeat(40)}` },
           "ok",
         )
-        .ran(T(9, 3), "toolu_l3", "Bash", { command: "ls C:\\Temp" }, "ok").lines;
+        .ran(T(9, 3), "toolu_l3", "Bash", { command: "ls C:\\Temp" }, "ok")
+        .ran(T(9, 6), "toolu_l6", "Bash", { command: "./weigh" }, `${"x".repeat(270)} ${key}`, { failed: true }).lines;
       put(path.join(long, ".claude", "projects", folderOf(long), `${L}.jsonl`), lines);
     });
 
@@ -415,6 +416,12 @@ describe("calls", () => {
       assert.deepEqual(ids("make"), ["toolu_l2"]);
       assert.deepEqual(ids("ndocker"), []);
       assert.deepEqual(ids("C:\\Temp"), ["toolu_l3"]);
+    });
+
+    test("blanks what a failed call said before it is cut", () => {
+      const [l6] = rows({ failed: true });
+      assert.match(l6.message!, /^x{270} /);
+      assert.ok(!l6.message!.includes(key.slice(0, 8)), l6.message);
     });
 
     test("shows the arguments where the words are, secrets blanked, and what the agent said it is for", () => {

@@ -450,7 +450,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       c.error = r.outcome === "error";
       if (o.sizes) c.size = r.size ?? textOf(r.content).length;
       if (c.error) {
-        c.message = redact(failMessage(r.content));
+        c.message = redact(failMessage(r.content, redact));
         if (r.failure) c.given = r.failure;
       }
     }
@@ -871,7 +871,8 @@ function toolChanges(o: EventsOptions, kinds: ReadonlySet<EventKind>) {
       list.push({
         t: r.t,
         kind: c.kind,
-        what: redact(changeWords({ kind: c.kind, names })),
+        // Blanked before they are cut, too: a part of a secret is not known for one.
+        what: redact(changeWords({ kind: c.kind, names: names.map((n) => redact(n)) })),
         ref: refOf(host, r.session, r.agent, partOf(r.id, r.turn)),
         ...(names.length > 1 && { n: names.length }),
         session: refOf(host, holder),

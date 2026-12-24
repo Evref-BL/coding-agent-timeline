@@ -167,8 +167,9 @@ function errorLine(output: string): string {
 
 /** What a failed call answered, on one line: the first line that says
  * something, the summary of a JSON answer, a shell's exit code with the line
- * that says the error. */
-export function failMessage(content: unknown): string {
+ * that says the error. Cut where it is long: `redact` blanks it before,
+ * since a part of a secret is not known for one. */
+export function failMessage(content: unknown, redact: (s: string) => string = (s) => s): string {
   let text = textOf(content);
   // A part that holds no text, or an error as a dict: read as JSON.
   if (
@@ -231,7 +232,7 @@ export function failMessage(content: unknown): string {
   } else if (msg.endsWith(":") && lines.length > 1) msg += " " + lines[1];
   // What the user typed when declining is theirs, like a prompt.
   msg = USER_SAID.sub("\\1 …", msg);
-  msg = cut(SPACES.sub(" ", msg), FAIL_MSG_MAX);
+  msg = cut(redact(SPACES.sub(" ", msg)), FAIL_MSG_MAX);
   return (host ? "<tool_use_error>" : "") + msg;
 }
 
