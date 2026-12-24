@@ -34,7 +34,8 @@ const INSTRUCTIONS =
   "and the pull requests the work went to; page writes their timeline page for the person to open. Each answer names sessions, messages and calls by references that " +
   "show and resolve take back. Without all, project or session, a tool looks in the sessions started in the " +
   "working folder or under it. scope.homes names the homes of Claude Code read, where the server was given several. " +
-  "To find what failed: calls with failed, by pattern and tool; what took long: calls with slow, by tool. Each row's example opens with show.";
+  "To find a command run before: calls with tool and args, then show, which gives it whole; which tools an agent lost: events with kind tools. " +
+  "To find what failed: calls with failed, by pattern and tool; what took long: calls with slow, by tool; how large the answers were: calls with sizes, by tool. Each row's example opens with show.";
 
 /** What a value given in another spelling is taken as, for an argument of
  * type `type`: a text for a list is a list of it, a text of digits a count,
