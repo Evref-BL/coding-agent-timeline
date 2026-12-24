@@ -186,14 +186,17 @@
   a Pharo method or the classes a test run ran. It is on one line, with `…`
   where a command or code is cut. The arguments themselves are
   not kept.
-- **Failures:** what each failed call answered, cut to its first line, and a
+- **Failures:** what each failed call answered, cut to one line, and a
   class read from that text (`FAIL_BASE` in `lib/failures.ts`, with what every
   plugin adds, whether its lanes are built in or not): exception, compilation,
   input schema, domain, timeout and unreachable for what the tool answered;
   exit code, refused by the host and declined for what only the host sees.
   Codex writes lines of its own before a tool's output (`Chunk ID`, `Wall
 time`, `Output:`); the message is read after them, and a shell's exit code
-  is written as Claude Code writes it, `Exit code 1 ·` and the first line. A pattern, the message without its names and
+  is written as Claude Code writes it, `Exit code 1 ·` and the line that says why: the last that reads as an
+  error, as `cat: jars.txt: No such file or directory` or the end of a
+  Python traceback, and of several in a row the first. Where no line does,
+  it is the first that holds a word. A pattern, the message without its names and
   numbers, groups the calls that gave the same error ("Repeated failures"). "After a failure" is the main agent's next
   call in the same turn; "same call again" means the same tool and the same
   detail, since the arguments are not kept.

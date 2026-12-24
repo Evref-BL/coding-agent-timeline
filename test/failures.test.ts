@@ -47,7 +47,7 @@ test("a Codex tool's failure is read under the lines Codex writes before its out
   // Another tool's output that only holds such a line further down is its own.
   assert.equal(failMessage("Exit code 1\nWall time: 3\nOutput:\nboom"), "Exit code 1 · Wall time: 3");
   // A shell's output is read by its first line, JSON or not, as Claude Code's.
-  assert.equal(failMessage(head + '{\n  "error": "nope"\n}'), "Exit code 1 · {");
+  assert.equal(failMessage(head + '{\n  "error": "nope"\n}'), 'Exit code 1 · "error": "nope"');
   // An exit code below 0, as a killed process has.
   assert.equal(failMessage(head.replace("code 1", "code -1") + "killed"), "Exit code -1 · killed");
   assert.equal(failures([]).failClass("Exit code -1 · killed"), "exit code");
@@ -82,4 +82,35 @@ test("a failure's class and pattern take the plugins' rules", () => {
 
 test("a plugin cannot add to a class that does not exist", () => {
   assert.throws(() => failures([{ NAME: "x", LABEL: "X", FAIL_PATTERNS: { nope: "a" } }]), /does not exist/);
+});
+
+test("a command's failure is named by the line that says its error, wherever it is printed", () => {
+  const said = (...lines: string[]) => failMessage(["Exit code 1", ...lines].join("\n"));
+  const trace = ["Traceback (most recent call last):", '  File "tune.py", line 3, in <module>', "    weigh(x)"];
+  assert.equal(said("12", ...trace, "KeyError: 'scale'"), "Exit code 1 · KeyError: 'scale'");
+  assert.equal(
+    said("total 8", "a.txt", "cat: b.txt: No such file or directory"),
+    "Exit code 1 · cat: b.txt: No such file or directory",
+  );
+  assert.equal(said("ok", "(eval):1: no matches found: *.jam"), "Exit code 1 · (eval):1: no matches found: *.jam");
+  assert.equal(
+    said("ok", "\x1b[31mError: no jam\x1b[0m", "    at stir (jam.js:3:1)", "Node.js v26"),
+    "Exit code 1 · Error: no jam",
+  );
+  assert.equal(
+    said("a", "jam.ts(3,4): error TS1: bad", "jam.ts(5,4): error TS2: worse"),
+    "Exit code 1 · jam.ts(3,4): error TS1: bad",
+  );
+  // The last command gives the exit code: its error is the last printed.
+  assert.equal(
+    said("ls: jars: No such file or directory", "12 jars", "fatal: not a git repository"),
+    "Exit code 1 · fatal: not a git repository",
+  );
+});
+
+test("a line that only mentions an error does not name a failure", () => {
+  const said = (...lines: string[]) => failMessage(["Exit code 1", ...lines].join("\n"));
+  assert.equal(said("jam.ts", "  error: string | null;", "no error was found"), "Exit code 1 · jam.ts");
+  assert.equal(said("46", '"', "two jars"), "Exit code 1 · two jars");
+  assert.equal(said("46", "---"), "Exit code 1");
 });
