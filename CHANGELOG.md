@@ -11,7 +11,7 @@ what changed up to 0.12.0.
   not show them. Where they are cut, `left.size` is the `--size` that shows
   them whole.
 - **`calls` shows what a call is for** in `about`, where the agent said so,
-  and with `--args`, its arguments around the words asked for, so that
+  and with `--args`, its arguments around each of the words asked for, so that
   commands that start alike can be told apart.
 - **`events --kind tools` tells which tools an agent lost**, when, and when
   they came back, with the MCP servers the host did not reach. `--session`,

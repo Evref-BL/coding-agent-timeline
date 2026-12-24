@@ -367,7 +367,7 @@ the start of a word, in any case, so `play` finds "Playback" but not
 spaces between them; an argument that holds spaces is such a phrase, as a
 shell passes `search "pull request"`. The hits come newest first, at most
 `--limit` (10 unless said), and `more` counts the others. Each one's
-`excerpt` is the text around its first match, on one line, with an ellipsis
+`excerpt` is the text around its matches, on one line, with an ellipsis
 where it was cut. `sessions` says each hit's session once: its key is the
 reference each of its hits starts with.
 
@@ -577,7 +577,9 @@ the call's seconds are also told in two:
 - `--args WORDS` keeps the calls whose arguments hold every word, matched as
   `search` matches them; given again, those that hold either. It filters
   every call kept, the other tools' too. Each call's `args` then shows the
-  arguments around those words.
+  arguments around those words: in one piece, or where they are far apart,
+  in a short piece around each. Of more words than there is room for, those
+  that the arguments hold the least often are shown.
 - `--who agent` keeps the session's own agent's calls; `--who subagent`, its
   subagents'.
 - `--failed` keeps the calls that failed.

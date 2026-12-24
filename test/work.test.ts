@@ -9,8 +9,9 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isMissing, stamp } from "../lib/access.ts";
+import { argsFound, isMissing, parseQuery, stamp } from "../lib/access.ts";
 import { BuildError } from "../lib/errors.ts";
+import { secretsRedactor } from "../lib/redact.ts";
 import { opener, placeOf, scriptEvents } from "../lib/shell.ts";
 import {
   branchMoves,
@@ -446,6 +447,34 @@ describe("calls", () => {
       assert.ok(l4.args.includes(word) && l4.args.length <= 120, l4.args);
       const [l5] = rows({ args: [`${"w".repeat(150)}2`] });
       assert.match(l5.args, /^…w{100,}…$/);
+    });
+
+    test("shows a piece around each word where they are far apart, so that commands that start alike differ", () => {
+      const scale = (kind: string) =>
+        `cd /work/${"deep/".repeat(12)}scales && export OUT="/work/out" LOG="/work/log" && ./weigh.sh --kind ${kind} --unit gram`;
+      const shown = (command: string, words: string) =>
+        argsFound(secretsRedactor(), "Bash", { command }, [parseQuery(words)]);
+      const rows = ["pears", "plums", "apples"].map((k) => shown(scale(k), "cd weigh"));
+      rows.forEach((r, i) =>
+        assert.match(r, new RegExp(`^cd /work/.* … .*weigh\\.sh --kind ${["pears", "plums", "apples"][i]}`)),
+      );
+      // Each word is shown, whatever stands between them, in the width of any row.
+      const fill = ['say "a" "b" ', '"'.repeat(9) + " ", "plain words ", "🍵 tea "];
+      for (const f of fill)
+        for (const n of [2, 3, 4, 5]) {
+          const words = Array.from({ length: n }, (_, i) => `word${i}`);
+          const command = f.repeat(30) + words.map((w) => w + " " + f.repeat(40)).join("");
+          const row = shown(command, words.join(" "));
+          for (const w of words) assert.ok(row.includes(w), `${w} of ${n}: ${row}`);
+          assert.ok(JSON.stringify(row).length - 2 <= 120, row);
+        }
+      // More words than there is room for: the rarest first.
+      const many = Array.from({ length: 11 }, (_, i) => `w${String.fromCharCode(97 + i)}`);
+      const command = [...many, ...many].map((w) => `${w} ${"x ".repeat(80)}`).join("") + "last one";
+      assert.match(shown(command, [...many, "last"].join(" ")), /last one$/);
+      // A word that a piece does not hold is shown by its start.
+      const long = "v".repeat(100);
+      assert.match(shown(`cd ${"x ".repeat(100)}${long} ok`, `cd ${long}`), /^cd .* … v{40,}…$/);
     });
 
     test("blanks what a failed call said before it is cut", () => {

@@ -382,46 +382,107 @@ function clip(s: string, n: number, ends: boolean): string {
   return `${headIn(s, n - tail - 3)} … ${tailIn(s, tail)}`;
 }
 
-// How many matches of each term are looked at to place an excerpt.
+// How many matches of each term are looked at to place an excerpt, and what
+// a piece of one takes at least.
 const PLACES = 200;
+const PIECE = 20;
 
-/** Where in `s` the matches of the terms are closest: the first place from
- * which `width` characters hold a match of the most terms, and of how many;
- * where they hold none whole, the first match; 0 for no match. */
-function densest(s: string, terms: Term[], width: number): { at: number; held: number } {
-  const places = terms.map((t) =>
-    [...s.matchAll(new RegExp(t.re, "giu"))].slice(0, PLACES).map((m) => [m.index, m.index + m[0].length] as const),
-  );
-  const all = places.flat().sort((a, b) => a[0] - b[0]);
-  let best = all[0]?.[0] ?? 0,
-    most = 0;
-  for (const [at] of all) {
-    const held = places.filter((ps) => ps.some(([a, b]) => a >= at && b <= at + width)).length;
-    if (held > most) [best, most] = [at, held];
+/** Where a match is in a text: its first character, and the one after it. */
+type Span = readonly [from: number, to: number];
+
+/** Where up to `n` pieces of a text start that hold a match of each term,
+ * each `places`' of one: at each step the first match from which the most
+ * terms left have one that `fits`, the terms matched the least often where
+ * several have as many. `all` where no term is left. */
+function piecesAt(places: Span[][], n: number, fits: (at: number, match: Span) => boolean) {
+  const starts: number[] = [];
+  let pending = places;
+  for (let i = 0; i < n && pending.length; i++) {
+    const next = pending.map(() => 0);
+    let best = pending[0][0][0],
+      held: Span[][] = [],
+      rarest = Infinity;
+    for (const [at] of pending.flat().sort((a, b) => a[0] - b[0])) {
+      const here = pending.filter((ps, k) => {
+        while (next[k] < ps.length && ps[next[k]][0] < at) next[k]++;
+        return next[k] < ps.length && fits(at, ps[next[k]]);
+      });
+      const least = Math.min(...here.map((ps) => ps.length));
+      if (here.length > held.length || (here.length === held.length && least < rarest))
+        [best, held, rarest] = [at, here, least];
+    }
+    starts.push(best);
+    pending = pending.filter((ps) => !held.includes(ps));
   }
-  return { at: best, held: most };
+  return { starts, all: !pending.length };
 }
 
 /** A text on one line, about `width` characters of it around the matches of
- * the terms, where the most of them are together, an ellipsis where it was
- * cut. */
+ * the terms, an ellipsis where it was cut: in one piece where that holds
+ * them all, else in as few as do, each around those that are together. Of
+ * more terms than there is room for, those matched the least often. */
 export function excerpt(text: string, terms: Term[], width = 200): string {
   const s = oneLine(text);
-  if (jsonLength(s) <= width) return s;
-  // What comes before the matches has a quarter of it, unless it takes the
-  // place of a match.
-  const lead = Math.floor(width / 4),
-    after = densest(s, terms, width - lead - 2),
-    alone = densest(s, terms, width - 2);
-  let a = alone.held > after.held || !after.held ? alone.at : Math.max(0, after.at - lead);
-  if (a > 0 && isLow(s.charCodeAt(a))) a--;
-  const body = headIn(s.slice(a), width - 2);
-  if (a + body.length >= s.length) {
-    // The end of the text: as much of it as the width holds.
-    const end = tailIn(s, width - 1);
-    return "…" + strip(end);
+  // How long JSON writes the text up to each character.
+  const upTo = new Uint32Array(s.length + 1);
+  for (let i = 0; i < s.length;) {
+    const [w, u] = widthAt(s, i);
+    for (let k = 1; k <= u; k++) upTo[i + k] = upTo[i] + w;
+    i += u;
   }
-  return (a > 0 ? "…" : "") + strip(body) + "…";
+  if (upTo[s.length] <= width) return s;
+  const within = (from: number, to: number, room: number) => upTo[to] - upTo[from] <= room;
+  const before = (to: number, room: number) => {
+    let from = to;
+    while (from > 0 && within(from - 1, to, room)) from--;
+    return isLow(s.charCodeAt(from)) && isHigh(s.charCodeAt(from - 1)) ? from + 1 : from;
+  };
+  const after = (from: number, room: number) => {
+    let to = from;
+    while (to < s.length && within(from, to + 1, room)) to++;
+    return to;
+  };
+  const places = terms
+    .map((t) =>
+      [...s.matchAll(new RegExp(t.re, "giu"))].slice(0, PLACES).map((m): Span => [m.index, m.index + m[0].length]),
+    )
+    .filter((ps) => ps.length);
+  const most = Math.max(1, Math.min(places.length, Math.floor(width / PIECE)));
+  let room = 0,
+    lead = 0,
+    starts: number[] = [0];
+  // The fewest pieces that hold them all. What comes before the matches has
+  // a quarter of each, unless it takes the place of a match.
+  look: for (let n = 1; places.length && n <= most; n++) {
+    // An ellipsis at both ends, and one between two pieces with its spaces.
+    room = Math.floor((width - 2 - 3 * (n - 1)) / n);
+    for (lead of [Math.floor(width / 4 / n), 0]) {
+      // A match longer than a piece is shown by its start.
+      const got = piecesAt(
+        places,
+        n,
+        (at, [from, to]) => within(at, to, room - lead) || (n > 1 && !lead && from === at && !within(from, to, room)),
+      );
+      starts = got.starts;
+      if (got.all) break look;
+    }
+  }
+  room ||= width - 2;
+  const pieces: [from: number, to: number][] = [];
+  for (const at of starts.sort((a, b) => a - b)) {
+    let from = before(at, lead);
+    const to = after(from, room);
+    // The end of the text: as much of it as the width holds.
+    if (to === s.length) from = before(to, room + 1);
+    const last = pieces.at(-1);
+    if (last && from <= last[1]) [last[0], last[1]] = [Math.min(last[0], from), Math.max(last[1], to)];
+    else pieces.push([from, to]);
+  }
+  return (
+    (pieces[0][0] > 0 ? "…" : "") +
+    pieces.map(([from, to]) => strip(s.slice(from, to))).join(" … ") +
+    (pieces.at(-1)![1] < s.length ? "…" : "")
+  );
 }
 
 /** Each length given its share of `budget`, the shorter whole: what the
