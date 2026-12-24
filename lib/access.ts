@@ -386,18 +386,20 @@ function clip(s: string, n: number, ends: boolean): string {
 const PLACES = 200;
 
 /** Where in `s` the matches of the terms are closest: the first place from
- * which `width` characters hold a match of the most terms; 0 for none. */
-function densest(s: string, terms: Term[], width: number): number {
+ * which `width` characters hold a match of the most terms, and of how many;
+ * where they hold none whole, the first match; 0 for no match. */
+function densest(s: string, terms: Term[], width: number): { at: number; held: number } {
   const places = terms.map((t) =>
     [...s.matchAll(new RegExp(t.re, "giu"))].slice(0, PLACES).map((m) => [m.index, m.index + m[0].length] as const),
   );
-  let best = 0,
+  const all = places.flat().sort((a, b) => a[0] - b[0]);
+  let best = all[0]?.[0] ?? 0,
     most = 0;
-  for (const [at] of places.flat().sort((a, b) => a[0] - b[0])) {
+  for (const [at] of all) {
     const held = places.filter((ps) => ps.some(([a, b]) => a >= at && b <= at + width)).length;
     if (held > most) [best, most] = [at, held];
   }
-  return best;
+  return { at: best, held: most };
 }
 
 /** A text on one line, about `width` characters of it around the matches of
@@ -406,8 +408,12 @@ function densest(s: string, terms: Term[], width: number): number {
 export function excerpt(text: string, terms: Term[], width = 200): string {
   const s = oneLine(text);
   if (jsonLength(s) <= width) return s;
-  const at = densest(s, terms, width - Math.floor(width / 4) - 2);
-  let a = Math.max(0, at - Math.floor(width / 4));
+  // What comes before the matches has a quarter of it, unless it takes the
+  // place of a match.
+  const lead = Math.floor(width / 4),
+    after = densest(s, terms, width - lead - 2),
+    alone = densest(s, terms, width - 2);
+  let a = alone.held > after.held || !after.held ? alone.at : Math.max(0, after.at - lead);
   if (a > 0 && isLow(s.charCodeAt(a))) a--;
   const body = headIn(s.slice(a), width - 2);
   if (a + body.length >= s.length) {

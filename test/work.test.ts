@@ -406,6 +406,8 @@ describe("calls", () => {
           "ok",
         )
         .ran(T(9, 3), "toolu_l3", "Bash", { command: "ls C:\\Temp" }, "ok")
+        .ran(T(9, 4), "toolu_l4", "Bash", { command: `${start}open ${"w".repeat(96)}1 now` }, "ok")
+        .ran(T(9, 5), "toolu_l5", "Bash", { command: `${start}open ${"w".repeat(150)}2 now` }, "ok")
         .ran(T(9, 6), "toolu_l6", "Bash", { command: "./weigh" }, `${"x".repeat(270)} ${key}`, { failed: true }).lines;
       put(path.join(long, ".claude", "projects", folderOf(long), `${L}.jsonl`), lines);
     });
@@ -416,6 +418,14 @@ describe("calls", () => {
       assert.deepEqual(ids("make"), ["toolu_l2"]);
       assert.deepEqual(ids("ndocker"), []);
       assert.deepEqual(ids("C:\\Temp"), ["toolu_l3"]);
+    });
+
+    test("shows a long word whole where it fits, else its start", () => {
+      const word = `${"w".repeat(96)}1`;
+      const [l4] = rows({ args: [word] });
+      assert.ok(l4.args.includes(word) && l4.args.length <= 120, l4.args);
+      const [l5] = rows({ args: [`${"w".repeat(150)}2`] });
+      assert.match(l5.args, /^…w{100,}…$/);
     });
 
     test("blanks what a failed call said before it is cut", () => {
