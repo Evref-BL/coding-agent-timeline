@@ -60,3 +60,33 @@ test("an answer without sizes asked for holds none", async () => {
 test("a page, which does not hold the answers whole, is refused", async () => {
   await assert.rejects(async () => calls({ sizes: true, page: "report.html" }), /a page does not hold/);
 });
+
+test("an answer a records file leaves out has no size, and an empty one has 0", async () => {
+  const dir = path.join(tmp, "records");
+  fs.mkdirSync(dir);
+  const t = Date.parse(T(1)) / 1000;
+  const lines = [
+    {
+      type: "session",
+      contract: "1.4",
+      producer: { name: "my-tool" },
+      host: "my-agent",
+      id: "s1",
+      covers: ["call", "result"],
+    },
+    ...[undefined, "", "ten chars."].flatMap((content, i) => [
+      { type: "call", t: t + 2 * i, id: `c${i}`, name: "weigh", input: { n: i } },
+      { type: "result", t: t + 2 * i + 1, call: `c${i}`, outcome: "ok", content },
+    ]),
+  ];
+  fs.writeFileSync(path.join(dir, "s1.jsonl"), lines.map((l) => JSON.stringify(l) + "\n").join(""));
+  for (const time of ["first", "again"]) {
+    const a = (await answer("calls", { sizes: true }, { cwd: shop, records: dir })) as CallsAnswer;
+    assert.deepEqual(
+      a.calls!.map((c) => c.size),
+      [10, 0, undefined],
+      time,
+    );
+    assert.deepEqual(a.total!.sizes, { answers: 2, median: 5, max: 10, sum: 10 }, time);
+  }
+});

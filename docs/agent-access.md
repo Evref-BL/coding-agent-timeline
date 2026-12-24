@@ -588,7 +588,8 @@ the call's seconds are also told in two:
 - `--sizes` also says how large the tools' answers were, in characters of
   text, as the agent was given them: `size` for a call, and for the total and
   each row counted, `sizes`, with the number of `answers`, their `median`,
-  `max` and `sum`. A picture counts for nothing. Not on a page, which does
+  `max` and `sum`. A picture counts for nothing, and an answer that a
+  records file leaves out is of a size not known. Not on a page, which does
   not hold the answers whole.
 - `--file PATH` keeps the calls that read, searched or edited that file, as
   [`files`](#files) finds them; given again, either. On a page, it needs

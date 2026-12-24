@@ -448,7 +448,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       if (!c || c.end !== null) return;
       c.end = r.t;
       c.error = r.outcome === "error";
-      if (o.sizes) c.size = r.size ?? textOf(r.content).length;
+      // An answer that its source leaves out is of a size not known.
+      if (o.sizes && (r.size !== undefined || r.content != null)) c.size = r.size ?? textOf(r.content).length;
       if (c.error) {
         c.message = redact(failMessage(r.content, redact));
         if (r.failure) c.given = r.failure;
