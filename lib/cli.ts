@@ -271,9 +271,11 @@ ${option(
                    or page
   show REF         the turn around a reference: its prompt, the agent's text,
                    the calls with their arguments in short and their results;
+                   of a call, its arguments whole, such as the exact command;
                    for a session, its turns
   --size CHARS     how many characters of JSON to print at most (default 4000,
-                   1000 at the least)
+                   1000 at the least); left.size in an answer is the one that
+                   shows whole what the reference names
   resolve REF      what a reference names, and where, or why it cannot be found
   calls            the calls, newest first, such as a command run before:
                    each one's reference, tool, what the agent said it is

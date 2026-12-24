@@ -6,6 +6,10 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- **`show` gives a call's arguments whole**, such as the exact command run,
+  for the call its reference names: in `input`, where the short `args` do
+  not show them. Where they are cut, `left.size` is the `--size` that shows
+  them whole.
 - **`calls` shows what a call is for** in `about`, where the agent said so,
   and with `--args`, its arguments around the words asked for, so that
   commands that start alike can be told apart.

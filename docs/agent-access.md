@@ -391,7 +391,9 @@ fork's copy, and `copy` names the fork.
 
 `show` opens what a reference names. For a record, it is the turn the
 record is in: its prompt, the agent's text, each call with its arguments in
-short and its result. The item the reference names has `"at":true`. The
+short and its result. The item the reference names has `"at":true`. For a
+call whose short arguments do not show them whole, that item also has
+`input`: its arguments by their names, such as the exact command. The
 answer's `t` is that record's time; each item's `t` is its hour on that day,
 or its day and hour on another. Each item's `ref` follows its session's:
 `toolu_a05` in the session `claude:aaaa1111-…` is
@@ -404,7 +406,8 @@ said, 1000 at the least). The turn's prompt, the record and the agent's final an
 shown, in short at the least; the items nearest the record come next, as
 many as fit. A larger size never shows less of a text. `left` counts the
 items left out before and after those shown, and in `chars` the characters
-of text not shown:
+of text not shown. Where the item the reference names was cut, `left.size`
+is the `--size` that shows it whole:
 
 ```sh
 coding-agent-timeline show claude:aaaa1111-0000-4000-8000-000000000001/toolu_a05 --size 1000

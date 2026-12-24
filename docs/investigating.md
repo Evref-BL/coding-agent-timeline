@@ -88,6 +88,42 @@ reasons:
 - The start of the other `weigh` is not known. Do not count its 35 seconds on
   either side.
 
+## Find a command you ran before
+
+An agent often needs a command it ran earlier, as it was. Ask for the calls
+whose arguments hold its words:
+
+```sh
+coding-agent-timeline calls --tool Bash --args "weigh pears" --limit 5
+```
+
+```json
+{"scope":{…},"total":{"sessions":1,"turns":1,"calls":1,"failed":0,"secs":3.2},
+ "calls":[{"ref":"claude:5a1e0001-0000-4000-8000-000000000001/toolu_01run","t":"2026-12-14T09:20:00+00:00",
+           "tool":"Bash","about":"Weigh the pears on the test scales",
+           "args":"…=/work/shop/scales ./weigh.sh --kind pears --unit gram --out $S/pears.json | tail -5","secs":3.2}]}
+```
+
+`about` is what the agent said the call is for, and `args` shows the command
+around the words. `show` gives the command whole, in `input`:
+
+```sh
+coding-agent-timeline show claude:5a1e0001-0000-4000-8000-000000000001/toolu_01run
+```
+
+```json
+{"ref":"toolu_01run","t":"09:20:00","who":"agent","call":"Bash","args":"S=/work/shop/scratch; cd $S && …",
+ "input":{"command":"S=/work/shop/scratch; cd $S && SCALES=/work/shop/scales ./weigh.sh --kind pears --unit gram --out $S/pears.json | tail -5",
+          "description":"Weigh the pears on the test scales"},
+ "result":"pears: 1240 g\n","secs":3.2,"at":true}
+```
+
+- Where the command is longer than the answer allows, it is cut, and
+  `left.size` is the `--size` that shows it whole.
+- To see how large a tool's answers were, or which tools a session lost, see
+  [`calls`](agent-access.md#calls) and [`events`](agent-access.md#events).
+- Add `--all`, or `--project NAME`, where the command ran in another folder.
+
 ## What the times cannot say
 
 - **A call's seconds run from its request to its result.** `beforeStart` and

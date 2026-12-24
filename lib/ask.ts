@@ -96,7 +96,7 @@ export const COMMANDS = {
     },
   },
   show: {
-    help: "The turn around a reference: its prompt, the agent's text, each call with its arguments in short and its result. For a session, its turns; for a subagent, what it was told, did and answered.",
+    help: "The turn around a reference: its prompt, the agent's text, each call with its arguments in short and its result; of a call named, its arguments whole, such as the exact command, with left.size the size that shows them where they are cut. For a session, its turns; for a subagent, what it was told, did and answered.",
     takes: { name: "ref", help: REF },
     args: {
       size: { type: "count", help: "the most characters of JSON to answer (default 4000, 1000 at the least)" },
@@ -109,7 +109,7 @@ export const COMMANDS = {
     args: { page: PAGE },
   },
   calls: {
-    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first: each one's reference, tool, arguments in short, seconds until its result, those before and after its start where the host noted it (beforeStart, afterStart), and whether it failed, with its failure class and message; a check's kind and how it ended, whether it edited the work, and the failed call it makes again; or counts of them: by pattern each with its newest call, slow ones each with its longest, and in starts how many have a noted start, with the seconds before and after it, and how many have none, whose wait is not known.",
+    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first, such as a command run before: each one's reference, which show takes to give its arguments whole, tool, what the agent said it is for (about), arguments in short, around the words of args where given, seconds until its result, those before and after its start where the host noted it (beforeStart, afterStart), and whether it failed, with its failure class and message; a check's kind and how it ended, whether it edited the work, and the failed call it makes again; or counts of them: by pattern each with its newest call, slow ones each with its longest, and in starts how many have a noted start, with the seconds before and after it, and how many have none, whose wait is not known.",
     args: {
       tool: TOOL,
       args: ARGS,

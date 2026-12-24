@@ -705,6 +705,65 @@ describe("show", () => {
     }
   });
 
+  test("gives the arguments of the call named whole, where their short form does not, and the size that does", () => {
+    const dir = at("whole"),
+      id = sid(921),
+      command = `cd ${"/deep".repeat(40)}\nmake "all" KEY=${GITHUB}\n${"echo step\n".repeat(400)}`,
+      edits = [{ from: "a", to: "b" }];
+    let s = session(id, dir)
+      .prompt("2026-11-01T09:00:00.000Z", "Build")
+      .ran("2026-11-01T09:00:01.000Z", "toolu_w1", "Bash", { command: "make a\nmake b", description: "Build" }, "done")
+      .ran(
+        "2026-11-01T09:00:03.000Z",
+        "toolu_w2",
+        "Bash",
+        { command, description: "Build it all" },
+        "log\n".repeat(900),
+      )
+      .ran("2026-11-01T09:00:05.000Z", "toolu_w3", "mcp__x__edit", { file: "a".repeat(200), edits, n: 2 }, "ok")
+      .ran("2026-11-01T09:00:07.000Z", "toolu_w4", "Bash", { command: "ls" }, "a")
+      .ran("2026-11-01T09:00:09.000Z", "toolu_w5", "mcp__x__get", { name: "b" }, "ok");
+    for (let i = 0; i < 200; i++)
+      s = s.ran(
+        minute("2026-11-01T09:01:00.000Z", i),
+        `toolu_v${i}`,
+        "Bash",
+        { command: `cat ${i}` },
+        "text ".repeat(60),
+      );
+    putIn(dir, id, s.lines);
+    const named = (call: string, size?: number) => {
+      const a = found<TurnAnswer>(show(ref(id, call), size ? { size } : {}));
+      assert.ok(JSON.stringify(a).length <= (size ?? 4000));
+      assert.ok(a.items.every((i) => i.at || i.input === undefined));
+      return { a, item: a.items.find((i) => i.at)! };
+    };
+    assert.deepEqual(named("toolu_w1").item.input, { command: "make a\nmake b", description: "Build" });
+    // What is no text stays what it is.
+    assert.deepEqual(named("toolu_w3").item.input, { file: "a".repeat(200), edits, n: 2 });
+    // The short form shows it whole.
+    assert.equal(named("toolu_w4").item.input, undefined);
+    assert.equal(named("toolu_w5").item.input, undefined);
+    // Too long for the usual size: cut there, whole at the size it says.
+    const cut = named("toolu_w2");
+    const input = (x: typeof cut) => x.item.input as { command: string; description: string };
+    assert.ok(input(cut).command.endsWith("…") && input(cut).command.length > 1000);
+    assert.equal(input(cut).description, "Build it all");
+    const whole = named("toolu_w2", cut.a.left!.size);
+    assert.equal(input(whole).command, command.replace(GITHUB, "[redacted secret]"));
+    assert.equal(whole.item.result, "log\n".repeat(900));
+    assert.equal(whole.a.left!.size, undefined);
+    // A larger size never shows less, of the arguments either.
+    let last = new Map<string, number>();
+    for (let size = 1000; size <= 20000; size += 500) {
+      const now = new Map(
+        named("toolu_w2", size).a.items.map((i) => [i.ref, JSON.stringify([i.text, i.input, i.result]).length]),
+      );
+      for (const [r, n] of last) assert.ok((now.get(r) ?? -1) >= n, `${size}: ${r} ${now.get(r)} < ${n}`);
+      last = now;
+    }
+  });
+
   test("cuts the texts to the size asked, and counts what it left out", () => {
     const a = found<TurnAnswer>(show(ref(A, "toolu_a05"), { size: 600 }));
     assert.equal(a.items[0].kind, "human");
