@@ -127,6 +127,10 @@ export const COMMANDS = {
         type: "boolean",
         help: `only the slow calls: ${SLOW_CALL} seconds or more until the result, whatever they waited for, but not the person or subagents; counted, each row has its longest call as example`,
       },
+      sizes: {
+        type: "boolean",
+        help: "also how large the tools' answers were, in characters of text: a call's size; counted, each row's answers, median, max and sum, with the call of the largest answer as example, or the longest with slow",
+      },
       by: {
         type: "list",
         help: "count by tool, day, week, hour, session, who (the sessions' own agents or their subagents), agent, project, failure (its class), pattern or check (its kind) instead; two, as day then tool",
@@ -414,6 +418,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         files: list("file"),
         checks: list("check"),
         slow: flag("slow"),
+        sizes: flag("sizes"),
         by: list("by"),
         split: time("split"),
         limit,

@@ -111,7 +111,7 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} show REF [--size CHARS] [--page FILE]
        ${TIMELINE} resolve REF [--page FILE]
        ${TIMELINE} calls [--tool NAME]... [--args WORDS]... [--who WHO] [--failed] [--file PATH]... [--check KIND]...
-       ${" ".repeat(TIMELINE.length)}       [--slow] [--by DIM]... [--split TIME] [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME]
+       ${" ".repeat(TIMELINE.length)}       [--slow] [--sizes] [--by DIM]... [--split TIME] [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME]
        ${" ".repeat(TIMELINE.length)}       [--until TIME] [--limit N] [--page FILE]
        ${TIMELINE} files [--file PATH]... [--touch TOUCH]...
        ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
@@ -299,6 +299,10 @@ ${option(
   --slow           calls: only those of ${SLOW_CALL} seconds or more until their
                    result, not waiting for the person or for subagents;
                    with --by, each row's longest call as its example
+  --sizes          calls: also how large the tools' answers were, in
+                   characters of text: a call's size; with --by, each row's
+                   median, max and sum, and its largest answer's call as its
+                   example
   --file PATH      calls and files: of this file, by its whole path or the
                    end of one, such as lib/store.ts; may be given again
   --by DIM         count the calls by tool, day, week, hour, session, who,

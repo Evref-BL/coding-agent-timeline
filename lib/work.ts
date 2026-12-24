@@ -179,6 +179,8 @@ export interface CallsOptions extends Scope {
   checks?: readonly string[];
   /** Slow calls only: SLOW_CALL seconds or more, of an agent's own work. */
   slow?: boolean;
+  /** How large what the tools answered was, too. */
+  sizes?: boolean;
   by?: readonly string[];
   split?: number;
   limit?: number;
@@ -218,6 +220,8 @@ export interface CallLine {
   tool: string;
   about?: string;
   args: string;
+  /** Asked for, the characters of text its tool answered. */
+  size?: number;
   secs?: number;
   beforeStart?: number;
   afterStart?: number;
@@ -234,15 +238,27 @@ export interface CallLine {
   loop?: true;
 }
 
+/** How large the answers of some calls were, in characters of text as their
+ * agents were given them: of how many calls, the median, the largest and
+ * all together. */
+export interface Sizes {
+  answers: number;
+  median: number;
+  max: number;
+  sum: number;
+}
+
 /** The calls of one value of each dimension counted by: how many, how many
  * failed, and their seconds, each call's from it to its result, and those
- * before and after the starts their hosts noted; counted by a pattern, its
- * newest call; else, of slow calls, its longest. */
+ * before and after the starts their hosts noted; their answers' sizes where
+ * asked for; of slow calls, its longest; else, with sizes, the one with the
+ * largest answer; else, counted by a pattern, its newest call. */
 export type CallRow = { [d in Dim]?: string } & {
   calls: number;
   failed: number;
   secs: number;
   starts?: Starts;
+  sizes?: Sizes;
   example?: string;
 };
 
@@ -256,6 +272,7 @@ export interface Totals {
   failed: number;
   secs: number;
   starts?: Starts;
+  sizes?: Sizes;
 }
 
 /** One side of a split: its totals and its rows, and how many rows were
@@ -289,6 +306,8 @@ interface Call extends RecordPlace {
   /** Its arguments, read again for the calls listed only. */
   input?: unknown;
   end: number | null;
+  /** Its answer's characters, read where they are asked for. */
+  size?: number;
   /** Its seconds either side of its start, where its host noted one. */
   split?: Split | null;
   error: boolean;
@@ -347,6 +366,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   const needsCheck = kinds.length > 0 || dims.includes("check");
   const limit = o.limit ?? (dims.length ? 50 : 20);
   const inTime = inTimeOf(o);
+  if (o.sizes && o.page !== undefined)
+    throw new ArgumentError("a page does not hold what the tools answered whole: ask for sizes without page", "sizes");
 
   const found = discover(o);
   const { hostOf, original } = readingOf(found);
@@ -423,6 +444,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       if (!c || c.end !== null) return;
       c.end = r.t;
       c.error = r.outcome === "error";
+      if (o.sizes) c.size = r.size ?? textOf(r.content).length;
       if (c.error) {
         c.message = redact(failMessage(r.content));
         if (r.failure) c.given = r.failure;
@@ -460,13 +482,13 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
           limit,
           project,
           why,
-          o.slow,
+          o,
         );
       return { ...base, split: stamp(at), before: side(true), after: side(false) };
     }
     const total = totalsOf(kept, keptTurns);
     if (dims.length) {
-      const { rows, more } = callRows(kept, dims, limit, project, why, o.slow);
+      const { rows, more } = callRows(kept, dims, limit, project, why, o);
       return { ...base, total, rows, ...(more && { more }) };
     }
     const newest = kept.sort((a, b) => b.t - a.t).slice(0, limit);
@@ -481,6 +503,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
         tool: c.tool,
         ...(about && { about }),
         args,
+        ...(c.size !== undefined && { size: c.size }),
         ...(c.end !== null && { secs: secs(c.end - c.t) }),
         ...shownSplit(c.split),
         ...(c.error && { error: true as const, failure: why.failure(c), message: c.message ?? "" }),
@@ -612,7 +635,8 @@ function inputsOf(
 
 /** A span's totals: its sessions and turns, and the calls'. */
 function totalsOf(list: Call[], turns: { holder: string }[]): Totals {
-  const starts = startsOf(list);
+  const starts = startsOf(list),
+    sizes = sizesOf(list);
   return {
     sessions: new Set([...turns.map((t) => t.holder), ...list.map((c) => c.holder)]).size,
     turns: turns.length,
@@ -620,6 +644,19 @@ function totalsOf(list: Call[], turns: { holder: string }[]): Totals {
     failed: list.filter((c) => c.error).length,
     secs: secs(list.reduce((n, c) => n + (c.end === null ? 0 : c.end - c.t), 0)),
     ...(starts && { starts }),
+    ...(sizes && { sizes }),
+  };
+}
+
+/** The sizes of the answers of some calls; null where none was read. */
+function sizesOf(list: Call[]): Sizes | null {
+  const all = list.flatMap((c) => c.size ?? []);
+  if (!all.length) return null;
+  return {
+    answers: all.length,
+    median: Math.round(median(all)),
+    max: all.reduce((a, b) => Math.max(a, b)),
+    sum: all.reduce((a, b) => a + b),
   };
 }
 
@@ -631,7 +668,7 @@ function callRows(
   limit: number,
   project: (sid: string) => string,
   why: Why,
-  slow = false,
+  { slow, sizes }: Pick<CallsOptions, "slow" | "sizes">,
 ): { rows: CallRow[]; more: number } {
   const keyOf = (d: Dim, c: Call): string => {
     switch (d) {
@@ -661,7 +698,8 @@ function callRows(
   };
   const byPattern = dims.includes("pattern");
   // A row holds its counts first, then its values; then the longest of slow
-  // calls, else, counted by a pattern, the newest of its failed ones.
+  // calls, else the largest answer's where sizes are asked for, else, counted
+  // by a pattern, the newest of its failed ones.
   const row = (keys: string[], calls: Call[]): CallRow => {
     let failed = 0,
       took = 0,
@@ -669,11 +707,25 @@ function callRows(
     const length = (c: Call | null) => (c === null || c.end === null ? -Infinity : c.end - c.t);
     for (const c of calls) {
       if (c.error) failed += 1;
-      if (slow ? length(c) > length(shown) : byPattern && c.error && c.t >= (shown?.t ?? -Infinity)) shown = c;
+      if (
+        slow
+          ? length(c) > length(shown)
+          : sizes
+            ? (c.size ?? -1) > (shown?.size ?? -1)
+            : byPattern && c.error && c.t >= (shown?.t ?? -Infinity)
+      )
+        shown = c;
       if (c.end !== null) took += c.end - c.t;
     }
-    const starts = startsOf(calls);
-    const r: CallRow = { calls: calls.length, failed, secs: secs(took), ...(starts && { starts }) };
+    const starts = startsOf(calls),
+      large = sizesOf(calls);
+    const r: CallRow = {
+      calls: calls.length,
+      failed,
+      secs: secs(took),
+      ...(starts && { starts }),
+      ...(large && { sizes: large }),
+    };
     dims.forEach((d, i) => (r[d] = keys[i]));
     if (shown) r.example = refOf(shown.host, shown.session, shown.agent, partOf(shown.id));
     return r;
@@ -696,9 +748,9 @@ function sideOf(
   limit: number,
   project: (sid: string) => string,
   why: Why,
-  slow?: boolean,
+  asked: Pick<CallsOptions, "slow" | "sizes">,
 ): Side {
-  const { rows, more } = callRows(list, dims, limit, project, why, slow);
+  const { rows, more } = callRows(list, dims, limit, project, why, asked);
   return { ...totalsOf(list, turns), rows, ...(more && { more }) };
 }
 

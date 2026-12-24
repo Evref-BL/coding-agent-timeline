@@ -88,6 +88,39 @@ reasons:
 - The start of the other `weigh` is not known. Do not count its 35 seconds on
   either side.
 
+## Find what fills the context
+
+Ask how large each tool's answers were:
+
+```sh
+coding-agent-timeline calls --sizes --by tool --limit 1
+```
+
+```json
+{"scope":{…},"total":{"sessions":2,"turns":2,"calls":14,"failed":0,"secs":31.2,
+                      "sizes":{"answers":14,"median":310,"max":48210,"sum":61044}},
+ "rows":[{"calls":9,"failed":0,"secs":20.4,"sizes":{"answers":9,"median":290,"max":48210,"sum":52100},
+          "tool":"mcp__scales__weigh","example":"claude:5a1e0001-0000-4000-8000-000000000001/toolu_01pears"}],"more":3}
+```
+
+Sizes are in characters of text. `example` is the call with the largest
+answer. Here one call of `weigh` answered most of what the tool answered.
+
+Before any call, the context already holds the host's instructions, the
+tools' descriptions and the prompt. The first request of a session says how
+many tokens they take, in `context`:
+
+```sh
+coding-agent-timeline cost --session REF --by request --order time --limit 1
+```
+
+To follow the use of a skill or of an MCP server over time, count its calls:
+
+```sh
+coding-agent-timeline calls --tool Skill --args pear-tasting --by day
+coding-agent-timeline calls --tool 'mcp__scales__*' --by week
+```
+
 ## Find a command you ran before
 
 An agent often needs a command it ran earlier, as it was. Ask for the calls

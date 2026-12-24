@@ -255,6 +255,9 @@ export interface ResultRecord extends RecordBase {
   /** The workflow run the call started, by its id, where the host names it:
    * its agents are the subagents whose source has that run. */
   run: string | null;
+  /** Set by the store where it keeps the opening of `content` or none: the
+   * characters of text that the whole held. */
+  size?: number;
   /** Read from a page: the class the page gave its failure. */
   failure?: string;
   /** Its host does not tell how the command it ran ended, as when it

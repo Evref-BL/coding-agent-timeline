@@ -583,6 +583,11 @@ the call's seconds are also told in two:
 - `--slow` keeps the slow calls: 30 seconds or more until their result,
   and neither a question to the person, a call the person declined, nor a
   call that waits for subagents.
+- `--sizes` also says how large the tools' answers were, in characters of
+  text, as the agent was given them: `size` for a call, and for the total and
+  each row counted, `sizes`, with the number of `answers`, their `median`,
+  `max` and `sum`. A picture counts for nothing. Not on a page, which does
+  not hold the answers whole.
 - `--file PATH` keeps the calls that read, searched or edited that file, as
   [`files`](#files) finds them; given again, either. On a page, it needs
   the calls' arguments, which a page holds with `depth`.
@@ -594,7 +599,8 @@ the call's seconds are also told in two:
   without its names and numbers) or `check` (its kind); given twice, by
   both, as `--by day --by tool`. A call that did not fail counts under
   `ok`, and a call that is no check under `none`. With `--slow`, each row has
-  `example`, its longest call's reference, which `show` opens. Without it, a
+  `example`, its longest call's reference, which `show` opens; with
+  `--sizes` alone, it is the call of the largest answer; without either, a
   row by pattern has its newest failed call's. Times come in order, the rest
   the most calls first:
 

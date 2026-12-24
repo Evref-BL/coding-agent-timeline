@@ -21,6 +21,9 @@ what changed up to 0.12.0.
   [the tools an agent lost](docs/agent-access.md#the-tools-an-agent-lost).
 - Records files are of contract 1.5, which adds what the host told an agent
   of its `tools`. Older files read as before.
+- **`calls --sizes` tells how large the tools' answers were**: a call's
+  `size`, and for each row counted the median, the largest and the sum, with
+  the call of the largest answer as its example.
 - **A failed command is named by its error**, not by the first line it
   printed: `Exit code 1 · KeyError: 'scale'` where it was
   `Exit code 1 · Traceback (most recent call last):`. The page, the live page

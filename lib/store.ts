@@ -15,7 +15,7 @@
  * Records are kept lean: a result that succeeded keeps its content only
  * where it names a pull request, a merge request or a commit, and the
  * opening of an MCP tool's answer or of a command left running, which tell
- * how a check ended. A read that
+ * how a check ended; and the size of what is left out. A read that
  * needs every answer reads the transcripts. Messages are whole: the store
  * holds prompts, so only its user can read its file.
  */
@@ -92,12 +92,15 @@ export function keepsContent(content: unknown): boolean {
 
 /** A record as the store keeps it. A result that succeeded keeps, of what
  * it says, the opening of an MCP tool's answer, which a plugin reads for a
- * check, and that of a command left running in the background. */
+ * check, and that of a command left running in the background, and how many
+ * characters of text there were. */
 export function lean(r: SourceRecord): SourceRecord {
   if (r.type !== "result" || r.outcome !== "ok" || r.content == null || keepsContent(r.content)) return r;
-  const opening = openingOf(textOf(r.content));
+  const text = textOf(r.content),
+    opening = openingOf(text);
   return {
     ...r,
+    size: text.length,
     content: (r.tool?.startsWith("mcp__") || BACKGROUND.test(opening)) && opening ? opening : null,
   };
 }
