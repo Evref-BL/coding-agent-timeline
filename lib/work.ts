@@ -11,6 +11,7 @@ import path from "node:path";
 import {
   Firsts,
   argsOf,
+  argsText,
   currentTurn,
   inTimeOf,
   isMissing,
@@ -286,7 +287,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   const argLines = queries.map(lineFilter);
   const argsMatch = (input: unknown) => {
     if (!queries.length) return true;
-    const text = typeof input === "string" ? input : (JSON.stringify(input) ?? "");
+    const text = argsText(input);
     return queries.some((q) => matchesAll(q, text));
   };
   const fileAsk = touchesAsked(o.files);
@@ -2214,9 +2215,7 @@ function* prWorkSteps(
   const match = toolMatcher(o.tools);
   const queries = (o.args ?? []).map(parseQuery).filter((q) => q.length);
   const counted = (name: string, input: unknown) =>
-    (match === null || match(name)) &&
-    (!queries.length ||
-      queries.some((q) => matchesAll(q, typeof input === "string" ? input : (JSON.stringify(input) ?? ""))));
+    (match === null || match(name)) && (!queries.length || queries.some((q) => matchesAll(q, argsText(input))));
   const state = o.state?.trim().toLowerCase();
   if (state !== undefined && !["open", "merged", "closed"].includes(state))
     throw new ArgumentError(`takes open, merged or closed, not ${JSON.stringify(o.state)}`, "state");

@@ -271,6 +271,20 @@ export function parseQuery(query: string): Term[] {
 
 export const matchesAll = (terms: Term[], text: string) => terms.every((t) => t.re.test(text));
 
+const ESCAPES: Record<string, string> = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+
+/** A call's arguments as text to look for words in: their JSON, each escape
+ * as the character it stands for, so that the first word of a line starts a
+ * word there, not after the n of its line break's escape. */
+export function argsText(input: unknown): string {
+  if (typeof input === "string") return input;
+  const json = JSON.stringify(input) ?? "";
+  if (!json.includes("\\")) return json;
+  return json.replace(/\\(?:u([0-9a-f]{4})|(.))/g, (_, hex: string | undefined, c: string) =>
+    hex ? String.fromCharCode(parseInt(hex, 16)) : (ESCAPES[c] ?? c),
+  );
+}
+
 // The letters other than ASCII ones that a case-insensitive Unicode match
 // takes for an ASCII letter: the long s for s, the Kelvin sign for k, as
 // UTF-8 writes them and Latin-1 reads them.

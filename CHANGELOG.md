@@ -6,6 +6,8 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- `--args` also finds a word that starts a line of a command. It missed
+  those.
 - **`live` serves another page.** It now shows what the agents of this machine
   do at this moment: the sessions and subagents at work, the resources they
   use, the messages between them and the latest calls. See

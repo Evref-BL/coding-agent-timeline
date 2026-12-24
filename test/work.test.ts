@@ -352,6 +352,45 @@ describe("calls", () => {
     assert.ok(!m("Read"));
     assert.equal(toolMatcher([]), null);
   });
+
+  describe("of long commands", () => {
+    const L = "aaaa0009-0000-4000-8000-000000000009",
+      key = "ghp_" + "aZ3kQ9xP2mW7vB5nR8tL4yD6".repeat(2).slice(0, 36);
+    // Both start alike, and what they run is far in, at the start of a line.
+    const start = `S=/work/${"deep/".repeat(30)}scratch; export KEY=${key}\n`;
+    let long: string;
+    const rows = (o: CallsOptions) =>
+      withEnv({ CLAUDE_CONFIG_DIR: path.join(long, ".claude") }, () => got({ tools: ["Bash"], ...o }).calls!);
+    before(() => {
+      long = path.join(tmp, "long");
+      const lines = session(L, long)
+        .prompt(T(9), "Test it")
+        .ran(
+          T(9, 1),
+          "toolu_l1",
+          "Bash",
+          { command: `${start}docker run --rm users-tests all`, description: "Run the users' tests" },
+          "ok",
+        )
+        .ran(
+          T(9, 2),
+          "toolu_l2",
+          "Bash",
+          { command: `${start}\tmake deploy\n# users are told ${"later ".repeat(40)}` },
+          "ok",
+        )
+        .ran(T(9, 3), "toolu_l3", "Bash", { command: "ls C:\\Temp" }, "ok").lines;
+      put(path.join(long, ".claude", "projects", folderOf(long), `${L}.jsonl`), lines);
+    });
+
+    test("finds a word that starts a line of its arguments, and a path's backslashes", () => {
+      const ids = (args: string) => rows({ args: [args] }).map((c) => c.ref.split("/").at(-1));
+      assert.deepEqual(ids("docker"), ["toolu_l1"]);
+      assert.deepEqual(ids("make"), ["toolu_l2"]);
+      assert.deepEqual(ids("ndocker"), []);
+      assert.deepEqual(ids("C:\\Temp"), ["toolu_l3"]);
+    });
+  });
 });
 
 describe("events", () => {
