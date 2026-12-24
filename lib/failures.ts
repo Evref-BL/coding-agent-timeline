@@ -131,10 +131,46 @@ const EXIT_CODE = new Pattern(String.raw`Exit code -?\d+`);
 const USER_SAID = new Pattern(String.raw`(the user said:).*`, "is");
 const SPACES = new Pattern(String.raw`\s+`);
 
+// How a program begins the line that says its error. A line that only holds
+// the word, as code that a command printed does, is not one: indented, or
+// with more words before it.
+const ERROR_LINE = new Pattern(
+  [
+    String.raw`^(?:fatal|error|ERROR|Error|panic|npm (?:error|ERR!))(?::| ) *\S`,
+    // An exception: Python's last line, JavaScript's first.
+    String.raw`^(?:[A-Za-z_][\w.]*)?(?:Error|Exception)(?: \[\w+\])?: \S`,
+    // A command's own: ls: file: No such file or directory
+    String.raw`^\S+(?: line \d+)?: (?:.*: )?(?:No such file or directory|command not found|Permission denied|` +
+      String.raw`Operation not permitted|Is a directory|Not a directory|not found)$`,
+    // The shell's
+    String.raw`^(?:zsh|bash|sh|\(eval\)|/bin/\w+):(?:\d+:)? \S`,
+    String.raw`^make(?:\[\d+\])?: \*\*\*`,
+    // A test that failed, and a compiler's: file.ts(3,4): error …
+    String.raw`^✖ (?!failing tests)\S`,
+    String.raw`^\S+(?:\(\d+,\d+\)|:\d+:\d+)(?: -)?:? (?:error|Error)\b`,
+  ].join("|"),
+);
+// The colours a program prints.
+const COLOUR = new Pattern(String.raw`\x1b\[[0-9;]*m`);
+// Of any script: the words of a pattern are ASCII.
+const LETTER = /\p{L}/u;
+
+/** The line that says why a command failed, of what it printed: the last
+ * that reads as an error, since the last command gives the exit code, and of
+ * several in a row the first. Where none does, the first that holds a word. */
+function errorLine(output: string): string {
+  const lines = splitLines(COLOUR.sub("", output)).filter((l) => strip(l));
+  let i = lines.findLastIndex((l) => ERROR_LINE.search(l));
+  if (i < 0) return strip(lines.find((l) => LETTER.test(l)) ?? "");
+  while (i > 0 && ERROR_LINE.search(lines[i - 1])) i -= 1;
+  return strip(lines[i]);
+}
+
 /** What a failed call answered, on one line: the first line that says
- * something, the summary of a JSON answer, a shell's exit code with what it
- * printed first. */
-export function failMessage(content: unknown): string {
+ * something, the summary of a JSON answer, a shell's exit code with the line
+ * that says the error. Cut where it is long: `redact` blanks it before,
+ * since a part of a secret is not known for one. */
+export function failMessage(content: unknown, redact: (s: string) => string = (s) => s): string {
   let text = textOf(content);
   // A part that holds no text, or an error as a dict: read as JSON.
   if (
@@ -191,11 +227,13 @@ export function failMessage(content: unknown): string {
   if (exit !== null) lines.unshift(`Exit code ${exit}`);
   if (!lines.length) return (host ? "<tool_use_error>" : "") + "(no message)";
   let msg = lines[0];
-  if (EXIT_CODE.fullmatch(msg) && lines.length > 1) msg += " · " + lines[1];
-  else if (msg.endsWith(":") && lines.length > 1) msg += " " + lines[1];
+  if (EXIT_CODE.fullmatch(msg)) {
+    const why = errorLine(exit === null ? raw.slice(msg.length) : raw);
+    if (why) msg += " · " + why;
+  } else if (msg.endsWith(":") && lines.length > 1) msg += " " + lines[1];
   // What the user typed when declining is theirs, like a prompt.
   msg = USER_SAID.sub("\\1 …", msg);
-  msg = cut(SPACES.sub(" ", msg), FAIL_MSG_MAX);
+  msg = cut(redact(SPACES.sub(" ", msg)), FAIL_MSG_MAX);
   return (host ? "<tool_use_error>" : "") + msg;
 }
 

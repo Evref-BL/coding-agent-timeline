@@ -20,7 +20,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { callReader, clipEnds } from "./calls.ts";
+import { callReader, clipEnds, shellOf } from "./calls.ts";
 import { ArgumentError, BuildError } from "./errors.ts";
 import { textOf } from "./failures.ts";
 import type { ChecksConfig } from "./checks.ts";
@@ -52,6 +52,7 @@ import type {
   LineSelection,
   MessageRecord,
   ResultRecord,
+  ToolsRecord,
   Session,
   SessionSource,
   SourceReader,
@@ -60,6 +61,7 @@ import type {
 } from "./sources.ts";
 import { copiesOf, locatorsOf, shortId } from "./sources.ts";
 import { StartsRead, shownSplit, tenth } from "./starts.ts";
+import { toolsText } from "./tools.ts";
 import { cut, dumps, firstText, floatText, oneLine, strip } from "./text.ts";
 import { sessionsData } from "./build/sessions-data.ts";
 import type { ForgesTaken } from "./build/forges.ts";
@@ -249,7 +251,7 @@ interface Term {
 }
 
 const WORD_CHAR = /^[\p{L}\p{N}_]/u;
-const escapeRe = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+export const escapeRe = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
 
 /** The terms of a query: its words, and its phrases in double quotes. A word
  * matches at the start of a word, in any case: play finds Play and
@@ -270,6 +272,20 @@ export function parseQuery(query: string): Term[] {
 }
 
 export const matchesAll = (terms: Term[], text: string) => terms.every((t) => t.re.test(text));
+
+const ESCAPES: Record<string, string> = { b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+
+/** A call's arguments as text to look for words in: their JSON, each escape
+ * as the character it stands for, so that the first word of a line starts a
+ * word there, not after the n of its line break's escape. */
+export function argsText(input: unknown): string {
+  if (typeof input === "string") return input;
+  const json = JSON.stringify(input) ?? "";
+  if (!json.includes("\\")) return json;
+  return json.replace(/\\(?:u([0-9a-f]{4})|(.))/g, (_, hex: string | undefined, c: string) =>
+    hex ? String.fromCharCode(parseInt(hex, 16)) : (ESCAPES[c] ?? c),
+  );
+}
 
 // The letters other than ASCII ones that a case-insensitive Unicode match
 // takes for an ASCII letter: the long s for s, the Kelvin sign for k, as
@@ -366,26 +382,107 @@ function clip(s: string, n: number, ends: boolean): string {
   return `${headIn(s, n - tail - 3)} … ${tailIn(s, tail)}`;
 }
 
-/** A text on one line, about `width` characters of it around the first
- * match of the terms, an ellipsis where it was cut. */
+// How many matches of each term are looked at to place an excerpt, and what
+// a piece of one takes at least.
+const PLACES = 200;
+const PIECE = 20;
+
+/** Where a match is in a text: its first character, and the one after it. */
+type Span = readonly [from: number, to: number];
+
+/** Where up to `n` pieces of a text start that hold a match of each term,
+ * each `places`' of one: at each step the first match from which the most
+ * terms left have one that `fits`, the terms matched the least often where
+ * several have as many. `all` where no term is left. */
+function piecesAt(places: Span[][], n: number, fits: (at: number, match: Span) => boolean) {
+  const starts: number[] = [];
+  let pending = places;
+  for (let i = 0; i < n && pending.length; i++) {
+    const next = pending.map(() => 0);
+    let best = pending[0][0][0],
+      held: Span[][] = [],
+      rarest = Infinity;
+    for (const [at] of pending.flat().sort((a, b) => a[0] - b[0])) {
+      const here = pending.filter((ps, k) => {
+        while (next[k] < ps.length && ps[next[k]][0] < at) next[k]++;
+        return next[k] < ps.length && fits(at, ps[next[k]]);
+      });
+      const least = Math.min(...here.map((ps) => ps.length));
+      if (here.length > held.length || (here.length === held.length && least < rarest))
+        [best, held, rarest] = [at, here, least];
+    }
+    starts.push(best);
+    pending = pending.filter((ps) => !held.includes(ps));
+  }
+  return { starts, all: !pending.length };
+}
+
+/** A text on one line, about `width` characters of it around the matches of
+ * the terms, an ellipsis where it was cut: in one piece where that holds
+ * them all, else in as few as do, each around those that are together. Of
+ * more terms than there is room for, those matched the least often. */
 export function excerpt(text: string, terms: Term[], width = 200): string {
   const s = oneLine(text);
-  if (jsonLength(s) <= width) return s;
-  let at = s.length;
-  for (const t of terms) {
-    const m = t.re.exec(s);
-    if (m && m.index < at) at = m.index;
+  // How long JSON writes the text up to each character.
+  const upTo = new Uint32Array(s.length + 1);
+  for (let i = 0; i < s.length;) {
+    const [w, u] = widthAt(s, i);
+    for (let k = 1; k <= u; k++) upTo[i + k] = upTo[i] + w;
+    i += u;
   }
-  if (at === s.length) at = 0;
-  let a = Math.max(0, at - Math.floor(width / 4));
-  if (a > 0 && isLow(s.charCodeAt(a))) a--;
-  const body = headIn(s.slice(a), width - 2);
-  if (a + body.length >= s.length) {
+  if (upTo[s.length] <= width) return s;
+  const within = (from: number, to: number, room: number) => upTo[to] - upTo[from] <= room;
+  const before = (to: number, room: number) => {
+    let from = to;
+    while (from > 0 && within(from - 1, to, room)) from--;
+    return isLow(s.charCodeAt(from)) && isHigh(s.charCodeAt(from - 1)) ? from + 1 : from;
+  };
+  const after = (from: number, room: number) => {
+    let to = from;
+    while (to < s.length && within(from, to + 1, room)) to++;
+    return to;
+  };
+  const places = terms
+    .map((t) =>
+      [...s.matchAll(new RegExp(t.re, "giu"))].slice(0, PLACES).map((m): Span => [m.index, m.index + m[0].length]),
+    )
+    .filter((ps) => ps.length);
+  const most = Math.max(1, Math.min(places.length, Math.floor(width / PIECE)));
+  let room = 0,
+    lead = 0,
+    starts: number[] = [0];
+  // The fewest pieces that hold them all. What comes before the matches has
+  // a quarter of each, unless it takes the place of a match.
+  look: for (let n = 1; places.length && n <= most; n++) {
+    // An ellipsis at both ends, and one between two pieces with its spaces.
+    room = Math.floor((width - 2 - 3 * (n - 1)) / n);
+    for (lead of [Math.floor(width / 4 / n), 0]) {
+      // A match longer than a piece is shown by its start.
+      const got = piecesAt(
+        places,
+        n,
+        (at, [from, to]) => within(at, to, room - lead) || (n > 1 && !lead && from === at && !within(from, to, room)),
+      );
+      starts = got.starts;
+      if (got.all) break look;
+    }
+  }
+  room ||= width - 2;
+  const pieces: [from: number, to: number][] = [];
+  for (const at of starts.sort((a, b) => a - b)) {
+    let from = before(at, lead);
+    const to = after(from, room);
     // The end of the text: as much of it as the width holds.
-    const end = tailIn(s, width - 1);
-    return "…" + strip(end);
+    if (to === s.length) from = before(to, room + 1);
+    const last = pieces.at(-1);
+    if (last && from <= last[1]) [last[0], last[1]] = [Math.min(last[0], from), Math.max(last[1], to)];
+    else pieces.push([from, to]);
   }
-  return (a > 0 ? "…" : "") + strip(body) + "…";
+  return (
+    (pieces[0][0] > 0 ? "…" : "") +
+    pieces.map(([from, to]) => strip(s.slice(from, to))).join(" … ") +
+    (pieces.at(-1)![1] < s.length ? "…" : "")
+  );
 }
 
 /** Each length given its share of `budget`, the shorter whole: what the
@@ -1231,7 +1328,7 @@ function outcomesOf(
 
 // --- Finding what a reference names -----------------------------------------
 
-type TurnPart = MessageRecord | CallRecord | ResultRecord;
+type TurnPart = MessageRecord | CallRecord | ResultRecord | ToolsRecord;
 
 /** The records of the turn that holds a record of a given id, as they are
  * read: each (session, agent)'s current turn is kept until the next opens,
@@ -1267,6 +1364,9 @@ interface Group {
   opener: MessageRecord | null;
   opensAt: string | null;
 }
+
+const isPartOfTurn = (r: SourceRecord): r is MessageRecord | CallRecord | ResultRecord =>
+  r.type === "message" || r.type === "call" || r.type === "result";
 
 class TurnOf {
   readonly id: string | null;
@@ -1326,7 +1426,8 @@ class TurnOf {
       return;
     }
     this.starts.see(r);
-    if (r.type !== "message" && r.type !== "call" && r.type !== "result") return;
+    // What the host tells of its tools is in the turn only where asked for.
+    if (!isPartOfTurn(r) && !(r.type === "tools" && this.id !== null && r.id === this.id)) return;
     const task = r.type === "message" && isTold(r);
     if (task) {
       if (r.agent === this.agent && !r.copied) this.count(r.id ?? "");
@@ -1647,6 +1748,7 @@ function evidenceOf(turn: TurnOf): { asked: string; answered: string | null } {
   const answer = (r: ResultRecord) => JSON.stringify([r.t, r.outcome, r.content]);
   if (t.type === "result") return { asked: "", answered: answer(t) };
   if (t.type === "message") return { asked: JSON.stringify([t.t, t.role, t.kind, t.text]), answered: null };
+  if (t.type === "tools") return { asked: JSON.stringify([t.t, toolsText(t)]), answered: null };
   const res = turn.records.find((r): r is ResultRecord => r.type === "result" && r.call === t.id);
   return { asked: JSON.stringify([t.t, t.name, t.input]), answered: res ? answer(res) : null };
 }
@@ -1874,6 +1976,9 @@ export interface Item {
   /** A call's tool, its arguments in short, and what it answered. */
   call?: string;
   args?: string;
+  /** Of the call the reference names, its arguments, where `args` does not
+   * show them whole: each by its name, as text where it is cut. */
+  input?: unknown;
   result?: string;
   error?: true;
   /** Of the call the reference names, its seconds until its result; and
@@ -1908,8 +2013,9 @@ export interface TurnAnswer {
   turns?: number;
   items: Item[];
   /** The items left out before and after those shown, and the characters
-   * of text not shown, theirs and what was cut of the others. */
-  left?: { before?: number; after?: number; chars?: number };
+   * of text not shown, theirs and what was cut of the others; where the item
+   * the reference names was cut, the size that shows it whole. */
+  left?: { before?: number; after?: number; chars?: number; size?: number };
   /** The fork whose copy was read, where the record's own transcript is gone. */
   copy?: string;
   /** The transcripts of its session, in other homes, that could not be read. */
@@ -1935,22 +2041,29 @@ export interface OutlineAnswer {
 
 // What show gives a text at least, the record's, the prompt's and the final
 // answer's, then each other item's, before it gives any of them more; a
-// call's arguments at most; and a turn's prompt in a session's outline.
+// call's arguments in short at most; and a turn's prompt in a session's
+// outline. A call named whose arguments are given beside their short form has
+// CALL_CAP for them and its result, of which the result RESULT_CAP. Of each
+// character asked for past USUAL_SIZE, half goes to the record while it is
+// cut.
 const MIN_TEXT = 40;
 const TARGET_CAP = 1500;
+const CALL_CAP = 2500;
+const RESULT_CAP = 1000;
+const USUAL_SIZE = 4000;
 const MUST_CAP = 500;
 const ITEM_CAP = 160;
 const ARGS_CHARS = 120;
 const PROMPT_CHARS = 160;
 const SUBAGENTS = 10;
 // What `left` takes, at most.
-const LEFT = 64;
+const LEFT = 80;
 
 /** The turn around what a reference names, in about `size` characters of
  * JSON; for a session or a subagent, its turns. */
 export function show(
   given: string,
-  { size = 4000, ...place }: { size?: number } & Place = {},
+  { size = USUAL_SIZE, ...place }: { size?: number } & Place = {},
 ): TurnAnswer | OutlineAnswer | Missing {
   // Less than a turn's prompt, record and final answer take, cut short.
   size = Math.max(size, MIN_SIZE);
@@ -2046,11 +2159,82 @@ export function argsOf(redact: Redactor, name: string, input: unknown): string {
   return clip(oneLine(cut(detail || dumps(inp, { ascii: false }), ARGS_READ)), ARGS_CHARS, false);
 }
 
+/** A call's arguments in short, as `argsOf` gives them where they show what
+ * one of `queries` looks for; else about as much of them around its words. */
+export function argsFound(redact: Redactor, name: string, input: unknown, queries: Term[][]): string {
+  const head = argsOf(redact, name, input);
+  if (!queries.length || queries.some((q) => matchesAll(q, head))) return head;
+  const inp = redact.args(input);
+  const texts = [shellOf(name, inp) ?? "", argsText(inp)];
+  for (const text of texts) for (const q of queries) if (matchesAll(q, text)) return excerpt(text, q, ARGS_CHARS);
+  return head;
+}
+
+/** What the agent said a call is for, where it says so in an argument of its
+ * own and `args`, its arguments in short, do not start with it. */
+export function aboutOf(redact: Redactor, input: unknown, args: string): string {
+  const about = input && typeof input === "object" ? (input as { description?: unknown }).description : null;
+  if (typeof about !== "string") return "";
+  const text = clip(oneLine(redact(about)), ARGS_CHARS, false);
+  return args.startsWith(text.slice(0, 40)) ? "" : text;
+}
+
+/** A text of an item: of a call's arguments given whole, one, by its name,
+ * its value blanked already, and where that is no text, its JSON. */
+interface Field {
+  name: "text" | "result" | "input";
+  raw: string;
+  length: number;
+  of?: { key: string | null; value: unknown };
+}
+
+const field = (name: Field["name"], raw: string, of?: Field["of"]): Field => ({
+  name,
+  raw,
+  // A value that is no text is written as it is where it is whole.
+  length: of && typeof of.value !== "string" ? raw.length : jsonLength(raw),
+  ...(of && { of }),
+});
+
+/** The arguments of a call, each a field; none where `argsOf` shows them
+ * whole. */
+function inputFields(redact: Redactor, name: string, input: unknown): Field[] {
+  if (input == null) return [];
+  const inp = redact.args(input);
+  const args = argsOf(redact, name, input);
+  if (typeof inp !== "object" || Array.isArray(inp)) {
+    const raw = typeof inp === "string" ? inp : JSON.stringify(inp);
+    return raw === args ? [] : [field("input", raw, { key: null, value: inp })];
+  }
+  const each = Object.entries(inp as Record<string, unknown>);
+  if ((each.length === 1 && each[0][1] === args) || args === dumps(inp, { ascii: false })) return [];
+  return each.map(([key, value]) =>
+    field("input", typeof value === "string" ? value : (JSON.stringify(value) ?? "null"), { key, value }),
+  );
+}
+
+/** Makes the arguments of a call one text, their JSON, where they are too
+ * many for each to have its own; whether it did. */
+function joinInput(draft: Draft): boolean {
+  const input = draft.fields.flatMap((f) => (f.of && f.of.key !== null ? [[f.of.key, f.of.value] as const] : []));
+  if (!input.length) return false;
+  const value = Object.fromEntries(input);
+  draft.fields = [field("input", JSON.stringify(value), { key: null, value }), ...draft.fields.filter((f) => !f.of)];
+  return true;
+}
+
+/** The arguments as shown: each whole as its value, or its text, cut. */
+function shownInput(shown: { of: NonNullable<Field["of"]>; whole: boolean; text: string }[]): unknown {
+  const valueOf = (x: (typeof shown)[number]) => (x.whole ? x.of.value : x.text);
+  if (shown.length === 1 && shown[0].of.key === null) return valueOf(shown[0]);
+  return Object.fromEntries(shown.map((x) => [x.of.key ?? "", valueOf(x)]));
+}
+
 /** An item of a turn, before it is cut: its texts whole, not blanked yet. */
 interface Draft {
   item: Item;
   /** Its texts as recorded, and what JSON writes of each. */
-  fields: { name: "text" | "result"; raw: string; length: number }[];
+  fields: Field[];
   /** The call's arguments, blanked when the item is shown, and about how
    * long JSON writes them then. */
   input?: { name: string; value: unknown; estimate: number };
@@ -2086,7 +2270,6 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
   const byCalls = t.type === "message" && !t.text && turn.records.some((r) => r.type === "call" && r.message === t.id);
   const isAt = (r: TurnPart) => r === t || (byCalls && r.type === "call" && r.message === t.id);
   const drafts: (Draft & { at: boolean; opener: boolean; final: boolean })[] = [];
-  const field = (name: "text" | "result", raw: string) => ({ name, raw, length: jsonLength(raw) });
   const speaker = t.agent ? "subagent" : "agent";
   for (const r of turn.records) {
     if (r.t === null) continue;
@@ -2115,10 +2298,21 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
           ...(isAt(r) && turn.took(r, res)),
           ...(res?.subagent && { subagent: res.subagent }),
         },
-        fields: res ? [field("result", answerOf(res.content))] : [],
+        fields: [
+          ...(r === t ? inputFields(redact, r.name ?? "", r.input) : []),
+          ...(res ? [field("result", answerOf(res.content))] : []),
+        ],
         ...(r.input != null && {
           input: { name: r.name ?? "", value: r.input, estimate: argsLength(r.name ?? "", r.input) },
         }),
+        at: isAt(r),
+        opener: false,
+        final: false,
+      });
+    } else if (r.type === "tools") {
+      drafts.push({
+        item: { ...base, who: "host", kind: "tools" },
+        fields: [field("text", toolsText(r))],
         at: isAt(r),
         opener: false,
         final: false,
@@ -2166,7 +2360,10 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
   const skeleton = (d: Draft) =>
     JSON.stringify({
       ...d.item,
-      ...Object.fromEntries(d.fields.map((f) => [f.name, ""])),
+      ...Object.fromEntries(d.fields.filter((f) => !f.of).map((f) => [f.name, ""])),
+      ...(d.fields.some((f) => f.of) && {
+        input: Object.fromEntries(d.fields.flatMap((f) => (f.of ? [[f.of.key, ""]] : []))),
+      }),
       ...(d.input && { args: "" }),
       at: true,
     }).length +
@@ -2183,15 +2380,35 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
       drafts[i].fields.forEach((f, k) => (allot[i][k] = Math.min(f.length, MIN_TEXT)));
       return true;
     };
-    const raise = (i: number, cap: number) =>
+    const raise = (i: number, cap: number, of = drafts[i].fields) =>
       drafts[i].fields.forEach((f, k) => {
+        if (!of.includes(f)) return;
         const give = Math.max(0, Math.min(Math.min(f.length, cap) - allot[i][k], budget));
         allot[i][k] += give;
         budget -= give;
       });
+    /** Gives the texts of `cells` still cut `most` more in all, evenly. */
+    const share = (cells: (readonly [i: number, k: number])[], most: number) => {
+      const more = shares(
+        cells.map(([i, k]) => drafts[i].fields[k].length - allot[i][k]),
+        Math.max(0, Math.min(budget, most)),
+      );
+      cells.forEach(([i, k], j) => {
+        allot[i][k] += more[j];
+        budget -= more[j];
+      });
+    };
+    const cellsOf = (i: number, name?: Field["name"]) =>
+      drafts[i].fields.flatMap((f, k) => (name === undefined || f.name === name ? [[i, k] as const] : []));
     for (const i of must) place(i, true);
-    raise(target, TARGET_CAP);
-    for (const i of must) raise(i, MUST_CAP);
+    if (cellsOf(target, "input").length) {
+      const results = drafts[target].fields.filter((f) => f.name === "result");
+      const result = results.reduce((n, f) => n + Math.min(f.length, RESULT_CAP), 0);
+      share(cellsOf(target, "input"), CALL_CAP - result);
+      raise(target, RESULT_CAP, results);
+    } else raise(target, TARGET_CAP);
+    for (const i of must) if (i !== target) raise(i, MUST_CAP);
+    share(cellsOf(target), Math.floor((size - USUAL_SIZE) / 2));
     let all = true;
     for (const i of near) {
       if (!place(i, false)) {
@@ -2203,30 +2420,34 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
     if (all) {
       // Every item is shown: what is left goes to the texts still cut,
       // shared evenly.
-      const cells = drafts.flatMap((d, i) => d.fields.map((_, k) => [i, k] as const));
-      const more = shares(
-        cells.map(([i, k]) => drafts[i].fields[k].length - allot[i][k]),
+      share(
+        drafts.flatMap((_, i) => cellsOf(i)),
         budget,
       );
-      cells.forEach(([i, k], j) => (allot[i][k] += more[j]));
     }
     return { allot, placed };
   };
   const render = (budget: number): TurnAnswer => {
     const { allot, placed } = plan(budget);
-    let chars = 0;
+    let chars = 0,
+      atCut = 0;
     const items: Item[] = [];
     drafts.forEach((d, i) => {
       if (!placed.has(i)) {
         chars += d.fields.reduce((n, f) => n + f.length, 0);
         return;
       }
-      const texts: Partial<Item> = {};
+      const texts: { text?: string; result?: string } = {};
+      const input: Parameters<typeof shownInput>[0] = [];
       d.fields.forEach((f, k) => {
         const whole = redact(f.raw);
-        const shown = clip(whole, allot[i][k], f.name === "result");
-        chars += Math.max(0, jsonLength(whole) - jsonLength(shown));
-        texts[f.name] = shown;
+        const asIs = f.of !== undefined && f.length <= allot[i][k];
+        const shown = asIs ? whole : clip(whole, allot[i][k], f.name === "result");
+        const cut = Math.max(0, jsonLength(whole) - jsonLength(shown));
+        chars += cut;
+        if (i === target) atCut += cut;
+        if (f.name === "input") input.push({ of: f.of!, whole: shown === whole, text: shown });
+        else texts[f.name] = shown;
       });
       const { ref, t: when, who, kind, call, error, secs, beforeStart, afterStart, subagent } = d.item;
       items.push({
@@ -2237,6 +2458,7 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
         ...(texts.text !== undefined && { text: texts.text }),
         ...(call && { call }),
         ...(d.input && { args: argsOf(redact, d.input.name, d.input.value) }),
+        ...(input.length && { input: shownInput(input) }),
         ...(texts.result !== undefined && { result: texts.result }),
         ...(error && { error }),
         ...(secs !== undefined && { secs }),
@@ -2249,20 +2471,30 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
     const shownAt = [...placed];
     const before = drafts.filter((_, i) => i < target && !placed.has(i)).length;
     const after = drafts.length - before - shownAt.length;
-    const left = { ...(before > 0 && { before }), ...(after > 0 && { after }), ...(chars > 0 && { chars }) };
+    const left = {
+      ...(before > 0 && { before }),
+      ...(after > 0 && { after }),
+      ...(chars > 0 && { chars }),
+      ...(atCut > 0 && { size: Math.ceil((Math.max(size, USUAL_SIZE) + 2 * atCut) / 1000 + 1) * 1000 }),
+    };
     return { ...envelope, items, ...(Object.keys(left).length && { left }) };
   };
   // Blanking may make arguments longer than planned: planned again with
   // what they took over.
-  let room = size - JSON.stringify(envelope).length - LEFT;
-  let out = render(room);
-  for (let tries = 0; tries < 3; tries++) {
-    const over = JSON.stringify(out).length - size;
-    if (over <= 0) break;
-    room -= over;
-    out = render(room);
-  }
-  return out;
+  const fitted = (): TurnAnswer => {
+    let room = size - JSON.stringify(envelope).length - LEFT;
+    let out = render(room);
+    for (let tries = 0; tries < 3; tries++) {
+      const over = JSON.stringify(out).length - size;
+      if (over <= 0) break;
+      room -= over;
+      out = render(room);
+    }
+    return out;
+  };
+  const out = fitted();
+  if (JSON.stringify(out).length <= size || !joinInput(drafts[target])) return out;
+  return fitted();
 }
 
 /** What a tool answered, as text: `[image]` for images alone. */
@@ -2274,7 +2506,7 @@ const answerOf = (content: unknown) => textOf(content) || (Array.isArray(content
  * spelled from the record's own session, and where it is. */
 export interface ResolveAnswer {
   ref: string;
-  type: "session" | "subagent" | "turn" | "message" | "call";
+  type: "session" | "subagent" | "turn" | "message" | "call" | "tools";
   project: string;
   title: string;
   t?: string;
@@ -2347,11 +2579,18 @@ export function resolve(given: string, o: Place = {}): ResolveAnswer | Missing {
     }
     return {
       ref: refOf(host, t.session, t.agent, id),
-      type: t.type === "message" ? (t === at.turn.opener && !t.agent ? "turn" : "message") : "call",
+      type:
+        t.type === "message"
+          ? t === at.turn.opener && !t.agent
+            ? "turn"
+            : "message"
+          : t.type === "tools"
+            ? "tools"
+            : "call",
       project: s?.project ?? "",
       title: at.firsts.title(s, t.session, redact),
       ...(t.t !== null && { t: stamp(t.t) }),
-      who: t.type === "message" ? whoOf(t) : t.agent ? "subagent" : "agent",
+      who: t.type === "message" ? whoOf(t) : t.type === "tools" ? "host" : t.agent ? "subagent" : "agent",
       ...(call?.name && { call: call.name }),
       ...(t.type === "message" && { kind: t.kind }),
       ...(res?.outcome === "error" && { error: true as const }),

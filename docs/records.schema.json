@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "a line of a coding-agent-timeline records file, 1.4",
+  "title": "a line of a coding-agent-timeline records file, 1.5",
   "oneOf": [
     {
       "type": "object",
@@ -12,7 +12,7 @@
         "contract": {
           "type": "string",
           "pattern": "^\\d+\\.\\d+$",
-          "description": "the version of this contract the file is written in, such as \"1.4\""
+          "description": "the version of this contract the file is written in, such as \"1.5\""
         },
         "producer": {
           "type": "object",
@@ -46,7 +46,7 @@
           "items": {
             "type": "string"
           },
-          "description": "the types of record the source can tell of, among turn, message, call, start, result, usage, compaction, api-error, link: one named here and not in the file did not happen; one not named here is not known"
+          "description": "the types of record the source can tell of, among turn, message, call, start, result, usage, compaction, api-error, tools, link: one named here and not in the file did not happen; one not named here is not known"
         },
         "partial": {
           "type": "array",
@@ -561,6 +561,140 @@
         "reason"
       ],
       "description": "a model request that failed, which the host tries again"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "tools"
+        },
+        "t": {
+          "type": "number",
+          "minimum": 1577836800,
+          "maximum": 100000000000,
+          "description": "when it was written, in seconds since 1970, with their fraction"
+        },
+        "agent": {
+          "type": "string",
+          "description": "the subagent that wrote it, by its id in the session; left out for the session's own agent"
+        },
+        "id": {
+          "type": "string",
+          "description": "its id; left out, its line names it"
+        },
+        "added": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the tools it told the agent of, as calls name them; one it told of before may be among them"
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the tools it took away"
+        },
+        "instructed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the servers whose instructions it gave"
+        },
+        "uninstructed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the servers whose instructions it took away"
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": "string",
+                "description": "the server's name"
+              },
+              "reason": {
+                "type": "string",
+                "description": "why, as the host said or coded it"
+              }
+            },
+            "required": [
+              "server"
+            ]
+          },
+          "description": "the servers it did not reach"
+        },
+        "before": {
+          "type": "object",
+          "properties": {
+            "added": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "the tools it told the agent of, as calls name them; one it told of before may be among them"
+            },
+            "removed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "the tools it took away"
+            },
+            "instructed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "the servers whose instructions it gave"
+            },
+            "uninstructed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "the servers whose instructions it took away"
+            },
+            "failed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "server": {
+                    "type": "string",
+                    "description": "the server's name"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "why, as the host said or coded it"
+                  }
+                },
+                "required": [
+                  "server"
+                ]
+              },
+              "description": "the servers it did not reach"
+            }
+          },
+          "description": "what the host had told the agent before this record, all in one, where the file does not hold it: of the agent's first such record in a file of a part of a session, or of a fork, whose copies it leaves out"
+        },
+        "turn": {
+          "type": "string",
+          "description": "the turn it is in, by the turn's id; left out, the timeline places it by its time, or a subagent's by the call that started it"
+        }
+      },
+      "required": [
+        "type",
+        "t"
+      ],
+      "description": "the host telling the agent which tools it can call from then on, and which it no longer can (since 1.5)"
     },
     {
       "type": "object",

@@ -18,6 +18,7 @@ coding-agent-timeline calls --tool LSP --by day      # the calls of a tool, coun
 coding-agent-timeline files --file lib/store.ts      # the sessions that touched a file, and what each read first
 coding-agent-timeline cost --since 2026-12-05        # what the work cost, the sessions' own agents and their subagents apart
 coding-agent-timeline events --kind plugin           # the plugins installed and updated
+coding-agent-timeline events --session claude:6f0c…  # the tools a session lost and got back, and when
 coding-agent-timeline prs --state merged             # the pull requests worked on, with the work on each
 coding-agent-timeline compare --all --group host:codex  # Codex's turns and pull requests against the others'
 coding-agent-timeline summary --all --since 2026-12-05 --by project  # what the work came to, by project
@@ -175,7 +176,8 @@ Where no session started in the folder or under it, `scope` says so in
     fewer.
 - `--since TIME` and `--until TIME` keep what was written from a day, such as
   `2026-11-01`, or a time, such as `2026-11-01T14:05`, and before then. A day
-  given to `--until` is included.
+  given to `--until` is included. A time is of this machine's zone, or of UTC
+  where it ends in `Z`, as `2026-11-01T14:05Z`.
 
 The session asking, named by `CLAUDE_CODE_SESSION_ID` in the agent's
 environment, is named once in `scope.current`. Its current turn, the question
@@ -365,7 +367,7 @@ the start of a word, in any case, so `play` finds "Playback" but not
 spaces between them; an argument that holds spaces is such a phrase, as a
 shell passes `search "pull request"`. The hits come newest first, at most
 `--limit` (10 unless said), and `more` counts the others. Each one's
-`excerpt` is the text around its first match, on one line, with an ellipsis
+`excerpt` is the text around its matches, on one line, with an ellipsis
 where it was cut. `sessions` says each hit's session once: its key is the
 reference each of its hits starts with.
 
@@ -391,7 +393,9 @@ fork's copy, and `copy` names the fork.
 
 `show` opens what a reference names. For a record, it is the turn the
 record is in: its prompt, the agent's text, each call with its arguments in
-short and its result. The item the reference names has `"at":true`. The
+short and its result. The item the reference names has `"at":true`. For a
+call whose short arguments do not show them whole, that item also has
+`input`: its arguments by their names, such as the exact command. The
 answer's `t` is that record's time; each item's `t` is its hour on that day,
 or its day and hour on another. Each item's `ref` follows its session's:
 `toolu_a05` in the session `claude:aaaa1111-…` is
@@ -404,7 +408,9 @@ said, 1000 at the least). The turn's prompt, the record and the agent's final an
 shown, in short at the least; the items nearest the record come next, as
 many as fit. A larger size never shows less of a text. `left` counts the
 items left out before and after those shown, and in `chars` the characters
-of text not shown:
+of text not shown. A call of more arguments than fit, each in short, has
+them in `input` as one text, their JSON, cut. Where the item the reference names was cut, `left.size`
+is the `--size` that shows it whole:
 
 ```sh
 coding-agent-timeline show claude:aaaa1111-0000-4000-8000-000000000001/toolu_a05 --size 1000
@@ -446,7 +452,8 @@ without its text:
  "file":"/Users/x/.claude/projects/-Users-x-work-shop/aaaa1111-0000-4000-8000-000000000001.jsonl","line":4}
 ```
 
-`type` is `session`, `subagent`, `turn`, `message` or `call`. A call's
+`type` is `session`, `subagent`, `turn`, `message`, `call` or `tools`, what
+the host told the agent of [its tools](#the-tools-an-agent-lost). A call's
 `page` is its reference as the timeline page opens it, by its time and tool:
 give it to a person with the page, as `timeline.html#ref=` followed by it. A
 call also has its `secs`, `beforeStart` and `afterStart`, as in `show`.
@@ -465,7 +472,8 @@ coding-agent-timeline calls --tool bash --args grep --all --since 2026-11-01
 ```
 
 The calls, newest first, each with its reference, which `show` and `resolve`
-take, its tool, its arguments in short, the seconds until its result, and
+take, its tool, its arguments in short, `about`, what the agent said the
+call is for where it said so, the seconds until its result, and
 `error`, `waits` (it waited for the person's answer, as a question does) and
 `subagent` where they hold. A failed call also has `failure`, its class, and
 `message`, what it answered on one line, as the page shows them:
@@ -555,11 +563,23 @@ the call's seconds are also told in two:
 
 ### Its options
 
-- `--tool NAME` keeps the calls of that tool, in any case, `*` matching any
-  end, as `mcp__plugin_pharo*`; given again, of either.
+- `--tool NAME` keeps the calls of that tool, in any case, each `*`
+  matching any characters, as `mcp__scales__*`, `*weigh` or `mcp__*__save`;
+  given again, of either. Quote it, so that the shell leaves `*` as it is.
+  A name that no call read is of is named in `note`, with the tools of a like
+  name, so that a mistake does not read as "never called":
+
+  ```json
+  {"scope":{…},"note":"no call read here is of a tool named weigh; like it: mcp__scales__weigh",
+   "total":{"sessions":0,"turns":0,"calls":0,"failed":0,"secs":0},"calls":[]}
+  ```
+
 - `--args WORDS` keeps the calls whose arguments hold every word, matched as
   `search` matches them; given again, those that hold either. It filters
-  every call kept, the other tools' too.
+  every call kept, the other tools' too. Each call's `args` then shows the
+  arguments around those words: in one piece, or where they are far apart,
+  in a short piece around each. Of more words than there is room for, those
+  that the arguments hold the least often are shown.
 - `--who agent` keeps the session's own agent's calls; `--who subagent`, its
   subagents'.
 - `--failed` keeps the calls that failed.
@@ -567,6 +587,12 @@ the call's seconds are also told in two:
 - `--slow` keeps the slow calls: 30 seconds or more until their result,
   and neither a question to the person, a call the person declined, nor a
   call that waits for subagents.
+- `--sizes` also says how large the tools' answers were, in characters of
+  text, as the agent was given them: `size` for a call, and for the total and
+  each row counted, `sizes`, with the number of `answers`, their `median`,
+  `max` and `sum`. A picture counts for nothing, and an answer that a
+  records file leaves out is of a size not known. Not on a page, which does
+  not hold the answers whole.
 - `--file PATH` keeps the calls that read, searched or edited that file, as
   [`files`](#files) finds them; given again, either. On a page, it needs
   the calls' arguments, which a page holds with `depth`.
@@ -578,7 +604,8 @@ the call's seconds are also told in two:
   without its names and numbers) or `check` (its kind); given twice, by
   both, as `--by day --by tool`. A call that did not fail counts under
   `ok`, and a call that is no check under `none`. With `--slow`, each row has
-  `example`, its longest call's reference, which `show` opens. Without it, a
+  `example`, its longest call's reference, which `show` opens; with
+  `--sizes` alone, it is the call of the largest answer; without either, a
   row by pattern has its newest failed call's. Times come in order, the rest
   the most calls first:
 
@@ -812,7 +839,56 @@ writes; `ref` names the first call, which `show` opens. A write that failed
 is not one. Writes by a shell command are not seen, only those by the
 writing tools. `events` looks at every session on this machine:
 `--kind KIND` (given again, either), `--since`, `--until` and `--limit N`
-(default 30) narrow it.
+(default 30) narrow it. `--by kind`, `--by session` or `--by day` counts
+them instead, in `rows`; given twice, by both.
+
+### The tools an agent lost
+
+A host may take tools from an agent while it works, as when an MCP server
+stops, and give them back later. `events` tells it where asked for, by
+`--kind tools`, by `--session REF` or by `--tool NAME`:
+
+```sh
+coding-agent-timeline events --session claude:5a1e0002
+```
+
+```json
+{"scope":{"session":"claude:5a1e0002-0000-4000-8000-000000000002","sessions":1},
+ "events":[{"t":"2026-12-14T10:20:11+00:00","kind":"tools-back","what":"mcp__scales__* (3)",
+            "ref":"claude:5a1e0002-0000-4000-8000-000000000002/5a1e0002-u031","n":3},
+           {"t":"2026-12-14T10:12:40+00:00","kind":"tools-lost","what":"mcp__scales__* (3)",
+            "ref":"claude:5a1e0002-0000-4000-8000-000000000002/5a1e0002-u024","n":3},
+           {"t":"2026-12-14T10:12:40+00:00","kind":"server-failed","what":"scales: CONNECTION_CLOSED",
+            "ref":"claude:5a1e0002-0000-4000-8000-000000000002/5a1e0002-u024"}]}
+```
+
+- `tools-lost`: tools the host took away; `n` counts them.
+- `tools-back`: tools it had taken away, and gave back.
+- `tools-new`: tools it had not told this agent of, after its first ones.
+- `server-failed`: an MCP server it did not reach, and why. A server that
+  fails again the same way is told once.
+- `instructions`: a server's instructions taken away, or given after the
+  first ones.
+
+`scope` says which sessions were looked at, and how many. Where it says 0, an
+empty list does not mean that no tool was lost. `show` with an event's `ref`
+names each tool, and what the agent did next.
+
+- `--kind tools` stands for all five. Without it, `--session`, `--project`,
+  `--filter` or `--tool`, no answer holds them.
+- `--session`, `--project` and `--filter` say whose tools, and look at a
+  session's subagents too. `--tool` keeps the changes of a tool, `*` matching
+  any characters, as for [`calls`](#its-options). `mcp__scales__*` also keeps
+  what is said of that server.
+- The host tells an agent again of the tools it has, as after a compaction.
+  That is no change, and is not told.
+- Only Claude Code records it, of the tools an agent loads when it needs
+  them. `untold` names the hosts of the other sessions looked at: whether
+  those lost tools is not known. `partial` names those of the
+  [records files](records.md) that say they hold only some of it. A page does
+  not hold it, and says so in `lacks`.
+- To find which sessions lost a server's tools:
+  `events --kind tools-lost --tool 'mcp__scales__*' --by session`.
 
 The answer to whether a change helped is in these two: `events` dates the
 change, `calls --split` at its time counts each side, and the sessions,

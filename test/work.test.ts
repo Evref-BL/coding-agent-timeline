@@ -9,8 +9,9 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isMissing, stamp } from "../lib/access.ts";
+import { argsFound, isMissing, parseQuery, stamp } from "../lib/access.ts";
 import { BuildError } from "../lib/errors.ts";
+import { secretsRedactor } from "../lib/redact.ts";
 import { opener, placeOf, scriptEvents } from "../lib/shell.ts";
 import {
   branchMoves,
@@ -231,7 +232,7 @@ describe("calls", () => {
     assert.equal(a.calls![0].args, "3 + 4");
   });
 
-  test("keeps the calls of the tools named, in any case, * for any end; of the words their arguments hold; whose", () => {
+  test("keeps the calls of the tools named, in any case, * for any characters; of the words their arguments hold; whose", () => {
     const tools = (o: CallsOptions) => got(o).calls!.map((c) => c.ref.split("/").at(-1));
     assert.deepEqual(tools({ tools: ["LSP"] }), ["toolu_k1", "toolu_a2"]);
     assert.deepEqual(tools({ tools: ["mcp__plugin_pharo*"] }), ["toolu_b1"]);
@@ -346,16 +347,164 @@ describe("calls", () => {
     assert.deepEqual(got({ current: K }).total!.calls, all.calls - 1);
   });
 
-  test("tool names match in any case, a star at the end for any end", () => {
+  test("tool names match in any case, a star anywhere for any characters", () => {
     const m = toolMatcher(["Bash", "mcp__pharo*"])!;
     assert.ok(m("bash") && m("mcp__pharo__evaluate") && m("MCP__PHAROS"));
     assert.ok(!m("Read"));
     assert.equal(toolMatcher([]), null);
+    const names = [
+      "mcp__a__image_delete",
+      "mcp__a__image_list",
+      "mcp__b.c__image_delete",
+      "image_delete",
+      "Bash",
+      "BashOutput",
+    ];
+    const found = (...given: string[]) => names.filter(toolMatcher(given)!);
+    assert.deepEqual(found("*image_delete"), [names[0], names[2], names[3]]);
+    assert.deepEqual(found("mcp__*__IMAGE_*"), names.slice(0, 3));
+    assert.deepEqual(found("*a__image*list*,bash"), [names[1], "Bash"]);
+    assert.deepEqual(found("mcp__bxc*"), []);
+    assert.deepEqual(found("*"), names);
+  });
+
+  test("a tool's name is matched as a whole, however many stars, in no time", () => {
+    // Every name of up to five letters, against patterns with stars anywhere.
+    const words = (n: number, of: string[]): string[] =>
+      n ? ["", ...words(n - 1, of).flatMap((w) => of.map((c) => c + w))] : [""];
+    const names = [...new Set(words(5, ["a", "b"]))].filter(Boolean);
+    for (const given of new Set(words(4, ["a", "b", "*"]))) {
+      if (!given) continue;
+      const m = toolMatcher([given])!,
+        re = new RegExp(`^${given.replaceAll("*", ".*")}$`);
+      assert.deepEqual(
+        names.filter(m),
+        names.filter((n) => re.test(n)),
+        given,
+      );
+    }
+    const from = performance.now();
+    assert.ok(!toolMatcher([`${"*_".repeat(8)}*absent`])!("mcp__plugin_demo_demo__list_inventory_entries"));
+    assert.ok(performance.now() - from < 1000);
+  });
+
+  test("a tool asked for that no call is of is said, with the tools of a like name", () => {
+    const none = got({ tools: ["evaluate"] });
+    assert.equal(none.total!.calls, 0);
+    assert.equal(none.note, "no call read here is of a tool named evaluate; like it: mcp__plugin_pharo_x__evaluate");
+    assert.equal(got({ tools: ["weather*"] }).note, "no call read here is of a tool named weather*");
+    // One of two is found: the other is said all the same.
+    const one = got({ tools: ["*evaluate", "weather"] });
+    assert.deepEqual([one.total!.calls, one.note], [1, "no call read here is of a tool named weather"]);
+    // The tool is there, and the arguments leave its calls out.
+    assert.equal(got({ tools: ["Bash"], args: ["marmalade"] }).note, undefined);
+  });
+
+  describe("of long commands", () => {
+    const L = "aaaa0009-0000-4000-8000-000000000009",
+      key = "ghp_" + "aZ3kQ9xP2mW7vB5nR8tL4yD6".repeat(2).slice(0, 36);
+    // Both start alike, and what they run is far in, at the start of a line.
+    const start = `S=/work/${"deep/".repeat(30)}scratch; export KEY=${key}\n`;
+    let long: string;
+    const rows = (o: CallsOptions) =>
+      withEnv({ CLAUDE_CONFIG_DIR: path.join(long, ".claude") }, () => got({ tools: ["Bash"], ...o }).calls!);
+    before(() => {
+      long = path.join(tmp, "long");
+      const lines = session(L, long)
+        .prompt(T(9), "Test it")
+        .ran(
+          T(9, 1),
+          "toolu_l1",
+          "Bash",
+          { command: `${start}docker run --rm users-tests all`, description: "Run the users' tests" },
+          "ok",
+        )
+        .ran(
+          T(9, 2),
+          "toolu_l2",
+          "Bash",
+          { command: `${start}\tmake deploy\n# users are told ${"later ".repeat(40)}` },
+          "ok",
+        )
+        .ran(T(9, 3), "toolu_l3", "Bash", { command: "ls C:\\Temp" }, "ok")
+        .ran(T(9, 4), "toolu_l4", "Bash", { command: `${start}open ${"w".repeat(96)}1 now` }, "ok")
+        .ran(T(9, 5), "toolu_l5", "Bash", { command: `${start}open ${"w".repeat(150)}2 now` }, "ok")
+        .ran(T(9, 6), "toolu_l6", "Bash", { command: "./weigh" }, `${"x".repeat(270)} ${key}`, { failed: true }).lines;
+      put(path.join(long, ".claude", "projects", folderOf(long), `${L}.jsonl`), lines);
+    });
+
+    test("finds a word that starts a line of its arguments, and a path's backslashes", () => {
+      const ids = (args: string) => rows({ args: [args] }).map((c) => c.ref.split("/").at(-1));
+      assert.deepEqual(ids("docker"), ["toolu_l1"]);
+      assert.deepEqual(ids("make"), ["toolu_l2"]);
+      assert.deepEqual(ids("ndocker"), []);
+      assert.deepEqual(ids("C:\\Temp"), ["toolu_l3"]);
+    });
+
+    test("shows a long word whole where it fits, else its start", () => {
+      const word = `${"w".repeat(96)}1`;
+      const [l4] = rows({ args: [word] });
+      assert.ok(l4.args.includes(word) && l4.args.length <= 120, l4.args);
+      const [l5] = rows({ args: [`${"w".repeat(150)}2`] });
+      assert.match(l5.args, /^…w{100,}…$/);
+    });
+
+    test("shows a piece around each word where they are far apart, so that commands that start alike differ", () => {
+      const scale = (kind: string) =>
+        `cd /work/${"deep/".repeat(12)}scales && export OUT="/work/out" LOG="/work/log" && ./weigh.sh --kind ${kind} --unit gram`;
+      const shown = (command: string, words: string) =>
+        argsFound(secretsRedactor(), "Bash", { command }, [parseQuery(words)]);
+      const rows = ["pears", "plums", "apples"].map((k) => shown(scale(k), "cd weigh"));
+      rows.forEach((r, i) =>
+        assert.match(r, new RegExp(`^cd /work/.* … .*weigh\\.sh --kind ${["pears", "plums", "apples"][i]}`)),
+      );
+      // Each word is shown, whatever stands between them, in the width of any row.
+      const fill = ['say "a" "b" ', '"'.repeat(9) + " ", "plain words ", "🍵 tea "];
+      for (const f of fill)
+        for (const n of [2, 3, 4, 5]) {
+          const words = Array.from({ length: n }, (_, i) => `word${i}`);
+          const command = f.repeat(30) + words.map((w) => w + " " + f.repeat(40)).join("");
+          const row = shown(command, words.join(" "));
+          for (const w of words) assert.ok(row.includes(w), `${w} of ${n}: ${row}`);
+          assert.ok(JSON.stringify(row).length - 2 <= 120, row);
+        }
+      // More words than there is room for: the rarest first.
+      const many = Array.from({ length: 11 }, (_, i) => `w${String.fromCharCode(97 + i)}`);
+      const command = [...many, ...many].map((w) => `${w} ${"x ".repeat(80)}`).join("") + "last one";
+      assert.match(shown(command, [...many, "last"].join(" ")), /last one$/);
+      // A word that a piece does not hold is shown by its start.
+      const long = "v".repeat(100);
+      assert.match(shown(`cd ${"x ".repeat(100)}${long} ok`, `cd ${long}`), /^cd .* … v{40,}…$/);
+    });
+
+    test("blanks what a failed call said before it is cut", () => {
+      const [l6] = rows({ failed: true });
+      assert.match(l6.message!, /^x{270} /);
+      assert.ok(!l6.message!.includes(key.slice(0, 8)), l6.message);
+    });
+
+    test("shows the arguments where the words are, secrets blanked, and what the agent said it is for", () => {
+      const [l1] = rows({ args: ["docker"] });
+      assert.match(l1.args, /^….*docker run --rm users-tests all$/);
+      assert.ok(l1.args.length <= 120 && !l1.args.includes(key), l1.args);
+      assert.equal(l1.about, "Run the users' tests");
+      // The words where the most of them are together, not the first of one.
+      assert.match(rows({ args: ["users deploy"] })[0].args, /make deploy # users are told/);
+      // Words that the description alone holds.
+      assert.match(rows({ args: ['"the users\' tests"'] })[0].args, /Run the users' tests/);
+      // With no words, and where the start shows them, the start.
+      assert.match(rows({}).at(-1)!.args, /^S=\/work/);
+      assert.equal(rows({ args: ["ls"] })[0].args, "ls C:\\Temp");
+      assert.equal(rows({ args: ["ls"] })[0].about, undefined);
+    });
   });
 });
 
+/** What events answers where it lists the changes. */
+const told = (a: ReturnType<typeof events>) => a as EventsAnswer & Required<Pick<EventsAnswer, "events">>;
+
 describe("events", () => {
-  const all = (o = {}) => events(o) as EventsAnswer;
+  const all = (o = {}, answer?: Parameters<typeof events>[1]) => told(events(o, answer));
 
   test("tells the plugins installed and updated, the host's versions, what was written and the tags", () => {
     assert.deepEqual(
@@ -381,7 +530,7 @@ describe("events", () => {
     put(file, session(X, clone).prompt(T(15), "Look here").lines);
     try {
       assert.deepEqual(
-        (events({ kinds: ["release"] }) as EventsAnswer).events.map((e) => e.what),
+        all({ kinds: ["release"] }).events.map((e) => e.what),
         ["tagged repo v1.0.0"],
       );
     } finally {
@@ -395,9 +544,9 @@ describe("events", () => {
     // As the answer shows it: from ~ in the account's home.
     const own = process.platform === "darwin" ? os.userInfo().homedir : os.homedir();
     const shown = repo.startsWith(own + path.sep) ? "~" + repo.slice(own.length) : repo;
-    const [a, touched] = touching(repo, () => events({ kinds: ["release"] }, silentAt(repo)));
+    const [a, touched] = touching(repo, () => all({ kinds: ["release"] }, silentAt(repo)));
     assert.deepEqual([a.events, a.unanswered, touched], [[], [shown], []]);
-    const b = events({ kinds: ["release"] }, (dirs) => new Map(dirs.map((d) => [d, true])));
+    const b = all({ kinds: ["release"] }, (dirs) => new Map(dirs.map((d) => [d, true])));
     assert.deepEqual([b.events.map((e) => e.what), b.unanswered], [["tagged repo v1.0.0"], undefined]);
   });
 
@@ -1753,7 +1902,7 @@ describe("prs, in harder cases", () => {
 
   test("tells a memory written on Windows", () => {
     assert.deepEqual(
-      (events({ kinds: ["guidance"] }) as EventsAnswer).events.map((e) => [e.what, e.ref]),
+      told(events({ kinds: ["guidance"] })).events.map((e) => [e.what, e.ref]),
       [["wrote C:\\Users\\x\\.claude\\projects\\-w\\memory\\fact.md", ref(F, "toolu_fw")]],
     );
   });

@@ -6,6 +6,38 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- **`show` gives a call's arguments whole**, such as the exact command run,
+  for the call its reference names: in `input`, where the short `args` do
+  not show them. Where they are cut, `left.size` is the `--size` that shows
+  them whole.
+- **`calls` shows what a call is for** in `about`, where the agent said so,
+  and with `--args`, its arguments around each of the words asked for, so that
+  commands that start alike can be told apart.
+- **`events --kind tools` tells which tools an agent lost**, when, and when
+  they came back, with the MCP servers the host did not reach. `--session`,
+  `--project` and `--tool` say whose and which, `--by` counts them, and `show`
+  opens each with what the agent did next. Claude Code records it; for the
+  other hosts, `untold` says that it is not known, and `partial` where records
+  files say they hold only some of it. See
+  [the tools an agent lost](docs/agent-access.md#the-tools-an-agent-lost).
+- The help says that a time ending in `Z` is of UTC, any other of the
+  machine's zone.
+- Records files are of contract 1.5, which adds what the host told an agent
+  of its `tools`. Older files read as before.
+- **`calls --sizes` tells how large the tools' answers were**: a call's
+  `size`, and for each row counted the median, the largest and the sum, with
+  the call of the largest answer as its example.
+- **A failed command is named by its error**, not by the first line it
+  printed: `Exit code 1 · KeyError: 'scale'` where it was
+  `Exit code 1 · Traceback (most recent call last):`. The page, the live page
+  and `calls --failed --by pattern` show it.
+- `--args` also finds a word that starts a line of a command. It missed
+  those.
+- **`--tool` takes `*` anywhere**, as in `'*weigh'`, not only at the end.
+  Where no call is of a tool asked for, `note` says so and names the tools of
+  a like name, instead of a silent 0.
+- `calls --failed` blanks a secret in a long message before it cuts it. A
+  secret at the cut was shown in part.
 - **`live` serves another page.** It now shows what the agents of this machine
   do at this moment: the sessions and subagents at work, the resources they
   use, the messages between them and the latest calls. See

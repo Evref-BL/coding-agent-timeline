@@ -15,7 +15,7 @@ import { ArgumentError, BuildError } from "../lib/errors.ts";
 import { cost } from "../lib/spend.ts";
 import type { CostAnswer, CostRow, RequestRow } from "../lib/spend.ts";
 import { calls, events } from "../lib/work.ts";
-import type { CallsAnswer } from "../lib/work.ts";
+import type { CallsAnswer, EventsAnswer } from "../lib/work.ts";
 import { makeFixture } from "./fixture/make.ts";
 import { packData, unpackData } from "../lib/page-file.ts";
 import { readPage } from "../lib/page-source.ts";
@@ -288,10 +288,10 @@ test("a page's events are its releases and the settings its calls wrote, not its
   const released = changed(timeline, (d) => {
     d.releases = [{ r: "owner/lab", g: "v1.0.0", t: 3600, u: "https://example.com/r", by: "" }];
   });
-  const a = events({ page: released, kinds: ["release"] });
+  const a = found<EventsAnswer>(events({ page: released, kinds: ["release"] }));
   assert.equal(a.lacks, undefined);
   assert.deepEqual(
-    a.events.map((e) => [e.kind, e.what]),
+    a.events!.map((e) => [e.kind, e.what]),
     [["release", "tagged lab v1.0.0"]],
   );
 });
@@ -318,7 +318,7 @@ test("the command line takes --page for each command that reads sessions", () =>
   assert.deepEqual(a.scope, { page: report, sessions: 1 });
   const shown = JSON.parse(run(["resolve", "claude:cccc3333/toolu_c07", "--page", report])) as ResolveAnswer;
   assert.equal(shown.file, `${report}#claude:${C}`);
-  const e = JSON.parse(run(["events", "--page", report, "--kind", "plugin"])) as ReturnType<typeof events>;
+  const e = JSON.parse(run(["events", "--page", report, "--kind", "plugin"])) as EventsAnswer;
   assert.deepEqual(e.lacks, ["plugin"]);
 });
 

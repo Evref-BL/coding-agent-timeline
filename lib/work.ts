@@ -10,9 +10,13 @@ import os from "node:os";
 import path from "node:path";
 import {
   Firsts,
-  argsOf,
+  aboutOf,
+  argsFound,
+  argsText,
   currentTurn,
+  holders,
   inTimeOf,
+  inWindow,
   isMissing,
   lineFilter,
   matchesAll,
@@ -27,7 +31,7 @@ import {
 } from "./access.ts";
 import type { Found, InScope, RecordPlace, Scope, ScopeAnswer } from "./access.ts";
 import { discover, filesOf, homesChosen, labelOf, readAll, readerOf, refOf } from "./discovery.ts";
-import type { Missing, Place } from "./discovery.ts";
+import type { Missing } from "./discovery.ts";
 import { callReader, kindOf, shellOf, waitsForUser } from "./calls.ts";
 import {
   AGAIN,
@@ -52,6 +56,7 @@ import type { Answer, FolderCheck, Held } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
 import { readPage } from "./page-source.ts";
 import { isDir, isFile, readOrEmpty } from "./probe.ts";
+import { tells } from "./records.ts";
 import { secretsRedactor } from "./redact.ts";
 import { commandParts, gitAt, opener, placeOf, scriptEvents, shellPath } from "./shell.ts";
 import { locatorsOf } from "./sources.ts";
@@ -65,6 +70,7 @@ import type {
   SessionSource,
   SourceReader,
   SourceRecord,
+  ToolsRecord,
 } from "./sources.ts";
 import type { Plugin } from "./types.ts";
 import { MIN_UNITS, interval, median, medianInterval, timeTo } from "./stats.ts";
@@ -76,6 +82,8 @@ import { StartsRead, tenth as secs, shownSplit, startsOf } from "./starts.ts";
 import type { Split, Starts } from "./starts.ts";
 import { roundTo } from "./text.ts";
 import { isoWeek, localDay, pad, when } from "./time.ts";
+import { TOOL_KINDS, ToolHistory, changeWords } from "./tools.ts";
+import type { ToolChange } from "./tools.ts";
 
 // --- Lines read --------------------------------------------------------------
 
@@ -104,21 +112,78 @@ function stampOf(line: Buffer): number | null {
   return Number.isNaN(t) ? null : t / 1000;
 }
 
-/** Tool names as given, matching a call's in any case, `*` matching any
- * end; null for none given, which matches every call. */
-export function toolMatcher(given: readonly string[] = []): ((name: string) => boolean) | null {
-  const names = given
-    .flatMap((g) => g.split(","))
-    .map((g) => g.trim().toLowerCase())
-    .filter(Boolean);
-  if (!names.length) return null;
-  const tests = names.map((n) =>
-    n.endsWith("*") ? (x: string) => x.startsWith(n.slice(0, -1)) : (x: string) => x === n,
-  );
+/** Whether a tool is one of those asked for, by its name. */
+export interface ToolMatcher {
+  (name: string): boolean;
+  /** Of the names asked for, those that none of the tools met so far has,
+   * each with the tools that have a like name, `none` saying what met none;
+   * undefined for none. */
+  note: (none?: string) => string | undefined;
+}
+
+// How many tools of a like name a note lists.
+const LIKE = 5;
+
+/** Whether a name is `given`, in any case, each `*` standing for any
+ * characters or none. It looks for each part between the stars once, from
+ * where the one before ends: a regular expression tries every way to share
+ * the name among the stars. */
+function starMatcher(given: string): (name: string) => boolean {
+  const [first, ...parts] = given.toLowerCase().split("*");
+  const last = parts.pop();
   return (name) => {
-    const l = name.toLowerCase();
-    return tests.some((t) => t(l));
+    const s = name.toLowerCase();
+    if (last === undefined) return s === first;
+    if (!s.startsWith(first) || !s.endsWith(last)) return false;
+    let at = first.length;
+    for (const part of parts) {
+      const i = s.indexOf(part, at);
+      if (i < 0) return false;
+      at = i + part.length;
+    }
+    return at + last.length <= s.length;
   };
+}
+
+/** Tool names as given, matching a call's in any case, each `*` matching any
+ * characters or none; null for none given, which matches every call. */
+export function toolMatcher(given: readonly string[] = []): ToolMatcher | null {
+  const asked = given
+    .flatMap((g) => g.split(","))
+    .map((g) => g.trim())
+    .filter(Boolean)
+    .map((name) => ({
+      name,
+      fits: starMatcher(name),
+      met: false,
+    }));
+  if (!asked.length) return null;
+  // The tools met, each judged once: they are few, their calls many.
+  const met = new Map<string, boolean>();
+  const match = (name: string) => {
+    const known = met.get(name);
+    if (known !== undefined) return known;
+    const by = asked.filter((a) => a.fits(name));
+    for (const a of by) a.met = true;
+    met.set(name, by.length > 0);
+    return by.length > 0;
+  };
+  const note = (none = "no call read here is of a tool named") => {
+    const missed = asked.filter((a) => !a.met);
+    if (!missed.length) return undefined;
+    return missed
+      .map((a) => {
+        const [part] = a.name
+          .toLowerCase()
+          .split("*")
+          .sort((x, y) => y.length - x.length);
+        const like = part ? [...met.keys()].filter((n) => n.toLowerCase().includes(part)).sort() : [];
+        const more = like.length > LIKE ? ` and ${like.length - LIKE} more` : "";
+        return `${none} ${a.name}${like.length ? `; like it: ${like.slice(0, LIKE).join(", ")}${more}` : ""}`;
+      })
+      .join(". ");
+  };
+  return Object.assign(match, { note });
 }
 
 // --- calls ------------------------------------------------------------------
@@ -138,6 +203,8 @@ export interface CallsOptions extends Scope {
   checks?: readonly string[];
   /** Slow calls only: SLOW_CALL seconds or more, of an agent's own work. */
   slow?: boolean;
+  /** How large what the tools answered was, too. */
+  sizes?: boolean;
   by?: readonly string[];
   split?: number;
   limit?: number;
@@ -163,8 +230,9 @@ export const DIMS = [
 export type Dim = (typeof DIMS)[number];
 const TIMES = new Set<Dim>(["day", "week", "hour"]);
 
-/** A call, with its reference, when it was made, its tool, its arguments in
- * short, how long it took until its result, and of that, where its host
+/** A call, with its reference, when it was made, its tool, what the agent
+ * said it is for, its arguments in short, or what of them the words asked
+ * for are in, how long it took until its result, and of that, where its host
  * noted its start, the seconds before it and after; whether it failed, whether it
  * waited for the user's answer, and the subagent that made it; whether it
  * is a check, of which kind, and whether it edits the work; and where it
@@ -174,7 +242,10 @@ export interface CallLine {
   ref: string;
   t: string;
   tool: string;
+  about?: string;
   args: string;
+  /** Asked for, the characters of text its tool answered. */
+  size?: number;
   secs?: number;
   beforeStart?: number;
   afterStart?: number;
@@ -191,15 +262,27 @@ export interface CallLine {
   loop?: true;
 }
 
+/** How large the answers of some calls were, in characters of text as their
+ * agents were given them: of how many calls, the median, the largest and
+ * all together. */
+export interface Sizes {
+  answers: number;
+  median: number;
+  max: number;
+  sum: number;
+}
+
 /** The calls of one value of each dimension counted by: how many, how many
  * failed, and their seconds, each call's from it to its result, and those
- * before and after the starts their hosts noted; counted by a pattern, its
- * newest call; else, of slow calls, its longest. */
+ * before and after the starts their hosts noted; their answers' sizes where
+ * asked for; of slow calls, its longest; else, with sizes, the one with the
+ * largest answer; else, counted by a pattern, its newest call. */
 export type CallRow = { [d in Dim]?: string } & {
   calls: number;
   failed: number;
   secs: number;
   starts?: Starts;
+  sizes?: Sizes;
   example?: string;
 };
 
@@ -213,6 +296,7 @@ export interface Totals {
   failed: number;
   secs: number;
   starts?: Starts;
+  sizes?: Sizes;
 }
 
 /** One side of a split: its totals and its rows, and how many rows were
@@ -234,6 +318,8 @@ export interface CallsAnswer {
   before?: Side;
   after?: Side;
   more?: number;
+  /** The tools asked for that no call read is of. */
+  note?: string;
   unreadable?: number;
 }
 
@@ -244,6 +330,8 @@ interface Call extends RecordPlace {
   /** Its arguments, read again for the calls listed only. */
   input?: unknown;
   end: number | null;
+  /** Its answer's characters, read where they are asked for. */
+  size?: number;
   /** Its seconds either side of its start, where its host noted one. */
   split?: Split | null;
   error: boolean;
@@ -286,7 +374,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   const argLines = queries.map(lineFilter);
   const argsMatch = (input: unknown) => {
     if (!queries.length) return true;
-    const text = typeof input === "string" ? input : (JSON.stringify(input) ?? "");
+    const text = argsText(input);
     return queries.some((q) => matchesAll(q, text));
   };
   const fileAsk = touchesAsked(o.files);
@@ -302,6 +390,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   const needsCheck = kinds.length > 0 || dims.includes("check");
   const limit = o.limit ?? (dims.length ? 50 : 20);
   const inTime = inTimeOf(o);
+  if (o.sizes && o.page !== undefined)
+    throw new ArgumentError("a page does not hold what the tools answered whole: ask for sizes without page", "sizes");
 
   const found = discover(o);
   const { hostOf, original } = readingOf(found);
@@ -378,8 +468,10 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       if (!c || c.end !== null) return;
       c.end = r.t;
       c.error = r.outcome === "error";
+      // An answer that its source leaves out is of a size not known.
+      if (o.sizes && (r.size !== undefined || r.content != null)) c.size = r.size ?? textOf(r.content).length;
       if (c.error) {
-        c.message = redact(failMessage(r.content));
+        c.message = redact(failMessage(r.content, redact));
         if (r.failure) c.given = r.failure;
       }
     }
@@ -402,7 +494,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     // A start may stand before its call, or after its result.
     for (const c of kept) c.split = starts.of(c);
     const keptTurns = turns.filter((t) => ids.has(t.holder) && !asking.asks(t.holder, t.t));
-    const base = { scope: scopeOf(got, o), ...unreadableOf(got) };
+    const note = match?.note();
+    const base = { scope: scopeOf(got, o), ...(note && { note }), ...unreadableOf(got) };
     const project = (sid: string) => got.known.get(sid)?.project ?? "";
     if (o.split !== undefined) {
       const at = o.split;
@@ -414,24 +507,28 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
           limit,
           project,
           why,
-          o.slow,
+          o,
         );
       return { ...base, split: stamp(at), before: side(true), after: side(false) };
     }
     const total = totalsOf(kept, keptTurns);
     if (dims.length) {
-      const { rows, more } = callRows(kept, dims, limit, project, why, o.slow);
+      const { rows, more } = callRows(kept, dims, limit, project, why, o);
       return { ...base, total, rows, ...(more && { more }) };
     }
     const newest = kept.sort((a, b) => b.t - a.t).slice(0, limit);
     const repeats = inputsOf(newest, found, work, o.plugins ?? [], o.page !== undefined);
     const lines = newest.map((c): CallLine => {
       const r = repeats.get(c);
+      const args = c.input == null ? "" : argsFound(redact, c.tool, c.input, queries);
+      const about = aboutOf(redact, c.input, args);
       return {
         ref: refOf(c.host, c.session, c.agent, partOf(c.id)),
         t: stamp(c.t),
         tool: c.tool,
-        args: c.input == null ? "" : argsOf(redact, c.tool, c.input),
+        ...(about && { about }),
+        args,
+        ...(c.size !== undefined && { size: c.size }),
         ...(c.end !== null && { secs: secs(c.end - c.t) }),
         ...shownSplit(c.split),
         ...(c.error && { error: true as const, failure: why.failure(c), message: c.message ?? "" }),
@@ -563,7 +660,8 @@ function inputsOf(
 
 /** A span's totals: its sessions and turns, and the calls'. */
 function totalsOf(list: Call[], turns: { holder: string }[]): Totals {
-  const starts = startsOf(list);
+  const starts = startsOf(list),
+    sizes = sizesOf(list);
   return {
     sessions: new Set([...turns.map((t) => t.holder), ...list.map((c) => c.holder)]).size,
     turns: turns.length,
@@ -571,6 +669,19 @@ function totalsOf(list: Call[], turns: { holder: string }[]): Totals {
     failed: list.filter((c) => c.error).length,
     secs: secs(list.reduce((n, c) => n + (c.end === null ? 0 : c.end - c.t), 0)),
     ...(starts && { starts }),
+    ...(sizes && { sizes }),
+  };
+}
+
+/** The sizes of the answers of some calls; null where none was read. */
+function sizesOf(list: Call[]): Sizes | null {
+  const all = list.flatMap((c) => c.size ?? []);
+  if (!all.length) return null;
+  return {
+    answers: all.length,
+    median: Math.round(median(all)),
+    max: all.reduce((a, b) => Math.max(a, b)),
+    sum: all.reduce((a, b) => a + b),
   };
 }
 
@@ -582,7 +693,7 @@ function callRows(
   limit: number,
   project: (sid: string) => string,
   why: Why,
-  slow = false,
+  { slow, sizes }: Pick<CallsOptions, "slow" | "sizes">,
 ): { rows: CallRow[]; more: number } {
   const keyOf = (d: Dim, c: Call): string => {
     switch (d) {
@@ -612,7 +723,8 @@ function callRows(
   };
   const byPattern = dims.includes("pattern");
   // A row holds its counts first, then its values; then the longest of slow
-  // calls, else, counted by a pattern, the newest of its failed ones.
+  // calls, else the largest answer's where sizes are asked for, else, counted
+  // by a pattern, the newest of its failed ones.
   const row = (keys: string[], calls: Call[]): CallRow => {
     let failed = 0,
       took = 0,
@@ -620,11 +732,25 @@ function callRows(
     const length = (c: Call | null) => (c === null || c.end === null ? -Infinity : c.end - c.t);
     for (const c of calls) {
       if (c.error) failed += 1;
-      if (slow ? length(c) > length(shown) : byPattern && c.error && c.t >= (shown?.t ?? -Infinity)) shown = c;
+      if (
+        slow
+          ? length(c) > length(shown)
+          : sizes
+            ? (c.size ?? -1) > (shown?.size ?? -1)
+            : byPattern && c.error && c.t >= (shown?.t ?? -Infinity)
+      )
+        shown = c;
       if (c.end !== null) took += c.end - c.t;
     }
-    const starts = startsOf(calls);
-    const r: CallRow = { calls: calls.length, failed, secs: secs(took), ...(starts && { starts }) };
+    const starts = startsOf(calls),
+      large = sizesOf(calls);
+    const r: CallRow = {
+      calls: calls.length,
+      failed,
+      secs: secs(took),
+      ...(starts && { starts }),
+      ...(large && { sizes: large }),
+    };
     dims.forEach((d, i) => (r[d] = keys[i]));
     if (shown) r.example = refOf(shown.host, shown.session, shown.agent, partOf(shown.id));
     return r;
@@ -647,9 +773,9 @@ function sideOf(
   limit: number,
   project: (sid: string) => string,
   why: Why,
-  slow?: boolean,
+  asked: Pick<CallsOptions, "slow" | "sizes">,
 ): Side {
-  const { rows, more } = callRows(list, dims, limit, project, why, slow);
+  const { rows, more } = callRows(list, dims, limit, project, why, asked);
   return { ...totalsOf(list, turns), rows, ...(more && { more }) };
 }
 
@@ -658,12 +784,18 @@ function sideOf(
 /** What changed: a plugin installed or updated; the host's version, first
  * seen in a session; a settings file written; guidance written, a CLAUDE.md,
  * an AGENTS.md, a memory, a skill; a release tagged. */
-export const EVENT_KINDS = ["plugin", "host", "config", "guidance", "release"] as const;
+export const CHANGE_KINDS = ["plugin", "host", "config", "guidance", "release"] as const;
+/** Those, and what changed in an agent's tools, told only where asked for,
+ * by its kind or with `tools` for each. */
+export const EVENT_KINDS = [...CHANGE_KINDS, ...TOOL_KINDS] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
+/** What events counts by. */
+export const EVENT_DIMS = ["kind", "session", "day"] as const;
+
 /** A change, newest first: when, what kind, in a few words, the reference of
- * the call or session it was made in where one made it, and for writes, how
- * many in that turn. */
+ * the call, session or record it was made in where one made it, and for
+ * writes, how many in that turn; for tools, how many. */
 export interface ChangeEvent {
   t: string;
   kind: EventKind;
@@ -676,25 +808,127 @@ export interface ChangeEvent {
  * out; of a page, the page, and the kinds asked for that a page does not
  * hold, as they are this machine's. */
 export interface EventsAnswer {
+  /** Of the changes of tools: the sessions looked at, as `calls` says them. */
+  scope?: ScopeAnswer;
   page?: string;
   lacks?: EventKind[];
   /** The page's text that is not text, read as empty. */
   warnings?: string[];
   /** The homes of Claude Code chosen, as a scope gives them. */
   homes?: HomeRead[];
-  events: ChangeEvent[];
+  /** Counted, the changes and their rows, each with its newest one's. */
+  total?: number;
+  rows?: EventRow[];
+  events?: ChangeEvent[];
   more?: number;
+  /** The tools asked for that no session read was told of. */
+  note?: string;
+  /** The hosts of sessions looked at that do not record the tools they gave
+   * an agent: whether those sessions lost some is not known. */
+  untold?: string[];
+  /** The hosts of sessions whose records files say they hold only some of
+   * what the agent was told of its tools: they may have lost others. */
+  partial?: string[];
+  /** The sessions looked at for their tools that could not be read. */
+  unreadable?: number;
   /** The folders that did not answer a look, whose tags are not listed. */
   unanswered?: string[];
 }
 
+/** How many changes, by what they are counted by, and the newest one's
+ * reference. */
+export type EventRow = { events: number; example?: string } & Partial<Record<(typeof EVENT_DIMS)[number], string>>;
+
 /** What events takes: which kinds, the time, how many at most, and a page
- * or records files to read instead of this machine. */
-export interface EventsOptions extends Place {
+ * or records files to read instead of this machine; what to count by; and
+ * of the changes of tools alone, of which tools, and in which sessions. */
+export interface EventsOptions extends Scope {
   kinds?: readonly string[];
-  since?: number;
-  until?: number;
+  tools?: readonly string[];
+  by?: readonly string[];
   limit?: number;
+}
+
+/** A change found: its time in seconds, and the session it was made in. */
+interface FoundEvent extends Omit<ChangeEvent, "t"> {
+  t: number;
+  session?: string;
+}
+
+/** The part of a server's tools' names that is its own, as calls name them. */
+const toolsOfServer = (server: string) => `mcp__${server.replace(/[^\w-]/g, "_")}__`;
+
+/** What changed in the tools of the agents of the sessions in a scope, of
+ * `kinds`, and the tools asked for that none was told of. */
+function toolChanges(o: EventsOptions, kinds: ReadonlySet<EventKind>) {
+  const match = toolMatcher(o.tools);
+  const inTime = inTimeOf(o);
+  const found = discover(o);
+  const { hostOf, original } = readingOf(found);
+  const redact = secretsRedactor();
+  const history = new ToolHistory(holders(found));
+  const onRecord = (r: SourceRecord) => {
+    if (r.type !== "tools") return;
+    history.take(r);
+    if (match)
+      for (const told of [r, r.before]) for (const n of [...(told?.added ?? []), ...(told?.removed ?? [])]) match(n);
+  };
+  // Several forks may hold what a session no longer here was told.
+  const seen = new Set<string>();
+  const list: (FoundEvent & { holder: string })[] = [];
+  const note = (r: ToolsRecord, changes: ToolChange[]) => {
+    const holder = original(r);
+    if (holder === null || !inTime(r.t)) return;
+    const key = `${r.session}\0${r.agent}\0${r.id ?? `${r.locator}:${r.line}`}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const host = hostOf.get(holder) ?? "claude";
+    for (const c of changes) {
+      if (!kinds.has(c.kind)) continue;
+      const names = !match
+        ? c.names
+        : c.kind === "server-failed" || c.kind === "instructions"
+          ? c.names.filter((n) =>
+              match(toolsOfServer(n.split(c.kind === "instructions" ? / (?=taken|given)/ : ": ")[0])),
+            )
+          : c.names.filter(match);
+      if (!names.length) continue;
+      list.push({
+        t: r.t,
+        kind: c.kind,
+        // Blanked before they are cut, too: a part of a secret is not known for one.
+        what: redact(changeWords({ kind: c.kind, names: names.map((n) => redact(n)) })),
+        ref: refOf(host, r.session, r.agent, partOf(r.id, r.turn)),
+        ...(names.length > 1 && { n: names.length }),
+        session: refOf(host, holder),
+        holder,
+      });
+    }
+  };
+  const told = byCalls(found, (c) => c.tools === true);
+  const got = scoped(
+    { ...o, ...(o.project === undefined && o.session === undefined && { all: true }) },
+    (sources, want) => readAll(sources, want ? onRecord : null, want ? told : () => false, { lean: true }),
+    found,
+  );
+  for (const { record, changes } of history.changes()) note(record, changes);
+  const ids = new Set(got.sessions.map((s) => s.id));
+  const hosts = (much: ReturnType<typeof tells>) => {
+    const of = got.sessions.filter(
+      (s) => inWindow(s, o) && tells(s.source, readerOf(s.source).covers(s.source), "tools") === much,
+    );
+    return [...new Set(of.map((s) => labelOf(s.host)))].sort();
+  };
+  // The answer says the homes itself.
+  const { homes: _, ...scope } = scopeOf(got, o);
+  return {
+    scope,
+    unreadable: unreadableOf(got),
+    list: list.filter((e) => ids.has(e.holder)),
+    untold: hosts("none"),
+    partial: hosts("some"),
+    note: match?.note("no session read here was told of a tool named"),
+  };
 }
 
 const WRITES = new Set(["Edit", "Write", "MultiEdit"]);
@@ -747,12 +981,24 @@ function homeShort(file: string): string {
  * repositories the sessions worked in, their tags, of those that answer
  * a look as `answer` tells (`answering`).
  */
-export function events(o: EventsOptions = {}, answer: Answer = answering): EventsAnswer {
-  const kinds = new Set(listArg(EVENT_KINDS, o.kinds, "kind"));
-  const wants = (k: EventKind) => !kinds.size || kinds.has(k);
+export function events(o: EventsOptions = {}, answer: Answer = answering): EventsAnswer | Missing {
+  return orMissing(() => eventsIn(o, answer));
+}
+
+function eventsIn(o: EventsOptions, answer: Answer): EventsAnswer {
+  const asked = listArg([...EVENT_KINDS, "tools"], o.kinds, "kind");
+  const dims = listArg(EVENT_DIMS, o.by, "by", { max: 2 });
+  // What narrows the changes of tools asks for them.
+  const narrows =
+    (["session", "project", "filter"] as const).find((k) => o[k] !== undefined) ?? (o.tools?.length ? "tool" : null);
+  if (narrows && !asked.length) asked.push("tools");
+  const kinds = new Set(asked.flatMap((k): readonly EventKind[] => (k === "tools" ? TOOL_KINDS : [k])));
+  const wants = (k: EventKind) => (kinds.size ? kinds.has(k) : (CHANGE_KINDS as readonly string[]).includes(k));
+  if (narrows && CHANGE_KINDS.some(wants))
+    throw new ArgumentError(`goes with the kinds of changes of tools alone: tools, ${TOOL_KINDS.join(", ")}`, narrows);
   const limit = o.limit ?? 30;
   const inTime = inTimeOf(o);
-  const out: (Omit<ChangeEvent, "t"> & { t: number })[] = [];
+  const out: FoundEvent[] = [];
   const unanswered: string[] = [];
 
   // A page holds its sessions' calls and the releases it shows, not what
@@ -761,6 +1007,9 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
   if (wants("plugin") && !page && !o.records)
     for (const r of Object.values(READERS))
       for (const c of r.changes?.() ?? []) if (inTime(c.t)) out.push({ t: c.t, kind: c.kind, what: c.what });
+
+  const tools = TOOL_KINDS.some(wants) && !page ? toolChanges(o, kinds) : null;
+  if (tools) out.push(...tools.list);
 
   if (wants("host") || wants("config") || wants("guidance") || wants("release")) {
     const found = discover(o);
@@ -857,7 +1106,7 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
     }
 
     // A file's writes in one turn are one change.
-    const once = new Map<string, Omit<ChangeEvent, "t"> & { t: number }>();
+    const once = new Map<string, FoundEvent>();
     for (const w of written) {
       if (w.failed) continue;
       const key = `${w.session}\0${w.turn ?? w.id}\0${w.file}`;
@@ -887,22 +1136,51 @@ export function events(o: EventsOptions = {}, answer: Answer = answering): Event
     }
   }
   out.sort((a, b) => b.t - a.t || a.what.localeCompare(b.what));
-  const shown = out.slice(0, limit).map((e) => ({ ...e, t: stamp(e.t) }));
-  const lacks = page
-    ? (["plugin", "host"] as const).filter(wants)
+  const shown = out
+    .slice(0, limit)
+    .map(({ t, kind, what, ref, n }) => ({ t: stamp(t), kind, what, ...(ref && { ref }), ...(n && { n }) }));
+  const counted = dims.length ? eventRows(out, dims, limit) : null;
+  const more = counted ? counted.more : out.length - shown.length;
+  const lacks: EventKind[] = page
+    ? [...(["plugin", "host"] as const).filter(wants), ...TOOL_KINDS.filter(wants)]
     : o.records && wants("plugin")
       ? ["plugin" as const]
       : [];
   const homes = page || o.records ? null : homesChosen();
   return {
+    ...(tools && { scope: tools.scope }),
     ...(page && { page: page.file }),
     ...(homes && { homes }),
     ...(lacks.length && { lacks }),
     ...(page?.warnings && { warnings: page.warnings }),
-    events: shown,
-    ...(out.length > shown.length && { more: out.length - shown.length }),
+    ...(tools?.note && { note: tools.note }),
+    ...(counted ? { total: out.length, rows: counted.rows } : { events: shown }),
+    ...(more > 0 && { more }),
+    ...(tools?.untold.length && { untold: tools.untold }),
+    ...(tools?.partial.length && { partial: tools.partial }),
+    ...tools?.unreadable,
     ...(unanswered.length && { unanswered }),
   };
+}
+
+/** Changes counted by what `dims` say, the most first, days in order; "none"
+ * for a change that no session made. */
+function eventRows(list: FoundEvent[], dims: (typeof EVENT_DIMS)[number][], limit: number) {
+  return rowsOf(list, dims, limit, {
+    keyOf: (d, e) =>
+      d === "kind" ? e.kind : d === "day" ? localDay(e.t) : (e.session ?? e.ref?.split("/")[0] ?? "none"),
+    times: new Set(["day"] as const),
+    when: (e) => e.t,
+    measure: (l) => l.length,
+    row: (keys, l): EventRow => {
+      const newest = l.reduce((a, b) => (b.t > a.t ? b : a));
+      return {
+        events: l.length,
+        ...Object.fromEntries(dims.map((d, i) => [d, keys[i]])),
+        ...(newest.ref && { example: newest.ref }),
+      };
+    },
+  });
 }
 
 /** The tags of the repositories that hold the folders, each repository
@@ -1030,6 +1308,8 @@ export interface PrsAnswer {
   summary?: PrsSummary;
   prs: PrLine[];
   more?: number;
+  /** The tools asked for that no call read is of. */
+  note?: string;
   cached?: string[];
   unasked?: string[];
   partial?: PartAnswer[];
@@ -1652,6 +1932,8 @@ interface PrWork {
   unplacedReqs?: Req[];
   /** The sessions' first prompts, which title those with no title. */
   firsts: Firsts;
+  /** The tools asked for that no call read is of. */
+  note?: string;
   forge: ReturnType<typeof forgePrs>;
   kept: Kept;
   unplaced: number;
@@ -1873,7 +2155,7 @@ export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Miss
   const order = oneOf(PR_ORDERS, o.order, "order", "active");
   const work = orMissing(() => prWork(o, answer, true));
   if (isMissing(work)) return work;
-  const { got, lines, forge, kept, unplaced, unanswered } = work;
+  const { got, lines, forge, kept, unplaced, unanswered, note } = work;
   const { spend, unsized } = effortLines(work, o.refresh === true);
   const measure = (l: PrLine) =>
     order === "cost"
@@ -1906,6 +2188,7 @@ export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Miss
     }),
     prs: shown,
     ...(lines.length > shown.length && { more: lines.length - shown.length }),
+    ...(note && { note }),
     spend,
     ...(forge.cached.length && { cached: forge.cached }),
     ...(forge.unasked.length && { unasked: forge.unasked }),
@@ -2214,9 +2497,7 @@ function* prWorkSteps(
   const match = toolMatcher(o.tools);
   const queries = (o.args ?? []).map(parseQuery).filter((q) => q.length);
   const counted = (name: string, input: unknown) =>
-    (match === null || match(name)) &&
-    (!queries.length ||
-      queries.some((q) => matchesAll(q, typeof input === "string" ? input : (JSON.stringify(input) ?? ""))));
+    (match === null || match(name)) && (!queries.length || queries.some((q) => matchesAll(q, argsText(input))));
   const state = o.state?.trim().toLowerCase();
   if (state !== undefined && !["open", "merged", "closed"].includes(state))
     throw new ArgumentError(`takes open, merged or closed, not ${JSON.stringify(o.state)}`, "state");
@@ -2404,6 +2685,7 @@ function* prWorkSteps(
         seen.add(key);
         wantedCalls.add(r.id);
       }
+      if (r.name !== null) match?.(r.name);
       // A folder that is no absolute path names no place.
       if (r.cwd === null || !path.isAbsolute(r.cwd)) return;
       const w: Work = {
@@ -2797,9 +3079,11 @@ function* prWorkSteps(
       },
     });
   }
+  const note = match?.note();
   return {
     got,
     lines,
+    ...(note && { note }),
     ...(effort && { unplacedReqs: effortOf(lines) }),
     firsts,
     forge,

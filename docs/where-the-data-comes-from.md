@@ -14,7 +14,8 @@
   wrote, its tool calls, and its answer to each prompt: what it wrote after its
   last call in the turn. Its other messages show only as marks, and its
   reasoning is not kept: Claude Code stores most thinking blocks without their
-  text.
+  text. It also notes which tools it gave an agent and took away: the page
+  does not show them, [`events`](agent-access.md#the-tools-an-agent-lost) does.
 - **Codex threads:** the rollouts in `~/.codex`, or under `CODEX_HOME`, read
   as Claude Code's transcripts are: see [Hosts](agent-access.md#hosts). A
   subagent is the thread a `spawn_agent` call started, its message naming its
@@ -185,14 +186,17 @@
   a Pharo method or the classes a test run ran. It is on one line, with `…`
   where a command or code is cut. The arguments themselves are
   not kept.
-- **Failures:** what each failed call answered, cut to its first line, and a
+- **Failures:** what each failed call answered, cut to one line, and a
   class read from that text (`FAIL_BASE` in `lib/failures.ts`, with what every
   plugin adds, whether its lanes are built in or not): exception, compilation,
   input schema, domain, timeout and unreachable for what the tool answered;
   exit code, refused by the host and declined for what only the host sees.
   Codex writes lines of its own before a tool's output (`Chunk ID`, `Wall
 time`, `Output:`); the message is read after them, and a shell's exit code
-  is written as Claude Code writes it, `Exit code 1 ·` and the first line. A pattern, the message without its names and
+  is written as Claude Code writes it, `Exit code 1 ·` and the line that says why: the last that reads as an
+  error, as `cat: jars.txt: No such file or directory` or the end of a
+  Python traceback, and of several in a row the first. Where no line does,
+  it is the first that holds a word. A pattern, the message without its names and
   numbers, groups the calls that gave the same error ("Repeated failures"). "After a failure" is the main agent's next
   call in the same turn; "same call again" means the same tool and the same
   detail, since the arguments are not kept.

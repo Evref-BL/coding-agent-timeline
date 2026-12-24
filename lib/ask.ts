@@ -48,7 +48,10 @@ const WHERE = {
     type: "string",
     help: `only the sessions that pass this filter, such as host:codex, model:opus-5.5 AND cost:>2, start:>=2026-12-01, duration:>2h or context:>500k, a value matching in part and in any case, /^lab$/ a whole value, file:lib/store.ts a file by its path from its session's folder or its end; its fields: ${fieldNames()}`,
   },
-  since: { type: "time", help: "from a day, such as 2026-11-01, or a time, such as 2026-11-01T14:05" },
+  since: {
+    type: "time",
+    help: "from a day, such as 2026-11-01, or a time, such as 2026-11-01T14:05, of this machine's zone, or 2026-11-01T14:05Z, of UTC",
+  },
   until: { type: "time", help: "before a day, that day included, or a time" },
 } as const satisfies Record<string, Arg>;
 const SESSION = { type: "string", help: "one session's reference: its messages, and its subagents'" } as const;
@@ -58,7 +61,7 @@ const PAGE = {
 } as const;
 const TOOL = {
   type: "list",
-  help: "calls of these tools only, in any case, * for any end, such as LSP or mcp__pharo*",
+  help: "calls of these tools only, in any case, * for any characters, such as LSP, mcp__scales__* or *weigh; note names those that no call is of",
 } as const;
 const ARGS = {
   type: "list",
@@ -96,7 +99,7 @@ export const COMMANDS = {
     },
   },
   show: {
-    help: "The turn around a reference: its prompt, the agent's text, each call with its arguments in short and its result. For a session, its turns; for a subagent, what it was told, did and answered.",
+    help: "The turn around a reference: its prompt, the agent's text, each call with its arguments in short and its result; of a call named, its arguments whole, such as the exact command, with left.size the size that shows them where they are cut. For a session, its turns; for a subagent, what it was told, did and answered.",
     takes: { name: "ref", help: REF },
     args: {
       size: { type: "count", help: "the most characters of JSON to answer (default 4000, 1000 at the least)" },
@@ -109,7 +112,7 @@ export const COMMANDS = {
     args: { page: PAGE },
   },
   calls: {
-    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first: each one's reference, tool, arguments in short, seconds until its result, those before and after its start where the host noted it (beforeStart, afterStart), and whether it failed, with its failure class and message; a check's kind and how it ended, whether it edited the work, and the failed call it makes again; or counts of them: by pattern each with its newest call, slow ones each with its longest, and in starts how many have a noted start, with the seconds before and after it, and how many have none, whose wait is not known.",
+    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first, such as a command run before: each one's reference, which show takes to give its arguments whole, tool, what the agent said it is for (about), arguments in short, around the words of args where given, seconds until its result, those before and after its start where the host noted it (beforeStart, afterStart), and whether it failed, with its failure class and message; a check's kind and how it ended, whether it edited the work, and the failed call it makes again; or counts of them: by pattern each with its newest call, slow ones each with its longest, and in starts how many have a noted start, with the seconds before and after it, and how many have none, whose wait is not known.",
     args: {
       tool: TOOL,
       args: ARGS,
@@ -126,6 +129,10 @@ export const COMMANDS = {
       slow: {
         type: "boolean",
         help: `only the slow calls: ${SLOW_CALL} seconds or more until the result, whatever they waited for, but not the person or subagents; counted, each row has its longest call as example`,
+      },
+      sizes: {
+        type: "boolean",
+        help: "also how large the tools' answers were, in characters of text: a call's size; counted, each row's answers, median, max and sum, with the call of the largest answer as example, or the longest with slow",
       },
       by: {
         type: "list",
@@ -180,14 +187,25 @@ export const COMMANDS = {
     },
   },
   events: {
-    help: "What changed on this machine, or in a page's sessions, newest first: plugins installed, the host's version, settings and guidance written, releases tagged.",
+    help: "What changed on this machine, or in a page's sessions, newest first: plugins installed, the host's version, settings and guidance written, releases tagged. And, asked for by kind tools, by session or by tool, which tools the host took from an agent, gave back or added, and the MCP servers it did not reach: each with a reference that show opens, with what the agent did next.",
     args: {
-      kind: { type: "list", help: "plugin, host, config, guidance or release" },
-      all: { type: "boolean", help: "every project's events: events always looks at all of them" },
+      kind: {
+        type: "list",
+        help: "plugin, host, config, guidance or release; or tools, for what changed in the agents' tools: tools-lost, tools-back, tools-new, server-failed and instructions, each a kind too",
+      },
+      tool: { type: "list", help: "the changes of these tools only, * for any characters, such as mcp__scales__*" },
+      by: { type: "list", help: "count by kind, session or day instead; two, as session then kind" },
+      all: { type: "boolean", help: "every project's events: events looks at all of them unless told where" },
+      project: { type: "string", help: "the changes of tools in the sessions of this project" },
+      session: { type: "string", help: "the changes of tools in this session, by its reference, and its subagents" },
+      filter: {
+        type: "string",
+        help: "the changes of tools in the sessions that pass this filter, as the others take it",
+      },
       since: WHERE.since,
       until: WHERE.until,
       page: PAGE,
-      limit: { type: "count", help: "at most this many events (default 30)" },
+      limit: { type: "count", help: "at most this many events or rows (default 30)" },
     },
   },
   prs: {
@@ -403,6 +421,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         files: list("file"),
         checks: list("check"),
         slow: flag("slow"),
+        sizes: flag("sizes"),
         by: list("by"),
         split: time("split"),
         limit,
@@ -428,7 +447,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         }),
       );
     case "events":
-      return events({ kinds: list("kind"), since: scope.since, until: scope.until, ...place, limit });
+      return filtered((s) => events({ ...s, kinds: list("kind"), tools: list("tool"), by: list("by"), limit }));
     case "prs":
       return filtered((s) =>
         prs({

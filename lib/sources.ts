@@ -255,6 +255,9 @@ export interface ResultRecord extends RecordBase {
   /** The workflow run the call started, by its id, where the host names it:
    * its agents are the subagents whose source has that run. */
   run: string | null;
+  /** Set by the store where it keeps the opening of `content` or none: the
+   * characters of text that the whole held. */
+  size?: number;
   /** Read from a page: the class the page gave its failure. */
   failure?: string;
   /** Its host does not tell how the command it ran ended, as when it
@@ -349,6 +352,31 @@ export interface ApiErrorRecord extends RecordBase {
   reason: string;
 }
 
+/** What a host tells an agent of its tools. */
+export interface ToolsTold {
+  /** The tools told of, and those taken away, as calls name them. */
+  added: string[];
+  removed: string[];
+  /** The servers whose instructions it gave, and those whose it took away. */
+  instructed: string[];
+  uninstructed: string[];
+  /** The servers it did not reach, each with why where it says so. */
+  failed: { server: string; reason: string | null }[];
+}
+
+/** The host telling an agent which tools it can call from then on, which it
+ * no longer can, and which servers it did not reach. It may tell again of a
+ * tool it told of before, as after a compaction: `ToolHistory`, in
+ * `lib/tools.ts`, tells what changed. */
+export interface ToolsRecord extends RecordBase, ToolsTold {
+  type: "tools";
+  id: string | null;
+  turn: string | null;
+  /** What it had told the agent before, where its records are not all read,
+   * as a records file of a part of a session says. */
+  before?: ToolsTold;
+}
+
 /** A pull request the host tied to the session. */
 export interface LinkRecord extends RecordBase {
   type: "link";
@@ -365,6 +393,7 @@ export type SourceRecord =
   | UsageRecord
   | CompactionRecord
   | ApiErrorRecord
+  | ToolsRecord
   | LinkRecord;
 
 /** What was read of a transcript, and what of it was not. */
@@ -505,10 +534,12 @@ export type LineSelection = (locator: string) => boolean | ((line: Buffer, holds
 /** What a line's bytes say of the calls it holds, read without parsing it:
  * the calls it makes, each one's id and tool where its bytes tell (null
  * where a call may be there and they do not), and the ids of the calls
- * whose results it holds. */
+ * whose results it holds; and whether it tells of the tools there are. */
 export interface LineCalls {
   calls: { id: string | null; name: string | null }[];
   results: string[];
+  /** Whether it tells the agent of its tools, as a `ToolsRecord` says. */
+  tools?: boolean;
 }
 
 /** A change to the host on this machine, in seconds since the epoch, said

@@ -111,7 +111,7 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} show REF [--size CHARS] [--page FILE]
        ${TIMELINE} resolve REF [--page FILE]
        ${TIMELINE} calls [--tool NAME]... [--args WORDS]... [--who WHO] [--failed] [--file PATH]... [--check KIND]...
-       ${" ".repeat(TIMELINE.length)}       [--slow] [--by DIM]... [--split TIME] [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME]
+       ${" ".repeat(TIMELINE.length)}       [--slow] [--sizes] [--by DIM]... [--split TIME] [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME]
        ${" ".repeat(TIMELINE.length)}       [--until TIME] [--limit N] [--page FILE]
        ${TIMELINE} files [--file PATH]... [--touch TOUCH]...
        ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
@@ -119,7 +119,8 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} cost [--who WHO] [--trigger TRIG]... [--basis BASIS] [--by DIM]... [--order ORDER] [--of REF] [--split TIME]
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}      [--limit N] [--page FILE]
-       ${TIMELINE} events [--kind KIND]... [--since TIME] [--until TIME] [--limit N] [--page FILE]
+       ${TIMELINE} events [--kind KIND]... [--tool NAME]... [--by DIM]... [--project NAME | --session REF] [--filter QUERY]
+       ${" ".repeat(TIMELINE.length)}        [--since TIME] [--until TIME] [--limit N] [--page FILE]
        ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh] [--order ORDER]
        ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}     [--limit N]
@@ -262,28 +263,35 @@ ${option(
   "--filter QUERY",
   `only the sessions that pass this query, such as host:codex, model:opus-5.5 AND cost:>2, start:>=2026-12-01, duration:>2h or context:>500k. Join field:value terms with AND, OR, NOT or - and parentheses; values match in part and in any case, /^lab$/ matches a whole value, file:lib/store.ts a file by its path from its session's folder or its end, and numbers compare with >, < or a range in brackets. Its fields: ${fieldNames()}`,
 )}
-  --session REF    search only: one session's messages, and its subagents'
+  --session REF    one session alone, and its subagents
   --since TIME     from a day, such as 2026-11-01, or a time, such as
-  --until TIME     2026-11-01T14:05; and before then, the day given included
+  --until TIME     2026-11-01T14:05, of this machine's zone unless it ends
+                   in Z, as UTC; and before then, the day given included
   --limit N        at most N hits (default 10) or sessions (default 20)
   --page FILE      the sessions of a page of the timeline, such as a session's
                    report someone sent, instead of this machine's; not for prs
                    or page
   show REF         the turn around a reference: its prompt, the agent's text,
                    the calls with their arguments in short and their results;
+                   of a call, its arguments whole, such as the exact command;
                    for a session, its turns
   --size CHARS     how many characters of JSON to print at most (default 4000,
-                   1000 at the least)
+                   1000 at the least); left.size in an answer is the one that
+                   shows whole what the reference names
   resolve REF      what a reference names, and where, or why it cannot be found
-  calls            the calls, newest first: each one's reference, tool,
-                   arguments in short, seconds until its result, and before
-                   and after its start where the host noted it, whether it
-                   failed and why, a check's kind and how it ended, whether
-                   it edited the work, and the failed call it makes again
-  --tool NAME      calls of this tool only, in any case, * for any end, such
-                   as LSP or mcp__pharo*; may be given again
+  calls            the calls, newest first, such as a command run before:
+                   each one's reference, tool, what the agent said it is
+                   for, arguments in short, seconds until its result, and
+                   before and after its start where the host noted it,
+                   whether it failed and why, a check's kind and how it
+                   ended, whether it edited the work, and the failed call it
+                   makes again
+  --tool NAME      calls of this tool only, in any case, * for any
+                   characters, such as LSP, 'mcp__scales__*' or '*weigh';
+                   may be given again
   --args WORDS     calls whose arguments hold every word, matched as search
-                   matches them; given again, those holding either
+                   matches them, each shown around those words; given again,
+                   those holding either
   --who WHO        calls and cost: agent (the session's own) or subagent
   --failed         only the calls that failed; with --by pattern, each form
                    of failure and its newest call as its example
@@ -292,6 +300,10 @@ ${option(
   --slow           calls: only those of ${SLOW_CALL} seconds or more until their
                    result, not waiting for the person or for subagents;
                    with --by, each row's longest call as its example
+  --sizes          calls: also how large the tools' answers were, in
+                   characters of text: a call's size; with --by, each row's
+                   median, max and sum, and its largest answer's call as its
+                   example
   --file PATH      calls and files: of this file, by its whole path or the
                    end of one, such as lib/store.ts; may be given again
   --by DIM         count the calls by tool, day, week, hour, session, who,
@@ -329,9 +341,17 @@ ${option(
   --split TIME     cost: count each side of a time apart
   events           what changed on this machine, newest first: plugins
                    installed, the host's version, settings and guidance
-                   written, releases tagged
-  --kind KIND      events only: plugin, host, config, guidance or release;
-                   may be given again
+                   written, releases tagged; and with --kind tools, the
+                   tools that the host took from an agent, gave back or
+                   added, and the MCP servers it did not reach, each with a
+                   reference: show opens it, with what the agent did next
+  --kind KIND      events: plugin, host, config, guidance or release; or
+                   tools, for tools-lost, tools-back, tools-new,
+                   server-failed and instructions, each a kind too; may be
+                   given again
+  --tool NAME      events: the changes of this tool only, as for calls;
+                   --session, --project and --filter say whose tools
+  --by DIM         events: count by kind, session or day; may be given twice
   prs              the pull requests the sessions worked on, the last active
                    first: the sessions whose calls ran on each one's branch,
                    their turns, calls, failures and seconds, what places the

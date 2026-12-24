@@ -88,6 +88,95 @@ reasons:
 - The start of the other `weigh` is not known. Do not count its 35 seconds on
   either side.
 
+## Find what fills the context
+
+Ask how large each tool's answers were:
+
+```sh
+coding-agent-timeline calls --sizes --by tool --limit 1
+```
+
+```json
+{"scope":{…},"total":{"sessions":2,"turns":2,"calls":14,"failed":0,"secs":31.2,
+                      "sizes":{"answers":14,"median":310,"max":48210,"sum":61044}},
+ "rows":[{"calls":9,"failed":0,"secs":20.4,"sizes":{"answers":9,"median":290,"max":48210,"sum":52100},
+          "tool":"mcp__scales__weigh","example":"claude:5a1e0001-0000-4000-8000-000000000001/toolu_01pears"}],"more":3}
+```
+
+Sizes are in characters of text. `example` is the call with the largest
+answer. Here one call of `weigh` answered most of what the tool answered.
+
+Before any call, the context already holds the host's instructions, the
+tools' descriptions and the prompt. The first request of a session says how
+many tokens they take, in `context`:
+
+```sh
+coding-agent-timeline cost --session REF --by request --order time --limit 1
+```
+
+To follow the use of a skill or of an MCP server over time, count its calls:
+
+```sh
+coding-agent-timeline calls --tool Skill --args pear-tasting --by day
+coding-agent-timeline calls --tool 'mcp__scales__*' --by week
+```
+
+## Find a command you ran before
+
+An agent often needs a command it ran earlier, as it was. Ask for the calls
+whose arguments hold its words:
+
+```sh
+coding-agent-timeline calls --tool Bash --args "weigh pears" --limit 5
+```
+
+```json
+{"scope":{…},"total":{"sessions":1,"turns":1,"calls":1,"failed":0,"secs":3.2},
+ "calls":[{"ref":"claude:5a1e0001-0000-4000-8000-000000000001/toolu_01run","t":"2026-12-14T09:20:00+00:00",
+           "tool":"Bash","about":"Weigh the pears on the test scales",
+           "args":"…=/work/shop/scales ./weigh.sh --kind pears --unit gram --out $S/pears.json | tail -5","secs":3.2}]}
+```
+
+`about` is what the agent said the call is for, and `args` shows the command
+around the words. `show` gives the command whole, in `input`:
+
+```sh
+coding-agent-timeline show claude:5a1e0001-0000-4000-8000-000000000001/toolu_01run
+```
+
+```json
+{"ref":"toolu_01run","t":"09:20:00","who":"agent","call":"Bash","args":"S=/work/shop/scratch; cd $S && …",
+ "input":{"command":"S=/work/shop/scratch; cd $S && SCALES=/work/shop/scales ./weigh.sh --kind pears --unit gram --out $S/pears.json | tail -5",
+          "description":"Weigh the pears on the test scales"},
+ "result":"pears: 1240 g\n","secs":3.2,"at":true}
+```
+
+- Where the command is longer than the answer allows, it is cut, and
+  `left.size` is the `--size` that shows it whole.
+- To see how large a tool's answers were, or which tools a session lost, see
+  [`calls`](agent-access.md#calls) and [`events`](agent-access.md#events).
+- Add `--all`, or `--project NAME`, where the command ran in another folder.
+
+## Find when the tools went away
+
+An agent may stop using a tool because the host took it away. Ask which
+sessions lost it:
+
+```sh
+coding-agent-timeline events --kind tools-lost --tool "mcp__scales__*" --by session
+```
+
+```json
+{"total":3,"rows":[{"events":2,"session":"claude:5a1e0002-0000-4000-8000-000000000002",
+                    "example":"claude:5a1e0002-0000-4000-8000-000000000002/5a1e0002-u024"},
+                   {"events":1,"session":"claude:5a1e0001-0000-4000-8000-000000000001",
+                    "example":"claude:5a1e0001-0000-4000-8000-000000000001/5a1e0001-u040"}]}
+```
+
+`example` is each session's newest loss. `show` opens it, with what the agent
+did next, and `events --session REF` lists when the tools went and came back.
+See [the tools an agent lost](agent-access.md#the-tools-an-agent-lost).
+
 ## What the times cannot say
 
 - **A call's seconds run from its request to its result.** `beforeStart` and

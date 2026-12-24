@@ -27,7 +27,7 @@ agent, `page`, `mcp` and the timeline itself take it.
 
 The first line is the session. Each other line is a record, in the order
 they were written: a `turn`, a `message`, a tool `call`, its `start` and its
-`result`, a model request's `usage`, a `compaction`, an `api-error`, or a `link` to a pull
+`result`, a model request's `usage`, a `compaction`, an `api-error`, the `tools` it has, or a `link` to a pull
 request. [`records.schema.json`](records.schema.json) describes the fields of
 each line, and which are required.
 
@@ -50,8 +50,8 @@ each line, and which are required.
   digits, `_` and `-`, and references name the session by it, as
   `my-agent:s1`.
 - **The ids of records are the source's own.** A call without one, or with one
-  that an earlier call has, is named by its line, as `my-agent:s1/line-3`. A
-  reference can name an id made of letters, digits, `_`, `.` and `-`.
+  that an earlier call has, is named by its line, as `my-agent:s1/line-3`. So
+  is a record of `tools` without one. A reference can name an id made of letters, digits, `_`, `.` and `-`.
 - **Times are in seconds since 1970**, with their fraction. Each record has
   one.
 - **A request's `usage` comes before the calls the request made**, and each
@@ -67,6 +67,14 @@ each line, and which are required.
   own line. `covers` proves nothing of it: how long a call without one waited
   is not known. The timeline writes no start that the session's records
   contradict. See [a call's start](agent-access.md#a-calls-start).
+- **A record of `tools`** (since 1.5) says what the host told the agent of the
+  tools it can call: those it has in `added`, which may name one told of
+  before, those taken away in `removed`, and the servers not reached in
+  `failed`. Where the file leaves out what the host had told an agent before,
+  as a file of a part of a session or of a fork does, the agent's first such
+  record gives it in `before`, all in one: without it, a tool that comes back
+  reads as one the agent always had. See
+  [the tools an agent lost](agent-access.md#the-tools-an-agent-lost).
 - **A result whose host does not tell how its command ended**, as when the
   host stopped waiting for it, says `untold: true` (since 1.3): a check it
   ran is unclear.
