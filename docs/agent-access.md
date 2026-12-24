@@ -853,7 +853,8 @@ coding-agent-timeline events --session claude:5a1e0002
 ```
 
 ```json
-{"events":[{"t":"2026-12-14T10:20:11+00:00","kind":"tools-back","what":"mcp__scales__* (3)",
+{"scope":{"session":"claude:5a1e0002-0000-4000-8000-000000000002","sessions":1},
+ "events":[{"t":"2026-12-14T10:20:11+00:00","kind":"tools-back","what":"mcp__scales__* (3)",
             "ref":"claude:5a1e0002-0000-4000-8000-000000000002/5a1e0002-u031","n":3},
            {"t":"2026-12-14T10:12:40+00:00","kind":"tools-lost","what":"mcp__scales__* (3)",
             "ref":"claude:5a1e0002-0000-4000-8000-000000000002/5a1e0002-u024","n":3},
@@ -869,7 +870,9 @@ coding-agent-timeline events --session claude:5a1e0002
 - `instructions`: a server's instructions taken away, or given after the
   first ones.
 
-`show` with an event's `ref` names each tool, and what the agent did next.
+`scope` says which sessions were looked at, and how many. Where it says 0, an
+empty list does not mean that no tool was lost. `show` with an event's `ref`
+names each tool, and what the agent did next.
 
 - `--kind tools` stands for all five. Without it, `--session`, `--project`,
   `--filter` or `--tool`, no answer holds them.

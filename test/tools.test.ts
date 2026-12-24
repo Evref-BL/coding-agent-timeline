@@ -172,6 +172,15 @@ describe("events of the tools", () => {
     }
   });
 
+  test("say in which sessions they looked, so that a name mistyped is no tool kept", async () => {
+    const none = await ask("events", { project: "nope" });
+    assert.deepEqual([none.events, none.scope], [[], { project: "nope", sessions: 0 }]);
+    assert.deepEqual((await ask("events", { project: "shop" })).scope, { project: "shop", sessions: 2 });
+    assert.deepEqual((await ask("events", { kind: ["tools"], by: ["kind"] })).scope, { all: true, sessions: 2 });
+    // The changes of the machine have no sessions of their own to tell.
+    assert.equal((await ask("events", { kind: ["host"] })).scope, undefined);
+  });
+
   test("are counted by session and kind, each with its newest", async () => {
     const got = await ask("events", { kind: ["tools-lost", "tools-back"], by: ["session", "kind"] });
     assert.equal(got.events, undefined);

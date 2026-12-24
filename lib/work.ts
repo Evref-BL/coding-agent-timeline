@@ -808,6 +808,8 @@ export interface ChangeEvent {
  * out; of a page, the page, and the kinds asked for that a page does not
  * hold, as they are this machine's. */
 export interface EventsAnswer {
+  /** Of the changes of tools: the sessions looked at, as `calls` says them. */
+  scope?: ScopeAnswer;
   page?: string;
   lacks?: EventKind[];
   /** The page's text that is not text, read as empty. */
@@ -827,6 +829,8 @@ export interface EventsAnswer {
   /** The hosts of sessions whose records files say they hold only some of
    * what the agent was told of its tools: they may have lost others. */
   partial?: string[];
+  /** The sessions looked at for their tools that could not be read. */
+  unreadable?: number;
   /** The folders that did not answer a look, whose tags are not listed. */
   unanswered?: string[];
 }
@@ -915,7 +919,11 @@ function toolChanges(o: EventsOptions, kinds: ReadonlySet<EventKind>) {
     );
     return [...new Set(of.map((s) => labelOf(s.host)))].sort();
   };
+  // The answer says the homes itself.
+  const { homes: _, ...scope } = scopeOf(got, o);
   return {
+    scope,
+    unreadable: unreadableOf(got),
     list: list.filter((e) => ids.has(e.holder)),
     untold: hosts("none"),
     partial: hosts("some"),
@@ -1140,6 +1148,7 @@ function eventsIn(o: EventsOptions, answer: Answer): EventsAnswer {
       : [];
   const homes = page || o.records ? null : homesChosen();
   return {
+    ...(tools && { scope: tools.scope }),
     ...(page && { page: page.file }),
     ...(homes && { homes }),
     ...(lacks.length && { lacks }),
@@ -1149,6 +1158,7 @@ function eventsIn(o: EventsOptions, answer: Answer): EventsAnswer {
     ...(more > 0 && { more }),
     ...(tools?.untold.length && { untold: tools.untold }),
     ...(tools?.partial.length && { partial: tools.partial }),
+    ...tools?.unreadable,
     ...(unanswered.length && { unanswered }),
   };
 }
