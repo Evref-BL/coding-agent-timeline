@@ -352,14 +352,8 @@ export interface ApiErrorRecord extends RecordBase {
   reason: string;
 }
 
-/** The host telling an agent which tools it can call from then on, which it
- * no longer can, and which servers it did not reach. It may tell again of a
- * tool it told of before, as after a compaction: `ToolState`, in
- * `lib/tools.ts`, tells what changed. */
-export interface ToolsRecord extends RecordBase {
-  type: "tools";
-  id: string | null;
-  turn: string | null;
+/** What a host tells an agent of its tools. */
+export interface ToolsTold {
   /** The tools told of, and those taken away, as calls name them. */
   added: string[];
   removed: string[];
@@ -368,6 +362,19 @@ export interface ToolsRecord extends RecordBase {
   uninstructed: string[];
   /** The servers it did not reach, each with why where it says so. */
   failed: { server: string; reason: string | null }[];
+}
+
+/** The host telling an agent which tools it can call from then on, which it
+ * no longer can, and which servers it did not reach. It may tell again of a
+ * tool it told of before, as after a compaction: `ToolHistory`, in
+ * `lib/tools.ts`, tells what changed. */
+export interface ToolsRecord extends RecordBase, ToolsTold {
+  type: "tools";
+  id: string | null;
+  turn: string | null;
+  /** What it had told the agent before, where its records are not all read,
+   * as a records file of a part of a session says. */
+  before?: ToolsTold;
 }
 
 /** A pull request the host tied to the session. */

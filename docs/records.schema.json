@@ -581,7 +581,7 @@
         },
         "id": {
           "type": "string",
-          "description": "its id"
+          "description": "its id; left out, its line names it"
         },
         "added": {
           "type": "array",
@@ -630,6 +630,60 @@
             ]
           },
           "description": "the servers it did not reach"
+        },
+        "before": {
+          "type": "object",
+          "properties": {
+            "added": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "the tools it told the agent of, as calls name them; one it told of before may be among them"
+            },
+            "removed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "the tools it took away"
+            },
+            "instructed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "the servers whose instructions it gave"
+            },
+            "uninstructed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "the servers whose instructions it took away"
+            },
+            "failed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "server": {
+                    "type": "string",
+                    "description": "the server's name"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "why, as the host said or coded it"
+                  }
+                },
+                "required": [
+                  "server"
+                ]
+              },
+              "description": "the servers it did not reach"
+            }
+          },
+          "description": "what the host had told the agent before this record, all in one, where the file does not hold it: of the agent's first such record in a file of a part of a session, or of a fork, whose copies it leaves out"
         },
         "turn": {
           "type": "string",

@@ -27,6 +27,7 @@ import type {
   SessionSource,
   SourceReader,
   SourceRecord,
+  ToolsTold,
 } from "./sources.ts";
 import { isDict } from "./text.ts";
 
@@ -266,16 +267,21 @@ export const recordsHosts = (): string[] => [...new Set([...files.values()].map(
  * `events` names the hosts that do not tell which tools came and went. */
 export const UNSAID: ReadonlySet<string> = new Set<RecordType>(["turn", "start", "tools"]);
 
-/** What a session's source does not tell: the types of record a records
- * file calls partial, whatever it covers; the types it does not cover, of
- * those `covers` are not, but those a records file holds; and the fields a
- * records file's left out, as `usage.cacheRead`, once read; but those of
- * `UNSAID`. */
+/** How much a session's source, which covers the types `covers`, tells of a
+ * type of record: some, where a records file calls it partial, whatever it
+ * covers; all, where it covers it or a records file read holds it; else
+ * none. */
+export function tells(source: SessionSource, covers: readonly string[], type: RecordType): "all" | "some" | "none" {
+  if (files.get(source.locator)?.head.partial?.includes(type)) return "some";
+  return covers.includes(type) || typesIn.get(source.locator)?.has(type) ? "all" : "none";
+}
+
+/** What a session's source does not tell, or not whole: the types of record,
+ * and the fields a records file's left out, as `usage.cacheRead`, once read;
+ * but those of `UNSAID`. */
 export function lacksOf(source: SessionSource, covers: readonly string[]): string[] {
-  const partial = files.get(source.locator)?.head.partial ?? [];
-  const told = (t: string) => covers.includes(t) || typesIn.get(source.locator)?.has(t);
   return [
-    ...RECORD_TYPES.filter((t) => !UNSAID.has(t) && (partial.includes(t) || !told(t))),
+    ...RECORD_TYPES.filter((t) => !UNSAID.has(t) && tells(source, covers, t) !== "all"),
     ...(left.get(source.locator) ?? []),
   ];
 }
@@ -563,11 +569,8 @@ function readFile(
           type: "tools",
           id: r.id ?? null,
           turn,
-          added: r.added ?? [],
-          removed: r.removed ?? [],
-          instructed: r.instructed ?? [],
-          uninstructed: r.uninstructed ?? [],
-          failed: (r.failed ?? []).map((f) => ({ server: f.server, reason: f.reason ?? null })),
+          ...toldOf(r),
+          ...(r.before && { before: toldOf(r.before) }),
         });
         break;
       case "link":
@@ -578,8 +581,17 @@ function readFile(
   return { session, coverage };
 }
 
+/** What a line tells an agent of its tools, what it leaves out empty. */
+const toldOf = (l: NonNullable<(RecordLine & { type: "tools" })["before"]>): ToolsTold => ({
+  added: l.added ?? [],
+  removed: l.removed ?? [],
+  instructed: l.instructed ?? [],
+  uninstructed: l.uninstructed ?? [],
+  failed: (l.failed ?? []).map((f) => ({ server: f.server, reason: f.reason ?? null })),
+});
+
 /** The records with each call named by an id of its own, in its place among
- * them: one without an id, or with one an earlier call has, as where a model
+ * them, and each of tools that has none by its line: a call without an id, or with one an earlier call has, as where a model
  * numbers the calls of each answer, by its line. A result is
  * the last such call's before it; one written before its call comes after
  * it. A start is of the call its id names, wherever it stands, and of none
@@ -614,6 +626,7 @@ function named(records: [RecordLine, number][]): [RecordLine, number][] {
       waiting.delete(k);
       continue;
     }
+    if (r.type === "tools") r.id ??= lineId(line);
     if (r.type === "start" && (ahead.get(key(r.agent, r.call)) ?? 0) > 1) r.call = "";
     if (r.type === "result") {
       const k = key(r.agent, r.call);

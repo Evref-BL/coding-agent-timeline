@@ -15,6 +15,7 @@ import {
   argsText,
   currentTurn,
   escapeRe,
+  holders,
   inTimeOf,
   inWindow,
   isMissing,
@@ -56,6 +57,7 @@ import type { Answer, FolderCheck, Held } from "./git.ts";
 import { READERS } from "./hosts/index.ts";
 import { readPage } from "./page-source.ts";
 import { isDir, isFile, readOrEmpty } from "./probe.ts";
+import { tells } from "./records.ts";
 import { secretsRedactor } from "./redact.ts";
 import { commandParts, gitAt, opener, placeOf, scriptEvents, shellPath } from "./shell.ts";
 import { locatorsOf } from "./sources.ts";
@@ -69,6 +71,7 @@ import type {
   SessionSource,
   SourceReader,
   SourceRecord,
+  ToolsRecord,
 } from "./sources.ts";
 import type { Plugin } from "./types.ts";
 import { MIN_UNITS, interval, median, medianInterval, timeTo } from "./stats.ts";
@@ -80,7 +83,8 @@ import { StartsRead, tenth as secs, shownSplit, startsOf } from "./starts.ts";
 import type { Split, Starts } from "./starts.ts";
 import { roundTo } from "./text.ts";
 import { isoWeek, localDay, pad, when } from "./time.ts";
-import { TOOL_KINDS, ToolState, changeWords } from "./tools.ts";
+import { TOOL_KINDS, ToolHistory, changeWords } from "./tools.ts";
+import type { ToolChange } from "./tools.ts";
 
 // --- Lines read --------------------------------------------------------------
 
@@ -799,6 +803,9 @@ export interface EventsAnswer {
   /** The hosts of sessions looked at that do not record the tools they gave
    * an agent: whether those sessions lost some is not known. */
   untold?: string[];
+  /** The hosts of sessions whose records files say they hold only some of
+   * what the agent was told of its tools: they may have lost others. */
+  partial?: string[];
   /** The folders that did not answer a look, whose tags are not listed. */
   unanswered?: string[];
 }
@@ -834,17 +841,17 @@ function toolChanges(o: EventsOptions, kinds: ReadonlySet<EventKind>) {
   const found = discover(o);
   const { hostOf, original } = readingOf(found);
   const redact = secretsRedactor();
-  // By transcript and agent: a fork's copies are what it was told before.
-  const states = new Map<string, ToolState>();
-  const seen = new Set<string>();
-  const list: (FoundEvent & { holder: string })[] = [];
+  const history = new ToolHistory(holders(found));
   const onRecord = (r: SourceRecord) => {
     if (r.type !== "tools") return;
-    const at = `${r.locator}\0${r.agent}`;
-    let state = states.get(at);
-    if (!state) states.set(at, (state = new ToolState()));
-    const changes = state.take(r);
-    if (match) for (const n of [...r.added, ...r.removed]) match(n);
+    history.take(r);
+    if (match)
+      for (const told of [r, r.before]) for (const n of [...(told?.added ?? []), ...(told?.removed ?? [])]) match(n);
+  };
+  // Several forks may hold what a session no longer here was told.
+  const seen = new Set<string>();
+  const list: (FoundEvent & { holder: string })[] = [];
+  const note = (r: ToolsRecord, changes: ToolChange[]) => {
     const holder = original(r);
     if (holder === null || !inTime(r.t)) return;
     const key = `${r.session}\0${r.agent}\0${r.id ?? `${r.locator}:${r.line}`}`;
@@ -878,13 +885,18 @@ function toolChanges(o: EventsOptions, kinds: ReadonlySet<EventKind>) {
     (sources, want) => readAll(sources, want ? onRecord : null, want ? told : () => false, { lean: true }),
     found,
   );
+  for (const { record, changes } of history.changes()) note(record, changes);
   const ids = new Set(got.sessions.map((s) => s.id));
-  const untold = new Set<string>();
-  for (const s of got.sessions)
-    if (inWindow(s, o) && !readerOf(s.source).covers(s.source).includes("tools")) untold.add(labelOf(s.host));
+  const hosts = (much: ReturnType<typeof tells>) => {
+    const of = got.sessions.filter(
+      (s) => inWindow(s, o) && tells(s.source, readerOf(s.source).covers(s.source), "tools") === much,
+    );
+    return [...new Set(of.map((s) => labelOf(s.host)))].sort();
+  };
   return {
     list: list.filter((e) => ids.has(e.holder)),
-    untold: [...untold].sort(),
+    untold: hosts("none"),
+    partial: hosts("some"),
     note: match?.note("no session read here was told of a tool named"),
   };
 }
@@ -1114,6 +1126,7 @@ function eventsIn(o: EventsOptions, answer: Answer): EventsAnswer {
     ...(counted ? { total: out.length, rows: counted.rows } : { events: shown }),
     ...(more > 0 && { more }),
     ...(tools?.untold.length && { untold: tools.untold }),
+    ...(tools?.partial.length && { partial: tools.partial }),
     ...(unanswered.length && { unanswered }),
   };
 }

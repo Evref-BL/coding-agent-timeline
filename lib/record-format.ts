@@ -238,20 +238,29 @@ const apiErrorLine = z
   .describe("a model request that failed, which the host tries again");
 
 const names = (what: string) => z.array(z.string()).describe(what).optional();
+const toldOfTools = {
+  added: names("the tools it told the agent of, as calls name them; one it told of before may be among them"),
+  removed: names("the tools it took away"),
+  instructed: names("the servers whose instructions it gave"),
+  uninstructed: names("the servers whose instructions it took away"),
+  failed: z
+    .array(
+      z.object({ server: text("the server's name"), reason: text("why, as the host said or coded it").optional() }),
+    )
+    .describe("the servers it did not reach")
+    .optional(),
+};
 const toolsLine = z
   .object({
     type: z.literal("tools"),
     ...base,
-    id: text("its id").optional(),
-    added: names("the tools it told the agent of, as calls name them; one it told of before may be among them"),
-    removed: names("the tools it took away"),
-    instructed: names("the servers whose instructions it gave"),
-    uninstructed: names("the servers whose instructions it took away"),
-    failed: z
-      .array(
-        z.object({ server: text("the server's name"), reason: text("why, as the host said or coded it").optional() }),
+    id: text("its id; left out, its line names it").optional(),
+    ...toldOfTools,
+    before: z
+      .object(toldOfTools)
+      .describe(
+        "what the host had told the agent before this record, all in one, where the file does not hold it: of the agent's first such record in a file of a part of a session, or of a fork, whose copies it leaves out",
       )
-      .describe("the servers it did not reach")
       .optional(),
     turn,
   })

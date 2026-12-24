@@ -4,7 +4,7 @@
 // and paths included, with nothing blanked.
 import fs from "node:fs";
 import path from "node:path";
-import { inWindow, isMissing, numbered, orMissing, personPrompt, scoped } from "./access.ts";
+import { holders, inWindow, isMissing, numbered, orMissing, personPrompt, scoped } from "./access.ts";
 import type { Found, Scope } from "./access.ts";
 import { discover, homesChosen, neededFor, readAll, readerOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
@@ -13,10 +13,11 @@ import { packageVersion } from "./package-version.ts";
 import { SESSION_ID } from "./data-rules.ts";
 import { CONTRACT, RECORD_TYPES } from "./record-format.ts";
 import type { RecordLine, SessionLine } from "./record-format.ts";
-import type { HomeRead, SourceRecord } from "./sources.ts";
+import type { HomeRead, SourceRecord, ToolsRecord, ToolsTold } from "./sources.ts";
 import { StartsRead } from "./starts.ts";
-import { UNSAID, lacksOf } from "./records.ts";
+import { UNSAID, lacksOf, tells } from "./records.ts";
 import { firstText, floatText } from "./text.ts";
+import { ToolHistory } from "./tools.ts";
 
 /** What records answers: the folder written to, how many sessions and
  * records it holds, how many sessions could not be read, and how many have
@@ -50,13 +51,19 @@ export function exportRecords(o: Scope & { out: string }): RecordsAnswer | Missi
   // Read with the sessions they may have copied, so that each writes its own
   // records alone.
   const outside = (t: number) => (o.since !== undefined && t < o.since) || (o.until !== undefined && t >= o.until);
+  const written = (r: SourceRecord) => !r.copied && r.t !== null && !outside(r.t);
   // The prompts each session's person sent, in the window or not: a file
   // that holds part of a session numbers them as the whole session does.
   const sent = new Map<string, Map<string, { t: number; n?: number }>>();
   // What contradicts a start, in the window or not, a file does not hold: a
   // call's first record alone, and what a window keeps.
   const starts = new StartsRead();
-  readAll(neededFor(discover(o), new Set(active.keys())), (r) => {
+  const sources = neededFor(discover(o), new Set(active.keys()));
+  // What each agent was told of its tools, in the window or not, and in what
+  // a fork copied: a file says what it was told before its own records.
+  const history = new ToolHistory(holders(sources));
+  readAll(sources, (r) => {
+    if (r.type === "tools") history.take(r);
     const s = active.get(r.session);
     if (s && !r.copied) starts.see(r);
     // A copy keeps its original's session and id, and so its key.
@@ -67,7 +74,7 @@ export function exportRecords(o: Scope & { out: string }): RecordsAnswer | Missi
       if (!of.has(key)) of.set(key, { t: r.t!, ...(r.n !== undefined && { n: r.n }) });
     }
     // A record with no time is not written; a session with none in the window has no file.
-    if (r.copied || !s || r.t === null || outside(r.t)) return;
+    if (!s || !written(r)) return;
     let file = files.get(s.id);
     if (!file) {
       // Some file systems take a name in any case for the same.
@@ -82,6 +89,10 @@ export function exportRecords(o: Scope & { out: string }): RecordsAnswer | Missi
     file.add(r);
   });
   (current as SessionFile | null)?.write();
+  for (const { record, holder, before } of history.before(
+    ({ record: r, holder }) => r.session === holder && written(r),
+  ))
+    files.get(holder)?.toldBefore(record, before);
   for (const file of files.values()) file.settle();
   const homes = homesChosen();
   return {
@@ -120,6 +131,9 @@ class SessionFile {
   /** The starts read of every session, and the calls whose start it wrote. */
   private readonly starts: StartsRead;
   private readonly wrote = new Map<string, StartLine>();
+  /** What its agents were told of their tools before the first record of it
+   * that the file holds, by that record. */
+  private readonly before = new Map<string, ToolsTold>();
   private readonly agents = new Set<string>();
   private readonly window: { since?: number; until?: number };
   /** The prompts each session's person sent, by their ids. */
@@ -184,10 +198,17 @@ class SessionFile {
     this.out(() => this.append());
   }
 
-  /** Takes out the starts written that a record read later contradicts, as
-   * another home's transcript of the session may. */
+  /** Keeps what an agent was told of its tools before a record written. */
+  toldBefore(r: ToolsRecord, before: ToolsTold): void {
+    const line = lineOf(r);
+    if (line) this.before.set(JSON.stringify(line), before);
+  }
+
+  /** Once all is read, takes out the starts written that a record read later
+   * contradicts, as another home's transcript of the session may, and adds
+   * what the agents were told of their tools before. */
   settle(): void {
-    if (![...this.wrote.values()].some(this.contradicted)) return;
+    if (!this.before.size && ![...this.wrote.values()].some(this.contradicted)) return;
     this.out(() => {
       const had = fs.readFileSync(this.file, "utf8").split("\n");
       const kept = had.filter((l) => {
@@ -195,7 +216,13 @@ class SessionFile {
         return !r || r.type !== "start" || !this.contradicted(r);
       });
       this.records -= had.length - kept.length;
-      fs.writeFileSync(this.file, kept.join("\n"), { mode: 0o600 });
+      const lines = kept.map((l) => {
+        const before = this.before.get(l);
+        // Of that record alone, though one written again is the same.
+        if (!before || !this.before.delete(l)) return l;
+        return JSON.stringify({ ...(JSON.parse(l) as RecordLine), before: toldLine(before) });
+      });
+      fs.writeFileSync(this.file, lines.join("\n"), { mode: 0o600 });
     });
   }
 
@@ -221,6 +248,7 @@ class SessionFile {
       const s = this.session.source;
       const covers = readerOf(s).covers(s);
       const lacking = new Set(lacksOf(s, covers));
+      if (tells(s, covers, "tools") === "some") lacking.add("tools");
       this.told = {
         covers: RECORD_TYPES.filter((t) => covers.includes(t) || (!UNSAID.has(t) && !lacking.has(t))),
         lacking,
@@ -294,6 +322,15 @@ class SessionFile {
 
 const COUNTS = ["input", "output", "cacheRead", "cacheWrite", "cacheWrite1h", "reasoning", "webSearches"] as const;
 
+/** What an agent is told of its tools, as a file holds it. */
+function toldLine({ added, removed, instructed, uninstructed, failed }: ToolsTold) {
+  const lists = { added, removed, instructed, uninstructed };
+  return {
+    ...Object.fromEntries(Object.entries(lists).filter(([, l]) => l.length)),
+    ...(failed.length && { failed: failed.map(({ server, reason }) => ({ server, ...(reason && { reason }) })) }),
+  };
+}
+
 /** A record as a file holds it: what is not known left out; null for one the
  * timeline makes nothing of, as one with no time. */
 function lineOf(r: SourceRecord): RecordLine | null {
@@ -365,15 +402,8 @@ function lineOf(r: SourceRecord): RecordLine | null {
       return { type: "api-error", ...base, ...(attempt && { attempt }), retries, reason, ...given({ id: r.id }) };
     }
     case "tools": {
-      const { id, turn, added, removed, instructed, uninstructed } = r;
-      const lists = { added, removed, instructed, uninstructed };
-      return {
-        type: "tools",
-        ...base,
-        ...Object.fromEntries(Object.entries(lists).filter(([, l]) => l.length)),
-        ...(r.failed.length && { failed: r.failed.map((f) => ({ server: f.server, ...given({ reason: f.reason }) })) }),
-        ...given({ id, turn }),
-      };
+      const { id, turn } = r;
+      return { type: "tools", ...base, ...toldLine(r), ...given({ id, turn }) };
     }
     case "link":
       return r.url === null ? null : { type: "link", ...base, url: r.url };

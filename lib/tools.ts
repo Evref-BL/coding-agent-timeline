@@ -1,6 +1,6 @@
 // What changed in the tools an agent can call: a host tells it of its tools
 // again and again, whole or in part, and only some of what it tells is news.
-import type { ToolsRecord } from "./sources.ts";
+import type { ToolsRecord, ToolsTold } from "./sources.ts";
 import { oneLine } from "./text.ts";
 
 /** What a change of an agent's tools is: tools taken away; tools given back
@@ -22,16 +22,37 @@ export interface ToolChange {
 /** What an agent was told of its tools so far, record after record. What a
  * list told again leaves out is not taken away: the host says what it takes
  * away. */
-export class ToolState {
+class ToolState {
   private present = new Set<string>();
   private gone = new Set<string>();
   private instructed = new Set<string>();
+  private uninstructed = new Set<string>();
   private failing = new Map<string, string>();
-  private told = false;
-  private instructedOnce = false;
+
+  /** Whether it was told of any tool, there or gone. */
+  private get told(): boolean {
+    return this.present.size + this.gone.size > 0;
+  }
+
+  private get instructedOnce(): boolean {
+    return this.instructed.size + this.uninstructed.size > 0;
+  }
+
+  /** All it was told so far, in one: what another state takes to be the
+   * same; null for nothing. */
+  soFar(): ToolsTold | null {
+    if (!this.told && !this.instructedOnce && !this.failing.size) return null;
+    return {
+      added: [...this.present],
+      removed: [...this.gone],
+      instructed: [...this.instructed],
+      uninstructed: [...this.uninstructed],
+      failed: [...this.failing].map(([server, reason]) => ({ server, reason: reason || null })),
+    };
+  }
 
   /** What a record changes. */
-  take(r: ToolsRecord): ToolChange[] {
+  take(r: ToolsTold): ToolChange[] {
     const removed = [...new Set(r.removed)].filter((n) => !this.gone.has(n));
     const added = [...new Set(r.added)].filter((n) => !r.removed.includes(n));
     const back = added.filter((n) => this.gone.has(n));
@@ -44,7 +65,6 @@ export class ToolState {
       this.present.add(n);
       this.gone.delete(n);
     }
-    if (r.added.length || r.removed.length) this.told = true;
 
     // A server that fails again the same way is no news.
     const failed = r.failed
@@ -54,9 +74,14 @@ export class ToolState {
 
     const taken = r.uninstructed.filter((s) => this.instructed.has(s) || !this.instructedOnce);
     const given = this.instructedOnce ? r.instructed.filter((s) => !this.instructed.has(s)) : [];
-    for (const s of r.uninstructed) this.instructed.delete(s);
-    for (const s of r.instructed) this.instructed.add(s);
-    if (r.instructed.length || r.uninstructed.length) this.instructedOnce = true;
+    for (const s of r.uninstructed) {
+      this.instructed.delete(s);
+      this.uninstructed.add(s);
+    }
+    for (const s of r.instructed) {
+      this.instructed.add(s);
+      this.uninstructed.delete(s);
+    }
 
     const changes: ToolChange[] = [
       { kind: "tools-lost", names: removed },
@@ -69,6 +94,75 @@ export class ToolState {
       },
     ];
     return changes.filter((c) => c.names.length);
+  }
+}
+
+/** A record that tells an agent of its tools, with the session whose
+ * transcript holds it. */
+export interface ToldOf {
+  record: ToolsRecord;
+  holder: string;
+}
+
+/** What each agent of some sessions was told of its tools, whichever of a
+ * session's transcripts holds it: a session that goes on in another home is
+ * one, and a fork's copies are what it was told before. A record written
+ * again counts once. Take each record as it is read, then ask. */
+export class ToolHistory {
+  private readonly agents = new Map<string, { holder: string; records: ToolsRecord[]; ids: Set<string> }>();
+  private readonly holderOf: ReadonlyMap<string, string>;
+
+  /** `holderOf` says which session a transcript is of. */
+  constructor(holderOf: ReadonlyMap<string, string>) {
+    this.holderOf = holderOf;
+  }
+
+  take(r: ToolsRecord): void {
+    const holder = this.holderOf.get(r.locator) ?? r.session,
+      key = `${holder}\0${r.agent}`;
+    let agent = this.agents.get(key);
+    if (!agent) this.agents.set(key, (agent = { holder, records: [], ids: new Set() }));
+    if (r.id !== null) {
+      const id = `${r.session}\0${r.id}`;
+      if (agent.ids.has(id)) return;
+      agent.ids.add(id);
+    }
+    agent.records.push(r);
+  }
+
+  /** Each record, with what it changes. */
+  *changes(): Generator<ToldOf & { changes: ToolChange[] }> {
+    for (const { state, ...told } of this.inOrder()) yield { ...told, changes: state.take(told.record) };
+  }
+
+  /** Of each agent, the first record that `wanted` keeps, with what it was
+   * told before it, where that is something. */
+  *before(wanted: (told: ToldOf) => boolean): Generator<ToldOf & { before: ToolsTold }> {
+    const done = new Set<ToolState>();
+    for (const { state, ...told } of this.inOrder()) {
+      if (!done.has(state) && wanted(told)) {
+        done.add(state);
+        const before = state.soFar();
+        if (before) yield { ...told, before };
+      }
+      state.take(told.record);
+    }
+  }
+
+  /** Each agent's records in the order of time, since its transcripts are
+   * read one after the other, with its state before each. */
+  private *inOrder(): Generator<ToldOf & { state: ToolState }> {
+    for (const { holder, records } of this.agents.values()) {
+      const state = new ToolState();
+      let last = -Infinity;
+      // One with no time comes where it was written.
+      const timed = records.map((record) => ({ record, t: (last = record.t ?? last) }));
+      timed.sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
+      for (const { record } of timed) {
+        if (record.before && !state.soFar()) state.take(record.before);
+        yield { record, holder, state };
+      }
+    }
   }
 }
 

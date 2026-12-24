@@ -877,8 +877,9 @@ coding-agent-timeline events --session claude:5a1e0002
   That is no change, and is not told.
 - Only Claude Code records it, of the tools an agent loads when it needs
   them. `untold` names the hosts of the other sessions looked at: whether
-  those lost tools is not known. A page does not hold it, and says so in
-  `lacks`.
+  those lost tools is not known. `partial` names those of the
+  [records files](records.md) that say they hold only some of it. A page does
+  not hold it, and says so in `lacks`.
 - To find which sessions lost a server's tools:
   `events --kind tools-lost --tool 'mcp__scales__*' --by session`.
 

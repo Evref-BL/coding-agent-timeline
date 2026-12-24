@@ -17,7 +17,8 @@ what changed up to 0.12.0.
   they came back, with the MCP servers the host did not reach. `--session`,
   `--project` and `--tool` say whose and which, `--by` counts them, and `show`
   opens each with what the agent did next. Claude Code records it; for the
-  other hosts, `untold` says that it is not known. See
+  other hosts, `untold` says that it is not known, and `partial` where records
+  files say they hold only some of it. See
   [the tools an agent lost](docs/agent-access.md#the-tools-an-agent-lost).
 - The help says that a time ending in `Z` is of UTC, any other of the
   machine's zone.

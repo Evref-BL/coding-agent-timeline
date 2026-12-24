@@ -9,6 +9,7 @@ import type { ResolveAnswer, TurnAnswer } from "../lib/access.ts";
 import { resolve, show } from "../lib/access.ts";
 import { answer } from "../lib/ask.ts";
 import type { Given } from "../lib/ask.ts";
+import { chooseClaudeHomes } from "../lib/discovery.ts";
 import { exportRecords } from "../lib/export-records.ts";
 import type { EventsAnswer } from "../lib/work.ts";
 import { homeIn, useEnv } from "./fixture/env.ts";
@@ -205,18 +206,197 @@ describe("events of the tools", () => {
     assert.deepEqual([at.type, at.who, at.ref, at.line], ["tools", "host", ref, 6]);
   });
 
-  test("are the same read from records files, which hold no copy of what a fork was told before", async () => {
+  test("are the same read from records files, a fork's too", async () => {
     const given = { kind: ["tools"], limit: 100 };
     const here = await ask("events", given);
     const out = path.join(tmp, "records");
     exportRecords({ all: true, out });
     const there = (await answer("events", given, { cwd: shop, records: out })) as EventsAnswer;
     assert.ok(here.events!.length > 8);
-    const forked = (e: { ref?: string; kind: string }) => e.ref!.includes(FORK) && e.kind === "tools-back";
-    assert.deepEqual(
-      there.events,
-      here.events!.filter((e) => !forked(e)),
-    );
+    assert.deepEqual(there.events, here.events);
     assert.deepEqual([there.untold, here.untold], [undefined, undefined]);
+  });
+});
+
+/** Each change of a session: its kind, its words and its record's id. */
+const told3 = (a: EventsAnswer) => a.events!.map((e) => [e.kind, e.what, e.ref!.split("/").slice(1).join("/")]);
+
+describe("events of the tools, in histories less plain", () => {
+  const R = "aaaa0003-0000-4000-8000-000000000003",
+    H = "aaaa0004-0000-4000-8000-000000000004",
+    W = "aaaa0005-0000-4000-8000-000000000005",
+    S = "aaaa0006-0000-4000-8000-000000000006";
+  const weigh = "mcp__scales__weigh";
+  let yard: string, home2: string;
+  before(() => {
+    yard = path.join(tmp, "yard");
+    home2 = path.join(tmp, "second");
+    fs.mkdirSync(yard);
+  });
+  const own = () => path.join(tmp, "home", ".claude");
+  const file = (home: string, id: string) => path.join(home, "projects", folderOf(yard), `${id}.jsonl`);
+  const of = async (given: Given, records?: string) =>
+    (await answer("events", given, { cwd: yard, ...(records && { records }) })) as EventsAnswer;
+  const removeAfter = (...files: string[]) => files.forEach((f) => fs.rmSync(f, { force: true }));
+
+  test("a record written again changes nothing: what is lost after it is told", async () => {
+    const s = session(R, yard)
+      .attached(T(0), told([weigh]))
+      .prompt(T(1), "Weigh the pears")
+      .attached(T(2), told([], [weigh]))
+      .attached(T(3), told([weigh]));
+    s.lines.push(s.lines[2]);
+    s.attached(T(5), told([], [weigh]));
+    put(file(own(), R), s.lines);
+    try {
+      const got = told3(await of({ session: `claude:${R}`, kind: ["tools-lost", "tools-back"] }));
+      assert.deepEqual(got, [
+        ["tools-lost", weigh, "aaaa0003-u005"],
+        ["tools-back", weigh, "aaaa0003-u004"],
+        ["tools-lost", weigh, "aaaa0003-u003"],
+      ]);
+    } finally {
+      removeAfter(file(own(), R));
+    }
+  });
+
+  test("a session that goes on in another home is told by both, in the order of time", async () => {
+    const start = session(H, yard)
+      .attached(T(0), told([weigh, "mcp__till__open"]))
+      .prompt(T(1), "Weigh the pears")
+      .attached(T(2), told([], [weigh, "mcp__till__open"]))
+      .prompt(T(3), "Is it back?")
+      .attached(T(4), told([weigh]))
+      .prompt(T(5), "And the till?")
+      .attached(T(6), told(["mcp__till__open"]));
+    const [first, second] = [start.lines.slice(0, 3), start.lines.slice(3)];
+    const given = { session: `claude:${H}`, kind: ["tools-lost", "tools-back"] };
+    put(file(own(), H), start.lines);
+    const whole = told3(await of(given));
+    assert.deepEqual(
+      whole.map(([k, what]) => [k, what]),
+      [
+        ["tools-back", "mcp__till__open"],
+        ["tools-back", weigh],
+        ["tools-lost", `${weigh}, mcp__till__open`],
+      ],
+    );
+    try {
+      for (const [here, there] of [
+        [first, second],
+        [second, first],
+      ]) {
+        put(file(own(), H), here);
+        put(file(home2, H), there);
+        chooseClaudeHomes([own(), home2]);
+        assert.deepEqual(told3(await of(given)), whole);
+        // And from its records file, whole or from its return on.
+        for (const since of [undefined, T(4)]) {
+          const out = fs.mkdtempSync(path.join(tmp, "homes-"));
+          exportRecords({ all: true, out, ...(since && { since: Date.parse(since) / 1000 }) });
+          const at = since ? { ...given, since } : given;
+          assert.deepEqual(told3(await of(at, out)), told3(await of(at)));
+        }
+      }
+    } finally {
+      chooseClaudeHomes(null);
+      removeAfter(file(own(), H), file(home2, H));
+    }
+  });
+
+  test("a records file of a part of a session tells what the transcript tells of that time", async () => {
+    const s = session(W, yard)
+      .attached(T(0), told([weigh, "WebFetch"]))
+      .attached(T(0), instructed(["scales"]))
+      .prompt(T(1), "Weigh the pears")
+      .attached(T(2), told([], [weigh], refused("scales", "Connection refused")))
+      .attached(T(2), instructed([], ["scales"]))
+      .prompt(T(10), "Is it back?")
+      .attached(T(11), told([], [], refused("scales", "Connection refused")))
+      .attached(T(12), told([weigh, "WebFetch", "mcp__till__open"]))
+      .attached(T(12), instructed(["scales"]));
+    put(file(own(), W), s.lines);
+    try {
+      const given = { session: `claude:${W}`, kind: ["tools"], since: T(10) };
+      const here = await of(given);
+      assert.deepEqual(here.events!.map((e) => e.kind).sort(), ["instructions", "tools-back", "tools-new"]);
+      const out = fs.mkdtempSync(path.join(tmp, "window-"));
+      exportRecords({ all: true, out, since: Date.parse(T(10)) / 1000 });
+      const there = await of(given, out);
+      assert.deepEqual(there.events, here.events);
+      assert.deepEqual([there.untold, there.partial], [undefined, undefined]);
+      // Written again from that file, it is the same.
+      const again = fs.mkdtempSync(path.join(tmp, "again-"));
+      exportRecords({ all: true, out: again, records: out });
+      assert.deepEqual((await of(given, again)).events, here.events);
+    } finally {
+      removeAfter(file(own(), W));
+    }
+  });
+});
+
+describe("tools in records files another tool wrote", () => {
+  const T0 = Date.parse(T(0)) / 1000;
+  let n = 0;
+  /** A folder with one session's file, its first line's fields as given. */
+  const written = (head: object, ...lines: object[]) => {
+    const dir = path.join(tmp, `written-${++n}`);
+    fs.mkdirSync(dir);
+    const session = { type: "session", contract: "1.5", producer: { name: "my-tool" }, host: "my-agent", id: "s1" };
+    fs.writeFileSync(
+      path.join(dir, "s1.jsonl"),
+      [{ ...session, ...head }, ...lines].map((l) => JSON.stringify(l) + "\n").join(""),
+    );
+    return dir;
+  };
+  const prompt = { type: "message", t: T0, role: "user", text: "Weigh the pears", id: "m1" };
+  const lost = { type: "tools", t: T0 + 2, removed: ["weigh"] };
+  const of = async (records: string) =>
+    (await answer("events", { kind: ["tools"] }, { cwd: shop, records })) as EventsAnswer;
+
+  test("without ids are named by their lines, which show and resolve open", async () => {
+    const records = written(
+      { covers: ["message", "tools"] },
+      prompt,
+      { type: "tools", t: T0 + 1, added: ["weigh"] },
+      lost,
+      { type: "tools", t: T0 + 3, added: ["weigh"] },
+    );
+    const got = await of(records);
+    assert.deepEqual(told3(got), [
+      ["tools-back", "weigh", "line-5"],
+      ["tools-lost", "weigh", "line-4"],
+    ]);
+    const ref = got.events![1].ref!;
+    const turn = show(ref, { records }) as TurnAnswer;
+    assert.equal(turn.items.find((x) => x.at)?.text, "Took away 1 tool: weigh.");
+    const at = resolve(ref, { records }) as ResolveAnswer;
+    assert.deepEqual([at.type, at.ref, at.line], ["tools", ref, 4]);
+  });
+
+  test("are told whole, in part or not at all, as the file says", async () => {
+    const said = async (head: object, ...lines: object[]) => {
+      const a = await of(written(head, prompt, ...lines));
+      return [a.events!.length, a.untold, a.partial];
+    };
+    assert.deepEqual(await said({ covers: ["message", "tools"] }, lost), [1, undefined, undefined]);
+    // Held, so told, whatever covers names.
+    assert.deepEqual(await said({ covers: ["message"] }, lost), [1, undefined, undefined]);
+    assert.deepEqual(await said({ covers: ["message"] }), [0, ["my-agent"], undefined]);
+    // In part, whatever covers names.
+    assert.deepEqual(await said({ covers: ["message", "tools"], partial: ["tools"] }, lost), [
+      1,
+      undefined,
+      ["my-agent"],
+    ]);
+    assert.deepEqual(await said({ covers: ["message"], partial: ["tools"] }), [0, undefined, ["my-agent"]]);
+    // A file written from that one says so too.
+    const out = path.join(tmp, "partly");
+    exportRecords({
+      all: true,
+      out,
+      records: written({ covers: ["message", "tools"], partial: ["tools"] }, prompt, lost),
+    });
+    assert.deepEqual((await of(out)).partial, ["my-agent"]);
   });
 });
