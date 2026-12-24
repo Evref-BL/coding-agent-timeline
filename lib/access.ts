@@ -20,7 +20,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { callReader, clipEnds } from "./calls.ts";
+import { callReader, clipEnds, shellOf } from "./calls.ts";
 import { ArgumentError, BuildError } from "./errors.ts";
 import { textOf } from "./failures.ts";
 import type { ChecksConfig } from "./checks.ts";
@@ -380,17 +380,31 @@ function clip(s: string, n: number, ends: boolean): string {
   return `${headIn(s, n - tail - 3)} … ${tailIn(s, tail)}`;
 }
 
-/** A text on one line, about `width` characters of it around the first
- * match of the terms, an ellipsis where it was cut. */
+// How many matches of each term are looked at to place an excerpt.
+const PLACES = 200;
+
+/** Where in `s` the matches of the terms are closest: the first place from
+ * which `width` characters hold a match of the most terms; 0 for none. */
+function densest(s: string, terms: Term[], width: number): number {
+  const places = terms.map((t) =>
+    [...s.matchAll(new RegExp(t.re, "giu"))].slice(0, PLACES).map((m) => [m.index, m.index + m[0].length] as const),
+  );
+  let best = 0,
+    most = 0;
+  for (const [at] of places.flat().sort((a, b) => a[0] - b[0])) {
+    const held = places.filter((ps) => ps.some(([a, b]) => a >= at && b <= at + width)).length;
+    if (held > most) [best, most] = [at, held];
+  }
+  return best;
+}
+
+/** A text on one line, about `width` characters of it around the matches of
+ * the terms, where the most of them are together, an ellipsis where it was
+ * cut. */
 export function excerpt(text: string, terms: Term[], width = 200): string {
   const s = oneLine(text);
   if (jsonLength(s) <= width) return s;
-  let at = s.length;
-  for (const t of terms) {
-    const m = t.re.exec(s);
-    if (m && m.index < at) at = m.index;
-  }
-  if (at === s.length) at = 0;
+  const at = densest(s, terms, width - Math.floor(width / 4) - 2);
   let a = Math.max(0, at - Math.floor(width / 4));
   if (a > 0 && isLow(s.charCodeAt(a))) a--;
   const body = headIn(s.slice(a), width - 2);
@@ -2060,6 +2074,25 @@ export function argsOf(redact: Redactor, name: string, input: unknown): string {
   return clip(oneLine(cut(detail || dumps(inp, { ascii: false }), ARGS_READ)), ARGS_CHARS, false);
 }
 
+/** A call's arguments in short, as `argsOf` gives them where they show what
+ * one of `queries` looks for; else about as much of them around its words. */
+export function argsFound(redact: Redactor, name: string, input: unknown, queries: Term[][]): string {
+  const head = argsOf(redact, name, input);
+  if (!queries.length || queries.some((q) => matchesAll(q, head))) return head;
+  const inp = redact.args(input);
+  const texts = [shellOf(name, inp) ?? "", argsText(inp)];
+  for (const text of texts) for (const q of queries) if (matchesAll(q, text)) return excerpt(text, q, ARGS_CHARS);
+  return head;
+}
+
+/** What the agent said a call is for, where it says so in an argument of its
+ * own and `args`, its arguments in short, do not start with it. */
+export function aboutOf(redact: Redactor, input: unknown, args: string): string {
+  const about = input && typeof input === "object" ? (input as { description?: unknown }).description : null;
+  if (typeof about !== "string") return "";
+  const text = clip(oneLine(redact(about)), ARGS_CHARS, false);
+  return args.startsWith(text.slice(0, 40)) ? "" : text;
+}
 /** An item of a turn, before it is cut: its texts whole, not blanked yet. */
 interface Draft {
   item: Item;

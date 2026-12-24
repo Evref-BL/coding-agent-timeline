@@ -390,6 +390,21 @@ describe("calls", () => {
       assert.deepEqual(ids("ndocker"), []);
       assert.deepEqual(ids("C:\\Temp"), ["toolu_l3"]);
     });
+
+    test("shows the arguments where the words are, secrets blanked, and what the agent said it is for", () => {
+      const [l1] = rows({ args: ["docker"] });
+      assert.match(l1.args, /^….*docker run --rm users-tests all$/);
+      assert.ok(l1.args.length <= 120 && !l1.args.includes(key), l1.args);
+      assert.equal(l1.about, "Run the users' tests");
+      // The words where the most of them are together, not the first of one.
+      assert.match(rows({ args: ["users deploy"] })[0].args, /make deploy # users are told/);
+      // Words that the description alone holds.
+      assert.match(rows({ args: ['"the users\' tests"'] })[0].args, /Run the users' tests/);
+      // With no words, and where the start shows them, the start.
+      assert.match(rows({}).at(-1)!.args, /^S=\/work/);
+      assert.equal(rows({ args: ["ls"] })[0].args, "ls C:\\Temp");
+      assert.equal(rows({ args: ["ls"] })[0].about, undefined);
+    });
   });
 });
 

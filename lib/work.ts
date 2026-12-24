@@ -10,7 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import {
   Firsts,
-  argsOf,
+  aboutOf,
+  argsFound,
   argsText,
   currentTurn,
   inTimeOf,
@@ -164,8 +165,9 @@ export const DIMS = [
 export type Dim = (typeof DIMS)[number];
 const TIMES = new Set<Dim>(["day", "week", "hour"]);
 
-/** A call, with its reference, when it was made, its tool, its arguments in
- * short, how long it took until its result, and of that, where its host
+/** A call, with its reference, when it was made, its tool, what the agent
+ * said it is for, its arguments in short, or what of them the words asked
+ * for are in, how long it took until its result, and of that, where its host
  * noted its start, the seconds before it and after; whether it failed, whether it
  * waited for the user's answer, and the subagent that made it; whether it
  * is a check, of which kind, and whether it edits the work; and where it
@@ -175,6 +177,7 @@ export interface CallLine {
   ref: string;
   t: string;
   tool: string;
+  about?: string;
   args: string;
   secs?: number;
   beforeStart?: number;
@@ -428,11 +431,14 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     const repeats = inputsOf(newest, found, work, o.plugins ?? [], o.page !== undefined);
     const lines = newest.map((c): CallLine => {
       const r = repeats.get(c);
+      const args = c.input == null ? "" : argsFound(redact, c.tool, c.input, queries);
+      const about = aboutOf(redact, c.input, args);
       return {
         ref: refOf(c.host, c.session, c.agent, partOf(c.id)),
         t: stamp(c.t),
         tool: c.tool,
-        args: c.input == null ? "" : argsOf(redact, c.tool, c.input),
+        ...(about && { about }),
+        args,
         ...(c.end !== null && { secs: secs(c.end - c.t) }),
         ...shownSplit(c.split),
         ...(c.error && { error: true as const, failure: why.failure(c), message: c.message ?? "" }),

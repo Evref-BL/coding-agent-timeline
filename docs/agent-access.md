@@ -465,7 +465,8 @@ coding-agent-timeline calls --tool bash --args grep --all --since 2026-11-01
 ```
 
 The calls, newest first, each with its reference, which `show` and `resolve`
-take, its tool, its arguments in short, the seconds until its result, and
+take, its tool, its arguments in short, `about`, what the agent said the
+call is for where it said so, the seconds until its result, and
 `error`, `waits` (it waited for the person's answer, as a question does) and
 `subagent` where they hold. A failed call also has `failure`, its class, and
 `message`, what it answered on one line, as the page shows them:
@@ -559,7 +560,8 @@ the call's seconds are also told in two:
   end, as `mcp__plugin_pharo*`; given again, of either.
 - `--args WORDS` keeps the calls whose arguments hold every word, matched as
   `search` matches them; given again, those that hold either. It filters
-  every call kept, the other tools' too.
+  every call kept, the other tools' too. Each call's `args` then shows the
+  arguments around those words.
 - `--who agent` keeps the session's own agent's calls; `--who subagent`, its
   subagents'.
 - `--failed` keeps the calls that failed.

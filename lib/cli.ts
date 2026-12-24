@@ -275,15 +275,18 @@ ${option(
   --size CHARS     how many characters of JSON to print at most (default 4000,
                    1000 at the least)
   resolve REF      what a reference names, and where, or why it cannot be found
-  calls            the calls, newest first: each one's reference, tool,
-                   arguments in short, seconds until its result, and before
-                   and after its start where the host noted it, whether it
-                   failed and why, a check's kind and how it ended, whether
-                   it edited the work, and the failed call it makes again
+  calls            the calls, newest first, such as a command run before:
+                   each one's reference, tool, what the agent said it is
+                   for, arguments in short, seconds until its result, and
+                   before and after its start where the host noted it,
+                   whether it failed and why, a check's kind and how it
+                   ended, whether it edited the work, and the failed call it
+                   makes again
   --tool NAME      calls of this tool only, in any case, * for any end, such
                    as LSP or mcp__pharo*; may be given again
   --args WORDS     calls whose arguments hold every word, matched as search
-                   matches them; given again, those holding either
+                   matches them, each shown around those words; given again,
+                   those holding either
   --who WHO        calls and cost: agent (the session's own) or subagent
   --failed         only the calls that failed; with --by pattern, each form
                    of failure and its newest call as its example

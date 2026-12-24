@@ -6,6 +6,9 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- **`calls` shows what a call is for** in `about`, where the agent said so,
+  and with `--args`, its arguments around the words asked for, so that
+  commands that start alike can be told apart.
 - `--args` also finds a word that starts a line of a command. It missed
   those.
 - **`live` serves another page.** It now shows what the agents of this machine
