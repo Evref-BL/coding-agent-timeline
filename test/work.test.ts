@@ -231,7 +231,7 @@ describe("calls", () => {
     assert.equal(a.calls![0].args, "3 + 4");
   });
 
-  test("keeps the calls of the tools named, in any case, * for any end; of the words their arguments hold; whose", () => {
+  test("keeps the calls of the tools named, in any case, * for any characters; of the words their arguments hold; whose", () => {
     const tools = (o: CallsOptions) => got(o).calls!.map((c) => c.ref.split("/").at(-1));
     assert.deepEqual(tools({ tools: ["LSP"] }), ["toolu_k1", "toolu_a2"]);
     assert.deepEqual(tools({ tools: ["mcp__plugin_pharo*"] }), ["toolu_b1"]);
@@ -346,11 +346,37 @@ describe("calls", () => {
     assert.deepEqual(got({ current: K }).total!.calls, all.calls - 1);
   });
 
-  test("tool names match in any case, a star at the end for any end", () => {
+  test("tool names match in any case, a star anywhere for any characters", () => {
     const m = toolMatcher(["Bash", "mcp__pharo*"])!;
     assert.ok(m("bash") && m("mcp__pharo__evaluate") && m("MCP__PHAROS"));
     assert.ok(!m("Read"));
     assert.equal(toolMatcher([]), null);
+    const names = [
+      "mcp__a__image_delete",
+      "mcp__a__image_list",
+      "mcp__b.c__image_delete",
+      "image_delete",
+      "Bash",
+      "BashOutput",
+    ];
+    const found = (...given: string[]) => names.filter(toolMatcher(given)!);
+    assert.deepEqual(found("*image_delete"), [names[0], names[2], names[3]]);
+    assert.deepEqual(found("mcp__*__IMAGE_*"), names.slice(0, 3));
+    assert.deepEqual(found("*a__image*list*,bash"), [names[1], "Bash"]);
+    assert.deepEqual(found("mcp__bxc*"), []);
+    assert.deepEqual(found("*"), names);
+  });
+
+  test("a tool asked for that no call is of is said, with the tools of a like name", () => {
+    const none = got({ tools: ["evaluate"] });
+    assert.equal(none.total!.calls, 0);
+    assert.equal(none.note, "no call read here is of a tool named evaluate; like it: mcp__plugin_pharo_x__evaluate");
+    assert.equal(got({ tools: ["weather*"] }).note, "no call read here is of a tool named weather*");
+    // One of two is found: the other is said all the same.
+    const one = got({ tools: ["*evaluate", "weather"] });
+    assert.deepEqual([one.total!.calls, one.note], [1, "no call read here is of a tool named weather"]);
+    // The tool is there, and the arguments leave its calls out.
+    assert.equal(got({ tools: ["Bash"], args: ["marmalade"] }).note, undefined);
   });
 
   describe("of long commands", () => {

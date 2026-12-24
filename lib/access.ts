@@ -249,7 +249,7 @@ interface Term {
 }
 
 const WORD_CHAR = /^[\p{L}\p{N}_]/u;
-const escapeRe = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+export const escapeRe = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
 
 /** The terms of a query: its words, and its phrases in double quotes. A word
  * matches at the start of a word, in any case: play finds Play and

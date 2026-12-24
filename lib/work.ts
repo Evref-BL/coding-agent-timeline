@@ -14,6 +14,7 @@ import {
   argsFound,
   argsText,
   currentTurn,
+  escapeRe,
   inTimeOf,
   isMissing,
   lineFilter,
@@ -106,21 +107,56 @@ function stampOf(line: Buffer): number | null {
   return Number.isNaN(t) ? null : t / 1000;
 }
 
-/** Tool names as given, matching a call's in any case, `*` matching any
- * end; null for none given, which matches every call. */
-export function toolMatcher(given: readonly string[] = []): ((name: string) => boolean) | null {
-  const names = given
+/** Whether a tool is one of those asked for, by its name. */
+export interface ToolMatcher {
+  (name: string): boolean;
+  /** Of the names asked for, those that none of the tools met so far has,
+   * each with the tools that have a like name; undefined for none. */
+  note: () => string | undefined;
+}
+
+// How many tools of a like name a note lists.
+const LIKE = 5;
+
+/** Tool names as given, matching a call's in any case, each `*` matching any
+ * characters or none; null for none given, which matches every call. */
+export function toolMatcher(given: readonly string[] = []): ToolMatcher | null {
+  const asked = given
     .flatMap((g) => g.split(","))
-    .map((g) => g.trim().toLowerCase())
-    .filter(Boolean);
-  if (!names.length) return null;
-  const tests = names.map((n) =>
-    n.endsWith("*") ? (x: string) => x.startsWith(n.slice(0, -1)) : (x: string) => x === n,
-  );
-  return (name) => {
-    const l = name.toLowerCase();
-    return tests.some((t) => t(l));
+    .map((g) => g.trim())
+    .filter(Boolean)
+    .map((name) => ({
+      name,
+      re: new RegExp(`^${name.split("*").map(escapeRe).join(".*")}$`, "is"),
+      met: false,
+    }));
+  if (!asked.length) return null;
+  // The tools met, each judged once: they are few, their calls many.
+  const met = new Map<string, boolean>();
+  const match = (name: string) => {
+    const known = met.get(name);
+    if (known !== undefined) return known;
+    const by = asked.filter((a) => a.re.test(name));
+    for (const a of by) a.met = true;
+    met.set(name, by.length > 0);
+    return by.length > 0;
   };
+  const note = () => {
+    const missed = asked.filter((a) => !a.met);
+    if (!missed.length) return undefined;
+    return missed
+      .map((a) => {
+        const [part] = a.name
+          .toLowerCase()
+          .split("*")
+          .sort((x, y) => y.length - x.length);
+        const like = part ? [...met.keys()].filter((n) => n.toLowerCase().includes(part)).sort() : [];
+        const more = like.length > LIKE ? ` and ${like.length - LIKE} more` : "";
+        return `no call read here is of a tool named ${a.name}${like.length ? `; like it: ${like.slice(0, LIKE).join(", ")}${more}` : ""}`;
+      })
+      .join(". ");
+  };
+  return Object.assign(match, { note });
 }
 
 // --- calls ------------------------------------------------------------------
@@ -238,6 +274,8 @@ export interface CallsAnswer {
   before?: Side;
   after?: Side;
   more?: number;
+  /** The tools asked for that no call read is of. */
+  note?: string;
   unreadable?: number;
 }
 
@@ -406,7 +444,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     // A start may stand before its call, or after its result.
     for (const c of kept) c.split = starts.of(c);
     const keptTurns = turns.filter((t) => ids.has(t.holder) && !asking.asks(t.holder, t.t));
-    const base = { scope: scopeOf(got, o), ...unreadableOf(got) };
+    const note = match?.note();
+    const base = { scope: scopeOf(got, o), ...(note && { note }), ...unreadableOf(got) };
     const project = (sid: string) => got.known.get(sid)?.project ?? "";
     if (o.split !== undefined) {
       const at = o.split;
@@ -1037,6 +1076,8 @@ export interface PrsAnswer {
   summary?: PrsSummary;
   prs: PrLine[];
   more?: number;
+  /** The tools asked for that no call read is of. */
+  note?: string;
   cached?: string[];
   unasked?: string[];
   partial?: PartAnswer[];
@@ -1659,6 +1700,8 @@ interface PrWork {
   unplacedReqs?: Req[];
   /** The sessions' first prompts, which title those with no title. */
   firsts: Firsts;
+  /** The tools asked for that no call read is of. */
+  note?: string;
   forge: ReturnType<typeof forgePrs>;
   kept: Kept;
   unplaced: number;
@@ -1880,7 +1923,7 @@ export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Miss
   const order = oneOf(PR_ORDERS, o.order, "order", "active");
   const work = orMissing(() => prWork(o, answer, true));
   if (isMissing(work)) return work;
-  const { got, lines, forge, kept, unplaced, unanswered } = work;
+  const { got, lines, forge, kept, unplaced, unanswered, note } = work;
   const { spend, unsized } = effortLines(work, o.refresh === true);
   const measure = (l: PrLine) =>
     order === "cost"
@@ -1913,6 +1956,7 @@ export function prs(o: PrsOptions, answer: Answer = answering): PrsAnswer | Miss
     }),
     prs: shown,
     ...(lines.length > shown.length && { more: lines.length - shown.length }),
+    ...(note && { note }),
     spend,
     ...(forge.cached.length && { cached: forge.cached }),
     ...(forge.unasked.length && { unasked: forge.unasked }),
@@ -2409,6 +2453,7 @@ function* prWorkSteps(
         seen.add(key);
         wantedCalls.add(r.id);
       }
+      if (r.name !== null) match?.(r.name);
       // A folder that is no absolute path names no place.
       if (r.cwd === null || !path.isAbsolute(r.cwd)) return;
       const w: Work = {
@@ -2802,9 +2847,11 @@ function* prWorkSteps(
       },
     });
   }
+  const note = match?.note();
   return {
     got,
     lines,
+    ...(note && { note }),
     ...(effort && { unplacedReqs: effortOf(lines) }),
     firsts,
     forge,

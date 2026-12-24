@@ -15,6 +15,9 @@ what changed up to 0.12.0.
   commands that start alike can be told apart.
 - `--args` also finds a word that starts a line of a command. It missed
   those.
+- **`--tool` takes `*` anywhere**, as in `'*weigh'`, not only at the end.
+  Where no call is of a tool asked for, `note` says so and names the tools of
+  a like name, instead of a silent 0.
 - **`live` serves another page.** It now shows what the agents of this machine
   do at this moment: the sessions and subagents at work, the resources they
   use, the messages between them and the latest calls. See

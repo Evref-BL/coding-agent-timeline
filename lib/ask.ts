@@ -58,7 +58,7 @@ const PAGE = {
 } as const;
 const TOOL = {
   type: "list",
-  help: "calls of these tools only, in any case, * for any end, such as LSP or mcp__pharo*",
+  help: "calls of these tools only, in any case, * for any characters, such as LSP, mcp__scales__* or *weigh; note names those that no call is of",
 } as const;
 const ARGS = {
   type: "list",

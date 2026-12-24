@@ -559,8 +559,17 @@ the call's seconds are also told in two:
 
 ### Its options
 
-- `--tool NAME` keeps the calls of that tool, in any case, `*` matching any
-  end, as `mcp__plugin_pharo*`; given again, of either.
+- `--tool NAME` keeps the calls of that tool, in any case, each `*`
+  matching any characters, as `mcp__scales__*`, `*weigh` or `mcp__*__save`;
+  given again, of either. Quote it, so that the shell leaves `*` as it is.
+  A name that no call read is of is named in `note`, with the tools of a like
+  name, so that a mistake does not read as "never called":
+
+  ```json
+  {"scope":{…},"note":"no call read here is of a tool named weigh; like it: mcp__scales__weigh",
+   "total":{"sessions":0,"turns":0,"calls":0,"failed":0,"secs":0},"calls":[]}
+  ```
+
 - `--args WORDS` keeps the calls whose arguments hold every word, matched as
   `search` matches them; given again, those that hold either. It filters
   every call kept, the other tools' too. Each call's `args` then shows the
