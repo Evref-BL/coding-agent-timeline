@@ -364,6 +364,17 @@ function lineOf(r: SourceRecord): RecordLine | null {
       const { attempt, retries, reason } = r;
       return { type: "api-error", ...base, ...(attempt && { attempt }), retries, reason, ...given({ id: r.id }) };
     }
+    case "tools": {
+      const { id, turn, added, removed, instructed, uninstructed } = r;
+      const lists = { added, removed, instructed, uninstructed };
+      return {
+        type: "tools",
+        ...base,
+        ...Object.fromEntries(Object.entries(lists).filter(([, l]) => l.length)),
+        ...(r.failed.length && { failed: r.failed.map((f) => ({ server: f.server, ...given({ reason: f.reason }) })) }),
+        ...given({ id, turn }),
+      };
+    }
     case "link":
       return r.url === null ? null : { type: "link", ...base, url: r.url };
   }

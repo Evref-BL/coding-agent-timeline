@@ -1038,7 +1038,7 @@ test("a selection is given each line it may leave, as written, and what it holds
       return holds === "result" && line.includes("toolu_a05");
     },
   );
-  assert.deepEqual([...seen].sort(), ["response", "result"]);
+  assert.deepEqual([...seen].sort(), ["attachment", "response", "result"]);
   // The result names its call's tool, read from the call's line left.
   assert.deepEqual(
     got.filter((x): x is ResultRecord => x.type === "result" && !x.copied && !x.agent).map((x) => [x.call, x.tool]),

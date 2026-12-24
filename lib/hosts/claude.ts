@@ -23,6 +23,7 @@ import type {
   SourceFormat,
   SourceReader,
   SourceRecord,
+  ToolsRecord,
   SubagentSource,
 } from "../sources.ts";
 import { copiesOf, locatorsOf, told } from "../sources.ts";
@@ -457,6 +458,29 @@ const QUEUED = Buffer.from("queued_command"),
 const CALL_KEY = Buffer.from('"tool_use_id":');
 // The prompt a line is in, which Claude Code writes among its first keys.
 const PROMPT_KEY = Buffer.from('"promptId":');
+// The attachments that tell an agent of its tools: of those it may load and
+// call, and of the servers' instructions.
+const TOOLS_TOLD = "deferred_tools_delta",
+  INSTRUCTIONS_TOLD = "mcp_instructions_delta";
+const TOOL_TELLINGS: ReadonlySet<unknown> = new Set([TOOLS_TOLD, INSTRUCTIONS_TOLD]);
+const TELLING_TYPES = [TOOLS_TOLD, INSTRUCTIONS_TOLD].map((t) => Buffer.from(`"type":"${t}"`));
+
+/** What an attachment tells an agent of its tools. The tools it tells of
+ * again are among those added; what it retracts are tools always loaded,
+ * which it never told of so. */
+function toolsOf(a: Dict): Pick<ToolsRecord, "added" | "removed" | "instructed" | "uninstructed" | "failed"> {
+  const names = (v: unknown) =>
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : [];
+  const [added, removed] = [names(a.addedNames), names(a.removedNames)];
+  const failed = (Array.isArray(a.failedMcpServers) ? a.failedMcpServers : []).flatMap((f) => {
+    const server = isDict(f) ? str(f.name) : null;
+    return server === null ? [] : [{ server, reason: str((f as Dict).errorCode) ?? str((f as Dict).error) }];
+  });
+  return a.type === INSTRUCTIONS_TOLD
+    ? { added: [], removed: [], instructed: added, uninstructed: removed, failed }
+    : { added, removed, instructed: [], uninstructed: [], failed };
+}
+
 /** The tools whose calls start a subagent, with the task they give it. */
 const SPAWNS: ReadonlySet<unknown> = new Set(["Agent", "Task"]);
 /** The tools whose results name what their calls started: a subagent, or a
@@ -540,7 +564,8 @@ const ANY_TOOL_USE = Buffer.from('"type":"tool_use"'),
 
 /** What a line's bytes say of its calls: a response's tool_use blocks, by
  * id and tool, or one unnamed where a block is written in another order;
- * a result's calls, by the ids its tool_result blocks name. */
+ * a result's calls, by the ids its tool_result blocks name; and whether an
+ * attachment tells of the agent's tools. */
 function lineCalls(line: Buffer, holds: LineHolds): LineCalls {
   const calls: LineCalls["calls"] = [];
   const results: string[] = [];
@@ -554,7 +579,8 @@ function lineCalls(line: Buffer, holds: LineHolds): LineCalls {
         end = line.indexOf(34, from);
       if (end > from && end - from <= 200) results.push(line.toString("latin1", from, end));
     }
-  return { calls, results };
+  const tools = holds === "attachment" && TELLING_TYPES.some((t) => line.includes(t));
+  return { calls, results, ...(tools && { tools }) };
 }
 
 /** Each line of a file, as read: on \n, \r\n or \r, invalid UTF-8 replaced;
@@ -1636,6 +1662,24 @@ function readPart(run: Run, sr: SourceRead, p: PartRead, emit: (record: SourceRe
       // within the turn, never as a user record; so does a message the
       // agent running a subagent sends it.
       const a = o.attachment;
+      if (isDict(a) && TOOL_TELLINGS.has(a.type)) {
+        if (at === null) return void (cov.untimed += 1);
+        // Told as the host prepares a request: no activity of its own.
+        const turn = copied ? p.copyTurn : (p.ownTurn ?? p.copyTurn);
+        emit({
+          type: "tools",
+          session: rsid,
+          agent,
+          t: at,
+          locator,
+          line,
+          copied,
+          id,
+          turn,
+          ...toolsOf(a),
+        });
+        return;
+      }
       if (!(isDict(a) && a.type === "queued_command" && (a.commandMode ?? "prompt") === "prompt")) {
         unread(`attachment:${isDict(a) ? String(a.type) : "?"}`);
         return;
@@ -1992,7 +2036,7 @@ export const claude: SourceReader = {
   mayBelongTo,
   projectOf,
   current,
-  covers: () => ["turn", "message", "call", "result", "usage", "compaction", "api-error", "link"],
+  covers: () => ["turn", "message", "call", "result", "usage", "compaction", "api-error", "tools", "link"],
   order,
   files: locatorsOf,
   keysOf,

@@ -276,6 +276,10 @@ export function session(
     started(t, id, name) {
       return s.raw({ type: "call-started", sessionId: sid, timestamp: t, toolUseId: id, name, input: {} });
     },
+    attached(t, attachment, extra = {}) {
+      lines.push({ type: "attachment", uuid: uuid(), ...base(t), attachment, ...extra });
+      return s;
+    },
     raw(...records) {
       lines.push(...records);
       return s;
@@ -315,6 +319,8 @@ export interface SessionWriter {
   ran(t: string, id: string, name: string, input: unknown, answer: unknown, opts?: RanOptions): SessionWriter;
   /** Claude Code's note that it started a call. */
   started(t: string, id: string, name: string): SessionWriter;
+  /** What the host attaches for the agent, such as the tools it now has. */
+  attached(t: string, attachment: Rec, extra?: Rec): SessionWriter;
   raw(...records: Line[]): SessionWriter;
 }
 
@@ -447,6 +453,19 @@ function transcripts(config: string, work: string, home: string, sha: { prices: 
         model: "claude-opus-5-5",
         usage: { input_tokens: 100, output_tokens: 20, server_tool_use: { web_search_requests: 2 } },
       },
+    )
+    // The tools the host tells the agent of, and those it takes away.
+    .raw(
+      ...[
+        { type: "deferred_tools_delta", addedNames: ["WebFetch", "mcp__scales__weigh"], removedNames: [] },
+        { type: "deferred_tools_delta", addedNames: [], removedNames: ["mcp__scales__weigh"] },
+      ].map((attachment, i) => ({
+        type: "attachment",
+        uuid: `${SID.a.slice(0, 8)}-t${i + 1}`,
+        sessionId: SID.a,
+        timestamp: `2026-11-02T09:15:05.${i + 1}00Z`,
+        attachment,
+      })),
     )
     .raw({
       type: "attachment",

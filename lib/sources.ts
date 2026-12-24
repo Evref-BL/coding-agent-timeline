@@ -349,6 +349,24 @@ export interface ApiErrorRecord extends RecordBase {
   reason: string;
 }
 
+/** The host telling an agent which tools it can call from then on, which it
+ * no longer can, and which servers it did not reach. It may tell again of a
+ * tool it told of before, as after a compaction: `ToolState`, in
+ * `lib/tools.ts`, tells what changed. */
+export interface ToolsRecord extends RecordBase {
+  type: "tools";
+  id: string | null;
+  turn: string | null;
+  /** The tools told of, and those taken away, as calls name them. */
+  added: string[];
+  removed: string[];
+  /** The servers whose instructions it gave, and those whose it took away. */
+  instructed: string[];
+  uninstructed: string[];
+  /** The servers it did not reach, each with why where it says so. */
+  failed: { server: string; reason: string | null }[];
+}
+
 /** A pull request the host tied to the session. */
 export interface LinkRecord extends RecordBase {
   type: "link";
@@ -365,6 +383,7 @@ export type SourceRecord =
   | UsageRecord
   | CompactionRecord
   | ApiErrorRecord
+  | ToolsRecord
   | LinkRecord;
 
 /** What was read of a transcript, and what of it was not. */
@@ -505,10 +524,12 @@ export type LineSelection = (locator: string) => boolean | ((line: Buffer, holds
 /** What a line's bytes say of the calls it holds, read without parsing it:
  * the calls it makes, each one's id and tool where its bytes tell (null
  * where a call may be there and they do not), and the ids of the calls
- * whose results it holds. */
+ * whose results it holds; and whether it tells of the tools there are. */
 export interface LineCalls {
   calls: { id: string | null; name: string | null }[];
   results: string[];
+  /** Whether it tells the agent of its tools, as a `ToolsRecord` says. */
+  tools?: boolean;
 }
 
 /** A change to the host on this machine, in seconds since the epoch, said

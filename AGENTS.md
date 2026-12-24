@@ -84,6 +84,9 @@ than an optional field, a type of record or a value is a new major version.
 - Discovery alone tells which sessions may have started in a folder or be
   of a project, and the reader which session this process runs in: the
   host's folder names and environment stay in its reader.
+- What a host tells an agent of its tools is a record as the host wrote it,
+  a list told again with it. `lib/tools.ts` tells what changed: a list told
+  again that leaves a tool out does not say that the tool is gone.
 - A reader says the homes its host keeps sessions in, `homes`, and Claude
   Code's takes those a person chose, `choose`. A session that several of them
   hold is one source, whose `copies` are its transcripts: its files are

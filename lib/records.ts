@@ -262,8 +262,9 @@ export const recordsHosts = (): string[] => [...new Set([...files.values()].map(
 
 /** The types of record whose lack is no matter to what an answer says it
  * lacks: the timeline makes the turns of a source that tells of none, and
- * each answer that places a call's start counts the calls without one. */
-export const UNSAID: ReadonlySet<string> = new Set<RecordType>(["turn", "start"]);
+ * each answer that places a call's start counts the calls without one; and
+ * `events` names the hosts that do not tell which tools came and went. */
+export const UNSAID: ReadonlySet<string> = new Set<RecordType>(["turn", "start", "tools"]);
 
 /** What a session's source does not tell: the types of record a records
  * file calls partial, whatever it covers; the types it does not cover, of
@@ -554,6 +555,19 @@ function readFile(
           attempt: r.attempt ?? 0,
           retries: r.retries ?? 0,
           reason: r.reason,
+        });
+        break;
+      case "tools":
+        onRecord({
+          ...base,
+          type: "tools",
+          id: r.id ?? null,
+          turn,
+          added: r.added ?? [],
+          removed: r.removed ?? [],
+          instructed: r.instructed ?? [],
+          uninstructed: r.uninstructed ?? [],
+          failed: (r.failed ?? []).map((f) => ({ server: f.server, reason: f.reason ?? null })),
         });
         break;
       case "link":

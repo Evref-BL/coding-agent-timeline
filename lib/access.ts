@@ -52,6 +52,7 @@ import type {
   LineSelection,
   MessageRecord,
   ResultRecord,
+  ToolsRecord,
   Session,
   SessionSource,
   SourceReader,
@@ -60,6 +61,7 @@ import type {
 } from "./sources.ts";
 import { copiesOf, locatorsOf, shortId } from "./sources.ts";
 import { StartsRead, shownSplit, tenth } from "./starts.ts";
+import { toolsText } from "./tools.ts";
 import { cut, dumps, firstText, floatText, oneLine, strip } from "./text.ts";
 import { sessionsData } from "./build/sessions-data.ts";
 import type { ForgesTaken } from "./build/forges.ts";
@@ -1259,7 +1261,7 @@ function outcomesOf(
 
 // --- Finding what a reference names -----------------------------------------
 
-type TurnPart = MessageRecord | CallRecord | ResultRecord;
+type TurnPart = MessageRecord | CallRecord | ResultRecord | ToolsRecord;
 
 /** The records of the turn that holds a record of a given id, as they are
  * read: each (session, agent)'s current turn is kept until the next opens,
@@ -1295,6 +1297,9 @@ interface Group {
   opener: MessageRecord | null;
   opensAt: string | null;
 }
+
+const isPartOfTurn = (r: SourceRecord): r is MessageRecord | CallRecord | ResultRecord =>
+  r.type === "message" || r.type === "call" || r.type === "result";
 
 class TurnOf {
   readonly id: string | null;
@@ -1354,7 +1359,8 @@ class TurnOf {
       return;
     }
     this.starts.see(r);
-    if (r.type !== "message" && r.type !== "call" && r.type !== "result") return;
+    // What the host tells of its tools is in the turn only where asked for.
+    if (!isPartOfTurn(r) && !(r.type === "tools" && this.id !== null && r.id === this.id)) return;
     const task = r.type === "message" && isTold(r);
     if (task) {
       if (r.agent === this.agent && !r.copied) this.count(r.id ?? "");
@@ -1675,6 +1681,7 @@ function evidenceOf(turn: TurnOf): { asked: string; answered: string | null } {
   const answer = (r: ResultRecord) => JSON.stringify([r.t, r.outcome, r.content]);
   if (t.type === "result") return { asked: "", answered: answer(t) };
   if (t.type === "message") return { asked: JSON.stringify([t.t, t.role, t.kind, t.text]), answered: null };
+  if (t.type === "tools") return { asked: JSON.stringify([t.t, toolsText(t)]), answered: null };
   const res = turn.records.find((r): r is ResultRecord => r.type === "result" && r.call === t.id);
   return { asked: JSON.stringify([t.t, t.name, t.input]), answered: res ? answer(res) : null };
 }
@@ -2225,6 +2232,14 @@ function turnAnswer(at: Located, turn: TurnOf, size: number): TurnAnswer {
         opener: false,
         final: false,
       });
+    } else if (r.type === "tools") {
+      drafts.push({
+        item: { ...base, who: "host", kind: "tools" },
+        fields: [field("text", toolsText(r))],
+        at: isAt(r),
+        opener: false,
+        final: false,
+      });
     } else if (!called.has(r.call)) {
       // A result whose call is not in the turn.
       drafts.push({
@@ -2409,7 +2424,7 @@ const answerOf = (content: unknown) => textOf(content) || (Array.isArray(content
  * spelled from the record's own session, and where it is. */
 export interface ResolveAnswer {
   ref: string;
-  type: "session" | "subagent" | "turn" | "message" | "call";
+  type: "session" | "subagent" | "turn" | "message" | "call" | "tools";
   project: string;
   title: string;
   t?: string;
@@ -2482,11 +2497,18 @@ export function resolve(given: string, o: Place = {}): ResolveAnswer | Missing {
     }
     return {
       ref: refOf(host, t.session, t.agent, id),
-      type: t.type === "message" ? (t === at.turn.opener && !t.agent ? "turn" : "message") : "call",
+      type:
+        t.type === "message"
+          ? t === at.turn.opener && !t.agent
+            ? "turn"
+            : "message"
+          : t.type === "tools"
+            ? "tools"
+            : "call",
       project: s?.project ?? "",
       title: at.firsts.title(s, t.session, redact),
       ...(t.t !== null && { t: stamp(t.t) }),
-      who: t.type === "message" ? whoOf(t) : t.agent ? "subagent" : "agent",
+      who: t.type === "message" ? whoOf(t) : t.type === "tools" ? "host" : t.agent ? "subagent" : "agent",
       ...(call?.name && { call: call.name }),
       ...(t.type === "message" && { kind: t.kind }),
       ...(res?.outcome === "error" && { error: true as const }),

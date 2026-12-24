@@ -14,7 +14,8 @@
   wrote, its tool calls, and its answer to each prompt: what it wrote after its
   last call in the turn. Its other messages show only as marks, and its
   reasoning is not kept: Claude Code stores most thinking blocks without their
-  text.
+  text. It also notes which tools it gave an agent and took away: the page
+  does not show them, [`events`](agent-access.md#the-tools-an-agent-lost) does.
 - **Codex threads:** the rollouts in `~/.codex`, or under `CODEX_HOME`, read
   as Claude Code's transcripts are: see [Hosts](agent-access.md#hosts). A
   subagent is the thread a `spawn_agent` call started, its message naming its

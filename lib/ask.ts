@@ -180,14 +180,25 @@ export const COMMANDS = {
     },
   },
   events: {
-    help: "What changed on this machine, or in a page's sessions, newest first: plugins installed, the host's version, settings and guidance written, releases tagged.",
+    help: "What changed on this machine, or in a page's sessions, newest first: plugins installed, the host's version, settings and guidance written, releases tagged. And, asked for by kind tools, by session or by tool, which tools the host took from an agent, gave back or added, and the MCP servers it did not reach: each with a reference that show opens, with what the agent did next.",
     args: {
-      kind: { type: "list", help: "plugin, host, config, guidance or release" },
-      all: { type: "boolean", help: "every project's events: events always looks at all of them" },
+      kind: {
+        type: "list",
+        help: "plugin, host, config, guidance or release; or tools, for what changed in the agents' tools: tools-lost, tools-back, tools-new, server-failed and instructions, each a kind too",
+      },
+      tool: { type: "list", help: "the changes of these tools only, * for any characters, such as mcp__scales__*" },
+      by: { type: "list", help: "count by kind, session or day instead; two, as session then kind" },
+      all: { type: "boolean", help: "every project's events: events looks at all of them unless told where" },
+      project: { type: "string", help: "the changes of tools in the sessions of this project" },
+      session: { type: "string", help: "the changes of tools in this session, by its reference, and its subagents" },
+      filter: {
+        type: "string",
+        help: "the changes of tools in the sessions that pass this filter, as the others take it",
+      },
       since: WHERE.since,
       until: WHERE.until,
       page: PAGE,
-      limit: { type: "count", help: "at most this many events (default 30)" },
+      limit: { type: "count", help: "at most this many events or rows (default 30)" },
     },
   },
   prs: {
@@ -428,7 +439,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         }),
       );
     case "events":
-      return events({ kinds: list("kind"), since: scope.since, until: scope.until, ...place, limit });
+      return filtered((s) => events({ ...s, kinds: list("kind"), tools: list("tool"), by: list("by"), limit }));
     case "prs":
       return filtered((s) =>
         prs({

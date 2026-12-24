@@ -18,6 +18,7 @@ coding-agent-timeline calls --tool LSP --by day      # the calls of a tool, coun
 coding-agent-timeline files --file lib/store.ts      # the sessions that touched a file, and what each read first
 coding-agent-timeline cost --since 2026-12-05        # what the work cost, the sessions' own agents and their subagents apart
 coding-agent-timeline events --kind plugin           # the plugins installed and updated
+coding-agent-timeline events --session claude:6f0c…  # the tools a session lost and got back, and when
 coding-agent-timeline prs --state merged             # the pull requests worked on, with the work on each
 coding-agent-timeline compare --all --group host:codex  # Codex's turns and pull requests against the others'
 coding-agent-timeline summary --all --since 2026-12-05 --by project  # what the work came to, by project
@@ -449,7 +450,8 @@ without its text:
  "file":"/Users/x/.claude/projects/-Users-x-work-shop/aaaa1111-0000-4000-8000-000000000001.jsonl","line":4}
 ```
 
-`type` is `session`, `subagent`, `turn`, `message` or `call`. A call's
+`type` is `session`, `subagent`, `turn`, `message`, `call` or `tools`, what
+the host told the agent of [its tools](#the-tools-an-agent-lost). A call's
 `page` is its reference as the timeline page opens it, by its time and tool:
 give it to a person with the page, as `timeline.html#ref=` followed by it. A
 call also has its `secs`, `beforeStart` and `afterStart`, as in `show`.
@@ -826,7 +828,52 @@ writes; `ref` names the first call, which `show` opens. A write that failed
 is not one. Writes by a shell command are not seen, only those by the
 writing tools. `events` looks at every session on this machine:
 `--kind KIND` (given again, either), `--since`, `--until` and `--limit N`
-(default 30) narrow it.
+(default 30) narrow it. `--by kind`, `--by session` or `--by day` counts
+them instead, in `rows`; given twice, by both.
+
+### The tools an agent lost
+
+A host may take tools from an agent while it works, as when an MCP server
+stops, and give them back later. `events` tells it where asked for, by
+`--kind tools`, by `--session REF` or by `--tool NAME`:
+
+```sh
+coding-agent-timeline events --session claude:5a1e0002
+```
+
+```json
+{"events":[{"t":"2026-12-14T10:20:11+00:00","kind":"tools-back","what":"mcp__scales__* (3)",
+            "ref":"claude:5a1e0002-0000-4000-8000-000000000002/5a1e0002-u031","n":3},
+           {"t":"2026-12-14T10:12:40+00:00","kind":"tools-lost","what":"mcp__scales__* (3)",
+            "ref":"claude:5a1e0002-0000-4000-8000-000000000002/5a1e0002-u024","n":3},
+           {"t":"2026-12-14T10:12:40+00:00","kind":"server-failed","what":"scales: CONNECTION_CLOSED",
+            "ref":"claude:5a1e0002-0000-4000-8000-000000000002/5a1e0002-u024"}]}
+```
+
+- `tools-lost`: tools the host took away; `n` counts them.
+- `tools-back`: tools it had taken away, and gave back.
+- `tools-new`: tools it had not told this agent of, after its first ones.
+- `server-failed`: an MCP server it did not reach, and why. A server that
+  fails again the same way is told once.
+- `instructions`: a server's instructions taken away, or given after the
+  first ones.
+
+`show` with an event's `ref` names each tool, and what the agent did next.
+
+- `--kind tools` stands for all five. Without it, `--session`, `--project`,
+  `--filter` or `--tool`, no answer holds them.
+- `--session`, `--project` and `--filter` say whose tools, and look at a
+  session's subagents too. `--tool` keeps the changes of a tool, `*` matching
+  any characters, as for [`calls`](#its-options). `mcp__scales__*` also keeps
+  what is said of that server.
+- The host tells an agent again of the tools it has, as after a compaction.
+  That is no change, and is not told.
+- Only Claude Code records it, of the tools an agent loads when it needs
+  them. `untold` names the hosts of the other sessions looked at: whether
+  those lost tools is not known. A page does not hold it, and says so in
+  `lacks`.
+- To find which sessions lost a server's tools:
+  `events --kind tools-lost --tool 'mcp__scales__*' --by session`.
 
 The answer to whether a change helped is in these two: `events` dates the
 change, `calls --split` at its time counts each side, and the sessions,

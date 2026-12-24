@@ -124,6 +124,26 @@ coding-agent-timeline show claude:5a1e0001-0000-4000-8000-000000000001/toolu_01r
   [`calls`](agent-access.md#calls) and [`events`](agent-access.md#events).
 - Add `--all`, or `--project NAME`, where the command ran in another folder.
 
+## Find when the tools went away
+
+An agent may stop using a tool because the host took it away. Ask which
+sessions lost it:
+
+```sh
+coding-agent-timeline events --kind tools-lost --tool "mcp__scales__*" --by session
+```
+
+```json
+{"total":3,"rows":[{"events":2,"session":"claude:5a1e0002-0000-4000-8000-000000000002",
+                    "example":"claude:5a1e0002-0000-4000-8000-000000000002/5a1e0002-u024"},
+                   {"events":1,"session":"claude:5a1e0001-0000-4000-8000-000000000001",
+                    "example":"claude:5a1e0001-0000-4000-8000-000000000001/5a1e0001-u040"}]}
+```
+
+`example` is each session's newest loss. `show` opens it, with what the agent
+did next, and `events --session REF` lists when the tools went and came back.
+See [the tools an agent lost](agent-access.md#the-tools-an-agent-lost).
+
 ## What the times cannot say
 
 - **A call's seconds run from its request to its result.** `beforeStart` and

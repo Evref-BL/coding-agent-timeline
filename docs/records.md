@@ -27,7 +27,7 @@ agent, `page`, `mcp` and the timeline itself take it.
 
 The first line is the session. Each other line is a record, in the order
 they were written: a `turn`, a `message`, a tool `call`, its `start` and its
-`result`, a model request's `usage`, a `compaction`, an `api-error`, or a `link` to a pull
+`result`, a model request's `usage`, a `compaction`, an `api-error`, the `tools` it has, or a `link` to a pull
 request. [`records.schema.json`](records.schema.json) describes the fields of
 each line, and which are required.
 
@@ -67,6 +67,10 @@ each line, and which are required.
   own line. `covers` proves nothing of it: how long a call without one waited
   is not known. The timeline writes no start that the session's records
   contradict. See [a call's start](agent-access.md#a-calls-start).
+- **A record of `tools`** (since 1.5) says what the host told the agent of the
+  tools it can call: those it has in `added`, which may name one told of
+  before, those taken away in `removed`, and the servers not reached in
+  `failed`. See [the tools an agent lost](agent-access.md#the-tools-an-agent-lost).
 - **A result whose host does not tell how its command ended**, as when the
   host stopped waiting for it, says `untold: true` (since 1.3): a check it
   ran is unclear.

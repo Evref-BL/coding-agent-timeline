@@ -434,8 +434,11 @@ describe("calls", () => {
   });
 });
 
+/** What events answers where it lists the changes. */
+const told = (a: ReturnType<typeof events>) => a as EventsAnswer & Required<Pick<EventsAnswer, "events">>;
+
 describe("events", () => {
-  const all = (o = {}) => events(o) as EventsAnswer;
+  const all = (o = {}, answer?: Parameters<typeof events>[1]) => told(events(o, answer));
 
   test("tells the plugins installed and updated, the host's versions, what was written and the tags", () => {
     assert.deepEqual(
@@ -461,7 +464,7 @@ describe("events", () => {
     put(file, session(X, clone).prompt(T(15), "Look here").lines);
     try {
       assert.deepEqual(
-        (events({ kinds: ["release"] }) as EventsAnswer).events.map((e) => e.what),
+        all({ kinds: ["release"] }).events.map((e) => e.what),
         ["tagged repo v1.0.0"],
       );
     } finally {
@@ -475,9 +478,9 @@ describe("events", () => {
     // As the answer shows it: from ~ in the account's home.
     const own = process.platform === "darwin" ? os.userInfo().homedir : os.homedir();
     const shown = repo.startsWith(own + path.sep) ? "~" + repo.slice(own.length) : repo;
-    const [a, touched] = touching(repo, () => events({ kinds: ["release"] }, silentAt(repo)));
+    const [a, touched] = touching(repo, () => all({ kinds: ["release"] }, silentAt(repo)));
     assert.deepEqual([a.events, a.unanswered, touched], [[], [shown], []]);
-    const b = events({ kinds: ["release"] }, (dirs) => new Map(dirs.map((d) => [d, true])));
+    const b = all({ kinds: ["release"] }, (dirs) => new Map(dirs.map((d) => [d, true])));
     assert.deepEqual([b.events.map((e) => e.what), b.unanswered], [["tagged repo v1.0.0"], undefined]);
   });
 
@@ -1833,7 +1836,7 @@ describe("prs, in harder cases", () => {
 
   test("tells a memory written on Windows", () => {
     assert.deepEqual(
-      (events({ kinds: ["guidance"] }) as EventsAnswer).events.map((e) => [e.what, e.ref]),
+      told(events({ kinds: ["guidance"] })).events.map((e) => [e.what, e.ref]),
       [["wrote C:\\Users\\x\\.claude\\projects\\-w\\memory\\fact.md", ref(F, "toolu_fw")]],
     );
   });

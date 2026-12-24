@@ -119,7 +119,8 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} cost [--who WHO] [--trigger TRIG]... [--basis BASIS] [--by DIM]... [--order ORDER] [--of REF] [--split TIME]
        ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}      [--limit N] [--page FILE]
-       ${TIMELINE} events [--kind KIND]... [--since TIME] [--until TIME] [--limit N] [--page FILE]
+       ${TIMELINE} events [--kind KIND]... [--tool NAME]... [--by DIM]... [--project NAME | --session REF] [--filter QUERY]
+       ${" ".repeat(TIMELINE.length)}        [--since TIME] [--until TIME] [--limit N] [--page FILE]
        ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh] [--order ORDER]
        ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
        ${" ".repeat(TIMELINE.length)}     [--limit N]
@@ -335,9 +336,17 @@ ${option(
   --split TIME     cost: count each side of a time apart
   events           what changed on this machine, newest first: plugins
                    installed, the host's version, settings and guidance
-                   written, releases tagged
-  --kind KIND      events only: plugin, host, config, guidance or release;
-                   may be given again
+                   written, releases tagged; and with --kind tools, the
+                   tools that the host took from an agent, gave back or
+                   added, and the MCP servers it did not reach, each with a
+                   reference: show opens it, with what the agent did next
+  --kind KIND      events: plugin, host, config, guidance or release; or
+                   tools, for tools-lost, tools-back, tools-new,
+                   server-failed and instructions, each a kind too; may be
+                   given again
+  --tool NAME      events: the changes of this tool only, as for calls;
+                   --session, --project and --filter say whose tools
+  --by DIM         events: count by kind, session or day; may be given twice
   prs              the pull requests the sessions worked on, the last active
                    first: the sessions whose calls ran on each one's branch,
                    their turns, calls, failures and seconds, what places the
