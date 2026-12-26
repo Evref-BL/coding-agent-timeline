@@ -414,6 +414,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   const starts = new StartsRead();
   const asking = currentTurn(o);
   const redact = secretsRedactor();
+  const plugins = o.plugins ?? o.reads?.plugins ?? [];
+  const { failReason } = failures([...plugins]);
   const onRecord = (r: SourceRecord) => {
     const holder = original(r);
     if (holder === null) return;
@@ -471,7 +473,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       // An answer that its source leaves out is of a size not known.
       if (o.sizes && (r.size !== undefined || r.content != null)) c.size = r.size ?? textOf(r.content).length;
       if (c.error) {
-        c.message = redact(failMessage(r.content, redact));
+        c.message = redact(failMessage(r.content, redact, (text) => failReason(c.tool, text)));
         if (r.failure) c.given = r.failure;
       }
     }
@@ -483,7 +485,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       found,
     );
     const ids = new Set(got.sessions.map((s) => s.id));
-    const why = whyOf(o.plugins ?? o.reads?.plugins ?? []);
+    const why = whyOf(plugins);
     const kept = all.filter(
       (c) =>
         ids.has(c.holder) &&

@@ -8,6 +8,7 @@ import * as pharo from "../plugins/pharo.ts";
 import {
   callDetail,
   callFields,
+  failReason,
   imagesNow,
   listing,
   now,
@@ -56,6 +57,49 @@ test("a Pharo call's detail is what it acts on", () => {
   assert.equal(callDetail(tool("method_search"), { scope: { package: "Kernel" } }), "Kernel");
   assert.equal(callDetail(tool("image_list"), {}), null);
   assert.equal(callDetail("Bash", { command: "ls" }), null);
+});
+
+test("a Pharo call of several targets says why they failed, as far as its answer tells", () => {
+  const why = (...paragraphs: string[]) => failReason(tool("method_compile"), paragraphs.join("\n\n"));
+  const gone = "Class Pear does not exist. Did you mean: Peach.";
+  const variable = (name: string) => `Unable to compile method on Fig: Undeclared variable: ${name}. It is a slot.`;
+  assert.equal(why("Compiled 0 of 2 methods. 2 failed.", gone, gone), "Class Pear does not exist.");
+  assert.equal(
+    why("Compiled 0 of 2 methods. 2 failed.\nWarning for each: slow", variable("a"), variable("b")),
+    "Unable to compile method on Fig: Undeclared variable: a",
+  );
+  // The other tools that take several targets answer alike.
+  assert.equal(
+    why("Got 0 of 2 methods. 2 failed.", "Method Fig>>a does not exist.", "Method Fig>>b does not exist."),
+    "Method Fig>>a does not exist.",
+  );
+  assert.equal(
+    why(
+      "Compiled 0 of 4 methods. 4 failed.",
+      "Unable to compile method on Fig: Missing opener for closer: ]",
+      variable("a"),
+      "The source holds more than one method: b starts another at line 3. Pass each apart.",
+      variable("c"),
+    ),
+    "Unable to compile method on Fig: Missing opener for closer: ] · " +
+      "Unable to compile method on Fig: Undeclared variable: a · 1 other reason",
+  );
+  // Cut in its middle, by a host that says so, and at its end.
+  assert.equal(
+    why("Compiled 0 of 3 methods. 3 failed.", gone, "Unable to com… [90 characters truncated] …", "Unable to"),
+    "Class Pear does not exist. · 2 reasons missing from the answer",
+  );
+  // A paragraph that holds an empty line is no reason of its own.
+  assert.equal(
+    why("Compiled 0 of 2 methods. 2 failed.", `${variable("a")}\nLine 1:`, "a ^ 1", gone),
+    "Unable to compile method on Fig: Undeclared variable: a · Class Pear does not exist.",
+  );
+  // What was done is no reason, nor is what the tool does not say.
+  assert.equal(why("Compiled 1 of 2 methods. 1 failed.", "Created method Fig>>a.", gone), "Class Pear does not exist.");
+  assert.equal(why("Compiled 1 of 2 methods. 1 failed.", "Created method Fig>>a.", "Something else happened."), null);
+  assert.equal(why("Compiled 0 of 2 methods. 2 failed."), null);
+  assert.equal(why("Class Pear does not exist.", "Compiled 0 of 2 methods. 2 failed."), null);
+  assert.equal(failReason("Bash", `Compiled 0 of 1 files. 1 failed.\n\n${gone}`), null);
 });
 
 test("a Pharo call keeps the image it names", () => {
