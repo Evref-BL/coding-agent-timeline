@@ -604,7 +604,8 @@ the call's seconds are also told in two:
   without its names and numbers) or `check` (its kind); given twice, by
   both, as `--by day --by tool`. A call that did not fail counts under
   `ok`, and a call that is no check under `none`. With `--slow`, each row has
-  `example`, its longest call's reference, which `show` opens; with
+  `example`, its longest call's reference, the wait before its start
+  included, which `show` opens; with
   `--sizes` alone, it is the call of the largest answer; without either, a
   row by pattern has its newest failed call's. Times come in order, the rest
   the most calls first:

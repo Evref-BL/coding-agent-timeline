@@ -11,7 +11,7 @@ import { after, before, describe, test } from "node:test";
 import type { ResolveAnswer, TurnAnswer } from "../lib/access.ts";
 import { STEPS } from "../lib/retrospective.ts";
 import type { CallsAnswer } from "../lib/work.ts";
-import { homeIn } from "./fixture/env.ts";
+import { fixturePath, homeIn } from "./fixture/env.ts";
 import { folderOf, put, session, write } from "./fixture/make.ts";
 import type { Line } from "./fixture/make.ts";
 
@@ -521,6 +521,98 @@ describe("a slow call's evidence", () => {
     const held = files.flatMap((f) => fs.readFileSync(f, "utf8").trim().split("\n").slice(1));
     assert.ok(held.every((l) => !l.startsWith('{"type":"start"')));
     assert.equal(wrote.records, held.length);
+  });
+
+  test("the longest call may have waited while another worked: the row and the calls listed tell both", () => {
+    const home = path.join(tmp, "which"),
+      sid = sidOf(909),
+      tool = "mcp__scales__weigh";
+    // Made at once or close to it: their seconds overlap.
+    put(
+      fileIn(home, sid),
+      session(sid, shop)
+        .prompt("2026-12-09T09:59:00.000Z", "Weigh the plums")
+        .call("2026-12-09T10:00:00.000Z", "toolu_waited", tool, {})
+        .call("2026-12-09T10:00:30.000Z", "toolu_worked", tool, {})
+        .started("2026-12-09T10:00:30.200Z", "toolu_worked", tool)
+        .started("2026-12-09T10:01:01.500Z", "toolu_waited", tool)
+        .result("2026-12-09T10:01:02.000Z", "toolu_waited", "7 kg")
+        .result("2026-12-09T10:01:10.200Z", "toolu_worked", "8 kg")
+        // No start noted, two that differ, and one after the result.
+        .ran("2026-12-09T10:02:00.000Z", "toolu_silent", tool, {}, "9 kg", { secs: 33 })
+        .ran("2026-12-09T10:03:00.000Z", "toolu_twice", tool, {}, "9 kg", { secs: 35 })
+        .started("2026-12-09T10:03:01.000Z", "toolu_twice", tool)
+        .started("2026-12-09T10:03:09.000Z", "toolu_twice", tool)
+        .ran("2026-12-09T10:04:00.000Z", "toolu_late", tool, {}, "9 kg", { secs: 31 })
+        .started("2026-12-09T10:04:32.000Z", "toolu_late", tool).lines,
+    );
+    // The seconds between the lines of the transcript, read here as text.
+    const at: Record<string, { call?: number; result?: number; starts: number[] }> = {};
+    for (const line of fs.readFileSync(fileIn(home, sid), "utf8").trim().split("\n")) {
+      const id = /"(?:toolUseId|tool_use_id|id)":"(toolu_\w+)"/.exec(line)?.[1];
+      if (!id) continue;
+      const t = Date.parse(/"timestamp":"([^"]+)"/.exec(line)![1]) / 1000,
+        c = (at[id] ??= { starts: [] });
+      if (line.includes('"call-started"')) c.starts.push(t);
+      else c[line.includes('"tool_result"') ? "result" : "call"] = t;
+    }
+    const tenths = (n: number) => Math.round(n * 10) / 10;
+    const want = Object.fromEntries(
+      Object.entries(at).map(([id, { call, result, starts }]) => {
+        const proven = starts.length === 1 && starts[0] >= call! && starts[0] <= result!;
+        return [
+          id,
+          {
+            secs: tenths(result! - call!),
+            ...(proven && { beforeStart: tenths(starts[0] - call!), afterStart: tenths(result! - starts[0]) }),
+          },
+        ];
+      }),
+    );
+    assert.deepEqual(want.toolu_waited, { secs: 62, beforeStart: 61.5, afterStart: 0.5 });
+    assert.deepEqual(want.toolu_worked, { secs: 40.2, beforeStart: 0.2, afterStart: 40 });
+
+    const { rows } = answered<CallsAnswer>(home, ["calls", "--all", "--slow", "--by", "tool"]);
+    assert.deepEqual(rows, [
+      {
+        calls: 5,
+        failed: 0,
+        secs: 201.2,
+        starts: { known: 2, unknown: 3, beforeStart: 61.7, afterStart: 40.5 },
+        tool,
+        example: `claude:${sid}/toolu_waited`,
+      },
+    ]);
+    // Alone, the example is a wait; the calls listed name the one that worked.
+    const { calls } = answered<CallsAnswer>(home, ["calls", "--all", "--slow", "--tool", tool]);
+    assert.deepEqual(
+      Object.fromEntries(
+        calls!.map(({ ref, secs, beforeStart, afterStart }) => [
+          ref.split("/")[1],
+          { secs, ...(beforeStart !== undefined && { beforeStart, afterStart }) },
+        ]),
+      ),
+      want,
+    );
+    const longest = calls!.toSorted((a, b) => (b.afterStart ?? 0) - (a.afterStart ?? 0))[0];
+    assert.equal(longest.ref, `claude:${sid}/toolu_worked`);
+    for (const id of ["toolu_waited", "toolu_worked", "toolu_late"]) {
+      const { items } = answered<TurnAnswer>(home, ["show", `claude:${sid}/${id}`]);
+      const { secs, beforeStart, afterStart } = items.find((i) => i.at)!;
+      assert.deepEqual({ secs, ...(beforeStart !== undefined && { beforeStart, afterStart }) }, want[id]);
+    }
+
+    // A page holds no starts: it tells none, and no wait of 0.
+    const file = path.join(tmp, "which.html");
+    const made = spawnSync(process.execPath, [...NODE, BIN, "page", "--all", "--out", file], {
+      cwd: shop,
+      encoding: "utf8",
+      env: { ...env, CLAUDE_CONFIG_DIR: home, PATH: fixturePath() },
+    });
+    assert.equal(made.status, 0, made.stderr);
+    const [paged] = answered<CallsAnswer>(home, ["calls", "--page", file, "--slow", "--by", "tool"]).rows!;
+    assert.deepEqual(paged.starts, { known: 0, unknown: 5 });
+    assert.equal(paged.example, `claude:${sid}/toolu_waited`);
   });
 
   test("slow calls counted by pattern name their longest call, failed or not", () => {
