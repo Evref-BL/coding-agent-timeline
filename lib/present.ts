@@ -21,6 +21,7 @@ import type {
   SourceRecord,
   SubagentSource,
 } from "./sources.ts";
+import { secretsRedactor } from "./redact.ts";
 import { copiesOf, locatorsOf } from "./sources.ts";
 import { projectLabel } from "./transcripts.ts";
 import { brief, cut, isDict, oneLine } from "./text.ts";
@@ -114,6 +115,7 @@ export class Recorder {
   private readonly asks = new Map<string, Asks>();
   /** The plugins that tell of their resources now. */
   private readonly plugins: readonly Plugin[];
+  private readonly redact = secretsRedactor();
   private readonly failReason: (name: string | null, text: string) => string | null;
 
   constructor(plugins: readonly Plugin[] = []) {
@@ -328,7 +330,7 @@ export class Recorder {
     if (!c || c.end !== null) return;
     const ok = r.untold ? null : r.outcome === "ok";
     const why =
-      ok === false ? line(failMessage(r.content, undefined, (text) => this.failReason(r.tool ?? null, text))) : "";
+      ok === false ? line(failMessage(r.content, this.redact, (text) => this.failReason(r.tool ?? null, text))) : "";
     this.tell({ is: "answer", id, t, ok, ...(why && { why }) });
   }
 

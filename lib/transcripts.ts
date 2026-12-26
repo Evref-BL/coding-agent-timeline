@@ -14,6 +14,7 @@ import { opener } from "./shell.ts";
 import { discoverAll, filesOf, matching, readBy, readerOf, refOf } from "./discovery.ts";
 import { READERS } from "./hosts/index.ts";
 import { isRecordsSource, recordsReader } from "./records.ts";
+import { secretsRedactor } from "./redact.ts";
 import type { Redactor } from "./redact.ts";
 import { copiesOf } from "./sources.ts";
 import type { Coverage, HostName, MessageRecord, Session, SessionSource, SourceRecord } from "./sources.ts";
@@ -202,6 +203,9 @@ export function readTranscripts(
   // A deep session's calls and answers are redacted as they are read, before
   // anything clips them: a path cut in two would no longer read as one.
   const blank = (sid: string) => (redact && deep(sid) ? redact : null);
+  // A failed call's message, of any session, is cut out of its answer: a part
+  // of a secret would no longer read as one.
+  const secrets = secretsRedactor();
   const blankContent = (r: Redactor, v: unknown): unknown =>
     typeof v === "string"
       ? r(v)
@@ -424,7 +428,7 @@ export function readTranscripts(
         results.set(cid, [
           r.t!,
           err,
-          err ? failMessage(content, undefined, (told) => failReason(r.tool ?? c?.name ?? null, told)) : null,
+          err ? failMessage(content, secrets, (told) => failReason(r.tool ?? c?.name ?? null, told)) : null,
         ]);
         if (c?.check) c.checked = resultOf(c.check, err, () => textOf(r.content), r.untold);
         ranInto(cid, r.t!);

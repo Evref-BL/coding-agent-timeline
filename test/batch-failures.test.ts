@@ -9,6 +9,8 @@ import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { failMessage } from "../lib/failures.ts";
+import { secretsRedactor } from "../lib/redact.ts";
 import type { CallsAnswer } from "../lib/work.ts";
 import { homeIn } from "./fixture/env.ts";
 import { folderOf, put, session } from "./fixture/make.ts";
@@ -41,7 +43,7 @@ const TOLD: Record<string, [answer: string, message: string]> = {
   ],
   toolu_cut: [
     batch(5, missing("Quince"), "Class Qui"),
-    "Compiled 0 of 5 methods. 5 failed. · Class Quince does not exist. · 4 reasons missing from the answer",
+    "Compiled 0 of 5 methods. 5 failed. · Class Quince does not exist. · 4 reasons not known",
   ],
   toolu_bare: [batch(2), "Compiled 0 of 2 methods. 2 failed."],
   toolu_part: [
@@ -100,8 +102,9 @@ before(() => {
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const homes = () => ["--claude-home", first, "--claude-home", second];
-function said(args: string[]): string {
-  const r = spawnSync(process.execPath, [...NODE, BIN, ...args, ...homes()], { cwd: shop, encoding: "utf8", env });
+function said(args: string[], cwd = shop): string {
+  const given = args.includes("--page") ? args : [...args, ...homes()];
+  const r = spawnSync(process.execPath, [...NODE, BIN, ...given], { cwd, encoding: "utf8", env });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 }
@@ -213,10 +216,24 @@ describe("a call that failed for each thing it did", () => {
     assert.ok(both.startsWith(`${PATTERNS["Undeclared variable"]} · Did not compile <Class>>>`), both);
   });
 
-  test("never shows a key that its answer holds, whole or in part", () => {
-    for (const args of [[], ["--by", "pattern"]]) {
+  test("never shows a key that its answer holds, whole or in part, nor does a page or what it answers", () => {
+    // The page of the whole machine, which blanks nothing a person wrote.
+    const built = path.join(tmp, "built"),
+      page = path.join(built, "timeline.html");
+    fs.mkdirSync(built);
+    fs.writeFileSync(path.join(built, "config.json"), JSON.stringify({ author: "nobody" }));
+    said(["--no-github"], built);
+    for (const args of [[], ["--by", "pattern"], ["--page", page], ["--page", page, "--by", "pattern"]]) {
       const out = said(["calls", "--failed", "--all", ...args]);
       assert.ok(!out.includes("ghp_") && !out.includes(KEY.slice(4, 12)), out);
+      if (!args.includes("--by")) assert.ok(out.includes("[redacted secret]"), out);
     }
+  });
+
+  test("hands a plugin its answer with the secrets blanked, each time", () => {
+    const given: string[] = [];
+    failMessage(TOLD.toolu_key[0], secretsRedactor(), (text) => (given.push(text), text.split("\n\n")[1]));
+    assert.ok(given.length);
+    for (const text of given) assert.ok(!text.includes(KEY) && text.includes("[redacted secret]"), text);
   });
 });

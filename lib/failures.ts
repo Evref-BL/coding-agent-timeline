@@ -236,9 +236,8 @@ export function failMessage(
     const why = errorLine(exit === null ? raw.slice(msg.length) : raw);
     if (why) msg += " · " + why;
   } else {
-    // Blanked whole, before the reason is cut out of it; and only where it
-    // tells one, as an answer may be long.
-    const why = lines.length > 1 && reasonOf(raw) !== null ? reasonOf(redact(raw)) : null;
+    // Blanked whole, before the reason is cut out of it.
+    const why = lines.length > 1 ? reasonOf(redact(raw)) : null;
     if (why) msg += " · " + why;
     else if (msg.endsWith(":") && lines.length > 1) msg += " " + lines[1];
   }

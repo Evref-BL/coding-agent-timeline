@@ -87,12 +87,40 @@ test("a Pharo call of several targets says why they failed, as far as its answer
   // Cut in its middle, by a host that says so, and at its end.
   assert.equal(
     why("Compiled 0 of 3 methods. 3 failed.", gone, "Unable to com… [90 characters truncated] …", "Unable to"),
-    "Class Pear does not exist. · 2 reasons missing from the answer",
+    "Class Pear does not exist. · 2 reasons not known",
   );
+  assert.equal(
+    why("Compiled 0 of 2 methods. 2 failed.", "Class Pear does not exist. Did you… [90 characters truncated] …"),
+    "Class Pear does not exist. · 1 reason not known",
+  );
+  // A last reason is whole however it ends, and a name may be any word.
+  const syntax = "Unable to compile method on Fig: Missing opener for closer: ]";
+  for (const [told, said] of [
+    [[gone, syntax], `Class Pear does not exist. · ${syntax}`],
+    [[syntax, gone], `${syntax} · Class Pear does not exist.`],
+    [
+      [gone, "Unable to compile method on Fig: Undeclared variable: truncated"],
+      "Class Pear does not exist. · Unable to compile method on Fig: Undeclared variable: truncated",
+    ],
+    [
+      ["Unable to compile method on Fig: Undeclared variable: truncated", gone],
+      "Unable to compile method on Fig: Undeclared variable: truncated · Class Pear does not exist.",
+    ],
+  ] as [string[], string][])
+    assert.equal(why("Compiled 0 of 2 methods. 2 failed.", ...told), said);
   // A paragraph that holds an empty line is no reason of its own.
   assert.equal(
     why("Compiled 0 of 2 methods. 2 failed.", `${variable("a")}\nLine 1:`, "a ^ 1", gone),
     "Unable to compile method on Fig: Undeclared variable: a · Class Pear does not exist.",
+  );
+  // Nor where the paragraphs are as many as the targets.
+  assert.equal(
+    why("Compiled 0 of 3 methods. 3 failed.", `${variable("a")}\nLine 1:`, "a ^ 1", gone),
+    "Unable to compile method on Fig: Undeclared variable: a · Class Pear does not exist. · 1 reason not known",
+  );
+  assert.equal(
+    why("Compiled 0 of 2 methods. 2 failed.", gone, "Please try again."),
+    "Class Pear does not exist. · 1 reason not known",
   );
   // What was done is no reason, nor is what the tool does not say.
   assert.equal(why("Compiled 1 of 2 methods. 1 failed.", "Created method Fig>>a.", gone), "Class Pear does not exist.");
