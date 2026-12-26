@@ -6,6 +6,20 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- **A range typed on the page is the one it shows.** A range typed within half
+  a minute of the one in view was dropped, so that From could stay a minute
+  early. A range typed key by key was applied at each key, which could move
+  both ends: it now applies on Enter, or as you leave the field, and
+  `page --follow` shows newer data after that. An end typed far away leaves
+  the other where it is. In the hour the clock shows twice, a field left as it
+  is keeps its time.
+- **A failed call of several targets says why.** Where a Pharo tool answers
+  `Compiled 0 of 2 methods. 2 failed.` and gives the reasons further down, the
+  message now shows them: `… · Class Pear does not exist.` So
+  `calls --failed --by pattern` counts the classes that do not exist apart
+  from the names not declared and the critiques that block. Patterns also
+  leave out the class, the name and the method that these reasons name. A
+  plugin tells it with `failReason()`.
 - **`show` gives a call's arguments whole**, such as the exact command run,
   for the call its reference names: in `input`, where the short `args` do
   not show them. Where they are cut, `left.size` is the `--size` that shows

@@ -196,7 +196,14 @@ time`, `Output:`); the message is read after them, and a shell's exit code
   is written as Claude Code writes it, `Exit code 1 ·` and the line that says why: the last that reads as an
   error, as `cat: jars.txt: No such file or directory` or the end of a
   Python traceback, and of several in a row the first. Where no line does,
-  it is the first that holds a word. A pattern, the message without its names and
+  it is the first that holds a word. A tool that does several things in one
+  call may answer one line for all of them, such as
+  `Compiled 0 of 3 methods. 3 failed.`, and say why further down. A plugin that knows the tool reads the
+  reasons there, and the message shows them after that line: each kind of
+  reason once, two at most, then how many others there are, and how many the
+  answer does not give, as when it was cut short. It is still one failed
+  call. An answer that gives no reason keeps its line alone.
+  A pattern, the message without its names and
   numbers, groups the calls that gave the same error ("Repeated failures"). "After a failure" is the main agent's next
   call in the same turn; "same call again" means the same tool and the same
   detail, since the arguments are not kept.

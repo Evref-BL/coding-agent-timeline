@@ -36,8 +36,8 @@ let timeline: Timeline | null = null,
   note = "",
   problem: string | null = null,
   trouble: string | null = null,
-  // Whether the person holds the timeline or has something open on it, and
-  // the version that waits until they are done.
+  // Whether the person holds the timeline or has something open on it, as a
+  // range being typed, and the version that waits until they are done.
   pressed = false,
   busy = false,
   waiting: FollowAnswer | null = null;
@@ -47,9 +47,17 @@ const ENDED = 900;
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" }),
   day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
+/** Whether the person is in one of the range's fields. */
+const fillsRange = () => !!host.firstElementChild?.shadowRoot?.activeElement?.matches("#from, #to");
+
 function render() {
   const parts: (string | Node)[] = [trouble ?? note];
-  if (waiting && busy && !trouble) parts.push("Newer data shows once you close what is open.");
+  if (waiting && busy && !trouble)
+    parts.push(
+      fillsRange()
+        ? "Newer data shows once you leave the range's field."
+        : "Newer data shows once you close what is open.",
+    );
   if (timeline && !following) {
     const button = document.createElement("button");
     button.textContent = "Follow the present";

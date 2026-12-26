@@ -77,8 +77,8 @@ coding-agent-timeline calls --slow --by tool
           "tool":"mcp__scales__reset","example":"claude:5a1e0002-0000-4000-8000-000000000002/toolu_01reset"}]}
 ```
 
-`example` is each tool's longest call. The two tools took long for different
-reasons:
+`example` is each tool's longest call, by its whole time. The two tools took
+long for different reasons:
 
 - `reset` waited 200.4 seconds before the host noted its start. Its result
   came 0.2 seconds after. A faster `reset` would save nothing. Open the turn
@@ -87,6 +87,18 @@ reasons:
   is the tool's work, and what the host did around it.
 - The start of the other `weigh` is not known. Do not count its 35 seconds on
   either side.
+
+`example` is one call, and `starts` adds up all the calls of its row. The
+longest call may have waited, while another call took longer once it started.
+So compare the two before you conclude: open `example` with `show`, and if its
+`afterStart` is much less than the row's, other calls hold the rest. List the
+tool's slow calls to find them, each with its own seconds:
+
+```sh
+coding-agent-timeline calls --slow --tool mcp__scales__weigh --limit 100
+```
+
+They come newest first, not longest first.
 
 ## Find what fills the context
 

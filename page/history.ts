@@ -1,13 +1,15 @@
 import { env, keep, kept } from "./environment.ts";
 // The exact range, the selection history and the folds.
 
+import { signal } from "@preact/signals";
 import { D, P, T0 } from "./data.ts";
 import { dateOf } from "./format.ts";
 import { state, view } from "./state.ts";
 import { $, panel, wrap } from "./dom.ts";
 import { MAC } from "./dom.ts";
 import { drawAll } from "./draw.ts";
-import { setView } from "./pointer.ts";
+import { opens } from "./open.ts";
+import { clipped, setView } from "./pointer.ts";
 import { select } from "./hover.ts";
 import { panelName, renderPanel } from "./panel.ts";
 import { pick } from "./picks.ts";
@@ -18,39 +20,97 @@ export const toInput = (t) => {
   const d = dateOf(t);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 };
-const fromInput = (v) => {
+/** The time a field says. As the clock is set back, it shows an hour twice,
+ * and a field does not say which: the time is then the nearest to `near`, the
+ * one the range had, so that a field left as it was says the same time. */
+const fromInput = (v, near) => {
   const ms = v ? new Date(v).getTime() : NaN;
-  return isNaN(ms) ? null : ms / 1000 - T0;
+  if (isNaN(ms)) return null;
+  const offset = (days) => new Date(ms + days * 86400e3).getTimezoneOffset(),
+    t = ms / 1000 - T0,
+    again = t + (offset(1) - offset(-1)) * 60;
+  return toInput(again) === toInput(t) && Math.abs(again - near) < Math.abs(t - near) ? again : t;
 };
+// What the fields said as a range far wider than what the page holds was
+// applied, and the range shown for it: they go on saying it, since nothing is
+// past the range shown, and the end typed next goes with them.
+let far: { a: number; b: number; from: string; to: string } | null = null;
 export function syncRange() {
+  if (far && (far.a !== view.a || far.b !== view.b)) far = null;
   for (const [id, t] of [
     ["from", view.a],
     ["to", view.b],
   ] as const) {
     const el = $(id);
     if (env.active() !== el) {
-      el.value = toInput(t);
+      el.value = far?.[id] ?? toInput(t);
       el.removeAttribute("aria-invalid");
     }
   }
 }
-function applyRange() {
-  const a = fromInput($("from").value),
-    b = fromInput($("to").value),
+/** The range the fields say, in seconds from T0, marking both where they say
+ * none. */
+function readRange(): [a: number, b: number] | null {
+  const a = fromInput($("from").value, view.a),
+    b = fromInput($("to").value, view.b),
     bad = a == null || b == null || b - a < 60;
   $("from").setAttribute("aria-invalid", String(bad));
   $("to").setAttribute("aria-invalid", String(bad));
-  if (!bad && (Math.abs(a - view.a) > 30 || Math.abs(b - view.b) > 30)) setView(a, b);
+  return bad ? null : [a, b];
+}
+// The range is what the fields say, to the second: they show no seconds, so a
+// range near the one in view is another one.
+function applyRange() {
+  const said = readRange();
+  if (!said) return;
+  const [a, b] = clipped(...said);
+  far = a === said[0] && b === said[1] ? null : { a, b, from: $("from").value, to: $("to").value };
+  if (a !== view.a || b !== view.b) setView(a, b);
+}
+// Whether a field is being filled: a key or a press went to it, and it is
+// neither left nor applied. New data would take the place of what is typed.
+const filling = signal(false);
+opens(filling);
+let filled: ReturnType<typeof setTimeout> | undefined;
+function fill(on: boolean) {
+  env.clearTimeout(filled);
+  if (on) filling.value = true;
+  // New data comes once the focus is where it goes, as Tab takes it to To.
+  else filled = env.setTimeout(() => (filling.value = false));
 }
 for (const id of ["from", "to"]) {
-  env.listen($(id), "change", applyRange);
+  // A browser says that a field changed at each digit typed, a month half
+  // typed being another month: what keys change is applied as the field is
+  // left, or on Enter, and what the calendar sets at once.
+  let key = false,
+    typed = false;
+  const apply = () => {
+    typed = false;
+    applyRange();
+    fill(false);
+  };
+  env.listen($(id), "pointerdown", () => fill(true));
+  env.listen($(id), "change", () => {
+    if (!key) return apply();
+    typed = true;
+    readRange();
+  });
   env.listen($(id), "keydown", (e) => {
     if (e.key === "Enter") {
-      applyRange();
+      apply();
       (e.target as HTMLElement).blur();
+    } else {
+      key = true;
+      fill(true);
     }
   });
-  env.listen($(id), "blur", syncRange);
+  env.listen($(id), "keyup", () => (key = false));
+  env.listen($(id), "blur", () => {
+    key = false;
+    if (typed) apply();
+    else fill(false);
+    syncRange();
+  });
 }
 
 // ---- Selection history ------------------------------------------------------
