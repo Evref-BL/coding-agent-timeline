@@ -61,4 +61,9 @@ export interface Core {
   rest(x: number, y: number): void;
 }
 /** @internal What a core hands the one replacing it. */
-export type Carried = { readonly view: object; readonly q: string; readonly replay?: object | null };
+export type Carried = {
+  readonly view: object;
+  readonly range?: object | null;
+  readonly q: string;
+  readonly replay?: object | null;
+};

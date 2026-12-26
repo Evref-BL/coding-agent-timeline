@@ -35,6 +35,14 @@ const fromInput = (v, near) => {
 // applied, and the range shown for it: they go on saying it, since nothing is
 // past the range shown, and the end typed next goes with them.
 let far: { a: number; b: number; from: string; to: string } | null = null;
+/** What the fields say of a range far wider than what the page holds, for the
+ * core that new data brings: it holds more, and says it again. */
+export const carryRange = () => far && { from: far.from, to: far.to };
+export function resumeRange(said: { from: string; to: string }) {
+  $("from").value = said.from;
+  $("to").value = said.to;
+  applyRange();
+}
 export function syncRange() {
   if (far && (far.a !== view.a || far.b !== view.b)) far = null;
   for (const [id, t] of [

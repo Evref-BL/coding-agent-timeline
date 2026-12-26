@@ -164,6 +164,36 @@ test("a range typed to end after now stays until now reaches its end, then moves
   await expect(follow(page)).toHaveCount(0);
 });
 
+// The range ends when the page last moved it, which it does not as long as a
+// field is filled.
+for (const { name, from, enter } of [
+  { name: "as the minute it says passes", from: "21:14:58", enter: 10 },
+  { name: "half a second after the minute it says", from: "21:15:00.500", enter: 0 },
+])
+  test(`an end typed ${name} is before now, and stays`, async ({ page }) => {
+    const time = at(`2026-11-05T${from}+01:00`),
+      start = at("2026-11-05T20:15:10+01:00");
+    await open(page, time - HOUR, time, [start, time - 60, time - 30]);
+    // Filled while a key is down, as a person's keys do: it waits for Enter.
+    await page.locator("#to").focus();
+    await page.keyboard.down("Shift");
+    await page.locator("#to").fill("2026-11-05T21:15");
+    await page.keyboard.up("Shift");
+    await page.clock.runFor(enter * 1000);
+    await page.locator("#to").press("Enter");
+    await page.clock.runFor(200);
+    await expect(follow(page)).toBeVisible();
+    const seen = await fields(page);
+    for (let i = 0; i < 3; i++) {
+      await page.clock.runFor(65_000);
+      call(Math.floor(await clock(page)) - 1);
+      await shows(page, calls.length);
+      expect(await fields(page)).toEqual(seen);
+      expect(seen[1]).toBe("2026-11-05T21:15");
+      expect(await inView(page)).toBe(3);
+    }
+  });
+
 test("one end typed alone leaves the other at the minute its field says", async ({ page }) => {
   const time = at("2026-11-05T21:15:43+01:00"),
     end = at("2026-11-05T21:15:00+01:00"),
@@ -233,8 +263,21 @@ test("an end typed far from the data leaves the other end where it is", async ({
   await type(page, "#to", "2027-11-05T21:15");
   expect(await fields(page)).toEqual(["2026-11-05T20:15", "2027-11-05T21:15"]);
   expect(await inView(page)).toBe(2);
+  // New data, which another page's core shows, leaves it too.
+  for (let i = 0; i < 2; i++) {
+    await page.clock.runFor(5000);
+    call(Math.floor(await clock(page)) - 1);
+    await shows(page, calls.length);
+    expect(await fields(page)).toEqual(["2026-11-05T20:15", "2027-11-05T21:15"]);
+    expect(await inView(page)).toBe(calls.length - 2);
+    await expect(follow(page)).toHaveCount(0);
+  }
   await type(page, "#to", "2026-11-05T21:15");
   await type(page, "#from", "2025-11-05T20:15");
+  expect(await fields(page)).toEqual(["2025-11-05T20:15", "2026-11-05T21:15"]);
+  expect(await inView(page)).toBe(3);
+  call(Math.floor(await clock(page)) - 1);
+  await shows(page, calls.length);
   expect(await fields(page)).toEqual(["2025-11-05T20:15", "2026-11-05T21:15"]);
   expect(await inView(page)).toBe(3);
   // The other end then goes with it, however far.
