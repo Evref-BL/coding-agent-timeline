@@ -25,9 +25,11 @@ const status = document.getElementById("status")!,
   host = document.getElementById("timeline")!;
 let timeline: Timeline | null = null,
   shown = -1,
-  // When the data shown was built, and where the range ended when it was last
-  // moved, by the person or to follow the present, in seconds since 1970.
+  // When the data shown was built, when the range last followed the present,
+  // and where it ended when it was last moved, by the person or to follow, in
+  // seconds since 1970.
   built = 0,
+  followed = 0,
   end = 0,
   following = true,
   loading: Promise<void> = Promise.resolve(),
@@ -80,19 +82,25 @@ function follow() {
   const view = timeline.getView(),
     now = Date.now() / 1000;
   if (view.to < now) timeline.setView({ ...view, from: now - (view.to - view.from), to: now });
+  followed = now;
   end = timeline.getView().to;
 }
 
 // A range that ends before the present, as the person moved it, stays; one
-// whose end they left, which time alone passes, follows as it did. The
-// timeline tells of a range a moment after it rests: the range is read
-// again before it is moved, so as not to undo a move it has not told of yet.
+// whose end they left, which time alone passes, follows as it did. So does
+// one whose end a zoom or a drag moves no further back than where the range
+// last followed the present, which is up to some seconds ago. An end on a
+// whole minute is one they set, in a field or on the strip: it is before the
+// present or it is not. The timeline tells of a range a moment after it
+// rests: the range is read again before it is moved, so as not to undo a move
+// it has not told of yet.
 const onView = (view: TimelineView) => {
   // The same end, but for what is lost as it is told from another start.
   if (Math.abs(view.to - end) < 0.001) return;
   const was = following;
   end = view.to;
-  following = end >= Date.now() / 1000;
+  const set = Math.abs(end - Math.round(end / 60) * 60) < 0.001;
+  following = end >= (following && !set ? followed - 1 : Date.now() / 1000);
   if (was !== following) render();
 };
 const stillFollowing = () => {
@@ -167,6 +175,7 @@ function show(got: FollowAnswer) {
       // to now or to its end where it ended a while ago.
       const now = Date.now() / 1000;
       following = true;
+      followed = now;
       if (got.since !== null) timeline.setView({ from: Math.min(got.since, now - 3600), to: now, ref: null });
       else {
         const { t0, sessions } = got.data as { t0: number; sessions: { a: number; b: number }[] };

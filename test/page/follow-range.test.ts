@@ -194,6 +194,31 @@ for (const { name, from, enter } of [
     }
   });
 
+test("a small zoom out near the present goes on following", async ({ page }) => {
+  const time = at("2026-11-05T21:15:03+01:00");
+  await open(page, time - HOUR, time, [time - 60]);
+  const box = (await page.locator("#tl").boundingBox())!;
+  await page.mouse.move(box.x + box.width - 25, box.y + 60);
+  // At each second after the page last moved the range, as it does every five.
+  for (let i = 0; i < 6; i++) {
+    await page.clock.runFor(5100);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, 4);
+    await page.keyboard.up("Control");
+    await page.clock.runFor(900);
+    await expect(follow(page)).toHaveCount(0);
+  }
+  await page.clock.runFor(120_000);
+  expect((await fields(page))[1]).toBe("2026-11-05T21:17");
+  // Further back in time, it stays.
+  await page.mouse.move(box.x + box.width / 2, box.y + 60);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -40);
+  await page.keyboard.up("Control");
+  await page.clock.runFor(900);
+  await expect(follow(page)).toBeVisible();
+});
+
 test("one end typed alone leaves the other at the minute its field says", async ({ page }) => {
   const time = at("2026-11-05T21:15:43+01:00"),
     end = at("2026-11-05T21:15:00+01:00"),
