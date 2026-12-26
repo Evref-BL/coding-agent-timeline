@@ -128,9 +128,18 @@ env.listen(ov, "pointerup", (e) => {
 env.listen(ov, "pointercancel", dropOverviewDrag);
 
 // ---- Navigation -----------------------------------------------------------
+// The widest range: all the page holds, and as much more on each side.
+const AROUND = 2 * 86400;
+/** The range `a`–`b` without what is far from all the page holds, where it is
+ * wider than the widest: it keeps the end that is near. */
+export function clipped(a: number, b: number): [number, number] {
+  const from = Math.max(a, dataStart - AROUND),
+    to = Math.min(b, nowRel + AROUND);
+  return b - a > nowRel - dataStart + 2 * AROUND && to - from >= 60 ? [from, to] : [a, b];
+}
 export function setView(a, b) {
   const minSpan = 60,
-    maxSpan = nowRel - dataStart + 4 * 86400;
+    maxSpan = nowRel - dataStart + 2 * AROUND;
   let span = Math.min(maxSpan, Math.max(minSpan, b - a));
   const c = (a + b) / 2;
   placeView(c - span / 2, c + span / 2);

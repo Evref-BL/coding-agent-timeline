@@ -32,6 +32,11 @@ export interface Plugin<F = unknown> {
   serverLabel?(server: string): string | null;
   FAIL_PATTERNS?: Record<string, string>;
   FAIL_SUBS?: [string, string][];
+  /** Why a call of its tools failed, where the first line of its answer,
+   * `text`, does not say it, as that of a call that does several things at
+   * once; null where the answer tells no more. The message shows it after
+   * that line. The text is given with its secrets blanked. */
+  failReason?(name: string, text: string): string | null;
   SKIP_DIRS?: string[];
   callDetail?(name: string, inp: Dict): string | null;
   callFields?(name: string, inp: unknown): F | null;

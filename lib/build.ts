@@ -325,7 +325,7 @@ async function written({
   const reader = callReader(plugins);
   // Every plugin's failure rules, whichever add their lanes: a message gets
   // the same class on a page, in a report and in the agent commands.
-  const { failClass, failPattern } = failures(await shippedPlugins());
+  const { failClass, failPattern, failReason } = failures(await shippedPlugins());
   // And their checks and edits, with the config's checks.
   const work = workRules(await shippedPlugins(), config.checks);
   // A report blanks what identifies the machine and its user.
@@ -347,6 +347,7 @@ async function written({
     keepArgs: spans,
     ...(page && { window: page.window }),
     work,
+    failReason,
     ...(feed && { also: feed.onRecord }),
     ...(feed && page && { beside: feed.sources }),
     ...(session && {

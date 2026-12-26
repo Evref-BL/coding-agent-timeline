@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { callReader, waitsForUser } from "./calls.ts";
 import type { CallReader } from "./calls.ts";
 import { growing, labelOf, readerOf, refOf, tailOf } from "./discovery.ts";
-import { failMessage } from "./failures.ts";
+import { failMessage, failures } from "./failures.ts";
 import type { Rest, Tail } from "./follow.ts";
 import { Diverged } from "./follow.ts";
 import { QUIET, SILENT, apply, idle, nothing, running, runs, standing } from "./now.ts";
@@ -21,6 +21,7 @@ import type {
   SourceRecord,
   SubagentSource,
 } from "./sources.ts";
+import { secretsRedactor } from "./redact.ts";
 import { copiesOf, locatorsOf } from "./sources.ts";
 import { projectLabel } from "./transcripts.ts";
 import { brief, cut, isDict, oneLine } from "./text.ts";
@@ -114,10 +115,13 @@ export class Recorder {
   private readonly asks = new Map<string, Asks>();
   /** The plugins that tell of their resources now. */
   private readonly plugins: readonly Plugin[];
+  private readonly redact = secretsRedactor();
+  private readonly failReason: (name: string | null, text: string) => string | null;
 
   constructor(plugins: readonly Plugin[] = []) {
     this.reads = callReader([...plugins]);
     this.plugins = plugins.filter((p) => "now" in p);
+    this.failReason = failures([...plugins]).failReason;
   }
 
   /** The events since the last time it was asked. */
@@ -325,7 +329,8 @@ export class Recorder {
     // One whose call was made before what was read.
     if (!c || c.end !== null) return;
     const ok = r.untold ? null : r.outcome === "ok";
-    const why = ok === false ? line(failMessage(r.content)) : "";
+    const why =
+      ok === false ? line(failMessage(r.content, this.redact, (text) => this.failReason(r.tool ?? null, text))) : "";
     this.tell({ is: "answer", id, t, ok, ...(why && { why }) });
   }
 

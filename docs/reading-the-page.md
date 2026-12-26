@@ -139,6 +139,15 @@ strip previews the range while you drag, and **Esc** drops the drag. A range
 set there falls on whole days, hours or minutes, by how wide it is. **Week**
 and **Day** count days on your clock, so a week across a clock change ends
 at the same time of day.
+
+The two fields over the timeline set an exact range. A range typed applies
+on **Enter**, or as you leave the field; a day picked in the calendar applies
+at once. The page then shows what the fields say: from the start of the first
+minute to the start of the last. When the clock goes back, it shows one hour
+twice: the page takes the time nearest to the one the field had. You can type
+an end far from all that the page holds: the other end stays, and the timeline
+is drawn to two days from what it holds.
+
 **Home** and **End** move the range to the start or end of the whole period.
 With no selection, **←** and **→** move the view by a tenth of its
 width; **⇧←** and **⇧→** move it by its full width. With a selection, these
@@ -169,12 +178,15 @@ page is there until you stop the command with Ctrl+C.
   ends now moves on as time goes, and one that reaches past now stays where
   you put it until now reaches its end.
 - **Move back in time** and the range stays where you put it.
-  **Follow the present** brings it back.
+  **Follow the present** brings it back. A range typed to end before now
+  stays too. The fields show no seconds: this minute, typed as the end, is
+  before now.
 - **New data shows without a jolt.** What you see stays as it is until the
   new data is drawn: where you scrolled, the replay playing, the tip under
   the mouse.
 - **What you open stays open.** While a dialog, Align or the film is open,
-  the page shows newer data once you close it.
+  the page shows newer data once you close it. While you type a range, it
+  shows newer data once you leave the field.
 - **The sessions at work come first.** The command reads them as it starts,
   before the page opens, then the other sessions of the range.
 - **It is a moment late.** The page is built again a moment after a

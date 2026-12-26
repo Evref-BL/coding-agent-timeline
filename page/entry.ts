@@ -14,6 +14,7 @@ import { captureView, recallView, savePending, type SavedView } from "./markers.
 import { typed, typeSearch, searchNow } from "./controls.ts";
 import { effect } from "@preact/signals";
 import { env } from "./environment.ts";
+import { carryRange, resumeRange } from "./history.ts";
 import { anyOpen } from "./open.ts";
 import { carryReplay, resumeReplay, type CarriedReplay } from "./ui/replay.tsx";
 
@@ -46,16 +47,27 @@ export function setTime(at: number | null) {
   showTime(at === null ? null : at - T0);
 }
 /** What a person set up in this core that its preferences do not keep:
- * the filters, groups and folds a saved view holds, the search, and the
- * replay where it shows. The markers a save waits for are saved first, for
+ * the filters, groups and folds a saved view holds, a range typed far past the
+ * data, the search, and the replay where it shows. The markers a save waits for are saved first, for
  * the core that takes over to read. */
-export function carry(): { view: SavedView; q: string; replay: CarriedReplay | null } {
+export function carry(): {
+  view: SavedView;
+  range: { from: string; to: string } | null;
+  q: string;
+  replay: CarriedReplay | null;
+} {
   savePending();
-  return { view: captureView(""), q: typed.value, replay: carryReplay() };
+  return { view: captureView(""), range: carryRange(), q: typed.value, replay: carryReplay() };
 }
 /** Sets up what `carry` took from the core this one replaces. */
-export function resume(carried: { view: SavedView; q: string; replay?: CarriedReplay | null }) {
+export function resume(carried: {
+  view: SavedView;
+  range?: { from: string; to: string } | null;
+  q: string;
+  replay?: CarriedReplay | null;
+}) {
   recallView(carried.view);
+  if (carried.range) resumeRange(carried.range);
   if (carried.q) {
     typeSearch(carried.q);
     searchNow();

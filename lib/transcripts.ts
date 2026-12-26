@@ -14,6 +14,7 @@ import { opener } from "./shell.ts";
 import { discoverAll, filesOf, matching, readBy, readerOf, refOf } from "./discovery.ts";
 import { READERS } from "./hosts/index.ts";
 import { isRecordsSource, recordsReader } from "./records.ts";
+import { secretsRedactor } from "./redact.ts";
 import type { Redactor } from "./redact.ts";
 import { copiesOf } from "./sources.ts";
 import type { Coverage, HostName, MessageRecord, Session, SessionSource, SourceRecord } from "./sources.ts";
@@ -160,6 +161,8 @@ export interface ReadOptions {
   window?: readonly [number, number];
   /** What tells a call's checks and edits; none read without it. */
   work?: WorkRules;
+  /** Why a call of a plugin's tool failed, under its answer's first line. */
+  failReason?: (name: string | null, text: string) => string | null;
 }
 
 /** What subagents were told: their session, agent, time and text. */
@@ -194,11 +197,15 @@ export function readTranscripts(
     beside = [],
     window,
     work,
+    failReason = () => null,
   }: ReadOptions = {},
 ) {
   // A deep session's calls and answers are redacted as they are read, before
   // anything clips them: a path cut in two would no longer read as one.
   const blank = (sid: string) => (redact && deep(sid) ? redact : null);
+  // A failed call's message, of any session, is cut out of its answer: a part
+  // of a secret would no longer read as one.
+  const secrets = secretsRedactor();
   const blankContent = (r: Redactor, v: unknown): unknown =>
     typeof v === "string"
       ? r(v)
@@ -418,7 +425,11 @@ export function readTranscripts(
         const c = calls.get(cid),
           b = c && blank(c.sid),
           content = b ? blankContent(b, r.content) : r.content;
-        results.set(cid, [r.t!, err, err ? failMessage(content) : null]);
+        results.set(cid, [
+          r.t!,
+          err,
+          err ? failMessage(content, secrets, (told) => failReason(r.tool ?? c?.name ?? null, told)) : null,
+        ]);
         if (c?.check) c.checked = resultOf(c.check, err, () => textOf(r.content), r.untold);
         ranInto(cid, r.t!);
         // The first call to name it, as the first record of a key wins: the

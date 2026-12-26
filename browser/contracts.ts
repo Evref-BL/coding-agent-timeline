@@ -22,8 +22,8 @@ export interface TimelineOptions {
    * seconds since 1970. The line moves as the host gives it to `setTime`. */
   onTime?: (time: number) => void;
   /** Takes whether the person has something open that new data would close:
-   * a popover, a dialog, Align or the film. A host that replaces the data
-   * waits for false. The replay stays open with new data. */
+   * a popover, a dialog, Align, the film or a range being typed. A host that
+   * replaces the data waits for false. The replay stays open with new data. */
   onBusy?: (busy: boolean) => void;
   /** Empty elements to show surfaces in from the start; a surface given no
    * element is left out. */
@@ -61,4 +61,9 @@ export interface Core {
   rest(x: number, y: number): void;
 }
 /** @internal What a core hands the one replacing it. */
-export type Carried = { readonly view: object; readonly q: string; readonly replay?: object | null };
+export type Carried = {
+  readonly view: object;
+  readonly range?: object | null;
+  readonly q: string;
+  readonly replay?: object | null;
+};

@@ -8,6 +8,7 @@ import * as pharo from "../plugins/pharo.ts";
 import {
   callDetail,
   callFields,
+  failReason,
   imagesNow,
   listing,
   now,
@@ -16,6 +17,7 @@ import {
   selectorOf,
 } from "../plugins/pharo.ts";
 import type { PharoFields } from "../plugins/pharo.ts";
+import { failMessage, failures } from "../lib/failures.ts";
 import { withEnv } from "./fixture/env.ts";
 
 const tool = (name: string) => `mcp__plugin_pharo-agent_pharo__${name}`;
@@ -56,6 +58,103 @@ test("a Pharo call's detail is what it acts on", () => {
   assert.equal(callDetail(tool("method_search"), { scope: { package: "Kernel" } }), "Kernel");
   assert.equal(callDetail(tool("image_list"), {}), null);
   assert.equal(callDetail("Bash", { command: "ls" }), null);
+});
+
+test("a Pharo call of several targets says why they failed, as far as its answer tells", () => {
+  const why = (...paragraphs: string[]) => failReason(tool("method_compile"), paragraphs.join("\n\n"));
+  const gone = "Class Pear does not exist. Did you mean: Peach.";
+  const variable = (name: string) => `Unable to compile method on Fig: Undeclared variable: ${name}. It is a slot.`;
+  assert.equal(why("Compiled 0 of 2 methods. 2 failed.", gone, gone), "Class Pear does not exist.");
+  assert.equal(
+    why("Compiled 0 of 2 methods. 2 failed.\nWarning for each: slow", variable("a"), variable("b")),
+    "Unable to compile method on Fig: Undeclared variable: a",
+  );
+  // The other tools that take several targets answer alike.
+  assert.equal(
+    why("Got 0 of 2 methods. 2 failed.", "Method Fig>>a does not exist.", "Method Fig>>b does not exist."),
+    "Method Fig>>a does not exist.",
+  );
+  assert.equal(
+    why(
+      "Compiled 0 of 4 methods. 4 failed.",
+      "Unable to compile method on Fig: Missing opener for closer: ]",
+      variable("a"),
+      "The source holds more than one method: b starts another at line 3. Pass each apart.",
+      variable("c"),
+    ),
+    "Unable to compile method on Fig: Missing opener for closer: ] · " +
+      "Unable to compile method on Fig: Undeclared variable: a · 1 other reason",
+  );
+  // Cut in its middle, by a host that says so, and at its end.
+  assert.equal(
+    why("Compiled 0 of 3 methods. 3 failed.", gone, "Unable to com… [90 characters truncated] …", "Unable to"),
+    "Class Pear does not exist. · 2 reasons not known",
+  );
+  assert.equal(
+    why("Compiled 0 of 2 methods. 2 failed.", "Class Pear does not exist. Did you… [90 characters truncated] …"),
+    "Class Pear does not exist. · 1 reason not known",
+  );
+  // A last reason is whole however it ends, and a name may be any word.
+  const syntax = "Unable to compile method on Fig: Missing opener for closer: ]";
+  for (const [told, said] of [
+    [[gone, syntax], `Class Pear does not exist. · ${syntax}`],
+    [[syntax, gone], `${syntax} · Class Pear does not exist.`],
+    [
+      [gone, "Unable to compile method on Fig: Undeclared variable: truncated"],
+      "Class Pear does not exist. · Unable to compile method on Fig: Undeclared variable: truncated",
+    ],
+    [
+      ["Unable to compile method on Fig: Undeclared variable: truncated", gone],
+      "Unable to compile method on Fig: Undeclared variable: truncated · Class Pear does not exist.",
+    ],
+  ] as [string[], string][])
+    assert.equal(why("Compiled 0 of 2 methods. 2 failed.", ...told), said);
+  // A paragraph that holds an empty line is no reason of its own.
+  assert.equal(
+    why("Compiled 0 of 2 methods. 2 failed.", `${variable("a")}\nLine 1:`, "a ^ 1", gone),
+    "Unable to compile method on Fig: Undeclared variable: a · Class Pear does not exist.",
+  );
+  // Nor where the paragraphs are as many as the targets.
+  assert.equal(
+    why("Compiled 0 of 3 methods. 3 failed.", `${variable("a")}\nLine 1:`, "a ^ 1", gone),
+    "Unable to compile method on Fig: Undeclared variable: a · Class Pear does not exist. · 1 reason not known",
+  );
+  assert.equal(
+    why("Compiled 0 of 2 methods. 2 failed.", gone, "Please try again."),
+    "Class Pear does not exist. · 1 reason not known",
+  );
+  // What was done is no reason, nor is what the tool does not say.
+  assert.equal(why("Compiled 1 of 2 methods. 1 failed.", "Created method Fig>>a.", gone), "Class Pear does not exist.");
+  assert.equal(why("Compiled 1 of 2 methods. 1 failed.", "Created method Fig>>a.", "Something else happened."), null);
+  assert.equal(why("Compiled 0 of 2 methods. 2 failed."), null);
+  assert.equal(why("Class Pear does not exist.", "Compiled 0 of 2 methods. 2 failed."), null);
+  assert.equal(failReason("Bash", `Compiled 0 of 1 files. 1 failed.\n\n${gone}`), null);
+});
+
+test("calls that failed for the same reasons have one pattern, however long the names in them", () => {
+  const { failPattern } = failures([pharo]);
+  const names = ["Fig", `Fig${"Tree".repeat(9)}Test`, `Fig${"Tree".repeat(14)}Test`];
+  const patterns = new Set<string>();
+  for (const cls of names)
+    for (let n = 1; n < 110; n++) {
+      const answer = [
+        "Compiled 0 of 4 methods. 4 failed.",
+        `Unable to compile method on ${cls}: Undeclared variable: weight`,
+        `Did not compile ${cls}>>${"t".repeat(n)}, because a critique blocks compiling it:\nline 1: Unused argument`,
+        "Unable to compile method on Fig: Missing opener for closer: ]",
+      ].join("\n\n");
+      const message = failMessage(answer, undefined, (text) => failReason(tool("method_compile"), text));
+      patterns.add(failPattern(message));
+    }
+  const [pattern, ...others] = patterns;
+  assert.deepEqual(others, []);
+  assert.ok(
+    pattern.startsWith(
+      "Compiled N of N methods. N failed. · Unable to compile method on <Class>: Undeclared variable: <name> · " +
+        "Did not compile <Class>>><s",
+    ),
+    pattern,
+  );
 });
 
 test("a Pharo call keeps the image it names", () => {

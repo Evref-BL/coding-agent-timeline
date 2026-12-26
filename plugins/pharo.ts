@@ -12,6 +12,8 @@
 //   that class; FAIL_SUBS: [[pattern, replacement]] that a failure's pattern
 //   goes through after the base's. Patterns are strings read as
 //   lib/text.ts's Pattern reads them.
+// - failReason(name, text): why a call failed, where the first line of its
+//   answer does not say it, or null.
 // - SKIP_DIRS: folders not searched for repositories.
 // - callDetail(name, arguments): the detail a call shows, what it acts on,
 //   or null to leave it to the base's rule.
@@ -101,8 +103,87 @@ export const FAIL_PATTERNS: Record<string, string> = {
     String.raw`Error class)\b|doesNotUnderstand|did not understand|\w>>\w`,
   domain: String.raw`\bno image\b`,
 };
-// A method's class, in `Class>>selector`, varies like a name.
-export const FAIL_SUBS: [string, string][] = [[String.raw`(?<=[ (])[A-Z][A-Za-z0-9]+(?=>>)`, "<Class>"]];
+// A method's class, in `Class>>selector`, varies like a name. So do the class
+// that is not there or was compiled into, the name not declared and the method
+// that a critique blocks, with what the tool suggests of each: as far as the
+// next reason of a message, after a `·`. A long name leaves no room for the
+// words after it: a reason cut in them has the pattern of the whole one.
+export const FAIL_SUBS: [string, string][] = [
+  [String.raw`(?<=[ (])[A-Z][A-Za-z0-9]+(?: class)?(?=>>)`, "<Class>"],
+  [String.raw`(?<=\bClass )[A-Z]\w*( does not exist\.)(?:(?! · ).)*`, String.raw`<Class>\1`],
+  [String.raw`(?<=\bUnable to compile method on )[A-Z]\w*(?: class)?(?=:)`, "<Class>"],
+  [String.raw`(?<=\bUnable to compile method on <Class>: )Undec[a-z ]*…`, "Undeclared variable: <name>"],
+  [String.raw`(?<=\bUndeclared variable: )(?:(?! · ).)+`, "<name>"],
+  [
+    String.raw`(?<=\bDid not compile <Class>>>)\S+, because (?:a critique blocks|N critiques block) (compiling it)(?:(?! · ).)*`,
+    String.raw`<selector>, because critiques block \1`,
+  ],
+  [
+    String.raw`(?<=\bDid not compile <Class>>>)(?!<selector>)[^\s…]+(?: (?:(?! · ).)*)?…`,
+    "<selector>, because critiques block compiling it",
+  ],
+];
+
+// A call given several targets answers one line, `Compiled 0 of 3 methods. 3
+// failed.`, then a paragraph for each target, as a call for it alone answers.
+const BATCH = /^[A-Z][a-z]+ (\d+) of (\d+) \w+\. (\d+) failed\.[ \t]*(?:\n|$)/;
+// How a paragraph that tells a failure opens: another may be what the call
+// did, or lines of a source after an empty one. And the kinds of reasons, of
+// which one is told once.
+const REFUSED = new RegExp(
+  [
+    String.raw`^Unable to .+?:(?: \S|$)`,
+    String.raw`^Did not .+?, because `,
+    String.raw`^The source (?:is|holds|begins) `,
+    String.raw`^The change history records no `,
+    String.raw`^[A-Z][a-z]+ \S+(?: class)? (?:does not exist|already exists)\b`,
+    String.raw`^\S+(?: class)? (?:already names|names the class side|is the class side of) `,
+  ].join("|"),
+);
+const REASONS = [
+  /^[A-Z][a-z]+ \S+(?: class)? does not exist\./,
+  /^Unable to .*: Undeclared variable: \S/,
+  /^Did not .*, because (?:a critique blocks|\d+ critiques block) compiling it:/,
+];
+// What a host writes where it cut an answer, as `… [90 characters truncated] …`.
+const CUT = /(?:…|\.{3}) ?\[?(?:\d+ \w+ )?truncated\b.*/;
+/** How many reasons a message shows, and how much it has room for of them
+ * and of what it says of the others, after its first line. */
+const REASONS_MAX = 2,
+  REASONS_ROOM = 240;
+
+/** Why each target of a call failed, from the paragraphs under its first
+ * line: the kinds of reasons, one of each, and how many targets it reads
+ * none for, as where the answer is cut short. Null for a call of one target,
+ * whose first line says why, and for an answer with no paragraph that does. */
+export function failReason(name: string, text: string): string | null {
+  const head = name.toLowerCase().includes("pharo") ? BATCH.exec(text.replaceAll("\r\n", "\n")) : null;
+  if (!head) return null;
+  const failed = Number(head[3]);
+  const [, ...told] = text.replaceAll("\r\n", "\n").split(/\n[ \t]*\n\s*/);
+  const kinds = new Map<unknown, string>();
+  let known = 0;
+  for (const paragraph of told) {
+    if (known === failed) break;
+    const [line, second] = paragraph.split("\n", 2).map((line) => line.trim());
+    const first = line.replace(CUT, "…");
+    const kind = REASONS.find((r) => r.test(first));
+    // Of a line that was cut, what is left tells a reason of a known kind only.
+    if (!kind && (first !== line || !REFUSED.test(first))) continue;
+    known++;
+    const sentence = first.replace(/\. .*$/s, first.includes(" does not exist. ") ? "." : "");
+    const why = first.endsWith(":") && second ? `${first} ${second}` : sentence;
+    if (!kinds.has(kind ?? sentence)) kinds.set(kind ?? sentence, why);
+  }
+  if (!known) return null;
+  const count = (n: number, what: string) => `${n} ${n === 1 ? what : `${what}s`}`;
+  const shown = [...kinds.values()].slice(0, REASONS_MAX),
+    rest: string[] = [];
+  if (kinds.size > shown.length) rest.push(count(kinds.size - shown.length, "other reason"));
+  if (known < failed) rest.push(`${count(failed - known, "reason")} not known`);
+  const room = Math.floor((REASONS_ROOM - rest.join(" · ").length) / shown.length) - 3;
+  return [...shown.map((why) => brief(why, room)), ...rest].join(" · ");
+}
 export const SKIP_DIRS = ["pharo-local", "images"];
 
 const HOME = os.homedir();
