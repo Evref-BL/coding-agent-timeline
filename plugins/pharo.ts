@@ -106,15 +106,21 @@ export const FAIL_PATTERNS: Record<string, string> = {
 // A method's class, in `Class>>selector`, varies like a name. So do the class
 // that is not there or was compiled into, the name not declared and the method
 // that a critique blocks, with what the tool suggests of each: as far as the
-// next reason of a message, after a `·`.
+// next reason of a message, after a `·`. A long name leaves no room for the
+// words after it: a reason cut in them has the pattern of the whole one.
 export const FAIL_SUBS: [string, string][] = [
   [String.raw`(?<=[ (])[A-Z][A-Za-z0-9]+(?: class)?(?=>>)`, "<Class>"],
   [String.raw`(?<=\bClass )[A-Z]\w*( does not exist\.)(?:(?! · ).)*`, String.raw`<Class>\1`],
   [String.raw`(?<=\bUnable to compile method on )[A-Z]\w*(?: class)?(?=:)`, "<Class>"],
+  [String.raw`(?<=\bUnable to compile method on <Class>: )Undec[a-z ]*…`, "Undeclared variable: <name>"],
   [String.raw`(?<=\bUndeclared variable: )(?:(?! · ).)+`, "<name>"],
   [
     String.raw`(?<=\bDid not compile <Class>>>)\S+, because (?:a critique blocks|N critiques block) (compiling it)(?:(?! · ).)*`,
     String.raw`<selector>, because critiques block \1`,
+  ],
+  [
+    String.raw`(?<=\bDid not compile <Class>>>)(?!<selector>)[^\s…]+(?: (?:(?! · ).)*)?…`,
+    "<selector>, because critiques block compiling it",
   ],
 ];
 

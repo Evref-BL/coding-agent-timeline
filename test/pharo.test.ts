@@ -17,6 +17,7 @@ import {
   selectorOf,
 } from "../plugins/pharo.ts";
 import type { PharoFields } from "../plugins/pharo.ts";
+import { failMessage, failures } from "../lib/failures.ts";
 import { withEnv } from "./fixture/env.ts";
 
 const tool = (name: string) => `mcp__plugin_pharo-agent_pharo__${name}`;
@@ -128,6 +129,32 @@ test("a Pharo call of several targets says why they failed, as far as its answer
   assert.equal(why("Compiled 0 of 2 methods. 2 failed."), null);
   assert.equal(why("Class Pear does not exist.", "Compiled 0 of 2 methods. 2 failed."), null);
   assert.equal(failReason("Bash", `Compiled 0 of 1 files. 1 failed.\n\n${gone}`), null);
+});
+
+test("calls that failed for the same reasons have one pattern, however long the names in them", () => {
+  const { failPattern } = failures([pharo]);
+  const names = ["Fig", `Fig${"Tree".repeat(9)}Test`, `Fig${"Tree".repeat(14)}Test`];
+  const patterns = new Set<string>();
+  for (const cls of names)
+    for (let n = 1; n < 110; n++) {
+      const answer = [
+        "Compiled 0 of 4 methods. 4 failed.",
+        `Unable to compile method on ${cls}: Undeclared variable: weight`,
+        `Did not compile ${cls}>>${"t".repeat(n)}, because a critique blocks compiling it:\nline 1: Unused argument`,
+        "Unable to compile method on Fig: Missing opener for closer: ]",
+      ].join("\n\n");
+      const message = failMessage(answer, undefined, (text) => failReason(tool("method_compile"), text));
+      patterns.add(failPattern(message));
+    }
+  const [pattern, ...others] = patterns;
+  assert.deepEqual(others, []);
+  assert.ok(
+    pattern.startsWith(
+      "Compiled N of N methods. N failed. · Unable to compile method on <Class>: Undeclared variable: <name> · " +
+        "Did not compile <Class>>><s",
+    ),
+    pattern,
+  );
 });
 
 test("a Pharo call keeps the image it names", () => {
