@@ -6,6 +6,8 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+## 0.14.0
+
 - **A range typed on the page is the one it shows.** A range typed within half
   a minute of the one in view was dropped, so that From could stay a minute
   early. A range typed key by key was applied at each key, which could move
@@ -56,6 +58,9 @@ what changed up to 0.12.0.
   a like name, instead of a silent 0.
 - `calls --failed` blanks a secret in a long message before it cuts it. A
   secret at the cut was shown in part.
+
+## 0.13.0
+
 - **`live` serves another page.** It now shows what the agents of this machine
   do at this moment: the sessions and subagents at work, the resources they
   use, the messages between them and the latest calls. See
