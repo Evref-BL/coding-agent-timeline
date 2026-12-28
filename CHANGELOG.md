@@ -11,6 +11,14 @@ what changed up to 0.12.0.
   was open too. Each row's `starts` adds them up, and gives apart the calls
   that ran `alone`, with their seconds in `aloneSecs`. A fast tool whose calls
   are asked many at once no longer reads as a slow one.
+- **`calls` finds the tools that are slow, not those that waited.** `ran`, in
+  the total and in each row, adds up the seconds the calls ran: after the
+  start their host noted, or where it noted none, those that no other call
+  overlaps. `--ran` keeps the calls that ran 30 seconds or more, and `--order`
+  ranks the rows by `calls`, `secs` or `ran`, and the calls listed by `time`,
+  `secs` or `ran`. With `--slow`, the rows are now ranked by `ran`, each with
+  the call that ran longest as its example; `--order secs` ranks them by the
+  whole time.
 
 ## 0.14.0
 

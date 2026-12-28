@@ -40,9 +40,9 @@ coding-agent-timeline calls --failed --by pattern --by tool
 ```
 
 ```json
-{"scope":{…},"total":{"sessions":2,"turns":2,"calls":2,"failed":2,"secs":2,
+{"scope":{…},"total":{"sessions":2,"turns":2,"calls":2,"failed":2,"secs":2,"ran":2,
                       "starts":{"known":0,"unknown":2,"overlapped":0,"alone":2,"aloneSecs":2}},
- "rows":[{"calls":2,"failed":2,"secs":2,"starts":{"known":0,"unknown":2,"overlapped":0,"alone":2,"aloneSecs":2},
+ "rows":[{"calls":2,"failed":2,"secs":2,"ran":2,"starts":{"known":0,"unknown":2,"overlapped":0,"alone":2,"aloneSecs":2},
           "pattern":"Error: no such field: total","tool":"mcp__scales__save",
           "example":"claude:5a1e0002-0000-4000-8000-000000000002/toolu_01save"}]}
 ```
@@ -70,18 +70,21 @@ coding-agent-timeline calls --slow --by tool
 ```
 
 ```json
-{"scope":{…},"total":{"sessions":2,"turns":2,"calls":3,"failed":0,"secs":277.6,
+{"scope":{…},"total":{"sessions":2,"turns":2,"calls":3,"failed":0,"secs":277.6,"ran":46,
                       "starts":{"known":2,"unknown":1,"beforeStart":200.6,"afterStart":42,
                                 "overlapped":31,"alone":0,"aloneSecs":0}},
- "rows":[{"calls":2,"failed":0,"secs":77,
+ "rows":[{"calls":2,"failed":0,"secs":77,"ran":45.8,
           "starts":{"known":1,"unknown":1,"beforeStart":0.2,"afterStart":41.8,"overlapped":31,"alone":0,"aloneSecs":0},
           "tool":"mcp__scales__weigh","example":"claude:5a1e0001-0000-4000-8000-000000000001/toolu_01pears"},
-         {"calls":1,"failed":0,"secs":200.6,"starts":{"known":1,"unknown":0,"beforeStart":200.4,"afterStart":0.2},
+         {"calls":1,"failed":0,"secs":200.6,"ran":0.2,
+          "starts":{"known":1,"unknown":0,"beforeStart":200.4,"afterStart":0.2},
           "tool":"mcp__scales__reset","example":"claude:5a1e0002-0000-4000-8000-000000000002/toolu_01reset"}]}
 ```
 
-`example` is each tool's longest call, by its whole time. The two tools took
-long for different reasons:
+Read `ran` to say which tool is slow, not `secs`: the rows come in its order.
+`secs` holds what the calls waited for, and `ran` only the time they ran.
+`example` is the call of each row that ran longest. The two tools took long
+for different reasons:
 
 - `reset` waited 200.4 seconds before the host noted its start. Its result
   came 0.2 seconds after. A faster `reset` would save nothing. Open the turn
@@ -89,19 +92,18 @@ long for different reasons:
 - One `weigh` started at once, and its result came 41.8 seconds later. That
   is the tool's work, and what the host did around it.
 - The start of the other `weigh` is not known. Other calls of its session
-  overlap 31 of its 35 seconds, so these may be their work, not its own.
+  overlap 31 of its 35 seconds, so these may be their work, not its own. Its
+  `ran` counts the other 4.
 
-`example` is one call, and `starts` adds up all the calls of its row. The
-longest call may have waited, while another call took longer once it started.
-So compare the two before you conclude: open `example` with `show`, and if its
-`afterStart` is much less than the row's, other calls hold the rest. List the
-tool's slow calls to find them, each with its own seconds:
+To leave out the calls that only waited, ask with `--ran` in place of
+`--slow`. To see the calls of one tool, the one that ran longest first, list
+them:
 
 ```sh
-coding-agent-timeline calls --slow --tool mcp__scales__weigh --limit 100
+coding-agent-timeline calls --ran --tool mcp__scales__weigh --order ran
 ```
 
-They come newest first, not longest first.
+To find who waited, rank by the whole time instead, with `--slow --order secs`.
 
 ## Find what fills the context
 
@@ -112,9 +114,9 @@ coding-agent-timeline calls --sizes --by tool --limit 1
 ```
 
 ```json
-{"scope":{…},"total":{"sessions":2,"turns":2,"calls":14,"failed":0,"secs":31.2,
+{"scope":{…},"total":{"sessions":2,"turns":2,"calls":14,"failed":0,"secs":31.2,"ran":31.2,
                       "sizes":{"answers":14,"median":310,"max":48210,"sum":61044}},
- "rows":[{"calls":9,"failed":0,"secs":20.4,"sizes":{"answers":9,"median":290,"max":48210,"sum":52100},
+ "rows":[{"calls":9,"failed":0,"secs":20.4,"ran":20.4,"sizes":{"answers":9,"median":290,"max":48210,"sum":52100},
           "tool":"mcp__scales__weigh","example":"claude:5a1e0001-0000-4000-8000-000000000001/toolu_01pears"}],"more":3}
 ```
 
@@ -146,7 +148,7 @@ coding-agent-timeline calls --tool Bash --args "weigh pears" --limit 5
 ```
 
 ```json
-{"scope":{…},"total":{"sessions":1,"turns":1,"calls":1,"failed":0,"secs":3.2},
+{"scope":{…},"total":{"sessions":1,"turns":1,"calls":1,"failed":0,"secs":3.2,"ran":3.2},
  "calls":[{"ref":"claude:5a1e0001-0000-4000-8000-000000000001/toolu_01run","t":"2026-12-14T09:20:00+00:00",
            "tool":"Bash","about":"Weigh the pears on the test scales",
            "args":"…=/work/shop/scales ./weigh.sh --kind pears --unit gram --out $S/pears.json | tail -5","secs":3.2}]}

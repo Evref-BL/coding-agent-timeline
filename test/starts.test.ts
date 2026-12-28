@@ -217,6 +217,7 @@ function sameTotals(got: NonNullable<CallsAnswer["total"]> | NonNullable<CallsAn
   const some = untold.length > 0;
   same(got.starts?.overlapped, some ? sum("overlapped", untold) : undefined, "seconds others overlap");
   assert.equal(got.starts?.alone, some ? alone.length : undefined, "calls no other overlaps");
+  same(got.ran, sum("after", known) + sum("secs", untold) - sum("overlapped", untold), "seconds they ran");
   same(got.starts?.aloneSecs, some ? sum("secs", alone) : undefined, "their seconds");
 }
 
@@ -297,8 +298,12 @@ describe("the calls of seeded interleavings", () => {
           row,
           of.map(([, r]) => r),
         );
-        // A row of slow calls names its longest, which opens the evidence.
-        const longest = of.reduce((a, b) => (b[1].secs! > a[1].secs! ? b : a));
+        // A row of slow calls names the one that ran longest, which opens
+        // the evidence; of two that ran as long, the longest.
+        const ran = (r: Raw) => r.after ?? (r.secs ?? 0) - (r.overlapped ?? 0);
+        const longest = of.reduce((a, b) =>
+          (ran(b[1]) - ran(a[1]) || (b[1].secs ?? 0) - (a[1].secs ?? 0)) > 0 ? b : a,
+        );
         assert.equal(row.example, flags[0] === "--slow" ? `claude:${longest[0]}` : undefined);
       }
     }
@@ -423,6 +428,91 @@ describe("a call whose start is not known", () => {
           total!.starts![k],
           k,
         );
+  });
+});
+
+describe("the calls that ran long", () => {
+  const sid = sidOf(930);
+  let home: string;
+  before(() => {
+    home = path.join(tmp, "ran");
+    const at = (s: number) => new Date(Date.UTC(2026, 11, 11, 9) + s * 1000).toISOString();
+    const s = session(sid, shop).prompt(at(-10), "Weigh the plums");
+    const noted = (t: number, id: string, tool: string, waited: number, ran: number) =>
+      s
+        .call(at(t), id, tool, {})
+        .started(at(t + waited), id, tool)
+        .result(at(t + waited + ran), id, "7 kg");
+    // export: often and long, but it waits; weigh: seldom, and it works.
+    for (const n of [0, 1, 2]) noted(200 * n, `toolu_export${n}`, "mcp__scales__export", 100 + n, 0.5);
+    noted(1000, "toolu_weigh", "mcp__scales__weigh", 1, 40);
+    // check, with no start noted: one whose time others share, and one alone.
+    noted(2000, "toolu_long", "mcp__scales__weigh", 0, 90);
+    s.ran(at(2005), "toolu_shared", "mcp__scales__check", {}, "even", { secs: 80 });
+    s.ran(at(3000), "toolu_alone", "mcp__scales__check", {}, "even", { secs: 35 });
+    // Neither a wait for the person nor for a subagent is a tool's work.
+    s.ran(at(4000), "toolu_ask", "AskUserQuestion", { questions: [] }, "yes", { secs: 300 });
+    s.ran(at(5000), "toolu_agent", "Agent", { prompt: "Weigh one" }, "1 kg", { secs: 300 });
+    put(fileIn(home, sid), s.lines);
+  });
+  const of = (...args: string[]) => answered<CallsAnswer>(home, ["calls", "--all", ...args]);
+  const ids = (a: CallsAnswer) => a.calls!.map((c) => c.ref.split("/toolu_")[1]);
+  const rows = (a: CallsAnswer) => a.rows!.map((r) => [r.tool!.split("__").at(-1), r.calls, r.secs, r.ran]);
+
+  test("are kept apart from those that waited, by --ran", () => {
+    assert.deepEqual(ids(of("--slow")), ["alone", "shared", "long", "weigh", "export2", "export1", "export0"]);
+    assert.deepEqual(ids(of("--ran")), ["alone", "long", "weigh"]);
+    const a = of("--ran", "--by", "tool");
+    assert.deepEqual(rows(a), [
+      ["weigh", 2, 131, 130],
+      ["check", 1, 35, 35],
+    ]);
+    assert.equal(a.total!.ran, 165);
+  });
+
+  test("rank the rows of slow calls, each with the one that ran longest", () => {
+    const a = of("--slow", "--by", "tool");
+    assert.deepEqual(rows(a), [
+      ["weigh", 2, 131, 130],
+      ["check", 2, 115, 35],
+      ["export", 3, 304.5, 1.5],
+    ]);
+    assert.deepEqual(
+      a.rows!.map((r) => r.example!.split("/toolu_")[1]),
+      ["long", "alone", "export2"],
+    );
+    assert.equal(a.total!.ran, 166.5);
+  });
+
+  test("rank any rows and calls, as --order asks", () => {
+    const tools = (...args: string[]) => rows(of("--by", "tool", "--tool", "mcp__*", ...args)).map(([t]) => t);
+    assert.deepEqual(tools(), ["export", "check", "weigh"]);
+    assert.deepEqual(tools("--order", "calls"), tools());
+    assert.deepEqual(tools("--order", "secs"), ["export", "weigh", "check"]);
+    assert.deepEqual(tools("--order", "ran"), ["weigh", "check", "export"]);
+    assert.deepEqual(tools("--slow", "--order", "calls"), ["export", "check", "weigh"]);
+    const calls = (order: string) => ids(of("--slow", "--order", order, "--limit", "3"));
+    assert.deepEqual(calls("time"), ["alone", "shared", "long"]);
+    assert.deepEqual(calls("secs"), ["export2", "export1", "export0"]);
+    assert.deepEqual(calls("ran"), ["long", "weigh", "alone"]);
+    // Times stay in order.
+    const hours = of("--by", "hour", "--order", "ran").rows!.map((r) => r.hour);
+    assert.deepEqual(
+      hours,
+      hours.toSorted((a, b) => (a! < b! ? -1 : 1)),
+    );
+    for (const [args, takes] of [
+      [["--by", "tool", "--order", "time"], "calls, secs, ran"],
+      [["--order", "calls"], "time, secs, ran"],
+    ] as const) {
+      const r = spawnSync(process.execPath, [...NODE, BIN, "calls", "--all", ...args], {
+        cwd: shop,
+        encoding: "utf8",
+        env: { ...env, CLAUDE_CONFIG_DIR: home },
+      });
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr + r.stdout, new RegExp(`--order takes ${takes}`));
+    }
   });
 });
 
@@ -641,7 +731,7 @@ describe("a slow call's evidence", () => {
     assert.equal(wrote.records, held.length);
   });
 
-  test("the longest call may have waited while another worked: the row and the calls listed tell both", () => {
+  test("the longest call may have waited while another worked: the row names the one that worked", () => {
     const home = path.join(tmp, "which"),
       sid = sidOf(909),
       tool = "mcp__scales__weigh";
@@ -696,12 +786,15 @@ describe("a slow call's evidence", () => {
         calls: 5,
         failed: 0,
         secs: 201.2,
+        ran: 139.5,
         starts: { known: 2, unknown: 3, beforeStart: 61.7, afterStart: 40.5, overlapped: 0, alone: 3, aloneSecs: 99 },
         tool,
-        example: `claude:${sid}/toolu_waited`,
+        example: `claude:${sid}/toolu_worked`,
       },
     ]);
-    // Alone, the example is a wait; the calls listed name the one that worked.
+    // Ranked by their whole time, the example is a wait.
+    const whole = answered<CallsAnswer>(home, ["calls", "--all", "--slow", "--by", "tool", "--order", "secs"]);
+    assert.equal(whole.rows![0].example, `claude:${sid}/toolu_waited`);
     const { calls } = answered<CallsAnswer>(home, ["calls", "--all", "--slow", "--tool", tool]);
     assert.deepEqual(
       Object.fromEntries(
@@ -728,9 +821,10 @@ describe("a slow call's evidence", () => {
       env: { ...env, CLAUDE_CONFIG_DIR: home, PATH: fixturePath() },
     });
     assert.equal(made.status, 0, made.stderr);
+    // Its calls overlap as they do in the transcripts, to the second.
     const [paged] = answered<CallsAnswer>(home, ["calls", "--page", file, "--slow", "--by", "tool"]).rows!;
     assert.deepEqual(paged.starts, { known: 0, unknown: 5, overlapped: 64, alone: 3, aloneSecs: 99 });
-    assert.equal(paged.example, `claude:${sid}/toolu_waited`);
+    assert.equal(paged.example, `claude:${sid}/toolu_twice`);
   });
 
   test("slow calls counted by pattern name their longest call, failed or not", () => {

@@ -465,7 +465,7 @@ coding-agent-timeline calls --tool bash --args grep --all --since 2026-11-01
 ```
 
 ```json
-{"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5},
+{"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5,"ran":60.1},
  "calls":[{"ref":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_a09","t":"2026-11-02T10:12:00+01:00",
            "tool":"Bash","args":"grep -rn total lib/","secs":0.4}, …],
  "more":31}
@@ -526,7 +526,8 @@ between them:
   page shows of a call.
 
 `total` counts the sessions and turns in the
-time asked for, and the calls kept, their failures and seconds. The current
+time asked for, and the calls kept, their failures, their seconds and those
+they [ran](#which-tools-are-slow). The current
 turn of the session asking, the question itself, is left out, here and in
 `prs`. A call's
 seconds run from it to its result: calls made at once each count theirs,
@@ -577,8 +578,32 @@ Here a tool looks slow, with 23 seconds a call. The calls that ran alone took
 less than 2 seconds each. The others were asked at once:
 
 ```json
-{"calls":2400,"failed":15,"secs":56000,
+{"calls":2400,"failed":15,"secs":56000,"ran":3000,
  "starts":{"known":0,"unknown":2400,"overlapped":53000,"alone":350,"aloneSecs":570},"tool":"mcp__scales__check"}
+```
+
+### Which tools are slow
+
+`secs` holds what a call waited for, so it does not say which tool is slow.
+`ran`, in `total` and in each row, adds up the seconds the calls ran:
+
+- `afterStart`, where the host noted the start;
+- else the seconds that no other call of the session overlaps: `secs` without
+  `overlapped`. That is the least that may be the tool's own work. A tool that
+  is always asked together with others may have worked for longer.
+
+`--ran` keeps the calls that ran 30 seconds or more, and `--order ran` ranks
+the rows or the calls listed by it:
+
+```sh
+coding-agent-timeline calls --ran --by tool
+```
+
+```json
+{"scope":{…},"total":{"sessions":2,"turns":2,"calls":1,"failed":0,"secs":42,"ran":41.8,"starts":{…}},
+ "rows":[{"calls":1,"failed":0,"secs":42,"ran":41.8,
+          "starts":{"known":1,"unknown":0,"beforeStart":0.2,"afterStart":41.8},
+          "tool":"mcp__scales__weigh","example":"claude:5a1e0001-…/toolu_01pears"}]}
 ```
 
 [Finding what failed and what took long](investigating.md) shows them in use.
@@ -593,7 +618,7 @@ less than 2 seconds each. The others were asked at once:
 
   ```json
   {"scope":{…},"note":"no call read here is of a tool named weigh; like it: mcp__scales__weigh",
-   "total":{"sessions":0,"turns":0,"calls":0,"failed":0,"secs":0},"calls":[]}
+   "total":{"sessions":0,"turns":0,"calls":0,"failed":0,"secs":0,"ran":0},"calls":[]}
   ```
 
 - `--args WORDS` keeps the calls whose arguments hold every word, matched as
@@ -608,7 +633,14 @@ less than 2 seconds each. The others were asked at once:
 - `--check KIND` keeps the checks of that kind; given again, of either.
 - `--slow` keeps the slow calls: 30 seconds or more until their result,
   and neither a question to the person, a call the person declined, nor a
-  call that waits for subagents.
+  call that waits for subagents. A fast tool whose calls waited is among
+  them.
+- `--ran` keeps those of them that [ran](#which-tools-are-slow) 30 seconds or
+  more.
+- `--order ORDER` ranks the rows by `calls`, `secs` or `ran`, the most first:
+  by `ran` with `--slow` or `--ran`, else by `calls`. Times counted by stay in
+  order. It ranks the calls listed by `time`, the newest first, which is the
+  default, or by `secs` or `ran`.
 - `--sizes` also says how large the tools' answers were, in characters of
   text, as the agent was given them: `size` for a call, and for the total and
   each row counted, `sizes`, with the number of `answers`, their `median`,
@@ -625,16 +657,16 @@ less than 2 seconds each. The others were asked at once:
   reference), `project`, `failure` (the class), `pattern` (the message
   without its names and numbers) or `check` (its kind); given twice, by
   both, as `--by day --by tool`. A call that did not fail counts under
-  `ok`, and a call that is no check under `none`. With `--slow`, each row has
-  `example`, its longest call's reference, the wait before its start
-  included, which `show` opens; with
-  `--sizes` alone, it is the call of the largest answer; without either, a
-  row by pattern has its newest failed call's. Times come in order, the rest
-  the most calls first:
+  `ok`, and a call that is no check under `none`. A row's `example` is the
+  reference of one of its calls, which `show` opens. Ranked by `ran`, it is
+  the call that ran longest; ranked by `secs`, or with `--slow`, the call with
+  the most `secs`; else, with `--sizes`, the call of the largest answer; else
+  a row by pattern has its newest failed call. Times come in order, the rest
+  as `--order` says:
 
   ```json
-  {"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5},
-   "rows":[{"day":"2026-11-02","tool":"Bash","calls":30,"failed":2,"secs":50.1}, …]}
+  {"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5,"ran":60.1},
+   "rows":[{"calls":30,"failed":2,"secs":50.1,"ran":47,"day":"2026-11-02","tool":"Bash"}, …]}
   ```
 
 - `--split TIME` answers each side of a time apart, `before` and `after`,
@@ -643,8 +675,8 @@ less than 2 seconds each. The others were asked at once:
 
   ```json
   {"scope":{"all":true,"sessions":7},"split":"2026-12-06T10:54:00+01:00",
-   "before":{"sessions":39,"turns":870,"calls":8802,"failed":0,"secs":0,"rows":[{"tool":"Bash","calls":8802,…}]},
-   "after":{"sessions":2,"turns":35,"calls":940,"failed":0,"secs":0,"rows":[…]}}
+   "before":{"sessions":39,"turns":870,"calls":8802,"failed":0,"secs":0,"ran":0,"rows":[{"tool":"Bash","calls":8802,…}]},
+   "after":{"sessions":2,"turns":35,"calls":940,"failed":0,"secs":0,"ran":0,"rows":[…]}}
   ```
 
 - `--limit N` keeps N calls (default 20) or rows (default 50); `more` counts

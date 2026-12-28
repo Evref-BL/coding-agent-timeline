@@ -95,6 +95,8 @@ than an optional field, a type of record or a value is a new major version.
   by the session, the agent and the call's id once all is read, as
   `lib/starts.ts` does. A call without one, or with one that its records
   contradict, has a wait that is not known, never 0.
+  `lib/overlaps.ts` says how much of it other calls of its session overlap:
+  it is given every call read, before any filter.
 - A line that is no JSON, a record of a type it does not know, one with no
   time, a transcript it cannot open: the read goes on, its coverage says
   so, and the build's log counts them. The records it leaves knowingly are

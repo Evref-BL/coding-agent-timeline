@@ -203,6 +203,12 @@ export interface CallsOptions extends Scope {
   checks?: readonly string[];
   /** Slow calls only: SLOW_CALL seconds or more, of an agent's own work. */
   slow?: boolean;
+  /** Only the calls that ran SLOW_CALL seconds or more, of an agent's own
+   * work: see `ranOf`. */
+  ran?: boolean;
+  /** What ranks the rows, `calls`, `secs` or `ran`, or the calls listed,
+   * `time`, `secs` or `ran`. */
+  order?: string;
   /** How large what the tools answered was, too. */
   sizes?: boolean;
   by?: readonly string[];
@@ -229,6 +235,10 @@ export const DIMS = [
 ] as const;
 export type Dim = (typeof DIMS)[number];
 const TIMES = new Set<Dim>(["day", "week", "hour"]);
+/** What calls ranks its rows by, and the calls it lists; times counted by
+ * stay in order. */
+export const ROW_ORDERS = ["calls", "secs", "ran"] as const;
+export const LIST_ORDERS = ["time", "secs", "ran"] as const;
 
 /** A call, with its reference, when it was made, its tool, what the agent
  * said it is for, its arguments in short, or what of them the words asked
@@ -274,14 +284,16 @@ export interface Sizes {
 }
 
 /** The calls of one value of each dimension counted by: how many, how many
- * failed, and their seconds, each call's from it to its result, and those
- * before and after the starts their hosts noted, or that others overlap; their answers' sizes where
- * asked for; of slow calls, its longest; else, with sizes, the one with the
+ * failed, their seconds, each call's from it to its result, those they ran,
+ * and those before and after the starts their hosts noted, or that others overlap; their answers' sizes where
+ * asked for; its longest call where they are slow or ranked by seconds, or
+ * the one that ran longest where ranked so; else, with sizes, the one with the
  * largest answer; else, counted by a pattern, its newest call. */
 export type CallRow = { [d in Dim]?: string } & {
   calls: number;
   failed: number;
   secs: number;
+  ran: number;
   starts?: Starts;
   sizes?: Sizes;
   example?: string;
@@ -289,13 +301,15 @@ export type CallRow = { [d in Dim]?: string } & {
 
 /** What a span holds: its sessions, its turns, the calls asked for, the
  * failed among them and their seconds, each call's own: those of calls made
- * at once overlap, and are no time on the clock. */
+ * at once overlap, and are no time on the clock; and those they ran, as
+ * `ranOf` says. */
 export interface Totals {
   sessions: number;
   turns: number;
   calls: number;
   failed: number;
   secs: number;
+  ran: number;
   starts?: Starts;
   sizes?: Sizes;
 }
@@ -392,6 +406,10 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   // A check's kind costs a read of its command: read for every call only
   // where it filters or counts them.
   const needsCheck = kinds.length > 0 || dims.includes("check");
+  // Slow calls lead to what took long: the rows that ran the longest first.
+  const order = dims.length
+    ? oneOf(ROW_ORDERS, o.order, "order", o.slow || o.ran ? "ran" : "calls")
+    : oneOf(LIST_ORDERS, o.order, "order", "time");
   const limit = o.limit ?? (dims.length ? 50 : 20);
   const inTime = inTimeOf(o);
   if (o.sizes && o.page !== undefined)
@@ -483,18 +501,19 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     );
     const ids = new Set(got.sessions.map((s) => s.id));
     const why = whyOf(plugins);
-    const kept = all.filter(
+    const asked = all.filter(
       (c) =>
         ids.has(c.holder) &&
         (!o.failed || c.error) &&
-        (!o.slow || (slow(c) && !(c.error && why.failure(c) === "declined"))) &&
+        (!(o.slow || o.ran) || (slow(c) && !(c.error && why.failure(c) === "declined"))) &&
         !asking.asks(c.holder, c.t),
     );
     // A start may stand before its call, or after its result.
-    for (const c of kept) {
+    for (const c of asked) {
       c.split = starts.of(c);
       if (c.end !== null && !c.split) c.overlapped = overlaps.of({ ...c, end: c.end });
     }
+    const kept = o.ran ? asked.filter((c) => ranOf(c) >= SLOW_CALL) : asked;
     const keptTurns = turns.filter((t) => ids.has(t.holder) && !asking.asks(t.holder, t.t));
     const note = match?.note();
     const base = { scope: scopeOf(got, o), ...(note && { note }), ...unreadableOf(got) };
@@ -509,18 +528,18 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
           limit,
           project,
           why,
-          o,
+          { ...o, order },
         );
       return { ...base, split: stamp(at), before: side(true), after: side(false) };
     }
     const total = totalsOf(kept, keptTurns);
     if (dims.length) {
-      const { rows, more } = callRows(kept, dims, limit, project, why, o);
+      const { rows, more } = callRows(kept, dims, limit, project, why, { ...o, order });
       return { ...base, total, rows, ...(more && { more }) };
     }
-    const newest = kept.sort((a, b) => b.t - a.t).slice(0, limit);
-    const repeats = inputsOf(newest, found, work, o.plugins ?? [], o.page !== undefined);
-    const lines = newest.map((c): CallLine => {
+    const listed = kept.sort((a, b) => measureOf(order)(b) - measureOf(order)(a) || b.t - a.t).slice(0, limit);
+    const repeats = inputsOf(listed, found, work, o.plugins ?? [], o.page !== undefined);
+    const lines = listed.map((c): CallLine => {
       const r = repeats.get(c);
       const args = c.input == null ? "" : argsFound(redact, c.tool, c.input, queries);
       const about = aboutOf(redact, c.input, args);
@@ -550,6 +569,20 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
  * the agent's own work, not a wait for the person or for subagents. A call
  * the person declined waited for them too; its class tells it. */
 const slow = (c: Call) => c.end !== null && c.end - c.t >= SLOW_CALL && !c.waits && kindOf(c.tool) !== 2;
+
+/** The seconds a call took until its result; 0 where it has none. */
+const tookOf = (c: Call) => (c.end === null ? 0 : c.end - c.t);
+
+/** The seconds a call ran, as far as its records tell: from the start its
+ * host noted, else those that no other call of its session overlaps, which
+ * are the least that may be its own. */
+const ranOf = (c: Call) => (c.end === null ? 0 : (c.split?.afterStart ?? tookOf(c) - (c.overlapped ?? 0)));
+
+type Order = (typeof ROW_ORDERS)[number] | (typeof LIST_ORDERS)[number];
+/** What one call counts for in an order. */
+const measureOf = (order: Order): ((c: Call) => number) =>
+  order === "secs" ? tookOf : order === "ran" ? ranOf : order === "time" ? (c) => c.t : () => 1;
+const sumOf = (list: Call[], measure: (c: Call) => number) => list.reduce((n, c) => n + measure(c), 0);
 
 /** What a listed call repeats: the reference of the failed call it makes
  * again, its attempt, and whether anything was edited between. */
@@ -670,7 +703,8 @@ function totalsOf(list: Call[], turns: { holder: string }[]): Totals {
     turns: turns.length,
     calls: list.length,
     failed: list.filter((c) => c.error).length,
-    secs: secs(list.reduce((n, c) => n + (c.end === null ? 0 : c.end - c.t), 0)),
+    secs: secs(sumOf(list, tookOf)),
+    ran: secs(sumOf(list, ranOf)),
     ...(starts && { starts }),
     ...(sizes && { sizes }),
   };
@@ -689,14 +723,14 @@ function sizesOf(list: Call[]): Sizes | null {
 }
 
 /** The calls counted by each value of `dims`: times in order, the others
- * by how many calls each holds, the most first. */
+ * ranked by `order`, the most first. */
 function callRows(
   list: Call[],
   dims: Dim[],
   limit: number,
   project: (sid: string) => string,
   why: Why,
-  { slow, sizes }: Pick<CallsOptions, "slow" | "sizes">,
+  { slow, sizes, order }: RowsAsked,
 ): { rows: CallRow[]; more: number } {
   const keyOf = (d: Dim, c: Call): string => {
     switch (d) {
@@ -725,32 +759,34 @@ function callRows(
     }
   };
   const byPattern = dims.includes("pattern");
-  // A row holds its counts first, then its values; then the longest of slow
-  // calls, else the largest answer's where sizes are asked for, else, counted
-  // by a pattern, the newest of its failed ones.
+  // A row holds its counts first, then its values; then the call that ran or
+  // took the longest where they are ranked so or slow, else the largest
+  // answer's where sizes are asked for, else, counted by a pattern, the
+  // newest of its failed ones.
+  const long = order === "ran" ? ranOf : slow || order === "secs" ? tookOf : null;
+  const longer = (c: Call, than: Call | null, by: (c: Call) => number) =>
+    c.end !== null && (than === null || (by(c) - by(than) || tookOf(c) - tookOf(than)) > 0);
   const row = (keys: string[], calls: Call[]): CallRow => {
     let failed = 0,
-      took = 0,
       shown: Call | null = null;
-    const length = (c: Call | null) => (c === null || c.end === null ? -Infinity : c.end - c.t);
     for (const c of calls) {
       if (c.error) failed += 1;
       if (
-        slow
-          ? length(c) > length(shown)
+        long
+          ? longer(c, shown, long)
           : sizes
             ? (c.size ?? -1) > (shown?.size ?? -1)
             : byPattern && c.error && c.t >= (shown?.t ?? -Infinity)
       )
         shown = c;
-      if (c.end !== null) took += c.end - c.t;
     }
     const starts = startsOf(calls),
       large = sizesOf(calls);
     const r: CallRow = {
       calls: calls.length,
       failed,
-      secs: secs(took),
+      secs: secs(sumOf(calls, tookOf)),
+      ran: secs(sumOf(calls, ranOf)),
       ...(starts && { starts }),
       ...(large && { sizes: large }),
     };
@@ -762,11 +798,14 @@ function callRows(
     keyOf,
     times: TIMES,
     when: (c) => c.t,
-    measure: (calls) => calls.length,
+    measure: (calls) => sumOf(calls, measureOf(order)),
     row,
   });
   return { rows, more };
 }
+
+/** What the rows' examples and ranks follow. */
+type RowsAsked = Pick<CallsOptions, "slow" | "sizes"> & { order: Order };
 
 /** One side of a split: its totals and its rows. */
 function sideOf(
@@ -776,7 +815,7 @@ function sideOf(
   limit: number,
   project: (sid: string) => string,
   why: Why,
-  asked: Pick<CallsOptions, "slow" | "sizes">,
+  asked: RowsAsked,
 ): Side {
   const { rows, more } = callRows(list, dims, limit, project, why, asked);
   return { ...totalsOf(list, turns), rows, ...(more && { more }) };

@@ -37,7 +37,7 @@ coding-agent-timeline show claude:6f0c…/toolu_01X…   # the prompt, answer an
 coding-agent-timeline calls --args "docker run"      # the commands that hold these words; show gives one whole
 coding-agent-timeline events --kind tools-lost       # which tools the host took away from an agent, and when
 coding-agent-timeline calls --failed --by pattern    # what failed, by its message, each with its newest call
-coding-agent-timeline calls --slow --by tool         # what took long, before and after each call started
+coding-agent-timeline calls --ran --by tool          # which tools are slow, without what their calls waited for
 coding-agent-timeline files --file lib/store.ts      # the sessions that changed a file, and what they read first
 coding-agent-timeline cost --since 2026-12-05        # what the work cost
 coding-agent-timeline cost --all --filter host:codex # what the Codex threads cost

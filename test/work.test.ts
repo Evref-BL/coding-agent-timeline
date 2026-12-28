@@ -228,7 +228,7 @@ describe("calls", () => {
     // A fork's copies of its parent's calls count once, as its parent's.
     // The hosts noted no start: how long each waited is not known, not 0.
     const starts = { known: 0, unknown: 11, overlapped: 10, alone: 10, aloneSecs: 20 };
-    assert.deepEqual(a.total, { sessions: 3, turns: 4, calls: 11, failed: 2, secs: 200, starts });
+    assert.deepEqual(a.total, { sessions: 3, turns: 4, calls: 11, failed: 2, secs: 200, ran: 190, starts });
     assert.equal(a.calls![0].args, "3 + 4");
   });
 
