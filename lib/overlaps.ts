@@ -1,7 +1,7 @@
 // How much of a call's seconds other calls of its session overlap. Where no
 // start is noted, that says how much of them the call may not have used
 // itself: it does not say that the call waited, nor for what.
-import { kindOf } from "./calls.ts";
+import { onlyWaits } from "./calls.ts";
 import type { SourceRecord } from "./sources.ts";
 
 /** A call with a result, by its agent and id. */
@@ -19,8 +19,9 @@ interface Spans {
 }
 
 /** The calls read of each session, whatever a filter keeps of them. A call
- * that waits for subagents overlaps all they do, and one without a result
- * has no known end: neither counts as another call. */
+ * that only waits, as for a subagent or for the calls a script makes,
+ * overlaps all that they do, and one without a result has no known end:
+ * neither counts as another call. */
 export class Overlaps {
   private readonly open = new Map<string, Map<string, { t: number; end: number | null }>>();
   private readonly sorted = new Map<string, Spans>();
@@ -28,7 +29,7 @@ export class Overlaps {
   /** Takes a call, or a result; any other record says nothing here. */
   see(r: SourceRecord): void {
     if (r.type === "call") {
-      if (r.id === null || r.name === null || r.t === null || kindOf(r.name) === 2) return;
+      if (r.id === null || r.name === null || r.t === null || onlyWaits(r.name, r.input)) return;
       let calls = this.open.get(r.session);
       if (!calls) this.open.set(r.session, (calls = new Map()));
       const key = `${r.agent}\0${r.id}`;

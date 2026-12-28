@@ -96,6 +96,16 @@ export function waitsForUser(name: string, inp: unknown): boolean {
   return ASKS.has(name) || (name === "mcp__ccd_session__start_session" && isDict(inp) && inp.initiation === "offer");
 }
 
+// Codex's exec runs a script, and wait waits for one that still runs: what
+// takes long in it is the calls it makes, each told as a call of its own.
+const RUNNERS = new Set(["exec", "wait"]);
+
+/** Whether a call only waits, for the user, for subagents or for calls told
+ * apart: while it is open, it does no work of its own that another call would
+ * wait behind. */
+export const onlyWaits = (name: string, inp: unknown) =>
+  RUNNERS.has(name) || kindOf(name) === 2 || waitsForUser(name, inp);
+
 /** The base's kind of a call; a plugin's kind, given in the page, wins. */
 export function kindOf(name: string): number {
   const n = name.toLowerCase();

@@ -559,8 +559,12 @@ the call's seconds are also told in two:
   result. It does not say that the call waited. It says that these seconds may
   be the other calls' work, and that only the rest is surely not.
   - Every other call of the session counts, its subagents' too, also those that
-    a filter or a time leaves out. Three do not: a call that waits for
-    subagents, a call without a result, and a call of another session.
+    a filter or a time leaves out, but not those of another session, nor a
+    call without a result.
+  - A call that only waits does not count either: for subagents, for the
+    person's answer, or, in Codex, for the calls that a script makes. `exec`
+    runs that script and `wait` waits for it. Each call that the script makes
+    counts itself.
   - A page holds the time of a call to the second. There, a call may seem to
     overlap the one before it by less than a second.
 - `total` and each row have `starts`, for the calls with a result:

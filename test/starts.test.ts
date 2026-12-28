@@ -11,6 +11,7 @@ import { after, before, describe, test } from "node:test";
 import type { ResolveAnswer, TurnAnswer } from "../lib/access.ts";
 import { STEPS } from "../lib/retrospective.ts";
 import type { CallsAnswer } from "../lib/work.ts";
+import { Rollout, meta, write as writeThread } from "./fixture/codex.ts";
 import { fixturePath, homeIn } from "./fixture/env.ts";
 import { folderOf, put, session, write } from "./fixture/make.ts";
 import type { Line } from "./fixture/make.ts";
@@ -416,6 +417,82 @@ describe("a call whose start is not known", () => {
       },
       { known: 0, unknown: 5, overlapped: 365, alone: 1, aloneSecs: 200 },
     ]);
+  });
+
+  test("does not count the script that makes it, the wait for that script, nor a question to the person", () => {
+    const at = (s: number) => new Date(Date.UTC(2026, 11, 11, 9) + s * 1000).toISOString();
+    const codex = path.join(tmp, "nested-codex"),
+      claude = path.join(tmp, "nested-claude"),
+      thread = "019b0000-0000-7000-8000-00000000cafe";
+    const weighs = (id: string, from: number, to: number) =>
+      [
+        at(to),
+        "turn-1",
+        {
+          type: "McpToolCall",
+          id: `exec-${id}`,
+          server: "scales",
+          tool: "weigh",
+          arguments: {},
+          status: "completed",
+          result: { content: [{ type: "text", text: "7 kg" }] },
+        },
+        at(from),
+      ] as const;
+    const r = new Rollout(thread)
+      .add(at(0), "session_meta", meta(thread, at(0), shop))
+      .add(at(1), "turn_context", { turn_id: "turn-1", cwd: shop, model: "gpt-5.5", effort: "high" })
+      .event(at(1), { type: "task_started", turn_id: "turn-1" })
+      .user(at(2), "Weigh the pears", "msg_1")
+      // A script that makes one call; one that the agent waits for; and one
+      // that makes two at once.
+      .call(at(10), "call_1", "exec", {})
+      .done(...weighs("one", 11, 111))
+      .output(at(112), "call_1", "done")
+      .call(at(200), "call_2", "exec", {})
+      .output(at(210), "call_2", "still running")
+      .call(at(211), "call_3", "wait", {})
+      .done(...weighs("two", 201, 300))
+      .output(at(301), "call_3", "done")
+      .call(at(400), "call_4", "exec", {})
+      .done(...weighs("three", 401, 441))
+      .done(...weighs("four", 411, 451))
+      .output(at(452), "call_4", "done");
+    writeThread(codex, thread, at(0), r.lines, false);
+    // A question that stays open while a subagent works.
+    const asking = sidOf(922);
+    const s = session(asking, shop).prompt(at(-10), "Weigh the plums");
+    s.call(at(500), "toolu_ask", "AskUserQuestion", { questions: [] });
+    s.result(at(600), "toolu_ask", "Yes");
+    put(fileIn(claude, asking), s.lines);
+    put(
+      path.join(claude, "projects", folderOf(shop), asking, "subagents", "agent-a1.jsonl"),
+      session(asking, shop, { tag: "s" })
+        .prompt(at(501), "Weigh one", { isSidechain: true, agentId: "a1" })
+        .ran(at(510), "toolu_sub", "mcp__scales__weigh", {}, "7 kg", {
+          secs: 50,
+          sidechain: true,
+          extra: { agentId: "a1" },
+        }).lines,
+    );
+    const asks = (...args: string[]) =>
+      answered<CallsAnswer>(claude, ["calls", "--all", ...args], { CODEX_HOME: codex });
+    const told = asks("--limit", "50").calls!.map((c) => [c.ref.split("/").at(-1), [c.secs, c.overlapped]]);
+    assert.deepEqual(Object.fromEntries(told), {
+      "exec-one": [100, undefined],
+      "exec-two": [99, undefined],
+      "exec-three": [40, 30],
+      "exec-four": [40, 30],
+      // What the calls it makes take is theirs.
+      call_1: [102, 100],
+      call_2: [10, 9],
+      call_3: [90, 89],
+      call_4: [52, 50],
+      toolu_ask: [100, 50],
+      toolu_sub: [50, undefined],
+    });
+    const [row, ...others] = asks("--ran", "--by", "tool").rows!;
+    assert.deepEqual([row.tool, row.calls, row.ran, others], ["mcp__scales__weigh", 3, 249, []]);
   });
 
   test("is told so in its rows and either side of a time, which add up to the total", () => {
