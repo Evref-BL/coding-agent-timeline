@@ -18,7 +18,6 @@ import {
   inTimeOf,
   inWindow,
   isMissing,
-  lineFilter,
   matchesAll,
   orMissing,
   parseQuery,
@@ -77,6 +76,7 @@ import { MIN_UNITS, interval, median, medianInterval, timeTo } from "./stats.ts"
 import type { Observed } from "./stats.ts";
 import { USAGE_AFTER, costPart, takeUsage } from "./spend.ts";
 import type { CostPart, Req } from "./spend.ts";
+import { Overlaps } from "./overlaps.ts";
 import { rowsOf } from "./rows.ts";
 import { StartsRead, tenth as secs, shownSplit, startsOf } from "./starts.ts";
 import type { Split, Starts } from "./starts.ts";
@@ -233,8 +233,8 @@ const TIMES = new Set<Dim>(["day", "week", "hour"]);
 /** A call, with its reference, when it was made, its tool, what the agent
  * said it is for, its arguments in short, or what of them the words asked
  * for are in, how long it took until its result, and of that, where its host
- * noted its start, the seconds before it and after; whether it failed, whether it
- * waited for the user's answer, and the subagent that made it; whether it
+ * noted its start, the seconds before it and after, else those that other
+ * calls of its session overlap; whether it failed, whether it waited for the user's answer, and the subagent that made it; whether it
  * is a check, of which kind, and whether it edits the work; and where it
  * repeats a failed call, that call, its attempt, and whether nothing was
  * edited between: a loop. */
@@ -249,6 +249,7 @@ export interface CallLine {
   secs?: number;
   beforeStart?: number;
   afterStart?: number;
+  overlapped?: number;
   error?: true;
   failure?: string;
   message?: string;
@@ -274,7 +275,7 @@ export interface Sizes {
 
 /** The calls of one value of each dimension counted by: how many, how many
  * failed, and their seconds, each call's from it to its result, and those
- * before and after the starts their hosts noted; their answers' sizes where
+ * before and after the starts their hosts noted, or that others overlap; their answers' sizes where
  * asked for; of slow calls, its longest; else, with sizes, the one with the
  * largest answer; else, counted by a pattern, its newest call. */
 export type CallRow = { [d in Dim]?: string } & {
@@ -334,6 +335,9 @@ interface Call extends RecordPlace {
   size?: number;
   /** Its seconds either side of its start, where its host noted one. */
   split?: Split | null;
+  /** Where none is noted, its seconds that other calls of its session
+   * overlap. */
+  overlapped?: number;
   error: boolean;
   /** Where it failed: its message, secrets redacted, and the class a page
    * gave it where a page is read. */
@@ -366,12 +370,12 @@ function whyOf(plugins: readonly Plugin[]): Why {
  * dimensions; either side of `split`, a time, each side with its sessions
  * and turns, so that rates compare. A call's seconds run from it to its
  * result: calls made at once each count theirs. Where its host noted when it
- * started, they are told in two: before the start and after it.
+ * started, they are told in two: before the start and after it. Where it did
+ * not, those that other calls of the session overlap are told apart.
  */
 export function calls(o: CallsOptions): CallsAnswer | Missing {
   const match = toolMatcher(o.tools);
   const queries = (o.args ?? []).map(parseQuery).filter((q) => q.length);
-  const argLines = queries.map(lineFilter);
   const argsMatch = (input: unknown) => {
     if (!queries.length) return true;
     const text = argsText(input);
@@ -395,23 +399,13 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
 
   const found = discover(o);
   const { hostOf, original } = readingOf(found);
-  const wantedCalls = new Set<string>();
-  const wanted = byCalls(found, (c, line, holds) => {
-    if (holds === "response")
-      return (
-        c.calls.length > 0 &&
-        (match === null || c.calls.some((x) => x.name === null || match(x.name))) &&
-        (!argLines.length || argLines.some((f) => f(line))) &&
-        (!fileAsk || fileAsk.line(line))
-      );
-    return holds === "result" && c.results.some((id) => wantedCalls.has(id));
-  });
   const all: Call[] = [];
   const byId = new Map<string, Call>();
   const turns: { session: string; holder: string; t: number }[] = [];
   const seenTurns = new Set<string>();
   const seenCalls = new Set<string>();
   const starts = new StartsRead();
+  const overlaps = new Overlaps();
   const asking = currentTurn(o);
   const redact = secretsRedactor();
   const plugins = o.plugins ?? o.reads?.plugins ?? [];
@@ -420,6 +414,8 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     const holder = original(r);
     if (holder === null) return;
     asking.see(r);
+    // Before any filter: a call left out may overlap one kept.
+    overlaps.see(r);
     if (r.type === "turn") {
       if (r.agent !== "" || !inTime(r.t)) return;
       const key = `${r.session}\0${r.id}`;
@@ -432,7 +428,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
       // Before any filter: one left out may contradict the start of one kept.
       starts.see(r);
       if (r.name === null || !inTime(r.t) || (match !== null && !match(r.name)) || !argsMatch(r.input)) return;
-      if (fileAsk && !fileAsk.call(r.name, r.input, r.cwd)) return;
+      if (fileAsk && !fileAsk(r.name, r.input, r.cwd)) return;
       if (who !== null && (who === "agent") !== (r.agent === "")) return;
       // A page's call says it; its arguments there are its detail alone.
       const check = !needsCheck
@@ -445,7 +441,6 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
         const key = `${r.session}\0${r.agent}\0${r.id}`;
         if (seenCalls.has(key)) return;
         seenCalls.add(key);
-        wantedCalls.add(r.id);
       }
       const c: Call = {
         host: hostOf.get(holder) ?? "claude",
@@ -479,9 +474,11 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     }
   };
   return orMissing((): CallsAnswer => {
+    // Every record of the sessions in scope is read: any call may overlap
+    // those asked for.
     const got = scoped(
       o,
-      (sources, want) => readAll(sources, want ? onRecord : null, want ? wanted : () => false, { lean: true }),
+      (sources, want) => readAll(sources, want ? onRecord : null, want ? undefined : () => false, { lean: true }),
       found,
     );
     const ids = new Set(got.sessions.map((s) => s.id));
@@ -494,7 +491,10 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
         !asking.asks(c.holder, c.t),
     );
     // A start may stand before its call, or after its result.
-    for (const c of kept) c.split = starts.of(c);
+    for (const c of kept) {
+      c.split = starts.of(c);
+      if (c.end !== null && !c.split) c.overlapped = overlaps.of({ ...c, end: c.end });
+    }
     const keptTurns = turns.filter((t) => ids.has(t.holder) && !asking.asks(t.holder, t.t));
     const note = match?.note();
     const base = { scope: scopeOf(got, o), ...(note && { note }), ...unreadableOf(got) };
@@ -533,6 +533,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
         ...(c.size !== undefined && { size: c.size }),
         ...(c.end !== null && { secs: secs(c.end - c.t) }),
         ...shownSplit(c.split),
+        ...(c.overlapped && { overlapped: secs(c.overlapped) }),
         ...(c.error && { error: true as const, failure: why.failure(c), message: c.message ?? "" }),
         ...(c.waits && { waits: true as const }),
         ...(c.agent && { subagent: c.agent }),

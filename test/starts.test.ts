@@ -138,6 +138,8 @@ interface Raw {
   after?: number;
   failed: boolean;
   tool: string;
+  /** Without a start, how long other calls of its session overlap it. */
+  overlapped?: number;
 }
 
 /** What the lines of a home's transcripts tell of each call, read as text:
@@ -175,6 +177,17 @@ function walked(home: string): Map<string, Raw> {
           if (e) raw.after = e.t - t;
         }
       }
+      // Counted millisecond by millisecond, over the edges of the others.
+      if (e && raw.before === undefined) {
+        const others = [...asked].flatMap(([o, x]) => (o !== id && ended.has(o) ? [[x.t, ended.get(o)!.t]] : []));
+        const edges = [a.t, e.t, ...others.flat()].filter((t) => t >= a.t && t <= e.t).sort((x, y) => x - y);
+        raw.overlapped = edges
+          .slice(1)
+          .reduce(
+            (n, to, i) => n + (others.some(([f, u]) => f <= edges[i] && to <= u && to > edges[i]) ? to - edges[i] : 0),
+            0,
+          );
+      }
       out.set(`${name.slice(0, -6)}/${id}`, raw);
     }
   }
@@ -191,7 +204,7 @@ function same(secs: number | undefined, ms: number | undefined, what: string) {
 function sameTotals(got: NonNullable<CallsAnswer["total"]> | NonNullable<CallsAnswer["rows"]>[number], of: Raw[]) {
   const done = of.filter((r) => r.secs !== undefined);
   const known = done.filter((r) => r.before !== undefined);
-  const sum = (k: "secs" | "before" | "after", list: Raw[]) => list.reduce((n, r) => n + r[k]!, 0);
+  const sum = (k: "secs" | "before" | "after" | "overlapped", list: Raw[]) => list.reduce((n, r) => n + r[k]!, 0);
   assert.equal(got.calls, of.length, "calls");
   assert.equal(got.failed, of.filter((r) => r.failed).length, "failed");
   same(got.secs, sum("secs", done), "seconds");
@@ -199,6 +212,12 @@ function sameTotals(got: NonNullable<CallsAnswer["total"]> | NonNullable<CallsAn
   assert.equal(got.starts?.unknown ?? 0, done.length - known.length, "unknown starts");
   same(got.starts?.beforeStart, known.length ? sum("before", known) : undefined, "seconds before the starts");
   same(got.starts?.afterStart, known.length ? sum("after", known) : undefined, "seconds after the starts");
+  const untold = done.filter((r) => r.before === undefined),
+    alone = untold.filter((r) => r.overlapped === 0);
+  const some = untold.length > 0;
+  same(got.starts?.overlapped, some ? sum("overlapped", untold) : undefined, "seconds others overlap");
+  assert.equal(got.starts?.alone, some ? alone.length : undefined, "calls no other overlaps");
+  same(got.starts?.aloneSecs, some ? sum("secs", alone) : undefined, "their seconds");
 }
 
 /** Compares the calls listed, and their totals, with those the lines tell. */
@@ -213,6 +232,7 @@ function sameCalls(got: CallsAnswer, expected: ReadonlyMap<string, Raw>) {
     same(c.secs, raw.secs, `${c.ref} until its result`);
     same(c.beforeStart, raw.before, `${c.ref} before its start`);
     same(c.afterStart, raw.after, `${c.ref} after its start`);
+    same(c.overlapped, raw.overlapped || undefined, `${c.ref} overlapped`);
     assert.equal(c.error ?? false, raw.failed, c.ref);
   }
   sameTotals(got.total!, [...expected.values()]);
@@ -313,6 +333,96 @@ describe("the calls of seeded interleavings", () => {
     answered(home, ["records", "--all", "--out", out]);
     const page = answered<CallsAnswer>(home, ["calls", "--records", out, "--limit", "10000"]);
     sameCalls(page, expected);
+  });
+});
+
+describe("a call whose start is not known", () => {
+  const sid = sidOf(920),
+    other = sidOf(921);
+  let home: string;
+  /** What calls answers of these arguments: each call's seconds, and those
+   * that others overlap, by its id. */
+  const told = (...args: string[]) => {
+    const a = answered<CallsAnswer>(home, ["calls", "--all", ...args]);
+    return [
+      Object.fromEntries(a.calls!.map((c) => [c.ref.split("/").at(-1), [c.secs, c.overlapped]])),
+      a.total!.starts,
+    ];
+  };
+  before(() => {
+    home = path.join(tmp, "overlaps");
+    const at = (s: number) => new Date(Date.UTC(2026, 11, 10, 9) + s * 1000).toISOString();
+    const s = session(sid, shop).prompt(at(-10), "Weigh the plums");
+    // Three checks asked at once, whose answers come one after the other,
+    // while a scale works for the first 100 seconds.
+    s.call(at(0), "toolu_scale", "mcp__scales__weigh", {});
+    for (const n of [1, 2, 3]) s.call(at(10), `toolu_check${n}`, "mcp__scales__check", { tray: n });
+    s.result(at(100), "toolu_scale", "7 kg");
+    for (const n of [1, 2, 3]) s.result(at(100 + n), `toolu_check${n}`, "even");
+    // One alone; one whose end no record gives; one that a subagent's
+    // start and the wait for it surround.
+    s.ran(at(200), "toolu_alone", "mcp__scales__check", { tray: 4 }, "even", { secs: 2 });
+    s.call(at(300), "toolu_running", "mcp__scales__weigh", {});
+    s.ran(at(310), "toolu_after", "mcp__scales__check", { tray: 5 }, "even", { secs: 3 });
+    s.call(at(400), "toolu_agent", "Agent", { prompt: "Weigh one" });
+    s.result(at(500), "toolu_agent", "1 kg");
+    put(fileIn(home, sid), s.lines);
+    put(
+      path.join(home, "projects", folderOf(shop), sid, "subagents", "agent-a1.jsonl"),
+      session(sid, shop, { tag: "s" })
+        .prompt(at(401), "Weigh one", { isSidechain: true, agentId: "a1" })
+        .ran(at(410), "toolu_sub", "mcp__scales__check", { tray: 6 }, "even", {
+          secs: 4,
+          sidechain: true,
+          extra: { agentId: "a1" },
+        }).lines,
+    );
+    // Another session's calls, at the same time, overlap none of these.
+    put(
+      fileIn(home, other),
+      session(other, shop)
+        .prompt(at(190), "Weigh the pears")
+        .ran(at(195), "toolu_other", "mcp__scales__weigh", {}, "7 kg", { secs: 200 }).lines,
+    );
+  });
+
+  test("says how much of it other calls of its session overlap", () => {
+    const checks = {
+      toolu_check1: [91, 91],
+      toolu_check2: [92, 92],
+      toolu_check3: [93, 92],
+      toolu_alone: [2, undefined],
+      toolu_after: [3, undefined],
+      // Its parent's wait for it is no other call.
+      toolu_sub: [4, undefined],
+    };
+    const starts = { known: 0, unknown: 6, overlapped: 275, alone: 3, aloneSecs: 9 };
+    // The calls a filter or a time leaves out overlap those kept.
+    assert.deepEqual(told("--tool", "mcp__scales__check"), [checks, starts]);
+    assert.deepEqual(told("--tool", "mcp__scales__check", "--since", "2026-12-10T09:00:05"), [checks, starts]);
+    assert.deepEqual(told("--args", "4")[0], { toolu_alone: [2, undefined] });
+    assert.deepEqual(told("--slow"), [
+      {
+        toolu_scale: [100, 90],
+        toolu_check1: [91, 91],
+        toolu_check2: [92, 92],
+        toolu_check3: [93, 92],
+        toolu_other: [200, undefined],
+      },
+      { known: 0, unknown: 5, overlapped: 365, alone: 1, aloneSecs: 200 },
+    ]);
+  });
+
+  test("is told so in its rows and either side of a time, which add up to the total", () => {
+    const { total, rows } = answered<CallsAnswer>(home, ["calls", "--all", "--by", "tool"]);
+    const { before, after } = answered<CallsAnswer>(home, ["calls", "--all", "--split", "2026-12-10T09:02"]);
+    for (const parts of [rows!, [before!, after!]])
+      for (const k of ["known", "unknown", "overlapped", "alone", "aloneSecs"] as const)
+        assert.equal(
+          parts.reduce((n, r) => n + (r.starts?.[k] ?? 0), 0),
+          total!.starts![k],
+          k,
+        );
   });
 });
 
@@ -425,7 +535,15 @@ describe("a slow call's evidence", () => {
         [1, 5, 2, 3],
       ],
     );
-    assert.deepEqual(a.total!.starts, { known: 1, unknown: 1, beforeStart: 2, afterStart: 3 });
+    assert.deepEqual(a.total!.starts, {
+      known: 1,
+      unknown: 1,
+      beforeStart: 2,
+      afterStart: 3,
+      overlapped: 4,
+      alone: 0,
+      aloneSecs: 0,
+    });
   });
 
   test("a call written again at another time has no start of its own", () => {
@@ -439,7 +557,7 @@ describe("a slow call's evidence", () => {
         .ran("2026-12-03T09:00:12.000Z", "toolu_1", "Bash", { command: "weigh" }, "7 kg", { secs: 5 }).lines,
     );
     const a = answered<CallsAnswer>(home, ["calls", "--session", sidOf(901)]);
-    assert.deepEqual(a.total!.starts, { known: 0, unknown: 1 });
+    assert.deepEqual(a.total!.starts, { known: 0, unknown: 1, overlapped: 0, alone: 1, aloneSecs: 5 });
     assert.equal(a.calls![0].beforeStart, undefined);
   });
 
@@ -578,7 +696,7 @@ describe("a slow call's evidence", () => {
         calls: 5,
         failed: 0,
         secs: 201.2,
-        starts: { known: 2, unknown: 3, beforeStart: 61.7, afterStart: 40.5 },
+        starts: { known: 2, unknown: 3, beforeStart: 61.7, afterStart: 40.5, overlapped: 0, alone: 3, aloneSecs: 99 },
         tool,
         example: `claude:${sid}/toolu_waited`,
       },
@@ -611,7 +729,7 @@ describe("a slow call's evidence", () => {
     });
     assert.equal(made.status, 0, made.stderr);
     const [paged] = answered<CallsAnswer>(home, ["calls", "--page", file, "--slow", "--by", "tool"]).rows!;
-    assert.deepEqual(paged.starts, { known: 0, unknown: 5 });
+    assert.deepEqual(paged.starts, { known: 0, unknown: 5, overlapped: 64, alone: 3, aloneSecs: 99 });
     assert.equal(paged.example, `claude:${sid}/toolu_waited`);
   });
 

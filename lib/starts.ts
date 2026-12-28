@@ -1,7 +1,8 @@
 // How long each call waited before its host started it, and how long it took
 // from then on: from the call's request, the host's note of its start, and
 // its result. What the call waited for, and what ran once it started, no
-// record says: neither time is a tool's or a server's own.
+// record says: neither time is a tool's or a server's own. Where no start is
+// noted, lib/overlaps.ts tells how much of the call others overlap.
 import type { SourceRecord } from "./sources.ts";
 
 /** A call's seconds in two: from its request to the start its host noted,
@@ -12,12 +13,17 @@ export interface Split {
 }
 
 /** Of the calls with a result: how many have a start their records prove,
- * with their seconds before and after it, and how many have none. */
+ * with their seconds before and after it; and how many have none, with the
+ * seconds of those that other calls of their sessions overlap, and how many
+ * of them no other overlaps, with their seconds. */
 export interface Starts {
   known: number;
   unknown: number;
   beforeStart?: number;
   afterStart?: number;
+  overlapped?: number;
+  alone?: number;
+  aloneSecs?: number;
 }
 
 /** A call, as a start is matched with it. */
@@ -97,16 +103,28 @@ export const shownSplit = (s: Split | null | undefined): Partial<Split> =>
     : {};
 
 /** The splits of some calls, summed; undefined where none has a result.
- * Where no start is known, no seconds are given: they are not 0. */
-export function startsOf(calls: readonly { end: number | null; split?: Split | null }[]): Starts | undefined {
+ * Where no start is known, no seconds before and after are given: they are
+ * not 0. `overlapped` is, of a call whose start is not known, the seconds
+ * that others overlap. */
+export function startsOf(
+  calls: readonly { t: number; end: number | null; split?: Split | null; overlapped?: number }[],
+): Starts | undefined {
   let known = 0,
     unknown = 0,
     before = 0,
-    after = 0;
-  for (const { end, split } of calls) {
+    after = 0,
+    shared = 0,
+    alone = 0,
+    aloneSecs = 0;
+  for (const { t, end, split, overlapped = 0 } of calls) {
     if (end === null) continue;
     if (split?.afterStart === undefined) {
       unknown += 1;
+      shared += overlapped;
+      if (overlapped === 0) {
+        alone += 1;
+        aloneSecs += end - t;
+      }
       continue;
     }
     known += 1;
@@ -114,5 +132,10 @@ export function startsOf(calls: readonly { end: number | null; split?: Split | n
     after += split.afterStart;
   }
   if (!known && !unknown) return undefined;
-  return { known, unknown, ...(known && { beforeStart: tenth(before), afterStart: tenth(after) }) };
+  return {
+    known,
+    unknown,
+    ...(known && { beforeStart: tenth(before), afterStart: tenth(after) }),
+    ...(unknown && { overlapped: tenth(shared), alone, aloneSecs: tenth(aloneSecs) }),
+  };
 }

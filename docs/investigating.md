@@ -40,8 +40,9 @@ coding-agent-timeline calls --failed --by pattern --by tool
 ```
 
 ```json
-{"scope":{…},"total":{"sessions":2,"turns":2,"calls":2,"failed":2,"secs":2,"starts":{"known":0,"unknown":2}},
- "rows":[{"calls":2,"failed":2,"secs":2,"starts":{"known":0,"unknown":2},
+{"scope":{…},"total":{"sessions":2,"turns":2,"calls":2,"failed":2,"secs":2,
+                      "starts":{"known":0,"unknown":2,"overlapped":0,"alone":2,"aloneSecs":2}},
+ "rows":[{"calls":2,"failed":2,"secs":2,"starts":{"known":0,"unknown":2,"overlapped":0,"alone":2,"aloneSecs":2},
           "pattern":"Error: no such field: total","tool":"mcp__scales__save",
           "example":"claude:5a1e0002-0000-4000-8000-000000000002/toolu_01save"}]}
 ```
@@ -70,8 +71,10 @@ coding-agent-timeline calls --slow --by tool
 
 ```json
 {"scope":{…},"total":{"sessions":2,"turns":2,"calls":3,"failed":0,"secs":277.6,
-                      "starts":{"known":2,"unknown":1,"beforeStart":200.6,"afterStart":42}},
- "rows":[{"calls":2,"failed":0,"secs":77,"starts":{"known":1,"unknown":1,"beforeStart":0.2,"afterStart":41.8},
+                      "starts":{"known":2,"unknown":1,"beforeStart":200.6,"afterStart":42,
+                                "overlapped":31,"alone":0,"aloneSecs":0}},
+ "rows":[{"calls":2,"failed":0,"secs":77,
+          "starts":{"known":1,"unknown":1,"beforeStart":0.2,"afterStart":41.8,"overlapped":31,"alone":0,"aloneSecs":0},
           "tool":"mcp__scales__weigh","example":"claude:5a1e0001-0000-4000-8000-000000000001/toolu_01pears"},
          {"calls":1,"failed":0,"secs":200.6,"starts":{"known":1,"unknown":0,"beforeStart":200.4,"afterStart":0.2},
           "tool":"mcp__scales__reset","example":"claude:5a1e0002-0000-4000-8000-000000000002/toolu_01reset"}]}
@@ -85,8 +88,8 @@ long for different reasons:
   with `show`, and look for what ran or was asked at that time.
 - One `weigh` started at once, and its result came 41.8 seconds later. That
   is the tool's work, and what the host did around it.
-- The start of the other `weigh` is not known. Do not count its 35 seconds on
-  either side.
+- The start of the other `weigh` is not known. Other calls of its session
+  overlap 31 of its 35 seconds, so these may be their work, not its own.
 
 `example` is one call, and `starts` adds up all the calls of its row. The
 longest call may have waited, while another call took longer once it started.
@@ -201,6 +204,9 @@ See [the tools an agent lost](agent-access.md#the-tools-an-agent-lost).
   starts, only in its recent versions, and not of every call. A note that
   contradicts the call's other records proves nothing, and counts as unknown.
   `starts` counts both, so say how many calls a claim rests on.
+- **`overlapped` is not a wait.** It says that another call of the session was
+  open at the same time. The two may have worked side by side, or one after
+  the other.
 - **Seconds are added call by call.** Calls made at once overlap: their sum is
   not time on the clock.
 

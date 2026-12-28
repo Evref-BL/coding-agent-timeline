@@ -283,6 +283,7 @@ ${option(
                    each one's reference, tool, what the agent said it is
                    for, arguments in short, seconds until its result, and
                    before and after its start where the host noted it,
+                   else those that other calls of its session overlap,
                    whether it failed and why, a check's kind and how it
                    ended, whether it edited the work, and the failed call it
                    makes again

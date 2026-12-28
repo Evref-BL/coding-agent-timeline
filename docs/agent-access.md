@@ -553,11 +553,33 @@ the call's seconds are also told in two:
   session have none either. That holds where a filter or a time leaves out one
   of the two. A page holds no starts, and a records file leaves out one that
   is contradicted.
-- `total` and each row have `starts`: of the calls with a result, how many
-  starts are `known` and how many `unknown`, and the seconds before and after
-  the known ones. Without a known one, no seconds are given.
+- Such a call has `overlapped` instead, where it holds: the seconds during
+  which at least one other call of its session was also waiting for its
+  result. It does not say that the call waited. It says that these seconds may
+  be the other calls' work, and that only the rest is surely not.
+  - Every other call of the session counts, its subagents' too, also those that
+    a filter or a time leaves out. Three do not: a call that waits for
+    subagents, a call without a result, and a call of another session.
+  - A page holds the time of a call to the second. There, a call may seem to
+    overlap the one before it by less than a second.
+- `total` and each row have `starts`, for the calls with a result:
+  - `known` counts the calls with a known start, and `beforeStart` and
+    `afterStart` add up their seconds. Without a known one, no seconds are
+    given.
+  - `unknown` counts the others, and `overlapped` adds up the seconds that
+    other calls overlap. `alone` counts those that no other call overlaps, and
+    `aloneSecs` adds up their seconds: the best sign of how long the tool
+    itself takes.
 - The seconds are added call by call. Calls made at once overlap, so the sum
   is not time on the clock.
+
+Here a tool looks slow, with 23 seconds a call. The calls that ran alone took
+less than 2 seconds each. The others were asked at once:
+
+```json
+{"calls":2400,"failed":15,"secs":56000,
+ "starts":{"known":0,"unknown":2400,"overlapped":53000,"alone":350,"aloneSecs":570},"tool":"mcp__scales__check"}
+```
 
 [Finding what failed and what took long](investigating.md) shows them in use.
 

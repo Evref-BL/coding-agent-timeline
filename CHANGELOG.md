@@ -6,6 +6,12 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- **`calls` says how much of a call others overlap** where its host noted no
+  start: in `overlapped`, the seconds during which another call of its session
+  was open too. Each row's `starts` adds them up, and gives apart the calls
+  that ran `alone`, with their seconds in `aloneSecs`. A fast tool whose calls
+  are asked many at once no longer reads as a slow one.
+
 ## 0.14.0
 
 - **A range typed on the page is the one it shows.** A range typed within half
