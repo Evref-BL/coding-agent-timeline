@@ -12,7 +12,7 @@
 //   name its host gives the server and whichever tool passed it on, or null.
 // - FAIL_PATTERNS: {failure class: pattern} added to the base's rules for
 //   that class; FAIL_SUBS: [[pattern, replacement]] that a failure's pattern
-//   goes through after the base's. Patterns are strings read as
+//   goes through after the base's, and its message before its class is read. Patterns are strings read as
 //   lib/text.ts's Pattern reads them.
 // - failReason(name, text): why a call failed, where the first line of its
 //   answer does not say it, or null.
@@ -132,12 +132,12 @@ export const serverLabel = (server: string) => (server.includes("pharo") ? "phar
 export const FAIL_PATTERNS: Record<string, string> = {
   compilation: String.raw`OCCompilationError|OCCodeError|SyntaxErrorNotification|undeclared variable|\bDid not compile \S`,
   unreachable: String.raw`no image is running`,
-  // Neither a class or a method that does not exist, nor a name suggested for
-  // it, is an error that was raised.
+  // A name suggested for one that does not exist is no error that was raised.
+  // A method's class reads `<Class>` here, after FAIL_SUBS.
   exception:
     String.raw`(?<!\bDid you mean: .*)\b(?:MessageNotUnderstood|ZeroDivide|SubscriptOutOfBounds|KeyNotFound|NotFound|` +
     String.raw`AssertionFailure|PrimitiveFailed|SubclassResponsibility|UndefinedObject|NonBooleanReceiver|` +
-    String.raw`Error class)\b(?! does not exist\b)|doesNotUnderstand|did not understand|(?<!\bDid you mean: .*)\w>>\w(?!\S* does not exist\b)`,
+    String.raw`Error class)\b|doesNotUnderstand|did not understand|(?<!\bDid you mean: .*)[\w>]>>\w`,
   domain: String.raw`\bno image\b`,
 };
 // A method's class, in `Class>>selector`, varies like a name. So do the class,
@@ -150,7 +150,7 @@ export const FAIL_PATTERNS: Record<string, string> = {
 export const FAIL_SUBS: [string, string][] = [
   [String.raw`^[A-Z][a-z]+ N of N \w+\. N failed\. · `, ""],
   [String.raw`(?<=[ (])[A-Z][A-Za-z0-9]+(?: class)?(?=>>)`, "<Class>"],
-  [String.raw`(?<=\bClass )[A-Z]\w*( does not exist\.)(?:(?! · ).)*`, String.raw`<Class>\1`],
+  [String.raw`(?<=\bClass )[A-Z]\w*(?: class)?( does not exist\.)(?:(?! · ).)*`, String.raw`<Class>\1`],
   [String.raw`(?<=\bMethod <Class>>>)\S+( does not exist\.)(?:(?! · ).)*`, String.raw`<selector>\1`],
   [String.raw`(?<=\bPackage )\S+( does not exist\.)(?:(?! · ).)*`, String.raw`<Package>\1`],
   [String.raw`^Image \S+(?= (?:did not answer|closed the connection|stopped|quit|is not running)\b)`, "Image <image>"],

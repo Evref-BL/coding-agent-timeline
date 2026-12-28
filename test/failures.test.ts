@@ -147,6 +147,13 @@ test("a failure has the class of its cause, whether its call had one target or s
     ["domain", "Class Pear does not exist."],
     ["domain", "Class Pear does not exist. Did you mean: NotFound, PearError."],
     ["domain", "Class NotFound does not exist."],
+    // Named after an error, or a timeout, and extended by a project.
+    ["domain", "Class UndefinedObject class does not exist."],
+    ["domain", "Class ConnectionTimeout does not exist."],
+    ["domain", "Method UndefinedObject>>isPear does not exist."],
+    ["domain", "Method ZeroDivide class>>new does not exist."],
+    ["domain", "Method Pear>>waitTimeout: does not exist."],
+    ["domain", "Package NotFound-Tests does not exist."],
     ["domain", "Method Pear>>ripe does not exist."],
     ["domain", "Method Pear class>>ripe:on: does not exist. Did you mean: Pear>>ripe."],
   ];
@@ -159,6 +166,7 @@ test("a failure has the class of its cause, whether its call had one target or s
   for (const raised of [
     "Evaluation failed during execution (MessageNotUnderstood): Message not understood: Pear >> #ripe Did you mean: ripen",
     "Evaluation failed during execution (NotFound): 3 not found in Array",
+    "Evaluation failed during execution (KeyNotFound): key #waitFor:ifTimedOut: not found in MethodDictionary",
     "Error in Pear>>ripe",
   ])
     assert.equal(failClass(raised), "exception", raised);

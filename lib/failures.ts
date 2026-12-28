@@ -280,8 +280,12 @@ export function failures(plugins: Plugin[]): {
     (p.FAIL_SUBS ?? []).map(([pat, repl]): [Pattern, string] => [new Pattern(pat), repl]),
   );
 
+  /** What went wrong, read without the names a plugin takes out: a class or
+   * a key named after an error, or a timeout, is neither. */
   function failClass(msg: string) {
-    for (const [cls, rule] of rules) if (rule.search(msg)) return cls;
+    let said = msg;
+    for (const [rule, repl] of subs) said = rule.sub(repl, said);
+    for (const [cls, rule] of rules) if (rule.search(said)) return cls;
     return "other";
   }
 

@@ -10,7 +10,9 @@ what changed up to 0.12.0.
   start: in `overlapped`, the seconds during which another call of its session
   was open too. Each row's `starts` adds them up, and gives apart the calls
   that ran `alone`, with their seconds in `aloneSecs`. A fast tool whose calls
-  are asked many at once no longer reads as a slow one.
+  are asked many at once no longer reads as a slow one. A call that only waits,
+  as for a subagent, for the person or for the calls that a Codex script makes,
+  is no such other call.
 - **`calls` finds the tools that are slow, not those that waited.** `ran`, in
   the total and in each row, adds up the seconds the calls ran: after the
   start their host noted, or where it noted none, those that no other call
@@ -36,7 +38,8 @@ what changed up to 0.12.0.
   several. A Pharo method that a critique blocks is a `compilation` failure,
   no longer an `exception` where it was compiled alone. A class or a method
   that does not exist is a `domain` failure, no longer a `compilation` one
-  where several methods were compiled in it.
+  where several methods were compiled in it. The names in a message do not
+  decide: `Class ConnectionTimeout does not exist.` is no `timeout`.
 
 ## 0.14.0
 
