@@ -26,6 +26,7 @@ import {
   scopeOf,
   scoped,
   stamp,
+  toolPart,
   unreadableOf,
 } from "./access.ts";
 import type { Found, InScope, RecordPlace, Scope, ScopeAnswer } from "./access.ts";
@@ -80,7 +81,7 @@ import { Overlaps } from "./overlaps.ts";
 import { rowsOf } from "./rows.ts";
 import { StartsRead, tenth as secs, shownSplit, startsOf } from "./starts.ts";
 import type { Split, Starts } from "./starts.ts";
-import { roundTo } from "./text.ts";
+import { byName, roundTo } from "./text.ts";
 import { isoWeek, localDay, pad, when } from "./time.ts";
 import { TOOL_KINDS, ToolHistory, changeWords } from "./tools.ts";
 import type { ToolChange } from "./tools.ts";
@@ -186,6 +187,14 @@ export function toolMatcher(given: readonly string[] = []): ToolMatcher | null {
   return Object.assign(match, { note });
 }
 
+/** Whether a call is of a tool asked for, by the name its host gives it or
+ * by the one it counts by: both are met, for the note to name either. */
+function asksFor(match: ToolMatcher | null, name: string, of: string): boolean {
+  if (match === null) return true;
+  const named = match(name);
+  return match(of) || named;
+}
+
 // --- calls ------------------------------------------------------------------
 
 /** What calls takes: which calls, by tool name, by words their arguments
@@ -252,6 +261,8 @@ export interface CallLine {
   ref: string;
   t: string;
   tool: string;
+  /** The tool it passed its call on to, by the name the rows count it by. */
+  runs?: string;
   about?: string;
   args: string;
   /** Asked for, the characters of text its tool answered. */
@@ -296,6 +307,8 @@ export type CallRow = { [d in Dim]?: string } & {
   ran: number;
   starts?: Starts;
   sizes?: Sizes;
+  /** Counted by tool, the names the hosts give it, where they are not its. */
+  names?: string[];
   example?: string;
 };
 
@@ -341,7 +354,10 @@ export interface CallsAnswer {
 interface Call extends RecordPlace {
   /** The session whose transcript holds it. */
   holder: string;
+  /** Its tool's name, as its host gives it. */
   tool: string;
+  /** The tool it is of, by the one name a plugin gives it, else that. */
+  of: string;
   /** Its arguments, read again for the calls listed only. */
   input?: unknown;
   end: number | null;
@@ -428,6 +444,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
   const redact = secretsRedactor();
   const plugins = o.plugins ?? o.reads?.plugins ?? [];
   const { failReason } = failures([...plugins]);
+  const { toolOf } = callReader([...plugins]);
   const onRecord = (r: SourceRecord) => {
     const holder = original(r);
     if (holder === null) return;
@@ -445,7 +462,9 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     } else if (r.type === "call") {
       // Before any filter: one left out may contradict the start of one kept.
       starts.see(r);
-      if (r.name === null || !inTime(r.t) || (match !== null && !match(r.name)) || !argsMatch(r.input)) return;
+      if (r.name === null || !inTime(r.t)) return;
+      const of = toolOf(r.name, r.input);
+      if (!asksFor(match, r.name, of) || !argsMatch(r.input)) return;
       if (fileAsk && !fileAsk(r.name, r.input, r.cwd)) return;
       if (who !== null && (who === "agent") !== (r.agent === "")) return;
       // A page's call says it; its arguments there are its detail alone.
@@ -469,6 +488,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
         turn: r.turn,
         t: r.t,
         tool: r.name,
+        of,
         end: null,
         error: false,
         waits: waitsForUser(r.name, r.input),
@@ -547,6 +567,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
         ref: refOf(c.host, c.session, c.agent, partOf(c.id)),
         t: stamp(c.t),
         tool: c.tool,
+        ...(toolPart(c.of) !== toolPart(c.tool) && { runs: c.of }),
         ...(about && { about }),
         args,
         ...(c.size !== undefined && { size: c.size }),
@@ -735,7 +756,7 @@ function callRows(
   const keyOf = (d: Dim, c: Call): string => {
     switch (d) {
       case "tool":
-        return c.tool;
+        return c.of;
       case "day":
         return localDay(c.t);
       case "hour":
@@ -791,6 +812,8 @@ function callRows(
       ...(large && { sizes: large }),
     };
     dims.forEach((d, i) => (r[d] = keys[i]));
+    const names = dims.includes("tool") ? [...new Set(calls.map((c) => c.tool))].sort(byName) : [];
+    if (names.some((n) => n !== calls[0].of)) r.names = names;
     if (shown) r.example = refOf(shown.host, shown.session, shown.agent, partOf(shown.id));
     return r;
   };
@@ -2538,8 +2561,10 @@ function* prWorkSteps(
 ): Generator<Reading, PrWork, InScope> {
   const match = toolMatcher(o.tools);
   const queries = (o.args ?? []).map(parseQuery).filter((q) => q.length);
+  const { toolOf } = callReader([...(o.reads?.plugins ?? [])]);
   const counted = (name: string, input: unknown) =>
-    (match === null || match(name)) && (!queries.length || queries.some((q) => matchesAll(q, argsText(input))));
+    asksFor(match, name, toolOf(name, input)) &&
+    (!queries.length || queries.some((q) => matchesAll(q, argsText(input))));
   const state = o.state?.trim().toLowerCase();
   if (state !== undefined && !["open", "merged", "closed"].includes(state))
     throw new ArgumentError(`takes open, merged or closed, not ${JSON.stringify(o.state)}`, "state");

@@ -61,7 +61,7 @@ const PAGE = {
 } as const;
 const TOOL = {
   type: "list",
-  help: "calls of these tools only, in any case, * for any characters, such as LSP, mcp__scales__* or *weigh; note names those that no call is of",
+  help: "calls of these tools only, by their whole names in any case, * for any characters, such as LSP, mcp__scales__* or *weigh; note names those that no call is of, with the names like it",
 } as const;
 const ARGS = {
   type: "list",
@@ -112,7 +112,7 @@ export const COMMANDS = {
     args: { page: PAGE },
   },
   calls: {
-    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first, such as a command run before: each one's reference, which show takes to give its arguments whole, tool, what the agent said it is for (about), arguments in short, around the words of args where given, seconds until its result (secs), which hold what it waited for too, those before and after its start where the host noted it (beforeStart, afterStart), else those that other calls of its session overlap (overlapped), and whether it failed, with its failure class and message; a check's kind and how it ended, whether it edited the work, and the failed call it makes again; or counts of them. To find the slow tools, count by tool with ran: a row's secs may be mostly waits, and its ran are the seconds its calls ran, after their starts, or where none is noted, those that no other call overlaps. starts says how many calls each rests on: how many starts are known, with the seconds before and after them, how many are unknown, with the seconds of theirs that others overlap, and how many of those ran alone, with their seconds.",
+    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first, such as a command run before: each one's reference, which show takes to give its arguments whole, tool, what the agent said it is for (about), arguments in short, around the words of args where given, seconds until its result (secs), which hold what it waited for too, those before and after its start where the host noted it (beforeStart, afterStart), else those that other calls of its session overlap (overlapped), and whether it failed, with its failure class and message; a check's kind and how it ended, whether it edited the work, and the failed call it makes again; or counts of them. To find the slow tools, count by tool with ran: a row's secs may be mostly waits, and its ran are the seconds its calls ran, after their starts, or where none is noted, those that no other call overlaps. A tool that hosts name in several ways is one row, names listing them. starts says how many calls each rests on: how many starts are known, with the seconds before and after them, how many are unknown, with the seconds of theirs that others overlap, and how many of those ran alone, with their seconds.",
     args: {
       tool: TOOL,
       args: ARGS,
@@ -459,7 +459,8 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
     case "events":
       return filtered((s) => events({ ...s, kinds: list("kind"), tools: list("tool"), by: list("by"), limit }));
     case "prs":
-      return filtered((s) =>
+      // Which tool a call is of, a plugin may say.
+      return (given.tool === undefined ? filtered : read)((s: Scope) =>
         prs({
           ...s,
           repo: str("repo"),

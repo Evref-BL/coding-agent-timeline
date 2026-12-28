@@ -186,7 +186,11 @@ const MOST_IN_DEPTH = 20_000;
  * takes. The ids keying the maps are the records' own. */
 export function readTranscripts(
   sources: SessionSource[],
-  { detailOf, pluginFields }: Pick<CallReader, "detailOf" | "pluginFields">,
+  {
+    toolOf = (name) => name,
+    detailOf,
+    pluginFields,
+  }: Pick<CallReader, "detailOf" | "pluginFields"> & Partial<Pick<CallReader, "toolOf">>,
   {
     keepArgs = false,
     deep = NONE,
@@ -393,6 +397,7 @@ export function readTranscripts(
           t: r.t!,
           seq,
           name,
+          tool: toolOf(name, given),
           // From what it was given, before anything is blanked or cut.
           check: r.work === undefined ? (work?.checkOf(name, given, r.cwd) ?? null) : null,
           checked: null,

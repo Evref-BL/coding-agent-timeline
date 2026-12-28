@@ -608,6 +608,29 @@ coding-agent-timeline calls --ran --by tool
 
 [Finding what failed and what took long](investigating.md) shows them in use.
 
+### One tool with several names
+
+Hosts may name one tool in several ways. The Pharo plugin's `evaluate` is
+`mcp__plugin_pharo-agent_pharo__evaluate` in Claude Code, and
+`mcp__pharo__evaluate` elsewhere. In Codex, `image_call` passes a call on to
+the tool that its arguments name. `--by tool` counts these as one tool:
+
+```json
+{"calls":4,"failed":0,"secs":8,"ran":8,"tool":"mcp__pharo__evaluate",
+ "names":["mcp__pharo__evaluate","mcp__pharo__image_call","mcp__plugin_pharo-agent_pharo__evaluate"]}
+```
+
+- `names` lists the names that the hosts give, where one is not `tool`.
+- `--tool mcp__pharo__evaluate` keeps the calls of all of them, and `--tool`
+  with a host's name keeps the calls of that name only. `prs --tool` does the
+  same.
+- A call listed keeps its host's name in `tool`. `runs` names the tool that it
+  was passed on to. It is a check, or an edit, where that tool makes one.
+- Two servers may each have a tool of the same name. These stay apart, as
+  `mcp__scales__evaluate` and `mcp__pharo__evaluate`.
+- A plugin says which names are one tool, in its `toolOf()`. The base joins
+  none.
+
 ### Its options
 
 - `--tool NAME` keeps the calls of that tool, in any case, each `*`
@@ -620,6 +643,9 @@ coding-agent-timeline calls --ran --by tool
   {"scope":{…},"note":"no call read here is of a tool named weigh; like it: mcp__scales__weigh",
    "total":{"sessions":0,"turns":0,"calls":0,"failed":0,"secs":0,"ran":0},"calls":[]}
   ```
+
+  A tool with [several names](#one-tool-with-several-names) is found by the
+  name its rows give, and a call also by the name its host gives.
 
 - `--args WORDS` keeps the calls whose arguments hold every word, matched as
   `search` matches them; given again, those that hold either. It filters

@@ -154,15 +154,24 @@ export function clipEnds(s: string, n = 4000): string {
   return `${cut(s, head)}\n[… ${(len - head - tail).toLocaleString("en-US")} characters cut …]\n${cutEnd(s, tail)}`;
 }
 
-/** What reads calls with the plugins' help: their labels, details and fields. */
-/** What reads calls with the plugins' help. */
+/** What reads calls with the plugins' help: the tools they are of, their
+ * labels, details and fields. */
 export interface CallReader {
+  /** The tool a call is of, by the one name a plugin gives it, else its own. */
+  toolOf: (name: string, inp: unknown) => string;
   toolLabel: (name: string) => string;
   detailOf: (name: string, inp: unknown) => string;
   pluginFields: (name: string, inp: unknown) => Record<string, unknown> | null;
 }
 
 export function callReader(plugins: Plugin[]): CallReader {
+  const toolOf = (name: string, inp: unknown) => {
+    for (const p of plugins) {
+      const tool = p.toolOf?.(name, inp);
+      if (tool != null) return tool;
+    }
+    return name;
+  };
   const toolLabel = (name: string) =>
     toolName(
       name,
@@ -238,7 +247,7 @@ export function callReader(plugins: Plugin[]): CallReader {
     return got;
   }
 
-  return { toolLabel, detailOf, pluginFields };
+  return { toolOf, toolLabel, detailOf, pluginFields };
 }
 
 /** The argument that holds the command of the tools of Copilot and

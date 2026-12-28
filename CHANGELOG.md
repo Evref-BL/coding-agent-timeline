@@ -19,6 +19,13 @@ what changed up to 0.12.0.
   `secs` or `ran`. With `--slow`, the rows are now ranked by `ran`, each with
   the call that ran longest as its example; `--order secs` ranks them by the
   whole time.
+- **`calls` counts a tool once, whatever name its host gives it.** The Pharo
+  tools of Claude Code's plugin and those of other hosts are one row, and a
+  Codex call through `image_call` counts for the tool it was passed on to. The
+  row's `names` lists the hosts' names, and `--tool` takes them too. A call
+  listed says that tool in `runs`, and is a check or an edit where it is one,
+  on a page too. Tools of two servers that share a name stay apart. A plugin
+  tells it with `toolOf()`.
 
 ## 0.14.0
 

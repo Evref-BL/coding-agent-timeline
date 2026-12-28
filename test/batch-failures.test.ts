@@ -172,8 +172,8 @@ describe("a call that failed for each thing it did", () => {
     }
     const byTool = answered<CallsAnswer>(["calls", "--failed", "--project", "shop", "--by", "tool"]);
     assert.deepEqual(
-      byTool.rows!.map((r) => [r.tool, r.failed]),
-      [[COMPILE, 221]],
+      byTool.rows!.map((r) => [r.tool, r.names, r.failed]),
+      [["mcp__pharo__method_compile", [COMPILE], 221]],
     );
 
     const client = new Client({ name: "test", version: "0" });

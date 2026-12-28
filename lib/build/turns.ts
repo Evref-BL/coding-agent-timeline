@@ -380,7 +380,7 @@ export function placeCalls(read: Transcripts, placed: Placed, turns: Turns, o: C
             c.check?.kind ?? null,
             c.check && res ? (c.checked ?? "unclear") : null,
           ));
-    const label = reader.toolLabel(c.name);
+    const label = reader.toolLabel(c.tool);
     if (!tidx.has(label)) {
       tidx.set(label, tools.length);
       tools.push(label);
