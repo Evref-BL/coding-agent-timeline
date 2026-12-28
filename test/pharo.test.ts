@@ -57,6 +57,11 @@ test("a Pharo call's detail is what it acts on", () => {
   assert.equal(callDetail(tool("test_run"), { classes: ["FooTest"] }), "FooTest");
   assert.equal(callDetail(tool("method_search"), { scope: { package: "Kernel" } }), "Kernel");
   assert.equal(callDetail(tool("image_list"), {}), null);
+  // A tool that passes the call on shows what the one it names acts on.
+  const passed = { image: "plums", project: "/work/shop", tool: "test_run", arguments: { classes: ["PlumTest"] } };
+  assert.equal(callDetail("mcp__pharo__image_call", passed), "PlumTest");
+  assert.deepEqual(callFields("mcp__pharo__image_call", passed), { image: "plums", all: false });
+  assert.equal(callDetail("mcp__pharo__image_call", { image: "plums", tool: "test_run" }), "plums");
   assert.equal(callDetail("Bash", { command: "ls" }), null);
 });
 
@@ -150,8 +155,7 @@ test("calls that failed for the same reasons have one pattern, however long the 
   assert.deepEqual(others, []);
   assert.ok(
     pattern.startsWith(
-      "Compiled N of N methods. N failed. · Unable to compile method on <Class>: Undeclared variable: <name> · " +
-        "Did not compile <Class>>><s",
+      "Unable to compile method on <Class>: Undeclared variable: <name> · Did not compile <Class>>><selector>, because",
     ),
     pattern,
   );

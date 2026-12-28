@@ -85,6 +85,110 @@ test("a failure's class and pattern take the plugins' rules", () => {
   );
 });
 
+/** Messages of the Pharo tools, by the one pattern that each group has. */
+const ONE_PATTERN: Record<string, string[]> = {
+  "Evaluation failed during compilation (OCUndeclaredVariableNotice): Undeclared variable: <name>": [
+    "Evaluation failed during compilation (OCUndeclaredVariableNotice): Undeclared variable: pear",
+    "Evaluation failed during compilation (OCUndeclaredVariableNotice): Undeclared variable: QuinceJam Line 3",
+  ],
+  "Evaluation failed during execution (OCCompilationError): Compilation failed with following errors: Undeclared variable: <name>":
+    [
+      "Evaluation failed during execution (OCCompilationError): Compilation failed with following errors: - OCUndeclaredVariableNotice(68:Undeclared variable named pear in weigh:)",
+      "Evaluation failed during execution (OCCompilationError): Compilation of Pear>>weigh: failed with following errors: - OCUndeclaredVariableNotice(1204:Undeclared variable named x in weigh:)",
+      "Evaluation failed during execution (OCCompilationError): Compilation of Pear class>>new failed with following errors: - OCUndeclaredVariableNotice(9:Undeclared variable named Jam in new)",
+    ],
+  "Refactoring warning for changeDefinition: Methods use what this change takes away, and would read undeclared variables: <names>":
+    [
+      "Refactoring warning for changeDefinition: Methods use what this change takes away, and would read undeclared variables: Pear>>weigh (scale); Pear>>ripe (colour). Rerun with force: true to proceed anyway.",
+      "Refactoring warning for changeDefinition: Methods use what this change takes away, and would read undeclared variables: Quince class>>default (default). Rerun with force: true to proceed anyway.",
+    ],
+  "Unable to compile method on <Class>: Undeclared variable: <name>": [
+    "Unable to compile method on Pear: Undeclared variable: scale",
+    "Compiled 0 of 3 methods. 3 failed. · Unable to compile method on Quince class: Undeclared variable: jam",
+    "Compiled 2 of 3 methods. 1 failed. · Unable to compile method on Quince: Undeclared variable: jar",
+  ],
+  "Class <Class> does not exist.": [
+    "Class Pear does not exist. Create it with class_create, then compile into it.",
+    "Class Quince does not exist. Did you mean: QuinceJam, NotFound.",
+    "Compiled 0 of 2 methods. 2 failed. · Class Fig does not exist.",
+  ],
+  "Method <Class>>><selector> does not exist.": [
+    "Method Pear>>weigh:on: does not exist. method_search with scope.classes lists the methods of Pear.",
+    "Got 0 of 2 methods. 2 failed. · Method Quince class>>new does not exist.",
+  ],
+  "Package <Package> does not exist.": [
+    "Package Fruit-Tests does not exist.",
+    "Package Jam-Core does not exist. Did you mean: Jam, Jam-Tests.",
+  ],
+  "Evaluation failed during execution (KeyNotFound): key <key> not found in MethodDictionary": [
+    "Evaluation failed during execution (KeyNotFound): key #weigh:on: not found in MethodDictionary",
+    "Evaluation failed during execution (KeyNotFound): key 'two pears' not found in MethodDictionary",
+    "Evaluation failed during execution (KeyNotFound): key 12 not found in MethodDictionary",
+  ],
+  "Image <image> is not running. Start it with image_start; it starts as it was last saved.": [
+    "Image pears is not running. Start it with image_start; it starts as it was last saved.",
+    "Image quince-jam-2 is not running. Start it with image_start; it starts as it was last saved.",
+  ],
+};
+
+test("a failure has one pattern, whatever names it gives and however many targets its call had", () => {
+  const { failPattern } = failures([pharo]);
+  for (const [pattern, messages] of Object.entries(ONE_PATTERN))
+    for (const message of messages) assert.equal(failPattern(message), pattern, message);
+});
+
+test("a failure has the class of its cause, whether its call had one target or several", () => {
+  const { failClass } = failures([pharo]);
+  const heads = ["", "Compiled 0 of 2 methods. 2 failed. · ", "Compiled 1 of 2 methods. 1 failed. · "];
+  const reasons: [cls: string, reason: string][] = [
+    ["compilation", "Did not compile Pear>>ripe, because a critique blocks compiling it: line 1: Unused argument"],
+    ["compilation", "Did not compile Pear class>>new, because 2 critiques block compiling it: line 1: Unused argument"],
+    ["compilation", "Unable to compile method on Pear: Undeclared variable: weight"],
+    ["domain", "Class Pear does not exist."],
+    ["domain", "Class Pear does not exist. Did you mean: NotFound, PearError."],
+    ["domain", "Class NotFound does not exist."],
+    // Named after an error, or a timeout, and extended by a project.
+    ["domain", "Class UndefinedObject class does not exist."],
+    ["domain", "Class ConnectionTimeout does not exist."],
+    ["domain", "Method UndefinedObject>>isPear does not exist."],
+    ["domain", "Method ZeroDivide class>>new does not exist."],
+    ["domain", "Method Pear>>waitTimeout: does not exist."],
+    ["domain", "Package NotFound-Tests does not exist."],
+    ["domain", "Method Pear>>ripe does not exist."],
+    ["domain", "Method Pear class>>ripe:on: does not exist. Did you mean: Pear>>ripe."],
+  ];
+  for (const [cls, reason] of reasons)
+    for (const head of heads) assert.equal(failClass(head + reason), cls, head + reason);
+  // Without a reason, what the call was for tells.
+  for (const bare of ["Compiled 0 of 2 methods. 2 failed.", "Compiled 1 of 2 methods. 1 failed."])
+    assert.equal(failClass(bare), "compilation", bare);
+  // What an evaluation raised stays an exception.
+  for (const raised of [
+    "Evaluation failed during execution (MessageNotUnderstood): Message not understood: Pear >> #ripe Did you mean: ripen",
+    "Evaluation failed during execution (NotFound): 3 not found in Array",
+    "Evaluation failed during execution (KeyNotFound): key #waitFor:ifTimedOut: not found in MethodDictionary",
+    "Error in Pear>>ripe",
+  ])
+    assert.equal(failClass(raised), "exception", raised);
+});
+
+test("failures with different causes keep patterns of their own", () => {
+  const { failPattern } = failures([pharo]);
+  const told = [
+    "Evaluation failed during execution (MessageNotUnderstood): Message not understood: Pear >> #weigh",
+    "Evaluation failed during execution (MessageNotUnderstood): Message not understood: Pear >> #ripe",
+    "Evaluation failed during execution (KeyNotFound): key #weigh not found in SystemEnvironment",
+    "Evaluation failed during execution (KeyNotFound): key #weigh not found in MethodDictionary",
+    "Compiled 0 of 2 methods. 2 failed.",
+    "Compiled 0 of 2 methods. 2 failed. · Class Pear does not exist. · Unable to compile method on Jam: Undeclared variable: x",
+    "Compiled 0 of 2 methods. 2 failed. · Class Pear does not exist. · 1 reason not known",
+    "Compiled 0 of 2 methods. 2 failed. · Class Pear does not exist.",
+    "Image pears did not answer evaluate within 60 s, and still runs.",
+    "Image pears stopped before answering evaluate.",
+  ];
+  assert.equal(new Set(told.map(failPattern)).size, told.length);
+});
+
 test("a plugin cannot add to a class that does not exist", () => {
   assert.throws(() => failures([{ NAME: "x", LABEL: "X", FAIL_PATTERNS: { nope: "a" } }]), /does not exist/);
 });

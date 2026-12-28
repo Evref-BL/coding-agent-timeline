@@ -61,7 +61,7 @@ const PAGE = {
 } as const;
 const TOOL = {
   type: "list",
-  help: "calls of these tools only, in any case, * for any characters, such as LSP, mcp__scales__* or *weigh; note names those that no call is of",
+  help: "calls of these tools only, by their whole names in any case, * for any characters, such as LSP, mcp__scales__* or *weigh; note names those that no call is of, with the names like it",
 } as const;
 const ARGS = {
   type: "list",
@@ -112,14 +112,14 @@ export const COMMANDS = {
     args: { page: PAGE },
   },
   calls: {
-    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first, such as a command run before: each one's reference, which show takes to give its arguments whole, tool, what the agent said it is for (about), arguments in short, around the words of args where given, seconds until its result, those before and after its start where the host noted it (beforeStart, afterStart), and whether it failed, with its failure class and message; a check's kind and how it ended, whether it edited the work, and the failed call it makes again; or counts of them: by pattern each with its newest call, slow ones each with its longest, and in starts how many have a noted start, with the seconds before and after it, and how many have none, whose wait is not known.",
+    help: "The tool calls of the coding agent sessions on this machine, or on a page, newest first, such as a command run before: each one's reference, which show takes to give its arguments whole, tool, what the agent said it is for (about), arguments in short, around the words of args where given, seconds until its result (secs), which hold what it waited for too, those before and after its start where the host noted it (beforeStart, afterStart), else those that other calls of its session overlap (overlapped), and whether it failed, with its failure class and message; a check's kind and how it ended, whether it edited the work, and the failed call it makes again; or counts of them. To find the slow tools, count by tool with ran: a row's secs may be mostly waits, and its ran are the seconds its calls ran, after their starts, or where none is noted, those that no other call overlaps. A tool that hosts name in several ways is one row, names listing them. starts says how many calls each rests on: how many starts are known, with the seconds before and after them, how many are unknown, with the seconds of theirs that others overlap, and how many of those ran alone, with their seconds.",
     args: {
       tool: TOOL,
       args: ARGS,
       who: { type: "string", help: "agent (the session's own calls) or subagent" },
       failed: {
         type: "boolean",
-        help: "only the calls that failed; by pattern, each form of failure with its newest call as example, or its longest with slow",
+        help: "only the calls that failed; by pattern, each form of failure with its newest call as example, or the one that ran longest with slow or ran",
       },
       file: { ...FILE, help: `calls that read, searched or edited this file: ${FILE.help}` },
       check: {
@@ -128,11 +128,19 @@ export const COMMANDS = {
       },
       slow: {
         type: "boolean",
-        help: `only the slow calls: ${SLOW_CALL} seconds or more until the result, whatever they waited for, but not the person or subagents; counted, each row has its longest call as example`,
+        help: `only the calls of ${SLOW_CALL} seconds or more until the result, whatever they waited for, but not the person or subagents: a fast tool whose calls waited is among them, which ran leaves out; counted, as with ran`,
+      },
+      ran: {
+        type: "boolean",
+        help: `only the calls that ran ${SLOW_CALL} seconds or more themselves, after their start, or where none is noted, with no other call of the session open; counted, the rows that ran the longest come first, each with the call that ran longest as example`,
+      },
+      order: {
+        type: "string",
+        help: "rank the rows by calls (the default), secs or ran (the default with slow or ran), times counted by staying in order; or the calls listed by time (the default), secs or ran",
       },
       sizes: {
         type: "boolean",
-        help: "also how large the tools' answers were, in characters of text: a call's size; counted, each row's answers, median, max and sum, with the call of the largest answer as example, or the longest with slow",
+        help: "also how large the tools' answers were, in characters of text: a call's size; counted, each row's answers, median, max and sum, with the call of the largest answer as example, but with slow, ran or an order by time taken",
       },
       by: {
         type: "list",
@@ -421,6 +429,8 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         files: list("file"),
         checks: list("check"),
         slow: flag("slow"),
+        ran: flag("ran"),
+        order: str("order"),
         sizes: flag("sizes"),
         by: list("by"),
         split: time("split"),
@@ -449,7 +459,8 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
     case "events":
       return filtered((s) => events({ ...s, kinds: list("kind"), tools: list("tool"), by: list("by"), limit }));
     case "prs":
-      return filtered((s) =>
+      // Which tool a call is of, a plugin may say.
+      return (given.tool === undefined ? filtered : read)((s: Scope) =>
         prs({
           ...s,
           repo: str("repo"),

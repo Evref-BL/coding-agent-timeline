@@ -111,7 +111,7 @@ const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [
        ${TIMELINE} show REF [--size CHARS] [--page FILE]
        ${TIMELINE} resolve REF [--page FILE]
        ${TIMELINE} calls [--tool NAME]... [--args WORDS]... [--who WHO] [--failed] [--file PATH]... [--check KIND]...
-       ${" ".repeat(TIMELINE.length)}       [--slow] [--sizes] [--by DIM]... [--split TIME] [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME]
+       ${" ".repeat(TIMELINE.length)}       [--slow] [--ran] [--order ORDER] [--sizes] [--by DIM]... [--split TIME] [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME]
        ${" ".repeat(TIMELINE.length)}       [--until TIME] [--limit N] [--page FILE]
        ${TIMELINE} files [--file PATH]... [--touch TOUCH]...
        ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
@@ -283,6 +283,7 @@ ${option(
                    each one's reference, tool, what the agent said it is
                    for, arguments in short, seconds until its result, and
                    before and after its start where the host noted it,
+                   else those that other calls of its session overlap,
                    whether it failed and why, a check's kind and how it
                    ended, whether it edited the work, and the failed call it
                    makes again
@@ -298,8 +299,13 @@ ${option(
   --check KIND     calls: only the checks of this kind, test, build, lint or
                    types; may be given again
   --slow           calls: only those of ${SLOW_CALL} seconds or more until their
-                   result, not waiting for the person or for subagents;
-                   with --by, each row's longest call as its example
+                   result, not waiting for the person or for subagents,
+                   whatever else they waited for; counted, as with --ran
+  --ran            calls: only those that ran ${SLOW_CALL} seconds or more themselves:
+                   after their start, or where none is noted, with no other
+                   call of the session open; with --by, the rows that ran
+                   the longest first, each with the call that ran longest:
+                   --ran --by tool finds the slow tools
   --sizes          calls: also how large the tools' answers were, in
                    characters of text: a call's size; with --by, each row's
                    median, max and sum, and its largest answer's call as its
@@ -333,10 +339,12 @@ ${option(
                    project, day, week, hour or trigger instead; may be given
                    twice; or by request alone, each request a row with its
                    reference
-  --order ORDER    cost: rank the rows by cost (the default), time,
-                   requests, tokens, input, cacheRead, cacheWrite,
-                   cacheWrite1h, output or context; prs: by active (the
-                   default), cost, worktime or size
+  --order ORDER    calls: rank the rows by calls (the default), secs or ran
+                   (the default with --slow or --ran), or the calls listed
+                   by time (the default), secs or ran; cost: rank the rows
+                   by cost (the default), time, requests, tokens, input,
+                   cacheRead, cacheWrite, cacheWrite1h, output or context;
+                   prs: by active (the default), cost, worktime or size
   --of REF         cost: only the requests of this session, subagent or turn
   --split TIME     cost: count each side of a time apart
   events           what changed on this machine, newest first: plugins

@@ -44,7 +44,9 @@ const FAIL_BASE: [cls: string, pattern: string, flags: string][] = [
   ],
   [
     "compilation",
-    String.raw`during compilation|unable to compile|compiled 0 of|syntax error|parse error|could not parse`,
+    // A count of what did not compile says less than the reason after it.
+    String.raw`during compilation|unable to compile|compiled 0 of(?! \d+ \w+\. \d+ failed\. · )|` +
+      String.raw`compiled \d+ of \d+ \w+\. [1-9]\d* failed\.(?! · )|syntax error|parse error|could not parse`,
     "i",
   ],
   ["timeout", String.raw`timed? ?out|timeout|deadline exceeded|its time limit`, "i"],
@@ -278,8 +280,12 @@ export function failures(plugins: Plugin[]): {
     (p.FAIL_SUBS ?? []).map(([pat, repl]): [Pattern, string] => [new Pattern(pat), repl]),
   );
 
+  /** What went wrong, read without the names a plugin takes out: a class or
+   * a key named after an error, or a timeout, is neither. */
   function failClass(msg: string) {
-    for (const [cls, rule] of rules) if (rule.search(msg)) return cls;
+    let said = msg;
+    for (const [rule, repl] of subs) said = rule.sub(repl, said);
+    for (const [cls, rule] of rules) if (rule.search(said)) return cls;
     return "other";
   }
 

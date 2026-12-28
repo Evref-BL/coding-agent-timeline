@@ -30,6 +30,11 @@ export interface Plugin<F = unknown> {
   KINDS?: Kind[];
   kindOf?(name: string): number | null;
   serverLabel?(server: string): string | null;
+  /** The tool a call is of, by one name, `mcp__server__tool`, whatever name
+   * its host gives the server, and whichever tool of its own passed the call
+   * on; null for a call of others' tools. A tool of another server that only
+   * has the same name is another tool. */
+  toolOf?(name: string, inp: unknown): string | null;
   FAIL_PATTERNS?: Record<string, string>;
   FAIL_SUBS?: [string, string][];
   /** Why a call of its tools failed, where the first line of its answer,
@@ -124,6 +129,8 @@ export interface Call {
   t: number;
   seq: number;
   name: string;
+  /** The tool it is of, by the one name a plugin gives it, else its name. */
+  tool: string;
   side: boolean;
   /** The turn it is in, by its id, as its reader gives it; null where it
    * gives none. */

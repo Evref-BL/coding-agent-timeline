@@ -465,7 +465,7 @@ coding-agent-timeline calls --tool bash --args grep --all --since 2026-11-01
 ```
 
 ```json
-{"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5},
+{"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5,"ran":60.1},
  "calls":[{"ref":"claude:aaaa1111-0000-4000-8000-000000000001/toolu_a09","t":"2026-11-02T10:12:00+01:00",
            "tool":"Bash","args":"grep -rn total lib/","secs":0.4}, …],
  "more":31}
@@ -526,7 +526,8 @@ between them:
   page shows of a call.
 
 `total` counts the sessions and turns in the
-time asked for, and the calls kept, their failures and seconds. The current
+time asked for, and the calls kept, their failures, their seconds and those
+they [ran](#which-tools-are-slow). The current
 turn of the session asking, the question itself, is left out, here and in
 `prs`. A call's
 seconds run from it to its result: calls made at once each count theirs,
@@ -553,13 +554,86 @@ the call's seconds are also told in two:
   session have none either. That holds where a filter or a time leaves out one
   of the two. A page holds no starts, and a records file leaves out one that
   is contradicted.
-- `total` and each row have `starts`: of the calls with a result, how many
-  starts are `known` and how many `unknown`, and the seconds before and after
-  the known ones. Without a known one, no seconds are given.
+- Such a call has `overlapped` instead, where it holds: the seconds during
+  which at least one other call of its session was also waiting for its
+  result. It does not say that the call waited. It says that these seconds may
+  be the other calls' work, and that only the rest is surely not.
+  - Every other call of the session counts, its subagents' too, also those that
+    a filter or a time leaves out, but not those of another session, nor a
+    call without a result.
+  - A call that only waits does not count either: for subagents, for the
+    person's answer, or, in Codex, for the calls that a script makes. `exec`
+    runs that script and `wait` waits for it. Each call that the script makes
+    counts itself.
+  - A page holds the time of a call to the second. There, a call may seem to
+    overlap the one before it by less than a second.
+- `total` and each row have `starts`, for the calls with a result:
+  - `known` counts the calls with a known start, and `beforeStart` and
+    `afterStart` add up their seconds. Without a known one, no seconds are
+    given.
+  - `unknown` counts the others, and `overlapped` adds up the seconds that
+    other calls overlap. `alone` counts those that no other call overlaps, and
+    `aloneSecs` adds up their seconds: the best sign of how long the tool
+    itself takes.
 - The seconds are added call by call. Calls made at once overlap, so the sum
   is not time on the clock.
 
+Here a tool looks slow, with 23 seconds a call. The calls that ran alone took
+less than 2 seconds each. The others were asked at once:
+
+```json
+{"calls":2400,"failed":15,"secs":56000,"ran":3000,
+ "starts":{"known":0,"unknown":2400,"overlapped":53000,"alone":350,"aloneSecs":570},"tool":"mcp__scales__check"}
+```
+
+### Which tools are slow
+
+`secs` holds what a call waited for, so it does not say which tool is slow.
+`ran`, in `total` and in each row, adds up the seconds the calls ran:
+
+- `afterStart`, where the host noted the start;
+- else the seconds that no other call of the session overlaps: `secs` without
+  `overlapped`. That is the least that may be the tool's own work. A tool that
+  is always asked together with others may have worked for longer.
+
+`--ran` keeps the calls that ran 30 seconds or more, and `--order ran` ranks
+the rows or the calls listed by it:
+
+```sh
+coding-agent-timeline calls --ran --by tool
+```
+
+```json
+{"scope":{…},"total":{"sessions":2,"turns":2,"calls":1,"failed":0,"secs":42,"ran":41.8,"starts":{…}},
+ "rows":[{"calls":1,"failed":0,"secs":42,"ran":41.8,
+          "starts":{"known":1,"unknown":0,"beforeStart":0.2,"afterStart":41.8},
+          "tool":"mcp__scales__weigh","example":"claude:5a1e0001-…/toolu_01pears"}]}
+```
+
 [Finding what failed and what took long](investigating.md) shows them in use.
+
+### One tool with several names
+
+Hosts may name one tool in several ways. The Pharo plugin's `evaluate` is
+`mcp__plugin_pharo-agent_pharo__evaluate` in Claude Code, and
+`mcp__pharo__evaluate` elsewhere. In Codex, `image_call` passes a call on to
+the tool that its arguments name. `--by tool` counts these as one tool:
+
+```json
+{"calls":4,"failed":0,"secs":8,"ran":8,"tool":"mcp__pharo__evaluate",
+ "names":["mcp__pharo__evaluate","mcp__pharo__image_call","mcp__plugin_pharo-agent_pharo__evaluate"]}
+```
+
+- `names` lists the names that the hosts give, where one is not `tool`.
+- `--tool mcp__pharo__evaluate` keeps the calls of all of them, and `--tool`
+  with a host's name keeps the calls of that name only. `prs --tool` does the
+  same.
+- A call listed keeps its host's name in `tool`. `runs` names the tool that it
+  was passed on to. It is a check, or an edit, where that tool makes one.
+- Two servers may each have a tool of the same name. These stay apart, as
+  `mcp__scales__evaluate` and `mcp__pharo__evaluate`.
+- A plugin says which names are one tool, in its `toolOf()`. The base joins
+  none.
 
 ### Its options
 
@@ -571,8 +645,11 @@ the call's seconds are also told in two:
 
   ```json
   {"scope":{…},"note":"no call read here is of a tool named weigh; like it: mcp__scales__weigh",
-   "total":{"sessions":0,"turns":0,"calls":0,"failed":0,"secs":0},"calls":[]}
+   "total":{"sessions":0,"turns":0,"calls":0,"failed":0,"secs":0,"ran":0},"calls":[]}
   ```
+
+  A tool with [several names](#one-tool-with-several-names) is found by the
+  name its rows give, and a call also by the name its host gives.
 
 - `--args WORDS` keeps the calls whose arguments hold every word, matched as
   `search` matches them; given again, those that hold either. It filters
@@ -586,7 +663,14 @@ the call's seconds are also told in two:
 - `--check KIND` keeps the checks of that kind; given again, of either.
 - `--slow` keeps the slow calls: 30 seconds or more until their result,
   and neither a question to the person, a call the person declined, nor a
-  call that waits for subagents.
+  call that waits for subagents. A fast tool whose calls waited is among
+  them.
+- `--ran` keeps those of them that [ran](#which-tools-are-slow) 30 seconds or
+  more.
+- `--order ORDER` ranks the rows by `calls`, `secs` or `ran`, the most first:
+  by `ran` with `--slow` or `--ran`, else by `calls`. Times counted by stay in
+  order. It ranks the calls listed by `time`, the newest first, which is the
+  default, or by `secs` or `ran`.
 - `--sizes` also says how large the tools' answers were, in characters of
   text, as the agent was given them: `size` for a call, and for the total and
   each row counted, `sizes`, with the number of `answers`, their `median`,
@@ -598,21 +682,30 @@ the call's seconds are also told in two:
   the calls' arguments, which a page holds with `depth`.
 - On a page, a call's class is the one its page gave; its pattern is made
   from its message.
+- A `pattern` is a failure's message without what varies from one call to the
+  next, so that one kind of failure is one row. The base takes out paths,
+  numbers and quoted text, and a plugin the names that its tools' messages
+  give. `Undeclared variable: weight` counts as `Undeclared variable: <name>`.
+  - A Pharo call for several targets counts with the calls for one that failed
+    for the same reason. Its `message` still opens with how many failed.
+  - A call that failed for two reasons counts once, in a row of its own.
+  - A message not understood keeps its class and its selector, which say what
+    to correct.
 - `--by DIM` counts them instead, by `tool`, `day`, `week`, `hour`,
   `session`, `who` (`agent` or `subagent`), `agent` (each agent's
   reference), `project`, `failure` (the class), `pattern` (the message
   without its names and numbers) or `check` (its kind); given twice, by
   both, as `--by day --by tool`. A call that did not fail counts under
-  `ok`, and a call that is no check under `none`. With `--slow`, each row has
-  `example`, its longest call's reference, the wait before its start
-  included, which `show` opens; with
-  `--sizes` alone, it is the call of the largest answer; without either, a
-  row by pattern has its newest failed call's. Times come in order, the rest
-  the most calls first:
+  `ok`, and a call that is no check under `none`. A row's `example` is the
+  reference of one of its calls, which `show` opens. Ranked by `ran`, it is
+  the call that ran longest; ranked by `secs`, or with `--slow`, the call with
+  the most `secs`; else, with `--sizes`, the call of the largest answer; else
+  a row by pattern has its newest failed call. Times come in order, the rest
+  as `--order` says:
 
   ```json
-  {"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5},
-   "rows":[{"day":"2026-11-02","tool":"Bash","calls":30,"failed":2,"secs":50.1}, …]}
+  {"scope":{"all":true,"sessions":7},"total":{"sessions":3,"turns":12,"calls":41,"failed":2,"secs":63.5,"ran":60.1},
+   "rows":[{"calls":30,"failed":2,"secs":50.1,"ran":47,"day":"2026-11-02","tool":"Bash"}, …]}
   ```
 
 - `--split TIME` answers each side of a time apart, `before` and `after`,
@@ -621,8 +714,8 @@ the call's seconds are also told in two:
 
   ```json
   {"scope":{"all":true,"sessions":7},"split":"2026-12-06T10:54:00+01:00",
-   "before":{"sessions":39,"turns":870,"calls":8802,"failed":0,"secs":0,"rows":[{"tool":"Bash","calls":8802,…}]},
-   "after":{"sessions":2,"turns":35,"calls":940,"failed":0,"secs":0,"rows":[…]}}
+   "before":{"sessions":39,"turns":870,"calls":8802,"failed":0,"secs":0,"ran":0,"rows":[{"tool":"Bash","calls":8802,…}]},
+   "after":{"sessions":2,"turns":35,"calls":940,"failed":0,"secs":0,"ran":0,"rows":[…]}}
   ```
 
 - `--limit N` keeps N calls (default 20) or rows (default 50); `more` counts

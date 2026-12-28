@@ -6,6 +6,41 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- **`calls` says how much of a call others overlap** where its host noted no
+  start: in `overlapped`, the seconds during which another call of its session
+  was open too. Each row's `starts` adds them up, and gives apart the calls
+  that ran `alone`, with their seconds in `aloneSecs`. A fast tool whose calls
+  are asked many at once no longer reads as a slow one. A call that only waits,
+  as for a subagent, for the person or for the calls that a Codex script makes,
+  is no such other call.
+- **`calls` finds the tools that are slow, not those that waited.** `ran`, in
+  the total and in each row, adds up the seconds the calls ran: after the
+  start their host noted, or where it noted none, those that no other call
+  overlaps. `--ran` keeps the calls that ran 30 seconds or more, and `--order`
+  ranks the rows by `calls`, `secs` or `ran`, and the calls listed by `time`,
+  `secs` or `ran`. With `--slow`, the rows are now ranked by `ran`, each with
+  the call that ran longest as its example; `--order secs` ranks them by the
+  whole time.
+- **`calls` counts a tool once, whatever name its host gives it.** The Pharo
+  tools of Claude Code's plugin and those of other hosts are one row, and a
+  Codex call through `image_call` counts for the tool it was passed on to. The
+  row's `names` lists the hosts' names, and `--tool` takes them too. A call
+  listed says that tool in `runs`, and is a check or an edit where it is one,
+  on a page too. Tools of two servers that share a name stay apart. A plugin
+  tells it with `toolOf()`.
+- **`calls --by pattern` counts one kind of Pharo failure in one row.** The
+  names it gives no longer split it: the variables not declared, wherever the
+  tool says them, the classes, methods and packages that do not exist, the
+  keys not found and the images called. A call that failed for each of its
+  targets, as `Compiled 0 of 2 methods. 2 failed.`, counts with the calls for
+  one target that failed for the same reason.
+- **A failure has the class of its cause**, whether its call had one target or
+  several. A Pharo method that a critique blocks is a `compilation` failure,
+  no longer an `exception` where it was compiled alone. A class or a method
+  that does not exist is a `domain` failure, no longer a `compilation` one
+  where several methods were compiled in it. The names in a message do not
+  decide: `Class ConnectionTimeout does not exist.` is no `timeout`.
+
 ## 0.14.0
 
 - **A range typed on the page is the one it shows.** A range typed within half

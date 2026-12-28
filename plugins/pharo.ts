@@ -8,9 +8,11 @@
 // - KINDS, kindOf(name): the kinds it gives calls, [{n, c}] with a colour
 //   token, and the index of the one a tool takes, or null.
 // - serverLabel(server): what an MCP server reads as in tool labels, or null.
+// - toolOf(name, arguments): the tool a call is of, by one name, whatever
+//   name its host gives the server and whichever tool passed it on, or null.
 // - FAIL_PATTERNS: {failure class: pattern} added to the base's rules for
 //   that class; FAIL_SUBS: [[pattern, replacement]] that a failure's pattern
-//   goes through after the base's. Patterns are strings read as
+//   goes through after the base's, and its message before its class is read. Patterns are strings read as
 //   lib/text.ts's Pattern reads them.
 // - failReason(name, text): why a call failed, where the first line of its
 //   answer does not say it, or null.
@@ -48,13 +50,46 @@ export const KINDS: Kind[] = [{ n: "Pharo", c: "k0" }];
 
 export const kindOf = (name: string) => (name.toLowerCase().includes("pharo") ? 0 : null);
 
-// A tool's own name, after its server's: mcp__pharo__test_run reads
-// test_run; a call through tool_call, the tool it names.
-const ownName = (name: string, inp: unknown) => {
-  if (!name.toLowerCase().includes("pharo")) return "";
-  const own = name.split("__").at(-1)!;
-  return own === "tool_call" && isDict(inp) && typeof inp.name === "string" ? inp.name : own;
-};
+/** A call to a Pharo tool: its server, the tool's own name, and the
+ * arguments that tool is given. */
+interface Asked {
+  server: string;
+  tool: string;
+  input: unknown;
+}
+
+/** What a call asks of the Pharo tools; null for a call of others'. Two
+ * tools pass a call on to the one they name: tool_call, by its `name`; and
+ * image_call, to the image it names, by its `tool`. Without `arguments`,
+ * image_call calls nothing: it tells what the tool takes. */
+function askedOf(name: string, inp: unknown): Asked | null {
+  if (!name.toLowerCase().includes("pharo")) return null;
+  const parts = name.split("__"),
+    tool = parts.pop()!,
+    server = parts.join("__");
+  if (isDict(inp)) {
+    const { arguments: given, image } = inp;
+    const to = tool === "tool_call" ? inp.name : tool === "image_call" && isDict(given) ? inp.tool : null;
+    if (typeof to === "string" && to)
+      return { server, tool: to, input: { ...(isDict(given) && given), ...(truthy(image) && { image }) } };
+  }
+  return { server, tool, input: inp };
+}
+const ownName = (name: string, inp: unknown) => askedOf(name, inp)?.tool ?? "";
+
+// The pharo-agent plugin's server: `pharo` where the host names a plugin's
+// server by its own name, as Codex does, or where a project's settings name
+// it; Claude Code puts the plugin's name before it.
+const SERVER = "mcp__pharo",
+  SERVERS: ReadonlySet<string> = new Set([SERVER, "mcp__plugin_pharo-agent_pharo"]);
+
+/** A Pharo tool has one name on that server, whichever name the host gives
+ * the server and whichever tool passes the call on. Another server's stays
+ * under its own: its tools may do something else. */
+export function toolOf(name: string, inp: unknown): string | null {
+  const asked = name.startsWith("mcp__") ? askedOf(name, inp) : null;
+  return asked && `${SERVERS.has(asked.server) ? SERVER : asked.server}__${asked.tool}`;
+}
 
 /** Running tests is a test; critiquing code is a lint. */
 export const checkOf = (name: string, inp: unknown) =>
@@ -95,22 +130,38 @@ export const editsCode = (name: string, inp: unknown) => CHANGES.test(ownName(na
 export const serverLabel = (server: string) => (server.includes("pharo") ? "pharo" : null);
 
 export const FAIL_PATTERNS: Record<string, string> = {
-  compilation: String.raw`OCCompilationError|OCCodeError|SyntaxErrorNotification|undeclared variable`,
+  compilation: String.raw`OCCompilationError|OCCodeError|SyntaxErrorNotification|undeclared variable|\bDid not compile \S`,
   unreachable: String.raw`no image is running`,
+  // A name suggested for one that does not exist is no error that was raised.
+  // A method's class reads `<Class>` here, after FAIL_SUBS.
   exception:
-    String.raw`\b(?:MessageNotUnderstood|ZeroDivide|SubscriptOutOfBounds|KeyNotFound|NotFound|` +
+    String.raw`(?<!\bDid you mean: .*)\b(?:MessageNotUnderstood|ZeroDivide|SubscriptOutOfBounds|KeyNotFound|NotFound|` +
     String.raw`AssertionFailure|PrimitiveFailed|SubclassResponsibility|UndefinedObject|NonBooleanReceiver|` +
-    String.raw`Error class)\b|doesNotUnderstand|did not understand|\w>>\w`,
+    String.raw`Error class)\b|doesNotUnderstand|did not understand|(?<!\bDid you mean: .*)[\w>]>>\w`,
   domain: String.raw`\bno image\b`,
 };
-// A method's class, in `Class>>selector`, varies like a name. So do the class
-// that is not there or was compiled into, the name not declared and the method
-// that a critique blocks, with what the tool suggests of each: as far as the
-// next reason of a message, after a `·`. A long name leaves no room for the
-// words after it: a reason cut in them has the pattern of the whole one.
+// A method's class, in `Class>>selector`, varies like a name. So do the class,
+// method or package that is not there, the class compiled into, the name not
+// declared, the key not found, the image called and the method that a critique
+// blocks, with what the tool suggests of each: as far as the next reason of a
+// message, after a `·`. A long name leaves no room for the words after it: a
+// reason cut in them has the pattern of the whole one. A call for several
+// targets that says why they failed has the pattern of a call for one.
 export const FAIL_SUBS: [string, string][] = [
+  [String.raw`^[A-Z][a-z]+ N of N \w+\. N failed\. · `, ""],
   [String.raw`(?<=[ (])[A-Z][A-Za-z0-9]+(?: class)?(?=>>)`, "<Class>"],
-  [String.raw`(?<=\bClass )[A-Z]\w*( does not exist\.)(?:(?! · ).)*`, String.raw`<Class>\1`],
+  [String.raw`(?<=\bClass )[A-Z]\w*(?: class)?( does not exist\.)(?:(?! · ).)*`, String.raw`<Class>\1`],
+  [String.raw`(?<=\bMethod <Class>>>)\S+( does not exist\.)(?:(?! · ).)*`, String.raw`<selector>\1`],
+  [String.raw`(?<=\bPackage )\S+( does not exist\.)(?:(?! · ).)*`, String.raw`<Package>\1`],
+  [String.raw`^Image \S+(?= (?:did not answer|closed the connection|stopped|quit|is not running)\b)`, "Image <image>"],
+  [String.raw`(?<=\(KeyNotFound\): key )(?:(?! not found in ).)+(?= not found in )`, "<key>"],
+  [String.raw`(?<=\bCompilation )of <Class>>>\S* (?=failed with following errors:)`, ""],
+  [
+    String.raw`- OCUndeclaredVariableNotice\([^:]*:Undeclared variable named (?:(?! · ).)+`,
+    "Undeclared variable: <name>",
+  ],
+  [String.raw`(?<=\bUndeclared variable named )\S+ in \S+`, "<name>"],
+  [String.raw`(?<=\bwould read undeclared variables: )(?:(?! · ).)+`, "<names>"],
   [String.raw`(?<=\bUnable to compile method on )[A-Z]\w*(?: class)?(?=:)`, "<Class>"],
   [String.raw`(?<=\bUnable to compile method on <Class>: )Undec[a-z ]*…`, "Undeclared variable: <name>"],
   [String.raw`(?<=\bUndeclared variable: )(?:(?! · ).)+`, "<name>"],
@@ -255,9 +306,9 @@ const orNull = (s: string) => (truthy(s) ? s : null);
 
 /** What a Pharo call acts on: `Class>>selector`, the tests it ran, the image
  * it started, its code's statements. null for the base's rule. */
-export function callDetail(name: string, inp: unknown): string | null {
-  if (!name.toLowerCase().includes("pharo") || !isDict(inp)) return null;
-  const tool = name.split("__").at(-1)!;
+export function callDetail(name: string, given: unknown): string | null {
+  const { tool, input: inp } = askedOf(name, given) ?? {};
+  if (!tool || !isDict(inp)) return null;
   const cls = or(inp.class, inp.className);
   const side = inp.side;
   if (tool === "evaluate" || tool === "image_evaluate") return brief(statements(or(inp.code, inp.expression)));
@@ -278,9 +329,9 @@ export function callDetail(name: string, inp: unknown): string | null {
 }
 
 /** The image a Pharo call names, and whether it stops all of them. */
-export function callFields(name: string, inp: unknown): PharoFields | null {
-  if (!name.toLowerCase().includes("pharo") || !isDict(inp)) return null;
-  const tool = name.split("__").at(-1)!;
+export function callFields(name: string, given: unknown): PharoFields | null {
+  const { tool, input: inp } = askedOf(name, given) ?? {};
+  if (!tool || !isDict(inp)) return null;
   let v = inp.image;
   if (!truthy(v) && tool.startsWith("image_")) v = or(inp.name, inp.id);
   return { image: typeof v === "string" && v ? v : null, all: truthy(inp.all) };

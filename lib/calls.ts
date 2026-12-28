@@ -96,6 +96,16 @@ export function waitsForUser(name: string, inp: unknown): boolean {
   return ASKS.has(name) || (name === "mcp__ccd_session__start_session" && isDict(inp) && inp.initiation === "offer");
 }
 
+// Codex's exec runs a script, and wait waits for one that still runs: what
+// takes long in it is the calls it makes, each told as a call of its own.
+const RUNNERS = new Set(["exec", "wait"]);
+
+/** Whether a call only waits, for the user, for subagents or for calls told
+ * apart: while it is open, it does no work of its own that another call would
+ * wait behind. */
+export const onlyWaits = (name: string, inp: unknown) =>
+  RUNNERS.has(name) || kindOf(name) === 2 || waitsForUser(name, inp);
+
 /** The base's kind of a call; a plugin's kind, given in the page, wins. */
 export function kindOf(name: string): number {
   const n = name.toLowerCase();
@@ -154,15 +164,24 @@ export function clipEnds(s: string, n = 4000): string {
   return `${cut(s, head)}\n[… ${(len - head - tail).toLocaleString("en-US")} characters cut …]\n${cutEnd(s, tail)}`;
 }
 
-/** What reads calls with the plugins' help: their labels, details and fields. */
-/** What reads calls with the plugins' help. */
+/** What reads calls with the plugins' help: the tools they are of, their
+ * labels, details and fields. */
 export interface CallReader {
+  /** The tool a call is of, by the one name a plugin gives it, else its own. */
+  toolOf: (name: string, inp: unknown) => string;
   toolLabel: (name: string) => string;
   detailOf: (name: string, inp: unknown) => string;
   pluginFields: (name: string, inp: unknown) => Record<string, unknown> | null;
 }
 
 export function callReader(plugins: Plugin[]): CallReader {
+  const toolOf = (name: string, inp: unknown) => {
+    for (const p of plugins) {
+      const tool = p.toolOf?.(name, inp);
+      if (tool != null) return tool;
+    }
+    return name;
+  };
   const toolLabel = (name: string) =>
     toolName(
       name,
@@ -238,7 +257,7 @@ export function callReader(plugins: Plugin[]): CallReader {
     return got;
   }
 
-  return { toolLabel, detailOf, pluginFields };
+  return { toolOf, toolLabel, detailOf, pluginFields };
 }
 
 /** The argument that holds the command of the tools of Copilot and

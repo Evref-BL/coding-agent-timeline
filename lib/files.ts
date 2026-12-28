@@ -352,17 +352,10 @@ export function fileMatcher(given: readonly string[]): ((p: string) => boolean) 
   return (p) => tests.some((t) => t(p));
 }
 
-/** The test of `calls --file`: null where no file is asked of. */
+/** The test of `calls --file`, whether a call touched one of these files:
+ * null where no file is asked of. */
 export function touchesAsked(given: readonly string[] | undefined) {
   const asked = fileMatcher(given ?? []);
   if (!asked) return null;
-  // A name the line may write escaped, as JSON or a shell does, is no test.
-  const names = [...new Set((given ?? []).map((g) => path.basename(g.trim())))];
-  const plainNames = names.every((n) => /^[\w.-]+$/.test(n));
-  return {
-    /** Whether a line's bytes may name one, before it is parsed. */
-    line: (line: Buffer) => !plainNames || names.some((n) => line.includes(n)),
-    /** Whether a call touched one. */
-    call: (name: string, input: unknown, cwd: string | null) => touchesOf(name, input, cwd).some((t) => asked(t.path)),
-  };
+  return (name: string, input: unknown, cwd: string | null) => touchesOf(name, input, cwd).some((t) => asked(t.path));
 }

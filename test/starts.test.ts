@@ -11,6 +11,7 @@ import { after, before, describe, test } from "node:test";
 import type { ResolveAnswer, TurnAnswer } from "../lib/access.ts";
 import { STEPS } from "../lib/retrospective.ts";
 import type { CallsAnswer } from "../lib/work.ts";
+import { Rollout, meta, write as writeThread } from "./fixture/codex.ts";
 import { fixturePath, homeIn } from "./fixture/env.ts";
 import { folderOf, put, session, write } from "./fixture/make.ts";
 import type { Line } from "./fixture/make.ts";
@@ -138,6 +139,8 @@ interface Raw {
   after?: number;
   failed: boolean;
   tool: string;
+  /** Without a start, how long other calls of its session overlap it. */
+  overlapped?: number;
 }
 
 /** What the lines of a home's transcripts tell of each call, read as text:
@@ -175,6 +178,17 @@ function walked(home: string): Map<string, Raw> {
           if (e) raw.after = e.t - t;
         }
       }
+      // Counted millisecond by millisecond, over the edges of the others.
+      if (e && raw.before === undefined) {
+        const others = [...asked].flatMap(([o, x]) => (o !== id && ended.has(o) ? [[x.t, ended.get(o)!.t]] : []));
+        const edges = [a.t, e.t, ...others.flat()].filter((t) => t >= a.t && t <= e.t).sort((x, y) => x - y);
+        raw.overlapped = edges
+          .slice(1)
+          .reduce(
+            (n, to, i) => n + (others.some(([f, u]) => f <= edges[i] && to <= u && to > edges[i]) ? to - edges[i] : 0),
+            0,
+          );
+      }
       out.set(`${name.slice(0, -6)}/${id}`, raw);
     }
   }
@@ -191,7 +205,7 @@ function same(secs: number | undefined, ms: number | undefined, what: string) {
 function sameTotals(got: NonNullable<CallsAnswer["total"]> | NonNullable<CallsAnswer["rows"]>[number], of: Raw[]) {
   const done = of.filter((r) => r.secs !== undefined);
   const known = done.filter((r) => r.before !== undefined);
-  const sum = (k: "secs" | "before" | "after", list: Raw[]) => list.reduce((n, r) => n + r[k]!, 0);
+  const sum = (k: "secs" | "before" | "after" | "overlapped", list: Raw[]) => list.reduce((n, r) => n + r[k]!, 0);
   assert.equal(got.calls, of.length, "calls");
   assert.equal(got.failed, of.filter((r) => r.failed).length, "failed");
   same(got.secs, sum("secs", done), "seconds");
@@ -199,6 +213,13 @@ function sameTotals(got: NonNullable<CallsAnswer["total"]> | NonNullable<CallsAn
   assert.equal(got.starts?.unknown ?? 0, done.length - known.length, "unknown starts");
   same(got.starts?.beforeStart, known.length ? sum("before", known) : undefined, "seconds before the starts");
   same(got.starts?.afterStart, known.length ? sum("after", known) : undefined, "seconds after the starts");
+  const untold = done.filter((r) => r.before === undefined),
+    alone = untold.filter((r) => r.overlapped === 0);
+  const some = untold.length > 0;
+  same(got.starts?.overlapped, some ? sum("overlapped", untold) : undefined, "seconds others overlap");
+  assert.equal(got.starts?.alone, some ? alone.length : undefined, "calls no other overlaps");
+  same(got.ran, sum("after", known) + sum("secs", untold) - sum("overlapped", untold), "seconds they ran");
+  same(got.starts?.aloneSecs, some ? sum("secs", alone) : undefined, "their seconds");
 }
 
 /** Compares the calls listed, and their totals, with those the lines tell. */
@@ -213,6 +234,7 @@ function sameCalls(got: CallsAnswer, expected: ReadonlyMap<string, Raw>) {
     same(c.secs, raw.secs, `${c.ref} until its result`);
     same(c.beforeStart, raw.before, `${c.ref} before its start`);
     same(c.afterStart, raw.after, `${c.ref} after its start`);
+    same(c.overlapped, raw.overlapped || undefined, `${c.ref} overlapped`);
     assert.equal(c.error ?? false, raw.failed, c.ref);
   }
   sameTotals(got.total!, [...expected.values()]);
@@ -277,8 +299,12 @@ describe("the calls of seeded interleavings", () => {
           row,
           of.map(([, r]) => r),
         );
-        // A row of slow calls names its longest, which opens the evidence.
-        const longest = of.reduce((a, b) => (b[1].secs! > a[1].secs! ? b : a));
+        // A row of slow calls names the one that ran longest, which opens
+        // the evidence; of two that ran as long, the longest.
+        const ran = (r: Raw) => r.after ?? (r.secs ?? 0) - (r.overlapped ?? 0);
+        const longest = of.reduce((a, b) =>
+          (ran(b[1]) - ran(a[1]) || (b[1].secs ?? 0) - (a[1].secs ?? 0)) > 0 ? b : a,
+        );
         assert.equal(row.example, flags[0] === "--slow" ? `claude:${longest[0]}` : undefined);
       }
     }
@@ -313,6 +339,257 @@ describe("the calls of seeded interleavings", () => {
     answered(home, ["records", "--all", "--out", out]);
     const page = answered<CallsAnswer>(home, ["calls", "--records", out, "--limit", "10000"]);
     sameCalls(page, expected);
+  });
+});
+
+describe("a call whose start is not known", () => {
+  const sid = sidOf(920),
+    other = sidOf(921);
+  let home: string;
+  /** What calls answers of these arguments: each call's seconds, and those
+   * that others overlap, by its id. */
+  const told = (...args: string[]) => {
+    const a = answered<CallsAnswer>(home, ["calls", "--all", ...args]);
+    return [
+      Object.fromEntries(a.calls!.map((c) => [c.ref.split("/").at(-1), [c.secs, c.overlapped]])),
+      a.total!.starts,
+    ];
+  };
+  before(() => {
+    home = path.join(tmp, "overlaps");
+    const at = (s: number) => new Date(Date.UTC(2026, 11, 10, 9) + s * 1000).toISOString();
+    const s = session(sid, shop).prompt(at(-10), "Weigh the plums");
+    // Three checks asked at once, whose answers come one after the other,
+    // while a scale works for the first 100 seconds.
+    s.call(at(0), "toolu_scale", "mcp__scales__weigh", {});
+    for (const n of [1, 2, 3]) s.call(at(10), `toolu_check${n}`, "mcp__scales__check", { tray: n });
+    s.result(at(100), "toolu_scale", "7 kg");
+    for (const n of [1, 2, 3]) s.result(at(100 + n), `toolu_check${n}`, "even");
+    // One alone; one whose end no record gives; one that a subagent's
+    // start and the wait for it surround.
+    s.ran(at(200), "toolu_alone", "mcp__scales__check", { tray: 4 }, "even", { secs: 2 });
+    s.call(at(300), "toolu_running", "mcp__scales__weigh", {});
+    s.ran(at(310), "toolu_after", "mcp__scales__check", { tray: 5 }, "even", { secs: 3 });
+    s.call(at(400), "toolu_agent", "Agent", { prompt: "Weigh one" });
+    s.result(at(500), "toolu_agent", "1 kg");
+    put(fileIn(home, sid), s.lines);
+    put(
+      path.join(home, "projects", folderOf(shop), sid, "subagents", "agent-a1.jsonl"),
+      session(sid, shop, { tag: "s" })
+        .prompt(at(401), "Weigh one", { isSidechain: true, agentId: "a1" })
+        .ran(at(410), "toolu_sub", "mcp__scales__check", { tray: 6 }, "even", {
+          secs: 4,
+          sidechain: true,
+          extra: { agentId: "a1" },
+        }).lines,
+    );
+    // Another session's calls, at the same time, overlap none of these.
+    put(
+      fileIn(home, other),
+      session(other, shop)
+        .prompt(at(190), "Weigh the pears")
+        .ran(at(195), "toolu_other", "mcp__scales__weigh", {}, "7 kg", { secs: 200 }).lines,
+    );
+  });
+
+  test("says how much of it other calls of its session overlap", () => {
+    const checks = {
+      toolu_check1: [91, 91],
+      toolu_check2: [92, 92],
+      toolu_check3: [93, 92],
+      toolu_alone: [2, undefined],
+      toolu_after: [3, undefined],
+      // Its parent's wait for it is no other call.
+      toolu_sub: [4, undefined],
+    };
+    const starts = { known: 0, unknown: 6, overlapped: 275, alone: 3, aloneSecs: 9 };
+    // The calls a filter or a time leaves out overlap those kept.
+    assert.deepEqual(told("--tool", "mcp__scales__check"), [checks, starts]);
+    assert.deepEqual(told("--tool", "mcp__scales__check", "--since", "2026-12-10T09:00:05"), [checks, starts]);
+    assert.deepEqual(told("--args", "4")[0], { toolu_alone: [2, undefined] });
+    assert.deepEqual(told("--slow"), [
+      {
+        toolu_scale: [100, 90],
+        toolu_check1: [91, 91],
+        toolu_check2: [92, 92],
+        toolu_check3: [93, 92],
+        toolu_other: [200, undefined],
+      },
+      { known: 0, unknown: 5, overlapped: 365, alone: 1, aloneSecs: 200 },
+    ]);
+  });
+
+  test("does not count the script that makes it, the wait for that script, nor a question to the person", () => {
+    const at = (s: number) => new Date(Date.UTC(2026, 11, 11, 9) + s * 1000).toISOString();
+    const codex = path.join(tmp, "nested-codex"),
+      claude = path.join(tmp, "nested-claude"),
+      thread = "019b0000-0000-7000-8000-00000000cafe";
+    const weighs = (id: string, from: number, to: number) =>
+      [
+        at(to),
+        "turn-1",
+        {
+          type: "McpToolCall",
+          id: `exec-${id}`,
+          server: "scales",
+          tool: "weigh",
+          arguments: {},
+          status: "completed",
+          result: { content: [{ type: "text", text: "7 kg" }] },
+        },
+        at(from),
+      ] as const;
+    const r = new Rollout(thread)
+      .add(at(0), "session_meta", meta(thread, at(0), shop))
+      .add(at(1), "turn_context", { turn_id: "turn-1", cwd: shop, model: "gpt-5.5", effort: "high" })
+      .event(at(1), { type: "task_started", turn_id: "turn-1" })
+      .user(at(2), "Weigh the pears", "msg_1")
+      // A script that makes one call; one that the agent waits for; and one
+      // that makes two at once.
+      .call(at(10), "call_1", "exec", {})
+      .done(...weighs("one", 11, 111))
+      .output(at(112), "call_1", "done")
+      .call(at(200), "call_2", "exec", {})
+      .output(at(210), "call_2", "still running")
+      .call(at(211), "call_3", "wait", {})
+      .done(...weighs("two", 201, 300))
+      .output(at(301), "call_3", "done")
+      .call(at(400), "call_4", "exec", {})
+      .done(...weighs("three", 401, 441))
+      .done(...weighs("four", 411, 451))
+      .output(at(452), "call_4", "done");
+    writeThread(codex, thread, at(0), r.lines, false);
+    // A question that stays open while a subagent works.
+    const asking = sidOf(922);
+    const s = session(asking, shop).prompt(at(-10), "Weigh the plums");
+    s.call(at(500), "toolu_ask", "AskUserQuestion", { questions: [] });
+    s.result(at(600), "toolu_ask", "Yes");
+    put(fileIn(claude, asking), s.lines);
+    put(
+      path.join(claude, "projects", folderOf(shop), asking, "subagents", "agent-a1.jsonl"),
+      session(asking, shop, { tag: "s" })
+        .prompt(at(501), "Weigh one", { isSidechain: true, agentId: "a1" })
+        .ran(at(510), "toolu_sub", "mcp__scales__weigh", {}, "7 kg", {
+          secs: 50,
+          sidechain: true,
+          extra: { agentId: "a1" },
+        }).lines,
+    );
+    const asks = (...args: string[]) =>
+      answered<CallsAnswer>(claude, ["calls", "--all", ...args], { CODEX_HOME: codex });
+    const told = asks("--limit", "50").calls!.map((c) => [c.ref.split("/").at(-1), [c.secs, c.overlapped]]);
+    assert.deepEqual(Object.fromEntries(told), {
+      "exec-one": [100, undefined],
+      "exec-two": [99, undefined],
+      "exec-three": [40, 30],
+      "exec-four": [40, 30],
+      // What the calls it makes take is theirs.
+      call_1: [102, 100],
+      call_2: [10, 9],
+      call_3: [90, 89],
+      call_4: [52, 50],
+      toolu_ask: [100, 50],
+      toolu_sub: [50, undefined],
+    });
+    const [row, ...others] = asks("--ran", "--by", "tool").rows!;
+    assert.deepEqual([row.tool, row.calls, row.ran, others], ["mcp__scales__weigh", 3, 249, []]);
+  });
+
+  test("is told so in its rows and either side of a time, which add up to the total", () => {
+    const { total, rows } = answered<CallsAnswer>(home, ["calls", "--all", "--by", "tool"]);
+    const { before, after } = answered<CallsAnswer>(home, ["calls", "--all", "--split", "2026-12-10T09:02"]);
+    for (const parts of [rows!, [before!, after!]])
+      for (const k of ["known", "unknown", "overlapped", "alone", "aloneSecs"] as const)
+        assert.equal(
+          parts.reduce((n, r) => n + (r.starts?.[k] ?? 0), 0),
+          total!.starts![k],
+          k,
+        );
+  });
+});
+
+describe("the calls that ran long", () => {
+  const sid = sidOf(930);
+  let home: string;
+  before(() => {
+    home = path.join(tmp, "ran");
+    const at = (s: number) => new Date(Date.UTC(2026, 11, 11, 9) + s * 1000).toISOString();
+    const s = session(sid, shop).prompt(at(-10), "Weigh the plums");
+    const noted = (t: number, id: string, tool: string, waited: number, ran: number) =>
+      s
+        .call(at(t), id, tool, {})
+        .started(at(t + waited), id, tool)
+        .result(at(t + waited + ran), id, "7 kg");
+    // export: often and long, but it waits; weigh: seldom, and it works.
+    for (const n of [0, 1, 2]) noted(200 * n, `toolu_export${n}`, "mcp__scales__export", 100 + n, 0.5);
+    noted(1000, "toolu_weigh", "mcp__scales__weigh", 1, 40);
+    // check, with no start noted: one whose time others share, and one alone.
+    noted(2000, "toolu_long", "mcp__scales__weigh", 0, 90);
+    s.ran(at(2005), "toolu_shared", "mcp__scales__check", {}, "even", { secs: 80 });
+    s.ran(at(3000), "toolu_alone", "mcp__scales__check", {}, "even", { secs: 35 });
+    // Neither a wait for the person nor for a subagent is a tool's work.
+    s.ran(at(4000), "toolu_ask", "AskUserQuestion", { questions: [] }, "yes", { secs: 300 });
+    s.ran(at(5000), "toolu_agent", "Agent", { prompt: "Weigh one" }, "1 kg", { secs: 300 });
+    put(fileIn(home, sid), s.lines);
+  });
+  const of = (...args: string[]) => answered<CallsAnswer>(home, ["calls", "--all", ...args]);
+  const ids = (a: CallsAnswer) => a.calls!.map((c) => c.ref.split("/toolu_")[1]);
+  const rows = (a: CallsAnswer) => a.rows!.map((r) => [r.tool!.split("__").at(-1), r.calls, r.secs, r.ran]);
+
+  test("are kept apart from those that waited, by --ran", () => {
+    assert.deepEqual(ids(of("--slow")), ["alone", "shared", "long", "weigh", "export2", "export1", "export0"]);
+    assert.deepEqual(ids(of("--ran")), ["alone", "long", "weigh"]);
+    const a = of("--ran", "--by", "tool");
+    assert.deepEqual(rows(a), [
+      ["weigh", 2, 131, 130],
+      ["check", 1, 35, 35],
+    ]);
+    assert.equal(a.total!.ran, 165);
+  });
+
+  test("rank the rows of slow calls, each with the one that ran longest", () => {
+    const a = of("--slow", "--by", "tool");
+    assert.deepEqual(rows(a), [
+      ["weigh", 2, 131, 130],
+      ["check", 2, 115, 35],
+      ["export", 3, 304.5, 1.5],
+    ]);
+    assert.deepEqual(
+      a.rows!.map((r) => r.example!.split("/toolu_")[1]),
+      ["long", "alone", "export2"],
+    );
+    assert.equal(a.total!.ran, 166.5);
+  });
+
+  test("rank any rows and calls, as --order asks", () => {
+    const tools = (...args: string[]) => rows(of("--by", "tool", "--tool", "mcp__*", ...args)).map(([t]) => t);
+    assert.deepEqual(tools(), ["export", "check", "weigh"]);
+    assert.deepEqual(tools("--order", "calls"), tools());
+    assert.deepEqual(tools("--order", "secs"), ["export", "weigh", "check"]);
+    assert.deepEqual(tools("--order", "ran"), ["weigh", "check", "export"]);
+    assert.deepEqual(tools("--slow", "--order", "calls"), ["export", "check", "weigh"]);
+    const calls = (order: string) => ids(of("--slow", "--order", order, "--limit", "3"));
+    assert.deepEqual(calls("time"), ["alone", "shared", "long"]);
+    assert.deepEqual(calls("secs"), ["export2", "export1", "export0"]);
+    assert.deepEqual(calls("ran"), ["long", "weigh", "alone"]);
+    // Times stay in order.
+    const hours = of("--by", "hour", "--order", "ran").rows!.map((r) => r.hour);
+    assert.deepEqual(
+      hours,
+      hours.toSorted((a, b) => (a! < b! ? -1 : 1)),
+    );
+    for (const [args, takes] of [
+      [["--by", "tool", "--order", "time"], "calls, secs, ran"],
+      [["--order", "calls"], "time, secs, ran"],
+    ] as const) {
+      const r = spawnSync(process.execPath, [...NODE, BIN, "calls", "--all", ...args], {
+        cwd: shop,
+        encoding: "utf8",
+        env: { ...env, CLAUDE_CONFIG_DIR: home },
+      });
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr + r.stdout, new RegExp(`--order takes ${takes}`));
+    }
   });
 });
 
@@ -425,7 +702,15 @@ describe("a slow call's evidence", () => {
         [1, 5, 2, 3],
       ],
     );
-    assert.deepEqual(a.total!.starts, { known: 1, unknown: 1, beforeStart: 2, afterStart: 3 });
+    assert.deepEqual(a.total!.starts, {
+      known: 1,
+      unknown: 1,
+      beforeStart: 2,
+      afterStart: 3,
+      overlapped: 4,
+      alone: 0,
+      aloneSecs: 0,
+    });
   });
 
   test("a call written again at another time has no start of its own", () => {
@@ -439,7 +724,7 @@ describe("a slow call's evidence", () => {
         .ran("2026-12-03T09:00:12.000Z", "toolu_1", "Bash", { command: "weigh" }, "7 kg", { secs: 5 }).lines,
     );
     const a = answered<CallsAnswer>(home, ["calls", "--session", sidOf(901)]);
-    assert.deepEqual(a.total!.starts, { known: 0, unknown: 1 });
+    assert.deepEqual(a.total!.starts, { known: 0, unknown: 1, overlapped: 0, alone: 1, aloneSecs: 5 });
     assert.equal(a.calls![0].beforeStart, undefined);
   });
 
@@ -523,7 +808,7 @@ describe("a slow call's evidence", () => {
     assert.equal(wrote.records, held.length);
   });
 
-  test("the longest call may have waited while another worked: the row and the calls listed tell both", () => {
+  test("the longest call may have waited while another worked: the row names the one that worked", () => {
     const home = path.join(tmp, "which"),
       sid = sidOf(909),
       tool = "mcp__scales__weigh";
@@ -578,12 +863,15 @@ describe("a slow call's evidence", () => {
         calls: 5,
         failed: 0,
         secs: 201.2,
-        starts: { known: 2, unknown: 3, beforeStart: 61.7, afterStart: 40.5 },
+        ran: 139.5,
+        starts: { known: 2, unknown: 3, beforeStart: 61.7, afterStart: 40.5, overlapped: 0, alone: 3, aloneSecs: 99 },
         tool,
-        example: `claude:${sid}/toolu_waited`,
+        example: `claude:${sid}/toolu_worked`,
       },
     ]);
-    // Alone, the example is a wait; the calls listed name the one that worked.
+    // Ranked by their whole time, the example is a wait.
+    const whole = answered<CallsAnswer>(home, ["calls", "--all", "--slow", "--by", "tool", "--order", "secs"]);
+    assert.equal(whole.rows![0].example, `claude:${sid}/toolu_waited`);
     const { calls } = answered<CallsAnswer>(home, ["calls", "--all", "--slow", "--tool", tool]);
     assert.deepEqual(
       Object.fromEntries(
@@ -610,9 +898,10 @@ describe("a slow call's evidence", () => {
       env: { ...env, CLAUDE_CONFIG_DIR: home, PATH: fixturePath() },
     });
     assert.equal(made.status, 0, made.stderr);
+    // Its calls overlap as they do in the transcripts, to the second.
     const [paged] = answered<CallsAnswer>(home, ["calls", "--page", file, "--slow", "--by", "tool"]).rows!;
-    assert.deepEqual(paged.starts, { known: 0, unknown: 5 });
-    assert.equal(paged.example, `claude:${sid}/toolu_waited`);
+    assert.deepEqual(paged.starts, { known: 0, unknown: 5, overlapped: 64, alone: 3, aloneSecs: 99 });
+    assert.equal(paged.example, `claude:${sid}/toolu_twice`);
   });
 
   test("slow calls counted by pattern name their longest call, failed or not", () => {
