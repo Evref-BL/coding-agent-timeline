@@ -44,7 +44,9 @@ const FAIL_BASE: [cls: string, pattern: string, flags: string][] = [
   ],
   [
     "compilation",
-    String.raw`during compilation|unable to compile|compiled 0 of|syntax error|parse error|could not parse`,
+    // A count of what did not compile says less than the reason after it.
+    String.raw`during compilation|unable to compile|compiled 0 of(?! \d+ \w+\. \d+ failed\. · )|` +
+      String.raw`compiled \d+ of \d+ \w+\. [1-9]\d* failed\.(?! · )|syntax error|parse error|could not parse`,
     "i",
   ],
   ["timeout", String.raw`timed? ?out|timeout|deadline exceeded|its time limit`, "i"],

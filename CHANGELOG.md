@@ -32,6 +32,11 @@ what changed up to 0.12.0.
   keys not found and the images called. A call that failed for each of its
   targets, as `Compiled 0 of 2 methods. 2 failed.`, counts with the calls for
   one target that failed for the same reason.
+- **A failure has the class of its cause**, whether its call had one target or
+  several. A Pharo method that a critique blocks is a `compilation` failure,
+  no longer an `exception` where it was compiled alone. A class or a method
+  that does not exist is a `domain` failure, no longer a `compilation` one
+  where several methods were compiled in it.
 
 ## 0.14.0
 

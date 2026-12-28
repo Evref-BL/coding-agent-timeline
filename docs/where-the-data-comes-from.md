@@ -202,7 +202,9 @@ time`, `Output:`); the message is read after them, and a shell's exit code
   reasons there, and the message shows them after that line: each kind of
   reason once, two at most, then how many others there are, and how many are
   not known, as when the answer was cut short. It is still one failed
-  call. An answer that gives no reason keeps its line alone. Strings shaped
+  call. Its class is read from these reasons, as for a call that does one
+  thing: a method that a critique blocks is a compilation failure, and a class
+  that does not exist a domain one. An answer that gives no reason keeps its line alone. Strings shaped
   like keys, tokens and passwords are blanked in the message, on every page,
   before it is cut.
   A pattern, the message without its names and

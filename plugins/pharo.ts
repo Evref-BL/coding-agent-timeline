@@ -130,12 +130,14 @@ export const editsCode = (name: string, inp: unknown) => CHANGES.test(ownName(na
 export const serverLabel = (server: string) => (server.includes("pharo") ? "pharo" : null);
 
 export const FAIL_PATTERNS: Record<string, string> = {
-  compilation: String.raw`OCCompilationError|OCCodeError|SyntaxErrorNotification|undeclared variable`,
+  compilation: String.raw`OCCompilationError|OCCodeError|SyntaxErrorNotification|undeclared variable|\bDid not compile \S`,
   unreachable: String.raw`no image is running`,
+  // Neither a class or a method that does not exist, nor a name suggested for
+  // it, is an error that was raised.
   exception:
-    String.raw`\b(?:MessageNotUnderstood|ZeroDivide|SubscriptOutOfBounds|KeyNotFound|NotFound|` +
+    String.raw`(?<!\bDid you mean: .*)\b(?:MessageNotUnderstood|ZeroDivide|SubscriptOutOfBounds|KeyNotFound|NotFound|` +
     String.raw`AssertionFailure|PrimitiveFailed|SubclassResponsibility|UndefinedObject|NonBooleanReceiver|` +
-    String.raw`Error class)\b|doesNotUnderstand|did not understand|\w>>\w`,
+    String.raw`Error class)\b(?! does not exist\b)|doesNotUnderstand|did not understand|(?<!\bDid you mean: .*)\w>>\w(?!\S* does not exist\b)`,
   domain: String.raw`\bno image\b`,
 };
 // A method's class, in `Class>>selector`, varies like a name. So do the class,

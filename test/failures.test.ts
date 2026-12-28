@@ -137,6 +137,33 @@ test("a failure has one pattern, whatever names it gives and however many target
     for (const message of messages) assert.equal(failPattern(message), pattern, message);
 });
 
+test("a failure has the class of its cause, whether its call had one target or several", () => {
+  const { failClass } = failures([pharo]);
+  const heads = ["", "Compiled 0 of 2 methods. 2 failed. · ", "Compiled 1 of 2 methods. 1 failed. · "];
+  const reasons: [cls: string, reason: string][] = [
+    ["compilation", "Did not compile Pear>>ripe, because a critique blocks compiling it: line 1: Unused argument"],
+    ["compilation", "Did not compile Pear class>>new, because 2 critiques block compiling it: line 1: Unused argument"],
+    ["compilation", "Unable to compile method on Pear: Undeclared variable: weight"],
+    ["domain", "Class Pear does not exist."],
+    ["domain", "Class Pear does not exist. Did you mean: NotFound, PearError."],
+    ["domain", "Class NotFound does not exist."],
+    ["domain", "Method Pear>>ripe does not exist."],
+    ["domain", "Method Pear class>>ripe:on: does not exist. Did you mean: Pear>>ripe."],
+  ];
+  for (const [cls, reason] of reasons)
+    for (const head of heads) assert.equal(failClass(head + reason), cls, head + reason);
+  // Without a reason, what the call was for tells.
+  for (const bare of ["Compiled 0 of 2 methods. 2 failed.", "Compiled 1 of 2 methods. 1 failed."])
+    assert.equal(failClass(bare), "compilation", bare);
+  // What an evaluation raised stays an exception.
+  for (const raised of [
+    "Evaluation failed during execution (MessageNotUnderstood): Message not understood: Pear >> #ripe Did you mean: ripen",
+    "Evaluation failed during execution (NotFound): 3 not found in Array",
+    "Error in Pear>>ripe",
+  ])
+    assert.equal(failClass(raised), "exception", raised);
+});
+
 test("failures with different causes keep patterns of their own", () => {
   const { failPattern } = failures([pharo]);
   const told = [

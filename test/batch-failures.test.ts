@@ -172,6 +172,13 @@ describe("a call that failed for each thing it did", () => {
       const at = items.find((i) => i.at)!;
       if (why !== "hook" && why !== "alone") assert.match(at.result!, new RegExp(`\n\n[^]*${why}`));
     }
+    // Each has the class of its reason, in a batch or alone.
+    const byClass = answered<CallsAnswer>(["calls", "--failed", "--project", "shop", "--by", "failure"]);
+    assert.deepEqual(Object.fromEntries(byClass.rows!.map((r) => [r.failure, r.failed])), {
+      compilation: 16 + 14 + 75,
+      domain: 87,
+      "refused by the host": 41,
+    });
     const byTool = answered<CallsAnswer>(["calls", "--failed", "--project", "shop", "--by", "tool"]);
     assert.deepEqual(
       byTool.rows!.map((r) => [r.tool, r.names, r.failed]),
