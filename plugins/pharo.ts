@@ -138,14 +138,28 @@ export const FAIL_PATTERNS: Record<string, string> = {
     String.raw`Error class)\b|doesNotUnderstand|did not understand|\w>>\w`,
   domain: String.raw`\bno image\b`,
 };
-// A method's class, in `Class>>selector`, varies like a name. So do the class
-// that is not there or was compiled into, the name not declared and the method
-// that a critique blocks, with what the tool suggests of each: as far as the
-// next reason of a message, after a `·`. A long name leaves no room for the
-// words after it: a reason cut in them has the pattern of the whole one.
+// A method's class, in `Class>>selector`, varies like a name. So do the class,
+// method or package that is not there, the class compiled into, the name not
+// declared, the key not found, the image called and the method that a critique
+// blocks, with what the tool suggests of each: as far as the next reason of a
+// message, after a `·`. A long name leaves no room for the words after it: a
+// reason cut in them has the pattern of the whole one. A call for several
+// targets that says why they failed has the pattern of a call for one.
 export const FAIL_SUBS: [string, string][] = [
+  [String.raw`^[A-Z][a-z]+ N of N \w+\. N failed\. · `, ""],
   [String.raw`(?<=[ (])[A-Z][A-Za-z0-9]+(?: class)?(?=>>)`, "<Class>"],
   [String.raw`(?<=\bClass )[A-Z]\w*( does not exist\.)(?:(?! · ).)*`, String.raw`<Class>\1`],
+  [String.raw`(?<=\bMethod <Class>>>)\S+( does not exist\.)(?:(?! · ).)*`, String.raw`<selector>\1`],
+  [String.raw`(?<=\bPackage )\S+( does not exist\.)(?:(?! · ).)*`, String.raw`<Package>\1`],
+  [String.raw`^Image \S+(?= (?:did not answer|closed the connection|stopped|quit|is not running)\b)`, "Image <image>"],
+  [String.raw`(?<=\(KeyNotFound\): key )(?:(?! not found in ).)+(?= not found in )`, "<key>"],
+  [String.raw`(?<=\bCompilation )of <Class>>>\S* (?=failed with following errors:)`, ""],
+  [
+    String.raw`- OCUndeclaredVariableNotice\([^:]*:Undeclared variable named (?:(?! · ).)+`,
+    "Undeclared variable: <name>",
+  ],
+  [String.raw`(?<=\bUndeclared variable named )\S+ in \S+`, "<name>"],
+  [String.raw`(?<=\bwould read undeclared variables: )(?:(?! · ).)+`, "<names>"],
   [String.raw`(?<=\bUnable to compile method on )[A-Z]\w*(?: class)?(?=:)`, "<Class>"],
   [String.raw`(?<=\bUnable to compile method on <Class>: )Undec[a-z ]*…`, "Undeclared variable: <name>"],
   [String.raw`(?<=\bUndeclared variable: )(?:(?! · ).)+`, "<name>"],

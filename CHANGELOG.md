@@ -26,6 +26,12 @@ what changed up to 0.12.0.
   listed says that tool in `runs`, and is a check or an edit where it is one,
   on a page too. Tools of two servers that share a name stay apart. A plugin
   tells it with `toolOf()`.
+- **`calls --by pattern` counts one kind of Pharo failure in one row.** The
+  names it gives no longer split it: the variables not declared, wherever the
+  tool says them, the classes, methods and packages that do not exist, the
+  keys not found and the images called. A call that failed for each of its
+  targets, as `Compiled 0 of 2 methods. 2 failed.`, counts with the calls for
+  one target that failed for the same reason.
 
 ## 0.14.0
 

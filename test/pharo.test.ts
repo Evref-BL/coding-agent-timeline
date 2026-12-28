@@ -155,8 +155,7 @@ test("calls that failed for the same reasons have one pattern, however long the 
   assert.deepEqual(others, []);
   assert.ok(
     pattern.startsWith(
-      "Compiled N of N methods. N failed. · Unable to compile method on <Class>: Undeclared variable: <name> · " +
-        "Did not compile <Class>>><s",
+      "Unable to compile method on <Class>: Undeclared variable: <name> · Did not compile <Class>>><selector>, because",
     ),
     pattern,
   );

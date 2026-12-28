@@ -678,6 +678,15 @@ the tool that its arguments name. `--by tool` counts these as one tool:
   the calls' arguments, which a page holds with `depth`.
 - On a page, a call's class is the one its page gave; its pattern is made
   from its message.
+- A `pattern` is a failure's message without what varies from one call to the
+  next, so that one kind of failure is one row. The base takes out paths,
+  numbers and quoted text, and a plugin the names that its tools' messages
+  give. `Undeclared variable: weight` counts as `Undeclared variable: <name>`.
+  - A Pharo call for several targets counts with the calls for one that failed
+    for the same reason. Its `message` still opens with how many failed.
+  - A call that failed for two reasons counts once, in a row of its own.
+  - A message not understood keeps its class and its selector, which say what
+    to correct.
 - `--by DIM` counts them instead, by `tool`, `day`, `week`, `hour`,
   `session`, `who` (`agent` or `subagent`), `agent` (each agent's
   reference), `project`, `failure` (the class), `pattern` (the message

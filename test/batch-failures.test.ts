@@ -74,6 +74,10 @@ before(() => {
       });
     }
   };
+  // Alone first, so that the newest of each reason is a batch.
+  failed(5, COMPILE, (i) => missing(`Fig${"AB"[i % 2]}`));
+  failed(4, COMPILE, (i) => undeclared("Fig class", `size${i}`));
+  failed(3, COMPILE, (i) => blocked("Fig", `ripe${"abc"[i % 3]}`));
   failed(82, COMPILE, (i) =>
     batch(2 + (i % 3), ...Array.from({ length: 2 + (i % 3) }, () => missing(`Fruit${"AB"[i % 2]}`))),
   );
@@ -123,9 +127,8 @@ function counted(cwd: string): Record<string, Set<string>> {
           if (!part.is_error) continue;
           const why = part.content.includes("hook error")
             ? "hook"
-            : !part.content.includes("\n\n")
-              ? "alone"
-              : ["does not exist", "Undeclared variable", "critique blocks"].find((x) => part.content.includes(x))!;
+            : (["does not exist", "Undeclared variable", "critique blocks"].find((x) => part.content.includes(x)) ??
+              "alone");
           (found[why] ??= new Set()).add(`claude:${name.slice(0, -6)}/${part.tool_use_id}`);
         }
       }
@@ -133,12 +136,11 @@ function counted(cwd: string): Record<string, Set<string>> {
   return found;
 }
 
-const HEAD = "Compiled N of N methods. N failed. · ";
 /** The pattern of each reason the reader counts. */
 const PATTERNS = {
-  "does not exist": `${HEAD}Class <Class> does not exist.`,
-  "Undeclared variable": `${HEAD}Unable to compile method on <Class>: Undeclared variable: <name>`,
-  "critique blocks": `${HEAD}Did not compile <Class>>><selector>, because critiques block compiling it`,
+  "does not exist": `Class <Class> does not exist.`,
+  "Undeclared variable": `Unable to compile method on <Class>: Undeclared variable: <name>`,
+  "critique blocks": `Did not compile <Class>>><selector>, because critiques block compiling it`,
   hook: "PreToolUse:method_compile hook error: [guard]: name the image",
   alone: "Unable to compile method on <Class>: Missing opener for closer: ]",
 };
@@ -147,9 +149,9 @@ describe("a call that failed for each thing it did", () => {
   test("counts by its reason, as the transcripts hold it, cold and warm, on the command line and by MCP", async () => {
     const truth = counted(shop);
     assert.deepEqual(Object.fromEntries(Object.entries(truth).map(([why, calls]) => [why, calls.size])), {
-      "does not exist": 82,
-      "Undeclared variable": 12,
-      "critique blocks": 11,
+      "does not exist": 87,
+      "Undeclared variable": 16,
+      "critique blocks": 14,
       hook: 41,
       alone: 75,
     });
@@ -157,7 +159,7 @@ describe("a call that failed for each thing it did", () => {
     const cold = said(args);
     assert.equal(said(args), cold, "warm");
     const { total, rows } = JSON.parse(cold) as CallsAnswer;
-    assert.equal(total!.failed, 221);
+    assert.equal(total!.failed, 233);
     assert.deepEqual(
       Object.fromEntries(rows!.map((r) => [r.pattern, r.failed])),
       Object.fromEntries(Object.entries(PATTERNS).map(([why, pattern]) => [pattern, truth[why].size])),
@@ -173,7 +175,7 @@ describe("a call that failed for each thing it did", () => {
     const byTool = answered<CallsAnswer>(["calls", "--failed", "--project", "shop", "--by", "tool"]);
     assert.deepEqual(
       byTool.rows!.map((r) => [r.tool, r.names, r.failed]),
-      [["mcp__pharo__method_compile", [COMPILE], 221]],
+      [["mcp__pharo__method_compile", [COMPILE], 233]],
     );
 
     const client = new Client({ name: "test", version: "0" });
