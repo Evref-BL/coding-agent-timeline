@@ -1022,7 +1022,7 @@ test(
     assert.equal(data.callIds!.filter(Boolean).length, 2);
     assert.deepEqual(
       data.prices.rows.map((row) => row[0]),
-      ["claude-opus-4"],
+      ["claude-opus-4-5"],
     );
     assert.equal(data.id, `page-${path.basename(answer.page).slice(8, 18)}`);
     assert.equal(data.init, undefined);

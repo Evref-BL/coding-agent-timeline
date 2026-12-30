@@ -6,6 +6,16 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+## 0.15.1
+
+- **Opus 5.6 and Sonnet 5.6 cost their own list prices**, not those of Opus 5
+  and Sonnet 5, which made Opus 5.6 cost about two thirds more than it does. A
+  Claude version whose price the timeline does not know now has no price, and
+  is said to have none, instead of an earlier version's.
+- **More of OpenAI's models have a price**: GPT-6.3 Astra, 6.2 Astra and Sol,
+  6.1 Terra, 6 Astra and Sol, 5.4 mini and nano. Since GPT-5.6, their cache
+  writes cost 1.25 times the input's price, as OpenAI lists them.
+
 ## 0.15.0
 
 - **A missing Pharo selector or key counts as an exception** even when

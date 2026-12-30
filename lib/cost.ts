@@ -4,8 +4,9 @@ import { priceRefOf, priceRowOf } from "./data-rules.ts";
 // $ per million tokens: input, output, cache read; and for a model with a
 // long-prompt rate, past how many tokens of prompt, and how many times the
 // prices it is, all of them or each. Cache writes cost 1.25x input for five
-// minutes, 2x for an hour; fast mode doubles everything. The first prefix
-// that matches the model wins.
+// minutes, 2x for an hour; fast mode doubles everything. A row prices its
+// own version only: a newer one has no price until it has its row, and is
+// said to have none, rather than another version's price.
 /** A model's prices: its prefix, $ per million tokens in, out and read from
  * the cache, and past how many tokens of prompt, how many times them: one
  * factor, or one for input, output and cache read. */
@@ -25,25 +26,40 @@ export const PRICES: PriceRow[] = [
   ["claude-mythos-5-1", 10, 50, 0.25],
   ["claude-fable-5", 10, 50, 1],
   ["claude-mythos-5", 10, 50, 1],
+  ["claude-opus-5-6", 4, 20, 0.2],
   ["claude-opus-5-5", 4, 20, 0.2],
   ["claude-opus-5", 5, 25, 0.5],
+  ["claude-opus-4-8", 5, 25, 0.5],
+  ["claude-opus-4-7", 5, 25, 0.5],
+  ["claude-opus-4-6", 5, 25, 0.5],
+  ["claude-opus-4-5", 5, 25, 0.5],
   ["claude-opus-4-1", 15, 75, 1.5],
-  ["claude-opus-4-2025", 15, 75, 1.5],
-  ["claude-opus-4", 5, 25, 0.5],
+  ["claude-opus-4", 15, 75, 1.5],
+  ["claude-sonnet-5-6", 2, 10, 0.1],
   ["claude-sonnet-5-5", 2, 10, 0.1],
   ["claude-sonnet-5", 2, 10, 0.2],
+  ["claude-sonnet-4-6", 3, 15, 0.3],
+  ["claude-sonnet-4-5", 3, 15, 0.3],
   ["claude-sonnet-4", 3, 15, 0.3],
   ["claude-haiku-5-5", 0.1, 0.5, 0.01, 100_000, 5],
   ["claude-haiku-4-5", 1, 5, 0.1],
   // OpenAI's, standard tier; a prompt over 272K tokens costs twice for its
   // input and cache reads, 1.5 times for its output.
+  ["gpt-6.3-astra", 8, 40, 0.4, 272_000, [2, 1.5, 2]],
+  ["gpt-6.2-astra", 8, 40, 0.4, 272_000, [2, 1.5, 2]],
+  ["gpt-6.2-sol", 2, 10, 0.1, 272_000, [2, 1.5, 2]],
   ["gpt-6.1-sol", 2, 10, 0.1, 272_000, [2, 1.5, 2]],
+  ["gpt-6.1-terra", 1, 5, 0.05, 272_000, [2, 1.5, 2]],
+  ["gpt-6-astra", 10, 50, 1, 272_000, [2, 1.5, 2]],
+  ["gpt-6-sol", 2, 10, 0.2, 272_000, [2, 1.5, 2]],
   ["gpt-6-luna", 0.1, 0.5, 0.01, 272_000, [2, 1.5, 2]],
   ["gpt-5.6-sol", 5, 30, 0.5, 272_000, [2, 1.5, 2]],
   ["gpt-5.6-terra", 2, 12, 0.2, 272_000, [2, 1.5, 2]],
   ["gpt-5.6-luna", 0.2, 1.2, 0.02, 272_000, [2, 1.5, 2]],
   ["gpt-5.5", 5, 30, 0.5, 272_000, [2, 1.5, 2]],
   ["gpt-5.4", 2.5, 15, 0.25, 272_000, [2, 1.5, 2]],
+  ["gpt-5.4-mini", 0.75, 4.5, 0.075],
+  ["gpt-5.4-nano", 0.2, 1.25, 0.02],
   ["gpt-5.3-codex", 1.75, 14, 0.175],
 ];
 
@@ -95,9 +111,9 @@ function rates([, pin, pout, pread, long, times]: PriceRow, prompt: number): [nu
 }
 
 /** How many times the input's price a row's cache writes cost, for five
- * minutes and for an hour: Anthropic's 1.25 and 2; OpenAI's caching writes
- * at the input's price. */
-const writes = ([prefix]: PriceRow): [number, number] => (prefix.startsWith("gpt-") ? [1, 1] : [1.25, 2]);
+ * minutes and for an hour: 1.25 and 2; OpenAI's 1.25 for its shorter time,
+ * and the input's price before GPT-5.6, whose page lists none. */
+const writes = ([prefix]: PriceRow): [number, number] => (/^gpt-5\.[1-5]\b/.test(prefix) ? [1, 1] : [1.25, 2]);
 
 export function costParts(
   model: unknown,
