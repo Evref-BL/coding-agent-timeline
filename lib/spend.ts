@@ -22,7 +22,7 @@ import {
 } from "./access.ts";
 import type { InScope, Scope, ScopeAnswer } from "./access.ts";
 import { discover, readAll, refOf } from "./discovery.ts";
-import type { Missing } from "./discovery.ts";
+import type { Missing, Place } from "./discovery.ts";
 import { AGENTS } from "./calls.ts";
 import { costParts, priced } from "./cost.ts";
 import { priceRowOf } from "./data-rules.ts";
@@ -318,14 +318,14 @@ interface Of {
   turn?: string;
 }
 
-/** What a reference `--of` takes names, as `resolve` finds it, here or on
- * a `page`; why it cannot be found; or an ArgumentError for what is no
+/** What a reference `--of` takes names, as `resolve` finds it in the chosen
+ * source; why it cannot be found; or an ArgumentError for what is no
  * session, subagent or turn. A turn may be named by its prompt. */
-function ofRef(given: string, page: string | undefined): Of | Missing {
+function ofRef(given: string, place: Place): Of | Missing {
   const takes = "takes a session's, a subagent's or a turn's reference, such as claude:<session id>/<turn id>";
   let r;
   try {
-    r = resolve(given, { page });
+    r = resolve(given, place);
   } catch (e) {
     if (e instanceof BuildError) throw new ArgumentError(`${takes}, not ${JSON.stringify(given)}`, "of");
     throw e;
@@ -417,7 +417,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
     // --all and --of agree: the session is looked for everywhere.
     for (const k of ["project", "session"] as const)
       if (o[k] !== undefined) throw new ArgumentError("each say where to look: give one", k, "of");
-    const found = ofRef(o.of, o.page);
+    const found = ofRef(o.of, { page: o.page, records: o.records });
     if (isMissing(found)) return found;
     of = found;
     o = { ...o, all: undefined, project: undefined, session: `${of.host}:${of.session}` };

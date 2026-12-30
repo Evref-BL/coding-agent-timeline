@@ -887,7 +887,8 @@ prompt started.
   characters. Its `ref` is the message reference `search` returns and
   `show` opens. A session uses its first prompt. A turn uses its own,
   even for a subagent that answered during a later turn. The `session`
-  and `turn` values are still references too.
+  and `turn` values are still references too. Pass the same `--records`
+  or `--page` to `show` or `cost --of` to look there again.
 - `cost --by prompt` groups requests by the first 40 characters of the
   prompt that opened their turn. Set the length with `--prefix N`.
   For example, `cost --by prompt --prefix 8` adds up the cost of turns

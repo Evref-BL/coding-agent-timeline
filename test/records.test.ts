@@ -416,6 +416,22 @@ describe("a records file another tool wrote", () => {
     assert.deepEqual([s.sessions.length, s.scope.lacks], [1, undefined]);
   });
 
+  test("a cost row opens its prompt in the same records file", async () => {
+    const usage = { type: "usage", model: "claude-opus-5-5", input: 10, output: 1 };
+    write([
+      head({ covers: ["message", "usage"] }),
+      asks(T, "First", { id: "start" }),
+      { ...usage, t: T + 1 },
+      asks(T + 2, "Second", { id: "next" }),
+      { ...usage, t: T + 3 },
+    ]);
+    const { rows } = await ask("cost", { by: ["turn"], order: "time" });
+    assert.equal(rows[1].ref, "my-agent:s1/next");
+    assert.equal((await ask("show", { ref: rows[1].ref, all: true })).items[0].text, "Second");
+    const one = await ask("cost", { of: rows[1].ref });
+    assert.equal(one.total?.requests, 1, JSON.stringify(one));
+  });
+
   test("has each response as its session's and its agent's own", async () => {
     const usage = { type: "usage", response: "1", model: "claude-opus-5-5", input: 1_000_000, output: 10 };
     const covers = ["message", "call", "result", "usage"];

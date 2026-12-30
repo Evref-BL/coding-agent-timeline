@@ -14,6 +14,7 @@ what changed up to 0.12.0.
   cost of similar turns with `cost --by prompt --prefix 20`.
 - `cost --by session` and `cost --by turn` give the title, the start of
   the prompt and its reference. Open it directly with `show`.
+  `cost --of` follows references in the selected records files too.
 - `prs` checks links printed by creation commands against GitHub's answer.
   A link made from another repository's issue number could add a pull
   request that did not exist.
