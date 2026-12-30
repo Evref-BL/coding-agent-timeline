@@ -6,10 +6,11 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+## 0.15.0
+
 - **A missing Pharo selector or key counts as an exception** even when
   a name or suggestion contains `timeout`. The message still shows the
   suggestion.
-
 - **The timeline shows when a Pharo image ran** even if it only received
   calls through `image_call`, including arguments written as JSON text.
   Asking for a tool's schema starts no run. The live page shows a single
