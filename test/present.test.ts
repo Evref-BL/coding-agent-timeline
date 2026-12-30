@@ -13,6 +13,7 @@ import type { Event, Now } from "../lib/now.ts";
 import { Asking, CALLS_KEPT, Recorder, Transcripts } from "../lib/present.ts";
 import type { SourceRecord } from "../lib/sources.ts";
 import type { Plugin } from "../lib/types.ts";
+import * as pharo from "../plugins/pharo.ts";
 import { LiveMachine, QUERY } from "./fixture/live.ts";
 import type { LiveAgent } from "./fixture/live.ts";
 import { setEnv } from "./fixture/env.ts";
@@ -269,6 +270,33 @@ for (const host of ["claude", "codex"] as const)
           assert.deepEqual([uses("q1"), uses("q2")], [q1, q2]);
           assert.equal(Object.keys(page.calls).length, 2);
         });
+
+for (const reported of ["tool_call", "evaluate"])
+  test(`a forwarded evaluation appears once when the image reports ${reported}`, async () => {
+    const a = machine.claude("shop");
+    a.prompt("Count the pears");
+    const host = "mcp__pharo__tool_call";
+    a.call("c1", host, { image: "pears", name: "evaluate", arguments: { code: "1" } });
+    a.call("c2", "mcp__pharo__evaluate", { image: "pears", code: "2" });
+    // The image reports the direct call first, at the same time.
+    const running = (tool: string) => ({ tool, started: new Date(t).toISOString(), running: true as const });
+    const images = pharo.imagesNow([
+      {
+        name: "shop-pears",
+        running: true,
+        sessions: [{ id: a.session, calls: [running("evaluate"), running(reported)] }],
+      },
+    ]);
+    open({ ...pharo, now: () => Promise.resolve(images) });
+    await look();
+    assert.deepEqual(
+      Object.values(page.calls).map((c) => [c.name, c.tool, c.uses]),
+      [
+        [host, "pharo · evaluate", "pharo/images/shop-pears"],
+        ["mcp__pharo__evaluate", "pharo · evaluate", "pharo/images/shop-pears"],
+      ],
+    );
+  });
 
 test("a call of another server's tool of the same name is not the plugin's", async () => {
   machine.database("orders");

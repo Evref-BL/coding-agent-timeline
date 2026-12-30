@@ -69,10 +69,10 @@ const words = (input: unknown, keys: readonly string[]): string | null => {
   return null;
 };
 
-/** What a transcript's call asks of the plugins' resources: its tool, as its
- * server names it, and the resource it names, by each plugin whose tool it may
- * be; null where none is known. */
+/** A server may report the tool the host called or the one it passed the
+ * call to. Each plugin also tells which resource the arguments name. */
 interface Asks {
+  hostTool: string;
   tool: string;
   names: Map<string, string | null>;
 }
@@ -306,7 +306,7 @@ export class Recorder {
       this.sent = this.sent.filter((s) => t - s.t < SENT).slice(-100);
       this.sent.push({ from: a.id, call: id, text, t });
     }
-    this.asks.set(id, { tool: tool.split("__").at(-1)!, names });
+    this.asks.set(id, { hostTool: name.split("__").at(-1)!, tool: tool.split("__").at(-1)!, names });
   }
 
   /** The agent a call speaks to, where its arguments name one here. */
@@ -440,7 +440,10 @@ export class Recorder {
         const like = open.filter(([, y]) => y.call === null && may.some((c) => this.mayBe(y, c, at) === how));
         // Another call may use another resource: one told, or one still to be.
         if (like.some(([, y]) => y.uses !== x.uses) || (!named && like.length < may.length)) continue;
-        this.found(x, may[0]);
+        // A direct call can match only its own name. Leave a forwarded
+        // call for a report under the name that passed it on.
+        const direct = may.find((c) => this.asks.get(c.id)!.hostTool === x.is.tool);
+        this.found(x, direct ?? may[0]);
       }
     for (const [key, x] of open) if (x.call === null) this.show(key, x, free, at);
   }
@@ -449,8 +452,8 @@ export class Recorder {
    * and its tool, it ran then. It names the resource, or none; one that
    * names another is not it. */
   private mayBe(x: Told, c: Call, at: number): "named" | "unnamed" | null {
-    const { tool, names } = this.asks.get(c.id)!;
-    if (tool !== x.is.tool || this.now.actors[c.actor]?.session !== x.session) return null;
+    const { hostTool, tool, names } = this.asks.get(c.id)!;
+    if ((tool !== x.is.tool && hostTool !== x.is.tool) || this.now.actors[c.actor]?.session !== x.session) return null;
     if (c.t > x.is.t + APART || x.is.t > (c.end ?? at) + APART) return null;
     const name = names.get(x.plugin);
     if (name === undefined) return null;
