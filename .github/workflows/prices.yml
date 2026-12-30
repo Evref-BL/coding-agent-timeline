@@ -38,7 +38,7 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
-          open=$(gh pr list --state open --json headRefName --limit 1000 --jq '.[] | select(.headRefName | startswith("automation/prices-"))')
+          open=$(gh pr list --state open --author "app/${SLUG}" --json headRefName --limit 1000 --jq '.[] | select(.headRefName | startswith("automation/prices-"))')
           if [ -n "$open" ]; then echo "A price update is open."; exit 0; fi
           branch="automation/prices-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           gh auth setup-git
@@ -48,11 +48,13 @@ jobs:
           git switch -c "$branch"
           git commit -m "Update model prices" -- lib/cost.ts
           git push origin "$branch"
-          gh pr create --base main --head "$branch" --title "Update model prices" --body '## Problem
+          gh pr create --base main --head "$branch" --title "Update model prices" --body-file - <<'BODY'
+          ## Problem
           The published prices differ from the table.
 
           ## How to reproduce
           Run `node scripts/update-prices.ts` on main.
 
           ## Fix
-          Use the list prices from [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md) and [OpenAI](https://developers.openai.com/api/docs/pricing.md).'
+          Use the list prices from [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md) and [OpenAI](https://developers.openai.com/api/docs/pricing.md).
+          BODY

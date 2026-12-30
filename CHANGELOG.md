@@ -8,25 +8,19 @@ what changed up to 0.12.0.
 
 - `--help` fits on one screen. Use `COMMAND --help` to see the options for
   one command.
-
 - `calls --full` shows whole commands in the list. `show` accepts `--all`,
   which leaves the reference's scope unchanged.
-
 - `search --kind human` lists prompts without a search word. Group the
   cost of similar turns with `cost --by prompt --prefix 20`.
-
 - `cost --by session` and `cost --by turn` give the title, the start of
   the prompt and its reference. Open it directly with `show`.
-
 - `prs` checks links printed by creation commands against GitHub's answer.
   A link made from another repository's issue number could add a pull
   request that did not exist.
-
 - Pharo critiques no longer count as checks. A critique finding or a
   failed critique call no longer makes a session read as `failing`.
-
 - A daily check proposes list price changes from Anthropic and OpenAI in
-  a pull request. More older GPT models now have a price.
+  a pull request. The table now covers more of the older GPT models.
 
 ## 0.15.1
 

@@ -117,9 +117,10 @@
   Code's own counter (`cost-state`) carries a parent's cost into its forks and
   resumes, so it is not read; on unforked sessions the two agree within a few
   percent. OpenAI's models are priced at its standard tier, a prompt past
-  its long-prompt threshold at its long-prompt rates; a model its page does
-  not list has no price: its requests show, its cost does not. So has any
-  other provider's model, such as the Gemini models Antigravity runs. The page
+  its long-prompt threshold at its long-prompt rates. Older models keep
+  their last listed prices. For a model missing from the table, the
+  requests show and the cost is unknown. This includes other providers'
+  models, such as the Gemini models Antigravity runs. The page
   holds the prices of the models the data names, and their sources,
   [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing)
   and [OpenAI's](https://developers.openai.com/api/docs/pricing).

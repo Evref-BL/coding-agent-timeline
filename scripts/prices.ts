@@ -12,12 +12,13 @@ function table(page: string, header: string): string[][] {
       .split("|")
       .map((s) => s.trim());
   const at = lines.findIndex((line) => line.startsWith("|") && cells(line).join("|") === header);
+  const width = header.split("|").length;
   const rows: string[][] = [];
   if (at >= 0)
     for (const line of lines.slice(at + 2)) {
       if (!line.startsWith("|")) break;
       const row = cells(line);
-      if (!line.endsWith("|") || row.length !== cells(lines[at]).length) throw Error("Incomplete price row");
+      if (!line.endsWith("|") || row.length !== width) throw Error("Incomplete price row");
       rows.push(row);
     }
   if (!rows.length) throw Error(`Missing price table: ${header}`);
@@ -31,8 +32,10 @@ function dollars(cell: string): number {
 }
 
 function longer(row: PriceRow, limit: number, rates: Rates) {
+  if (!Number.isSafeInteger(limit) || limit <= 0) throw Error("Invalid long context threshold");
   const [a, b, c] = rates.map((rate, i) => Number((rate / Number(row[i + 1])).toPrecision(12)));
-  row.push(limit, a === b && b === c ? a : [a, b, c]);
+  row[4] = limit;
+  row[5] = a === b && b === c ? a : [a, b, c];
 }
 
 export function published(claude: string, openai: string): PriceRow[] {
@@ -80,7 +83,7 @@ export function published(claude: string, openai: string): PriceRow[] {
     if (!/^gpt-[a-z0-9.-]+$/.test(id)) throw Error(`Unknown model: ${label}`);
     if (read === "-" && id.endsWith("-pro")) continue; // No cache price.
     const row: PriceRow = [id, dollars(input), dollars(output), dollars(read)];
-    if (li) longer(row, limit, [dollars(li), dollars(lo), dollars(lr)]);
+    if (li !== undefined) longer(row, limit, [dollars(li), dollars(lo), dollars(lr)]);
     add(row);
   }
   return [...prices.values()];

@@ -19,6 +19,7 @@ export type PriceRow = [
   times?: number | [input: number, output: number, cacheRead: number],
 ];
 
+// scripts/update-prices.ts checks these rows against both Markdown pages.
 export const PRICES: PriceRow[] = [
   ["claude-fable-5-2", 8, 40, 0.2],
   ["claude-mythos-5-2", 8, 40, 0.2],
@@ -117,7 +118,8 @@ function rates([, pin, pout, pread, long, times]: PriceRow, prompt: number): [nu
 /** How many times the input's price a row's cache writes cost, for five
  * minutes and for an hour: 1.25 and 2; OpenAI's 1.25 for its shorter time,
  * and the input's price before GPT-5.6, whose page lists none. */
-const writes = ([prefix]: PriceRow): [number, number] => (/^gpt-(?:4|5\.[1-5]\b)/.test(prefix) ? [1, 1] : [1.25, 2]);
+const writes = ([prefix]: PriceRow): [number, number] =>
+  /^gpt-(?:4o?\b|5\.[1-5]\b)/.test(prefix) ? [1, 1] : [1.25, 2];
 
 export function costParts(
   model: unknown,

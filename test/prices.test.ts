@@ -53,4 +53,6 @@ test("a missing table, a lost rate or an unfamiliar amount stops the price job",
   assert.throws(() => published(claude, openai.replace("Standard", "Batch")), /table/);
   assert.throws(() => published(claude.split("\n").slice(0, 3).join("\n"), openai), /long rate/);
   assert.throws(() => published(claude, openai.replace("$8", "ask")), /price/);
+  assert.throws(() => published(claude, openai.replace("$6", "")), /price/);
+  assert.throws(() => published(claude, openai.replace("55,000", "0")), /threshold/);
 });
