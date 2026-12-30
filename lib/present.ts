@@ -274,6 +274,13 @@ export class Recorder {
     if (this.now.calls[id]) return;
     this.works(a, t);
     const name = r.name ?? "?";
+    const tool = this.reads.toolOf(name, r.input);
+    const names: Asks["names"] = new Map();
+    for (const p of this.plugins) {
+      const resource = p.resourceOf ? p.resourceOf(name, r.input) : null;
+      if (resource !== undefined) names.set(p.NAME, resource);
+    }
+    const target = names.size === 1 ? names.values().next().value : null;
     const text = words(r.input, TOLD);
     const detail = this.reads.detailOf(name, r.input);
     const to = this.addressee(a, r.input);
@@ -282,7 +289,9 @@ export class Recorder {
       call: {
         id,
         actor: a.id,
-        tool: this.reads.toolLabel(name),
+        tool: this.reads.toolLabel(tool),
+        ...(r.name && { name: r.name }),
+        ...(target && { target: line(target, NAME) }),
         detail: line(detail, NAME * 2),
         t,
         end: null,
@@ -297,12 +306,7 @@ export class Recorder {
       this.sent = this.sent.filter((s) => t - s.t < SENT).slice(-100);
       this.sent.push({ from: a.id, call: id, text, t });
     }
-    const names: Asks["names"] = new Map();
-    for (const p of this.plugins) {
-      const resource = p.resourceOf ? p.resourceOf(name, r.input) : null;
-      if (resource !== undefined) names.set(p.NAME, resource);
-    }
-    this.asks.set(id, { tool: name.split("__").at(-1)!, names });
+    this.asks.set(id, { tool: tool.split("__").at(-1)!, names });
   }
 
   /** The agent a call speaks to, where its arguments name one here. */

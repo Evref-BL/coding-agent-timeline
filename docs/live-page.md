@@ -63,6 +63,11 @@ by which agent, what, on which resource, and how long it took. A call that
 runs shows its time so far. A failed call shows in red, with the reason where
 the host gives one.
 
+With the Pharo plugin, a call through `image_call` shows the tool that ran.
+Point at the tool to see its name in the transcript. The resource column
+shows the image named in the call. When PLexus reports the same call, the
+image becomes a button that selects it. The call stays in one row.
+
 ## Look at one session or resource
 
 Click a session or a resource. The page then keeps only what touches it. The

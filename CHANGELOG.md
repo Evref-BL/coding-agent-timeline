@@ -8,6 +8,8 @@ what changed up to 0.12.0.
 
 - **The timeline shows when a Pharo image ran** even if it only received
   calls through `image_call`. Asking for a tool's schema starts no run.
+  The live page names the tool and image in one row, even when both the
+  transcript and PLexus report the call.
 
 - **`calls` says how much of a call others overlap** where its host noted no
   start: in `overlapped`, the seconds during which another call of its session

@@ -9,11 +9,12 @@ import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { callReader } from "../lib/calls.ts";
 import { readPage } from "../lib/page-source.ts";
+import { Recorder, Transcripts } from "../lib/present.ts";
 import type { Plugin } from "../lib/types.ts";
 import type { CallsAnswer } from "../lib/work.ts";
 import * as pharo from "../plugins/pharo.ts";
 import { Rollout, meta, write } from "./fixture/codex.ts";
-import { fixturePath, homeIn } from "./fixture/env.ts";
+import { fixturePath, homeIn, withEnv } from "./fixture/env.ts";
 import { folderOf, put, session } from "./fixture/make.ts";
 
 const BIN = path.join(import.meta.dirname, "..", "bin", "coding-agent-timeline.ts");
@@ -23,7 +24,9 @@ const SID = "cf000001-0000-4000-8000-000000000001",
 const AGENT = "mcp__plugin_pharo-agent_pharo__";
 
 let tmp: string, shop: string, env: Record<string, string>;
-const at = (s: number) => new Date(Date.UTC(2026, 11, 15, 9) + s * 1000).toISOString();
+// The live reader skips records older than the file's creation time.
+const start = Math.ceil(Date.now() / 3600_000) * 3600;
+const at = (s: number) => new Date((start + s) * 1000).toISOString();
 
 before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-rows-")));
@@ -189,6 +192,45 @@ describe("the rows by tool", () => {
         ["basket", [[15, 20, 1]]],
         ["pears", [[25, 40, 1]]],
         ["menu", []],
+      ],
+    );
+  });
+
+  test("the live page shows each call once when the image also reports it", () => {
+    const now = start + 85;
+    const recorder = new Recorder([pharo]);
+    withEnv(env, () => new Transcripts(recorder).look(now));
+    const calls = recorder.now.calls;
+    const evaluation = calls[`codex:${THREAD}/exec-0`];
+    assert.deepEqual([evaluation.tool, evaluation.detail], ["pharo · evaluate", "Pear new"]);
+    assert.equal(evaluation.name, "mcp__pharo__image_call");
+    assert.equal(evaluation.target, "basket");
+    assert.equal(evaluation.uses, null);
+    const images = pharo.imagesNow([
+      {
+        name: "shop-basket",
+        running: true,
+        sessions: [{ id: THREAD, calls: [{ tool: "evaluate", started: at(16), ended: at(19) }] }],
+      },
+      {
+        name: "shop-plums",
+        running: true,
+        sessions: [{ id: SID, calls: [{ tool: "evaluate", started: at(10), ended: at(11) }] }],
+      },
+    ]);
+    recorder.resources(pharo, images, now);
+    assert.equal(Object.keys(calls).length, 14);
+    assert.equal(evaluation.uses, "pharo/images/shop-basket");
+    assert.equal(calls[`claude:${SID}/toolu_0`].uses, "pharo/images/shop-plums");
+    assert.deepEqual(
+      Array.from({ length: 6 }, (_, i) => calls[`codex:${THREAD}/exec-${i}`].tool),
+      [
+        "pharo · evaluate",
+        "pharo · test_run",
+        "pharo · test_run",
+        "pharo · image_call",
+        "pharo · image_call",
+        "scales · image_call",
       ],
     );
   });

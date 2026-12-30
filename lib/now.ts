@@ -51,6 +51,10 @@ export interface Call {
   /** Its tool, as the timeline names it, and what it acts on. */
   tool: string;
   detail: string;
+  /** The name in the transcript, even if the tool passed the call on. */
+  name?: string;
+  /** The resource named in the arguments. Only a plugin can confirm use. */
+  target?: string;
   t: number;
   /** When it was answered: null while it runs, and where that is not known. */
   end: number | null;
