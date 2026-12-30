@@ -513,7 +513,9 @@ between them:
   without an exit code, agy's it stopped waiting for. A later call that
   reads how such a command ended, as agy's `command_status`, does not settle
   the check. A plugin may read how its tool's check ended from its answer,
-  as Pharo's `test_run` says how many tests failed.
+  as Pharo's `test_run` says how many tests failed. Its `critique_run` gives
+  advice. Neither its findings nor a failure of that tool changes the
+  checks that decide `outcome`. A tool error still appears in `calls --failed`.
 - A call edited the work where it did not fail and either wrote a file in
   the folder its session started in, wherever the call ran, or is a
   plugin's tool that changes code. Where that folder is not known, any file

@@ -6,6 +6,9 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- Pharo critiques no longer count as checks. A critique finding or a
+  failed critique call no longer makes a session read as `failing`.
+
 - A daily check proposes list price changes from Anthropic and OpenAI in
   a pull request. More older GPT models now have a price.
 

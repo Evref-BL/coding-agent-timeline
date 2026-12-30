@@ -78,8 +78,8 @@ has no plugin code: it draws what the data says.
 
 - **pharo**: the calls to Pharo's tools as a kind, and the Pharo images they
   made and ran. Its failure rules, Smalltalk's exceptions among them, class
-  the failures whether it is named or not. Its `test_run` is a test and its
-  `critique_run` a lint, each read from its answer for how it ended, and
+  the failures whether it is named or not. Its `test_run` says how the tests ended.
+  Its `critique_run` gives advice and counts as no check. All
   its tools that change code, as `method_compile`, edit the work, named or
   not. A call through `tool_call` or `image_call` counts for the tool it
   names and the image it runs on. For `image_call`, `arguments` can be an
