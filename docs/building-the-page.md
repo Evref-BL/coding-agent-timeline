@@ -82,8 +82,9 @@ has no plugin code: it draws what the data says.
   `critique_run` a lint, each read from its answer for how it ended, and
   its tools that change code, as `method_compile`, edit the work, named or
   not. A call through `tool_call` or `image_call` counts for the tool it
-  names and the image it runs on. Without `arguments`, `image_call` lists
-  tools or describes one. It starts no run. On the
+  names and the image it runs on. For `image_call`, `arguments` can be an
+  object or the same object written as JSON text. Without `arguments`,
+  `image_call` lists tools or describes one. It starts no run. On the
   [live page](live-page.md), it also shows which images run now and the
   calls they answer, from PLexus.
 

@@ -28,7 +28,7 @@ import type {
 import { COUNTED } from "../sources.ts";
 import { cursorOf, grown, lastLines } from "../follow.ts";
 import type { Cursor, Rest, Tail } from "../follow.ts";
-import { compareStrings, isDict, lstrip } from "../text.ts";
+import { compareStrings, isDict, jsonOr, lstrip } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
 import {
@@ -36,7 +36,6 @@ import {
   count,
   eachLine,
   folder,
-  jsonOr,
   lastChangedFirst,
   malformed,
   messageRecord,

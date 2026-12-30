@@ -36,7 +36,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { log } from "../lib/log.ts";
-import { Pattern, brief, cut, isDict, length, or, show, truthy } from "../lib/text.ts";
+import { Pattern, brief, cut, isDict, jsonOr, length, or, show, truthy } from "../lib/text.ts";
 import type { Kind, PluginCall, ResourceItem, ResourcesNow, ResourceType } from "../lib/types.ts";
 
 /** The tool asked, the image it names, and whether it stops all. */
@@ -70,7 +70,9 @@ function askedOf(name: string, inp: unknown): Asked | null {
     tool = parts.pop()!,
     server = parts.join("__");
   if (isDict(inp)) {
-    const { arguments: given, image } = inp;
+    const { arguments: args, image } = inp;
+    // PLexus also takes the object of arguments written as JSON text.
+    const given = tool === "image_call" && typeof args === "string" ? jsonOr(args) : args;
     const to = tool === "tool_call" ? inp.name : tool === "image_call" && isDict(given) ? inp.tool : null;
     if (typeof to === "string" && to)
       return { server, tool: to, input: { ...(isDict(given) && given), ...(truthy(image) && { image }) } };

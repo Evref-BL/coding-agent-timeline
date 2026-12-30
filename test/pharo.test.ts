@@ -65,6 +65,17 @@ test("a Pharo call's detail is what it acts on", () => {
   assert.equal(callDetail("Bash", { command: "ls" }), null);
 });
 
+test("image_call accepts an object written as JSON, but no other JSON value calls a tool", () => {
+  const name = tool("image_call");
+  const input = (args: unknown) => ({ image: "pears", tool: "evaluate", arguments: args });
+  const asText = input('{"image":"plums","code":"1 + 2"}');
+  assert.equal(callDetail(name, asText), "1 + 2");
+  assert.deepEqual(callFields(name, asText), { tool: "evaluate", image: "pears", all: false });
+  assert.equal(pharo.toolOf(name, input("{}")), "mcp__pharo__evaluate");
+  for (const other of [undefined, "", "{", "null", "[]", "1", '"{}"'])
+    assert.equal(pharo.toolOf(name, input(other)), "mcp__pharo__image_call");
+});
+
 test("a Pharo call of several targets says why they failed, as far as its answer tells", () => {
   const why = (...paragraphs: string[]) => failReason(tool("method_compile"), paragraphs.join("\n\n"));
   const gone = "Class Pear does not exist. Did you mean: Peach.";

@@ -6,14 +6,14 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
-- **A missing Pharo selector counts as an exception** even when Pharo
-  suggests a selector such as `valueWithin:onTimeout:`. The message still
-  shows the suggestion.
+- **A missing Pharo selector or key counts as an exception** even when
+  a name or suggestion contains `timeout`. The message still shows the
+  suggestion.
 
 - **The timeline shows when a Pharo image ran** even if it only received
-  calls through `image_call`. Asking for a tool's schema starts no run.
-  The live page names the tool and image in one row, even when both the
-  transcript and PLexus report the call.
+  calls through `image_call`, including arguments written as JSON text.
+  Asking for a tool's schema starts no run. The live page shows a single
+  row even when PLexus reports the call under a different name.
 
 - **`calls` says how much of a call others overlap** where its host noted no
   start: in `overlapped`, the seconds during which another call of its session

@@ -25,7 +25,7 @@ import type {
 } from "../sources.ts";
 import { COUNTED } from "../sources.ts";
 import { sqlite } from "../sqlite.ts";
-import { isDict } from "../text.ts";
+import { isDict, jsonOr } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
 import {
@@ -33,7 +33,6 @@ import {
   count,
   eachLine,
   folder,
-  jsonOr,
   lastChangedFirst,
   malformed,
   messageRecord,

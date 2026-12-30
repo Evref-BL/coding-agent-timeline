@@ -64,7 +64,7 @@ before(() => {
     .user(at(2), "Weigh the pears", "msg_1");
   const image = (image: string, more: object = {}) => ({ project: shop, image, ...more });
   const passed: [server: string, input: object, failed?: string][] = [
-    ["pharo", image("basket", { tool: "evaluate", arguments: { code: "Pear new" } })],
+    ["pharo", image("basket", { tool: "evaluate", arguments: '{"code":"Pear new"}' })],
     ["pharo", image("pears", { tool: "test_run", arguments: { classes: ["PearTest"] } })],
     ["pharo", image("pears", { tool: "test_run", arguments: {} }), "No image pears"],
     // It tells of the image's tools, and of one: no call of either.
