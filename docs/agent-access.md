@@ -827,6 +827,14 @@ tell why some work cost what it did. Each row and the total give:
   (see [Where the data comes from](where-the-data-comes-from.md)). A page
   built before the timeline estimated them holds none.
 
+A daily job checks the table against [Anthropic's model prices](https://platform.claude.com/docs/en/about-claude/pricing.md)
+and [OpenAI's standard text and Codex prices](https://developers.openai.com/api/docs/pricing.md).
+It proposes new or changed input, output, cache read and long prompt rates
+in a pull request. It keeps older models for historical sessions. A model
+without a published cache read price stays out. The job stops if it cannot
+read a table. Run `node scripts/update-prices.ts` in a checkout to see the
+proposed changes in `lib/cost.ts`.
+
 Prices are those of `lib/cost.ts`, the models' list prices: an estimate of
 what the requests would cost through the API. It is not what was billed,
 nor a share of a subscription's quota, which follows no published formula;

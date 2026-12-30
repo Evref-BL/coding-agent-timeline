@@ -6,6 +6,9 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- A daily check proposes list price changes from Anthropic and OpenAI in
+  a pull request. More older GPT models now have a price.
+
 ## 0.15.1
 
 - **Opus 5.6 and Sonnet 5.6 cost their own list prices**, not those of Opus 5
