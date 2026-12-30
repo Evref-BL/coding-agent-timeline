@@ -276,15 +276,16 @@ export function failures(plugins: Plugin[]): {
     cls,
     new Pattern([pat, ...(extra.get(cls) ?? [])].join("|"), flags),
   ]);
-  const subs = plugins.flatMap((p) =>
-    (p.FAIL_SUBS ?? []).map(([pat, repl]): [Pattern, string] => [new Pattern(pat), repl]),
-  );
+  const substitutions = (key: "FAIL_SUBS" | "FAIL_CLASS_SUBS") =>
+    plugins.flatMap((p) => (p[key] ?? []).map(([pat, repl]): [Pattern, string] => [new Pattern(pat), repl]));
+  const subs = substitutions("FAIL_SUBS");
+  const classSubs = [...subs, ...substitutions("FAIL_CLASS_SUBS")];
 
   /** What went wrong, read without the names a plugin takes out: a class or
    * a key named after an error, or a timeout, is neither. */
   function failClass(msg: string) {
     let said = msg;
-    for (const [rule, repl] of subs) said = rule.sub(repl, said);
+    for (const [rule, repl] of classSubs) said = rule.sub(repl, said);
     for (const [cls, rule] of rules) if (rule.search(said)) return cls;
     return "other";
   }

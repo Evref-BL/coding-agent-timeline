@@ -181,6 +181,23 @@ test("a suggested selector changes neither the cause nor the pattern of a missin
   assert.equal(failClass(suggestion + " · Timed out after 3 seconds"), "timeout");
 });
 
+test("the receiver, selector and dictionary name distinguish failures without deciding their class", () => {
+  const { failClass, failPattern } = failures([pharo]);
+  const send = (what: string) => `(MessageNotUnderstood): Message not understood: ${what}`;
+  const messages = [
+    send("BlockClosure >> #valueWithin:onTimeOut:"),
+    send("BlockClosure >> #valueWithin:onTimeOut: Did you mean: valueWithin:onTimeout:"),
+    send("ZnClient >> #timeout"),
+    send("TimeoutError class >> #foo"),
+    "(KeyNotFound): key #foo not found in TimeoutRegistry",
+    "Error: MessageNotUnderstood: Client>>timeout",
+  ];
+  for (const message of messages) assert.equal(failClass(message), "exception", message);
+  assert.match(failPattern(messages[0]), /#valueWithin:onTimeOut:/);
+  assert.match(failPattern(messages[4]), /TimeoutRegistry/);
+  assert.equal(failClass("Evaluation failed during execution (Timeout): timed out"), "timeout");
+});
+
 test("failures with different causes keep patterns of their own", () => {
   const { failPattern } = failures([pharo]);
   const told = [

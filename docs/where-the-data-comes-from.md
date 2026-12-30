@@ -192,8 +192,9 @@
   input schema, domain, timeout and unreachable for what the tool answered;
   exit code, refused by the host and declined for what only the host sees.
   For a Pharo `MessageNotUnderstood`, the message keeps the suggestions.
-  The class and pattern ignore them. A suggestion of `valueWithin:onTimeout:`
-  does not mean the call timed out.
+  The class and pattern ignore them. The pattern keeps the missing selector.
+  A selector, receiver or dictionary named after a timeout does not make
+  a missing message or key a timeout.
   Codex writes lines of its own before a tool's output (`Chunk ID`, `Wall
 time`, `Output:`); the message is read after them, and a shell's exit code
   is written as Claude Code writes it, `Exit code 1 ·` and the line that says why: the last that reads as an

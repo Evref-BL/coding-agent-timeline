@@ -37,6 +37,7 @@ export interface Plugin<F = unknown> {
   toolOf?(name: string, inp: unknown): string | null;
   FAIL_PATTERNS?: Record<string, string>;
   FAIL_SUBS?: [string, string][];
+  FAIL_CLASS_SUBS?: [string, string][];
   /** Why a call of its tools failed, where the first line of its answer,
    * `text`, does not say it, as that of a call that does several things at
    * once; null where the answer tells no more. The message shows it after

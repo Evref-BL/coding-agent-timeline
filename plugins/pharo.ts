@@ -12,8 +12,9 @@
 //   name its host gives the server and whichever tool passed it on, or null.
 // - FAIL_PATTERNS: {failure class: pattern} added to the base's rules for
 //   that class; FAIL_SUBS: [[pattern, replacement]] that a failure's pattern
-//   goes through after the base's, and its message before its class is read. Patterns are strings read as
-//   lib/text.ts's Pattern reads them.
+//   goes through after the base's, and its message before its class is read.
+//   FAIL_CLASS_SUBS applies after FAIL_SUBS to the class alone. Patterns are
+//   strings read as lib/text.ts's Pattern reads them.
 // - failReason(name, text): why a call failed, where the first line of its
 //   answer does not say it, or null.
 // - SKIP_DIRS: folders not searched for repositories.
@@ -141,6 +142,13 @@ export const FAIL_PATTERNS: Record<string, string> = {
     String.raw`Error class)\b|doesNotUnderstand|did not understand|(?<!\bDid you mean: .*)[\w>]>>\w`,
   domain: String.raw`\bno image\b`,
 };
+// These names distinguish failure patterns. For the class, only the
+// exception matters, even when a selector or receiver is named timeout.
+export const FAIL_CLASS_SUBS: [string, string][] = [
+  [String.raw`(?<=\bMessageNotUnderstood\)?: )[^·]*?>>\s*\S+`, ""],
+  [String.raw`(?<=\(KeyNotFound\): key <key> not found in )\S+`, ""],
+];
+
 // A method's class, in `Class>>selector`, varies like a name. So do the class,
 // method or package that is not there, the class compiled into, the name not
 // declared, the key not found, the image called and the method that a critique
