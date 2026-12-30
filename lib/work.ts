@@ -1514,13 +1514,18 @@ export interface PartAnswer {
  * a call ran was updated since it opened, as it merged or closed after the
  * call ran, or less than an hour before. And the repositories answered from
  * what was kept, not at all, or in part. */
-function forgePrs(
-  repos: string[],
-  from: number,
-  kept: Kept,
-  refresh: boolean,
-): { prs: Map<string, ForgePr[]>; cached: string[]; unasked: string[]; partial: PartAnswer[] } {
+function forgePrs(repos: string[], from: number, kept: Kept, refresh: boolean) {
   const now = Date.now() / 1000;
+  // A partial answer that could not replace the kept list may still rule
+  // out an address in the part just read. The last second may straddle
+  // two pages, so only times strictly after it are covered.
+  const extra = new Map<string, number>();
+  const covers = (repo: string, start: number, end: number) => {
+    const had = Object.hasOwn(kept.repos, repo) ? kept.repos[repo] : undefined;
+    if (had && had.at > end && (had.reach === null || (had.reach !== undefined && had.reach < start))) return true;
+    const since = extra.get(repo);
+    return since !== undefined && since < start && now > end;
+  };
   const out = new Map<string, ForgePr[]>();
   const cached: string[] = [],
     unasked: string[] = [],
@@ -1565,6 +1570,7 @@ function forgePrs(
       } else if (further) {
         for (const pr of had.prs) if (!p.got.has(pr.number)) prs.push(pr);
         out.set(repo, prs);
+        extra.set(repo, reach);
         short(repo, reach);
         return;
       }
@@ -1594,6 +1600,7 @@ function forgePrs(
     const prs = [...p.got.values()];
     if (had) for (const pr of had.prs) if (!p.got.has(pr.number)) prs.push(pr);
     out.set(repo, prs);
+    if (p.last !== null) extra.set(repo, p.last);
     partial.push({ repo, since: p.last === null ? "" : stamp(p.last) });
   };
   const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -1602,7 +1609,7 @@ function forgePrs(
     for (let at = 0; at < asking.length; at += LISTS) answered(asking.slice(at, at + LISTS));
   }
   for (const [repo, p] of pending) done(repo, p, p.last, true);
-  return { prs: out, cached, unasked, partial };
+  return { prs: out, cached, unasked, partial, covers };
 
   /** Asks the next page of each repository of `ask`, and takes the answer. */
   function answered(ask: [string, Asking][]) {
@@ -2826,7 +2833,6 @@ function* prWorkSteps(
       if (opened)
         for (const [key, spelt] of keys) {
           const [repo, number] = spelt.split("#");
-          if (!couldOpen(making.command, repo, null)) continue;
           const url = `https://github.com/${repo}/pull/${number}`;
           if (!naming.has(key)) naming.set(key, []);
           naming.get(key)!.push({
@@ -2834,7 +2840,8 @@ function* prWorkSteps(
             standalone:
               keys.length === 1 &&
               !making.command.includes(url) &&
-              text.split("\n").some((line) => line.trim() === url),
+              text.split("\n").some((line) => line.trim() === url) &&
+              couldOpen(making.command, repo, null),
             end: r.t,
             ref: refOf(hostOf.get(holder) ?? "claude", r.session, r.agent, partOf(r.call)),
             host: hostOf.get(holder) ?? "claude",
@@ -3042,17 +3049,16 @@ function* prWorkSteps(
   for (const [repo, list] of forge.prs) for (const pr of list) forgeOf.set(`${repo}#${pr.number}`, pr);
   // An address names the pull request a call opened only where the forge
   // says it opened while the call ran (openedWhileRan): a later call's
-  // answer may name it again. A script can print a link built from an
-  // unrelated issue number. Trust a lone gh address without confirmation
-  // only when the repository could not be queried at all.
+  // answer may name it again. A confirmed opening can be the second in
+  // one command or use a renamed repository. Check the command's repository
+  // only for a lone address outside the time the forge's answer covers.
   const forgeByKey = new Map([...forgeOf].map(([k, pr]) => [k.toLowerCase(), pr]));
-  const unavailable = new Set(forge.unasked.map((repo) => repo.toLowerCase()));
   for (const [key, list] of naming) {
     const opened = timeOrNull(forgeByKey.get(key)?.createdAt ?? null);
     list.sort((a, b) => a.t - b.t);
     const made =
       opened === null
-        ? list.find((m) => m.standalone && unavailable.has(key.split("#")[0]))
+        ? list.find((m) => m.standalone && !forge.covers(spell(key.split("#")[0]), m.t, m.end))
         : (list.find((m) => openedWhileRan(opened, m.t, m.end)) ??
           list.find((m) => openedWhileRan(opened, m.t, m.end, true)));
     if (made) created.set(key, made);

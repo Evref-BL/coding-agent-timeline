@@ -1109,10 +1109,15 @@ call on its branch: `created` names the call, and `createdBy` what says it,
 `address` where the call's answer names the pull request, or `time` where it
 ran when GitHub says the pull request opened, under the conditions
 [A pull request by time](where-the-data-comes-from.md#a-pull-request-by-time)
-lists. A link in the output must agree with the repository named in the
-command and the opening time GitHub gives. If GitHub could not be asked
-at all, only a single address on its own line, absent from the command,
-counts. Such a row has no state.
+lists. Each address in the output counts if GitHub confirms the opening
+time, even when the command opens several pull requests or gives an old
+repository name.
+
+A list that covers the call rules out a missing number. A list read before
+the call ended or a partial list that stops short of the call cannot do
+that. In those cases, as when GitHub is unavailable, `prs` accepts a single
+address on its own line if it agrees with the command's repository and
+does not appear in the command itself. Such a row has no state.
 
 A shell command's folders are read from its words, quotes taken off: `cd`,
 `pushd` and `git -C` followed, a subshell's `cd` ending with it; `~` at a

@@ -10,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { argsFound, isMissing, parseQuery, stamp } from "../lib/access.ts";
+import { readPart, writePart } from "../lib/forge-cache.ts";
 import { BuildError } from "../lib/errors.ts";
 import { secretsRedactor } from "../lib/redact.ts";
 import { opener, placeOf, scriptEvents } from "../lib/shell.ts";
@@ -828,6 +829,111 @@ describe("prs", () => {
     );
     assert.equal(a.unchecked, 2);
   });
+
+  const pr = (number: number, createdAt: string, repo = "shop") => ({
+    number,
+    createdAt,
+    state: "OPEN",
+    url: `https://github.com/example/${repo}/pull/${number}`,
+  });
+  const create = "gh pr create --repo example/shop --fill";
+  const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
+
+  for (const offline of [false, true]) {
+    test(`a creation newer than the ${offline ? "offline" : "fresh"} list still counts`, { skip: scripts }, () => {
+      const dir = path.join(root, offline ? "offline" : "fresh");
+      fakeGh(dir);
+      const file = path.join(dir, ".claude", "projects", folderOf(dir), `${S}.jsonl`);
+      const now = Date.now() / 1000;
+      const first = pr(1, ago(4000)),
+        second = pr(2, ago(30));
+      const s = session(S, dir)
+        .prompt(ago(4100), "Open the changes")
+        .ran(first.createdAt, "toolu_first", "Bash", { command: create }, first.url);
+      const forge = path.join(dir, "forge.json");
+      withEnv(machine(dir), () => {
+        put(file, s.lines);
+        fs.writeFileSync(forge, JSON.stringify({ "example/shop": [first] }));
+        assert.deepEqual(
+          answer().prs.map((p) => p.pr),
+          ["example/shop#1"],
+        );
+        s.ran(second.createdAt, "toolu_second", "Bash", { command: create }, second.url);
+        put(file, s.lines);
+        fs.writeFileSync(forge, JSON.stringify({ "example/shop": [first, second] }));
+        const kept = readPart<{ repos: Record<string, { at: number }> }>("prs")!;
+        kept.repos["example/shop"].at = now - (offline ? 3600 : 60);
+        assert.ok(writePart("prs", kept));
+        const a = offline ? withEnv({ PATH: path.join(dir, "nowhere") }, answer) : answer();
+        assert.deepEqual(a.cached, offline ? ["example/shop"] : undefined);
+        assert.deepEqual(
+          a.prs.map((p) => [p.pr, p.state]),
+          [
+            ["example/shop#2", undefined],
+            ["example/shop#1", "open"],
+          ],
+        );
+        assert.equal(answer({ refresh: true }).prs[0].state, "open");
+      });
+    });
+  }
+
+  test("a partial list rules out only addresses within its reach", { skip: scripts }, () => {
+    const dir = path.join(root, "partial");
+    fakeGh(dir);
+    const first = pr(1, ago(600)),
+      last = ago(300);
+    const s = session(S, dir)
+      .prompt(ago(700), "Open changes")
+      .ran(first.createdAt, "toolu_earlier", "Bash", { command: create }, first.url)
+      .ran(
+        ago(500),
+        "toolu_other",
+        "Bash",
+        { command: create.replace("shop", "other") },
+        "https://github.com/example/shop/pull/998",
+      )
+      .ran(ago(60), "toolu_absent", "Bash", { command: create }, "https://github.com/example/shop/pull/999");
+    put(path.join(dir, ".claude", "projects", folderOf(dir), `${S}.jsonl`), s.lines);
+    const list = [first, ...Array.from({ length: 100 }, (_, i) => pr(i + 2, last))];
+    fs.writeFileSync(path.join(dir, "forge.json"), JSON.stringify({ "example/shop": list }));
+    const a = withEnv({ ...machine(dir), FAKE_GH_FAIL_PAGES: "1" }, answer);
+    assert.deepEqual(a.partial, [{ repo: "example/shop", since: stamp(Date.parse(last) / 1000) }]);
+    assert.deepEqual(
+      a.prs.map((p) => p.pr),
+      ["example/shop#1"],
+    );
+  });
+
+  for (const rename of [false, true]) {
+    test(
+      `a confirmed address counts ${rename ? "after a rename" : "for each creation in a command"}`,
+      { skip: scripts },
+      () => {
+        const dir = path.join(root, rename ? "rename" : "several");
+        fakeGh(dir);
+        const shopPr = pr(1, T(10, 1)),
+          docsPr = pr(5, T(10, 1), "docs");
+        const command = rename ? create.replace("shop", "old") : create + " && gh pr create -R example/docs --fill";
+        const s = session(S, dir)
+          .prompt(T(10), "Open changes")
+          .ran(T(10, 1), "toolu_open", "Bash", { command }, rename ? shopPr.url : shopPr.url + "\n" + docsPr.url);
+        put(path.join(dir, ".claude", "projects", folderOf(dir), `${S}.jsonl`), s.lines);
+        fs.writeFileSync(
+          path.join(dir, "forge.json"),
+          JSON.stringify({ "example/shop": [shopPr], "example/docs": [docsPr] }),
+        );
+        const a = withEnv(machine(dir), answer);
+        assert.deepEqual(
+          a.prs
+            .filter((p) => p.createdBy === "address")
+            .map((p) => p.pr)
+            .sort(),
+          rename ? ["example/shop#1"] : ["example/docs#5", "example/shop#1"],
+        );
+      },
+    );
+  }
 
   test("reads where a call acts: its file, its folder, where its command goes", () => {
     const cwd = path.resolve("/w");
