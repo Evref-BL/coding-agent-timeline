@@ -361,6 +361,11 @@ coding-agent-timeline search totals --who tool --all
  "more":0}
 ```
 
+To list messages without a search word, give `--who` or `--kind`.
+For example, `search --kind human` lists the person's prompts and
+`search --who user` also lists commands and shell lines. The excerpt
+starts at the beginning of each message.
+
 A message is a hit when it holds every word, in any order: a word matches
 the start of a word, in any case, so `play` finds "Playback" but not
 "Display". Words in quotes, `"pull request"`, match in that order, with any
@@ -872,6 +877,14 @@ prompt started.
   `show` opens. A session uses its first prompt. A turn uses its own,
   even for a subagent that answered during a later turn. The `session`
   and `turn` values are still references too.
+- `cost --by prompt` groups requests by the first 40 characters of the
+  prompt that opened their turn. Set the length with `--prefix N`.
+  For example, `cost --by prompt --prefix 8` adds up the cost of turns
+  with the same first eight characters, including their subagents.
+  Secrets are blanked before counting. Spaces and line breaks between
+  words count as one space. Case matters. An empty string groups requests
+  with no known prompt. With `--by session --by prompt`, the prompt is the
+  group name and there is no single message reference.
 - `--by request` lists the requests one by one: `request`, a reference that
   `show` opens; `response`, its id as the host wrote it; its `turn`, and
   its `agent` where a subagent made it; `t`; its `trigger`, and `after`, the

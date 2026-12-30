@@ -6,6 +6,9 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- `search --kind human` lists prompts without a search word. Group the
+  cost of similar turns with `cost --by prompt --prefix 20`.
+
 - `cost --by session` and `cost --by turn` give the title, the start of
   the prompt and its reference. Open it directly with `show`.
 

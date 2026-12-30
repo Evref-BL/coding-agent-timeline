@@ -578,3 +578,45 @@ test("cost names the session and opens the same prompt as search, even for a lat
     assert.deepEqual([next.title, next.prompt], ["Look long", "Something else"]);
     assert.notEqual(next.ref, first);
   }));
+
+test("list prompts without a word and group costs by the redacted start of each turn", () => {
+  const home = path.join(tmp, "starts");
+  const repo = path.join(home, "fruit");
+  const token = "ghp_" + "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2";
+  const s = session(A, repo)
+    .prompt(T(9), "Pick   🍐 early")
+    .say(T(9, 1), [text("Ok")], usage(0, 40000, 0, 0))
+    .prompt(T(10), "Pick\n🍐 late")
+    .say(T(10, 1), [text("Ok")], usage(0, 80000, 0, 0))
+    .prompt(T(11), token + " is private")
+    .say(T(11, 1), [text("Ok")], usage(0, 40000, 0, 0));
+  put(path.join(home, ".claude", "projects", folderOf(repo), A + ".jsonl"), s.lines);
+  withEnv(homeIn(home), () => {
+    for (const filter of [{ who: ["user"] }, { kinds: ["human"] }]) {
+      const list = search({ all: true, ...filter, limit: 2 });
+      assert.ok(!isMissing(list));
+      assert.equal(list.more, 1);
+      assert.deepEqual(
+        list.hits.map((h) => h.kind),
+        ["human", "human"],
+      );
+      assert.match(list.hits[0].excerpt, /redacted/);
+      assert.equal(list.hits[1].excerpt, "Pick 🍐 late");
+    }
+    const a = got({ by: ["prompt"], prefix: 6 });
+    assert.deepEqual(
+      a.rows!.map((r) => [r.prompt, r.cost]),
+      [
+        ["Pick 🍐", 3],
+        ["[redac", 1],
+      ],
+    );
+    assert.equal(got({ by: ["prompt"] }).rows!.length, 3);
+    assert.throws(() => got({ prefix: 2 }), /prompt/);
+  });
+  const a = elsewhere(() => got({ by: ["prompt"], who: "subagent" }));
+  assert.deepEqual(
+    a.rows!.map((r) => r.prompt),
+    ["Look long"],
+  );
+});

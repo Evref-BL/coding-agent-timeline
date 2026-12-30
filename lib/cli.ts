@@ -328,6 +328,7 @@ ${option(
                    context, and the agents that made them with what their
                    first requests cost; by who made them, the sessions' own
                    agents or their subagents
+  --prefix N       cost: group by the first N characters with --by prompt
   --trigger TRIG   cost: only the requests that read this first since their
                    agent's previous one: prompt, peer, notification, task,
                    follow-up, compaction, subagent, tool, context or none;
@@ -833,7 +834,6 @@ function ask(name: CommandName, argv: string[]): number | Promise<number> {
     return fail(`${name} takes no ${JSON.stringify(positionals[0])}${(what as Record<string, string>)[name] ?? ""}`);
   }
   if (takes?.name === "words") {
-    if (!positionals.length) return fail('search takes the words to look for, such as search price list or "a phrase"');
     args.words = positionals;
   }
   if (takes?.name === "ref") {

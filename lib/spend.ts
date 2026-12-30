@@ -48,6 +48,7 @@ export interface CostOptions extends Scope {
   /** The requests that read these first, of TRIGGERS, alone. */
   triggers?: readonly string[];
   basis?: string;
+  prefix?: number;
   by?: readonly string[];
   order?: string;
   of?: string;
@@ -62,6 +63,7 @@ export const COST_DIMS = [
   "agent",
   "session",
   "turn",
+  "prompt",
   "model",
   "effort",
   "project",
@@ -175,7 +177,6 @@ export interface CostTotals {
 /** The requests of one value of each dimension counted by. */
 export type CostRow = { [d in Exclude<CostDim, "request">]?: string } & CostTotals & {
     title?: string;
-    prompt?: string;
     ref?: string;
   };
 
@@ -357,6 +358,15 @@ class Prompts {
   private firsts = new Firsts();
   private starts = new Map<string, { ref: string; prompt: string }>();
   private redact = secretsRedactor();
+  private width: number;
+  constructor(width = 40) {
+    this.width = width;
+  }
+
+  prefix(turn: string) {
+    const start = this.starts.get(turn);
+    return start ? cut(start.prompt, this.width) : "";
+  }
 
   add(r: SourceRecord, host: HostName) {
     this.firsts.add(r);
@@ -366,7 +376,7 @@ class Prompts {
     if (this.starts.has(session) && (!turn || this.starts.has(turn))) return;
     const start = {
       ref: refOf(host, r.session, "", partOf(r.id, r.turn)),
-      prompt: cut(oneLine(this.redact(r.text)), 120),
+      prompt: cut(oneLine(this.redact(r.text)), Math.max(120, this.width)),
     };
     if (!this.starts.has(session)) this.starts.set(session, start);
     if (turn && !this.starts.has(turn)) this.starts.set(turn, start);
@@ -378,7 +388,10 @@ class Prompts {
       if (!key) return;
       const id = key.slice(key.indexOf(":") + 1).split("/")[0];
       row.title = this.firsts.title(known.get(id), id, this.redact);
-      Object.assign(row, this.starts.get(key));
+      const start = this.starts.get(key);
+      if (!start || (row.prompt !== undefined && !row.turn)) return;
+      row.ref = start.ref;
+      row.prompt ??= cut(start.prompt, 120);
     };
   }
 }
@@ -393,6 +406,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
   const by = listArg(COST_DIMS, o.by, "by", { max: 2 });
   if (by.includes("request") && by.length > 1)
     throw new ArgumentError("takes request alone: each request is a row of its own", "by");
+  if (o.prefix !== undefined && !by.includes("prompt")) throw new ArgumentError("needs --by prompt", "prefix");
   const order = oneOf(COST_ORDERS, o.order, "order", "cost");
   const limit = o.limit ?? 20;
   const triggers = triggersOf(o.triggers);
@@ -448,7 +462,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
   const found = discover(o);
   const { hostOf, original } = readingOf(found);
   const asking = currentTurn(o);
-  const prompts = dims.includes("session") || dims.includes("turn") ? new Prompts() : null;
+  const prompts = dims.some((d) => d === "session" || d === "turn" || d === "prompt") ? new Prompts(o.prefix) : null;
   const reqs = new Map<string, Req>();
   // When each turn started, its session's own record of it first; and the
   // first message of each response.
@@ -586,6 +600,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
       when,
       isFirst: (q) => first.get(agentRef(q)) === q,
       project: (sid) => got.known.get(sid)?.project ?? "",
+      prompts,
       describe: prompts?.describe(got.known),
       kinds: true,
     };
@@ -688,6 +703,7 @@ const keeps = (q: Req, who: string | null, of: Of | null) =>
  * agent's first; each session's project; and whether their costs by kind
  * are known. */
 interface Counting {
+  prompts: Prompts | null;
   describe?: (row: CostRow) => void;
   dims: CostDim[];
   order: Order;
@@ -715,6 +731,8 @@ function countRequests(
         return refOf(q.host, q.holder);
       case "turn":
         return turnRef(q);
+      case "prompt":
+        return q.turn === null ? "" : c.prompts!.prefix(turnRef(q));
       case "model":
         return q.model;
       case "project":
@@ -1035,7 +1053,7 @@ function pageRequestCost(
   window: CostWindow,
 ): CostAnswer<CostRow | RequestRow> | Missing {
   return orMissing(() => {
-    const { page, inScope, scope, describe } = onPage(o, dims);
+    const { page, inScope, scope, prompts, describe } = onPage(o, dims);
     const d = page.data;
     const when = (q: Req) => (basis === "turns" ? (q.start ?? q.t) : q.t);
     const kept = pageRequests(page, inScope).filter((q) => inTime(when(q)) && keeps(q, who, of));
@@ -1048,6 +1066,7 @@ function pageRequestCost(
       when,
       isFirst: () => false,
       project: (sid) => projects.get(sid) ?? "",
+      prompts,
       describe,
       kinds: false,
     };
@@ -1059,13 +1078,14 @@ function pageRequestCost(
  * and the scope as its answer names it. */
 function onPage(o: CostOptions, dims: CostDim[]) {
   const page = readPage(o.page!);
-  const prompts = dims.includes("session") || dims.includes("turn") ? new Prompts() : null;
+  const prompts = dims.some((d) => d === "session" || d === "turn" || d === "prompt") ? new Prompts(o.prefix) : null;
   const hosts = new Map(page.sources.map((s) => [s.id, s.host]));
   const got = scoped(o, (sources) =>
     readAll(sources, prompts ? (r) => prompts.add(r, hosts.get(r.session)!) : null, () => false, { lean: true }),
   );
   return {
     page,
+    prompts,
     describe: prompts?.describe(got.known),
     inScope: new Set(got.sessions.map((s) => s.id)),
     scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, undefined),
@@ -1103,7 +1123,7 @@ function pageCost(
   window: CostWindow,
 ): CostAnswer | Missing {
   return orMissing((): CostAnswer => {
-    const { page, inScope, scope, describe } = onPage(o, dims);
+    const { page, inScope, scope, prompts, describe } = onPage(o, dims);
     const d = page.data;
     // The prices the page was built with, which this machine's may have
     // changed since; this machine's for a page that holds none.
@@ -1137,6 +1157,8 @@ function pageCost(
           return x.session;
         case "turn":
           return x.turn;
+        case "prompt":
+          return prompts!.prefix(x.turn);
         case "model":
           return x.model;
         case "project":

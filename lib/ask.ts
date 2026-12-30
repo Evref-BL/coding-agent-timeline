@@ -85,7 +85,10 @@ export const COMMANDS = {
   },
   search: {
     help: "The messages of the coding agent sessions on this machine, or on a page, that hold every word, newest first: each hit's reference, time, who said it and an excerpt. A word matches the start of a word, in any case.",
-    takes: { name: "words", help: 'the words to look for; "a phrase" in quotes matches as written' },
+    takes: {
+      name: "words",
+      help: 'words to look for, optional with who or kind; "a phrase" in quotes matches as written',
+    },
     args: {
       who: {
         type: "list",
@@ -171,13 +174,17 @@ export const COMMANDS = {
         type: "list",
         help: `only the requests that read this first since their agent's previous one: ${TRIGGERS.join(", ")}; never on a page, which does not hold it`,
       },
+      prefix: {
+        type: "count",
+        help: "with by prompt, group by this many characters of the opening prompt (default 40)",
+      },
       basis: {
         type: "string",
         help: "which requests --since and --until hold: requests (the default), those made in that time; or turns, all the requests of the turns started in it, their subagents' included; turns on a page by default",
       },
       by: {
         type: "list",
-        help: "count by who (the default), agent, session, turn, model, effort (how hard the model was asked to reason), project, day, week, hour or trigger, what each request read before it; two, as session then who; or request alone, each request a row; on a page, by turn by default, and never by model, effort or trigger, which a page does not hold",
+        help: "count by who (the default), agent, session, turn, prompt (its first characters), model, effort (how hard the model was asked to reason), project, day, week, hour or trigger, what each request read before it; two, as session then who; or request alone, each request a row; on a page, by turn by default, and never by model, effort or trigger, which a page does not hold",
       },
       order: {
         type: "string",
@@ -415,8 +422,8 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
       return read((s) => sessions({ ...s, limit }));
     case "search": {
       const query = wordsOf(given.words);
-      if (!query.trim())
-        throw new ArgumentError('search takes the words to look for, such as price list or "a phrase"');
+      if (!query.trim() && !list("who").length && !list("kind").length)
+        throw new ArgumentError('search takes the words to look for, such as price list or "a phrase", or who or kind');
       return filtered((s) => search({ ...s, query, who: list("who"), kinds: list("kind"), limit }));
     }
     case "calls": {
@@ -449,6 +456,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
           who: str("who"),
           triggers: list("trigger"),
           basis: str("basis"),
+          prefix: count("prefix"),
           by: list("by"),
           order: str("order"),
           of: str("of"),

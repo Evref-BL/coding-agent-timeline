@@ -101,7 +101,7 @@ describe("the MCP server", () => {
       required?: string[];
       additionalProperties?: boolean;
     };
-    assert.deepEqual(search.required, ["words"]);
+    assert.deepEqual(search.required ?? [], []);
     assert.equal(search.additionalProperties, false);
     assert.deepEqual(Object.keys(search.properties), [
       "words",
@@ -129,6 +129,7 @@ describe("the MCP server", () => {
     const answers = new Map<string, string>();
     for (const [name, args, line] of [
       ["sessions", {}, ["sessions"]],
+      ["search", { kind: ["human"], all: true }, ["search", "--kind", "human", "--all"]],
       ["search", { words: "list price", all: true }, ["search", "list", "price", "--all"]],
       ["search", { words: '"list price"', all: true }, ["search", "list price", "--all"]],
       ["search", { words: "price list", who: ["user", "agent"] }, ["search", "price", "list"]],
@@ -141,6 +142,7 @@ describe("the MCP server", () => {
       ["calls", { failed: true, all: true }, ["calls", "--failed", "--all"]],
       ["calls", { by: ["tool"], all: true }, ["calls", "--by", "tool", "--all"]],
       ["calls", { split: "2026-11-03", all: true }, ["calls", "--split", "2026-11-03", "--all"]],
+      ["cost", { by: ["prompt"], prefix: 5, all: true }, ["cost", "--by", "prompt", "--prefix", "5", "--all"]],
       ["cost", { all: true }, ["cost", "--all"]],
       ["cost", { by: ["session", "who"], all: true }, ["cost", "--by", "session", "--by", "who", "--all"]],
       ["events", { kind: ["release"] }, ["events", "--kind", "release"]],
