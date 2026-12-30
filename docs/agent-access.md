@@ -1,5 +1,10 @@
 # Agent access
 
+Run `coding-agent-timeline --help` for the short list of commands.
+Ask for one command's options with `coding-agent-timeline cost --help`
+or `coding-agent-timeline search --help`. The same names work in MCP
+without the leading dashes.
+
 The commands answer an agent's questions about the sessions this machine
 keeps: what was asked, what was said, what was done, and where; and of the
 work itself, the calls counted, the files they read and changed, what the
@@ -145,7 +150,7 @@ Where no session started in the folder or under it, `scope` says so in
   command looks, as the page's [filter](reading-the-page.md#filter) does:
   `host:codex`, `model:opus-5.5 AND cost:>2`, or
   `(tool:Agent OR subagents:>0) -project:lab`. A value matches in part and
-  in any case; `project:/^lab$/` matches a whole value. `--help` lists the
+  in any case; `project:/^lab$/` matches a whole value. `sessions --help` lists the
   fields, and the MCP tools' `filter` names them. `scope.filter` repeats
   it.
   - `start` and `end` take local dates such as `start:>=2026-12-01`; a day

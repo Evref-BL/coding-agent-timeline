@@ -6,6 +6,9 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- `--help` fits on one screen. Use `COMMAND --help` to see the options for
+  one command.
+
 - `calls --full` shows whole commands in the list. `show` accepts `--all`,
   which leaves the reference's scope unchanged.
 

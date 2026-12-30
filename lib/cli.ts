@@ -15,12 +15,10 @@ import type { Evidence, EvidenceGiven } from "./build.ts";
 import type { LeftOut } from "./data.ts";
 import { BuildError } from "./errors.ts";
 import { exportRecords } from "./export-records.ts";
-import { fieldNames } from "./filter.ts";
 import type { Served } from "./serve.ts";
 import { openFile, opener } from "./terminal.ts";
 import { shortId } from "./sources.ts";
 import { cut } from "./text.ts";
-import { SLOW_CALL } from "./outcomes.ts";
 import { findSession, recentSessions } from "./transcripts.ts";
 
 const TIMELINE = "coding-agent-timeline";
@@ -99,46 +97,6 @@ const reportSynopsis = (
   indent: number,
 ) => `${command} [--session ID] [--from TIME] [--to TIME] [--keep PARTS]
 ${" ".repeat(indent + command.length + 1)}[--evidence FILE]... [--plugin NAME]... [--out FILE] [--open]`;
-const timelineSynopsis = () => `usage: ${TIMELINE} [--since DAY] [--no-github] [--refresh] [--reuse] [--spans] [--open]
-       ${" ".repeat(TIMELINE.length)} [--records PATH | --claude-home DIR...]
-       ${reportSynopsis(`${TIMELINE} report`, 7)}
-       ${TIMELINE} open FILE [--out FILE] [--open]
-       ${TIMELINE} sessions [--all | --project NAME] [--filter QUERY] [--since TIME] [--until TIME] [--limit N]
-       ${" ".repeat(TIMELINE.length)}          [--page FILE]
-       ${TIMELINE} search WORDS... [--who WHO]... [--kind KIND]... [--page FILE]
-       ${" ".repeat(TIMELINE.length)}        [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
-       ${" ".repeat(TIMELINE.length)}        [--limit N]
-       ${TIMELINE} show REF [--size CHARS] [--page FILE]
-       ${TIMELINE} resolve REF [--page FILE]
-       ${TIMELINE} calls [--tool NAME]... [--args WORDS]... [--who WHO] [--failed] [--file PATH]... [--check KIND]...
-       ${" ".repeat(TIMELINE.length)}       [--slow] [--ran] [--order ORDER] [--sizes] [--by DIM]... [--split TIME] [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME]
-       ${" ".repeat(TIMELINE.length)}       [--until TIME] [--limit N] [--page FILE]
-       ${TIMELINE} files [--file PATH]... [--touch TOUCH]...
-       ${" ".repeat(TIMELINE.length)}       [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
-       ${" ".repeat(TIMELINE.length)}       [--limit N]
-       ${TIMELINE} cost [--who WHO] [--trigger TRIG]... [--basis BASIS] [--by DIM]... [--order ORDER] [--of REF] [--split TIME]
-       ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
-       ${" ".repeat(TIMELINE.length)}      [--limit N] [--page FILE]
-       ${TIMELINE} events [--kind KIND]... [--tool NAME]... [--by DIM]... [--project NAME | --session REF] [--filter QUERY]
-       ${" ".repeat(TIMELINE.length)}        [--since TIME] [--until TIME] [--limit N] [--page FILE]
-       ${TIMELINE} prs [--repo NAME] [--state STATE] [--tool NAME]... [--args WORDS]... [--refresh] [--order ORDER]
-       ${" ".repeat(TIMELINE.length)}     [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
-       ${" ".repeat(TIMELINE.length)}     [--limit N]
-       ${TIMELINE} compare (--group QUERY [--against QUERY] | --split TIME)
-       ${" ".repeat(TIMELINE.length)}         [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
-       ${" ".repeat(TIMELINE.length)}         [--page FILE]
-       ${TIMELINE} summary [--by DIM] [--split TIME]
-       ${" ".repeat(TIMELINE.length)}         [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
-       ${" ".repeat(TIMELINE.length)}         [--page FILE]
-       ${TIMELINE} page [--repo NAME] [--mark REF]... [--plugin NAME]... [--depth] [--changes FILE] [--out FILE]
-       ${" ".repeat(TIMELINE.length)}      [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME] [--until TIME]
-       ${TIMELINE} page --follow [--all | --project NAME | --session REF] [--filter QUERY] [--since TIME]
-       ${" ".repeat(TIMELINE.length)}      [--plugin NAME]... [--depth] [--no-github] [--port N] [--records PATH]
-       ${TIMELINE} live [--plugin NAME]... [--port N]
-       ${TIMELINE} records --out FOLDER [--all | --project NAME | --session REF] [--filter QUERY]
-       ${" ".repeat(TIMELINE.length)}         [--since TIME] [--until TIME]
-       ${TIMELINE} mcp [--project-env NAME] [--records PATH | --claude-home DIR...]`;
-
 /** Text cut into lines of `width` at most, at spaces. */
 const wrap = (text: string, width = 78) =>
   text
@@ -153,9 +111,9 @@ const wrap = (text: string, width = 78) =>
 
 /** An option's lines of the help: its name, and what it does beside it. */
 const option = (name: string, text: string) =>
-  wrap(text, 78 - 19)
+  wrap(text, 78 - 22)
     .split("\n")
-    .map((line, i) => (i ? " ".repeat(19) : `  ${name}`.padEnd(19)) + line)
+    .map((line, i) => (i ? " ".repeat(22) : `  ${name} `.padEnd(22)) + line)
     .join("\n");
 
 const reportHelp = (
@@ -196,240 +154,90 @@ blanked, as a best effort. Its export, in the page, saves what you tick of it as
   --open           open the page once written, in the app that opens .html
                    files`;
 
-const timelineHelp = () => `${timelineSynopsis()}
+const timelineHelp = () => `usage: ${TIMELINE} [COMMAND] [OPTIONS]
 
-Builds timeline.html in the current folder: every session of Claude Code,
-Codex, Copilot and Antigravity on this machine, the commits, pull requests and
-releases they led to, and what the plugins named in the folder's config.json add. The page and .data.json hold
-your prompts: keep them on this machine.
+Ask about sessions in this folder. Add --all to look across projects.
+  sessions          List recent sessions, titles and outcomes.
+  search            Find messages or list prompts with --kind human.
+  show REF          Read a turn, call or session.
+  resolve REF       Find a reference in its transcript.
+  calls             List tool calls. Try --failed --by tool or --full.
+  files             See which files the agents read or changed.
+  cost              Find costly work with --by turn or --by prompt.
+  events            See what changed, including tools and settings.
+  prs               List pull requests and the work on each.
+  compare           Compare two groups or periods.
+  summary           Sum up the work over a period.
 
-options:
-  --since DAY   read git and the forges from this day on, such as 2026-10-01
-                (default: config.json's \`since\`, else the first session's day)
-  --no-github   skip GitHub and GitLab, even when config.json names them
-  --refresh     ask git and GitHub everything again, not only what may have
-                changed
-  --reuse       rebuild the page from the last run's data
-  --spans       also write the calls as an agent host's OpenTelemetry spans,
-                in spans/host.jsonl
-  --open        open the page once written, in the app that opens .html files
-  --records PATH
-                read the sessions of these records files, a folder's or one
-                file's, instead of this machine's: every command that answers
-                an agent, page and mcp take it too. docs/records.md describes
-                the files, which any tool can write
-  --claude-home DIR
-                read the sessions of this home of Claude Code, such as
-                ~/.claude, instead of the one it uses here; given again, of
-                each. Every command but open takes it, and mcp for all its
-                tools. An answer's scope names each home, how many sessions
-                it holds and why one could not be read. Codex's, Copilot's
-                and Antigravity's sessions are read once, whatever the homes
-  -h, --help    show this help
+  page              Write a timeline or serve it with --follow.
+  live              Watch active sessions.
+  report            List sessions or write a report with --session latest.
+  open FILE         Read a saved page in this version.
+  records --out DIR Export sessions.
+  mcp               Serve the commands as MCP tools.
 
-${reportHelp("report")}
+With no command, build timeline.html here. Keep it private. It holds prompts.
+  --since DAY  --no-github  --refresh  --reuse  --spans  --open  --records PATH
+Run ${TIMELINE} COMMAND --help for options such as --claude-home.`;
 
-${wrap(
-  "open FILE writes a page of the timeline that someone sent you, such as a session's report, as opened-<name> \
-in the current folder. It reads only the data the file holds, and writes it into this version's page, which runs \
-its own script and nothing else: nothing the sender wrote runs on your machine.",
-)}
+const homeHelp = option("--claude-home DIR", "read this Claude Code home. Repeat for more homes");
+const sourceHelp = `${option("--records PATH", "read a records file or folder instead of local sessions")}
+${homeHelp}`;
 
-  --out FILE       write the page there instead
-  --open           open it once written, in the app that opens .html files
+// The command and its tool share the same arguments and descriptions.
+function commandHelp(name: CommandName, follow = false) {
+  const command: Command = COMMANDS[name];
+  const takes = command.takes?.name === "ref" ? " REF" : command.takes ? " [WORDS...]" : "";
+  const value = { boolean: "", string: " TEXT", count: " N", time: " TIME", list: " VALUE..." };
+  const lines = [
+    `usage: ${TIMELINE} ${name}${follow ? " --follow" : takes} [OPTIONS]`,
+    "",
+    wrap(
+      follow
+        ? "Serve a timeline that follows new work. It starts with the last 24 hours unless given a session or --since."
+        : command.help,
+    ),
+    "",
+  ];
+  if (command.takes) lines.push(option(command.takes.name.toUpperCase(), command.takes.help));
+  for (const [k, arg] of Object.entries(command.args)) {
+    if (follow && !Object.hasOwn(FOLLOW_OPTIONS, k)) continue;
+    lines.push(option(`--${k}${value[arg.type]}`, arg.help));
+  }
+  if (follow)
+    lines.push(
+      option("--port N", "listen on this port (default 4343, 0 for any free port)"),
+      option("--no-github", "skip GitHub and GitLab"),
+    );
+  else if (name === "page") lines.push(option("--follow", "serve the timeline as it grows. See page --follow --help"));
+  lines.push(sourceHelp);
+  return lines.join("\n");
+}
 
-${wrap(
-  "sessions, search, show, resolve, calls, files, cost, events and prs answer an agent's questions about this machine's past sessions, or a page's, \
-in one line of JSON. They tell the person's own words from what the host adds to them, name each session, message and call by \
-a reference that show and resolve take back, and blank strings shaped like secrets. docs/agent-access.md says what \
-each answers. page writes the timeline page of what they found, for the person to open. records writes the sessions \
-in scope as records files in the folder --out names: whole, or their records in --since and --until.",
-)}
+const liveHelp = `usage: ${TIMELINE} live [--plugin NAME]... [--port N]
 
-  sessions         the sessions, the last active first: each one's reference,
-                   title, start, end, turns and outcome
-  search WORDS...  the messages that hold every word, newest first: a word
-                   matches the start of a word, in any case, and "a phrase" in
-                   quotes, one argument, matches as written
-  --who WHO        whose words: user, agent, subagent, tool (the tools'
-                   results) or host (what the host adds); may be given again
-                   (default: user and agent)
-  --kind KIND      of this kind only, such as command or error; may be given
-                   again
-  --all            every project's sessions, not only those started in the
-                   current folder or under it
-  --project NAME   the sessions of the project of this name
-${option(
-  "--filter QUERY",
-  `only the sessions that pass this query, such as host:codex, model:opus-5.5 AND cost:>2, start:>=2026-12-01, duration:>2h or context:>500k. Join field:value terms with AND, OR, NOT or - and parentheses; values match in part and in any case, /^lab$/ matches a whole value, file:lib/store.ts a file by its path from its session's folder or its end, and numbers compare with >, < or a range in brackets. Its fields: ${fieldNames()}`,
-)}
-  --session REF    one session alone, and its subagents
-  --since TIME     from a day, such as 2026-11-01, or a time, such as
-  --until TIME     2026-11-01T14:05, of this machine's zone unless it ends
-                   in Z, as UTC; and before then, the day given included
-  --limit N        at most N hits (default 10) or sessions (default 20)
-  --page FILE      the sessions of a page of the timeline, such as a session's
-                   report someone sent, instead of this machine's; not for prs
-                   or page
-  show REF         the turn around a reference: its prompt, the agent's text,
-                   the calls with their arguments in short and their results;
-                   of a call, its arguments whole, such as the exact command;
-                   for a session, its turns
-  --size CHARS     how many characters of JSON to print at most (default 4000,
-                   1000 at the least); left.size in an answer is the one that
-                   shows whole what the reference names
-  resolve REF      what a reference names, and where, or why it cannot be found
-  calls            the calls, newest first, such as a command run before:
-                   each one's reference, tool, what the agent said it is
-                   for, arguments in short, seconds until its result, and
-                   before and after its start where the host noted it,
-                   else those that other calls of its session overlap,
-                   whether it failed and why, a check's kind and how it
-                   ended, whether it edited the work, and the failed call it
-                   makes again
-  --tool NAME      calls of this tool only, in any case, * for any
-                   characters, such as LSP, 'mcp__scales__*' or '*weigh';
-                   may be given again
-  --full           calls: give the whole command or arguments in args
-  --args WORDS     calls whose arguments hold every word, matched as search
-                   matches them, each shown around those words; given again,
-                   those holding either
-  --who WHO        calls and cost: agent (the session's own) or subagent
-  --failed         only the calls that failed; with --by pattern, each form
-                   of failure and its newest call as its example
-  --check KIND     calls: only the checks of this kind, test, build, lint or
-                   types; may be given again
-  --slow           calls: only those of ${SLOW_CALL} seconds or more until their
-                   result, not waiting for the person or for subagents,
-                   whatever else they waited for; counted, as with --ran
-  --ran            calls: only those that ran ${SLOW_CALL} seconds or more themselves:
-                   after their start, or where none is noted, with no other
-                   call of the session open; with --by, the rows that ran
-                   the longest first, each with the call that ran longest:
-                   --ran --by tool finds the slow tools
-  --sizes          calls: also how large the tools' answers were, in
-                   characters of text: a call's size; with --by, each row's
-                   median, max and sum, and its largest answer's call as its
-                   example
-  --file PATH      calls and files: of this file, by its whole path or the
-                   end of one, such as lib/store.ts; may be given again
-  --by DIM         count the calls by tool, day, week, hour, session, who,
-                   agent, project, failure (its class), pattern or check
-                   (its kind) instead; may be given twice, as day then tool
-  --split TIME     count each side of a time apart, with its sessions and
-                   turns, by tool unless --by says otherwise
-  files            the files the calls read, searched or edited, most touched
-                   first, and how often an agent read one again with no edit
-                   between; with --file, the sessions that touched it, each
-                   with the files it read or searched before it first edited
-                   it
-  --touch TOUCH    files only: read, search or edit; may be given again
-  cost             what the model requests would cost at API list prices:
-                   their tokens of each kind and what each kind cost, their
-                   context, and the agents that made them with what their
-                   first requests cost; by who made them, the sessions' own
-                   agents or their subagents
-  --prefix N       cost: group by the first N characters with --by prompt
-  --trigger TRIG   cost: only the requests that read this first since their
-                   agent's previous one: prompt, peer, notification, task,
-                   follow-up, compaction, subagent, tool, context or none;
-                   may be given again
-  --basis BASIS    cost: which requests --since and --until hold: requests,
-                   those made in that time (the default); or turns, all
-                   the requests of the turns started in it, as on a page
-  --by DIM         cost: count by who, agent, session, turn, model, effort,
-                   project, day, week, hour or trigger instead; may be given
-                   twice; or by request alone, each request a row with its
-                   reference
-  --order ORDER    calls: rank the rows by calls (the default), secs or ran
-                   (the default with --slow or --ran), or the calls listed
-                   by time (the default), secs or ran; cost: rank the rows
-                   by cost (the default), time, requests, tokens, input,
-                   cacheRead, cacheWrite, cacheWrite1h, output or context;
-                   prs: by active (the default), cost, worktime or size
-  --of REF         cost: only the requests of this session, subagent or turn
-  --split TIME     cost: count each side of a time apart
-  events           what changed on this machine, newest first: plugins
-                   installed, the host's version, settings and guidance
-                   written, releases tagged; and with --kind tools, the
-                   tools that the host took from an agent, gave back or
-                   added, and the MCP servers it did not reach, each with a
-                   reference: show opens it, with what the agent did next
-  --kind KIND      events: plugin, host, config, guidance or release; or
-                   tools, for tools-lost, tools-back, tools-new,
-                   server-failed and instructions, each a kind too; may be
-                   given again
-  --tool NAME      events: the changes of this tool only, as for calls;
-                   --session, --project and --filter say whose tools
-  --by DIM         events: count by kind, session or day; may be given twice
-  prs              the pull requests the sessions worked on, the last active
-                   first: the sessions whose calls ran on each one's branch,
-                   their turns, calls, failures and seconds, what places the
-                   calls and how many rest on one weak clue; the requests on
-                   it, their cost, the agent's time and the person's; and
-                   from GitHub its title, state, dates, size, checks and
-                   reviews, and after a merge whether it lasted; and a
-                   summary of all those kept, time to merge, median work,
-                   cost and time, how many lasted, and of those listed,
-                   failed checks
-  --repo NAME      prs and page: of this repository, owner/name or name
-  --state STATE    prs only: open, merged or closed
-  --refresh        prs only: ask GitHub everything again, not only what
-                   changed since it answered
-  compare          two ways of working, by what a unit of their work took: a
-                   person's turn and a merged pull request; for each group,
-                   what it holds, and for each measure, the median, its 95%
-                   interval and how many units it counts, apart where the
-                   two intervals share no value
-  --group QUERY    compare: the first group, the sessions that pass this
-                   query, as --filter takes
-  --against QUERY  compare: the second group, the sessions that pass this
-                   query; by default, those --group leaves
-  --split TIME     compare: the work before a time against the work from it
-  summary          what the work of a time came to: of the person's turns,
-                   as compare counts them, the projects, sessions, prompts,
-                   subagents, calls and failed ones, the agent's worktime
-                   and waits, model requests, tokens and cost; and the
-                   person's commits, pull requests opened and merged, and
-                   the releases: all of them for every session, else those
-                   the sessions made and their repositories' releases
-  --by DIM         summary: count rows by project, host, day or week too
-  --split TIME     summary: count each side of a time apart, such as this
-                   week against the one before
-  page             the timeline page of the sessions in scope, or with --repo
-                   of the work on its pull requests, cut to the window and
-                   opening on it, outside the project: its path, the address
-                   that opens it, and what it holds
-  --mark REF       page only: mark what the reference names; may be given
-                   again
-  --plugin NAME    page only: build this plugin in, such as pharo; may be
-                   given again. With --follow, those config.json names where
-                   none is given
-  --depth          page only: keep each call's arguments and answer
-  --changes FILE   page only: leave out or replace what this JSON file lists,
-                   to share the page; docs/agent-access.md says how
-  --out FILE       page only: write it there, not in this package's cache
-                   folder
-  --follow         page only: serve the page on this machine instead of
-                   writing it, built again as its sessions' transcripts grow,
-                   until the command stops: its address, which holds a key.
-                   It holds the last 24 hours, or since --since, or all of
-                   one session, and follows the present until moved back in
-                   time
-  --port N         page --follow only: serve on this port, 4343 by default;
-                   0 for any free one
-  live             serve the live page on this machine, until the command
-                   stops: its address, which holds a key. It shows what the
-                   agents do now: the sessions, the resources they use, the
-                   messages between them and the latest calls
-  --plugin NAME    live only: ask this plugin which resources are in use, such
-                   as pharo; may be given again. Those config.json names
-                   where none is given
-  --port N         live only: serve on this port, 4342 by default; 0 for any
-                   free one
-  mcp              serve these commands as an MCP server's tools over stdio
-  --project-env V  mcp only: look from the folder in the variable V, such as
-                   CLAUDE_PROJECT_DIR, not the folder it runs in`;
+Watch active sessions, their calls and resources until stopped.
+  --plugin NAME    ask this plugin about resources, such as pharo. Repeat
+                   for more plugins. Defaults to those in config.json.
+  --port N         listen on this port (default 4342, 0 for any free port)
+${homeHelp}`;
+
+const recordsHelp = `usage: ${TIMELINE} records --out DIR [OPTIONS]
+
+Write session records to a folder. They hold prompts. Keep them private.
+  --all            include all projects
+  --project NAME   include this project
+  --session REF    include this session
+  --filter QUERY   keep matching sessions, as in sessions --help
+  --since TIME     include records from this day or time
+  --until TIME     stop after this day or before this time
+${homeHelp}`;
+
+const openHelp = `usage: ${TIMELINE} open FILE [--out FILE] [--open]
+
+Read only the data of a saved page and write it into this version's viewer.
+  --out FILE       write there instead of opened-<name> in this folder
+  --open           open the new page in a browser`;
 
 /** A command's answer to a mistake in its arguments: what is wrong, in one
  * line, and status 2. --help gives the usage. */
@@ -672,7 +480,7 @@ async function follow(argv: string[]): Promise<number> {
     return fail(option ? `${option} is not an option of page --follow` : argumentProblem(e));
   }
   if (args.help) {
-    process.stdout.write(timelineHelp() + "\n");
+    process.stdout.write(commandHelp("page", true) + "\n");
     return 0;
   }
   if (positionals.length) return fail(`takes no ${JSON.stringify(positionals[0])}`);
@@ -721,7 +529,7 @@ async function live(argv: string[]): Promise<number> {
     );
   }
   if (args.help) {
-    process.stdout.write(timelineHelp() + "\n");
+    process.stdout.write(liveHelp + "\n");
     return 0;
   }
   if (positionals.length) return fail(`takes no ${JSON.stringify(positionals[0])}`);
@@ -752,7 +560,7 @@ function records(argv: string[]): number {
     return fail(argumentProblem(e));
   }
   if (args.help) {
-    process.stdout.write(timelineHelp() + "\n");
+    process.stdout.write(recordsHelp + "\n");
     return 0;
   }
   if (positionals.length) return fail(`takes no ${JSON.stringify(positionals[0])}: --out names the folder`);
@@ -788,7 +596,7 @@ function open(argv: string[]): number | Promise<number> {
     return fail(option ? `${option} is not open's` : argumentProblem(e));
   }
   if (args.help) {
-    process.stdout.write(timelineHelp() + "\n");
+    process.stdout.write(openHelp + "\n");
     return 0;
   }
   if (positionals.length !== 1)
@@ -817,7 +625,7 @@ function ask(name: CommandName, argv: string[]): number | Promise<number> {
     return fail(option ? `${option} is not an option of ${name}` : argumentProblem(e));
   }
   if (args.help) {
-    process.stdout.write(timelineHelp() + "\n");
+    process.stdout.write(commandHelp(name) + "\n");
     return 0;
   }
   delete args.help;
@@ -903,7 +711,7 @@ export async function report(
 ): Promise<number> {
   // Another tool's report reads no config.json, which may be that tool's.
   plugins = plugins == null ? (own ? null : []) : [plugins].flat();
-  const synopsis = own ? timelineSynopsis() : `usage: ${reportSynopsis(command, synopsisIndent ?? 7)}`;
+  const synopsis = `usage: ${reportSynopsis(command, synopsisIndent ?? 7)}`;
   const fail = (message: string) => usageError(own ? TIMELINE : command, message);
   let args, positionals;
   try {
@@ -915,7 +723,7 @@ export async function report(
     return fail(option ? `no option ${option}` : argumentProblem(e));
   }
   if (args.help) {
-    process.stdout.write(own ? timelineHelp() + "\n" : `${synopsis}\n\n${reportHelp(command, plugins, folder)}\n`);
+    process.stdout.write(`${synopsis}\n\n${reportHelp(command, plugins, folder)}\n${own ? homeHelp + "\n" : ""}`);
     return 0;
   }
   if (positionals.length) return fail(`no command ${JSON.stringify(positionals[0])}`);
