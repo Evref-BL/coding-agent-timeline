@@ -440,10 +440,13 @@ export class Recorder {
         const like = open.filter(([, y]) => y.call === null && may.some((c) => this.mayBe(y, c, at) === how));
         // Another call may use another resource: one told, or one still to be.
         if (like.some(([, y]) => y.uses !== x.uses) || (!named && like.length < may.length)) continue;
-        // A direct call can match only its own name. Leave a forwarded
-        // call for a report under the name that passed it on.
-        const direct = may.find((c) => this.asks.get(c.id)!.hostTool === x.is.tool);
-        this.found(x, direct ?? may[0]);
+        // Prefer a call by its host name. When several tools forwarded
+        // the same call, leave each for a report by its own name if one
+        // is waiting.
+        const hostTool = (c: Call) => this.asks.get(c.id)!.hostTool;
+        const direct = may.find((c) => hostTool(c) === x.is.tool);
+        const match = direct ?? may.find((c) => !like.some(([, y]) => y.is.tool === hostTool(c)));
+        this.found(x, match ?? may[0]);
       }
     for (const [key, x] of open) if (x.call === null) this.show(key, x, free, at);
   }

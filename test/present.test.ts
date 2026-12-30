@@ -278,13 +278,14 @@ for (const reported of ["tool_call", "evaluate"])
     const host = "mcp__pharo__tool_call";
     a.call("c1", host, { image: "pears", name: "evaluate", arguments: { code: "1" } });
     a.call("c2", "mcp__pharo__evaluate", { image: "pears", code: "2" });
-    // The image reports the direct call first, at the same time.
+    a.call("c3", "mcp__pharo__image_call", { image: "pears", tool: "evaluate", arguments: { code: "3" } });
+    // The image reports the call through tool_call last, at the same time.
     const running = (tool: string) => ({ tool, started: new Date(t).toISOString(), running: true as const });
     const images = pharo.imagesNow([
       {
         name: "shop-pears",
         running: true,
-        sessions: [{ id: a.session, calls: [running("evaluate"), running(reported)] }],
+        sessions: [{ id: a.session, calls: [running("evaluate"), running("evaluate"), running(reported)] }],
       },
     ]);
     open({ ...pharo, now: () => Promise.resolve(images) });
@@ -294,6 +295,7 @@ for (const reported of ["tool_call", "evaluate"])
       [
         [host, "pharo · evaluate", "pharo/images/shop-pears"],
         ["mcp__pharo__evaluate", "pharo · evaluate", "pharo/images/shop-pears"],
+        ["mcp__pharo__image_call", "pharo · evaluate", "pharo/images/shop-pears"],
       ],
     );
   });
