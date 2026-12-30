@@ -621,6 +621,15 @@ describe("prs", () => {
         command: "gh pr create --repo example/shop --fill && gh pr edit --add-label ready",
       })
       .result(T(10, 40, 2), "toolu_p3", "https://github.com/example/shop/pull/7\nlabel not found", true)
+      // A script turns the issue number from another repository into a
+      // pull URL. A complete answer from the forge rules that URL out.
+      .call(T(10, 41), "toolu_issue", "Bash", {
+        command:
+          "gh pr create --repo example/shop --body 'Fixes example/other#93' && echo https://github.com/example/shop/pull/93",
+      })
+      .result(T(10, 41, 2), "toolu_issue", "https://github.com/example/shop/pull/93")
+      .call(T(10, 42), "toolu_mixed", "Bash", { command: "gh pr create --repo example/shop --fill && cat notes" })
+      .result(T(10, 42, 2), "toolu_mixed", "See https://github.com/example/shop/pull/94 for example/other#94")
       .prompt(T(11), "Another feature, in a worktree")
       .ran(T(11, 0, 5), "toolu_p4", "Bash", { command: `git -C ${shop} worktree add --detach ${gone}` }, "")
       .ran(T(11, 0, 8), "toolu_p5", "Bash", { command: `cd ${gone} && git checkout -b feature-y` }, "")
@@ -791,7 +800,7 @@ describe("prs", () => {
   test("says which repositories the forge could not be asked about", () => {
     const a = withEnv({ PATH: path.join(root, "nowhere"), XDG_CACHE_HOME: path.join(root, "cache-empty") }, answer);
     assert.deepEqual(a.unasked, ["example/shop"]);
-    // What a session created is listed all the same.
+    // With no forge even a constructed address must not count as creation.
     assert.deepEqual(
       a.prs.map((p) => [p.pr, p.state ?? null]),
       [["example/shop#7", null]],

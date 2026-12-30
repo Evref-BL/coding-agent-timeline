@@ -6,6 +6,10 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- `prs` checks links printed by creation commands against GitHub's answer.
+  A link made from another repository's issue number could add a pull
+  request that did not exist.
+
 - Pharo critiques no longer count as checks. A critique finding or a
   failed critique call no longer makes a session read as `failing`.
 

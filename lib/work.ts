@@ -2621,6 +2621,7 @@ function* prWorkSteps(
     holder: string;
     key: string;
     by: "address" | "time";
+    standalone?: boolean;
   };
   const naming = new Map<string, Made[]>();
   const created = new Map<string, Made>();
@@ -2785,7 +2786,7 @@ function* prWorkSteps(
         w.error = r.outcome === "error";
       }
       if (!inTime(r.t)) return;
-      const making = creating.has(`${r.session}\0${r.agent}\0${r.call}`);
+      const making = creating.get(`${r.session}\0${r.agent}\0${r.call}`);
       // A call that failed may still have opened the pull request its answer
       // names, where a later step of its command failed: when the forge says
       // it opened tells.
@@ -2806,9 +2807,16 @@ function* prWorkSteps(
       const opened = making && !ALREADY_OPEN.test(text);
       if (opened)
         for (const [key, spelt] of keys) {
+          const [repo, number] = spelt.split("#");
+          if (!couldOpen(making.command, repo, null)) continue;
+          const url = `https://github.com/${repo}/pull/${number}`;
           if (!naming.has(key)) naming.set(key, []);
           naming.get(key)!.push({
-            t: creating.get(`${r.session}\0${r.agent}\0${r.call}`)?.t ?? r.t,
+            t: making.t,
+            standalone:
+              keys.length === 1 &&
+              !making.command.includes(url) &&
+              text.split("\n").some((line) => line.trim() === url),
             end: r.t,
             ref: refOf(hostOf.get(holder) ?? "claude", r.session, r.agent, partOf(r.call)),
             host: hostOf.get(holder) ?? "claude",
@@ -3016,15 +3024,17 @@ function* prWorkSteps(
   for (const [repo, list] of forge.prs) for (const pr of list) forgeOf.set(`${repo}#${pr.number}`, pr);
   // An address names the pull request a call opened only where the forge
   // says it opened while the call ran (openedWhileRan): a later call's
-  // answer may name it again, or a clock hours off. Where the forge does
-  // not say, the first call that named it, unchecked.
+  // answer may name it again. A script can print a link built from an
+  // unrelated issue number. Trust a lone gh address without confirmation
+  // only when the repository could not be queried at all.
   const forgeByKey = new Map([...forgeOf].map(([k, pr]) => [k.toLowerCase(), pr]));
+  const unavailable = new Set(forge.unasked.map((repo) => repo.toLowerCase()));
   for (const [key, list] of naming) {
     const opened = timeOrNull(forgeByKey.get(key)?.createdAt ?? null);
     list.sort((a, b) => a.t - b.t);
     const made =
       opened === null
-        ? list[0]
+        ? list.find((m) => m.standalone && unavailable.has(key.split("#")[0]))
         : (list.find((m) => openedWhileRan(opened, m.t, m.end)) ??
           list.find((m) => openedWhileRan(opened, m.t, m.end, true)));
     if (made) created.set(key, made);
