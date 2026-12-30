@@ -60,7 +60,7 @@ test("a Pharo call's detail is what it acts on", () => {
   // A tool that passes the call on shows what the one it names acts on.
   const passed = { image: "plums", project: "/work/shop", tool: "test_run", arguments: { classes: ["PlumTest"] } };
   assert.equal(callDetail("mcp__pharo__image_call", passed), "PlumTest");
-  assert.deepEqual(callFields("mcp__pharo__image_call", passed), { image: "plums", all: false });
+  assert.deepEqual(callFields("mcp__pharo__image_call", passed), { tool: "test_run", image: "plums", all: false });
   assert.equal(callDetail("mcp__pharo__image_call", { image: "plums", tool: "test_run" }), "plums");
   assert.equal(callDetail("Bash", { command: "ls" }), null);
 });
@@ -162,8 +162,8 @@ test("calls that failed for the same reasons have one pattern, however long the 
 });
 
 test("a Pharo call keeps the image it names", () => {
-  assert.deepEqual(callFields(tool("image_start"), { name: "dev" }), { image: "dev", all: false });
-  assert.deepEqual(callFields(tool("image_stop"), { all: true }), { image: null, all: true });
+  assert.deepEqual(callFields(tool("image_start"), { name: "dev" }), { tool: "image_start", image: "dev", all: false });
+  assert.deepEqual(callFields(tool("image_stop"), { all: true }), { tool: "image_stop", image: null, all: true });
   assert.equal(callFields("Read", {}), null);
   // For the live page: none named is the default image, and a call of
   // another's tools is none of its.
@@ -181,7 +181,7 @@ test("an image runs from its start to its stop, and takes the calls naming none"
     ok,
     project: 0,
     cwd: "",
-    fields: { image, all: false },
+    fields: { tool: name, image, all: false },
   });
   const [images] = resources(
     [

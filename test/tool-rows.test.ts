@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { callReader } from "../lib/calls.ts";
+import { readPage } from "../lib/page-source.ts";
 import type { Plugin } from "../lib/types.ts";
 import type { CallsAnswer } from "../lib/work.ts";
 import * as pharo from "../plugins/pharo.ts";
@@ -51,16 +52,16 @@ before(() => {
     .add(at(1), "turn_context", { turn_id: "turn-1", cwd: shop, model: "gpt-5.5", effort: "high" })
     .event(at(1), { type: "task_started", turn_id: "turn-1" })
     .user(at(2), "Weigh the pears", "msg_1");
-  const image = (more: object) => ({ project: shop, image: "pears", ...more });
+  const image = (image: string, more: object = {}) => ({ project: shop, image, ...more });
   const passed: [server: string, input: object, failed?: boolean][] = [
-    ["pharo", image({ tool: "evaluate", arguments: { code: "Pear new" } })],
-    ["pharo", image({ tool: "test_run", arguments: { classes: ["PearTest"] } })],
-    ["pharo", image({ tool: "test_run", arguments: {} }), true],
+    ["pharo", image("basket", { tool: "evaluate", arguments: { code: "Pear new" } })],
+    ["pharo", image("pears", { tool: "test_run", arguments: { classes: ["PearTest"] } })],
+    ["pharo", image("pears", { tool: "test_run", arguments: {} }), true],
     // It tells of the image's tools, and of one: no call of either.
-    ["pharo", image({})],
-    ["pharo", image({ tool: "evaluate" })],
+    ["pharo", image("menu")],
+    ["pharo", image("menu", { tool: "evaluate" })],
     // Another server's tool of the same name passes on nothing known here.
-    ["scales", image({ tool: "evaluate", arguments: {} })],
+    ["scales", image("pears", { tool: "evaluate", arguments: {} })],
   ];
   for (const [i, [server, args, failed]] of passed.entries())
     r.done(
@@ -164,6 +165,32 @@ describe("the rows by tool", () => {
     const [evaluate, tests, passing] = ["evaluate", "test_run", "image_call"].map((t) => rows(a)[`pharo · ${t}`]);
     // It names every Pharo server so, pharo14 among them.
     assert.deepEqual([evaluate, tests, passing], [5, 2, 2]);
+
+    const { data } = readPage(file);
+    const [images] = data.plugins.pharo.resources;
+    const ties: [string, string][] = [];
+    for (let i = 0; i < images.calls.length; i += 3)
+      ties.push([data.callIds![images.calls[i]], images.items[images.calls[i + 1]].n]);
+    assert.deepEqual(ties, [
+      ["toolu_0", "plums"],
+      ["exec-0", "basket"],
+      ["toolu_1", "plums"],
+      ["exec-1", "pears"],
+      ["toolu_2", "plums"],
+      ["exec-2", "pears"],
+      ["toolu_3", "plums"],
+      ["exec-3", "menu"],
+      ["exec-4", "menu"],
+    ]);
+    assert.deepEqual(
+      images.items.map((image) => [image.n, image.r]),
+      [
+        ["plums", [[10, 41, 1]]],
+        ["basket", [[15, 20, 1]]],
+        ["pears", [[25, 40, 1]]],
+        ["menu", []],
+      ],
+    );
   });
 });
 

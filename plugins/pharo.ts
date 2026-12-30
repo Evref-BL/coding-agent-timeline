@@ -38,8 +38,9 @@ import { log } from "../lib/log.ts";
 import { Pattern, brief, cut, isDict, length, or, show, truthy } from "../lib/text.ts";
 import type { Kind, PluginCall, ResourceItem, ResourcesNow, ResourceType } from "../lib/types.ts";
 
-/** What it keeps of a call: the image it names, and whether it stops all. */
+/** The tool asked, the image it names, and whether it stops all. */
 export interface PharoFields {
+  tool: string;
   image: string | null;
   all: boolean;
 }
@@ -328,13 +329,13 @@ export function callDetail(name: string, given: unknown): string | null {
   return null;
 }
 
-/** The image a Pharo call names, and whether it stops all of them. */
+/** Keep the tool that took the call, even when another passed it on. */
 export function callFields(name: string, given: unknown): PharoFields | null {
   const { tool, input: inp } = askedOf(name, given) ?? {};
   if (!tool || !isDict(inp)) return null;
   let v = inp.image;
   if (!truthy(v) && tool.startsWith("image_")) v = or(inp.name, inp.id);
-  return { image: typeof v === "string" && v ? v : null, all: truthy(inp.all) };
+  return { tool, image: typeof v === "string" && v ? v : null, all: truthy(inp.all) };
 }
 
 const defaults = new Map<string, string | null>();
@@ -368,7 +369,6 @@ type Event = [t: number, what: string, end: number];
  * ran and last seen, none until its events say. */
 type Image = ResourceItem;
 
-const tool = (c: PluginCall<PharoFields>) => c.name.split("__").at(-1)!;
 const isCall = (t: string) => !t.startsWith("image_") || t === "image_evaluate";
 const groupOf = <K, V>(map: Map<K, V[]>, key: K): V[] => {
   if (!map.has(key)) map.set(key, []);
@@ -390,7 +390,7 @@ export function resources(calls: PluginCall<PharoFields>[], t0: number): Resourc
   const unnamed: [start: number, end: number, project: number, call: number][] = []; // calls naming no image
   for (const c of calls) {
     const f = c.fields,
-      t = tool(c);
+      t = f.tool;
     let name = f.image,
       how = 0;
     if (!name && c.name.startsWith("mcp__plugin_pharo-agent_") && !t.startsWith("image_")) {

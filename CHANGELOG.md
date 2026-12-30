@@ -6,6 +6,9 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- **The timeline shows when a Pharo image ran** even if it only received
+  calls through `image_call`. Asking for a tool's schema starts no run.
+
 - **`calls` says how much of a call others overlap** where its host noted no
   start: in `overlapped`, the seconds during which another call of its session
   was open too. Each row's `starts` adds them up, and gives apart the calls
