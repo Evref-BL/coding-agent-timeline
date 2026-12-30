@@ -51,15 +51,17 @@ export const PAGE_KEYS: readonly string[] = [
 /** The first of the price rows that prices `model`: Anthropic's by the
  * prefix of its name, unless a further version follows it, so that
  * `claude-opus-5` is not `claude-opus-5-6`'s price; OpenAI's by its name or
- * a dated snapshot of it, so that `gpt-5.4` is not `gpt-5.4-mini`'s. */
+ * a dated snapshot of it, so that `gpt-5.4` is not `gpt-5.4-mini`'s. Copilot
+ * writes `claude-opus-5.6`. The rows of Claude 4 price what follows too:
+ * earlier pages hold only those for 4.5 to 4.8, and no other will come. */
 export function priceRowOf<R extends readonly unknown[]>(rows: readonly R[], model: unknown): R | undefined {
   if (typeof model !== "string") return undefined;
+  const claude = model.startsWith("claude-") ? model.replace(/(\d)\.(?=\d)/, "$1-") : model;
   return rows.find(([prefix]) => {
-    if (typeof prefix !== "string" || !model.startsWith(prefix)) return false;
-    const rest = model.slice(prefix.length);
-    return prefix.startsWith("gpt-")
-      ? rest === "" || /^-\d{4}-\d{2}-\d{2}$/.test(rest)
-      : !/^(\d|-\d{1,3}(?!\d))/.test(rest);
+    if (typeof prefix !== "string" || !claude.startsWith(prefix)) return false;
+    const rest = claude.slice(prefix.length);
+    if (prefix.startsWith("gpt-")) return rest === "" || /^-\d{4}-\d{2}-\d{2}$/.test(rest);
+    return /^claude-(opus|sonnet)-4$/.test(prefix) || !/^(\d|-\d{1,3}(?!\d))/.test(rest);
   });
 }
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { OPENAI_PRICES_REF, PRICES_REF, costOf, pricesFor, pricesOf } from "../lib/cost.ts";
+import { priceRowOf } from "../lib/data-rules.ts";
 
 test("a request costs its tokens at its model's list prices, the cache's writes and fast mode included", () => {
   assert.equal(costOf("claude-opus-4-5-20251101", 1e6, 1e6, 1e6, 0, 0, 0, false), 5 + 25 + 0.5);
@@ -41,8 +42,18 @@ test("a Claude row prices its version, however it is dated or served, and no lat
   for (const m of ["claude-opus-5", "claude-opus-5-20260801", "claude-opus-5[1m]", "claude-opus-5@20260801"])
     assert.equal(input(m), 5, m);
   assert.equal(input("claude-opus-4-20250514"), 15);
+  assert.equal(input("claude-opus-4-0"), 15);
+  // As Copilot writes them.
+  assert.deepEqual(["claude-opus-5.6", "claude-opus-4.6", "claude-haiku-4.5"].map(input), [4, 5, 1]);
+  // The row of an earlier page.
+  assert.deepEqual(priceRowOf([["claude-opus-4", 5, 25, 0.5]], "claude-opus-4-5-20251101"), [
+    "claude-opus-4",
+    5,
+    25,
+    0.5,
+  ]);
   // One not in the list is said to have no price, not given an earlier one's.
-  for (const m of ["claude-opus-5-9", "claude-opus-5-9-20270101", "claude-opus-5-10", "claude-sonnet-4-9"])
+  for (const m of ["claude-opus-5-9", "claude-opus-5-9-20270101", "claude-opus-5-10", "claude-opus-5.9"])
     assert.deepEqual([input(m), pricesOf([m])], [0, []], m);
 });
 
