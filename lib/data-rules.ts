@@ -49,14 +49,17 @@ export const PAGE_KEYS: readonly string[] = [
 ];
 
 /** The first of the price rows that prices `model`: Anthropic's by the
- * prefix of its name, OpenAI's by its name or a dated snapshot of it, so
- * that `gpt-5.4` is not `gpt-5.4-mini`'s price. */
+ * prefix of its name, unless a further version follows it, so that
+ * `claude-opus-5` is not `claude-opus-5-6`'s price; OpenAI's by its name or
+ * a dated snapshot of it, so that `gpt-5.4` is not `gpt-5.4-mini`'s. */
 export function priceRowOf<R extends readonly unknown[]>(rows: readonly R[], model: unknown): R | undefined {
   if (typeof model !== "string") return undefined;
   return rows.find(([prefix]) => {
     if (typeof prefix !== "string" || !model.startsWith(prefix)) return false;
     const rest = model.slice(prefix.length);
-    return !prefix.startsWith("gpt-") || rest === "" || /^-\d{4}-\d{2}-\d{2}$/.test(rest);
+    return prefix.startsWith("gpt-")
+      ? rest === "" || /^-\d{4}-\d{2}-\d{2}$/.test(rest)
+      : !/^(\d|-\d{1,3}(?!\d))/.test(rest);
   });
 }
 

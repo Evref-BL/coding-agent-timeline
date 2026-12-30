@@ -19,7 +19,8 @@ test("the prices of the models named, a row each, unknown ones left out", () => 
   assert.deepEqual(
     pricesOf(["claude-haiku-5-5", "claude-opus-4-5-20251101", "claude-opus-4-6", "claude-unknown-9", undefined]),
     [
-      ["claude-opus-4", 5, 25, 0.5],
+      ["claude-opus-4-6", 5, 25, 0.5],
+      ["claude-opus-4-5", 5, 25, 0.5],
       ["claude-haiku-5-5", 0.1, 0.5, 0.01, 100_000, 5],
     ],
   );
@@ -34,13 +35,25 @@ test("OpenAI's long prompts cost twice their input and cache reads, 1.5 times th
   );
 });
 
-test("OpenAI's cache writes cost the input's price", () => {
+test("a Claude row prices its version, however it is dated or served, and no later one", () => {
+  const input = (m: string) => costOf(m, 1e6, 0, 0, 0, 0, 0, false);
+  assert.equal(costOf("claude-opus-5-6", 1e6, 1e6, 1e6, 0, 0, 0, false), 4 + 20 + 0.2);
+  for (const m of ["claude-opus-5", "claude-opus-5-20260801", "claude-opus-5[1m]", "claude-opus-5@20260801"])
+    assert.equal(input(m), 5, m);
+  assert.equal(input("claude-opus-4-20250514"), 15);
+  // One not in the list is said to have no price, not given an earlier one's.
+  for (const m of ["claude-opus-5-9", "claude-opus-5-9-20270101", "claude-opus-5-10", "claude-sonnet-4-9"])
+    assert.deepEqual([input(m), pricesOf([m])], [0, []], m);
+});
+
+test("OpenAI's cache writes cost 1.25 times the input's price since GPT-5.6, the input's before", () => {
+  assert.equal(costOf("gpt-6.3-astra", 0, 0, 0, 100_000, 0, 0, false), 1);
   assert.equal(costOf("gpt-5.5", 0, 0, 0, 100_000, 0, 0, false), costOf("gpt-5.5", 100_000, 0, 0, 0, 0, 0, false));
 });
 
 test("an OpenAI row prices its model and its dated snapshots, not another model named after it", () => {
   assert.equal(costOf("gpt-5.4-2026-03-05", 100_000, 0, 0, 0, 0, 0, false), 0.25);
-  for (const m of ["gpt-5.4-mini", "gpt-5.5-codex", "gpt-5.5-pro", "gpt-reserve", "codex-auto-review"])
+  for (const m of ["gpt-5.4-other", "gpt-5.5-codex", "gpt-5.5-pro", "gpt-reserve", "codex-auto-review"])
     assert.equal(costOf(m, 1e6, 1e6, 0, 0, 0, 0, false), 0, m);
 });
 
