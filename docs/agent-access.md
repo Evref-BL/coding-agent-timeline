@@ -866,6 +866,12 @@ prompt started.
   `project`, `day`, `week`, `hour` or `trigger`; given twice, by both, as
   `--by session --by who`. An hour carries its offset from UTC, as
   `2026-12-05T21+01:00`, so the hour a clock change repeats is two.
+- With `--by session` or `--by turn`, each row gives the session's `title`
+  and, when available, the opening `prompt` on one line, up to 120
+  characters. Its `ref` is the message reference `search` returns and
+  `show` opens. A session uses its first prompt. A turn uses its own,
+  even for a subagent that answered during a later turn. The `session`
+  and `turn` values are still references too.
 - `--by request` lists the requests one by one: `request`, a reference that
   `show` opens; `response`, its id as the host wrote it; its `turn`, and
   its `agent` where a subagent made it; `t`; its `trigger`, and `after`, the

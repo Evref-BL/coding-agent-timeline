@@ -4,6 +4,8 @@
 // work cost what it did, and check it.
 import {
   currentTurn,
+  Firsts,
+  isPrompt,
   inTimeOf,
   inWindow,
   isMissing,
@@ -18,7 +20,7 @@ import {
   stamp,
   unreadableOf,
 } from "./access.ts";
-import type { Scope, ScopeAnswer } from "./access.ts";
+import type { InScope, Scope, ScopeAnswer } from "./access.ts";
 import { discover, readAll, refOf } from "./discovery.ts";
 import type { Missing } from "./discovery.ts";
 import { AGENTS } from "./calls.ts";
@@ -30,7 +32,8 @@ import type { PageRead } from "./page-source.ts";
 import type { AgentRequest, Request } from "./data.ts";
 import { madeUp, responseName } from "./sources.ts";
 import type { HostName, MessageKind, SourceRecord, UsageRecord } from "./sources.ts";
-import { roundTo } from "./text.ts";
+import { secretsRedactor } from "./redact.ts";
+import { cut, oneLine, roundTo } from "./text.ts";
 import { isoWeek, localDay, localHour, localZone } from "./time.ts";
 import { rowsOf } from "./rows.ts";
 import type { Rows } from "./rows.ts";
@@ -170,7 +173,11 @@ export interface CostTotals {
 }
 
 /** The requests of one value of each dimension counted by. */
-export type CostRow = { [d in Exclude<CostDim, "request">]?: string } & CostTotals;
+export type CostRow = { [d in Exclude<CostDim, "request">]?: string } & CostTotals & {
+    title?: string;
+    prompt?: string;
+    ref?: string;
+  };
 
 /** One request: a reference that `show` opens, its response's id as its
  * host wrote it, its turn, and its subagent where a subagent made it; when
@@ -343,6 +350,39 @@ const requestRef = (q: Req) => refOf(q.host, q.session, q.agent, partOf(q.msg, q
 const turnRef = (q: Req) =>
   q.turn === null ? refOf(q.host, q.session, q.agent) : refOf(q.host, q.session, "", q.turn);
 
+/** The prompt that opened each turn, including work its subagents did
+ * later. Keep the same title and message reference as sessions and search.
+ * Redact the whole prompt before taking even its first few characters. */
+class Prompts {
+  private firsts = new Firsts();
+  private starts = new Map<string, { ref: string; prompt: string }>();
+  private redact = secretsRedactor();
+
+  add(r: SourceRecord, host: HostName) {
+    this.firsts.add(r);
+    if (r.type !== "message" || r.agent || r.queued || !isPrompt(r)) return;
+    const session = refOf(host, r.session);
+    const turn = r.turn === null ? null : refOf(host, r.session, "", r.turn);
+    if (this.starts.has(session) && (!turn || this.starts.has(turn))) return;
+    const start = {
+      ref: refOf(host, r.session, "", partOf(r.id, r.turn)),
+      prompt: cut(oneLine(this.redact(r.text)), 120),
+    };
+    if (!this.starts.has(session)) this.starts.set(session, start);
+    if (turn && !this.starts.has(turn)) this.starts.set(turn, start);
+  }
+
+  describe(known: InScope["known"]) {
+    return (row: CostRow) => {
+      const key = row.turn ?? row.session;
+      if (!key) return;
+      const id = key.slice(key.indexOf(":") + 1).split("/")[0];
+      row.title = this.firsts.title(known.get(id), id, this.redact);
+      Object.assign(row, this.starts.get(key));
+    };
+  }
+}
+
 /** The requests in a scope, priced by kind, and counted by who made them,
  * by default, or by the dimensions asked for, the costliest first, or one
  * by one; either side of `split`. */
@@ -408,6 +448,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
   const found = discover(o);
   const { hostOf, original } = readingOf(found);
   const asking = currentTurn(o);
+  const prompts = dims.includes("session") || dims.includes("turn") ? new Prompts() : null;
   const reqs = new Map<string, Req>();
   // When each turn started, its session's own record of it first; and the
   // first message of each response.
@@ -477,6 +518,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
     if (holder === null) return;
     asking.see(r);
     const host = hostOf.get(holder) ?? "claude";
+    prompts?.add(r, host);
     if (r.type !== "usage") note(r, host, holder);
     if (r.type === "turn") {
       if (r.t === null) return;
@@ -544,6 +586,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
       when,
       isFirst: (q) => first.get(agentRef(q)) === q,
       project: (sid) => got.known.get(sid)?.project ?? "",
+      describe: prompts?.describe(got.known),
       kinds: true,
     };
     return { ...base, ...countRequests(kept, counting) };
@@ -645,6 +688,7 @@ const keeps = (q: Req, who: string | null, of: Of | null) =>
  * agent's first; each session's project; and whether their costs by kind
  * are known. */
 interface Counting {
+  describe?: (row: CostRow) => void;
   dims: CostDim[];
   order: Order;
   limit: number;
@@ -695,7 +739,7 @@ function countRequests(
     const byRequest = dims[0] === "request";
     const { rows, more, left } = byRequest
       ? requestRows(list, limit, measure, isFirst)
-      : costRows(list, dims, limit, { keyOf, totals, measure, when });
+      : costRows(list, dims, limit, { keyOf, totals, measure, when, describe: c.describe });
     // Requests one by one keep tenths of a cent and less; so does what
     // they leave out.
     const rest = more ? restOf(totals(left)) : undefined;
@@ -901,12 +945,17 @@ const costRows = <T>(
   list: T[],
   dims: CostDim[],
   limit: number,
-  how: Omit<Rows<T, CostDim, CostRow>, "times" | "row"> & { totals: (list: T[]) => CostTotals },
+  how: Pick<Counting, "describe"> &
+    Omit<Rows<T, CostDim, CostRow>, "times" | "row"> & { totals: (list: T[]) => CostTotals },
 ) =>
   rowsOf(list, dims, limit, {
     ...how,
     times: TIMES,
-    row: (keys, l) => Object.assign(Object.fromEntries(dims.map((d, i) => [d, keys[i]])), how.totals(l)) as CostRow,
+    row: (keys, l) => {
+      const row = Object.assign(Object.fromEntries(dims.map((d, i) => [d, keys[i]])), how.totals(l)) as CostRow;
+      how.describe?.(row);
+      return row;
+    },
   });
 
 /** What a page's turns are counted by: all but who made each request and
@@ -986,7 +1035,7 @@ function pageRequestCost(
   window: CostWindow,
 ): CostAnswer<CostRow | RequestRow> | Missing {
   return orMissing(() => {
-    const { page, inScope, scope } = onPage(o);
+    const { page, inScope, scope, describe } = onPage(o, dims);
     const d = page.data;
     const when = (q: Req) => (basis === "turns" ? (q.start ?? q.t) : q.t);
     const kept = pageRequests(page, inScope).filter((q) => inTime(when(q)) && keeps(q, who, of));
@@ -999,6 +1048,7 @@ function pageRequestCost(
       when,
       isFirst: () => false,
       project: (sid) => projects.get(sid) ?? "",
+      describe,
       kinds: false,
     };
     return { scope, window, ...countRequests(kept, counting) };
@@ -1007,11 +1057,16 @@ function pageRequestCost(
 
 /** What cost reads of a page: the page, the sessions of it in scope, by id,
  * and the scope as its answer names it. */
-function onPage(o: CostOptions) {
+function onPage(o: CostOptions, dims: CostDim[]) {
   const page = readPage(o.page!);
-  const got = scoped(o, (sources) => readAll(sources, null, () => false, { lean: true }));
+  const prompts = dims.includes("session") || dims.includes("turn") ? new Prompts() : null;
+  const hosts = new Map(page.sources.map((s) => [s.id, s.host]));
+  const got = scoped(o, (sources) =>
+    readAll(sources, prompts ? (r) => prompts.add(r, hosts.get(r.session)!) : null, () => false, { lean: true }),
+  );
   return {
     page,
+    describe: prompts?.describe(got.known),
     inScope: new Set(got.sessions.map((s) => s.id)),
     scope: scopeAnswer(got, got.sessions.filter((s) => inWindow(s, o)).length, undefined),
   };
@@ -1048,7 +1103,7 @@ function pageCost(
   window: CostWindow,
 ): CostAnswer | Missing {
   return orMissing((): CostAnswer => {
-    const { page, inScope, scope } = onPage(o);
+    const { page, inScope, scope, describe } = onPage(o, dims);
     const d = page.data;
     // The prices the page was built with, which this machine's may have
     // changed since; this machine's for a page that holds none.
@@ -1145,7 +1200,7 @@ function pageCost(
       context: (list: PageTurn[]) => list.reduce((m, x) => Math.max(m, x.context), 0),
     }[order];
     const side = (list: PageTurn[]) => {
-      const { rows, more, left } = costRows(list, dims, limit, { keyOf, totals, measure, when: (x) => x.t });
+      const { rows, more, left } = costRows(list, dims, limit, { keyOf, totals, measure, when: (x) => x.t, describe });
       return {
         sessions: new Set(list.map((x) => x.session)).size,
         ...totals(list),

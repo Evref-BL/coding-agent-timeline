@@ -6,6 +6,9 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- `cost --by session` and `cost --by turn` give the title, the start of
+  the prompt and its reference. Open it directly with `show`.
+
 - `prs` checks links printed by creation commands against GitHub's answer.
   A link made from another repository's issue number could add a pull
   request that did not exist.

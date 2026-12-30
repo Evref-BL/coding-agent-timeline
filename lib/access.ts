@@ -1348,7 +1348,7 @@ const isTask = (r: MessageRecord) => isTold(r) && r.id !== null;
  * line, another session's message or a notification, which the host may
  * write after a summary or context it gives the same turn. */
 const PROMPTS: ReadonlySet<string> = new Set(["human", "command", "shell", "peer", "notification"]);
-const isPrompt = (r: MessageRecord) => r.role === "user" && PROMPTS.has(r.kind);
+export const isPrompt = (r: MessageRecord) => r.role === "user" && PROMPTS.has(r.kind);
 /** Whether a message opens its group, the one the group has given: a
  * subagent's task; a session's prompt, else the message where its turn
  * opens, as a copied turn has no turn record and no place. */

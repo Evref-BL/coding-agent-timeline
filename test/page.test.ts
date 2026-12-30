@@ -261,6 +261,8 @@ test("a page's turns and its requests agree on what each turn holds", () => {
   for (const t of turns) {
     const r = of.get(t.turn)!;
     assert.ok(r, t.turn);
+    assert.ok(t.ref && !isMissing(resolve(t.ref, { page: timeline })));
+    assert.deepEqual([t.title, t.prompt, t.ref], [r.title, r.prompt, r.ref]);
     assert.deepEqual([r.requests, r.tokens], [t.requests, t.tokens], t.turn);
     assert.ok(Math.abs(r.cost - t.cost) < 0.015, t.turn);
   }

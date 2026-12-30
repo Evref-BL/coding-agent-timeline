@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isMissing, resolve, stamp } from "../lib/access.ts";
+import { isMissing, resolve, search, show, stamp } from "../lib/access.ts";
 import { ArgumentError } from "../lib/errors.ts";
 import { cost } from "../lib/spend.ts";
 import type { CostAnswer, CostOptions, CostRow, RequestRow } from "../lib/spend.ts";
@@ -563,3 +563,18 @@ test("says what a dimension or a whose it does not take is", () => {
   assert.throws(() => cost({ all: true, by: ["who", "model", "day"] }), ArgumentError);
   assert.throws(() => cost({ all: true, who: "user" }), ArgumentError);
 });
+
+test("cost names the session and opens the same prompt as search, even for a late subagent", () =>
+  elsewhere(() => {
+    const found = search({ all: true, query: "Look long", who: ["user"] });
+    assert.ok(!isMissing(found));
+    const first = found.hits[0].ref;
+    for (const by of [["session"], ["turn"], ["who", "turn"]]) {
+      const row = got({ by, who: "subagent", since: at(10, 5) }).rows![0];
+      assert.deepEqual([row.title, row.prompt, row.ref], ["Look long", "Look long", first]);
+      assert.ok(!isMissing(show(row.ref!)));
+    }
+    const next = got({ by: ["turn"], order: "time" }).rows![1];
+    assert.deepEqual([next.title, next.prompt], ["Look long", "Something else"]);
+    assert.notEqual(next.ref, first);
+  }));
