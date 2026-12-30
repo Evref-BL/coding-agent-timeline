@@ -356,30 +356,36 @@ const turnRef = (q: Req) =>
  * Redact the whole prompt before taking even its first few characters. */
 class Prompts {
   private firsts = new Firsts();
-  private starts = new Map<string, { ref: string; prompt: string }>();
+  private sessions = new Map<string, { ref: string; prompt: string }>();
+  private turns = new Map<string, { ref: string; prompt: string; prefix: string }>();
   private redact = secretsRedactor();
   private width: number;
-  constructor(width = 40) {
-    this.width = width;
+  private byTurn: boolean;
+
+  constructor(dims: CostDim[], width = 40) {
+    this.width = dims.includes("prompt") ? width : 0;
+    this.byTurn = dims.includes("turn") || this.width > 0;
   }
 
   prefix(turn: string) {
-    const start = this.starts.get(turn);
-    return start ? cut(start.prompt, this.width) : "";
+    return this.turns.get(turn)?.prefix ?? "";
   }
 
   add(r: SourceRecord, host: HostName) {
+    if (r.type !== "message" || r.agent || !isPrompt(r)) return;
     this.firsts.add(r);
-    if (r.type !== "message" || r.agent || r.queued || !isPrompt(r)) return;
+    if (r.queued) return;
     const session = refOf(host, r.session);
-    const turn = r.turn === null ? null : refOf(host, r.session, "", r.turn);
-    if (this.starts.has(session) && (!turn || this.starts.has(turn))) return;
+    const turn = this.byTurn && r.turn !== null ? refOf(host, r.session, "", r.turn) : null;
+    if (this.sessions.has(session) && (!turn || this.turns.has(turn))) return;
+    const text = oneLine(this.redact(r.text));
     const start = {
       ref: refOf(host, r.session, "", partOf(r.id, r.turn)),
-      prompt: cut(oneLine(this.redact(r.text)), Math.max(120, this.width)),
+      prompt: cut(text, 120),
+      prefix: cut(text, this.width),
     };
-    if (!this.starts.has(session)) this.starts.set(session, start);
-    if (turn && !this.starts.has(turn)) this.starts.set(turn, start);
+    if (!this.sessions.has(session)) this.sessions.set(session, start);
+    if (turn && !this.turns.has(turn)) this.turns.set(turn, start);
   }
 
   describe(known: InScope["known"]) {
@@ -388,13 +394,18 @@ class Prompts {
       if (!key) return;
       const id = key.slice(key.indexOf(":") + 1).split("/")[0];
       row.title = this.firsts.title(known.get(id), id, this.redact);
-      const start = this.starts.get(key);
+      // A request outside any turn uses its agent's reference. For the
+      // main agent that is also the session's, never its first prompt.
+      const start = row.turn ? this.turns.get(key) : this.sessions.get(key);
       if (!start || (row.prompt !== undefined && !row.turn)) return;
       row.ref = start.ref;
-      row.prompt ??= cut(start.prompt, 120);
+      row.prompt ??= start.prompt;
     };
   }
 }
+
+const promptsFor = (dims: CostDim[], width?: number) =>
+  dims.some((d) => d === "session" || d === "turn" || d === "prompt") ? new Prompts(dims, width) : null;
 
 /** The requests in a scope, priced by kind, and counted by who made them,
  * by default, or by the dimensions asked for, the costliest first, or one
@@ -462,7 +473,7 @@ export function cost(o: CostOptions): CostAnswer<CostRow | RequestRow> | Missing
   const found = discover(o);
   const { hostOf, original } = readingOf(found);
   const asking = currentTurn(o);
-  const prompts = dims.some((d) => d === "session" || d === "turn" || d === "prompt") ? new Prompts(o.prefix) : null;
+  const prompts = promptsFor(dims, o.prefix);
   const reqs = new Map<string, Req>();
   // When each turn started, its session's own record of it first; and the
   // first message of each response.
@@ -1078,7 +1089,7 @@ function pageRequestCost(
  * and the scope as its answer names it. */
 function onPage(o: CostOptions, dims: CostDim[]) {
   const page = readPage(o.page!);
-  const prompts = dims.some((d) => d === "session" || d === "turn" || d === "prompt") ? new Prompts(o.prefix) : null;
+  const prompts = promptsFor(dims, o.prefix);
   const hosts = new Map(page.sources.map((s) => [s.id, s.host]));
   const got = scoped(o, (sources) =>
     readAll(sources, prompts ? (r) => prompts.add(r, hosts.get(r.session)!) : null, () => false, { lean: true }),

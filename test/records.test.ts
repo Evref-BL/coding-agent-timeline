@@ -416,6 +416,20 @@ describe("a records file another tool wrote", () => {
     assert.deepEqual([s.sessions.length, s.scope.lacks], [1, undefined]);
   });
 
+  test("a request before the first turn has no prompt to open or group by", async () => {
+    const usage = { type: "usage", model: "claude-opus-5-5", input: 10, output: 1 };
+    write([head({ covers: ["message", "usage"] }), { ...usage, t: T }, asks(T + 1, "Later"), { ...usage, t: T + 2 }]);
+    const turns = await ask("cost", { by: ["turn"], order: "time" });
+    assert.equal(turns.rows.length, 2);
+    assert.equal(turns.rows[0].prompt, undefined);
+    assert.equal(turns.rows[0].ref, undefined);
+    const grouped = await ask("cost", { by: ["prompt"], order: "time" });
+    assert.deepEqual(
+      grouped.rows.map((r: { prompt: string }) => r.prompt),
+      ["", "Later"],
+    );
+  });
+
   test("a cost row opens its prompt in the same records file", async () => {
     const usage = { type: "usage", model: "claude-opus-5-5", input: 10, output: 1 };
     write([
