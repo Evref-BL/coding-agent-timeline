@@ -12,8 +12,9 @@
 //   name its host gives the server and whichever tool passed it on, or null.
 // - FAIL_PATTERNS: {failure class: pattern} added to the base's rules for
 //   that class; FAIL_SUBS: [[pattern, replacement]] that a failure's pattern
-//   goes through after the base's, and its message before its class is read. Patterns are strings read as
-//   lib/text.ts's Pattern reads them.
+//   goes through after the base's, and its message before its class is read.
+//   FAIL_CLASS_SUBS applies after FAIL_SUBS to the class alone. Patterns are
+//   strings read as lib/text.ts's Pattern reads them.
 // - failReason(name, text): why a call failed, where the first line of its
 //   answer does not say it, or null.
 // - SKIP_DIRS: folders not searched for repositories.
@@ -35,11 +36,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { log } from "../lib/log.ts";
-import { Pattern, brief, cut, isDict, length, or, show, truthy } from "../lib/text.ts";
+import { Pattern, brief, cut, isDict, jsonOr, length, or, show, truthy } from "../lib/text.ts";
 import type { Kind, PluginCall, ResourceItem, ResourcesNow, ResourceType } from "../lib/types.ts";
 
-/** What it keeps of a call: the image it names, and whether it stops all. */
+/** The tool asked, the image it names, and whether it stops all. */
 export interface PharoFields {
+  tool: string;
   image: string | null;
   all: boolean;
 }
@@ -68,7 +70,9 @@ function askedOf(name: string, inp: unknown): Asked | null {
     tool = parts.pop()!,
     server = parts.join("__");
   if (isDict(inp)) {
-    const { arguments: given, image } = inp;
+    const { arguments: args, image } = inp;
+    // PLexus also takes the object of arguments written as JSON text.
+    const given = tool === "image_call" && typeof args === "string" ? jsonOr(args) : args;
     const to = tool === "tool_call" ? inp.name : tool === "image_call" && isDict(given) ? inp.tool : null;
     if (typeof to === "string" && to)
       return { server, tool: to, input: { ...(isDict(given) && given), ...(truthy(image) && { image }) } };
@@ -140,6 +144,13 @@ export const FAIL_PATTERNS: Record<string, string> = {
     String.raw`Error class)\b|doesNotUnderstand|did not understand|(?<!\bDid you mean: .*)[\w>]>>\w`,
   domain: String.raw`\bno image\b`,
 };
+// These names distinguish failure patterns. For the class, only the
+// exception matters, even when a selector or receiver is named timeout.
+export const FAIL_CLASS_SUBS: [string, string][] = [
+  [String.raw`(?<=\bMessageNotUnderstood\)?: )[^·]*?>>\s*\S+`, ""],
+  [String.raw`(?<=\(KeyNotFound\): key <key> not found in )\S+`, ""],
+];
+
 // A method's class, in `Class>>selector`, varies like a name. So do the class,
 // method or package that is not there, the class compiled into, the name not
 // declared, the key not found, the image called and the method that a critique
@@ -154,6 +165,8 @@ export const FAIL_SUBS: [string, string][] = [
   [String.raw`(?<=\bMethod <Class>>>)\S+( does not exist\.)(?:(?! · ).)*`, String.raw`<selector>\1`],
   [String.raw`(?<=\bPackage )\S+( does not exist\.)(?:(?! · ).)*`, String.raw`<Package>\1`],
   [String.raw`^Image \S+(?= (?:did not answer|closed the connection|stopped|quit|is not running)\b)`, "Image <image>"],
+  // Keep the missing selector. A suggestion such as onTimeout: is no cause.
+  [String.raw`(?<=\bMessageNotUnderstood\b[^·]+) Did you mean: (?:(?! · ).)*`, ""],
   [String.raw`(?<=\(KeyNotFound\): key )(?:(?! not found in ).)+(?= not found in )`, "<key>"],
   [String.raw`(?<=\bCompilation )of <Class>>>\S* (?=failed with following errors:)`, ""],
   [
@@ -328,13 +341,13 @@ export function callDetail(name: string, given: unknown): string | null {
   return null;
 }
 
-/** The image a Pharo call names, and whether it stops all of them. */
+/** Keep the tool that took the call, even when another passed it on. */
 export function callFields(name: string, given: unknown): PharoFields | null {
   const { tool, input: inp } = askedOf(name, given) ?? {};
   if (!tool || !isDict(inp)) return null;
   let v = inp.image;
   if (!truthy(v) && tool.startsWith("image_")) v = or(inp.name, inp.id);
-  return { image: typeof v === "string" && v ? v : null, all: truthy(inp.all) };
+  return { tool, image: typeof v === "string" && v ? v : null, all: truthy(inp.all) };
 }
 
 const defaults = new Map<string, string | null>();
@@ -368,7 +381,6 @@ type Event = [t: number, what: string, end: number];
  * ran and last seen, none until its events say. */
 type Image = ResourceItem;
 
-const tool = (c: PluginCall<PharoFields>) => c.name.split("__").at(-1)!;
 const isCall = (t: string) => !t.startsWith("image_") || t === "image_evaluate";
 const groupOf = <K, V>(map: Map<K, V[]>, key: K): V[] => {
   if (!map.has(key)) map.set(key, []);
@@ -390,7 +402,7 @@ export function resources(calls: PluginCall<PharoFields>[], t0: number): Resourc
   const unnamed: [start: number, end: number, project: number, call: number][] = []; // calls naming no image
   for (const c of calls) {
     const f = c.fields,
-      t = tool(c);
+      t = f.tool;
     let name = f.image,
       how = 0;
     if (!name && c.name.startsWith("mcp__plugin_pharo-agent_") && !t.startsWith("image_")) {

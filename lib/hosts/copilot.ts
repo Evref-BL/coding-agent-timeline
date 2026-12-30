@@ -21,7 +21,7 @@ import type {
 } from "../sources.ts";
 import { COUNTED } from "../sources.ts";
 import { baseName } from "../calls.ts";
-import { isDict } from "../text.ts";
+import { isDict, jsonOr } from "../text.ts";
 import type { Dict } from "../text.ts";
 import { timeOf } from "../time.ts";
 import { TAIL, tailHash } from "../follow.ts";
@@ -29,7 +29,6 @@ import { keptFolder, removeUnused } from "../store.ts";
 import {
   count,
   eachLine,
-  jsonOr,
   lastChangedFirst,
   malformed,
   messageRecord,

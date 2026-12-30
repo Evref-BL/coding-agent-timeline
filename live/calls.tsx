@@ -33,13 +33,15 @@ function Row({ c, resource }: { c: Call; resource: string | undefined }) {
         )}
       </td>
       <td class="what" title={c.detail}>
-        <b>{c.tool}</b> {c.detail}
+        <b title={c.name === c.tool ? undefined : c.name}>{c.tool}</b> {c.detail}
       </td>
       <td class="on">
-        {c.uses && resource && (
+        {c.uses && resource ? (
           <button type="button" class="plain" title={`Keep only what touches ${resource}`} onClick={() => show(c.uses)}>
             {resource}
           </button>
+        ) : (
+          c.target
         )}
       </td>
       <td class="took" title={c.why}>

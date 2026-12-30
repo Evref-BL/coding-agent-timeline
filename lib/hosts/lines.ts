@@ -79,15 +79,6 @@ export function parsed(line: Buffer): Dict | null {
   }
 }
 
-/** A JSON text's value, else the text. */
-export function jsonOr(s: string): unknown {
-  try {
-    return JSON.parse(s);
-  } catch {
-    return s;
-  }
-}
-
 /** A folder as a host writes it: a path, or a file: URL; null for none, or
  * one that is no absolute path. */
 export function folder(v: unknown): string | null {

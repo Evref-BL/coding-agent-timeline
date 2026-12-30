@@ -8,11 +8,13 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { callReader } from "../lib/calls.ts";
+import { readPage } from "../lib/page-source.ts";
+import { Recorder, Transcripts } from "../lib/present.ts";
 import type { Plugin } from "../lib/types.ts";
 import type { CallsAnswer } from "../lib/work.ts";
 import * as pharo from "../plugins/pharo.ts";
 import { Rollout, meta, write } from "./fixture/codex.ts";
-import { fixturePath, homeIn } from "./fixture/env.ts";
+import { fixturePath, homeIn, withEnv } from "./fixture/env.ts";
 import { folderOf, put, session } from "./fixture/make.ts";
 
 const BIN = path.join(import.meta.dirname, "..", "bin", "coding-agent-timeline.ts");
@@ -21,8 +23,16 @@ const SID = "cf000001-0000-4000-8000-000000000001",
   THREAD = "019b0000-0000-7000-8000-00000000caf1";
 const AGENT = "mcp__plugin_pharo-agent_pharo__";
 
+const missing =
+  "Evaluation failed during execution (MessageNotUnderstood): Message not understood: BlockClosure >> #valueWithin:on:do: Did you mean: valueWithin:onTimeout:";
+const key =
+  "Evaluation failed during execution (KeyNotFound): key #valueWithin:onTimeout: not found in MethodDictionary";
+const timeout = "Evaluation failed during execution (Timeout): exceeded its time limit.";
+
 let tmp: string, shop: string, env: Record<string, string>;
-const at = (s: number) => new Date(Date.UTC(2026, 11, 15, 9) + s * 1000).toISOString();
+// The live reader skips records older than the file's creation time.
+const start = Math.ceil(Date.now() / 3600_000) * 3600;
+const at = (s: number) => new Date((start + s) * 1000).toISOString();
 
 before(() => {
   tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "coding-agent-timeline-rows-")));
@@ -31,11 +41,11 @@ before(() => {
   const claude = path.join(tmp, "claude"),
     codex = path.join(tmp, "codex");
   const s = session(SID, shop).prompt(at(0), "Weigh the plums");
-  const asked: [string, object][] = [
+  const asked: [string, object, string?][] = [
     // One tool, by the two names Claude Code gives its server.
     [`${AGENT}evaluate`, { image: "plums", code: "Plum new" }],
-    [`${AGENT}evaluate`, { image: "plums", code: "Plum new weight" }],
-    ["mcp__pharo__evaluate", { image: "plums", code: "3 + 4" }],
+    [`${AGENT}evaluate`, { image: "plums", code: "Plum methodDict at: #valueWithin:onTimeout:" }, key],
+    ["mcp__pharo__evaluate", { image: "plums", code: "Plum wait" }, timeout],
     [`${AGENT}critique_run`, { image: "plums", classes: ["Plum"] }],
     // Others, of other servers, that only have its name.
     ["mcp__pharo14__evaluate", { code: "3 + 4" }],
@@ -43,7 +53,8 @@ before(() => {
     ["mcp__plugin_kitchen_scales__evaluate", { tray: 1 }],
     ["evaluate", { tray: 1 }],
   ];
-  for (const [i, [tool, input]] of asked.entries()) s.ran(at(10 + 10 * i), `toolu_${i}`, tool, input, "done");
+  for (const [i, [tool, input, error]] of asked.entries())
+    s.ran(at(10 + 10 * i), `toolu_${i}`, tool, input, error ?? "done", { failed: !!error });
   put(path.join(claude, "projects", folderOf(shop), `${SID}.jsonl`), s.lines);
 
   const r = new Rollout(THREAD)
@@ -51,16 +62,21 @@ before(() => {
     .add(at(1), "turn_context", { turn_id: "turn-1", cwd: shop, model: "gpt-5.5", effort: "high" })
     .event(at(1), { type: "task_started", turn_id: "turn-1" })
     .user(at(2), "Weigh the pears", "msg_1");
-  const image = (more: object) => ({ project: shop, image: "pears", ...more });
-  const passed: [server: string, input: object, failed?: boolean][] = [
-    ["pharo", image({ tool: "evaluate", arguments: { code: "Pear new" } })],
-    ["pharo", image({ tool: "test_run", arguments: { classes: ["PearTest"] } })],
-    ["pharo", image({ tool: "test_run", arguments: {} }), true],
+  const image = (image: string, more: object = {}) => ({ project: shop, image, ...more });
+  const passed: [server: string, input: object, failed?: string][] = [
+    ["pharo", image("basket", { tool: "evaluate", arguments: '{"code":"Pear new"}' })],
+    ["pharo", image("pears", { tool: "test_run", arguments: { classes: ["PearTest"] } })],
+    ["pharo", image("pears", { tool: "test_run", arguments: {} }), "No image pears"],
     // It tells of the image's tools, and of one: no call of either.
-    ["pharo", image({})],
-    ["pharo", image({ tool: "evaluate" })],
+    ["pharo", image("menu")],
+    ["pharo", image("menu", { tool: "evaluate" })],
     // Another server's tool of the same name passes on nothing known here.
-    ["scales", image({ tool: "evaluate", arguments: {} })],
+    ["scales", image("pears", { tool: "evaluate", arguments: {} })],
+    [
+      "pharo",
+      image("pears", { tool: "evaluate", arguments: { code: "[ Pear new ] valueWithin: 1 on: Error do: []" } }),
+      missing,
+    ],
   ];
   for (const [i, [server, args, failed]] of passed.entries())
     r.done(
@@ -73,7 +89,7 @@ before(() => {
         tool: "image_call",
         arguments: args,
         status: failed ? "failed" : "completed",
-        result: { content: [{ type: "text", text: failed ? "No image pears" : "done" }] },
+        result: { content: [{ type: "text", text: failed ?? "done" }] },
       },
       at(15 + 10 * i),
     );
@@ -103,7 +119,7 @@ describe("the rows by tool", () => {
   test("count a tool once, whatever name its host gives its server and whichever tool passes its calls on", () => {
     const a = asks("--by", "tool");
     assert.deepEqual(rows(a), {
-      mcp__pharo__evaluate: 4,
+      mcp__pharo__evaluate: 5,
       mcp__pharo__image_call: 2,
       mcp__pharo__test_run: 2,
       mcp__pharo__critique_run: 1,
@@ -129,9 +145,22 @@ describe("the rows by tool", () => {
   });
 
   test("are asked for by that name, or by a name a host gives", () => {
-    assert.deepEqual(ids(asks("--tool", "mcp__pharo__evaluate")), ["exec-0", "toolu_0", "toolu_1", "toolu_2"]);
+    assert.deepEqual(ids(asks("--tool", "mcp__pharo__evaluate")), [
+      "exec-0",
+      "exec-6",
+      "toolu_0",
+      "toolu_1",
+      "toolu_2",
+    ]);
     assert.deepEqual(ids(asks("--tool", `${AGENT}evaluate`)), ["toolu_0", "toolu_1"]);
-    assert.deepEqual(ids(asks("--tool", "mcp__pharo__image_call")), ["exec-0", "exec-1", "exec-2", "exec-3", "exec-4"]);
+    assert.deepEqual(ids(asks("--tool", "mcp__pharo__image_call")), [
+      "exec-0",
+      "exec-1",
+      "exec-2",
+      "exec-3",
+      "exec-4",
+      "exec-6",
+    ]);
     assert.equal(asks("--tool", "mcp__pharo__test_run").note, undefined);
   });
 
@@ -163,7 +192,87 @@ describe("the rows by tool", () => {
     const a = JSON.parse(run("calls", "--page", file, "--by", "tool")) as CallsAnswer;
     const [evaluate, tests, passing] = ["evaluate", "test_run", "image_call"].map((t) => rows(a)[`pharo · ${t}`]);
     // It names every Pharo server so, pharo14 among them.
-    assert.deepEqual([evaluate, tests, passing], [5, 2, 2]);
+    assert.deepEqual([evaluate, tests, passing], [6, 2, 2]);
+
+    const causes = (a: CallsAnswer) => a.calls!.map((c) => [c.ref.split("/").at(-1), c.failure]);
+    const expected = [
+      ["exec-6", "exception"],
+      ["exec-2", "domain"],
+      ["toolu_2", "timeout"],
+      ["toolu_1", "exception"],
+    ];
+    assert.deepEqual(causes(asks("--failed")), expected);
+    assert.deepEqual(causes(JSON.parse(run("calls", "--page", file, "--failed")) as CallsAnswer), expected);
+
+    const { data } = readPage(file);
+    const [images] = data.plugins.pharo.resources;
+    const ties: [string, string][] = [];
+    for (let i = 0; i < images.calls.length; i += 3)
+      ties.push([data.callIds![images.calls[i]], images.items[images.calls[i + 1]].n]);
+    assert.deepEqual(ties, [
+      ["toolu_0", "plums"],
+      ["exec-0", "basket"],
+      ["toolu_1", "plums"],
+      ["exec-1", "pears"],
+      ["toolu_2", "plums"],
+      ["exec-2", "pears"],
+      ["toolu_3", "plums"],
+      ["exec-3", "menu"],
+      ["exec-4", "menu"],
+      ["exec-6", "pears"],
+    ]);
+    assert.deepEqual(
+      images.items.map((image) => [image.n, image.r]),
+      [
+        ["plums", [[10, 41, 1]]],
+        ["basket", [[15, 20, 1]]],
+        ["pears", [[25, 80, 1]]],
+        ["menu", []],
+      ],
+    );
+  });
+
+  test("the live page shows each call once when the image also reports it", () => {
+    const now = start + 85;
+    const recorder = new Recorder([pharo]);
+    withEnv(env, () => new Transcripts(recorder).look(now));
+    const calls = recorder.now.calls;
+    const evaluation = calls[`codex:${THREAD}/exec-0`];
+    assert.deepEqual([evaluation.tool, evaluation.detail], ["pharo · evaluate", "Pear new"]);
+    assert.equal(evaluation.name, "mcp__pharo__image_call");
+    assert.equal(evaluation.target, "basket");
+    assert.equal(evaluation.uses, null);
+    assert.equal(calls[`codex:${THREAD}/exec-6`].why, missing);
+    assert.equal(calls[`claude:${SID}/toolu_1`].why, key);
+    assert.equal(calls[`claude:${SID}/toolu_2`].why, timeout);
+    const images = pharo.imagesNow([
+      {
+        name: "shop-basket",
+        running: true,
+        sessions: [{ id: THREAD, calls: [{ tool: "evaluate", started: at(16), ended: at(19) }] }],
+      },
+      {
+        name: "shop-plums",
+        running: true,
+        sessions: [{ id: SID, calls: [{ tool: "evaluate", started: at(10), ended: at(11) }] }],
+      },
+    ]);
+    recorder.resources(pharo, images, now);
+    assert.equal(Object.keys(calls).length, 15);
+    assert.equal(evaluation.uses, "pharo/images/shop-basket");
+    assert.equal(calls[`claude:${SID}/toolu_0`].uses, "pharo/images/shop-plums");
+    assert.deepEqual(
+      Array.from({ length: 7 }, (_, i) => calls[`codex:${THREAD}/exec-${i}`].tool),
+      [
+        "pharo · evaluate",
+        "pharo · test_run",
+        "pharo · test_run",
+        "pharo · image_call",
+        "pharo · image_call",
+        "scales · image_call",
+        "pharo · evaluate",
+      ],
+    );
   });
 });
 

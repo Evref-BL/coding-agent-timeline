@@ -187,6 +187,15 @@ export function roundTo(x: number, n: number): number {
   return x < 0 ? -r : r;
 }
 
+/** A JSON text's value, else the text. */
+export function jsonOr(s: string): unknown {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return s;
+  }
+}
+
 /** A JSON object, as the build reads one: any of its keys may hold anything. */
 export type Dict = Record<string, unknown>;
 

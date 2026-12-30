@@ -8,6 +8,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { serveLive } from "../../lib/live.ts";
 import type { Served } from "../../lib/serve.ts";
+import * as pharo from "../../plugins/pharo.ts";
 import { setEnv } from "../fixture/env.ts";
 import { LiveMachine, QUERY } from "../fixture/live.ts";
 import { scene } from "../fixture/live-work.ts";
@@ -82,6 +83,29 @@ test("what agents do shows as they do it", async ({ page }) => {
   lab.done("The build misses a header.");
   await expect(card(page, "Explain the failing build")).toContainText("The build misses a header.");
   await expect(page.locator(".counts")).toContainText("2 at work");
+});
+
+test("a forwarded call names its tool and image, and keeps the host’s name", async ({ page }) => {
+  const agent = machine.codex("shop");
+  agent.prompt("Weigh the pears");
+  const host = "mcp__pharo__image_call";
+  agent.call("c1", host, { image: "pears", tool: "evaluate", arguments: { code: "Pear new" } });
+  const images = pharo.imagesNow([]);
+  await page.goto(await serve(0, { ...pharo, now: () => Promise.resolve(images) }));
+  const rows = page.locator(".calls tbody tr");
+  await expect(rows.locator(".what b")).toHaveText("pharo · evaluate");
+  await expect(rows.locator(".what b")).toHaveAttribute("title", host);
+  await expect(rows.locator(".on")).toHaveText("pears");
+  await expect(rows.locator(".on button")).toHaveCount(0);
+
+  images.images.push({
+    name: "pears",
+    running: true,
+    sessions: [agent.session],
+    calls: [{ session: agent.session, tool: "evaluate", t: machine.clock() / 1000, running: true }],
+  });
+  await expect(rows.locator(".on button")).toHaveText("pears");
+  await expect(rows).toHaveCount(1);
 });
 
 test("a message is seen to go, from who sent it to who it is for", async ({ page }) => {
