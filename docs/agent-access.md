@@ -396,7 +396,8 @@ fork's copy, and `copy` names the fork.
 
 ## show
 
-`show` opens what a reference names. For a record, it is the turn the
+`show` opens what a reference names. It accepts `--all` for convenience.
+A reference already looks in every project of the selected source. For a record, it is the turn the
 record is in: its prompt, the agent's text, each call with its arguments in
 short and its result. The item the reference names has `"at":true`. For a
 call whose short arguments do not show them whole, that item also has
@@ -658,6 +659,11 @@ the tool that its arguments name. `--by tool` counts these as one tool:
   A tool with [several names](#one-tool-with-several-names) is found by the
   name its rows give, and a call also by the name its host gives.
 
+- `calls --full` gives the whole command in `args`, with line breaks and
+  secrets blanked as in `show`. Other arguments and command vectors are
+  given as JSON text. A page can only give what it kept. Use `--limit`
+  to keep the answer short. This option is for individual calls, so it
+  cannot be used with `--by` or `--split`.
 - `--args WORDS` keeps the calls whose arguments hold every word, matched as
   `search` matches them; given again, those that hold either. It filters
   every call kept, the other tools' too. Each call's `args` then shows the

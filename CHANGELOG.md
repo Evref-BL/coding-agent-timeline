@@ -6,6 +6,9 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- `calls --full` shows whole commands in the list. `show` accepts `--all`,
+  which leaves the reference's scope unchanged.
+
 - `search --kind human` lists prompts without a search word. Group the
   cost of similar turns with `cost --by prompt --prefix 20`.
 

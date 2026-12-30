@@ -290,6 +290,7 @@ ${option(
   --tool NAME      calls of this tool only, in any case, * for any
                    characters, such as LSP, 'mcp__scales__*' or '*weigh';
                    may be given again
+  --full           calls: give the whole command or arguments in args
   --args WORDS     calls whose arguments hold every word, matched as search
                    matches them, each shown around those words; given again,
                    those holding either

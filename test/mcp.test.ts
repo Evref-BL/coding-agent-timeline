@@ -159,6 +159,16 @@ describe("the MCP server", () => {
     assert.equal(hits('search {"words":"\\"list price\\"","all":true}'), 0);
   });
 
+  test("show accepts all and calls can give whole commands on both interfaces", async () => {
+    const ref = `claude:${A}/toolu_a05`;
+    const shown = await call(client, "show", { ref, all: true });
+    assert.equal(shown.text, cli(shop, ["show", ref]));
+    assert.equal(shown.text, cli(shop, ["show", "--all", ref]));
+    const full = await call(client, "calls", { full: true, tool: "Bash" });
+    assert.equal(full.error, false);
+    assert.equal(full.text, cli(shop, ["calls", "--tool", "Bash", "--full"]));
+  });
+
   test("takes each argument in the spellings a caller may give it", async () => {
     for (const [args, same] of [
       [{ limit: "2" }, { limit: 2 }],

@@ -433,6 +433,16 @@ describe("calls", () => {
       put(path.join(long, ".claude", "projects", folderOf(long), `${L}.jsonl`), lines);
     });
 
+    test("full lists the whole command with line breaks, blanking secrets before display", () => {
+      const [c] = rows({ args: ["make"], full: true });
+      assert.equal(
+        c.args,
+        start.replace(key, "[redacted secret]") + "\tmake deploy\n# users are told " + "later ".repeat(40),
+      );
+      assert.ok(rows({ args: ["make"] })[0].args.length <= 120);
+      assert.throws(() => rows({ full: true, by: ["tool"] }), /individual calls/);
+    });
+
     test("finds a word that starts a line of its arguments, and a path's backslashes", () => {
       const ids = (args: string) => rows({ args: [args] }).map((c) => c.ref.split("/").at(-1));
       assert.deepEqual(ids("docker"), ["toolu_l1"]);

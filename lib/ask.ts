@@ -105,6 +105,7 @@ export const COMMANDS = {
     help: "The turn around a reference: its prompt, the agent's text, each call with its arguments in short and its result; of a call named, its arguments whole, such as the exact command, with left.size the size that shows them where they are cut. For a session, its turns; for a subagent, what it was told, did and answered.",
     takes: { name: "ref", help: REF },
     args: {
+      all: { type: "boolean", help: "accepted for convenience since a reference already looks in every folder" },
       size: { type: "count", help: "the most characters of JSON to answer (default 4000, 1000 at the least)" },
       page: PAGE,
     },
@@ -119,6 +120,10 @@ export const COMMANDS = {
     args: {
       tool: TOOL,
       args: ARGS,
+      full: {
+        type: "boolean",
+        help: "show whole commands or other arguments in args, with secrets blanked, when listing calls",
+      },
       who: { type: "string", help: "agent (the session's own calls) or subagent" },
       failed: {
         type: "boolean",
@@ -431,6 +436,7 @@ export function answer(name: CommandName, given: Given, context: Context = {}): 
         ...scope,
         tools: list("tool"),
         args: list("args"),
+        full: flag("full"),
         who: str("who"),
         failed: flag("failed"),
         files: list("file"),

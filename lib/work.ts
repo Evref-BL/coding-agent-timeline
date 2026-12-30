@@ -204,6 +204,7 @@ function asksFor(match: ToolMatcher | null, name: string, of: string): boolean {
 export interface CallsOptions extends Scope {
   tools?: readonly string[];
   args?: readonly string[];
+  full?: boolean;
   who?: string;
   failed?: boolean;
   /** Files the calls touched, each a whole path or the end of one. */
@@ -419,6 +420,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     throw new ArgumentError(`takes agent or subagent, not ${JSON.stringify(o.who)}`, "who");
   const by = listArg(DIMS, o.by, "by", { alias: { class: "failure" }, max: 2 });
   const dims: Dim[] = by.length ? by : o.split !== undefined ? ["tool"] : [];
+  if (o.full && dims.length) throw new ArgumentError("lists individual calls only", "full");
   // A check's kind costs a read of its command: read for every call only
   // where it filters or counts them.
   const needsCheck = kinds.length > 0 || dims.includes("check");
@@ -561,7 +563,12 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     const repeats = inputsOf(listed, found, work, o.plugins ?? [], o.page !== undefined);
     const lines = listed.map((c): CallLine => {
       const r = repeats.get(c);
-      const args = c.input == null ? "" : argsFound(redact, c.tool, c.input, queries);
+      const args =
+        c.input == null
+          ? ""
+          : o.full
+            ? fullArgs(redact.args(c.input), c.tool)
+            : argsFound(redact, c.tool, c.input, queries);
       const about = aboutOf(redact, c.input, args);
       return {
         ref: refOf(c.host, c.session, c.agent, partOf(c.id)),
@@ -584,6 +591,17 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     });
     return { ...base, total, calls: lines, ...(kept.length > lines.length && { more: kept.length - lines.length }) };
   });
+}
+
+/** Keep a command's line breaks. An argument vector stays JSON so that
+ * quoting and argument boundaries are not guessed from a joined string. */
+function fullArgs(input: unknown, tool: string): string {
+  if (typeof input === "string") return input;
+  if (input && typeof input === "object") {
+    const { command, cmd } = input as Record<string, unknown>;
+    if (Array.isArray(command) || Array.isArray(cmd)) return JSON.stringify(input);
+  }
+  return shellOf(tool, input) ?? JSON.stringify(input);
 }
 
 /** Whether a call is slow: SLOW_CALL seconds or more until its result, and
