@@ -172,6 +172,15 @@ test("a failure has the class of its cause, whether its call had one target or s
     assert.equal(failClass(raised), "exception", raised);
 });
 
+test("a suggested selector changes neither the cause nor the pattern of a missing send", () => {
+  const { failClass, failPattern } = failures([pharo]);
+  const missing = "Evaluation failed during execution (MessageNotUnderstood): Message not understood: Pear >> #wait:";
+  const suggestion = missing + " Did you mean: wait:onTimeout:";
+  assert.equal(failClass(suggestion), "exception");
+  assert.equal(failPattern(suggestion), failPattern(missing));
+  assert.equal(failClass(suggestion + " · Timed out after 3 seconds"), "timeout");
+});
+
 test("failures with different causes keep patterns of their own", () => {
   const { failPattern } = failures([pharo]);
   const told = [

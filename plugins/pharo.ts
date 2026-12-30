@@ -155,6 +155,8 @@ export const FAIL_SUBS: [string, string][] = [
   [String.raw`(?<=\bMethod <Class>>>)\S+( does not exist\.)(?:(?! · ).)*`, String.raw`<selector>\1`],
   [String.raw`(?<=\bPackage )\S+( does not exist\.)(?:(?! · ).)*`, String.raw`<Package>\1`],
   [String.raw`^Image \S+(?= (?:did not answer|closed the connection|stopped|quit|is not running)\b)`, "Image <image>"],
+  // Keep the missing selector. A suggestion such as onTimeout: is no cause.
+  [String.raw`(?<=\bMessageNotUnderstood\b[^·]+) Did you mean: (?:(?! · ).)*`, ""],
   [String.raw`(?<=\(KeyNotFound\): key )(?:(?! not found in ).)+(?= not found in )`, "<key>"],
   [String.raw`(?<=\bCompilation )of <Class>>>\S* (?=failed with following errors:)`, ""],
   [

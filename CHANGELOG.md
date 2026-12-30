@@ -6,6 +6,10 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- **A missing Pharo selector counts as an exception** even when Pharo
+  suggests a selector such as `valueWithin:onTimeout:`. The message still
+  shows the suggestion.
+
 - **The timeline shows when a Pharo image ran** even if it only received
   calls through `image_call`. Asking for a tool's schema starts no run.
   The live page names the tool and image in one row, even when both the
