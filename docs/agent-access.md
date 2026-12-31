@@ -826,10 +826,12 @@ tell why some work cost what it did. Each row and the total give:
 
 - `requests`, and their `cost`;
 - `tokens` of each kind, and what each kind cost, in `costs`: `input` neither
-  read from the cache nor written to it, `cacheWrite` written to it for five
-  minutes, `cacheWrite1h` for an hour, `cacheRead` read from it, `output`,
-  and `webSearch` where the requests searched the web. A kind with no tokens
-  is left out;
+  read from the cache nor written to it, `cacheWrite` for short writes,
+  `cacheWrite1h` for long writes, `cacheRead` read from it, `output`, and
+  `webSearch` where the requests searched the web. Claude's write rates
+  are for five minutes and one hour. OpenAI's are for 30 minutes and
+  12 hours. Codex reports a single write count, priced at the shorter
+  rate. A kind with no tokens is left out;
 - `reasoning`: of the output, the tokens the model reasoned with, where the
   host says how many, as Claude Code, Codex and Copilot do;
 - `context`: the mean and the largest input a request sent, in tokens: what
@@ -850,8 +852,9 @@ and [OpenAI's standard text and Codex prices](https://developers.openai.com/api/
 It proposes new or changed input, output, cache read and long prompt rates
 in a pull request. It keeps older models for historical sessions. A model
 without a published cache read price stays out. The job stops if it cannot
-read a table. Run `node scripts/update-prices.ts` in a checkout to see the
-proposed changes in `lib/cost.ts`.
+read a table or if a published cache write price disagrees with the
+multiplier the cost calculation uses. Run `node scripts/update-prices.ts`
+in a checkout to see the proposed changes in `lib/cost.ts`.
 
 Prices are those of `lib/cost.ts`, the models' list prices: an estimate of
 what the requests would cost through the API. It is not what was billed,

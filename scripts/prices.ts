@@ -1,6 +1,6 @@
 // The providers publish several tables with the same model names. Read only
 // the list rates, and stop if a heading, a column or a rate changed shape.
-import type { PriceRow } from "../lib/cost.ts";
+import { writeFactors, type PriceRow } from "../lib/cost.ts";
 
 type Rates = [number, number, number];
 
@@ -31,6 +31,15 @@ function dollars(cell: string): number {
   return +match[1];
 }
 
+// The table in cost.ts stores only input rates for cache writes. Stop
+// before proposing a change that its factors cannot express.
+function checkWrites(id: string, input: number, short: string, long: string) {
+  const [a, b] = writeFactors(id);
+  if (short === "-" && long === "-" && a === 1 && b === 1) return;
+  const matches = (cell: string, factor: number) => dollars(cell) === Number((input * factor).toPrecision(12));
+  if (!matches(short, a) || !matches(long, b)) throw Error(`Unexpected cache write price for ${id}`);
+}
+
 function longer(row: PriceRow, limit: number, rates: Rates) {
   if (!Number.isSafeInteger(limit) || limit <= 0) throw Error("Invalid long context threshold");
   const [a, b, c] = rates.map((rate, i) => Number((rate / Number(row[i + 1])).toPrecision(12)));
@@ -45,7 +54,7 @@ export function published(claude: string, openai: string): PriceRow[] {
     prices.set(row[0], row);
   };
   const limits = new Map<string, number>();
-  for (const [label, input, , , read, output] of table(
+  for (const [label, input, short, long, read, output] of table(
     claude,
     "Model|Base input tokens|5m cache writes|1h cache writes|Cache hits and refreshes|Output tokens",
   )) {
@@ -53,6 +62,7 @@ export function published(claude: string, openai: string): PriceRow[] {
     if (!/^Claude [A-Za-z]+ \d+(?:\.\d+)?$/.test(name)) throw Error(`Unknown model: ${label}`);
     const id = name.toLowerCase().replace(/[ .]/g, "-");
     const rates: Rates = [dollars(input), dollars(output), dollars(read)];
+    checkWrites(id, rates[0], short, long);
     const range = /\(for prompts (up to|over) ([\d,]+) tokens\)/.exec(label);
     const limit = Number(range?.[2].replaceAll(",", ""));
     if (range?.[1] === "over") {
@@ -72,9 +82,9 @@ export function published(claude: string, openai: string): PriceRow[] {
   const header = ["Model", ...["Short", "Long"].flatMap((kind) => columns.map((col) => `${kind} context ${col}`))];
   const codex = table(openai, "Category|Model|Input|Output|Cached input|30m write|12h write")
     .filter(([category]) => category === "Codex")
-    .map((row) => row.slice(1, 5));
+    .map((row) => row.slice(1));
   if (!codex.length) throw Error("Missing Codex prices");
-  for (const [label, input, output, read, , , li, lo, lr] of [
+  for (const [label, input, output, read, short, long, li, lo, lr, ls, ll] of [
     ...table(standard, header.join("|")),
     ...table(standard, "Model|Input|Output|Cached input"),
     ...codex,
@@ -83,7 +93,12 @@ export function published(claude: string, openai: string): PriceRow[] {
     if (!/^gpt-[a-z0-9.-]+$/.test(id)) throw Error(`Unknown model: ${label}`);
     if (read === "-" && id.endsWith("-pro")) continue; // No cache price.
     const row: PriceRow = [id, dollars(input), dollars(output), dollars(read)];
-    if (li !== undefined) longer(row, limit, [dollars(li), dollars(lo), dollars(lr)]);
+    if (short !== undefined) checkWrites(id, row[1], short, long);
+    if (li !== undefined) {
+      const rates: Rates = [dollars(li), dollars(lo), dollars(lr)];
+      checkWrites(id, rates[0], ls, ll);
+      longer(row, limit, rates);
+    }
     add(row);
   }
   return [...prices.values()];

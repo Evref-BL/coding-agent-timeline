@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { OPENAI_PRICES_REF, PRICES_REF, costOf, pricesFor, pricesOf } from "../lib/cost.ts";
+import { OPENAI_PRICES_REF, PRICES_REF, costParts, costOf, pricesFor, pricesOf } from "../lib/cost.ts";
 import { priceRowOf } from "../lib/data-rules.ts";
 
 test("a request costs its tokens at its model's list prices, the cache's writes and fast mode included", () => {
@@ -59,6 +59,8 @@ test("a Claude row prices its version, however it is dated or served, and no lat
 
 test("OpenAI's cache writes cost 1.25 times the input's price since GPT-5.6, the input's before", () => {
   assert.equal(costOf("gpt-6.3-astra", 0, 0, 0, 100_000, 0, 0, false), 1);
+  assert.equal(costOf("gpt-6.3-astra", 0, 0, 0, 100_000, 100_000, 0, false), 2);
+  assert.equal(costParts("gpt-6.3-astra", 0, 0, 0, 300_000, 300_000, 0, false)?.cacheWrite1h, 12);
   assert.equal(costOf("gpt-5.5", 0, 0, 0, 100_000, 0, 0, false), costOf("gpt-5.5", 100_000, 0, 0, 0, 0, 0, false));
 });
 
