@@ -206,7 +206,7 @@ test("config.json's checks come before the base's, from a command's start, and a
 test("a plugin's tools check and edit, and a call edits by the files it touches in the work", () => {
   const rules = workRules([pharo as unknown as Plugin], { lint: ["make style\\b"] });
   assert.equal(rules.checkOf("mcp__plugin_pharo-agent_pharo__test_run", {})?.kind, "test");
-  assert.equal(rules.checkOf("mcp__pharo__critique_run", {})?.kind, "lint");
+  assert.equal(rules.checkOf("mcp__pharo__critique_run", {}), null);
   assert.equal(rules.checkOf("mcp__pharo__tool_call", { name: "test_run", arguments: {} })?.kind, "test");
   assert.equal(rules.checkOf("mcp__pharo__method_get", {}), null);
   assert.equal(rules.checkOf("Bash", { command: "make style" })?.kind, "lint");
@@ -227,7 +227,7 @@ test("a plugin's tools check and edit, and a call edits by the files it touches 
   assert.ok(!rules.edits("Bash", { command: "sed -i '' s/a/b/ x.ts" }, "/a/sub", "/b"));
 });
 
-test("a Pharo test run and critique tell how they ended from their answer", () => {
+test("a Pharo test run tells how it ended from its answer", () => {
   const rules = workRules([pharo as unknown as Plugin]);
   const run = rules.checkOf("mcp__pharo__test_run", {})!;
   assert.equal(
@@ -262,23 +262,6 @@ test("a Pharo test run and critique tell how they ended from their answer", () =
     resultOf(run, true, () => ""),
     "failed",
   );
-  const critique = rules.checkOf("mcp__pharo__critique_run", {})!;
-  // MCP's openings: hits, a page of them, none, none past an offset.
-  for (const [answer, result] of [
-    ["No critique hits in Shop.", "passed"],
-    ["1 critique hit in Shop.", "failed"],
-    ["7 critique hits in Shop. Line numbers count each method as stored.", "failed"],
-    ["First 20 critique hits in Shop. Next page: offset 20.", "failed"],
-    ["Critique hits 21 to 40 in Shop. Next page: offset 40.", "failed"],
-    ["Critique hit 47 in Shop.", "failed"],
-    ["No critique hits from offset 60 in Shop.", "unclear"],
-    ["No critique hits: the scope names nothing that exists.", "unclear"],
-  ] as const)
-    assert.equal(
-      resultOf(critique, false, () => answer),
-      result,
-      answer,
-    );
 });
 
 test("a call's flags hold its check, its result and its edit, and give them back", () => {

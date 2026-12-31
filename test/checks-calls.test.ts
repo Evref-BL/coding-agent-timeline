@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as pharo from "../plugins/pharo.ts";
+import type { Plugin } from "../lib/types.ts";
+import { sessions, type SessionsAnswer } from "../lib/access.ts";
 import { calls } from "../lib/work.ts";
 import { sessionsData } from "../lib/build/sessions-data.ts";
 import { AGAIN, checkOfFlags, editedBy, resultOfFlags } from "../lib/outcomes.ts";
@@ -173,3 +176,32 @@ test("a secret a failed call answered is redacted in its message and in its patt
     assert.equal(byPattern.rows![0].failure, undefined);
     assert.match(byPattern.rows![0].pattern!, /^Exit code N · bad credentials for token \[redacted/);
   }));
+
+test("an advisory critique neither fails nor verifies a session, even when the tool fails", () => {
+  const home = path.join(tmp, "advice");
+  const repo = path.join(home, "shop");
+  const s = session(S, repo)
+    .prompt("2026-12-01T10:00:00Z", "Change the total")
+    .ran("2026-12-01T10:00:05Z", "edit", "mcp__pharo__method_compile", {}, "ok")
+    .ran("2026-12-01T10:00:10Z", "hits", "mcp__pharo__critique_run", {}, "3 critique hits in Shop.")
+    .ran("2026-12-01T10:00:15Z", "run", "mcp__pharo__test_run", {}, "Ran 2 tests (2 passed).")
+    .ran(
+      "2026-12-01T10:00:20Z",
+      "error",
+      "mcp__pharo__image_call",
+      { tool: "critique_run", arguments: {} },
+      "Image closed",
+      { failed: true },
+    );
+  write(path.join(home, ".claude", "projects", folderOf(repo), S + ".jsonl"), s.lines);
+  withEnv(homeIn(home), () => {
+    const reads = { plugins: [pharo as unknown as Plugin] };
+    const outcome = (until?: number) => {
+      const row = (sessions({ all: true, until, reads }) as SessionsAnswer).sessions[0];
+      return "outcome" in row ? row.outcome : null;
+    };
+    assert.equal(outcome(Date.parse("2026-12-01T10:00:13Z") / 1000), "unchecked");
+    assert.equal(outcome(), "verified");
+    assert.equal(byId((calls({ all: true, reads }) as CallsAnswer).calls!).get("error")?.error, true);
+  });
+});

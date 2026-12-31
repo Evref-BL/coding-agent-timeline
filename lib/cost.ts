@@ -3,10 +3,9 @@ import { priceRefOf, priceRowOf } from "./data-rules.ts";
 
 // $ per million tokens: input, output, cache read; and for a model with a
 // long-prompt rate, past how many tokens of prompt, and how many times the
-// prices it is, all of them or each. Cache writes cost 1.25x input for five
-// minutes, 2x for an hour; fast mode doubles everything. A row prices its
-// own version only: a newer one has no price until it has its row, and is
-// said to have none, rather than another version's price.
+// prices it is, all of them or each. Cache writes use the factors below.
+// Fast mode doubles everything. Each version needs its own row. A newer
+// version has no price until its row is added.
 /** A model's prices: its prefix, $ per million tokens in, out and read from
  * the cache, and past how many tokens of prompt, how many times them: one
  * factor, or one for input, output and cache read. */
@@ -19,6 +18,7 @@ export type PriceRow = [
   times?: number | [input: number, output: number, cacheRead: number],
 ];
 
+// scripts/update-prices.ts checks these rows against both Markdown pages.
 export const PRICES: PriceRow[] = [
   ["claude-fable-5-2", 8, 40, 0.2],
   ["claude-mythos-5-2", 8, 40, 0.2],
@@ -43,8 +43,6 @@ export const PRICES: PriceRow[] = [
   ["claude-sonnet-4", 3, 15, 0.3],
   ["claude-haiku-5-5", 0.1, 0.5, 0.01, 100_000, 5],
   ["claude-haiku-4-5", 1, 5, 0.1],
-  // OpenAI's, standard tier; a prompt over 272K tokens costs twice for its
-  // input and cache reads, 1.5 times for its output.
   ["gpt-6.3-astra", 8, 40, 0.4, 272_000, [2, 1.5, 2]],
   ["gpt-6.2-astra", 8, 40, 0.4, 272_000, [2, 1.5, 2]],
   ["gpt-6.2-sol", 2, 10, 0.1, 272_000, [2, 1.5, 2]],
@@ -61,6 +59,12 @@ export const PRICES: PriceRow[] = [
   ["gpt-5.4-mini", 0.75, 4.5, 0.075],
   ["gpt-5.4-nano", 0.2, 1.25, 0.02],
   ["gpt-5.3-codex", 1.75, 14, 0.175],
+  ["gpt-5.2", 1.75, 14, 0.175],
+  ["gpt-5.1", 1.25, 10, 0.125],
+  ["gpt-4.1", 2, 8, 0.5],
+  ["gpt-4.1-mini", 0.4, 1.6, 0.1],
+  ["gpt-4o", 2.5, 10, 1.25],
+  ["gpt-4o-mini", 0.15, 0.6, 0.075],
 ];
 
 // Where the prices come from: Anthropic's page, OpenAI's.
@@ -91,7 +95,7 @@ export function pricesOf(models: Iterable<unknown>): PriceRow[] {
 }
 
 /** What a request cost at API list prices, in US dollars, by kind: its
- * input, its cache writes for five minutes and for an hour, its cache reads,
+ * input, its short and long cache writes, its cache reads,
  * its output and its web searches; null for a model with no price. */
 export interface CostParts {
   input: number;
@@ -110,10 +114,13 @@ function rates([, pin, pout, pread, long, times]: PriceRow, prompt: number): [nu
   return [pin * ti, pout * to, pread * tr];
 }
 
-/** How many times the input's price a row's cache writes cost, for five
- * minutes and for an hour: 1.25 and 2; OpenAI's 1.25 for its shorter time,
- * and the input's price before GPT-5.6, whose page lists none. */
-const writes = ([prefix]: PriceRow): [number, number] => (/^gpt-5\.[1-5]\b/.test(prefix) ? [1, 1] : [1.25, 2]);
+/** Short and long cache writes as multiples of input. Claude lists five
+ * minutes and one hour, OpenAI 30 minutes and 12 hours. Earlier GPT models
+ * have no separate write rates. The price job checks these factors too. */
+export function writeFactors(model: string): [number, number] {
+  if (!model.startsWith("gpt-")) return [1.25, 2];
+  return /^gpt-(?:4o?\b|5\.[1-5]\b)/.test(model) ? [1, 1] : [1.25, 2.5];
+}
 
 export function costParts(
   model: unknown,
@@ -128,12 +135,12 @@ export function costParts(
   const p = rowOf(model);
   if (!p) return null;
   const [pin, pout, pread] = rates(p, i + cr + cw);
-  const [w5m, w1h] = writes(p);
+  const [shortWrite, longWrite] = writeFactors(p[0]);
   const m = fast ? 2 : 1;
   return {
     input: (i * pin * m) / 1e6,
-    cacheWrite: (Math.max(0, cw - cw1h) * w5m * pin * m) / 1e6,
-    cacheWrite1h: (cw1h * w1h * pin * m) / 1e6,
+    cacheWrite: (Math.max(0, cw - cw1h) * shortWrite * pin * m) / 1e6,
+    cacheWrite1h: (cw1h * longWrite * pin * m) / 1e6,
     cacheRead: (cr * pread * m) / 1e6,
     output: (o * pout * m) / 1e6,
     webSearch: web * 0.01,
@@ -153,7 +160,8 @@ export function costOf(
   const p = rowOf(model);
   if (!p) return 0;
   const [pin, pout, pread] = rates(p, i + cr + cw);
-  const [w5m, w1h] = writes(p);
-  const c = (i * pin + o * pout + cr * pread + Math.max(0, cw - cw1h) * w5m * pin + cw1h * w1h * pin) / 1e6;
+  const [shortWrite, longWrite] = writeFactors(p[0]);
+  const c =
+    (i * pin + o * pout + cr * pread + Math.max(0, cw - cw1h) * shortWrite * pin + cw1h * longWrite * pin) / 1e6;
   return c * (fast ? 2 : 1) + web * 0.01;
 }

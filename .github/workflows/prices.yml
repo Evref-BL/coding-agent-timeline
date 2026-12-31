@@ -1,0 +1,60 @@
+name: Check model prices
+
+on:
+  schedule:
+    - cron: "37 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: model-prices
+
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.18.0
+      - id: prices
+        run: |
+          node scripts/update-prices.ts
+          if ! git diff --quiet -- lib/cost.ts; then echo 'changed=true' >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: steps.prices.outputs.changed == 'true'
+        id: app
+        with:
+          client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+      - name: Propose the prices once
+        if: steps.prices.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          open=$(gh pr list --state open --author "app/${SLUG}" --json headRefName --limit 1000 --jq '.[] | select(.headRefName | startswith("automation/prices-"))')
+          if [ -n "$open" ]; then echo "A price update is open."; exit 0; fi
+          branch="automation/prices-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh auth setup-git
+          id="$(gh api "/users/${SLUG}[bot]" --jq .id)"
+          git config user.name "${SLUG}[bot]"
+          git config user.email "${id}+${SLUG}[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -m "Update model prices" -- lib/cost.ts
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title "Update model prices" --body-file - <<'BODY'
+          ## Problem
+          The published prices differ from the table.
+
+          ## How to reproduce
+          Run `node scripts/update-prices.ts` on main.
+
+          ## Fix
+          Use the list prices from [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing.md) and [OpenAI](https://developers.openai.com/api/docs/pricing.md).
+          BODY

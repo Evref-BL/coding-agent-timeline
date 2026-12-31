@@ -95,32 +95,18 @@ export function toolOf(name: string, inp: unknown): string | null {
   return asked && `${SERVERS.has(asked.server) ? SERVER : asked.server}__${asked.tool}`;
 }
 
-/** Running tests is a test; critiquing code is a lint. */
-export const checkOf = (name: string, inp: unknown) =>
-  (({ test_run: "test", critique_run: "lint" }) as const)[ownName(name, inp) as "test_run"] ?? null;
+/** Critiques offer advice. Neither a hit nor a tool error tells whether
+ * the code passed a check. */
+export const checkOf = (name: string, inp: unknown) => (ownName(name, inp) === "test_run" ? "test" : null);
 
-/** How a test run or a critique ended, from the opening of its answer,
- * its first line, which says so even where the call did not fail: "Ran 3
- * tests (2 passed). 1 failure.", "7 critique hits in Shop". */
+/** A test run says how it ended even where the call did not fail. */
 export function checkPassed(name: string, inp: unknown, text: string): boolean | null {
-  const own = ownName(name, inp),
-    t = text;
-  if (own === "test_run") {
-    const m = /^Ran (\d+) tests? \((\d+) passed\)\./.exec(t);
-    if (!m) return null;
-    const rest = t.slice(m[0].length);
-    if (/^\s*\d+ (?:failures?|errors?)\b/.test(rest) || /\bTimed out after\b/.test(rest)) return false;
-    return Number(m[1]) > 0 ? true : null;
-  }
-  // "No critique hits in …" passed; from an offset, or of a scope naming
-  // nothing, it does not say.
-  if (own === "critique_run")
-    return t.startsWith("No critique hits in ")
-      ? true
-      : /^(?:(?:First )?\d+ critique hits? in |Critique hits \d+ to \d+ in |Critique hit \d+ in )/.test(t)
-        ? false
-        : null;
-  return null;
+  if (ownName(name, inp) !== "test_run") return null;
+  const m = /^Ran (\d+) tests? \((\d+) passed\)\./.exec(text);
+  if (!m) return null;
+  const rest = text.slice(m[0].length);
+  if (/^\s*\d+ (?:failures?|errors?)\b/.test(rest) || /\bTimed out after\b/.test(rest)) return false;
+  return Number(m[1]) > 0 ? true : null;
 }
 
 /** The tools that change an image's code: a method's or a class's, made,

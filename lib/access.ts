@@ -1005,7 +1005,7 @@ export class Firsts {
 /** What search takes: the words, whose words and of what kind, how many
  * hits at most, and where. */
 export interface SearchOptions extends Scope {
-  query: string;
+  query?: string;
   who?: readonly string[];
   kinds?: readonly string[];
   limit?: number;
@@ -1069,8 +1069,9 @@ interface Match extends RecordPlace {
  * the parent's transcript is gone. The current turn of the session asking
  * is left out. */
 export function search(o: SearchOptions): SearchAnswer | Missing {
-  const terms = parseQuery(o.query);
-  if (!terms.length) throw new BuildError("search takes words to look for");
+  const terms = parseQuery(o.query ?? "");
+  if (!terms.length && !names(o.who ?? []).length && !names(o.kinds ?? []).length)
+    throw new BuildError("search takes words to look for, who or kind");
   const keepPairs = whoAndKinds(o.who, o.kinds);
   const limit = o.limit ?? 10;
   const words = lineFilter(terms);
@@ -1348,7 +1349,7 @@ const isTask = (r: MessageRecord) => isTold(r) && r.id !== null;
  * line, another session's message or a notification, which the host may
  * write after a summary or context it gives the same turn. */
 const PROMPTS: ReadonlySet<string> = new Set(["human", "command", "shell", "peer", "notification"]);
-const isPrompt = (r: MessageRecord) => r.role === "user" && PROMPTS.has(r.kind);
+export const isPrompt = (r: MessageRecord) => r.role === "user" && PROMPTS.has(r.kind);
 /** Whether a message opens its group, the one the group has given: a
  * subagent's task; a session's prompt, else the message where its turn
  * opens, as a copied turn has no turn record and no place. */

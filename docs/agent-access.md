@@ -1,5 +1,10 @@
 # Agent access
 
+Run `coding-agent-timeline --help` for the short list of commands.
+Ask for one command's options with `coding-agent-timeline cost --help`
+or `coding-agent-timeline search --help`. The same names work in MCP
+without the leading dashes.
+
 The commands answer an agent's questions about the sessions this machine
 keeps: what was asked, what was said, what was done, and where; and of the
 work itself, the calls counted, the files they read and changed, what the
@@ -145,7 +150,7 @@ Where no session started in the folder or under it, `scope` says so in
   command looks, as the page's [filter](reading-the-page.md#filter) does:
   `host:codex`, `model:opus-5.5 AND cost:>2`, or
   `(tool:Agent OR subagents:>0) -project:lab`. A value matches in part and
-  in any case; `project:/^lab$/` matches a whole value. `--help` lists the
+  in any case; `project:/^lab$/` matches a whole value. `sessions --help` lists the
   fields, and the MCP tools' `filter` names them. `scope.filter` repeats
   it.
   - `start` and `end` take local dates such as `start:>=2026-12-01`; a day
@@ -361,6 +366,11 @@ coding-agent-timeline search totals --who tool --all
  "more":0}
 ```
 
+To list messages without a search word, give `--who` or `--kind`.
+For example, `search --kind human` lists the person's prompts and
+`search --who user` also lists commands and shell lines. The excerpt
+starts at the beginning of each message.
+
 A message is a hit when it holds every word, in any order: a word matches
 the start of a word, in any case, so `play` finds "Playback" but not
 "Display". Words in quotes, `"pull request"`, match in that order, with any
@@ -391,7 +401,8 @@ fork's copy, and `copy` names the fork.
 
 ## show
 
-`show` opens what a reference names. For a record, it is the turn the
+`show` opens what a reference names. It accepts `--all` for convenience.
+A reference already looks in every project of the selected source. For a record, it is the turn the
 record is in: its prompt, the agent's text, each call with its arguments in
 short and its result. The item the reference names has `"at":true`. For a
 call whose short arguments do not show them whole, that item also has
@@ -513,7 +524,9 @@ between them:
   without an exit code, agy's it stopped waiting for. A later call that
   reads how such a command ended, as agy's `command_status`, does not settle
   the check. A plugin may read how its tool's check ended from its answer,
-  as Pharo's `test_run` says how many tests failed.
+  as Pharo's `test_run` says how many tests failed. Its `critique_run` gives
+  advice. Neither its findings nor a failure of that tool changes the
+  checks that decide `outcome`. A tool error still appears in `calls --failed`.
 - A call edited the work where it did not fail and either wrote a file in
   the folder its session started in, wherever the call ran, or is a
   plugin's tool that changes code. Where that folder is not known, any file
@@ -651,6 +664,11 @@ the tool that its arguments name. `--by tool` counts these as one tool:
   A tool with [several names](#one-tool-with-several-names) is found by the
   name its rows give, and a call also by the name its host gives.
 
+- `calls --full` gives the whole command in `args`, with line breaks and
+  secrets blanked as in `show`. Other arguments and command vectors are
+  given as JSON text. A page can only give what it kept. Use `--limit`
+  to keep the answer short. This option is for individual calls, so it
+  cannot be used with `--by` or `--split`.
 - `--args WORDS` keeps the calls whose arguments hold every word, matched as
   `search` matches them; given again, those that hold either. It filters
   every call kept, the other tools' too. Each call's `args` then shows the
@@ -808,10 +826,12 @@ tell why some work cost what it did. Each row and the total give:
 
 - `requests`, and their `cost`;
 - `tokens` of each kind, and what each kind cost, in `costs`: `input` neither
-  read from the cache nor written to it, `cacheWrite` written to it for five
-  minutes, `cacheWrite1h` for an hour, `cacheRead` read from it, `output`,
-  and `webSearch` where the requests searched the web. A kind with no tokens
-  is left out;
+  read from the cache nor written to it, `cacheWrite` for short writes,
+  `cacheWrite1h` for long writes, `cacheRead` read from it, `output`, and
+  `webSearch` where the requests searched the web. Claude's write rates
+  are for five minutes and one hour. OpenAI's are for 30 minutes and
+  12 hours. Codex reports a single write count, priced at the shorter
+  rate. A kind with no tokens is left out;
 - `reasoning`: of the output, the tokens the model reasoned with, where the
   host says how many, as Claude Code, Codex and Copilot do;
 - `context`: the mean and the largest input a request sent, in tokens: what
@@ -826,6 +846,15 @@ tell why some work cost what it did. Each row and the total give:
   Claude Code's compactions' requests, which its transcripts do not count
   (see [Where the data comes from](where-the-data-comes-from.md)). A page
   built before the timeline estimated them holds none.
+
+A daily job checks the table against [Anthropic's model prices](https://platform.claude.com/docs/en/about-claude/pricing.md)
+and [OpenAI's standard text and Codex prices](https://developers.openai.com/api/docs/pricing.md).
+It proposes new or changed input, output, cache read and long prompt rates
+in a pull request. It keeps older models for historical sessions. A model
+without a published cache read price stays out. The job stops if it cannot
+read a table or if a published cache write price disagrees with the
+multiplier the cost calculation uses. Run `node scripts/update-prices.ts`
+in a checkout to see the proposed changes in `lib/cost.ts`.
 
 Prices are those of `lib/cost.ts`, the models' list prices: an estimate of
 what the requests would cost through the API. It is not what was billed,
@@ -856,6 +885,21 @@ prompt started.
   `project`, `day`, `week`, `hour` or `trigger`; given twice, by both, as
   `--by session --by who`. An hour carries its offset from UTC, as
   `2026-12-05T21+01:00`, so the hour a clock change repeats is two.
+- With `--by session` or `--by turn`, each row gives the session's `title`
+  and, when available, the opening `prompt` on one line, up to 120
+  characters. Its `ref` is the message reference `search` returns and
+  `show` opens. A session uses its first prompt. A turn uses its own,
+  even for a subagent that answered during a later turn. The `session`
+  and `turn` values are still references too. Pass the same `--records`
+  or `--page` to `show` or `cost --of` to look there again.
+- `cost --by prompt` groups requests by the first 40 characters of the
+  prompt that opened their turn. Set the length with `--prefix N`.
+  For example, `cost --by prompt --prefix 8` adds up the cost of turns
+  with the same first eight characters, including their subagents.
+  Secrets are blanked before counting. Spaces and line breaks between
+  words count as one space. Case matters. An empty string groups requests
+  with no known prompt. With `--by session --by prompt`, the prompt is the
+  group name and there is no single message reference.
 - `--by request` lists the requests one by one: `request`, a reference that
   `show` opens; `response`, its id as the host wrote it; its `turn`, and
   its `agent` where a subagent made it; `t`; its `trigger`, and `after`, the
@@ -1068,7 +1112,15 @@ call on its branch: `created` names the call, and `createdBy` what says it,
 `address` where the call's answer names the pull request, or `time` where it
 ran when GitHub says the pull request opened, under the conditions
 [A pull request by time](where-the-data-comes-from.md#a-pull-request-by-time)
-lists.
+lists. Each address in the output counts if GitHub confirms the opening
+time, even when the command opens several pull requests or gives an old
+repository name.
+
+A list that covers the call rules out a missing number. A list read before
+the call ended or a partial list that stops short of the call cannot do
+that. In those cases, as when GitHub is unavailable, `prs` accepts a single
+address on its own line if it agrees with the command's repository and
+does not appear in the command itself. Such a row has no state.
 
 A shell command's folders are read from its words, quotes taken off: `cd`,
 `pushd` and `git -C` followed, a subshell's `cd` ending with it; `~` at a

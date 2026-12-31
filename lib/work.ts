@@ -204,6 +204,7 @@ function asksFor(match: ToolMatcher | null, name: string, of: string): boolean {
 export interface CallsOptions extends Scope {
   tools?: readonly string[];
   args?: readonly string[];
+  full?: boolean;
   who?: string;
   failed?: boolean;
   /** Files the calls touched, each a whole path or the end of one. */
@@ -419,6 +420,7 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     throw new ArgumentError(`takes agent or subagent, not ${JSON.stringify(o.who)}`, "who");
   const by = listArg(DIMS, o.by, "by", { alias: { class: "failure" }, max: 2 });
   const dims: Dim[] = by.length ? by : o.split !== undefined ? ["tool"] : [];
+  if (o.full && dims.length) throw new ArgumentError("lists individual calls only", "full");
   // A check's kind costs a read of its command: read for every call only
   // where it filters or counts them.
   const needsCheck = kinds.length > 0 || dims.includes("check");
@@ -561,7 +563,12 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     const repeats = inputsOf(listed, found, work, o.plugins ?? [], o.page !== undefined);
     const lines = listed.map((c): CallLine => {
       const r = repeats.get(c);
-      const args = c.input == null ? "" : argsFound(redact, c.tool, c.input, queries);
+      const args =
+        c.input == null
+          ? ""
+          : o.full
+            ? fullArgs(redact.args(c.input), c.tool)
+            : argsFound(redact, c.tool, c.input, queries);
       const about = aboutOf(redact, c.input, args);
       return {
         ref: refOf(c.host, c.session, c.agent, partOf(c.id)),
@@ -584,6 +591,17 @@ export function calls(o: CallsOptions): CallsAnswer | Missing {
     });
     return { ...base, total, calls: lines, ...(kept.length > lines.length && { more: kept.length - lines.length }) };
   });
+}
+
+/** Keep a command's line breaks. An argument vector stays JSON so that
+ * quoting and argument boundaries are not guessed from a joined string. */
+function fullArgs(input: unknown, tool: string): string {
+  if (typeof input === "string") return input;
+  if (input && typeof input === "object") {
+    const { command, cmd } = input as Record<string, unknown>;
+    if (Array.isArray(command) || Array.isArray(cmd)) return JSON.stringify(input);
+  }
+  return shellOf(tool, input) ?? JSON.stringify(input);
 }
 
 /** Whether a call is slow: SLOW_CALL seconds or more until its result, and
@@ -1496,13 +1514,18 @@ export interface PartAnswer {
  * a call ran was updated since it opened, as it merged or closed after the
  * call ran, or less than an hour before. And the repositories answered from
  * what was kept, not at all, or in part. */
-function forgePrs(
-  repos: string[],
-  from: number,
-  kept: Kept,
-  refresh: boolean,
-): { prs: Map<string, ForgePr[]>; cached: string[]; unasked: string[]; partial: PartAnswer[] } {
+function forgePrs(repos: string[], from: number, kept: Kept, refresh: boolean) {
   const now = Date.now() / 1000;
+  // A partial answer that could not replace the kept list may still rule
+  // out an address in the part just read. The last second may straddle
+  // two pages, so only times strictly after it are covered.
+  const extra = new Map<string, number>();
+  const covers = (repo: string, start: number, end: number) => {
+    const had = Object.hasOwn(kept.repos, repo) ? kept.repos[repo] : undefined;
+    if (had && had.at > end && (had.reach === null || (had.reach !== undefined && had.reach < start))) return true;
+    const since = extra.get(repo);
+    return since !== undefined && since < start && now > end;
+  };
   const out = new Map<string, ForgePr[]>();
   const cached: string[] = [],
     unasked: string[] = [],
@@ -1547,6 +1570,7 @@ function forgePrs(
       } else if (further) {
         for (const pr of had.prs) if (!p.got.has(pr.number)) prs.push(pr);
         out.set(repo, prs);
+        extra.set(repo, reach);
         short(repo, reach);
         return;
       }
@@ -1576,6 +1600,7 @@ function forgePrs(
     const prs = [...p.got.values()];
     if (had) for (const pr of had.prs) if (!p.got.has(pr.number)) prs.push(pr);
     out.set(repo, prs);
+    if (p.last !== null) extra.set(repo, p.last);
     partial.push({ repo, since: p.last === null ? "" : stamp(p.last) });
   };
   const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -1584,7 +1609,7 @@ function forgePrs(
     for (let at = 0; at < asking.length; at += LISTS) answered(asking.slice(at, at + LISTS));
   }
   for (const [repo, p] of pending) done(repo, p, p.last, true);
-  return { prs: out, cached, unasked, partial };
+  return { prs: out, cached, unasked, partial, covers };
 
   /** Asks the next page of each repository of `ask`, and takes the answer. */
   function answered(ask: [string, Asking][]) {
@@ -2621,6 +2646,7 @@ function* prWorkSteps(
     holder: string;
     key: string;
     by: "address" | "time";
+    standalone?: boolean;
   };
   const naming = new Map<string, Made[]>();
   const created = new Map<string, Made>();
@@ -2785,7 +2811,7 @@ function* prWorkSteps(
         w.error = r.outcome === "error";
       }
       if (!inTime(r.t)) return;
-      const making = creating.has(`${r.session}\0${r.agent}\0${r.call}`);
+      const making = creating.get(`${r.session}\0${r.agent}\0${r.call}`);
       // A call that failed may still have opened the pull request its answer
       // names, where a later step of its command failed: when the forge says
       // it opened tells.
@@ -2806,9 +2832,16 @@ function* prWorkSteps(
       const opened = making && !ALREADY_OPEN.test(text);
       if (opened)
         for (const [key, spelt] of keys) {
+          const [repo, number] = spelt.split("#");
+          const url = `https://github.com/${repo}/pull/${number}`;
           if (!naming.has(key)) naming.set(key, []);
           naming.get(key)!.push({
-            t: creating.get(`${r.session}\0${r.agent}\0${r.call}`)?.t ?? r.t,
+            t: making.t,
+            standalone:
+              keys.length === 1 &&
+              !making.command.includes(url) &&
+              text.split("\n").some((line) => line.trim() === url) &&
+              couldOpen(making.command, repo, null),
             end: r.t,
             ref: refOf(hostOf.get(holder) ?? "claude", r.session, r.agent, partOf(r.call)),
             host: hostOf.get(holder) ?? "claude",
@@ -3016,15 +3049,16 @@ function* prWorkSteps(
   for (const [repo, list] of forge.prs) for (const pr of list) forgeOf.set(`${repo}#${pr.number}`, pr);
   // An address names the pull request a call opened only where the forge
   // says it opened while the call ran (openedWhileRan): a later call's
-  // answer may name it again, or a clock hours off. Where the forge does
-  // not say, the first call that named it, unchecked.
+  // answer may name it again. A confirmed opening can be the second in
+  // one command or use a renamed repository. Check the command's repository
+  // only for a lone address outside the time the forge's answer covers.
   const forgeByKey = new Map([...forgeOf].map(([k, pr]) => [k.toLowerCase(), pr]));
   for (const [key, list] of naming) {
     const opened = timeOrNull(forgeByKey.get(key)?.createdAt ?? null);
     list.sort((a, b) => a.t - b.t);
     const made =
       opened === null
-        ? list[0]
+        ? list.find((m) => m.standalone && !forge.covers(spell(key.split("#")[0]), m.t, m.end))
         : (list.find((m) => openedWhileRan(opened, m.t, m.end)) ??
           list.find((m) => openedWhileRan(opened, m.t, m.end, true)));
     if (made) created.set(key, made);

@@ -6,6 +6,24 @@ what changed up to 0.12.0.
 
 ## Unreleased
 
+- `--help` fits on one screen. Use `COMMAND --help` to see the options for
+  one command.
+- `calls --full` shows whole commands in the list. `show` accepts `--all`,
+  which leaves the reference's scope unchanged.
+- `search --kind human` lists prompts without a search word. Group the
+  cost of similar turns with `cost --by prompt --prefix 20`.
+- `cost --by session` and `cost --by turn` give the title, the start of
+  the prompt and its reference. Open it directly with `show`.
+  `cost --of` follows references in the selected records files too.
+- `prs` checks links printed by creation commands against GitHub's answer.
+  A link made from another repository's issue number could add a pull
+  request that did not exist.
+- Pharo critiques no longer count as checks. A critique finding or a
+  failed critique call no longer makes a session read as `failing`.
+- A daily check proposes list price changes from Anthropic and OpenAI in
+  a pull request. It also checks cache write rates. Long GPT cache writes
+  use OpenAI's 12-hour rate. The table covers more of the older GPT models.
+
 ## 0.15.1
 
 - **Opus 5.6 and Sonnet 5.6 cost their own list prices**, not those of Opus 5

@@ -256,11 +256,18 @@ test("a page's requests are counted as the machine's are: by who, by agent, one 
 test("a page's turns and its requests agree on what each turn holds", () => {
   const turns = found<CostAnswer>(cost({ page: timeline, limit: 1000 })).rows!;
   const requests = found<CostAnswer>(cost({ page: timeline, basis: "requests", limit: 1000 })).rows!;
+  const grouped = (basis: string) =>
+    found<CostAnswer>(cost({ page: timeline, basis, by: ["prompt"], prefix: 6 }))
+      .rows!.map((r) => [r.prompt!, r.requests] as const)
+      .sort(([a], [b]) => a.localeCompare(b));
+  assert.deepEqual(grouped("turns"), grouped("requests"));
   const of = new Map(requests.map((r) => [r.turn, r]));
   assert.ok(turns.length > 0);
   for (const t of turns) {
     const r = of.get(t.turn)!;
     assert.ok(r, t.turn);
+    assert.ok(t.ref && !isMissing(resolve(t.ref, { page: timeline })));
+    assert.deepEqual([t.title, t.prompt, t.ref], [r.title, r.prompt, r.ref]);
     assert.deepEqual([r.requests, r.tokens], [t.requests, t.tokens], t.turn);
     assert.ok(Math.abs(r.cost - t.cost) < 0.015, t.turn);
   }

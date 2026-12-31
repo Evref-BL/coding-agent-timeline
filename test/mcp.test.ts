@@ -101,7 +101,7 @@ describe("the MCP server", () => {
       required?: string[];
       additionalProperties?: boolean;
     };
-    assert.deepEqual(search.required, ["words"]);
+    assert.deepEqual(search.required ?? [], []);
     assert.equal(search.additionalProperties, false);
     assert.deepEqual(Object.keys(search.properties), [
       "words",
@@ -129,6 +129,7 @@ describe("the MCP server", () => {
     const answers = new Map<string, string>();
     for (const [name, args, line] of [
       ["sessions", {}, ["sessions"]],
+      ["search", { kind: ["human"], all: true }, ["search", "--kind", "human", "--all"]],
       ["search", { words: "list price", all: true }, ["search", "list", "price", "--all"]],
       ["search", { words: '"list price"', all: true }, ["search", "list price", "--all"]],
       ["search", { words: "price list", who: ["user", "agent"] }, ["search", "price", "list"]],
@@ -141,6 +142,7 @@ describe("the MCP server", () => {
       ["calls", { failed: true, all: true }, ["calls", "--failed", "--all"]],
       ["calls", { by: ["tool"], all: true }, ["calls", "--by", "tool", "--all"]],
       ["calls", { split: "2026-11-03", all: true }, ["calls", "--split", "2026-11-03", "--all"]],
+      ["cost", { by: ["prompt"], prefix: 5, all: true }, ["cost", "--by", "prompt", "--prefix", "5", "--all"]],
       ["cost", { all: true }, ["cost", "--all"]],
       ["cost", { by: ["session", "who"], all: true }, ["cost", "--by", "session", "--by", "who", "--all"]],
       ["events", { kind: ["release"] }, ["events", "--kind", "release"]],
@@ -155,6 +157,16 @@ describe("the MCP server", () => {
     const hits = (k: string) => (JSON.parse(answers.get(k)!) as { hits: unknown[] }).hits.length;
     assert.ok(hits('search {"words":"list price","all":true}') > 0);
     assert.equal(hits('search {"words":"\\"list price\\"","all":true}'), 0);
+  });
+
+  test("show accepts all and calls can give whole commands on both interfaces", async () => {
+    const ref = `claude:${A}/toolu_a05`;
+    const shown = await call(client, "show", { ref, all: true });
+    assert.equal(shown.text, cli(shop, ["show", ref]));
+    assert.equal(shown.text, cli(shop, ["show", "--all", ref]));
+    const full = await call(client, "calls", { full: true, tool: "Bash" });
+    assert.equal(full.error, false);
+    assert.equal(full.text, cli(shop, ["calls", "--tool", "Bash", "--full"]));
   });
 
   test("takes each argument in the spellings a caller may give it", async () => {
@@ -257,37 +269,29 @@ describe("the MCP server", () => {
     assert.match(await said("resolve", {}), /ref/);
   });
 
-  test("has each argument the command line's help names, and no other", () => {
-    const help = cli(shop, ["--help"]);
+  test("the first help fits on one screen and each command lists its own arguments", () => {
+    const first = cli(shop, ["--help"]);
+    assert.ok(first.trim().split("\n").length <= 25);
+    assert.ok(first.split("\n").every((line) => line.length <= 80));
+    assert.match(first, /COMMAND --help/);
     for (const [name, c] of Object.entries(COMMANDS)) {
-      assert.match(help, new RegExp(`^  ${name}\\b`, "m"), name);
-      for (const arg of Object.keys(c.args)) assert.match(help, new RegExp(`^  --${arg}\\b`, "m"), `${name} --${arg}`);
+      assert.match(first, new RegExp(`^  ${name}\\b`, "m"), name);
+      const help = cli(shop, [name, "--help"]);
+      assert.ok(help.startsWith("usage: coding-agent-timeline " + name));
+      const options = [...help.matchAll(/^ {2}--([a-z-]+)/gm)].map(([, k]) => k);
+      assert.deepEqual(options, [
+        ...Object.keys(c.args),
+        ...(name === "page" ? ["follow"] : []),
+        "records",
+        "claude-home",
+      ]);
     }
-    for (const [, option] of help.matchAll(/^ {2}--([a-z-]+)/gm))
-      assert.ok(
-        Object.values(COMMANDS).some((c) => Object.hasOwn(c.args, option)) ||
-          [
-            "since",
-            "no-github",
-            "reuse",
-            "spans",
-            "open",
-            "help",
-            "session",
-            "from",
-            "to",
-            "keep",
-            "evidence",
-            "plugin",
-            "out",
-            "project-env",
-            "records",
-            "claude-home",
-            "port",
-            "follow",
-          ].includes(option),
-        `--${option} is no argument of the tools`,
-      );
+    assert.match(cli(shop, ["page", "--follow", "--help"]), /--port/);
+    assert.doesNotMatch(cli(shop, ["page", "--follow", "--help"]), /--out/);
+    assert.match(cli(shop, ["report", "--help"]), /--keep/);
+    assert.match(cli(shop, ["records", "--help"]), /--out/);
+    assert.match(cli(shop, ["live", "--help"]), /--port/);
+    assert.match(cli(shop, ["open", "--help"]), /--open/);
   });
 
   test("says on stderr where it looks when the variable --project-env names is not set", () => {

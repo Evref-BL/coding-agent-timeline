@@ -34,7 +34,7 @@ const INSTRUCTIONS =
   "and the pull requests the work went to; page writes their timeline page for the person to open. Each answer names sessions, messages and calls by references that " +
   "show and resolve take back. Without all, project or session, a tool looks in the sessions started in the " +
   "working folder or under it. scope.homes names the homes of Claude Code read, where the server was given several. " +
-  "To find a command run before: calls with tool and args, then show, which gives it whole; which tools an agent lost: events with kind tools. " +
+  "To find a command run before: calls with tool, args and full for whole commands; which tools an agent lost: events with kind tools. " +
   "To find what failed: calls with failed, by pattern and tool; which tools are slow: calls with ran, by tool, as slow alone also counts the calls that waited; how large the answers were: calls with sizes, by tool. Each row's example opens with show.";
 
 /** What a value given in another spelling is taken as, for an argument of
@@ -72,8 +72,7 @@ function schemaOf(type: Arg["type"] | "words", help: string, optional: boolean):
   return z.preprocess((v) => lenient(type, v), optional ? s.optional() : s);
 }
 
-/** A tool's input schema: the command's arguments, none required but what
- * it takes besides them. */
+/** A tool's input schema: the command's arguments, only a reference is required. */
 export function inputSchema(name: CommandName) {
   const command: Command = COMMANDS[name];
   const shape: Record<string, z.ZodType> = {};
@@ -81,7 +80,7 @@ export function inputSchema(name: CommandName) {
     shape[command.takes.name] = schemaOf(
       command.takes.name === "words" ? "words" : "string",
       command.takes.help,
-      false,
+      command.takes.name === "words",
     );
   for (const [k, a] of Object.entries(command.args)) shape[k] = schemaOf(a.type, a.help, true);
   return z.strictObject(shape);
