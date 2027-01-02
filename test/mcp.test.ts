@@ -287,11 +287,15 @@ describe("the MCP server", () => {
       "No repository named Jam is registered at /work/jam. Jam is registered at /old/jam.",
       "No repository named Fig is registered at /fruit. Fig is registered at /fig.",
       "No repository named Pear is registered. Registered: Jam. · Class Apple does not exist.",
+      "No repository is registered at /grove. Registered: Jam, Pear.",
+      "No repository is registered at /orchard. The image has none: repository_attach registers an existing checkout.",
+      `No repository is registered at /fruit trees. Registered: Fig, ${key}.`,
     ];
     const s = session(A, cwd).prompt("2026-12-01T10:00:00Z", "Find the orchard");
-    answers.forEach((answer, i) =>
-      s.ran(`2026-12-01T10:0${i + 1}:00Z`, `toolu_${i}`, "mcp__pharo__repository_search", {}, answer, { failed: true }),
-    );
+    answers.forEach((answer, i) => {
+      const at = new Date(Date.UTC(2026, 11, 1, 10, i + 1)).toISOString();
+      s.ran(at, `toolu_${i}`, "mcp__pharo__repository_search", {}, answer, { failed: true });
+    });
     put(path.join(more.CLAUDE_CONFIG_DIR, "projects", folderOf(cwd), `${A}.jsonl`), s.lines);
     fs.writeFileSync(path.join(cwd, "config.json"), JSON.stringify({ author: "nobody" }));
     for (const args of [["records", "--all", "--out", records], ["--no-github"]]) {
@@ -316,6 +320,7 @@ describe("the MCP server", () => {
         })) as CallsAnswer;
         const expected = [
           [missing, 4, answers[3]],
+          ["No repository is registered at <path>.", 3, answers[9]],
           ["No repository named <repository> is registered at <path>.", 2, answers[5]],
           [`${missing} · Class <Class> does not exist.`, 1, answers[6]],
         ] as const;

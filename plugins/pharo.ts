@@ -156,6 +156,7 @@ export const FAIL_SUBS: [string, string][] = [
   [String.raw`(?<=\bPackage )\S+( does not exist\.)(?:(?! · ).)*`, String.raw`<Package>\1`],
   [REPOSITORY + String.raw`\.(?:(?! · ).)*`, "<repository> is registered."],
   [REPOSITORY + String.raw` at (?:(?! · ).)+`, "<repository> is registered at <path>."],
+  [String.raw`(?<=\bNo repository is registered at )(?:(?! · ).)+`, "<path>."],
   [String.raw`^Image \S+(?= (?:did not answer|closed the connection|stopped|quit|is not running)\b)`, "Image <image>"],
   // Keep the missing selector. A suggestion such as onTimeout: is no cause.
   [String.raw`(?<=\bMessageNotUnderstood\b[^·]+) Did you mean: (?:(?! · ).)*`, ""],

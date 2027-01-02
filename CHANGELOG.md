@@ -9,7 +9,7 @@ what changed up to 0.12.0.
 - `--help` fits on one screen. Use `--help-build` for the default build
   options or `COMMAND --help` for one command.
 - `calls --failed --by pattern` groups missing Pharo repositories by cause.
-  A repository registered elsewhere counts separately from a missing name.
+  It counts lookups by name, by location and by both separately.
 - `calls --full` shows whole commands in the list. `show` accepts `--all`,
   which leaves the reference's scope unchanged.
 - `search --kind human` lists prompts without a search word. Group the

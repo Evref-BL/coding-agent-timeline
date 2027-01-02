@@ -120,6 +120,10 @@ const ONE_PATTERN: Record<string, string[]> = {
     "Package Fruit-Tests does not exist.",
     "Package Jam-Core does not exist. Did you mean: Jam, Jam-Tests.",
   ],
+  "No repository is registered at <path>. · Class <Class> does not exist.": [
+    "No repository is registered at /work/pear. Registered: Fig. · Class Pear does not exist.",
+    "No repository is registered at /jam. · Class Plum does not exist.",
+  ],
   "Evaluation failed during execution (KeyNotFound): key <key> not found in MethodDictionary": [
     "Evaluation failed during execution (KeyNotFound): key #weigh:on: not found in MethodDictionary",
     "Evaluation failed during execution (KeyNotFound): key 'two pears' not found in MethodDictionary",
