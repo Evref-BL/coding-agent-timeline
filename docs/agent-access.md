@@ -1,6 +1,8 @@
 # Agent access
 
 Run `coding-agent-timeline --help` for the short list of commands.
+Use `coding-agent-timeline --help-build` for the options that apply
+when you build the timeline without a command.
 Ask for one command's options with `coding-agent-timeline cost --help`
 or `coding-agent-timeline search --help`. The same names work in MCP
 without the leading dashes.

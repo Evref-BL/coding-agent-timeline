@@ -8,10 +8,13 @@ import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import type { Item } from "../lib/access.ts";
 import { COMMANDS } from "../lib/ask.ts";
 import { SCOPE, STEPS, callsOf, readScope, retrospective, scopeHelp } from "../lib/retrospective.ts";
 import type { Step } from "../lib/retrospective.ts";
-import { makeFixture } from "./fixture/make.ts";
+import type { CallsAnswer } from "../lib/work.ts";
+import { homeIn } from "./fixture/env.ts";
+import { folderOf, makeFixture, put, session } from "./fixture/make.ts";
 
 const BIN = path.join(import.meta.dirname, "..", "bin", "coding-agent-timeline.ts");
 const NODE = [
@@ -269,11 +272,91 @@ describe("the MCP server", () => {
     assert.match(await said("resolve", {}), /ref/);
   });
 
+  test("missing repositories count by cause and each example opens with its redacted answer", async () => {
+    const cwd = path.join(tmp, "orchard");
+    const more = homeIn(cwd) as Record<string, string>;
+    const records = path.join(cwd, "records");
+    const page = path.join(cwd, "timeline.html");
+    const key = `ghp_${"a1B2c3D4e5F6".repeat(3)}`;
+    const missing = "No repository named <repository> is registered.";
+    const answers = [
+      "No repository named Pear is registered. The image has none: repository_attach registers an existing checkout.",
+      "No repository named Fig Core is registered. Registered: Jam, Pear.",
+      "No repository named Fruit.Tools is registered. 12 repositories are registered: repository_search lists them.",
+      `No repository named Plum is registered. Did you mean: Plums, ${key}?`,
+      "No repository named Jam is registered at /work/jam. Jam is registered at /old/jam.",
+      "No repository named Fig is registered at /fruit. Fig is registered at /fig.",
+      "No repository named Pear is registered. Registered: Jam. · Class Apple does not exist.",
+      "No repository is registered at /grove. Registered: Jam, Pear.",
+      "No repository is registered at /orchard. The image has none: repository_attach registers an existing checkout.",
+      `No repository is registered at /fruit trees. Registered: Fig, ${key}.`,
+    ];
+    const s = session(A, cwd).prompt("2026-12-01T10:00:00Z", "Find the orchard");
+    answers.forEach((answer, i) => {
+      const at = new Date(Date.UTC(2026, 11, 1, 10, i + 1)).toISOString();
+      s.ran(at, `toolu_${i}`, "mcp__pharo__repository_search", {}, answer, { failed: true });
+    });
+    put(path.join(more.CLAUDE_CONFIG_DIR, "projects", folderOf(cwd), `${A}.jsonl`), s.lines);
+    fs.writeFileSync(path.join(cwd, "config.json"), JSON.stringify({ author: "nobody" }));
+    for (const args of [["records", "--all", "--out", records], ["--no-github"]]) {
+      const r = run(cwd, args, more);
+      assert.equal(r.status, 0, r.stderr);
+    }
+
+    for (const source of [[], ["--records", records], ["--page", page]]) {
+      const saved = source[0] === "--page";
+      const reader = await connect(cwd, saved ? [] : source, more);
+      try {
+        const ask = async (name: string, args: string[], given: Record<string, unknown>) => {
+          const out = cli(cwd, [name, ...args, ...source], more);
+          assert.ok(!out.includes(key));
+          assert.deepEqual(await call(reader, name, saved ? { ...given, page } : given), { text: out, error: false });
+          return JSON.parse(out);
+        };
+        const { rows } = (await ask("calls", ["--failed", "--all", "--by", "pattern"], {
+          failed: true,
+          all: true,
+          by: ["pattern"],
+        })) as CallsAnswer;
+        const expected = [
+          [missing, 4, answers[3]],
+          ["No repository is registered at <path>.", 3, answers[9]],
+          ["No repository named <repository> is registered at <path>.", 2, answers[5]],
+          [`${missing} · Class <Class> does not exist.`, 1, answers[6]],
+        ] as const;
+        assert.deepEqual(
+          rows!.map((r) => [r.pattern, r.failed]),
+          expected.map(([pattern, count]) => [pattern, count]),
+        );
+        for (const [i, [, , answer]] of expected.entries()) {
+          const ref = rows![i].example!;
+          const { items } = (await ask("show", [ref], { ref })) as { items: Item[] };
+          assert.equal(items.find((item) => item.at)!.result, answer.replace(key, "[redacted secret]"));
+        }
+      } finally {
+        await reader.close();
+      }
+    }
+  });
+
   test("the first help fits on one screen and each command lists its own arguments", () => {
     const first = cli(shop, ["--help"]);
     assert.ok(first.trim().split("\n").length <= 25);
     assert.ok(first.split("\n").every((line) => line.length <= 80));
     assert.match(first, /COMMAND --help/);
+    assert.match(first, /--help-build/);
+    const build = cli(shop, ["--help-build"]);
+    for (const flag of [
+      "since DAY",
+      "no-github",
+      "refresh",
+      "reuse",
+      "spans",
+      "open",
+      "records PATH",
+      "claude-home DIR",
+    ])
+      assert.match(build, new RegExp(`^  --${flag} +[a-z]`, "m"));
     for (const [name, c] of Object.entries(COMMANDS)) {
       assert.match(first, new RegExp(`^  ${name}\\b`, "m"), name);
       const help = cli(shop, [name, "--help"]);
