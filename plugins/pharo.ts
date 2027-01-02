@@ -137,6 +137,10 @@ export const FAIL_CLASS_SUBS: [string, string][] = [
   [String.raw`(?<=\(KeyNotFound\): key <key> not found in )\S+`, ""],
 ];
 
+// A repository may have spaces in its name. Stop at the first refusal:
+// the next sentence can say where it is registered instead.
+const REPOSITORY = String.raw`(?<=\bNo repository named )(?:(?! · | is registered).)+ is registered`;
+
 // A method's class, in `Class>>selector`, varies like a name. So do the class,
 // method or package that is not there, the class compiled into, the name not
 // declared, the key not found, the image called and the method that a critique
@@ -150,6 +154,8 @@ export const FAIL_SUBS: [string, string][] = [
   [String.raw`(?<=\bClass )[A-Z]\w*(?: class)?( does not exist\.)(?:(?! · ).)*`, String.raw`<Class>\1`],
   [String.raw`(?<=\bMethod <Class>>>)\S+( does not exist\.)(?:(?! · ).)*`, String.raw`<selector>\1`],
   [String.raw`(?<=\bPackage )\S+( does not exist\.)(?:(?! · ).)*`, String.raw`<Package>\1`],
+  [REPOSITORY + String.raw`\.(?:(?! · ).)*`, "<repository> is registered."],
+  [REPOSITORY + String.raw` at (?:(?! · ).)+`, "<repository> is registered at <path>."],
   [String.raw`^Image \S+(?= (?:did not answer|closed the connection|stopped|quit|is not running)\b)`, "Image <image>"],
   // Keep the missing selector. A suggestion such as onTimeout: is no cause.
   [String.raw`(?<=\bMessageNotUnderstood\b[^·]+) Did you mean: (?:(?! · ).)*`, ""],

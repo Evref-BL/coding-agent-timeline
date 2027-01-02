@@ -31,6 +31,7 @@ const TIMELINE_OPTIONS = {
   spans: { type: "boolean" },
   records: { type: "string" },
   open: { type: "boolean" },
+  "help-build": { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const satisfies ParseArgsOptionsConfig;
 const REPORT_OPTIONS = {
@@ -178,11 +179,22 @@ Ask about sessions in this folder. Add --all to look across projects.
 
 With no command, build timeline.html here. Keep it private. It holds prompts.
   --since DAY  --no-github  --refresh  --reuse  --spans  --open  --records PATH
-Run ${TIMELINE} COMMAND --help for options such as --claude-home.`;
+Run ${TIMELINE} --help-build for build options or COMMAND --help.`;
 
 const homeHelp = option("--claude-home DIR", "read this Claude Code home. Repeat for more homes");
 const sourceHelp = `${option("--records PATH", "read a records file or folder instead of local sessions")}
 ${homeHelp}`;
+
+const buildHelp = `usage: ${TIMELINE} [OPTIONS]
+
+Build timeline.html in this folder. Keep it private. It holds prompts.
+${option("--since DAY", "read git, GitHub and GitLab history from this day (YYYY-MM-DD)")}
+${option("--no-github", "skip GitHub and GitLab")}
+${option("--refresh", "ask git and GitHub again even when their cached answers are fresh")}
+${option("--reuse", "rebuild the page from .data.json without reading sessions again")}
+${option("--spans", "write calls and model requests as OpenTelemetry spans in spans/host.jsonl")}
+${option("--open", "open the page in a browser after writing it")}
+${sourceHelp}`;
 
 // The command and its tool share the same arguments and descriptions.
 function commandHelp(name: CommandName, follow = false) {
@@ -370,8 +382,8 @@ export async function main(argv: string[]): Promise<number> {
         : argumentProblem(e),
     );
   }
-  if (args.help) {
-    process.stdout.write(timelineHelp() + "\n");
+  if (args.help || args["help-build"]) {
+    process.stdout.write((args["help-build"] ? buildHelp : timelineHelp()) + "\n");
     return 0;
   }
   if (positionals.length) return usageError(TIMELINE, `no command ${JSON.stringify(positionals[0])}`);
